@@ -91,7 +91,10 @@ impl ShellLayout {
     fn of(stores: &Stores, widths: &Entity<slots::Widths>, cx: &App) -> Self {
         let n = stores.nav.read(cx);
         let wd = &widths.read(cx).0;
-        let g = |k| wd.get(k).copied().unwrap_or(px(0.));
+        // At least 1: a cached leaf 0 wide lies wholly outside its clip and is
+        // skipped (vendor/gpui view.rs), dirty or not, so a leaf that starts
+        // empty (Telegram, things waiting) would never draw or measure itself.
+        let g = |k| wd.get(k).copied().unwrap_or(px(0.)).max(px(1.));
         ShellLayout { signed_in: stores.session.read(cx).signed_in(), server_over: stores.session.read(cx).server_over, tab: n.tab.clone(), folded: n.folded, fold_from: n.fold_from, drawer_open: n.drawer_open, drawer_w: n.drawer_w,
             tw: [g("pill"), g("right"), g("cru"), g("appr"), g("conn"), g("win")] }
     }
@@ -135,6 +138,9 @@ impl Shell {
             let to = window.focus_lost_restore_target(cx).unwrap_or_else(|| this.root_focus.clone());
             window.focus(&to, cx);
         }));
+        // Somebody is there: the window's focus (presence.rs).
+        subs.push(cx.observe_window_activation(window, |_, window, cx| crate::presence::set_focused(window.is_window_active(), cx)));
+        crate::presence::set_focused(window.is_window_active(), cx);
         cx.set_global(ShellHandle(cx.entity().downgrade()));
         Shell { stores, top, side, bar, sign_in, widths, tabs: HashMap::new(), missing: HashMap::new(), drawer: None, modal, ask, dragging: false, press: BarPress::default(), overlays: cx.try_global::<crate::Overlays>().map(|o| o.0.clone()).unwrap_or_default(), top_overlays: cx.try_global::<crate::TopOverlays>().map(|o| o.0.clone()).unwrap_or_default(), notices: crate::notices::layer(cx), root_focus: cx.focus_handle(), ptt_held: false, seen_focus: None, lay, _subs: subs }
     }
@@ -173,13 +179,14 @@ impl Shell {
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| this.press.0 = None))
             .on_click(|e, window, _| if e.click_count() == 2 { crate::winctl::toggle_maximize(window); })
             .child(t.rows.clone().cached(s().absolute().inset_0()))
-            .child(t.bar.clone().cached(s().flex_1().min_w_0().h_full()))
-            .child(t.pill.clone().cached(s().flex_none().h_full().w(wp)))
-            .child(t.right.clone().cached(s().flex_none().h_full().w(wr)))
-            // Cru's mark a leaf of its own beside the rest (not inside one):
-            // its breathing redraws it alone (F66).
+            // The mark, Cru's way in, at the bar's left (8.1).
             .child(t.cru.clone().cached(s().flex_none().h_full().w(wm)))
+            .child(t.bar.clone().cached(s().flex_1().min_w_0().h_full()))
+            // Push, Ask to merge, Telegram offline; things waiting; the meters' place; a line; the connection.
+            .child(t.right.clone().cached(s().flex_none().h_full().w(wr)))
             .child(t.appr.clone().cached(s().flex_none().h_full().w(wa)))
+            .child(t.pill.clone().cached(s().flex_none().h_full().w(wp)))
+            .child(div().flex_none().self_center().ml(T::S_2).w(px(1.)).h(T::S_4).bg(T::line()))
             .child(t.conn.clone().cached(s().flex_none().h_full().w(wc)))
             .child(t.win.clone().cached(s().flex_none().h_full().w(ww)))
             .child(t.line.clone().cached(s().absolute().left_0().right_0().bottom_0().h(T::SP_2)))
@@ -191,6 +198,13 @@ impl Global for ShellHandle {}
 
 /// The window's Shell (None before the window opens). For handlers only.
 pub fn shell(cx: &App) -> Option<Entity<Shell>> { cx.try_global::<ShellHandle>().and_then(|h| h.0.upgrade()) }
+
+/// More's menu, as a press on More opens it (the driver's "tab-more").
+pub(crate) fn open_more(cx: &mut App) {
+    let Some(sh) = shell(cx) else { return };
+    let bar = sh.read(cx).bar.clone();
+    bar.update(cx, |b, cx| b.open_more(cx));
+}
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -213,7 +227,12 @@ impl Render for Shell {
             .child(div().absolute().size_0().track_focus(&self.root_focus))
             // Every move of the pointer, for the tips: one pressed stays away
             // until the pointer has left its element (w::tip, F213).
-            .child(canvas(|_, _, _| {}, |_, _, window, _| window.on_mouse_event(|_: &MouseMoveEvent, phase, _, _| if phase == DispatchPhase::Capture { w::tip::pointer_moved(); })).absolute().size_0());
+            .child(canvas(|_, _, _| {}, |_, _, window, _| {
+                window.on_mouse_event(|_: &MouseMoveEvent, phase, _, cx| if phase == DispatchPhase::Capture { w::tip::pointer_moved(); crate::presence::note_input(cx); });
+                // Somebody is there (presence.rs): a press or the wheel, noted as a time.
+                window.on_mouse_event(|_: &MouseDownEvent, phase, _, cx| if phase == DispatchPhase::Capture { crate::presence::note_input(cx); });
+                window.on_mouse_event(|_: &ScrollEvent, phase, _, cx| if phase == DispatchPhase::Capture { crate::presence::note_input(cx); });
+            }).absolute().size_0());
         let l = self.lay.clone();
         if !l.signed_in || l.server_over {
             return root.child(self.sign_in.clone().cached(StyleRefinement::default().size_full()))
@@ -265,6 +284,7 @@ impl Render for Shell {
             // opens listening (or stops talking); let go, what was heard goes (Desktop's actions).
             // Settings may be waiting for the next key to become the shortcut.
             .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                crate::presence::note_input(cx);
                 if crate::ptt::capture(cx, &e.keystroke) { cx.stop_propagation(); return; }
                 if crate::ptt::matches(&crate::ptt::get(), &e.keystroke) {
                     cx.stop_propagation();
@@ -299,16 +319,39 @@ pub fn driver_state(stores: &Stores, cx: &App) -> Value {
     let s = stores.session.read(cx);
     let u = stores.usage.read(cx);
     json!({
-        "conn": c.map(|c| { let (label, _, tip) = c.badge_look(); json!({ "badge": label, "tip": tip, "line": format!("{:?}", c.line) }) }),
+        "conn": c.map(|c| { let (label, _, tip) = c.badge_look(); let host = s.api.as_ref().map(|a| host_of(a.base())).unwrap_or_default();
+            json!({ "badge": label, "tip": tip, "line": format!("{:?}", c.line), "word": c.word().0, "tone": c.word().1, "dotTip": c.tip(&host), "pop": c.pop_rows(&host, u.tg.as_ref(), p.collaborator()) }) }),
+        // The meters' model (8.2): the pair, its sentence and label.
+        "meters": meters_props(&u.meters),
+        "presence": crate::presence::props(cx),
+        "jump": crate::jump::props(cx),
+        "tabsFold": crate::tabs::fold_props(),
+        // The top bar's fold by fit (8.1): its step, what it needs and has.
+        "topFit": cx.try_global::<crate::top::TopFitH>().map(|h| h.0.read(cx).props()),
+        // An open context menu (the project's, the switcher, More).
+        "shellMenu": w::menu_props(cx),
         "tgBadge": tg_badge(&u.tg).map(|t| t.0),
         "projectName": if p.open.is_empty() { "No project".to_string() } else { p.open_name() },
         "role": p.role, "mode": p.mode,
         "rows": p.list.iter().map(|x| json!({ "alias": x.alias, "heart": x.heart.map(|h| json!([h.0, h.1])), "heartTip": x.heart_tip(), "sched": x.sched, "factory": x.factory_tip() })).collect::<Vec<_>>(),
+        // The rail's items as project::facts says them: the dot and the whole line (its tooltip).
+        "rail": p.list.iter().map(|x| json!({ "alias": x.alias, "dot": x.dot, "line": x.line() })).collect::<Vec<_>>(),
         "signin": { "setupRequired": s.setup_required, "enrol": s.enrol.is_some(), "enrolSecret": s.enrol.as_ref().map(|e| e.0.clone()), "collab": s.collab, "bootSlow": s.boot_slow, "serverOver": s.server_over, "serverNote": s.server_note,
             "rects": crate::signin::rects(),
             "prompt": crate::signin::prompt(s.setup_required, s.offer_telegram, s.offer_google, s.offer_github, s.offer_password) },
         "localScreen": local_props(cx),
     })
+}
+
+fn meters_props(m: &crate::usage::Meters) -> Value {
+    let side = |x: &Option<crate::usage::Meter>| x.as_ref().map(|x| json!({ "label": x.label, "used": x.model.used, "word": x.model.word, "reset": x.model.reset, "ahead": x.model.ahead, "known": x.model.known }));
+    json!({ "five": side(&m.five), "week": side(&m.week), "unavailable": m.unavailable, "stale": m.stale, "title": m.title, "label": m.label })
+}
+
+/// "crundi.example:4000" from "https://crundi.example:4000/" (the web's location.host).
+pub(crate) fn host_of(base: &str) -> String {
+    let rest = base.split_once("://").map(|(_, r)| r).unwrap_or(base);
+    rest.split('/').next().unwrap_or("").to_string()
 }
 
 /// Local mode's screens, for the driver: what the window shows of it.

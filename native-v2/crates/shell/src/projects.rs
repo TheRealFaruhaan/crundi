@@ -4,7 +4,7 @@
 //! event, at most once a frame) and from a pick in the sidebar; it notifies
 //! only when what it holds changed.
 
-use crundi_core::{head, store};
+use crundi_core::{project::{self, Facts, St}, store};
 use gpui::*;
 use serde_json::Value;
 use std::{collections::HashMap, sync::Arc};
@@ -15,7 +15,11 @@ pub struct Project {
     pub name: String,
     /// GET /api/project-icon?… (the server's pick of the repo's icon), or "".
     pub icon: String,
-    /// The sidebar's dot: needs-input | working | waiting | running | "".
+    /// The rail's facts (`core::project::facts`, the one rule for a project's
+    /// dot and line: redesign-8.md, the pure modules' ruling).
+    pub facts: Facts,
+    /// The sidebar's dot as today's controls name it, from `facts`:
+    /// needs-input | working | waiting | running | parked | "".
     pub dot: &'static str,
     /// Its registered services: (running, all); None when it has none (the heartbeat).
     pub heart: Option<(usize, usize)>,
@@ -34,6 +38,9 @@ impl Project {
             None => String::new(),
         }
     }
+    /// The rail item's whole line (W 3133): "Atlas · 2 of 3 services running ·
+    /// Has scheduled tasks · Factory sprint: needs you".
+    pub fn line(&self) -> String { project::line(&self.name, &self.facts, true) }
     /// The factory mark's tooltip.
     pub fn factory_tip(&self) -> String {
         self.factory.as_ref().map(|(n, needs, st)| format!("Factory {n}: {}", if *needs { "needs you" } else { st })).unwrap_or_default()
@@ -100,14 +107,15 @@ impl Projects {
             let alias = p.get("alias").and_then(|a| a.as_str()).unwrap_or("").to_string();
             let name = p.get("name").and_then(|n| n.as_str()).filter(|n| !n.is_empty()).unwrap_or(&alias).to_string();
             let icon = p.get("icon").and_then(|u| u.as_str()).unwrap_or("").to_string();
-            let dot = head::project_dot(&self.terminals, &alias);
             let low = alias.to_lowercase();
             let of = |v: &Value, k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
-            let svcs: Vec<&Value> = self.services.iter().filter(|s| of(s, "alias").to_lowercase() == low).collect();
-            let heart = (!svcs.is_empty()).then(|| (svcs.iter().filter(|s| of(s, "status") == "running").count(), svcs.len()));
             let sched = self.scheduled.iter().any(|x| *x == low);
-            let factory = self.factory_runs.iter().find(|r| of(r, "project").to_lowercase() == low).map(|r| (of(r, "factoryName"), factory_needs_you(r), of(r, "status")));
-            Project { alias, name, icon, dot, heart, sched, factory }
+            let run = self.factory_runs.iter().find(|r| of(r, "project").to_lowercase() == low).map(|r| (of(r, "factoryName"), of(r, "status"), factory_needs_you(r)));
+            let facts = project::facts(&alias, &self.terminals, &self.services, sched, run.as_ref().map(|(n, s, y)| (n.as_str(), s.as_str(), *y)));
+            let dot = match facts.st { St::Input => "needs-input", St::Working => "working", St::Waiting => "waiting", St::Running => "running", St::Parked => "parked", St::None => "" };
+            let heart = (facts.svcs > 0).then_some((facts.svc_run, facts.svcs));
+            let factory = run.map(|(n, s, y)| (n, y, s));
+            Project { alias, name, icon, facts, dot, heart, sched, factory }
         }).collect()
     }
 
@@ -245,7 +253,15 @@ mod tests {
             assert_eq!(d.factory_tip(), "Factory Ship: running");
             assert_eq!(o.factory_tip(), "Factory Fix: needs you");
             assert!(p.collaborator());
+            // One rule for the dot and the line (project::facts): the alias in any case.
+            assert_eq!(d.line(), "Demo \u{b7} 1 of 2 services running \u{b7} Factory Ship: running");
+            assert_eq!(o.line(), "Other \u{b7} 1 service, all stopped \u{b7} Has scheduled tasks \u{b7} Factory Fix: needs you");
         });
+        // A chat of another case's alias that needs input, and a parked one (facts knows parked).
+        p.update(cx, |p, cx| p.apply_state(&json!({ "terminals": [
+            { "project": "DEMO", "status": "running", "agentState": "needs-input" },
+            { "project": "other", "status": "running", "kind": "parked" } ] }), cx));
+        p.read_with(cx, |p, _| assert_eq!((p.list[0].dot, p.list[1].dot, p.list[2].dot), ("needs-input", "parked", "")));
         // A drag's new order; a removal (of a project not open: no saved login touched).
         p.update(cx, |p, cx| p.reorder(&["z".into(), "demo".into(), "Other".into()], cx));
         p.read_with(cx, |p, _| assert_eq!(p.list.iter().map(|x| x.alias.as_str()).collect::<Vec<_>>(), ["z", "demo", "Other"]));

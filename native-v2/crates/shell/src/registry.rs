@@ -16,14 +16,14 @@ pub const TABS: &[(&str, &str, IconName, &str)] = &[
     ("git", "Git", IconName::GitBranch, "workspace"),
     ("files", "Files", IconName::Folder, "workspace"),
     ("kanban", "Kanban", IconName::SquareKanban, "planning"),
-    ("notes", "Notes", IconName::FileText, "planning"),
+    ("notes", "Notes", IconName::StickyNote, "planning"),
     ("mindmap", "Mindmap", IconName::Share2, "planning"),
     ("media", "Media", IconName::Images, "workspace"),
-    ("panels", "Panels", IconName::LayoutDashboard, "operations"),
+    ("panels", "Panels", IconName::LayoutGrid, "operations"),
     ("factories", "Factories", IconName::Factory, "planning"),
     ("schedule", "Schedule", IconName::Clock, "planning"),
     ("services", "Services", IconName::Server, "operations"),
-    ("docker", "Docker", IconName::Box, "operations"),
+    ("docker", "Docker", IconName::Container, "operations"),
     ("homepool", "Homepool", IconName::House, "operations"),
     ("browsers", "Browsers", IconName::Globe, "desktop"),
     ("info", "Info", IconName::Info, "operations"),
@@ -38,6 +38,10 @@ pub type OnUnit = Rc<dyn Fn(&Stores, &mut App)>;
 pub type TestUi = Rc<dyn Fn(&Stores, &str, &[String], &mut Window, &mut App) -> Option<Value>>;
 pub type State = Rc<dyn Fn(&Stores, &mut Window, &mut App) -> Value>;
 pub type Action = Rc<dyn Fn(&Stores, &mut Window, &mut App)>;
+/// The jump list's items an area has (the workbench: its open panels).
+pub type JumpItems = Rc<dyn Fn(&Stores, &App) -> Vec<crundi_core::jump::Item>>;
+/// Going to a jump list's item an area knows (true: it went).
+pub type JumpGo = Rc<dyn Fn(&Stores, &crundi_core::jump::Go, &mut Window, &mut App) -> bool>;
 
 /// One area's hooks.
 #[derive(Clone)]
@@ -57,11 +61,14 @@ pub struct Area {
     pub state: Option<State>,
     /// Named actions the shell's own buttons run ("add-menu", "browser", "cru"…).
     pub actions: Vec<(&'static str, Action)>,
+    /// The jump list (jump.rs): what it adds, and going to one of its items.
+    pub jump_items: Option<JumpItems>,
+    pub jump_go: Option<JumpGo>,
 }
 
 impl Area {
     pub fn new(name: &'static str) -> Self {
-        Area { name, tabs: vec![], on_batch: None, on_project: None, on_signed_in: None, on_signed_out: None, test_ui: None, state: None, actions: vec![] }
+        Area { name, tabs: vec![], on_batch: None, on_project: None, on_signed_in: None, on_signed_out: None, test_ui: None, state: None, actions: vec![], jump_items: None, jump_go: None }
     }
     pub fn tab(mut self, id: &'static str, f: impl Fn(&Stores, &mut Window, &mut App) -> AnyView + 'static) -> Self { self.tabs.push((id, Rc::new(f))); self }
     pub fn on_batch(mut self, f: impl Fn(&Stores, &[Event], &mut App) + 'static) -> Self { self.on_batch = Some(Rc::new(f)); self }
@@ -71,6 +78,11 @@ impl Area {
     pub fn test_ui(mut self, f: impl Fn(&Stores, &str, &[String], &mut Window, &mut App) -> Option<Value> + 'static) -> Self { self.test_ui = Some(Rc::new(f)); self }
     pub fn state(mut self, f: impl Fn(&Stores, &mut Window, &mut App) -> Value + 'static) -> Self { self.state = Some(Rc::new(f)); self }
     pub fn action(mut self, name: &'static str, f: impl Fn(&Stores, &mut Window, &mut App) + 'static) -> Self { self.actions.push((name, Rc::new(f))); self }
+    /// The jump list's items this area has (the workbench's open panels:
+    /// `crundi_core::jump::panel(key, title, kind)`), and how to go to one.
+    pub fn jump(mut self, items: impl Fn(&Stores, &App) -> Vec<crundi_core::jump::Item> + 'static, go: impl Fn(&Stores, &crundi_core::jump::Go, &mut Window, &mut App) -> bool + 'static) -> Self {
+        self.jump_items = Some(Rc::new(items)); self.jump_go = Some(Rc::new(go)); self
+    }
 }
 
 #[derive(Default)]
@@ -95,6 +107,11 @@ pub fn run_action(stores: &Stores, name: &str, window: &mut Window, cx: &mut App
     f(stores, window, cx);
     true
 }
+
+/// The tabs of "This server" (the bar's second group, after its divider;
+/// redesign-8.md 8.5); the others are the project's.
+pub const SERVER_TABS: &[&str] = &["services", "docker", "homepool", "workers", "browsers", "info", "secrets", "settings"];
+pub fn server_tab(tab: &str) -> bool { SERVER_TABS.contains(&tab) }
 
 pub fn tab_label(tab: &str) -> &'static str {
     TABS.iter().find(|t| t.0 == tab).map(|t| t.1).unwrap_or("This tab")

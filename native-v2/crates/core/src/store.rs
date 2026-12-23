@@ -48,6 +48,10 @@ pub struct Saved {
     /// {"chat:<id>": {v, t}, "project:<alias>": {v, t}}}.
     #[serde(default)]
     pub drafts: std::collections::HashMap<String, serde_json::Value>,
+    /// The jump list's last five places, newest first (jump.rs ids: "p:…",
+    /// "c:…", "k:…", "j:…", "t:…"; the web's localStorage.crundi_jump_recent).
+    #[serde(default)]
+    pub jump_recent: Vec<String>,
 }
 
 pub fn config_dir() -> PathBuf {

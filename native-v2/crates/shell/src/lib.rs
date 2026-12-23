@@ -7,11 +7,17 @@
 
 pub mod conn;
 pub mod lifecycle;
+// The jump list's data (Ctrl K).
+pub mod jump;
 pub mod live_hub;
 // Local mode (the all-in-one's own server): its state, client.json, its screens.
 pub mod local;
 pub mod local_ui;
 pub mod nav;
+// Somebody is there (the web's reportPresence).
+pub mod presence;
+// The project menu and the switcher.
+pub mod project_menu;
 pub mod projects;
 // The projects sidebar (the rail).
 mod rail;
@@ -22,9 +28,11 @@ pub mod session;
 mod signin;
 pub mod slots;
 // The tabs (the project bar).
-mod tabs;
+pub(crate) mod tabs;
 // The top bar's leaves.
 mod top;
+// The top bar's fold by fit, for the pieces that fold (the chips, the meters, the connection).
+pub use top::{flash_name, fold_saves, top_fit, top_fold, TopFit};
 pub mod usage;
 // Filled by P1b (docs/build/redesign-8.md section 10): the usage history,
 // the project's icon, the notices.
@@ -96,7 +104,7 @@ pub fn register_top_overlay(cx: &mut App, v: AnyView) { cx.default_global::<TopO
 /// Cru live (listening, thinking, talking) and its unread reports. An
 /// entity the TopBar observes: it redraws only when this changed.
 #[derive(Clone, Default, PartialEq)]
-pub struct CruMark { pub live: bool, pub unread: i64 }
+pub struct CruMark { pub live: bool, pub unread: i64, pub float: bool }
 struct CruMarkHandle(Entity<CruMark>);
 impl Global for CruMarkHandle {}
 pub fn cru_mark(cx: &mut App) -> Entity<CruMark> {
@@ -105,9 +113,14 @@ pub fn cru_mark(cx: &mut App) -> Entity<CruMark> {
     cx.set_global(CruMarkHandle(e.clone()));
     e
 }
-pub fn set_cru_mark(cx: &mut App, live: bool, unread: i64) {
-    let m = CruMark { live, unread };
+/// Cru floating from the mark (the web's is-float: a 1 px ring on it).
+pub fn set_cru_float(cx: &mut App, float: bool) {
     let e = cru_mark(cx);
+    if e.read(cx).float != float { e.update(cx, |x, cx| { x.float = float; cx.notify(); }); }
+}
+pub fn set_cru_mark(cx: &mut App, live: bool, unread: i64) {
+    let e = cru_mark(cx);
+    let m = CruMark { live, unread, float: e.read(cx).float };
     if *e.read(cx) != m { e.update(cx, |x, cx| { *x = m; cx.notify(); }); }
 }
 
@@ -214,6 +227,8 @@ pub fn init(cx: &mut App) -> Stores {
                 cx.set_global(Hub(Some(hub)));
             }
             for a in registry::list(cx) { if let Some(f) = &a.on_signed_in { f(&s, cx); } }
+            // This device's network as it is now (then P2a's signal, live_hub).
+            if let Some(off) = s.session.read(cx).live().map(|l| l.offline()) { conn::conn(cx).update(cx, |c, cx| c.set_offline(off, cx)); }
             load_projects(&s, cx);
             // The project mode: in "single" a project cannot be removed (it is a folder).
             call(cx, |api| api.get("/api/projects/config"), {
@@ -225,6 +240,8 @@ pub fn init(cx: &mut App) -> Stores {
                 move |r, cx| if let Ok(u) = r { s.usage.update(cx, |x, cx| x.set_usage(u, cx)); }
             });
             load_status(s.clone(), cx);
+            // What the server can do (Icon… in the project's menu).
+            project_menu::load_caps(cx);
             // The Docker tab only where Docker is installed (the web's
             // checkDockerPresence: one call per sign-in; shown until it answers).
             call(cx, |api| api.get("/api/docker/status"), {
@@ -244,7 +261,7 @@ pub fn init(cx: &mut App) -> Stores {
     }).detach();
     // The connection badge and line follow the live link.
     let c = conn::conn(cx);
-    cx.observe(&stores.session, move |s, cx| { let on = s.read(cx).online; c.update(cx, |c, cx| c.link(on, cx)); }).detach();
+    cx.observe(&stores.session, move |s, cx| { let on = s.read(cx).online; c.update(cx, |c, cx| c.link(on, cx)); presence::set_online(on, cx); }).detach();
     // The driver's look at the shell's own parts, and its sign-in actions.
     register(cx, Area::new("shell")
         .state(|stores, _, cx| views::driver_state(stores, cx))
@@ -284,10 +301,23 @@ pub fn init(cx: &mut App) -> Stores {
                     }
                 }
                 "conn-link" => { let c = conn::conn(cx); c.update(cx, |c, cx| c.link(a(0) == "true", cx)) }
-                "remove-project" => {
-                    let n = stores.projects.read(cx).list.iter().find(|p| p.alias == a(0)).map(|p| p.name.clone()).unwrap_or_else(|| a(0));
-                    rail::remove_project(stores, a(0), n, window, cx)
-                }
+                // This device's network, as P2a's signal would say it.
+                // A usage sample, as the server's `usage` event brings it.
+                "usage-sample" => { let v: Value = serde_json::from_str(&a(0)).unwrap_or(Value::Null); stores.usage.update(cx, |u, cx| u.set_usage(v, cx)) }
+                "conn-pop" => conn::open_pop(crundi_widgets::Placement::At(point(px(1200.), T_TOP)), cx),
+                "conn-offline" => { let c = conn::conn(cx); c.update(cx, |c, cx| c.set_offline(a(0) == "true", cx)) }
+                // The jump list's model (its view draws it): open or close, type, Up/Down, Enter.
+                "jump" => jump::toggle(stores, cx),
+                "jump-query" => { let j = jump::jump(cx); j.update(cx, |j, cx| j.set_query(&a(0), cx)) }
+                "jump-step" => { let d = a(0).parse().unwrap_or(1); let j = jump::jump(cx); j.update(cx, |j, cx| j.step(d, cx)) }
+                "jump-enter" => { let j = jump::jump(cx); if let Some(it) = j.update(cx, |j, cx| j.choose(cx)) { jump::go(stores, &it, window, cx); } }
+                "jump-close" => { let j = jump::jump(cx); j.update(cx, |j, cx| j.close(cx)) }
+                "remove-project" => project_menu::remove(stores, &a(0), window, cx),
+                // The project's menu as a right-click on its rail item opens it, and the switcher (Project ▾).
+                "project-menu" => project_menu::open_for(stores, &a(0), crundi_widgets::Placement::At(point(px(240.), px(120.))), cx),
+                "switcher" => project_menu::open_switcher(stores, crundi_widgets::Placement::At(point(px(80.), T_TOP)), None, cx),
+                "tab-more" => views::open_more(cx),
+                "name-flash" => top::flash_name(a(0), cx),
                 _ => return None,
             }
             Some(serde_json::json!({ "ok": true }))
@@ -302,10 +332,14 @@ pub fn init(cx: &mut App) -> Stores {
     let s = stores.clone();
     cx.subscribe(&stores.projects, move |_, e: &ProjectPicked, cx| {
         let (alias, s) = (e.0.clone(), s.clone());
+        presence::set_project(&alias, cx);
         cx.defer(move |cx| for a in registry::list(cx) { if let Some(f) = &a.on_project { f(&s, &alias, cx); } });
     }).detach();
     stores
 }
+
+/// Under the top bar (the switcher opens there).
+const T_TOP: Pixels = crundi_theme::T::TOPBAR_H;
 
 /// The live hub's task (dropped on sign-out: the hub stops).
 struct Hub(#[allow(dead_code)] Option<Task<()>>);

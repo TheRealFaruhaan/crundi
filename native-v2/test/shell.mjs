@@ -136,6 +136,112 @@ s = await until('back: connected, a moment of green', (s) => s.conn?.badge === '
 await snap('topbar-back');
 await until('then no line', (s) => s.conn?.line === 'Off', 4000);
 void r1; void rr;
+// This device offline (P2a's signal): the drop says so and the line stands still, in red; the
+// network back, it is trying again; back, the dot's tooltip and popover name the server (W 2787, 2800).
+const host = new URL(SERVER).host;
+await ui('conn-offline', 'true'); await ui('conn-link', 'false');
+await until('offline: "Offline", "This device is offline.", the line still', (s) => s.conn?.word === 'Offline' && s.conn?.dotTip === 'This device is offline.' && s.conn?.line === 'Offline' && s.conn?.pop?.[0] === `Not connected to ${host}`, 4000);
+await ui('conn-offline', 'false');
+await until('the network back: reconnecting, the sweep again', (s) => s.conn?.word === 'Reconnecting' && s.conn?.line === 'On' && s.conn?.pop?.[0] === `Reconnecting to ${host}`, 3000);
+await ui('conn-link', 'true');
+await until('back: "Connected to <host>" in the tooltip and the popover', (s) => s.conn?.word === 'Connected' && s.conn?.dotTip === `Connected to ${host}` && s.conn?.pop?.[0] === `Connected to ${host}`, 3000);
+await until('then no line again', (s) => s.conn?.line === 'Off', 4000);
+
+// The meters' model (8.2): worked out when a sample comes, never by a clock.
+s = await state();
+ok('the meters before a good sample: "Usage unavailable"', /^Usage unavailable/.test(s.meters?.title || ''), s.meters);
+const at = (ms) => new Date(Date.now() + ms).toISOString();
+await ui('usage-sample', JSON.stringify({ ok: true, fetchedAt: new Date().toISOString(),
+  fiveHour: { utilization: 40, resetsAt: at(2.5 * 3600e3) }, week: { utilization: 70, resetsAt: at(3 * 86400e3) } }));
+s = await until('a sample: 10 under on the five hours, 13 ahead on the week, the reset', (s) => s.meters?.five?.word === '10 under' && s.meters?.week?.word === '13 ahead' && /^2d 23h|^3d 0h/.test(s.meters?.week?.reset || ''), 3000);
+ok('its label and sentence', s?.meters?.label === 'Usage: 5 hours 40%, 10 under pace, week 70%, 13 ahead of pace' && /Updated just now$/.test(s?.meters?.title || ''), s?.meters);
+await ui('usage-sample', JSON.stringify({ ok: false, error: 'status 429' }));
+s = await until('a failed refresh: last known, its reason', (s) => s.meters?.stale && /Last known: the live refresh failed, status 429/.test(s.meters.title), 3000);
+
+// Somebody is there (presence.rs): told on the socket with the open project.
+await until('presence: online, the open project sent', (s) => s.presence?.online && s.presence?.sent?.project === 'demo', 5000);
+
+// The rail's line, one rule (project::facts).
+s = await state();
+ok('the rail item\'s tooltip is its whole line', s.rail?.find((r) => r.alias === 'demo')?.line === 'Demo', s.rail);
+
+// The jump list's model (8.4): empty, a query, Enter goes and becomes recent.
+await ui('jump');
+s = await until('the jump list opens (its model; the view comes with the controls)', (s) => s.jump?.open && s.jump.query === '', 3000);
+await ui('jump-query', 'thi');
+s = await until('a query: the project and nothing else', (s) => s.jump?.lines?.some((l) => l.group === 'Projects' && l.title === 'Third'), 3000);
+await ui('jump-query', 'zzz');
+await until('nothing found says so', (s) => s.jump?.nothing === 'Nothing matches \u201czzz\u201d', 3000);
+await ui('jump-query', 'third');
+await ui('jump-enter');
+s = await until('Enter: Third open, the list closed, Third recent', (s) => s.projectName === 'Third' && !s.jump?.open && s.jump?.recent?.[0] === 'j:third', 3000);
+await ui('jump');
+s = await until('reopened empty: Recent first', (s) => s.jump?.open && s.jump.lines?.[0]?.head === 'Recent' && s.jump.lines?.[1]?.id === 'j:third', 3000);
+await ui('jump-query', 'sett');
+await ui('jump-step', '1'); await ui('jump-step', '-1');
+await ui('jump-enter');
+await until('a tab: Settings', (s) => s.tab === 'settings' && !s.jump?.open, 3000);
+await ui('tab', 'workbench');
+await ui('select-project', 'demo');
+await until('back on Demo', (s) => s.projectName === 'Demo');
+
+// The project menu (8.3): a right-click on a rail item, beside it; the switcher (Project ▾).
+await ui('project-menu', 'third');
+await until('the rail item\'s menu: Open, Icon…, Remove project…', (s) => JSON.stringify(s.shellMenu?.items?.map((i) => i.id)) === '["open","icon","remove"]' && s.shellMenu.items[2].danger, 3000);
+await ui('menu-pick', 'open');
+await until('its Open: Third', (s) => s.projectName === 'Third' && !s.shellMenu, 3000);
+await ui('switcher');
+await until('the switcher: every project, then Icon…, Remove project…, Add project', (s) => JSON.stringify(s.shellMenu?.items?.map((i) => i.id)) === '["pick:demo","pick:other","pick:third","icon","remove","add"]', 3000);
+await ui('menu-pick', 'pick:demo');
+await until('a pick: Demo', (s) => s.projectName === 'Demo' && !s.shellMenu, 3000);
+
+// The tabs fold into More when they do not fit (8.5): never the open tab; measured after the first layout.
+await ui('tab', 'settings');
+s = await until('the bar has a width and folds', (s) => s.tabsFold?.room > 0, 5000);
+await d.send({ cmd: 'resize', w: 1024, h: 700 });
+s = await until('at 1024: More holds the machine\'s tabs first, not Settings (the open one)', (s) => s.tabsFold?.more && s.tabsFold.folded.includes('secrets') && !s.tabsFold.folded.includes('settings'), 5000);
+await snap('tabs-more');
+await ui('tab-more');
+await until('More opens its menu: the folded tabs, Secrets among them', (s) => s.shellMenu?.items?.some((i) => i.id === 'secrets'), 3000);
+await d.send({ cmd: 'key', text: 'Escape', mods: [] });
+await until('Esc closes More\'s menu', (s) => !s.shellMenu, 3000);
+await d.send({ cmd: 'resize', w: 1440, h: 900 });
+await until('back at 1440: fewer folded', (s) => s.tabsFold && !s.tabsFold.folded.includes('git'), 5000);
+await ui('tab', 'workbench');
+
+// The top bar (8.1): crundi / Project, the jump search (gone under 1180); the fold by fit, measured after the first layout.
+s = await until('the top bar is measured and needs no fold at 1440', (s) => s.topFit?.room === 1440 && s.topFit.step === 0 && s.topFit.need <= s.topFit.room, 5000);
+const jsearch = await ui('find', 'Jump to a panel, card or chat');
+ok('the jump search shows at 1440', jsearch?.ok, jsearch);
+if (jsearch?.ok) {
+  await d.send({ cmd: 'mouse', kind: 'click', x: jsearch.x + jsearch.w / 2, y: jsearch.y + jsearch.h / 2 });
+  await until('a press on it opens the jump list', (s) => s.jump?.open, 3000);
+  await ui('jump-close');
+  await until('it closes', (s) => !s.jump?.open, 3000);
+}
+const pj = await ui('find', 'Switch project');
+ok('Project \u25be is there', pj?.ok, pj);
+if (pj?.ok) {
+  await d.send({ cmd: 'mouse', kind: 'click', x: pj.x + pj.w / 2, y: pj.y + pj.h / 2 });
+  await until('a press on Project \u25be opens the switcher', (s) => s.shellMenu?.items?.[0]?.id === 'pick:demo', 3000);
+  await snap('top-switcher');
+  await d.send({ cmd: 'key', text: 'Escape', mods: [] });
+  await until('Esc closes it', (s) => !s.shellMenu, 3000);
+}
+// A new inbox message's first line in the name's place, 3.5 s, once (Q9a).
+await ui('name-flash', 'Build done');
+await sleep(400);
+ok('a new message flashes its first line in the name\'s place', (await ui('find', 'Build done'))?.ok);
+await sleep(3800);
+ok('and the name comes back after 3.5 s', (await ui('find', 'Build done'))?.ok !== true);
+await d.send({ cmd: 'resize', w: 1024, h: 700 });
+await until('at 1024 the room follows the window', (s) => s.topFit?.room === 1024, 5000);
+ok('under 1180 the jump search is gone', (await ui('find', 'Jump to a panel, card or chat'))?.ok !== true);
+await snap('top-1024');
+await d.send({ cmd: 'resize', w: 1440, h: 900 });
+await until('back at 1440', (s) => s.topFit?.room === 1440, 5000);
+// (The switches above settle: the tabs' badges and the project's data arrive.)
+await sleep(2500);
 
 // Idle: nothing redraws.
 await sleep(800);
@@ -146,7 +252,7 @@ const changed = SHELL_VIEWS.filter((k) => (i1.renders?.[k] ?? 0) !== (i0.renders
 ok('idle: no view of the shell redraws', changed.length === 0, changed);
 
 // ─── The sidebar ───
-// Hover a row: its remove button shows.
+// Hover a row (its remove button went: Remove is in its menu).
 await mouse('move', 120, 150);
 await sleep(300);
 await snap('sidebar-hover');
@@ -158,7 +264,7 @@ const list = (order.body?.projects || order.body || []).map((p) => p.alias);
 ok('the server keeps the order', list[0] === 'third', list);
 // Remove "other": asked first, then gone, with the web's toast.
 await ui('remove-project', 'other');
-s = await until('the confirm asks', (s) => s.dialog && JSON.stringify(s.dialog).includes('Remove \\"Other\\" from Crundi?'), 3000);
+s = await until('the confirm asks: "Remove Other?", its files stay', (s) => s.dialog && JSON.stringify(s.dialog).includes('Remove Other?') && JSON.stringify(s.dialog).includes('Its files stay where they are'), 3000);
 await snap('sidebar-remove-confirm');
 await ui('dialog-answer', 'true');
 s = await until('removed', (s) => !s.projects?.includes('other'), 8000);
