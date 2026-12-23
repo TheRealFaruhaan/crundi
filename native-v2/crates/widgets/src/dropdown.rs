@@ -1,12 +1,13 @@
-//! A dropdown (the web's <select>): a quiet button showing the current
-//! choice and a chevron, opening a list of the choices with the current one
-//! ticked; a click picks one, Esc or a press outside closes it. Disabled:
-//! dimmed and not clickable. (The secret-request dock's "For how long",
+//! A dropdown (the web's <select>): DS › Select, a field showing the current
+//! choice and a chevron, opening the one menu with the current one ticked;
+//! a click picks one, Esc or a press outside closes it. Disabled: at 40%
+//! and not clickable. (The secret-request dock's "For how long",
 //! 2.12b.)
 
 use crundi_theme::{IconName, T};
 use gpui::*;
-use gpui_component::{button::Button, menu::{DropdownMenu as _, PopupMenuItem}, Disableable as _};
+use crate::menu::{Anchor, MenuOpts, MenuRow, Placement};
+use gpui::prelude::FluentBuilder as _;
 
 pub fn dropdown(
     id: impl Into<ElementId>,
@@ -49,9 +50,11 @@ pub fn dropdown_off(
     choices(id, label, items, off.to_vec(), Some(on), disabled, full, pick)
 }
 
-/// The one <select> every form uses (`dropdown*` and `select`): the quiet
-/// button with `label` and a chevron, the menu of `items` with `on` ticked,
-/// `off[i]` shown but not pickable.
+/// The one <select> every form uses (`dropdown*` and `select`): DS ›
+/// Select, a field 32 high (`bg2`, a `line_2` edge, radius 8, the choice in
+/// 13 `t1`, a 12 chevron in `t3`) opening the one menu (menu.rs) under it,
+/// at least as wide, on its choice; `off[i]` shown but not pickable.
+/// Enter, Space, ↓ or ↑ open it from the keys (its ring shows only then).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn choices(
     id: impl Into<ElementId>,
@@ -63,22 +66,13 @@ pub(crate) fn choices(
     full: bool,
     pick: impl Fn(usize, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
-    let pick = std::rc::Rc::new(pick);
-    let b = crate::control::sized(Button::new(id), Some(label), Some(IconName::ChevronDown), true, crate::control::Ctl::Normal).disabled(disabled);
-    let b = if full { b.w_full().justify_between() } else { b };
-    b.dropdown_menu(move |mut menu, _, _| {
-        menu = menu.max_h(T::DIALOG_MAX_H).scrollable(true);
-        for (i, l) in items.iter().enumerate() {
-            let pick = pick.clone();
-            menu = menu.item(PopupMenuItem::new(l.clone()).checked(Some(i) == on).disabled(off.get(i).copied().unwrap_or(false)).on_click(move |_, window, cx| pick(i, window, cx)));
-        }
-        menu
-    })
+    let rows = items.iter().enumerate().map(|(i, l)| MenuRow::item(i.to_string(), l.clone()).on(Some(i) == on).off(off.get(i).copied().unwrap_or(false))).collect();
+    SelectField { id: id.into(), label, rows, disabled, full, pick: std::rc::Rc::new(move |s: String, w: &mut Window, cx: &mut App| if let Ok(i) = s.parse() { pick(i, w, cx) }) }
 }
 
 /// A dropdown whose choices come in named groups (a <select> with
 /// <optgroup>s: the Browsers tab's devices by maker). `on` and `pick` count
-/// the choices in order across the groups; the button shows the choice.
+/// the choices in order across the groups; the field shows the choice.
 pub fn dropdown_groups(
     id: impl Into<ElementId>,
     groups: Vec<(SharedString, Vec<SharedString>)>,
@@ -87,20 +81,50 @@ pub fn dropdown_groups(
     pick: impl Fn(usize, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     let label = groups.iter().flat_map(|g| g.1.iter()).nth(on).cloned().unwrap_or_default();
-    let pick = std::rc::Rc::new(pick);
-    let b = crate::control::sized(Button::new(id), Some(label), Some(IconName::ChevronDown), true, crate::control::Ctl::Normal);
-    let b = if full { b.w_full().justify_between() } else { b };
-    b.dropdown_menu(move |mut menu, _, _| {
-        menu = menu.max_h(T::DIALOG_MAX_H).scrollable(true);
-        let mut i = 0;
-        for (g, items) in &groups {
-            menu = menu.label(g.clone());
-            for l in items {
-                let (pick, n) = (pick.clone(), i);
-                menu = menu.item(PopupMenuItem::new(l.clone()).checked(n == on).on_click(move |_, window, cx| pick(n, window, cx)));
-                i += 1;
-            }
-        }
-        menu
-    })
+    let mut rows = vec![];
+    let mut n = 0;
+    for (g, items) in &groups {
+        rows.push(MenuRow::group(g.clone()));
+        for l in items { rows.push(MenuRow::item(n.to_string(), l.clone()).on(n == on)); n += 1; }
+    }
+    SelectField { id: id.into(), label, rows, disabled: false, full, pick: std::rc::Rc::new(move |s: String, w: &mut Window, cx: &mut App| if let Ok(i) = s.parse() { pick(i, w, cx) }) }
+}
+
+/// The select's field (a stateful element: its focus and where it is drawn
+/// are kept between frames, nothing redrawn for them).
+#[derive(IntoElement)]
+pub(crate) struct SelectField {
+    id: ElementId,
+    label: SharedString,
+    rows: Vec<MenuRow>,
+    disabled: bool,
+    full: bool,
+    pick: std::rc::Rc<dyn Fn(String, &mut Window, &mut App)>,
+}
+
+impl RenderOnce for SelectField {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let key: SharedString = format!("{}", self.id).into();
+        let anchor = Anchor::of(ElementId::from((SharedString::from(format!("{key}:anchor")), 0usize)), window, cx);
+        let focus = window.use_keyed_state(ElementId::from((SharedString::from(format!("{key}:focus")), 0usize)), cx, |_, cx| cx.focus_handle()).read(cx).clone();
+        let open = crate::ask::menu_opener(cx).as_ref() == Some(&key);
+        let (rows, pick, off) = (std::rc::Rc::new(self.rows), self.pick, self.disabled);
+        let opener = move |keyboard: bool, a: &Anchor, cx: &mut App| {
+            let (pick, rows) = (pick.clone(), (*rows).clone());
+            crate::ask::open_menu(cx, Placement::Below(a.bounds()), rows, MenuOpts { select: true, keyboard, opener: Some(key.clone()), closed: None }, move |id, w, cx| pick(id, w, cx));
+        };
+        let opener = std::rc::Rc::new(opener);
+        let (a1, a2, o1, o2) = (anchor.clone(), anchor.clone(), opener.clone(), opener);
+        div().id(self.id).relative().flex().flex_none().items_center().gap(T::S_2).h(T::INPUT_H).px(T::INPUT_PAD_X).rounded(T::R_CTL)
+            .bg(if open { T::bg3() } else { T::bg2() }).border_1().border_color(T::line_2())
+            .text_size(T::TX).text_color(T::t1())
+            .when(self.full, |d| d.w_full())
+            .when(off, |d| d.opacity(T::O_OFF))
+            .when(!off, |d| d.cursor_pointer().track_focus(&focus).focus_visible(|s| s.border_color(T::accent()))
+                .on_click(move |e, _, cx| o1(e.is_keyboard(), &a1, cx))
+                .on_key_down(move |e, _, cx| if matches!(e.keystroke.key.as_str(), "down" | "up") { cx.stop_propagation(); o2(true, &a2, cx); }))
+            .child(div().flex_1().min_w_0().truncate().child(crate::find::mark(self.label.clone())).child(self.label))
+            .child(div().flex().flex_none().text_color(T::t3()).child(crate::icon_of(IconName::ChevronDown, T::IC_CHEV)))
+            .child(anchor.measure())
+    }
 }

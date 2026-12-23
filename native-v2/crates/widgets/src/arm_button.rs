@@ -8,7 +8,7 @@
 
 use crundi_theme::IconName;
 use gpui::*;
-use gpui_component::{button::{Button, ButtonVariants as _}, Disableable as _};
+use gpui_component::{button::Button, Disableable as _};
 use std::rc::Rc;
 
 /// How long an armed button waits for the second click.
@@ -45,7 +45,7 @@ impl RenderOnce for ArmButton {
         let mut b = Button::new(self.id);
         // Quiet at rest, red on hover; red at rest once armed (the web's
         // `.dk-btn.danger:hover, .dk-btn.armed`).
-        b = if armed || self.look == "danger" { crate::danger_look(b, armed) } else if self.look == "primary" { b.primary() } else { b };
+        b = if armed || self.look == "danger" { crate::danger_look(b, armed) } else if self.look == "primary" { crate::look(b, crate::Kind::Primary) } else { crate::look(b, crate::Kind::Default) };
         b = crate::control::sized(b, (!label.is_empty()).then(|| label.clone()), self.icon.filter(|_| !armed), false, crate::control::Ctl::Normal);
         let (fire, asks) = (self.fire.clone(), !self.ask.is_empty());
         b.disabled(self.disabled).on_click(move |_, window, cx| {

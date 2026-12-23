@@ -22,7 +22,7 @@
 use crundi_theme::T;
 use gpui::{prelude::FluentBuilder as _, *};
 use gpui_component::{
-    button::{Button, ButtonVariant, ButtonVariants as _},
+    button::{Button, ButtonVariant},
     Disableable as _, WindowExt as _,
 };
 
@@ -30,6 +30,13 @@ pub use crundi_theme::IconName;
 pub mod find;
 pub mod cru_att; pub use cru_att::{att_chip, att_tag, kid_pill, AttChip};
 pub mod control; pub use control::{sized, sized_text, icon_of, Ctl};
+pub mod looks;
+pub mod field; pub use field::{search_field, secret_field, secret_state};
+pub mod icon_count; pub use icon_count::icon_count;
+pub mod split_button; pub use split_button::split_button;
+pub mod pill; pub use pill::{count, plan_pill, pill, pill_box, select_pill, status_dot};
+mod seg;
+pub mod menu; pub use menu::{still_menu, Anchor, MenuOpts, MenuRow, Placement, RowKind};
 pub use gpui_component::input::{Input, InputEvent, InputState};
 // One file per control (AREAS.md "A new control"), each once.
 pub mod modal; pub use modal::{modal, modal_layer, modal_open, modal_pinned, ModalLayer};
@@ -52,7 +59,10 @@ pub mod choice; pub use choice::{choice_card, choice_mark};
 pub mod choice_row; pub use choice_row::choice_row;
 pub mod suggest_row; pub use suggest_row::suggest_row;
 pub mod overlay; pub use overlay::{dialog, hold_keys, keys_held, modal_foot, modal_head, overlay_dialog, overlay_modal, Modal};
-mod ask; pub use ask::{ask, ask_buttons, ask_pick, ask_confirm, ask_answer, ask_refocus, ask_release_focus, ask_props, ask_layer, menu_at, menu_pick, menu_props, Ask, MenuEntry};
+mod ask; pub use ask::{ask, ask_buttons, ask_pick, ask_confirm, ask_answer, ask_refocus, ask_release_focus, ask_props, ask_layer, menu_at, menu_close, menu_opener, menu_pick, menu_props, open_menu, form, leave, Ask, MenuEntry};
+pub mod when; pub use when::{when, When, WhenOpts};
+pub use crundi_core::when::WhenKind;
+pub mod form; pub use form::{alert_line, lose_list, Form, FormField, FormReply, Lose};
 pub mod queue_drawer; pub use queue_drawer::{queue_drawer, Drawer};
 pub mod send_button; pub use send_button::send_button;
 pub mod disclosure; pub use disclosure::disclosure;
@@ -72,7 +82,7 @@ pub mod status_line; pub use status_line::{status_line, LineTone};
 pub mod spark; pub use spark::{spark, Series};
 pub mod paint;
 pub mod toast; pub use toast::{toast_layer, Toast, ToastLayer};
-pub mod fields; pub use fields::{set_date, set_time, date_input, date_state, date_value, datetime_state, datetime_value, number_input, number_state, number_value, option_buttons, readonly_box, time_input, time_state, time_value, DatePickerEvent, ReadOnly, TimeFieldEvent};
+pub mod fields; pub use fields::{set_date, set_time, date_input, datetime_input, date_state, date_value, datetime_state, datetime_value, number_input, number_state, number_value, option_buttons, readonly_box, time_input, time_state, time_value, DatePickerEvent, ReadOnly, TimeFieldEvent};
 
 mod head_button;
 pub use head_button::{head_button, menu_item, menu_panel, HeadContent, HeadLook};
@@ -96,110 +106,110 @@ pub mod title_input; pub use title_input::title_input;
 pub mod chat_controls; pub use chat_controls::{agent_list_row, agent_row, call_aside, call_card, call_head, call_mark, dock_badge, id_link, log_copy, log_jump, pick_card, suggest_bubble, suggest_caption};
 
 // ─── Buttons ───
+//
+// DS › Components, Button, Small button, Icon button: every button wears
+// one of `looks::Kind` (made once from the tokens in `init`), at a size of
+// `control::Ctl` (32, 28 small, 40 large).
 
-/// A quiet text button (Cancel, Retry, a card's action). Every button's
-/// dimensions are the theme's (control.rs).
+pub use looks::{look, Kind};
+
+/// The default button (Cancel, Retry, a card's action): `bg2` with a
+/// `line_2` edge, hover `bg3`.
 pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
-    sized(Button::new(id), Some(label.into()), None, false, Ctl::Normal)
+    sized(look(Button::new(id), Kind::Default), Some(label.into()), None, false, Ctl::Normal)
 }
 
-/// A button with an icon before its label (a card's Logs, Restart…).
+/// The default button with an icon before its label (a card's Logs, Restart…).
 pub fn icon_label_button(id: impl Into<ElementId>, icon: IconName, label: impl Into<SharedString>) -> Button {
-    sized(Button::new(id), Some(label.into()), Some(icon), false, Ctl::Normal)
+    sized(look(Button::new(id), Kind::Default), Some(label.into()), Some(icon), false, Ctl::Normal)
 }
 
-/// The accent button with an icon before its label (Upload, + Register service).
+/// The primary button with an icon before its label (Upload, Register service).
 pub fn primary_icon(id: impl Into<ElementId>, icon: IconName, label: impl Into<SharedString>) -> Button {
-    sized(Button::new(id).primary(), Some(label.into()), Some(icon), false, Ctl::Normal)
+    sized(look(Button::new(id), Kind::Primary), Some(label.into()), Some(icon), false, Ctl::Normal)
 }
 
-/// The accent button (+ Register service, Schedule…).
+/// The primary button (one a view): the `t1` fill, `bg0` text, hover white.
 pub fn primary(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
-    sized(Button::new(id).primary(), Some(label.into()), None, false, Ctl::Normal)
+    sized(look(Button::new(id), Kind::Primary), Some(label.into()), None, false, Ctl::Normal)
 }
 
-/// The green button (the web's `.fe-header button.save`: a file window's Save).
-pub fn success(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
-    sized(Button::new(id).success(), Some(label.into()), None, false, Ctl::Normal)
-}
+/// Retired (DS has no green button): the primary button (a file window's Save).
+pub fn success(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button { primary(id, label) }
 
-/// A destructive button (Delete, Remove, Stop, Kill…): quiet at rest, a
-/// bordered button like `button` (the web's `.svc-btn.danger`, `.dk-btn
-/// .danger`), red only while hovered (`border-color: var(--red); color:
-/// var(--red); background: var(--red-dim)`). `armed(…)` keeps it red (the
-/// web's `.dk-btn.armed`, a two-click button waiting for its second click).
+/// A destructive button (Delete, Remove, Stop…): the default button with a
+/// `bad` label and icon, never a red fill. `armed(…)`: its second press
+/// waiting, `bad` on `bad_dim`.
 pub fn danger(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
-    sized(quiet_danger(Button::new(id), false), Some(label.into()), None, false, Ctl::Normal)
+    sized(look(Button::new(id), Kind::Danger), Some(label.into()), None, false, Ctl::Normal)
 }
 
-/// Turn a danger button red at rest (armed) or back to quiet.
-pub fn armed(b: Button, on: bool) -> Button { if on { b.border_1().border_color(T::red()).text_color(T::red()).bg(T::red_dim()) } else { b } }
-
-thread_local! {
-    /// The quiet danger look (made once from the theme, `init`): its hover is
-    /// red, its rest the plain button's colours.
-    static QUIET: std::cell::Cell<Option<(gpui_component::button::ButtonCustomVariant, Hsla, Hsla, Hsla)>> = const { std::cell::Cell::new(None) };
-}
+/// A danger button armed (its second press waiting) or back at rest.
+pub fn armed(b: Button, on: bool) -> Button { if on { look(b, Kind::Armed) } else { b } }
 
 /// Make the looks that need the theme (call once, after crundi_theme::init).
-pub fn init(cx: &mut App) {
-    use gpui_component::ActiveTheme as _;
-    let v = gpui_component::button::ButtonCustomVariant::new(cx).color(T::red()).foreground(T::red()).hover(T::red_dim()).active(T::red_dim());
-    let t = cx.theme();
-    QUIET.with(|q| q.set(Some((v, t.button, t.button_foreground, t.input))));
-}
+pub fn init(cx: &mut App) { looks::init(cx); }
 
-fn quiet_danger(b: Button, armed_now: bool) -> Button {
-    let Some((v, bg, fg, border)) = QUIET.with(|q| q.get()) else { return b.danger() };
-    let b = b.custom(v).border_1();
-    if armed_now { armed(b, true) } else { b.bg(bg).text_color(fg).border_color(border) }
-}
+/// The danger look on a button built elsewhere (an arm button).
+pub fn danger_look(b: Button, armed_now: bool) -> Button { look(b, if armed_now { Kind::Armed } else { Kind::Danger }) }
 
-/// The quiet danger look on a button built elsewhere (an arm button).
-pub fn danger_look(b: Button, armed_now: bool) -> Button { quiet_danger(b, armed_now) }
-
-/// A text button with no fill until hovered.
+/// The ghost button: no fill, `t2`; hover `bg3` and `t1`.
 pub fn ghost(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
-    sized(Button::new(id).ghost(), Some(label.into()), None, false, Ctl::Normal)
+    sized(look(Button::new(id), Kind::Ghost), Some(label.into()), None, false, Ctl::Normal)
 }
 
-/// An icon-only button with a tooltip (the bars' buttons): a square of the
-/// theme's ICON_BTN, its icon ICON_BTN_ICON.
+/// The small button (28, 10 padding, 12/500): toolbars and rows, so an old
+/// screen's bars keep their height. `kind`: its look; `icon`: before the label.
+pub fn small_button(id: impl Into<ElementId>, label: impl Into<SharedString>, icon: Option<IconName>, kind: Kind) -> Button {
+    sized(look(Button::new(id), kind), Some(label.into()), icon, false, Ctl::Small)
+}
+
+/// A button while its action runs ("Saving…"): the spinner in the icon's
+/// place, the words after it, and it does nothing by mouse or keyboard
+/// (DS › Button, busy). Draw it in the button's place, with its id.
+pub fn busy(id: impl Into<ElementId>, words: impl Into<SharedString>, kind: Kind, ctl: Ctl) -> Button {
+    control::busy(look(Button::new(id), kind), words.into(), ctl, looks::colours(kind).1)
+}
+
+/// An icon-only button with a tooltip (the bars' buttons): 28 square, its
+/// icon 14 in `t3`; hover `bg3` and `t1`.
 pub fn icon_button(id: impl Into<ElementId>, icon: IconName, tip: impl Into<SharedString>) -> Button {
     let tip = tip.into();
-    inner(sized(Button::new(id).ghost(), None, Some(icon), false, Ctl::Normal).child(find::label_mark(tip.clone())).tooltip(tip))
+    inner(sized(look(Button::new(id), Kind::Icon), None, Some(icon), false, Ctl::Normal).child(find::label_mark(tip.clone())).tooltip(tip))
 }
 
-/// An icon button that stays pressed while `on` (Annotate, pin).
-pub fn icon_toggle(id: impl Into<ElementId>, icon: IconName, tip: impl Into<SharedString>, on: bool) -> Button {
-    let b = Button::new(id);
-    let b = if on { b.primary() } else { b.ghost() };
+/// DS › Icon button in a row (`.ds-ib--row`): 24 square, its icon 13; a
+/// row's remove, a list's "…".
+pub fn row_icon_button(id: impl Into<ElementId>, icon: IconName, tip: impl Into<SharedString>) -> Button {
     let tip = tip.into();
+    inner(look(Button::new(id), Kind::Icon).w(T::ICON_BTN_ROW).h(T::ICON_BTN_ROW).rounded(T::R_CTL)
+        .child(control::icon_of(icon, T::IC_ROW)).child(find::label_mark(tip.clone())).tooltip(tip))
+}
+
+/// An icon button that stays on while `on` (Annotate, pin): its icon `t1`.
+pub fn icon_toggle(id: impl Into<ElementId>, icon: IconName, tip: impl Into<SharedString>, on: bool) -> Button {
+    let tip = tip.into();
+    let b = look(Button::new(id), if on { Kind::IconOn } else { Kind::Icon });
     inner(sized(b, None, Some(icon), false, Ctl::Normal).child(find::label_mark(tip.clone())).tooltip(tip))
 }
 
-/// A text button that stays pressed while `on` (a device, a filter).
+/// A text button that stays on while `on` (a device, a filter): ghost at
+/// rest, `bg3` and `t1` on (the segmented control's on look).
 pub fn toggle(id: impl Into<ElementId>, label: impl Into<SharedString>, on: bool) -> Button {
-    let b = Button::new(id);
-    let b = if on { b.primary() } else { b.ghost() };
-    sized(b, Some(label.into()), None, false, Ctl::Normal)
+    sized(look(Button::new(id), if on { Kind::Open } else { Kind::Ghost }), Some(label.into()), None, false, Ctl::Normal)
 }
 
-/// A bordered button that stays lit while `on` (the web's `.kanban-btn` and
-/// `.kanban-btn.toggled`: an accent-dim fill, the accent's edge, its lighter
-/// text; Schedule's "This project" / "All projects", F123).
-pub fn toggled(id: impl Into<ElementId>, label: impl Into<SharedString>, on: bool) -> Button {
-    let b = sized(Button::new(id).outline(), Some(label.into()), None, false, Ctl::Normal);
-    if on { b.bg(T::accent_dim()).text_color(T::accent_hover()).border_color(T::accent()) } else { b }
-}
+/// Retired: `toggle` (Schedule's "This project" / "All projects").
+pub fn toggled(id: impl Into<ElementId>, label: impl Into<SharedString>, on: bool) -> Button { toggle(id, label, on) }
 
 /// A button's look by name, for buttons built elsewhere (dialogs).
 pub fn variant(danger: bool) -> ButtonVariant {
     if danger { ButtonVariant::Danger } else { ButtonVariant::Primary }
 }
 
-/// Disable a button (a thin re-export, so areas need not import the trait).
-pub fn disabled(b: Button, off: bool) -> Button { b.disabled(off) }
+/// Disable a button (a thin re-export, so areas need not import the trait):
+/// at 40%, as every disabled control.
+pub fn disabled(b: Button, off: bool) -> Button { b.disabled(off).when(off, |b| b.opacity(T::O_OFF)) }
 
 // ─── Choices ───
 
@@ -220,14 +230,18 @@ impl Switch {
 }
 impl RenderOnce for Switch {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        // DS › Switch: 36 × 22, a 16 knob 3 in. Off: the `bg3` track with a
+        // `line_2` edge inside, the knob `t3`; on: the `t1` track, the knob `bg0`
+        // 14 along. (`tone("green")` is Homepool's: the `ok` track.)
         let (on, off, f, green) = (self.on, self.disabled, self.toggled, self.green);
-        let (track, edge, thumb) = if green { (T::green_dim(), T::green(), T::green()) } else { (T::accent(), T::accent(), T::white()) };
-        div().id(self.id).flex_none().flex().items_center().w(T::TOGGLE_W).h(T::TOGGLE_H).p(T::TOGGLE_INSET).rounded(T::R_PILL)
-            .bg(if on { track } else { T::bg_hover() }).border_1().border_color(if on { edge } else { T::text_muted() })
-            .when(on, |d| d.justify_end())
-            .when(off, |d| d.opacity(0.5))
+        let track = if green { T::ok() } else { T::t1() };
+        div().id(self.id).relative().flex_none().w(T::SWITCH_W).h(T::SWITCH_H).rounded(T::SWITCH_H / 2.)
+            .bg(if on { track } else { T::bg3() })
+            .when(!on, |d| d.shadow(vec![BoxShadow { color: T::line_2(), offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: px(1.), inset: true }]))
+            .when(off, |d| d.opacity(T::O_OFF))
             .when(!off, |d| d.cursor_pointer().on_click(move |_, window, cx| f(&!on, window, cx)))
-            .child(div().flex_none().size(T::TOGGLE_THUMB).rounded(T::R_PILL).bg(if on { thumb } else { T::text_secondary() }))
+            .child(div().absolute().top(T::TOGGLE_INSET).left(T::TOGGLE_INSET + if on { T::SWITCH_W - T::SWITCH_H } else { px(0.) })
+                .size(T::SWITCH_KNOB).rounded_full().bg(if on { T::bg0() } else { T::t3() }))
     }
 }
 
@@ -242,28 +256,28 @@ pub struct Check { id: ElementId, label: SharedString, on: bool, disabled: bool,
 impl gpui_component::Disableable for Check { fn disabled(mut self, d: bool) -> Self { self.disabled = d; self } }
 impl RenderOnce for Check {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        // DS › Check: a 16 box, radius 4, a `line_2` edge; on, the `t1` fill
+        // with a `bg0` tick of 12.
         let (on, off, f, label) = (self.on, self.disabled, self.toggled, self.label);
         div().id(self.id).flex().items_center().gap(T::CHECK_GAP)
-            .when(off, |d| d.opacity(0.5))
+            .when(off, |d| d.opacity(T::O_OFF))
             .when(!off, |d| d.cursor_pointer().on_click(move |_, window, cx| f(&!on, window, cx)))
-            .child(div().flex_none().flex().items_center().justify_center().size(T::CHECK_BOX).rounded(T::R_CHIP).border_1()
-                .border_color(if on { T::accent() } else { T::text_muted() }).bg(if on { T::accent() } else { T::bg() })
-                .when(on, |d| d.text_color(T::white()).child(crate::icon(IconName::Check, T::CHECK_BOX - T::SP_2 * 2.))))
-            .when(!label.is_empty(), |d| d.child(div().min_w_0().text_size(T::CHECK_TEXT).text_color(T::text()).child(label)))
+            .child(div().flex_none().flex().items_center().justify_center().size(T::CHECKBOX).rounded(T::R_KEY).border_1()
+                .border_color(if on { T::t1() } else { T::line_2() }).bg(if on { T::t1() } else { transparent_black() })
+                .when(on, |d| d.text_color(T::bg0()).child(crate::icon(IconName::Check, T::IC_CHEV))))
+            // Found by its words (the driver's `find`).
+            .when(!label.is_empty(), |d| d.child(find::mark(label.clone())).child(div().min_w_0().text_size(T::TX).text_color(T::t1()).child(label)))
     }
 }
 
-/// Two or more choices side by side, one on (the Enter-sends switch, .seg-pref).
+/// DS › Segmented control: a `bg0` track with a `line` edge, 2 in; items 24
+/// high, radius 6, 12 `t2`, the one on `bg3` and `t1`. ← → move it.
 pub fn segmented(id: &'static str, labels: &[&'static str], on: usize, pick: impl Fn(&usize, &mut Window, &mut App) + 'static) -> Div {
     let pick = std::rc::Rc::new(pick);
-    let mut d = div().flex().items_center().p(T::SP_2).gap(T::SP_2).rounded(T::R_PILL).bg(T::bg_card()).border_1().border_color(T::border());
+    let n = labels.len();
+    let mut d = seg::track();
     for (i, l) in labels.iter().copied().enumerate() {
-        let pick = pick.clone();
-        d = d.child(div().id((id, i)).px(T::SP_6).rounded(T::R_PILL).cursor_pointer().text_size(T::TEXT_11)
-            .text_color(if i == on { T::accent_hover() } else { T::text_secondary() })
-            .when(i == on, |d| d.bg(T::accent_dim()))
-            .child(l)
-            .on_click(move |_, w, cx| pick(&i, w, cx)));
+        d = d.child(seg::item((id, i), i == on, pick.clone(), i, n).child(l));
     }
     d
 }
@@ -273,12 +287,15 @@ pub fn segmented(id: &'static str, labels: &[&'static str], on: usize, pick: imp
 /// A one-line text box over an InputState (create the state once, with
 /// `InputState::new(window, cx)`, and keep it in the view).
 pub fn input(state: &Entity<InputState>) -> Input {
-    Input::new(state).h(T::INPUT_H).px(T::INPUT_PAD_X).text_size(T::INPUT_TEXT)
+    // DS › Text field, the form's 32: `bg2`, a `line_2` edge, radius 8 (the
+    // kit's theme gives the fill, edge, ring and placeholder from the tokens).
+    Input::new(state).h(T::INPUT_H).px(T::INPUT_PAD_X).text_size(T::INPUT_TEXT).rounded(T::R_CTL)
 }
 
 /// A form field's label: small, upper case, muted, wide.
 pub fn field_label(text: impl Into<SharedString>) -> Div {
-    div().text_size(T::TEXT_11).text_color(T::text_muted()).child(text.into())
+    // DS › Form: a field's label is 12/500 `t2`, as written (no capitals).
+    div().text_size(T::TX_META).font_weight(T::W_500).text_color(T::t2()).child(text.into())
 }
 
 // ─── Menus ───
@@ -302,25 +319,26 @@ pub struct MenuItem { pub id: &'static str, pub label: SharedString, pub icon: O
 pub fn more_menu<V: 'static>(id: impl Into<ElementId>, items: Vec<MenuItem>, view: WeakEntity<V>, pick: impl Fn(&mut V, &'static str, &mut Context<V>) + 'static) -> impl IntoElement {
     let pick = std::rc::Rc::new(pick);
     let ids: Vec<&'static str> = items.iter().map(|i| i.id).collect();
-    pick_menu(id, IconName::Ellipsis, "More", "", move || {
-        let mut out = vec![];
-        for it in &items {
-            if it.sep_before { out.push(PickItem { kind: "group", ..Default::default() }); }
-            out.push(PickItem { id: it.id.to_string(), label: it.label.clone(), kind: "item", on: false, icon: it.icon.clone() });
-        }
-        out
-    }, move |id, _, cx| {
-        let Some(item) = ids.iter().copied().find(|i| *i == id) else { return };
-        let pick = pick.clone();
-        let _ = view.update(cx, |v, cx| pick(v, item, cx));
-    })
+    let rows = move || items.iter().map(|it| {
+        let mut r = MenuRow::item(it.id, it.label.clone());
+        r.icon = it.icon.clone(); r.danger = it.danger; r.sep = it.sep_before;
+        r
+    }).collect();
+    pick_menu::PickMenu { id: id.into(), icon: IconName::Ellipsis, tip: "More".into(), tone: None, off: false, rows: std::rc::Rc::new(rows),
+        pick: std::rc::Rc::new(move |id: &str, _: &mut Window, cx: &mut App| {
+            let Some(item) = ids.iter().copied().find(|i| *i == id) else { return };
+            let pick = pick.clone();
+            let _ = view.update(cx, |v, cx| pick(v, item, cx));
+        }),
+        open: std::rc::Rc::new(|_, _, _| {}) }
 }
 
 // ─── Labels and marks ───
 
-/// A small coloured dot (a chat's state, the connection).
+/// A small coloured dot (a chat's state, the connection): DS › Status dot's
+/// 6. By tone, and live: `status_dot`.
 pub fn dot(color: Hsla) -> Div {
-    div().flex_none().size(T::DOT).rounded_full().bg(color)
+    div().flex_none().size(T::DOT_DS).rounded_full().bg(color)
 }
 
 /// A project's dot in the sidebar, by the web UI's priority (renderProjects;
@@ -347,57 +365,37 @@ pub fn state_color(state: &str) -> Hsla {
     }
 }
 
-/// A small tag in capitals (CHAT, PLANNING).
-pub fn badge(text: impl Into<SharedString>) -> Div {
-    div().flex_none().px(T::SP_6).rounded(T::R_CHIP).bg(T::accent_dim())
-        .text_color(T::accent_hover()).text_size(T::TEXT_11).font_weight(T::W_BOLD)
-        .child(text.into())
-}
+/// A small tag (CHAT, PLANNING): DS › Tag.
+pub fn badge(text: impl Into<SharedString>) -> Div { pill::ds_tag(text, "") }
 
-/// A quiet count beside a heading (the web's `.kanban-col-head .count`: a
-/// grey pill, secondary text, tabular figures).
+/// Retired: a pill with mono figures (DS › Pill, mono), beside a heading.
 pub fn count_pill(text: impl Into<SharedString>) -> Div {
-    div().flex_none().min_w(T::SP_20 + T::SP_2).h(T::SP_16 + T::SP_2).px(T::SP_6).rounded(T::R_PILL).bg(T::bg_tertiary())
-        .flex().items_center().justify_center().text_size(T::TEXT_11).font_weight(T::W_SEMIBOLD).text_color(T::text_secondary())
-        .child(text.into())
+    div().flex_none().flex().items_center().h(T::H_PILL).px(T::S_2).rounded(T::R_ITEM).bg(T::bg3()).text_color(T::t2())
+        .text_size(T::TX_META).font_family(T::MONO_DS).child(text.into())
 }
 
-/// A count on a tab or a button (the inbox, the factories); "" draws nothing.
-pub fn count_badge(text: impl Into<SharedString>) -> Div {
-    let t: SharedString = text.into();
-    div().flex_none().when(t.is_empty(), |d| d.invisible()).min_w(T::SP_16).h(T::SP_16).px(T::SP_4).rounded(T::R_PILL)
-        .bg(T::accent()).text_color(T::white()).text_size(T::TEXT_10).font_weight(T::W_BOLD)
-        .flex().items_center().justify_center().child(t)
-}
+/// A count on a tab or a button (the inbox, the factories): DS › Count
+/// badge; "" draws nothing.
+pub fn count_badge(text: impl Into<SharedString>) -> Div { pill::count(text) }
 
-/// A status pill: mono, upper case (.svc-status). tone: running/ok, error, warn, accent, "".
-pub fn tag(text: impl Into<SharedString>, tone: &str) -> Div {
-    let (fg, bg) = match tone {
-        "running" | "ok" => (T::green(), T::green_dim()),
-        "error" => (T::red(), T::red_dim()),
-        "warn" => (T::yellow(), T::yellow_dim()),
-        "accent" => (T::accent_hover(), T::accent_dim()),
-        "sky" => (T::sky(), T::sky_dim()),
-        _ => (T::text_muted(), T::bg_tertiary()),
-    };
-    div().flex_none().px(T::SP_8).rounded(T::R_PILL).bg(bg).text_color(fg).text_size(T::TEXT_10).font_family(T::MONO).child(text.into())
-}
+/// A state as a tag (.svc-status): DS › Tag, its words in the tone
+/// (running/ok, error, warn; "accent" and "sky" are `t2`).
+pub fn tag(text: impl Into<SharedString>, tone: &str) -> Div { pill::ds_tag(text, tone) }
 
-/// A small bordered chip with an icon (the permission mode); red when `hot`.
+/// Retired: a pill with an icon (the permission mode); `bad` words when `hot`.
 pub fn chip(icon: IconName, label: impl Into<SharedString>, hot: bool) -> Div {
-    div().flex().items_center().gap(T::SP_4).h(T::SP_20 + T::SP_2).px(T::SP_6).rounded(T::R_CHIP).border_1()
-        .border_color(if hot { T::red() } else { T::border() })
-        .text_color(if hot { T::error_text() } else { T::text_secondary() })
-        .child(div().text_size(T::TEXT_11).child(icon))
+    div().flex().flex_none().items_center().gap(T::S_1).h(T::H_PILL).px(T::S_2).rounded(T::R_ITEM).bg(T::bg3())
+        .text_size(T::TX_META).text_color(if hot { T::bad() } else { T::t2() })
+        .child(crate::icon(icon, T::IC_ROW))
         .child(label.into())
 }
 
-/// The top bar's connection pill (connected / offline).
+/// Retired: a pill with the state's dot (connected / offline); the shell's
+/// `conn_dot` takes its place in round 3.
 pub fn status_badge(label: impl Into<SharedString>, ok: bool) -> Div {
-    div().flex().items_center().gap(T::SP_6).h(T::SP_24).px(T::SP_10).rounded(T::R_PILL)
-        .bg(if ok { T::green_dim() } else { T::red_dim() })
-        .text_color(if ok { T::green() } else { T::error_text() }).text_size(T::TEXT_11).font_family(T::MONO)
-        .child(dot(if ok { T::green() } else { T::red() }))
+    div().flex().flex_none().items_center().gap(px(6.)).h(T::H_PILL).px(T::S_2).rounded(T::R_ITEM).bg(T::bg3())
+        .text_size(T::TX_META).font_family(T::MONO_DS).text_color(T::t2())
+        .child(dot(if ok { T::ok() } else { T::bad() }))
         .child(label.into())
 }
 
@@ -405,7 +403,19 @@ pub fn status_badge(label: impl Into<SharedString>, ok: bool) -> Div {
 
 /// A bordered card (.svc-card, tool calls, notices).
 pub fn card() -> Div {
-    div().flex().flex_col().rounded(T::R_CARD).border_1().border_color(T::border()).bg(T::bg_card())
+    // DS › Card: `bg2`, a `line` edge, radius 12 (its padding 12 is the
+    // caller's, as today's cards lay out their own heads).
+    div().flex().flex_col().rounded(T::R_CARD).border_1().border_color(T::line()).bg(T::bg2())
+}
+
+/// DS › Card with its parts: a title 13/500, a body 12.5 `t2` (four lines at
+/// most), a meta line 12 `t3`; padding 12. Clickable: hover `bg3`.
+pub fn ds_card(id: impl Into<ElementId>, title: impl Into<SharedString>, body: impl Into<SharedString>, meta: impl Into<SharedString>) -> Stateful<Div> {
+    let (body, meta): (SharedString, SharedString) = (body.into(), meta.into());
+    div().id(id).flex().flex_col().p(T::S_3).rounded(T::R_CARD).border_1().border_color(T::line()).bg(T::bg2())
+        .child(div().text_size(T::TX).line_height(relative(1.45)).font_weight(T::W_500).text_color(T::t1()).child(title.into()))
+        .when(!body.is_empty(), |d| d.child(div().mt(px(6.)).text_size(T::TX_DESC).line_height(relative(T::LH_DESC)).text_color(T::t2()).line_clamp(4).child(body)))
+        .when(!meta.is_empty(), |d| d.child(div().mt(T::S_3).text_size(T::TX_META).text_color(T::t3()).child(meta)))
 }
 
 /// A workbench pane: the frame, its head, then the body filling the rest.
@@ -635,15 +645,30 @@ pub fn page_loading() -> Div {
 /// A list row (.file-item): icon, title, an optional second line, meta on
 /// the right; hover and selected. Add a "…" (more_menu) as a child.
 pub fn list_row(id: impl Into<ElementId>, icon: IconName, title: impl Into<SharedString>, sub: impl Into<SharedString>, meta: impl Into<SharedString>, selected: bool) -> Stateful<Div> {
+    // DS › Row: 32 (taller with a second line), gap 8, padding 0 8, radius
+    // 8, the icon 13 `t3`, the value 12 `t3` on the right; hover `bg2`,
+    // selected `bg3`.
     let sub: SharedString = sub.into();
     let meta: SharedString = meta.into();
-    div().id(id).flex().items_center().gap(T::SP_8).min_h(T::CONTROL).px(T::SP_8).rounded(T::R_CONTROL).cursor_pointer()
-        .when(selected, |d| d.bg(T::accent_dim())).when(!selected, |d| d.hover(|d| d.bg(T::bg_hover())))
-        .child(div().text_color(T::text_muted()).child(icon))
+    div().id(id).flex().items_center().gap(T::S_2).min_h(T::H_CTL).px(T::S_2).rounded(T::R_CTL).cursor_pointer()
+        .when(selected, |d| d.bg(T::bg3())).when(!selected, |d| d.hover(|d| d.bg(T::bg2())))
+        .child(div().flex().text_color(T::t3()).child(crate::icon(icon, T::IC_ROW)))
         .child(div().flex().flex_col().flex_1().min_w_0()
-            .child(div().text_size(T::TEXT_13).text_color(T::text()).truncate().child(title.into()))
-            .when(!sub.is_empty(), |d| d.child(div().text_size(T::TEXT_11).text_color(T::text_muted()).truncate().child(sub))))
-        .when(!meta.is_empty(), |d| d.child(div().text_size(T::TEXT_11).text_color(T::text_muted()).child(meta)))
+            .child(div().text_size(T::TX).text_color(T::t1()).truncate().child(title.into()))
+            .when(!sub.is_empty(), |d| d.child(div().text_size(T::TX_META).text_color(T::t2()).truncate().child(sub))))
+        .when(!meta.is_empty(), |d| d.child(div().flex_none().text_size(T::TX_META).text_color(T::t3()).child(meta)))
+}
+
+/// DS › Row in one line: the icon, the name, a second part in `t2`, the
+/// value; `small`: 28 high. Clickable rows hover `bg2`; on `bg3`.
+pub fn row(id: impl Into<ElementId>, icon: Option<IconName>, name: impl Into<SharedString>, sub: impl Into<SharedString>, value: impl Into<SharedString>, on: bool, small: bool) -> Stateful<Div> {
+    let (sub, value): (SharedString, SharedString) = (sub.into(), value.into());
+    div().id(id).flex().items_center().gap(T::S_2).h(if small { T::H_SM } else { T::H_CTL }).px(T::S_2).rounded(T::R_CTL).text_size(T::TX)
+        .when(on, |d| d.bg(T::bg3())).when(!on, |d| d.hover(|d| d.bg(T::bg2())))
+        .when_some(icon, |d, i| d.child(div().flex().text_color(T::t3()).child(crate::icon(i, T::IC_ROW))))
+        .child(div().min_w_0().truncate().text_color(T::t1()).child(name.into()))
+        .when(!sub.is_empty(), |d| d.child(div().flex_1().min_w_0().truncate().text_size(T::TX_META).text_color(T::t2()).child(sub)))
+        .when(!value.is_empty(), |d| d.child(div().flex_none().ml_auto().text_size(T::TX_META).text_color(T::t3()).child(value)))
 }
 
 /// `list_row` with no icon, its second line in the monospace face (an

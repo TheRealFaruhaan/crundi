@@ -886,14 +886,22 @@ impl T {
     /// on the web: its top line and its bottom line.
     pub fn md_rule_dark() -> Hsla { rgb(0x9a9a9a).into() }
     pub fn md_rule() -> Hsla { rgb(0xeeeeee).into() }
-    /// Code colours on the dark background (the owner's call, 19 Nov: they
-    /// stay, readable): from the palette, each at least 4.5:1 on bg_secondary.
-    pub fn syn_keyword() -> Hsla { Self::accent_hover() }
-    pub fn syn_string() -> Hsla { Self::green() }
-    pub fn syn_number() -> Hsla { Self::amber() }
-    pub fn syn_comment() -> Hsla { Self::text_secondary() }
-    pub fn syn_type() -> Hsla { Self::error_text() }
-    pub fn syn_function() -> Hsla { Self::sky() }
+    /// Code colours: the web's (`codeLook` in app/vendor/crundi-ds.js, the
+    /// series tokens; names, operators and punctuation `t1`, comments `t3`).
+    pub fn syn_keyword() -> Hsla { Self::series(4) }
+    pub fn syn_string() -> Hsla { Self::series(6) }
+    pub fn syn_number() -> Hsla { Self::series(1) }
+    pub fn syn_comment() -> Hsla { Self::t3() }
+    pub fn syn_type() -> Hsla { Self::series(2) }
+    pub fn syn_function() -> Hsla { Self::series(0) }
+    /// Tags, deleted lines, headings.
+    pub fn syn_tag() -> Hsla { Self::series(7) }
+    /// Attribute names.
+    pub fn syn_attr() -> Hsla { Self::series(5) }
+    /// Names, properties, operators, punctuation.
+    pub fn syn_text() -> Hsla { Self::t1() }
+    pub fn syn_link() -> Hsla { Self::series(0) }
+    pub fn syn_invalid() -> Hsla { Self::bad() }
     pub const BRAND_HEAD_LG: Pixels = px(40.);
     pub const BRAND_WORD_OF_HEAD: f32 = 15.0 / 24.0;
     pub const BRAND_GAP_OF_HEAD: f32 = 8.0 / 24.0;
@@ -1345,6 +1353,30 @@ pub fn theme_config(mode: &str) -> serde_json::Value {
     })
 }
 
+/// The code editor's colours: the kit's dark highlight with the web's
+/// `codeLook` laid over it (the series tokens, `t1` names, `t3` comments).
+pub fn code_look() -> std::sync::Arc<gpui_component::highlighter::HighlightTheme> {
+    use gpui_component::highlighter::HighlightTheme;
+    let base = HighlightTheme::default_dark();
+    let Ok(mut v) = serde_json::to_value(&*base) else { return base };
+    let hex = |c: Hsla| { let r = gpui::Rgba::from(c); format!("#{:02x}{:02x}{:02x}", (r.r * 255.).round() as u8, (r.g * 255.).round() as u8, (r.b * 255.).round() as u8) };
+    let s = |i: usize| hex(T::series(i));
+    let (t1, t3, bad) = (hex(T::t1()), hex(T::t3()), hex(T::bad()));
+    let look: [(&str, String); 26] = [
+        ("keyword", s(4)), ("boolean", s(4)), ("string", s(6)), ("string.regex", s(6)), ("string.special", s(6)), ("string.escape", s(1)),
+        ("number", s(1)), ("constant", s(1)), ("function", s(0)), ("label", s(0)), ("type", s(2)), ("enum", s(2)), ("constructor", s(2)),
+        ("tag", s(7)), ("title", s(7)), ("attribute", s(5)), ("property", t1.clone()), ("variable", t1.clone()), ("variable.special", t1.clone()),
+        ("operator", t1.clone()), ("punctuation", t1.clone()), ("punctuation.bracket", t1.clone()), ("punctuation.delimiter", t1),
+        ("comment", t3.clone()), ("comment.doc", t3), ("link_uri", s(0)),
+    ];
+    let syn = &mut v["style"]["syntax"];
+    if !syn.is_object() { *syn = serde_json::json!({}); }
+    for (k, c) in look { syn[k] = serde_json::json!({ "color": c }); }
+    syn["link_text"] = serde_json::json!({ "color": s(0) });
+    let _ = bad;
+    serde_json::from_value::<HighlightTheme>(v).map(std::sync::Arc::new).unwrap_or(base)
+}
+
 pub fn init(cx: &mut App) {
     let _ = cx.text_system().add_fonts(FONTS.iter().map(|f| std::borrow::Cow::Borrowed(*f)).collect());
     let dark = serde_json::from_value::<gpui_component::ThemeConfig>(theme_config("dark"));
@@ -1358,7 +1390,7 @@ pub fn init(cx: &mut App) {
     gpui_component::Theme::change(gpui_component::ThemeMode::Dark, None, cx);
     // The code editor's highlighting for a dark ground (the config has no
     // highlight of its own, so it kept the light one: dark blue on dark).
-    gpui_component::Theme::global_mut(cx).highlight_theme = gpui_component::highlighter::HighlightTheme::default_dark();
+    gpui_component::Theme::global_mut(cx).highlight_theme = code_look();
     // The caret blinks, then rests after a while without typing (as editors
     // do): each blink draws the window again, twice a second for as long as
     // a box had the keys, the window in the background included.
@@ -1410,6 +1442,17 @@ mod tests {
         }
     }
 
+    /// The code editor's highlight is the web's codeLook.
+    #[test]
+    fn the_code_editor_takes_the_webs_code_colours() {
+        use super::{code_look, T};
+        let t = code_look();
+        let v = serde_json::to_value(&*t).unwrap();
+        let k = serde_json::to_value(T::syn_keyword()).unwrap();
+        assert_eq!(v["style"]["syntax"]["keyword"]["color"], k, "keywords are series-5");
+        assert_eq!(v["style"]["syntax"]["comment"]["color"], serde_json::to_value(T::t3()).unwrap());
+    }
+
     /// T2: the paths gpui's SVG renderer loads (vendor/gpui/src/svg_renderer.rs
     /// load_bundled_fonts) are served, and the icons still are.
     #[test]
@@ -1429,6 +1472,53 @@ mod tests {
         assert_eq!((T::H_PILL, T::H_SM, T::H_CTL, T::H_FIELD, T::H_ROW), (gpui::px(24.), gpui::px(28.), gpui::px(32.), gpui::px(40.), gpui::px(48.)));
         assert_eq!((T::R_CTL, T::R_CARD, T::R_SHEET), (gpui::px(8.), gpui::px(12.), gpui::px(16.)));
         assert_eq!((T::FAST.as_millis(), T::ENTER.as_millis()), (120, 180));
+    }
+
+    /// The web's `:root` (src/webapp-html.js), read from the file: every
+    /// colour, size and radius the client shares with it is the same.
+    #[test]
+    fn the_tokens_are_the_webs_root() {
+        use super::T;
+        let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../src/webapp-html.js");
+        let src = std::fs::read_to_string(p).unwrap().replace("\r\n", "\n");
+        let a = src.find(":root {").unwrap();
+        let root = &src[a..a + src[a..].find('}').unwrap()];
+        let var = |name: &str| -> String {
+            let k = format!("--{name}:");
+            let i = root.find(&k).unwrap_or_else(|| panic!("no --{name}")) + k.len();
+            root[i..].split(';').next().unwrap().trim().to_string()
+        };
+        // "#rrggbb" or "rgba(r,g,b,a)" as 0xRRGGBBAA.
+        let css = |v: &str| -> u32 {
+            if let Some(h) = v.strip_prefix('#') { return u32::from_str_radix(h, 16).unwrap() << 8 | 0xff; }
+            let n: Vec<f32> = v.trim_start_matches("rgba(").trim_end_matches(')').split(',').map(|x| x.trim().parse().unwrap()).collect();
+            (n[0] as u32) << 24 | (n[1] as u32) << 16 | (n[2] as u32) << 8 | (n[3] * 255.).round() as u32
+        };
+        let hex = |c: gpui::Hsla| { let r = c.to_rgb(); ((r.r * 255.).round() as u32) << 24 | ((r.g * 255.).round() as u32) << 16 | ((r.b * 255.).round() as u32) << 8 | (r.a * 255.).round() as u32 };
+        let colours = [("bg0", T::bg0()), ("bg1", T::bg1()), ("bg2", T::bg2()), ("bg3", T::bg3()), ("line", T::line()), ("line-2", T::line_2()),
+            ("t1", T::t1()), ("t2", T::t2()), ("t3", T::t3()), ("accent", T::accent()), ("ok", T::ok()), ("warn", T::warn()), ("bad", T::bad()),
+            ("ok-dim", T::ok_dim()), ("warn-dim", T::warn_dim()), ("bad-dim", T::bad_dim()), ("brand-1", T::brand_1()), ("brand-2", T::brand_2()),
+            ("brand-warm", T::brand_warm()), ("cru-listen", T::cru_listen()), ("cru-think", T::cru_think()), ("cru-speak", T::cru_speak()), ("scrim", T::scrim())];
+        for (n, c) in colours { assert!(hex(c).abs_diff(css(&var(n))) <= 0x01010101, "--{n}: {:08x} != {}", hex(c), var(n)); }
+        for i in 0..8 { let n = format!("series-{}", i + 1); assert!(hex(T::series(i)).abs_diff(css(&var(&n))) <= 0x01010101, "--{n}"); }
+        let px = |n: &str| -> f32 { var(n).trim_end_matches("px").parse().unwrap() };
+        for (n, v) in [("s-05", T::S_05), ("s-1", T::S_1), ("s-2", T::S_2), ("s-3", T::S_3), ("s-4", T::S_4), ("s-5", T::S_5), ("s-6", T::S_6), ("s-8", T::S_8),
+            ("h-pill", T::H_PILL), ("h-sm", T::H_SM), ("h-ctl", T::H_CTL), ("h-field", T::H_FIELD), ("h-row", T::H_ROW),
+            ("r-ctl", T::R_CTL), ("r-card", T::R_CARD), ("r-panel", T::R_PANEL), ("r-sheet", T::R_SHEET)] {
+            assert_eq!(f32::from(v), px(n), "--{n}");
+        }
+        assert_eq!(format!("{}ms", T::FAST.as_millis()), var("t-fast"));
+        assert_eq!(format!("{}ms", T::ENTER.as_millis()), var("t-enter"));
+        assert!(var("sans").starts_with(&format!("\"{}\"", T::SANS)) && var("mono").starts_with(&format!("\"{}\"", T::MONO_DS)));
+    }
+
+    /// The secondary words stay readable on a card: t2 on bg2 at least 4.5:1 (WCAG AA).
+    #[test]
+    fn t2_reads_on_bg2() {
+        use super::T;
+        let lum = |c: gpui::Hsla| { let r = c.to_rgb(); let f = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }; 0.2126 * f(r.r) + 0.7152 * f(r.g) + 0.0722 * f(r.b) };
+        let ratio = (lum(T::t2()) + 0.05) / (lum(T::bg2()) + 0.05);
+        assert!(ratio >= 4.5, "{ratio}");
     }
 
     #[test]
