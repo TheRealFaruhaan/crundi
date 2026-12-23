@@ -413,7 +413,11 @@ pub fn driver(a: &[String], window: &mut Window, cx: &mut App) -> Value {
         }));
     }
     let v = cx.global::<Tried>().0.clone();
-    if v.read(cx).project != project || v.read(cx).screens.read(cx).repo != repo { v.update(cx, |v, cx| { *v = Try::new(&repo, window, cx); cx.notify(); }); }
+    if v.read(cx).project != project || v.read(cx).screens.read(cx).repo != repo {
+        // (The one before asks no more; this one is on the screen where that one was.)
+        v.update(cx, |v, cx| { v.screens.update(cx, |s, cx| s.set_shown(false, window, cx)); *v = Try::new(&repo, window, cx); cx.notify(); });
+        if crundi_shell::stores(cx).nav.read(cx).tab == TAB { v.update(cx, |v, cx| v.screens.update(cx, |s, cx| s.set_shown(true, window, cx))); }
+    }
     let screens = v.read(cx).screens.clone();
     crundi_shell::stores(cx).nav.update(cx, |n, cx| if n.tab != TAB { n.tab = TAB.into(); cx.notify(); });
     let (store, at) = (screens.read(cx).store.clone(), { let place = Bounds { origin: window.viewport_size().center() - point(S::POP / 2., px(200.)), size: Default::default() }; screens.update(cx, |s, cx| { s.place = place; s.at(cx) }) });
