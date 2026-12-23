@@ -451,3 +451,71 @@ fn triggers_folded_stay_folded(cx: &mut TestAppContext) {
     t.run();
     assert!(open(&mut t));
 }
+
+// ─── Ctrl+S, a conflict, Reload (13, 14, 15, 18) ───
+
+#[gpui::test]
+fn ctrl_s_saves_only_what_changed_and_retry_always(cx: &mut TestAppContext) {
+    let mut t = start(cx);
+    let key = |t: &mut T| { t.cx.update(|_, cx| act("e-save", "key", "", cx)); t.run(); };
+    key(&mut t);
+    assert!(t.bases().is_empty());
+    t.typed("Mine");
+    key(&mut t);
+    assert_eq!(t.bases(), [3]);
+    t.act("e-save");
+    t.run();
+    assert_eq!(t.bases(), [3, 4]);
+}
+
+#[gpui::test]
+fn after_a_conflict_nothing_is_saved_until_it_is_reloaded(cx: &mut TestAppContext) {
+    let mut t = start(cx);
+    t.elsewhere("f1", "Theirs");
+    t.typed("Mine");
+    t.wait(1300);
+    assert_eq!((t.save(), t.bases()), ("Changed elsewhere".into(), vec![3]));
+    // Typing on, undo and Ctrl+S leave it so; the words stay.
+    t.typed("Mine too");
+    t.act("e-undo");
+    t.act("e-redo");
+    t.act("e-save");
+    t.wait(5000);
+    assert_eq!((t.save(), t.bases(), t.name(), t.has("f1"), t.unsaved()), ("Changed elsewhere".into(), vec![3], "Mine too".into(), is("Theirs", 4), true));
+    // Back asks, and says so.
+    t.act("e-back");
+    t.run();
+    let q = t.asked().expect("a question");
+    assert!(q.contains("changed elsewhere"), "{q}");
+    t.answer(false);
+    // A Reload that fails says why, and changes nothing.
+    t.mode(Mode::Down);
+    t.act("e-reload");
+    t.run();
+    let toast = t.cx.update(|_, cx| w::toast_text(cx).to_string());
+    assert!(toast.starts_with("Could not reload it: "), "{toast}");
+    assert_eq!((t.save(), t.name()), ("Changed elsewhere".into(), "Mine too".into()));
+    t.mode(Mode::Up);
+    t.act("e-reload");
+    t.run();
+    assert_eq!((t.save(), t.name(), t.unsaved()), ("Saved".into(), "Theirs".into(), false));
+    t.typed("Ours");
+    t.wait(1300);
+    assert_eq!((t.save(), t.has("f1")), ("Saved".into(), is("Ours", 5)));
+}
+
+#[gpui::test]
+fn a_reload_puts_down_what_is_dragged(cx: &mut TestAppContext) {
+    let mut t = start(cx);
+    let at = |t: &mut T| { let e = t.ed(); let w = e["nodes"].as_array().unwrap().iter().find(|x| x["id"] == "w").unwrap().clone(); (w["x"].as_f64().unwrap(), w["y"].as_f64().unwrap()) };
+    let was = at(&mut t);
+    let z = t.cx.update(|_, cx| edit::zoom(cx));
+    t.cx.update(|_, cx| { edit::node_down(cx, "w"); edit::node_drag(cx, "w", 160.0 * z, 0.0); act("e-reload", "", "", cx); });
+    // Still held while the answer is on its way.
+    t.cx.update(|_, cx| { edit::node_down(cx, "w"); edit::node_drag(cx, "w", 320.0 * z, 0.0); });
+    t.run();
+    t.cx.update(|_, cx| { edit::node_drag(cx, "w", 480.0 * z, 0.0); edit::node_up("w", true, cx); });
+    t.wait(5000);
+    let e = t.ed();
+    assert_eq!((at(&mut t), t.save(), e["canUndo"].clone(), t.has("f1")), (was, "Saved".into(), json!(false), is("Pair", 3)));
+}

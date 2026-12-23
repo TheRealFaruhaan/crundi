@@ -582,6 +582,8 @@ enum Drag { #[default] None, Pan(Point<Pixels>, bool), Node(String, Point<Pixels
 
 fn drag(cx: &mut App, which: &'static str) -> Drag { pwith(cx, |p| p.drag.get(which).cloned().unwrap_or_default()) }
 fn set_drag(cx: &mut App, which: &'static str, x: Drag) { pwith(cx, |p| { p.drag.insert(which, x); }); }
+/// The pointer lets go of what it holds on this canvas ("v" the graph, "e" the editor's).
+pub fn end_drag(cx: &mut App, which: &'static str) { set_drag(cx, which, Drag::None); }
 
 fn origin(cx: &mut App, which: &'static str) -> Point<Pixels> { bounds_in(cx, if which == "v" { "cv-v" } else { "cv-e" }).map(|b| b.origin).unwrap_or_default() }
 fn local(cx: &mut App, which: &'static str, p: Point<Pixels>) -> (f32, f32) { let o = origin(cx, which); (f32::from(p.x - o.x), f32::from(p.y - o.y)) }

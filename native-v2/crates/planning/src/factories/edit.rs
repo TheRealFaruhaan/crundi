@@ -402,13 +402,30 @@ pub fn on_signed_in(cx: &mut App) {
     });
 }
 
+/// The factory as the server has it, in place of what is here (Changed elsewhere).
 fn reload(cx: &mut App) {
+    end_drag(cx);
     let (id, gn) = with(cx, |e| (e.id.clone(), e.gn));
     parts::get(cx, format!("/api/factories/get?id={}", parts::enc(&id)), move |j, cx| {
-        if with(cx, |e| e.gn != gn) || !b(&j, "ok") { return; }
-        with(cx, |e| { e.f = j["factory"].clone(); e.version = n(&j["factory"], "version") as i64; e.validation = j["validation"].clone(); e.past.clear(); e.future.clear(); e.dirty = false; e.save = "saved".into(); });
+        if with(cx, |e| e.gn != gn) { return; }
+        if !b(&j, "ok") { parts::toast_error(cx, &format!("Could not reload it: {}", parts::err_text(&j, "the server did not answer"))); return; }
+        // A step taken up meanwhile is of the old one.
+        end_drag(cx);
+        let waits = with(cx, |e| {
+            e.let_go();
+            e.f = j["factory"].clone(); e.version = n(&j["factory"], "version") as i64; e.validation = j["validation"].clone();
+            e.past.clear(); e.future.clear(); e.last_key.clear();
+            std::mem::take(&mut e.waits)
+        });
         render_model(cx);
+        for then in waits { then(true, cx); }
     });
+}
+
+/// Whatever the pointer holds is put down where it is.
+fn end_drag(cx: &mut App) {
+    parts::end_drag(cx, "e");
+    if let Some(id) = with(cx, |e| { e.conn = None; e.drag.as_ref().map(|d| d.0.clone()) }) { node_up(&id, true, cx); }
 }
 
 /// flash(): a word about what just happened (the shared toast).
@@ -867,7 +884,8 @@ fn add_person(key: &str, cx: &mut App) {
 pub fn act(a: &str, x: &str, y: &str, cx: &mut App) {
     match a {
         "e-back" => leave(cx, super::close_sub),
-        "e-save" => { with(cx, |e| e.dirty = true); save_now(cx, |_, _| {}); }
+        // Retry sends it whatever changed; Ctrl+S ("key") only what did.
+        "e-save" => { if x != "key" { with(cx, |e| if e.state == "ok" { e.dirty = true; }); } save_now(cx, |_, _| {}); }
         "e-reload" => reload(cx),
         "e-undo" => undo(cx),
         "e-redo" => redo(cx),
@@ -1350,7 +1368,7 @@ fn settings_insp(d: &Insp, p: Stateful<Div>, fx: &mut Draw, window: &mut Window,
             .child(tick("e-mrules", "The Manager may set standing rules", d.manager_rules, true, "manager-rules".into()))
             .child(note("hint", d.mrules_hint.clone()))
             .child(tick("e-gk", "A Gatekeeper answers requests first", d.gatekeeper, true, "gatekeeper".into()));
-        if d.gatekeeper { p = p.child(field("Gatekeeper model", "", "A small, cheap model is enough: it follows the Manager's policy and passes the unclear requests on, so the Manager's own conversation stays on the work.", pick_text("e-gkm", model::model_options(&d.gk, false), &d.gk, "gk"))); }
+        if d.gatekeeper { p = p.child(field("Gatekeeper model", "", "A small, cheap model is enough: it follows the Manager's policy and passes the unclear requests on, so the Manager's own conversation stays on the work.", pick_text("e-gkm", model::gatekeeper_options(&d.gk), &d.gk, "gk"))); }
     }
     if d.secrets_on {
         let mut c = div().flex().flex_col().gap(T::SP_6);
@@ -1402,7 +1420,7 @@ fn person_insp(d: &Insp, p: Stateful<Div>, fx: &mut Draw, window: &mut Window, c
     let mut p = issues(p.child(pane_title(if d.manager { "Manager" } else { "Employee" }, true, !d.manager, "Remove from the team", "e-remove-person")), &d.issues, false);
     p = p.child(field("Name", "", "", line("p-name", &d.name, "", false, fx, window, cx)))
         .child(field("Persona", "", "Who they are and how they work. They read it and act as it says. /skill-name names a skill they should use.", skill_text("persona", &d.persona, "", 9, &d.mentions_p, fx, window, cx)))
-        .child(pair(field("Model", "", "", pick_text("e-model", model::model_options(&d.model, true), &d.model, "model")),
+        .child(pair(field("Model", "", "", pick_text("e-model", model::model_options(&d.model), &d.model, "model")),
             field("Effort", "", "", pick_text("e-effort", model::effort_options(&d.effort), &d.effort, "effort"))));
     if !d.manager {
         p = p.child(field("Memory", "", &d.memory_hint, pick("e-memory", vec!["Keeps memory".into(), "Fresh each time".into()], d.memory_i, "memory")))
@@ -1850,7 +1868,7 @@ impl Render for EditView {
                 let m = e.keystroke.modifiers;
                 if !(m.control || m.platform) { return; }
                 match e.keystroke.key.as_str() {
-                    "s" => { fact("e-save", "", "", cx); cx.stop_propagation(); }
+                    "s" => { fact("e-save", "key", "", cx); cx.stop_propagation(); }
                     "z" => { fact(if m.shift { "e-redo" } else { "e-undo" }, "", "", cx); cx.stop_propagation(); }
                     "y" => { fact("e-redo", "", "", cx); cx.stop_propagation(); }
                     _ => {}
@@ -2001,7 +2019,7 @@ mod tests {
         let f: Value = serde_json::from_str(&t).unwrap();
         for p in arr(&f, "roster") {
             let (id, m, e) = (s(p, "id"), s(p, "model"), s(p, "effort"));
-            assert!(model::model_options(&m, true).iter().any(|x| x.0 == m) && model::effort_options(&e).iter().any(|x| x.0 == e));
+            assert!(model::model_options(&m).iter().any(|x| x.0 == m) && model::effort_options(&e).iter().any(|x| x.0 == e));
             assert_eq!(saved(&t, |f| { set_person(f, &id, "model", &m); set_person(f, &id, "effort", &e) }), t);
         }
         assert_eq!(saved(&t, |f| set_setting(f, "gk", "fable")), t);
@@ -2009,11 +2027,13 @@ mod tests {
         assert_eq!(saved(&t, |f| set_person(f, "lead", "model", "")), swap(&t, "claude-next-7", ""));
     }
 
-    // (A figure of 16 or 17 digits can move in its last one: serde_json reads
-    // exactly only with its `float_roundtrip`, set in the workspace's Cargo.toml.)
+    // (A figure of 16 or 17 digits moves in its last one without serde_json's
+    // `float_roundtrip`, set in the workspace's Cargo.toml.)
     #[test]
     fn numbers_keep_their_text() {
-        for x in ["0.1", "123.456", "10.5", "-0.25", "1797804270000", "9007199254740991", "0.3333333333333333", "1e+21"] {
+        for x in ["0.1", "123.456", "10.5", "-0.25", "1797804270000", "9007199254740991", "0.3333333333333333", "1e+21", 
+            // (Of 17, as the web writes them.)
+            "0.32931231385160487", "1.2283650023671424", "372.24581358378384", "15257.319223611279", "0.058622805556335325", "1.1107390929491308", "153.57160020221752", "13779.507813028342", "0.010486600575400762", "1.1837265808490722", "20.997207109374017", "18813.403609994388", "0.20893463528405198", "7.0070292633715106"] {
             let t = format!("{{\"x\":{x}}}");
             let v: Value = serde_json::from_str(&t).unwrap();
             assert_eq!(v.to_string(), t);

@@ -30,7 +30,7 @@ gpui-kit-assets = "=0.10.0"
 cef = "=156.4.0"
 futures = "0.3"
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 tungstenite = { version = "0.27", features = ["rustls-tls-webpki-roots"] }
 ureq = "3"
 gethostname = "1"

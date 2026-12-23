@@ -92,8 +92,8 @@ pub fn needs_you(r: &Value) -> bool {
 }
 pub fn badge(runs: &[Value]) -> String { let n = runs.iter().filter(|r| needs_you(r)).count(); if n == 0 { String::new() } else { n.to_string() } }
 
-pub const ACTIVE: [&str; 6] = ["starting", "running", "waiting", "paused", "crashed", "finishing"];
-pub fn is_active(r: &Value) -> bool { ACTIVE.contains(&s(r, "status").as_str()) }
+/// The run is going (it holds its project).
+pub fn is_active(r: &Value) -> bool { crundi_core::flow::live::active(&s(r, "status")) }
 
 /// pausedText(): who paused it and whether it carries on by itself.
 pub fn paused_text(p: &Value) -> String {
@@ -771,11 +771,15 @@ pub fn new_employee(tpl: Option<&Value>, f: &Value, skills: Option<&[String]>) -
         "skills": tskills, "presets": tpl.map(|t| t["presets"].clone()).filter(|d| d.is_array()).unwrap_or(json!([])) })
 }
 
-/// The models to choose from, (value, label): Default for a person, and a
+/// The models a person can have, (value, label): Default first, and last a
 /// saved value this client does not know, shown and kept (convert.js
 /// modelOptions). The value is the text, never a place in this list.
-pub fn model_options(value: &str, blank: bool) -> Vec<(String, String)> {
-    known([("", "Default"), ("fable", "Fable"), ("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku")].into_iter().skip(!blank as usize), value)
+pub fn model_options(value: &str) -> Vec<(String, String)> {
+    known([("", "Default"), ("fable", "Fable"), ("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku")].into_iter(), value)
+}
+/// The Gatekeeper's, the small ones first (Inspector.jsx).
+pub fn gatekeeper_options(value: &str) -> Vec<(String, String)> {
+    known([("haiku", "Haiku"), ("sonnet", "Sonnet"), ("opus", "Opus"), ("fable", "Fable")].into_iter(), value)
 }
 /// The same for a person's effort.
 pub fn effort_options(value: &str) -> Vec<(String, String)> {
@@ -957,11 +961,11 @@ mod tests {
     #[test]
     fn models_and_efforts() {
         let v = |l: Vec<(String, String)>| l.into_iter().map(|x| format!("{}={}", x.0, x.1)).collect::<Vec<_>>().join(" ");
-        assert_eq!(v(model_options("fable", true)), "=Default fable=Fable opus=Opus sonnet=Sonnet haiku=Haiku");
-        assert_eq!(v(model_options("haiku", false)), "fable=Fable opus=Opus sonnet=Sonnet haiku=Haiku");
-        assert_eq!(v(model_options("claude-next-7", false)), "fable=Fable opus=Opus sonnet=Sonnet haiku=Haiku claude-next-7=claude-next-7");
+        assert_eq!(v(model_options("fable")), "=Default fable=Fable opus=Opus sonnet=Sonnet haiku=Haiku");
+        assert_eq!(v(gatekeeper_options("fable")), "haiku=Haiku sonnet=Sonnet opus=Opus fable=Fable");
+        assert_eq!(v(gatekeeper_options("claude-next-7")), "haiku=Haiku sonnet=Sonnet opus=Opus fable=Fable claude-next-7=claude-next-7");
         assert_eq!(v(effort_options("ultra")), "=Default low=low medium=medium high=high xhigh=xhigh max=max ultra=ultra");
-        assert_eq!(model_options("", true).len(), 5);
+        assert_eq!(model_options("").len(), 5);
     }
 
     #[test]
