@@ -6,6 +6,7 @@
 //! the person is typing); a size probe; the server calls and timers; and the
 //! graph canvas (React Flow's: steps, connections, Controls, MiniMap).
 
+use super::store::Shared;
 use crundi_theme::{IconName, T};
 use crundi_widgets as w;
 use gpui::{prelude::FluentBuilder as _, *};
@@ -82,19 +83,19 @@ pub fn err_text(r: &Value, fallback: &str) -> String { let e = super::model::s(r
 
 /// A GET; `done` gets the JSON, or {ok:false, error} when it failed; the window is drawn again after.
 pub fn get(cx: &mut App, path: String, done: impl FnOnce(Value, &mut App) + 'static) {
-    crundi_shell::call(cx, move |api| api.get(&path), move |r, cx| { done(r.unwrap_or_else(|e| json!({ "ok": false, "error": e })), cx); super::bump(cx); });
+    crundi_shell::call(cx, move |api| api.get(&path), move |r, cx| { done(r.unwrap_or_else(|e| json!({ "ok": false, "error": e })), cx); super::publish(cx); });
 }
 /// A POST; the same.
 pub fn post(cx: &mut App, path: &str, body: Value, done: impl FnOnce(Value, &mut App) + 'static) {
     let path = path.to_string();
-    crundi_shell::call(cx, move |api| api.post(&path, &body), move |r, cx| { done(r.unwrap_or_else(|e| json!({ "ok": false, "error": e })), cx); super::bump(cx); });
+    crundi_shell::call(cx, move |api| api.post(&path, &body), move |r, cx| { done(r.unwrap_or_else(|e| json!({ "ok": false, "error": e })), cx); super::publish(cx); });
 }
 
 /// After `ms`, on the UI thread (then drawn again).
 pub fn after(cx: &mut App, ms: u64, f: impl FnOnce(&mut App) + 'static) {
     cx.spawn(async move |cx: &mut AsyncApp| {
         cx.background_executor().timer(std::time::Duration::from_millis(ms)).await;
-        let _ = cx.update(|cx| { f(cx); super::bump(cx); });
+        let _ = cx.update(|cx| { f(cx); super::publish(cx); });
     }).detach();
 }
 
@@ -104,7 +105,7 @@ pub fn after(cx: &mut App, ms: u64, f: impl FnOnce(&mut App) + 'static) {
 pub fn with_window(cx: &mut App, f: impl FnOnce(&mut Window, &mut App) + 'static) {
     cx.defer(move |cx| {
         if let Some(h) = cx.active_window().or_else(|| cx.windows().first().copied()) { let _ = h.update(cx, |_, window, cx| f(window, cx)); }
-        super::bump(cx);
+        super::publish(cx);
     });
 }
 pub fn toast(cx: &mut App, text: &str) { let t = text.to_string(); with_window(cx, move |w, cx| w::toast(w, cx, t, w::Toast::Info)); }
@@ -115,27 +116,17 @@ pub fn toast_error(cx: &mut App, text: &str) { let t = text.to_string(); with_wi
 pub fn confirm(cx: &mut App, title: &str, message: &str, ok: &str, danger: bool, then: impl FnOnce(bool, &mut App) + 'static) {
     let a = w::Ask { title: title.to_string().into(), message: message.to_string().into(), ok: ok.to_string().into(), danger, prompt: None, placeholder: "".into() };
     let then = Rc::new(RefCell::new(Some(then)));
-    with_window(cx, move |window, cx| w::ask_confirm(window, cx, a, move |ok, _, cx| { if let Some(t) = then.borrow_mut().take() { t(ok, cx); } super::bump(cx); }));
+    with_window(cx, move |window, cx| w::ask_confirm(window, cx, a, move |ok, _, cx| { if let Some(t) = then.borrow_mut().take() { t(ok, cx); } super::publish(cx); }));
 }
 /// A prompt for a line of text: `then(Some(text))` on OK.
 pub fn prompt(cx: &mut App, title: &str, message: &str, value: &str, ok: &str, then: impl FnOnce(Option<String>, &mut App) + 'static) {
     let a = w::Ask { title: title.to_string().into(), message: message.to_string().into(), ok: ok.to_string().into(), danger: false, prompt: Some(value.to_string()), placeholder: "".into() };
     let then = Rc::new(RefCell::new(Some(then)));
-    with_window(cx, move |window, cx| w::ask(window, cx, a, move |r, _, cx| { if let Some(t) = then.borrow_mut().take() { t(r, cx); } super::bump(cx); }));
+    with_window(cx, move |window, cx| w::ask(window, cx, a, move |r, _, cx| { if let Some(t) = then.borrow_mut().take() { t(r, cx); } super::publish(cx); }));
 }
 
-/// Small saved settings of the area (the web's localStorage; the Slint client's planning.json).
-pub mod prefs {
-    use serde_json::Value;
-    fn path() -> std::path::PathBuf { crundi_core::store::config_dir().join("planning.json") }
-    fn all() -> Value { std::fs::read_to_string(path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(Value::Object(Default::default())) }
-    pub fn get(k: &str) -> String { all().get(k).and_then(|v| v.as_str()).unwrap_or("").to_string() }
-    pub fn set(k: &str, v: &str) {
-        let mut a = all();
-        a[k] = Value::String(v.to_string());
-        let _ = std::fs::write(path(), a.to_string());
-    }
-}
+/// Small saved settings of the area (the web's localStorage).
+pub use crate::util::prefs;
 
 // ─── Text fields, one per key ───
 
@@ -147,8 +138,11 @@ enum Box_ { Line(Entity<w::InputState>), Area(Entity<w::TextareaState>) }
 
 struct FieldState { b: Box_, synced: String, _sub: Subscription }
 
-/// The store's share of the parts (`Fx::p`): the text fields, the sizes the
-/// probes saw, the canvases' pointer and focus, the parsed paths.
+/// What drawing keeps between two draws, for every screen: the text fields,
+/// the sizes the probes saw, the canvases' pointer and focus, the dialogs'
+/// focus and scroll, the parsed paths. An entity of its own that never
+/// notifies: what of it shows (the '/' menu, a width) is in the parts
+/// (store.rs).
 #[derive(Default)]
 pub struct P {
     fields: HashMap<String, FieldState>,
@@ -164,6 +158,19 @@ pub struct P {
     /// Pastes taken first in the fields whose key starts with a prefix
     /// (the change request's files: on_paste).
     paste: Vec<(String, OnPaste)>,
+    /// The dialogs' focus and scroll.
+    dialogs: HashMap<&'static str, (FocusHandle, ScrollHandle)>,
+    /// The last ask for the keys that was heard, by dialog (`asked`).
+    asked: HashMap<&'static str, u64>,
+}
+
+impl P {
+    /// A dialog's focus and scroll, made on its first draw.
+    pub fn dialog(&mut self, id: &'static str, cx: &mut App) -> (FocusHandle, ScrollHandle) {
+        self.dialogs.entry(id).or_insert_with(|| (cx.focus_handle(), ScrollHandle::new())).clone()
+    }
+    /// A dialog's first box is given the keys once for each ask (its number).
+    pub fn asked(&mut self, id: &'static str, n: u64) -> bool { n != 0 && self.asked.insert(id, n) != Some(n) }
 }
 
 /// A paste in any field whose key starts with `prefix` goes to `f` first.
@@ -176,16 +183,16 @@ fn paste_for(p: &P, key: &str) -> Option<OnPaste> { p.paste.iter().find(|(k, _)|
 
 /// The '/' menu: under which field, where the "/query" starts (a byte
 /// offset of its query), the skills it offers and the one the keys are on.
-#[derive(Clone, Default, Debug)]
+#[derive(Clone, Default, PartialEq, Debug)]
 pub struct Slash { pub key: String, pub start: usize, pub items: Vec<(String, String)>, pub at: usize }
 
 /// The parts' state, from a handler.
-pub fn pwith<R>(cx: &mut App, f: impl FnOnce(&mut P) -> R) -> R { super::with_fx(cx, |x| f(&mut x.p)) }
+pub fn pwith<R>(cx: &mut App, f: impl FnOnce(&mut P) -> R) -> R { super::store::handles(cx).fields.update(cx, |p, _| f(p)) }
 
 fn fire(key: &str, v: String, cx: &mut App) {
     let on = pwith(cx, |p| { if let Some(x) = p.fields.get_mut(key) { x.synced = v.clone(); } p.on.get(key).cloned() });
     if let Some(on) = on { on(v, cx); }
-    super::bump(cx);
+    super::publish(cx);
 }
 
 /// What a field does with its text: on every change, or only on Enter and leaving it.
@@ -207,7 +214,7 @@ pub fn line(p: &mut P, key: &str, value: &str, placeholder: &str, mono: bool, ma
                 match ev {
                     w::InputEvent::Change if commit == Commit::Change => fire(&k, v, cx),
                     w::InputEvent::PressEnter { .. } | w::InputEvent::Blur if commit == Commit::Leave => fire(&k, v, cx),
-                    w::InputEvent::PressEnter { .. } => { let on = pwith(cx, |p| p.on.get(&format!("{k}#enter")).cloned()); if let Some(on) = on { on(v, cx); super::bump(cx); } }
+                    w::InputEvent::PressEnter { .. } => { let on = pwith(cx, |p| p.on.get(&format!("{k}#enter")).cloned()); if let Some(on) = on { on(v, cx); super::publish(cx); } }
                     _ => {}
                 }
             });
@@ -329,7 +336,7 @@ fn look(key: &str, cx: &mut App) {
         };
         was.map(|m| (m.key, m.start, m.items.len())) != p.slash.as_ref().map(|m| (m.key.clone(), m.start, m.items.len()))
     });
-    if changed { super::bump(cx); }
+    if changed { super::publish(cx); }
 }
 
 /// The query of a "/skill" being typed before the caret: (where it starts, what it is so far).
@@ -344,12 +351,12 @@ pub fn slash_query(text: &str, caret: usize) -> Option<(usize, String)> {
 }
 
 fn close_slash(key: &str, cx: &mut App) {
-    if pwith(cx, |p| { let open = p.slash.as_ref().is_some_and(|m| m.key == key); if open { p.slash = None; } open }) { super::bump(cx); }
+    if pwith(cx, |p| { let open = p.slash.as_ref().is_some_and(|m| m.key == key); if open { p.slash = None; } open }) { super::publish(cx); }
 }
 
 fn slash_move(key: &str, by: i32, cx: &mut App) {
     pwith(cx, |p| if let Some(m) = p.slash.as_mut().filter(|m| m.key == key) { let n = m.items.len() as i32; m.at = ((m.at as i32 + by).rem_euclid(n.max(1))) as usize; });
-    super::bump(cx);
+    super::publish(cx);
 }
 
 /// pick(): the skill's name (and a space) in place of what was typed after the slash.
@@ -417,13 +424,13 @@ pub fn bounds_of(p: &P, key: &'static str) -> Option<Bounds<Pixels>> { p.sizes.g
 pub fn bounds_in(cx: &mut App, key: &'static str) -> Option<Bounds<Pixels>> { pwith(cx, |p| bounds_of(p, key)) }
 
 /// Fills its parent (put it in a relative box) and reports the parent's
-/// bounds to the store when they change.
-pub fn probe(st: Entity<super::Fx>, key: &'static str, changed: impl Fn(Bounds<Pixels>, &mut App) + 'static) -> impl IntoElement {
+/// bounds to the fields' entity when they change.
+pub fn probe(st: Entity<P>, key: &'static str, changed: impl Fn(Bounds<Pixels>, &mut App) + 'static) -> impl IntoElement {
     canvas(move |b, _w, cx| {
-        let old = st.update(cx, |x, _| x.p.sizes.insert(key, b));
+        let old = st.update(cx, |p, _| p.sizes.insert(key, b));
         if old.map(|o| o.size != b.size).unwrap_or(true) {
             let changed = Rc::new(changed);
-            cx.defer(move |cx| { changed(b, cx); super::bump(cx); });
+            cx.defer(move |cx| { changed(b, cx); super::publish(cx); });
         }
     }, |_, _, _, _| {}).absolute().top_0().left_0().size_full()
 }
@@ -515,21 +522,23 @@ fn token_color(k: &str) -> Hsla { match k { "blocked" => T::yellow(), "ask" | "w
 
 // ─── The graph canvas ───
 
-/// What a canvas shows and how it answers.
+/// What a canvas shows.
+#[derive(Clone, Default, PartialEq, Debug)]
 pub struct Canvas {
     pub which: &'static str,
-    pub nodes: Vec<Node>,
-    pub edges: Vec<Edge>,
+    pub nodes: Shared<Vec<Node>>,
+    pub edges: Shared<Vec<Edge>>,
     pub zoom: f32, pub pan_x: f32, pub pan_y: f32,
     pub editable: bool,
     pub minimap: bool,
     pub controls_top: bool,
     pub bounds: (f32, f32, f32, f32),
     pub conn: Option<String>,
-    pub cb: Rc<CanvasCalls>,
+    /// Its own size, as last drawn: only what is on screen is built.
+    pub size: (f32, f32),
 }
 
-/// The canvas's calls (canvas coordinates: from its top left).
+/// How it answers: the canvas's calls (canvas coordinates: from its top left).
 pub struct CanvasCalls {
     pub size: Box<dyn Fn(f32, f32, &mut App)>,
     pub pan: Box<dyn Fn(f32, f32, &mut App)>,
@@ -609,11 +618,15 @@ fn on_screen(x: f32, y: f32, w: f32, h: f32, cw: f32, ch: f32) -> bool {
     x + w >= -m && y + h >= -m && x <= cw + m && y <= ch + m
 }
 
-pub fn canvas_view(p: &mut P, st: Entity<super::Fx>, c: Canvas, window: &mut Window, cx: &mut App) -> AnyElement {
+/// The size a canvas last had (0, 0: not drawn yet).
+pub fn canvas_size(p: &P, which: &str) -> (f32, f32) {
+    bounds_of(p, if which == "v" { "cv-v" } else { "cv-e" }).map(|b| (f32::from(b.size.width), f32::from(b.size.height))).unwrap_or((0.0, 0.0))
+}
+
+pub fn canvas_view(p: &mut P, st: Entity<P>, c: &Canvas, cb: Rc<CanvasCalls>, window: &mut Window, cx: &mut App) -> AnyElement {
     let which = c.which;
     let (z, pxx, pyy) = (c.zoom, c.pan_x, c.pan_y);
     let fh = p.focus.entry(which).or_insert_with(|| cx.focus_handle()).clone();
-    let cb = c.cb.clone();
     let probe_key: &'static str = if which == "v" { "cv-v" } else { "cv-e" };
     let mut root = div().id(("fx-canvas", if which == "v" { 0usize } else { 1 })).relative().size_full().min_h_0().min_w_0().overflow_hidden().bg(T::bg())
         .track_focus(&fh)
@@ -628,7 +641,7 @@ pub fn canvas_view(p: &mut P, st: Entity<super::Fx>, c: Canvas, window: &mut Win
                 let d = e.delta.pixel_delta(window.line_height());
                 let (mx, my) = local(cx, which, e.position);
                 (cb.zoom)(f32::from(d.y), mx, my, cx);
-                super::bump(cx);
+                super::publish(cx);
             } })
             // A touchpad's pinch zooms about its centre (the owner, 18 Nov): the
             // wheel's zoom is exp(d × 0.0025), so a pinch's scale is that d.
@@ -636,18 +649,18 @@ pub fn canvas_view(p: &mut P, st: Entity<super::Fx>, c: Canvas, window: &mut Win
                 let (mx, my) = local(cx, which, e.position);
                 (cb.zoom)((1.0 + e.delta).max(0.05).ln() / 0.0025, mx, my, cx);
                 cx.stop_propagation();
-                super::bump(cx);
+                super::publish(cx);
             } })
             .on_key_down({ let cb = cb.clone(); move |e, _w, cx| {
                 let k = e.keystroke.key.as_str();
-                if k == "delete" || k == "backspace" { (cb.key)("delete", cx); super::bump(cx); } else if k == "escape" { (cb.key)("escape", cx); super::bump(cx); }
+                if k == "delete" || k == "backspace" { (cb.key)("delete", cx); super::publish(cx); } else if k == "escape" { (cb.key)("escape", cx); super::publish(cx); }
             } })
             .on_mouse_move(move |e, _w, cx| {
                 if e.pressed_button != Some(MouseButton::Left) { return; }
                 match drag(cx, which) {
-                    Drag::Pan(p, _) => { let dx = f32::from(e.position.x - p.x); let dy = f32::from(e.position.y - p.y); set_drag(cx, which, Drag::Pan(e.position, true)); (cb1.pan)(dx, dy, cx); super::bump(cx); }
-                    Drag::Node(id, p, _) => { let dx = f32::from(e.position.x - p.x); let dy = f32::from(e.position.y - p.y); set_drag(cx, which, Drag::Node(id.clone(), p, true)); (cb1.node_drag)(&id, dx, dy, cx); super::bump(cx); }
-                    Drag::Handle(n, h) => { let (x, y) = local(cx, which, e.position); (cb1.handle_drag)(&n, &h, x, y, cx); super::bump(cx); }
+                    Drag::Pan(p, _) => { let dx = f32::from(e.position.x - p.x); let dy = f32::from(e.position.y - p.y); set_drag(cx, which, Drag::Pan(e.position, true)); (cb1.pan)(dx, dy, cx); super::publish(cx); }
+                    Drag::Node(id, p, _) => { let dx = f32::from(e.position.x - p.x); let dy = f32::from(e.position.y - p.y); set_drag(cx, which, Drag::Node(id.clone(), p, true)); (cb1.node_drag)(&id, dx, dy, cx); super::publish(cx); }
+                    Drag::Handle(n, h) => { let (x, y) = local(cx, which, e.position); (cb1.handle_drag)(&n, &h, x, y, cx); super::publish(cx); }
                     _ => {}
                 }
             })
@@ -659,7 +672,7 @@ pub fn canvas_view(p: &mut P, st: Entity<super::Fx>, c: Canvas, window: &mut Win
                     _ => {}
                 }
                 set_drag(cx, which, Drag::None);
-                super::bump(cx);
+                super::publish(cx);
             } });
     }
     // Connections, under the steps.
@@ -667,7 +680,7 @@ pub fn canvas_view(p: &mut P, st: Entity<super::Fx>, c: Canvas, window: &mut Win
     let conn = c.conn.clone();
     let ow = which;
     // Only what is on screen is built and painted (the canvas's last size).
-    let (vw, vh) = bounds_of(p, probe_key).map(|b| (f32::from(b.size.width), f32::from(b.size.height))).unwrap_or((0.0, 0.0));
+    let (vw, vh) = c.size;
     // Each connection's path, parsed once per layout (kept in the store).
     let paths: Vec<(Rc<Parsed>, Rc<Parsed>)> = edges.iter().map(|e| (parsed(&mut p.parsed, &e.path), parsed(&mut p.parsed, &e.arrow))).collect();
     let conn_path = conn.as_ref().map(|c| parsed(&mut p.parsed, c));
@@ -691,7 +704,7 @@ pub fn canvas_view(p: &mut P, st: Entity<super::Fx>, c: Canvas, window: &mut Win
     for (i, n) in c.nodes.iter().enumerate() {
         // A step's pill and badge stick out above and right of it: a margin.
         if !on_screen(n.x * z + pxx, n.y * z + pyy, n.w * z, n.h * z, vw, vh) { continue; }
-        root = root.child(node_view(i, n, &c, window, cx));
+        root = root.child(node_view(i, n, c, &cb, window, cx));
     }
     // Edge labels: a click picks the connection.
     for (i, e) in c.edges.iter().enumerate() {
@@ -713,12 +726,12 @@ pub fn canvas_view(p: &mut P, st: Entity<super::Fx>, c: Canvas, window: &mut Win
                 .bg(if e.sel { T::accent() } else { T::border() }).hover(|d| d.bg(T::accent()))
         };
         root = root.child(el.cursor_pointer().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(move |_, _, cx| { (cbe.edge)(&id, cx); super::bump(cx); }));
+            .on_click(move |_, _, cx| { (cbe.edge)(&id, cx); super::publish(cx); }));
     }
     // Controls: zoom in, out, fit (bottom left; top left on a narrow editor).
     let ctl = |id: &'static str, icon: IconName, tip: &'static str, k: &'static str| {
         let cb = cb.clone();
-        w::icon_button(id, icon, tip).on_click(move |_, _, cx| { (cb.control)(k, cx); super::bump(cx); })
+        w::icon_button(id, icon, tip).on_click(move |_, _, cx| { (cb.control)(k, cx); super::publish(cx); })
     };
     let controls = div().absolute().left(T::SP_12).when(c.controls_top, |d| d.top(T::SP_12)).when(!c.controls_top, |d| d.bottom(T::SP_12))
         .flex().flex_col().rounded(T::R_FIELD).border_1().border_color(T::border()).bg(T::bg_card())
@@ -733,10 +746,10 @@ pub fn canvas_view(p: &mut P, st: Entity<super::Fx>, c: Canvas, window: &mut Win
         let (mw, mh) = (f32::from(T::FACTORIES_MINI_W), f32::from(T::FACTORIES_MINI_H));
         let s = (mw / bw).min(mh / bh.max(1.0));
         let (ox, oy) = ((mw - bw * s) / 2.0, (mh - bh * s) / 2.0);
-        let (cw, ch) = bounds_of(p, probe_key).map(|b| (f32::from(b.size.width), f32::from(b.size.height))).unwrap_or((0.0, 0.0));
+        let (cw, ch) = c.size;
         let mut m = div().id(("fx-mini", if which == "v" { 0usize } else { 1 })).absolute().right(T::SP_12).bottom(T::SP_12).w(T::FACTORIES_MINI_W).h(T::FACTORIES_MINI_H)
             .rounded(T::R_FIELD).border_1().border_color(T::border()).bg(T::bg_secondary()).overflow_hidden().cursor_pointer();
-        for n in &c.nodes {
+        for n in c.nodes.iter() {
             m = m.child(div().absolute().left(px(ox + (n.x - bx) * s)).top(px(oy + (n.y - by) * s)).w(px(n.w * s)).h(px(n.h * s)).rounded(T::SP_2)
                 .bg(if n.bad { T::red() } else if n.active { T::green() } else if n.visited { T::factories_green_ring() } else { T::factories_slate_edge() }));
         }
@@ -747,21 +760,21 @@ pub fn canvas_view(p: &mut P, st: Entity<super::Fx>, c: Canvas, window: &mut Win
             let o = bounds_in(cx, probe_key).map(|b| b.origin + point(b.size.width - T::SP_12 - T::FACTORIES_MINI_W, b.size.height - T::SP_12 - T::FACTORIES_MINI_H)).unwrap_or_default();
             (bx + (f32::from(p.x - o.x) - ox) / s, by + (f32::from(p.y - o.y) - oy) / s)
         };
-        m = m.on_mouse_down(MouseButton::Left, move |e, _, cx| { cx.stop_propagation(); set_drag(cx, which, Drag::Mini); let (x, y) = at(e.position, cx); (cbm.mini)(x, y, cx); super::bump(cx); })
-            .on_mouse_move({ let cb = cb.clone(); move |e, _, cx| { if e.pressed_button == Some(MouseButton::Left) && matches!(drag(cx, which), Drag::Mini) { let (x, y) = at(e.position, cx); (cb.mini)(x, y, cx); super::bump(cx); } } });
+        m = m.on_mouse_down(MouseButton::Left, move |e, _, cx| { cx.stop_propagation(); set_drag(cx, which, Drag::Mini); let (x, y) = at(e.position, cx); (cbm.mini)(x, y, cx); super::publish(cx); })
+            .on_mouse_move({ let cb = cb.clone(); move |e, _, cx| { if e.pressed_button == Some(MouseButton::Left) && matches!(drag(cx, which), Drag::Mini) { let (x, y) = at(e.position, cx); (cb.mini)(x, y, cx); super::publish(cx); } } });
         root = root.child(m);
     }
     root.into_any_element()
 }
 
 /// One step (.ff-node), at the canvas's zoom.
-fn node_view(i: usize, n: &Node, c: &Canvas, _window: &mut Window, _cx: &mut App) -> AnyElement {
+fn node_view(i: usize, n: &Node, c: &Canvas, cb: &Rc<CanvasCalls>, _window: &mut Window, _cx: &mut App) -> AnyElement {
     let z = c.zoom;
     let which = c.which;
     let (x, y) = (n.x * z + c.pan_x, n.y * z + c.pan_y);
     let border = if n.sel { T::accent() } else if n.active { T::green() } else if n.bad { T::red() } else if n.visited { T::factories_green_ring() } else { T::border() };
     let id = n.id.clone();
-    let cb = c.cb.clone();
+    let cb = cb.clone();
     let editable = c.editable;
     let pad = T::SP_10 * z;
     let body_h = T::SP_16 * z * n.lines as f32;
@@ -825,7 +838,7 @@ fn node_view(i: usize, n: &Node, c: &Canvas, _window: &mut Window, _cx: &mut App
     card.on_mouse_down(MouseButton::Left, move |e, _, cx| {
         cx.stop_propagation();
         set_drag(cx, which, Drag::Node(id2.clone(), e.position, false));
-        if editable { (cbd.node_down)(&id2, cx); super::bump(cx); }
+        if editable { (cbd.node_down)(&id2, cx); super::publish(cx); }
     }).into_any_element()
 }
 

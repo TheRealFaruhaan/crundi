@@ -9,12 +9,17 @@
 //! server's validateFactory), so its issues show at once; the Dry run walks
 //! the flow with the server's engine (engine.rs) without Claude; typing "/"
 //! in a question, a prompt, the description or a persona offers the skills.
+//! What is drawn (store.rs): `EditView` places the bar, the palette, the
+//! canvas and the pane, each a view of its own: moving the canvas or a step
+//! draws the canvas, a name typed draws the pane, the bar and that step.
+//!
 //! Narrow (the web's phone): no palette; Add, Edit, Team, Issues and Dry run
 //! are a bar at the bottom, each opening its pane as a sheet over the canvas.
 
 use super::model::{self, arr, b, n, s, Rect};
 use super::parts::{self, btn, field, note, sub, Check, CrSec, Edge, Issue, Node, Opt, Out, Person};
-use super::{act as fact, edit_field, Fx};
+use super::store::{self, EditStore, Leaf, Part, Shared};
+use super::{act as fact, edit_field};
 use crundi_theme::{IconName, T};
 use crundi_widgets as w;
 use gpui::{prelude::FluentBuilder as _, *};
@@ -73,6 +78,8 @@ pub(crate) struct E {
     roster_sel: Option<String>,
     roster_add_to: Option<String>,
     skills: Vec<(String, String, String)>,
+    /// Each skill once, by name (uniqueSkills): what "/" offers.
+    known: Shared<Vec<(String, String)>>,
     secrets: Option<Vec<Value>>,
     z: f32, px: f32, py: f32, cw: f32, ch: f32,
     fitted: bool,
@@ -81,7 +88,6 @@ pub(crate) struct E {
     save_gen: u64,
     /// The narrow editor's first draw closed its sheet (the web starts a phone with no tab).
     phone_seen: bool,
-    insp_key: String,
     state: String,
     error: String,
     rects: HashMap<String, Rect>,
@@ -93,7 +99,9 @@ pub(crate) struct E {
     phone: bool,
     /// The Dry run (DryRun.jsx): the run being walked, what is answered for
     /// whoever has the work, the notes, the last refusal, the log.
-    run: Option<Value>,
+    run: Option<Shared<Value>>,
+    /// The factory it walks, as its pane shows it.
+    dry_f: Shared<Value>,
     dry_answers: serde_json::Map<String, Value>,
     dry_notes: serde_json::Map<String, Value>,
     dry_err: String,
@@ -102,18 +110,14 @@ pub(crate) struct E {
     dry_tree: u64,
     // What it shows.
     ed: Ed,
-    nodes: Vec<Node>,
-    edges: Vec<Edge>,
-    people: Vec<Opt>,
-    insp: Option<Insp>,
+    nodes: Shared<Vec<Node>>,
+    edges: Shared<Vec<Edge>>,
+    people: Shared<Vec<Opt>>,
+    insp: Option<Shared<Insp>>,
 }
 
 pub(crate) fn blank() -> E { E { z: 1.0, ..Default::default() } }
-fn with<R>(cx: &mut App, f: impl FnOnce(&mut E) -> R) -> R { super::with_fx(cx, |x| f(&mut x.e)) }
-/// While drawing: the editor's state and the tab's, from the store being drawn.
-fn re<R>(fx: &mut Fx, f: impl FnOnce(&mut E) -> R) -> R { f(&mut fx.e) }
-#[allow(dead_code)]
-fn rf<R>(fx: &mut Fx, f: impl FnOnce(&mut super::F) -> R) -> R { f(&mut fx.f) }
+fn with<R>(cx: &mut App, f: impl FnOnce(&mut E) -> R) -> R { store::handles(cx).edit.update(cx, |x, _| f(&mut x.e)) }
 
 fn data() -> Value { serde_json::from_str(super::data::DATA).unwrap_or(Value::Null) }
 const EDIT_TOOLS: [&str; 4] = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
@@ -124,12 +128,14 @@ pub fn reset(cx: &mut App) {
     if open && dirty { save_now(cx, |_, _| {}); }
     reset_quiet(cx);
 }
-pub fn reset_quiet(cx: &mut App) { with(cx, |e| { let (cw, ch) = (e.cw, e.ch); *e = E { z: 1.0, cw, ch, ..Default::default() }; }); }
+/// Nothing open.
+pub fn reset_quiet(cx: &mut App) { let e = with(cx, |e| E { z: 1.0, cw: e.cw, ch: e.ch, gn: e.gn + 1, ..Default::default() }); store::show_edit(e, cx); }
 pub fn zoom(cx: &mut App) -> f32 { with(cx, |e| e.z) }
 
 /// mountEditor(): load the factory, then the skills and the secrets.
 pub fn open(id: &str, cx: &mut App) {
-    let gn = with(cx, |e| { let (cw, ch, g2) = (e.cw, e.ch, e.gn + 1); *e = E { open: true, id: id.to_string(), z: 1.0, cw, ch, tab: "edit".into(), save: "saved".into(), state: "loading".into(), gn: g2, ..Default::default() }; g2 });
+    let (cw, ch, gn) = with(cx, |e| (e.cw, e.ch, e.gn + 1));
+    store::show_edit(E { open: true, id: id.to_string(), z: 1.0, cw, ch, tab: "edit".into(), save: "saved".into(), state: "loading".into(), gn, ..Default::default() }, cx);
     parts::pwith(cx, |p| parts::forget(p, "ed|"));
     push_ed(cx);
     parts::get(cx, format!("/api/factories/get?id={}", parts::enc(id)), move |j, cx| {
@@ -146,7 +152,9 @@ pub fn open(id: &str, cx: &mut App) {
     parts::get(cx, "/api/skills".into(), move |j, cx| {
         if with(cx, |e| e.gn != gn) { return; }
         let list: Vec<(String, String, String)> = arr(&j, "skills").iter().map(|x| (s(x, "name"), s(x, "description"), s(x, "scope"))).collect();
-        with(cx, |e| e.skills = list);
+        let mut known: Vec<(String, String)> = vec![];
+        for (nm, d, _) in &list { if !known.iter().any(|x| x.0 == *nm) { known.push((nm.clone(), d.clone())); } }
+        with(cx, |e| { e.skills = list; e.known.put(known); });
         render_model(cx);
     });
     super::caps(cx, move |c, cx| {
@@ -246,14 +254,8 @@ fn push_ed(cx: &mut App) {
     });
 }
 
-/// uniqueSkills: each skill once, by name (name, description).
-fn known_skills(cx: &mut App) -> Vec<(String, String)> {
-    let mut out: Vec<(String, String)> = vec![];
-    for (nm, d, _) in with(cx, |e| e.skills.clone()) { if !out.iter().any(|x| x.0 == nm) { out.push((nm, d)); } }
-    out
-}
 fn mentions(cx: &mut App, text: &str) -> Vec<Check> {
-    let known = known_skills(cx);
+    let known = with(cx, |e| e.known.clone());
     model::mentions(text).into_iter().map(|m| { let k = known.iter().find(|x| x.0 == m); Check { id: m.clone(), label: m, sub: k.map(|x| x.1.clone()).unwrap_or_default(), on: k.is_some(), enabled: true } }).collect()
 }
 
@@ -323,10 +325,11 @@ fn render_model(cx: &mut App) {
     let people: Vec<Opt> = arr(&f, "roster").iter().filter(|r| s(r, "id") != "manager").map(|r| Opt { id: s(r, "id"), label: { let x = s(r, "name"); if x.is_empty() { "Unnamed".into() } else { x } } }).collect();
     let fit_now = with(cx, |e| { e.rects = rects; e.outs = outs_of; !e.fitted && e.cw > 0.0 });
     if fit_now { let (cw, ch) = with(cx, |e| (e.cw, e.ch)); let (z, px, py) = model::fit(bounds, cw, ch, 0.15, 0.15, 1.0); with(cx, |e| { e.z = z; e.px = px; e.py = py; e.fitted = true; }); }
-    let (key, insp) = inspector(cx, &f, &validation);
+    let insp = inspector(cx, &f, &validation);
     with(cx, |e| {
-        if e.insp_key != key { e.insp_key = key.clone(); }
-        e.nodes = nodes; e.edges = edges; e.people = people; e.insp = Some(insp);
+        e.nodes.put(nodes); e.edges.put(edges); e.people.put(people);
+        match e.insp.as_mut() { Some(i) => { i.put(insp); } None => e.insp = Some(insp.into()) }
+        if e.run.is_some() { e.dry_f.put(f.clone()); }
     });
     push_ed(cx);
     with(cx, |e| { e.ed.bx = bounds.x; e.ed.by = bounds.y; e.ed.bw = bounds.w; e.ed.bh = bounds.h; });
@@ -342,8 +345,8 @@ fn issue_rows(list: &[model::Issue]) -> Vec<Issue> {
 fn presets_list() -> Vec<(String, String)> { arr(&data(), "presets").iter().map(|p| (s(p, "key"), s(p, "label"))).collect() }
 fn str_list(v: &Value) -> Vec<String> { v.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default() }
 
-/// The side's pane: (its key, its row).
-fn inspector(cx: &mut App, f: &Value, validation: &Value) -> (String, Insp) {
+/// What the side's pane edits.
+fn inspector(cx: &mut App, f: &Value, validation: &Value) -> Insp {
     let (tab, sel, roster_sel, secrets) = with(cx, |e| (e.tab.clone(), e.sel.clone(), e.roster_sel.clone(), e.secrets.clone()));
     let (by_node, by_edge, by_emp) = model::issues_by(validation);
     let mut d = Insp::default();
@@ -371,14 +374,14 @@ fn inspector(cx: &mut App, f: &Value, validation: &Value) -> (String, Insp) {
             d.allow = str_list(&p["tools"]["allow"]).join(", "); d.deny = deny.join(", ");
             let used = model::steps_of(f, &id);
             d.steps_hint = format!("In {used} step{} of the flow.", if used == 1 { "" } else { "s" });
-            return (format!("person:{id}"), d);
+            return d;
         }
         d.mode = "team".into();
         d.people = roster.iter().map(|r| { let id = s(r, "id"); Person { id: id.clone(), name: { let x = s(r, "name"); if x.is_empty() { "Unnamed".into() } else { x } }, meta: model::person_meta(f, &id, by_emp.get(&id).map(|l| l.len()).unwrap_or(0)), manager: id == "manager" } }).collect();
         let mut opts: Vec<Opt> = arr(&data(), "personas").iter().map(|p| Opt { id: s(p, "key"), label: s(p, "name") }).collect();
         opts.push(Opt { id: String::new(), label: "Blank".into() });
         d.personas = opts;
-        return ("team".into(), d);
+        return d;
     }
     let ok = b(validation, "ok");
     if tab == "issues" {
@@ -388,9 +391,9 @@ fn inspector(cx: &mut App, f: &Value, validation: &Value) -> (String, Insp) {
         d.issues_title = if ok { "Ready to run".to_string() } else { format!("{} to fix", arr(validation, "errors").len()) };
         d.issues_hint = if ok && !all.is_empty() { "It can run. The warnings below are worth a look." } else if !ok { "It is saved as a draft and cannot run until these are fixed. Tap one to go to it." } else { "" }.into();
         d.issues = issue_rows(&all);
-        return ("issues".into(), d);
+        return d;
     }
-    if tab == "dry" { d.mode = "dry".into(); d.ok = ok; return ("dry".into(), d); }
+    if tab == "dry" { d.mode = "dry".into(); d.ok = ok; return d; }
     let names = |n2: &Value| -> String { let l = s(n2, "label"); if !l.is_empty() { return l; } if s(n2, "type") == "employee" { if let Some(r) = roster.iter().find(|r| s(r, "id") == s(n2, "employeeId")) { let x = s(r, "name"); if !x.is_empty() { return x; } } } model::kind_label(&s(n2, "type")).to_string() };
     if let Some((kind, id)) = sel.clone() {
         if kind == "node" {
@@ -429,7 +432,7 @@ fn inspector(cx: &mut App, f: &Value, validation: &Value) -> (String, Insp) {
                 d.forks = fl;
                 let fid = s(&node["join"], "forkId");
                 d.fork_i = forks.iter().position(|x| s(x, "id") == fid && !fid.is_empty()).map(|i| i + 1).unwrap_or(0);
-                return (format!("node:{id}"), d);
+                return d;
             }
         } else if let Some(e) = arr(f, "edges").iter().find(|x| s(x, "id") == id) {
             let nodes = arr(f, "nodes");
@@ -446,7 +449,7 @@ fn inspector(cx: &mut App, f: &Value, validation: &Value) -> (String, Insp) {
             let mr = n(e, "maxRounds") as i64;
             d.rounds = if mr > 0 { mr.to_string() } else { String::new() };
             d.require_note = b(e, "requireNote");
-            return (format!("edge:{id}"), d);
+            return d;
         }
     }
     d.mode = "settings".into();
@@ -491,7 +494,7 @@ fn inspector(cx: &mut App, f: &Value, validation: &Value) -> (String, Insp) {
     d.l5h = (n(lim, "pauseAt5h") as i64).to_string(); d.lweek = (n(lim, "pauseAtWeek") as i64).to_string();
     d.lpar = (n(lim, "maxParallel") as i64).to_string(); d.lone = (n(lim, "oneAtATimeAbove") as i64).to_string();
     d.lim_hint = if n(lim, "pauseAt5h") < 100.0 || n(lim, "pauseAtWeek") < 100.0 { "It pauses there and carries on by itself after the window resets, leaving the rest for you." } else { "At 100% it pauses only when a window is full, and carries on by itself after the reset." }.into();
-    ("settings".into(), d)
+    d
 }
 
 // ─── The canvas ───
@@ -670,7 +673,7 @@ fn remove_person(cx: &mut App) {
 fn add_person(key: &str, cx: &mut App) {
     let dd = data();
     let tpl = arr(&dd, "personas").iter().find(|p| s(p, "key") == key).cloned();
-    let skills: Vec<String> = known_skills(cx).into_iter().map(|x| x.0).collect();
+    let skills: Vec<String> = with(cx, |e| e.known.iter().map(|x| x.0.clone()).collect());
     let emp = with(cx, |e| model::new_employee(tpl.as_ref(), &e.f, if skills.is_empty() { None } else { Some(skills.as_slice()) }));
     let id = s(&emp, "id");
     let add_to = with(cx, |e| e.roster_add_to.clone());
@@ -982,20 +985,26 @@ fn pick_text(id: impl Into<ElementId>, items: Vec<(String, String)>, on: &str, k
     let (values, labels): (Vec<String>, Vec<SharedString>) = items.into_iter().map(|(v, l)| (v, SharedString::from(l))).unzip();
     w::dropdown_of(id, labels, i, false, true, move |i, _, cx| if let Some(v) = values.get(i) { set(k, v, cx) })
 }
-fn line(k: &str, v: &str, ph: &str, mono: bool, fx: &mut Fx, window: &mut Window, cx: &mut Context<Fx>) -> AnyElement {
-    let k2 = k.to_string();
-    parts::line(&mut fx.p, &format!("ed|{k}"), v, ph, mono, false, parts::Commit::Change, window, cx, move |t, cx| set(&k2, &t, cx))
+/// What a pane is drawn with: the fields, and what the pane shows.
+struct Draw<'a> { p: &'a mut parts::P, s: &'a Side }
+impl Draw<'_> {
+    /// A note typed in the Dry run.
+    fn dry_note(&self, k: &str) -> String { self.s.dry.as_ref().and_then(|d| d.notes.get(k)).and_then(|v| v.as_str()).unwrap_or("").to_string() }
 }
-fn area(k: &str, v: &str, ph: &str, rows: usize, mono: bool, fx: &mut Fx, window: &mut Window, cx: &mut Context<Fx>) -> AnyElement {
+fn line(k: &str, v: &str, ph: &str, mono: bool, fx: &mut Draw, window: &mut Window, cx: &mut Context<parts::P>) -> AnyElement {
     let k2 = k.to_string();
-    parts::area(&mut fx.p, &format!("ed|{k}"), v, ph, rows, mono, window, cx, move |t, cx| set(&k2, &t, cx))
+    parts::line(fx.p, &format!("ed|{k}"), v, ph, mono, false, parts::Commit::Change, window, cx, move |t, cx| set(&k2, &t, cx))
+}
+fn area(k: &str, v: &str, ph: &str, rows: usize, mono: bool, fx: &mut Draw, window: &mut Window, cx: &mut Context<parts::P>) -> AnyElement {
+    let k2 = k.to_string();
+    parts::area(fx.p, &format!("ed|{k}"), v, ph, rows, mono, window, cx, move |t, cx| set(&k2, &t, cx))
 }
 /// A SkillText: "/" offers the machine's skills; the skills it names under it.
-fn skill_text(k: &str, v: &str, ph: &str, rows: usize, mentions: &[Check], fx: &mut Fx, window: &mut Window, cx: &mut Context<Fx>) -> Div {
+fn skill_text(k: &str, v: &str, ph: &str, rows: usize, mentions: &[Check], fx: &mut Draw, window: &mut Window, cx: &mut Context<parts::P>) -> Div {
     let k2 = k.to_string();
-    let skills: Vec<(String, String)> = { let mut out: Vec<(String, String)> = vec![]; for (nm, d, _) in &fx.e.skills { if !out.iter().any(|x| x.0 == *nm) { out.push((nm.clone(), d.clone())); } } out };
+    let skills: Vec<(String, String)> = fx.s.known.to_vec();
     div().flex().flex_col().gap(T::SP_4)
-        .child(parts::skill_area(&mut fx.p, &format!("ed|{k}"), v, ph, rows, skills, window, cx, move |t, cx| set(&k2, &t, cx)))
+        .child(parts::skill_area(fx.p, &format!("ed|{k}"), v, ph, rows, skills, window, cx, move |t, cx| set(&k2, &t, cx)))
         .child(parts::mentions(mentions))
 }
 
@@ -1017,7 +1026,7 @@ fn issues(d: Stateful<Div>, list: &[Issue], pick: bool) -> Stateful<Div> {
     d
 }
 
-fn choices(key: &'static str, items: &[Opt], min: usize, add: &str, fx: &mut Fx, window: &mut Window, cx: &mut Context<Fx>) -> Div {
+fn choices(key: &'static str, items: &[Opt], min: usize, add: &str, fx: &mut Draw, window: &mut Window, cx: &mut Context<parts::P>) -> Div {
     let mut d = div().flex().flex_col().gap(T::SP_6);
     for (i, it) in items.iter().enumerate() {
         let (id, id2) = (it.id.clone(), it.id.clone());
@@ -1038,7 +1047,7 @@ fn checks(key: &'static str, items: &[Check]) -> Div {
     d
 }
 
-fn node_insp(d: &Insp, p: Stateful<Div>, fx: &mut Fx, window: &mut Window, cx: &mut Context<Fx>) -> Stateful<Div> {
+fn node_insp(d: &Insp, p: Stateful<Div>, fx: &mut Draw, window: &mut Window, cx: &mut Context<parts::P>) -> Stateful<Div> {
     let mut p = issues(p.child(pane_title(&d.kind_label, false, d.can_delete, "Delete", "e-delete")), &d.issues, false);
     p = p.child(field("Label", "", "Shown on the canvas; also how the team refers to this step.", line("label", &d.label, &d.label_ph, false, fx, window, cx)));
     match d.kind.as_str() {
@@ -1081,7 +1090,7 @@ fn node_insp(d: &Insp, p: Stateful<Div>, fx: &mut Fx, window: &mut Window, cx: &
     p
 }
 
-fn edge_insp(d: &Insp, p: Stateful<Div>, fx: &mut Fx, window: &mut Window, cx: &mut Context<Fx>) -> Stateful<Div> {
+fn edge_insp(d: &Insp, p: Stateful<Div>, fx: &mut Draw, window: &mut Window, cx: &mut Context<parts::P>) -> Stateful<Div> {
     let mut p = p.child(pane_title(if d.note { "Note" } else { "Connection" }, false, d.can_delete, "Delete", "e-delete")).child(note("hint", d.edge_desc.clone()));
     p = issues(p, &d.issues, false);
     if d.note {
@@ -1096,8 +1105,8 @@ fn edge_insp(d: &Insp, p: Stateful<Div>, fx: &mut Fx, window: &mut Window, cx: &
 
 fn pair(a: impl IntoElement, b: impl IntoElement) -> Div { div().flex().gap(T::SP_8).child(div().flex_1().min_w_0().child(a)).child(div().flex_1().min_w_0().child(b)) }
 
-fn settings_insp(d: &Insp, p: Stateful<Div>, fx: &mut Fx, window: &mut Window, cx: &mut Context<Fx>) -> Stateful<Div> {
-    let cr_open = re(fx, |e| e.cr_open);
+fn settings_insp(d: &Insp, p: Stateful<Div>, fx: &mut Draw, window: &mut Window, cx: &mut Context<parts::P>) -> Stateful<Div> {
+    let cr_open = fx.s.cr_open;
     let mut p = p.child(pane_title("Factory", false, false, "", ""))
         .child(field("Name", "", "", line("name", &d.name, "", false, fx, window, cx)))
         .child(field("Description", "", "What this factory is for. /skill-name works here too.", skill_text("description", &d.description, "", 3, &d.mentions_d, fx, window, cx)))
@@ -1186,8 +1195,8 @@ fn team_insp(d: &Insp, p: Stateful<Div>) -> Stateful<Div> {
         .child(note("hint", "Templates are starting points: change the persona however you like."))
 }
 
-fn person_insp(d: &Insp, p: Stateful<Div>, fx: &mut Fx, window: &mut Window, cx: &mut Context<Fx>) -> Stateful<Div> {
-    let more = re(fx, |e| e.more_open);
+fn person_insp(d: &Insp, p: Stateful<Div>, fx: &mut Draw, window: &mut Window, cx: &mut Context<parts::P>) -> Stateful<Div> {
+    let more = fx.s.more_open;
     let mut p = issues(p.child(pane_title(if d.manager { "Manager" } else { "Employee" }, true, !d.manager, "Remove from the team", "e-remove-person")), &d.issues, false);
     p = p.child(field("Name", "", "", line("p-name", &d.name, "", false, fx, window, cx)))
         .child(field("Persona", "", "Who they are and how they work. They read it and act as it says. /skill-name names a skill they should use.", skill_text("persona", &d.persona, "", 9, &d.mentions_p, fx, window, cx)))
@@ -1227,7 +1236,7 @@ fn dry_apply(res: Value, what: String, cx: &mut App) {
     let lines: Vec<String> = arr(&res, "effects").iter().map(|x| format!("  \u{2192} {}", describe_effect(x, &names))).collect();
     with(cx, |e| {
         e.dry_err.clear();
-        e.run = Some(res["run"].clone());
+        e.run = Some(res["run"].clone().into());
         e.dry_answers.clear(); e.dry_notes.clear();
         e.dry_log.push(what); e.dry_log.extend(lines);
         let n2 = e.dry_log.len(); if n2 > 80 { e.dry_log.drain(..n2 - 80); }
@@ -1322,27 +1331,28 @@ fn dry_wait(token: &str, outcome: &str, cx: &mut App) {
     dry_apply(super::engine::wait_done(&run, token, outcome, "in the dry run"), what.into(), cx);
 }
 
-fn dry_insp(d: &Insp, mut p: Stateful<Div>, fx: &mut Fx, window: &mut Window, cx: &mut Context<Fx>) -> Stateful<Div> {
-    let Some(run) = fx.e.run.clone() else {
+fn dry_insp(d: &Insp, mut p: Stateful<Div>, fx: &mut Draw, window: &mut Window, cx: &mut Context<parts::P>) -> Stateful<Div> {
+    let side = fx.s;
+    let Some(dry) = side.dry.as_ref() else {
         return p.child(pane_title("Dry run", false, false, "", ""))
             .child(note("hint", "Walk through the flow by hand, answering for each person, before spending anything on Claude. The canvas shows where the work is and how many rounds each loop has used."))
             .when(!d.ok, |p| p.child(parts::issue("e-dry-bad", "error", "Fix the problems first: a factory that cannot run cannot be walked either.", "")))
             .child(div().child(btn("e-dry", "Start a dry run", Some(IconName::Play), "primary", d.ok, false).on_click(a0("e-dry-start"))));
     };
-    let f = fx.e.f.clone();
-    let roster: HashMap<String, String> = arr(&f, "roster").iter().map(|r| (s(r, "id"), s(r, "name"))).collect();
-    let status = s(&run, "status");
+    let (run, f): (&Value, &Value) = (&dry.run, &dry.f);
+    let roster: HashMap<String, String> = arr(f, "roster").iter().map(|r| (s(r, "id"), s(r, "name"))).collect();
+    let status = s(run, "status");
     p = p.child(div().flex().items_center().gap(T::SP_8)
         .child(div().flex_1().text_size(T::TEXT_13).font_weight(T::W_SEMIBOLD).child("Dry run"))
         .child(btn("e-dry-end", "End", Some(IconName::X), "ghost", true, false).on_click(a0("e-dry-end"))))
-        .child(note("hint", format!("Handoffs: {}{}", n(&run, "handoffs") as i64, if status == "waiting" { " · waiting for you" } else { "" })));
+        .child(note("hint", format!("Handoffs: {}{}", n(run, "handoffs") as i64, if status == "waiting" { " · waiting for you" } else { "" })));
     if status == "finishing" {
         p = p.child(div().flex().items_center().gap(T::SP_6).text_color(T::green()).text_size(T::TEXT_13).child(w::icon(IconName::Check, T::ICON_MD)).child("Finished: the Manager would now present the result."));
     }
-    let active: Vec<Value> = arr(&run, "tokens").iter().filter(|t| ["work", "answer", "ask", "wait"].contains(&s(t, "status").as_str())).cloned().collect();
-    for (i, t) in active.iter().enumerate() { p = p.child(dry_actor(i, t, &run, &f, &roster, fx, window, cx)); }
-    let (err, log) = (fx.e.dry_err.clone(), fx.e.dry_log.clone());
-    if !err.is_empty() { p = p.child(parts::issue("e-dry-err", "error", &err, "")); }
+    let active: Vec<Value> = arr(run, "tokens").iter().filter(|t| ["work", "answer", "ask", "wait"].contains(&s(t, "status").as_str())).cloned().collect();
+    for (i, t) in active.iter().enumerate() { p = p.child(dry_actor(i, t, run, f, &roster, fx, window, cx)); }
+    let (err, log) = (&dry.err, &dry.log);
+    if !err.is_empty() { p = p.child(parts::issue("e-dry-err", "error", err, "")); }
     if !log.is_empty() {
         p = p.child(div().id("e-dry-log").max_h(T::FACTORIES_MINI_W).overflow_y_scroll().p(T::SP_8).rounded(T::R_CONTROL).border_1().border_color(T::border()).bg(T::bg())
             .font_family(T::MONO).text_size(T::TEXT_11).text_color(T::text_secondary()).child(log.join("\n")));
@@ -1352,7 +1362,7 @@ fn dry_insp(d: &Insp, mut p: Stateful<Div>, fx: &mut Fx, window: &mut Window, cx
 
 /// Actor(): the one with the work (a wait, a question for you, or a person).
 #[allow(clippy::too_many_arguments)]
-fn dry_actor(i: usize, t: &Value, run: &Value, f: &Value, roster: &HashMap<String, String>, fx: &mut Fx, window: &mut Window, cx: &mut Context<Fx>) -> Div {
+fn dry_actor(i: usize, t: &Value, run: &Value, f: &Value, roster: &HashMap<String, String>, fx: &mut Draw, window: &mut Window, cx: &mut Context<parts::P>) -> Div {
     let node = arr(f, "nodes").iter().find(|x| s(x, "id") == s(t, "nodeId")).cloned().unwrap_or(Value::Null);
     let tid = s(t, "id");
     let head = |icon: IconName, text: String| div().flex().items_center().gap(T::SP_6).font_weight(T::W_SEMIBOLD).text_size(T::TEXT_13).child(w::icon(icon, T::ICON_MD)).child(text);
@@ -1369,7 +1379,7 @@ fn dry_actor(i: usize, t: &Value, run: &Value, f: &Value, roster: &HashMap<Strin
                     .when(two, |d| d.child(btn(("e-dry-timeout", i), "Timed out", None, "", true, false).on_click(move |_, _, cx| fact("e-dry-wait", &t2, "timeout", cx)))))
         }
         "ask" => {
-            let note_v = fx.e.dry_notes.get("__ask").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let note_v = fx.dry_note("__ask");
             let mut row = div().flex().flex_wrap().gap(T::SP_6);
             for (j, r) in arr(&node["ask"], "replies").iter().enumerate() {
                 let (t1, rid) = (tid.clone(), s(r, "id"));
@@ -1390,7 +1400,7 @@ fn dry_actor(i: usize, t: &Value, run: &Value, f: &Value, roster: &HashMap<Strin
             if route.is_object() { c = c.child(dry_route(route, fx, window, cx)); } else { c = c.child(note("hint", "No decisions here.")); }
             for nt in arr(&req, "noteTargets") {
                 let k = s(nt, "key");
-                let v = fx.e.dry_notes.get(&k).and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let v = fx.dry_note(&k);
                 let lb = s(nt, "label");
                 c = c.child(line(&format!("dry-note:{k}"), &v, &format!("Optional note for {}{}", s(nt, "to"), if lb.is_empty() { String::new() } else { format!(" ({lb})") }), false, fx, window, cx));
             }
@@ -1400,7 +1410,7 @@ fn dry_actor(i: usize, t: &Value, run: &Value, f: &Value, roster: &HashMap<Strin
                 .when(b(&req, "canFinish"), |d| d.child(btn(("e-dry-finish", i), "Finish", None, "", true, false).on_click(move |_, _, cx| fact("e-dry-handoff", &t2, "finish", cx))))
                 .when(s(&req, "mode") == "work" && who_id != "manager", |d| d.child(btn(("e-dry-esc", i), "Escalate", None, "ghost", true, false).on_click(move |_, _, cx| fact("e-dry-handoff", &t3, "escalate", cx)))));
             if who_id != "manager" && st == "work" {
-                c = c.child(w::check(("e-dry-same", i), "Pretend nothing changed in the code (tests the no-progress check)", fx.e.dry_same, |_, _, cx| fact("e-dry-same", "", "", cx)));
+                c = c.child(w::check(("e-dry-same", i), "Pretend nothing changed in the code (tests the no-progress check)", fx.s.dry.as_ref().is_some_and(|d| d.same), |_, _, cx| fact("e-dry-same", "", "", cx)));
             }
             c
         }
@@ -1408,11 +1418,11 @@ fn dry_actor(i: usize, t: &Value, run: &Value, f: &Value, roster: &HashMap<Strin
 }
 
 /// Route(): a route's note, then where it goes, or its question and the routes of the answers chosen.
-fn dry_route(item: &Value, fx: &mut Fx, window: &mut Window, cx: &mut Context<Fx>) -> AnyElement {
+fn dry_route(item: &Value, fx: &mut Draw, window: &mut Window, cx: &mut Context<parts::P>) -> AnyElement {
     let mut d = div().flex().flex_col().gap(T::SP_6);
     if b(item, "requireNote") {
         let k = s(item, "edgeId");
-        let v = fx.e.dry_notes.get(&k).and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let v = fx.dry_note(&k);
         let nl = s(item, "noteLabel");
         d = d.child(line(&format!("dry-note:{k}"), &v, &format!("Required: {}", if nl.is_empty() { "a note".to_string() } else { nl }), false, fx, window, cx));
     }
@@ -1428,7 +1438,7 @@ fn dry_route(item: &Value, fx: &mut Fx, window: &mut Window, cx: &mut Context<Fx
     let id = s(dc, "id");
     let kind = s(dc, "kind");
     let many = kind == "many";
-    let cur = fx.e.dry_answers.get(&id).cloned();
+    let cur = fx.s.dry.as_ref().and_then(|d| d.answers.get(&id).cloned());
     let handles: Vec<String> = if kind == "yesno" { vec!["yes".into(), "no".into()] } else { arr(dc, "options").iter().map(|o| s(o, "id")).collect() };
     let label = |h: &str| -> String { if kind == "yesno" { if h == "yes" { "Yes".into() } else { "No".into() } } else { arr(dc, "options").iter().find(|o| s(o, "id") == h).map(|o| s(o, "label")).unwrap_or_default() } };
     let picked: Vec<String> = if many {
@@ -1503,20 +1513,155 @@ fn palette(people: &[Opt]) -> Vec<AnyElement> {
     out
 }
 
-/// The editor.
-pub fn render(fx: &mut Fx, window: &mut Window, cx: &mut Context<Fx>) -> AnyElement {
-    let (ed, nodes, edges, people, insp) = re(fx, |e| (e.ed.clone(), e.nodes.clone(), e.edges.clone(), e.people.clone(), e.insp.clone()));
-    if ed.state == "loading" || ed.state.is_empty() { return div().p(T::SP_24).child(note("note", "Loading…")).into_any_element(); }
-    if ed.state == "error" {
-        return div().flex().flex_col().p(T::SP_24).gap(T::SP_10).child(note("note", ed.error.clone()))
-            .child(div().child(btn("e-back-err", "Back", None, "", true, false).on_click(a0("e-back")))).into_any_element();
+// ─── What is drawn, part by part ───
+
+/// Which parts are placed, and where (`EditView`).
+#[derive(Clone, Default, PartialEq, Debug)]
+pub struct Frame { pub state: String, pub error: String, pub phone: bool, pub sheet: bool }
+
+/// The bar on top: the name, the save state, undo.
+#[derive(Clone, Default, PartialEq, Debug)]
+pub struct Top { pub name: String, pub save: String, pub save_label: String, pub draft: bool, pub can_undo: bool, pub can_redo: bool, pub phone: bool, pub dry: bool }
+
+/// The Issues tab's words, in the narrow editor's bar.
+#[derive(Clone, Default, PartialEq, Debug)]
+pub struct Foot { pub issues_label: String, pub issues_bad: bool }
+
+/// The pane: its tabs and what it edits.
+#[derive(Clone, Default, PartialEq, Debug)]
+pub struct Side {
+    pub phone: bool, pub tab: String, pub issues_label: String, pub issues_bad: bool, pub insp: Option<Shared<Insp>>, pub people: Shared<Vec<Opt>>,
+    pub cr_open: bool, pub more_open: bool, pub dry: Option<Dry>, pub known: Shared<Vec<(String, String)>>,
+    /// The '/' menu under one of its fields.
+    pub slash: Option<parts::Slash>,
+}
+
+/// A Dry run going.
+#[derive(Clone, Default, PartialEq, Debug)]
+pub struct Dry {
+    pub run: Shared<Value>, pub f: Shared<Value>, pub answers: serde_json::Map<String, Value>, pub notes: serde_json::Map<String, Value>,
+    pub err: String, pub log: Vec<String>, pub same: bool,
+}
+
+/// A factory's parts (store.rs), each drawn by its own view.
+#[derive(Clone)]
+pub struct EditParts {
+    pub frame: Entity<Part<Frame>>, pub top: Entity<Part<Top>>, pub palette: Entity<Part<Shared<Vec<Opt>>>>,
+    /// The factory itself, drawn as its graph.
+    pub doc: Entity<Part<parts::Canvas>>,
+    /// What is selected, and its fields.
+    pub sel: Entity<Part<Side>>,
+    pub foot: Entity<Part<Foot>>,
+}
+impl EditParts {
+    pub fn new(cx: &mut App) -> EditParts { EditParts { frame: Part::new(cx), top: Part::new(cx), palette: Part::new(cx), doc: Part::new(cx), sel: Part::new(cx), foot: Part::new(cx) } }
+}
+
+/// Put in what the editor looks like now: only the parts that differ tell
+/// their views.
+pub(crate) fn publish(cx: &mut App) {
+    let h = store::handles(cx);
+    let (phone, slash, size) = {
+        let p = h.fields.read(cx);
+        (parts::bounds_of(p, "fx-ed").map(|b| b.size.width < T::FACTORIES_NARROW).unwrap_or(false), p.slash.clone().filter(|m| m.key.starts_with("ed|")), parts::canvas_size(p, "e"))
+    };
+    let Some((to, frame, top, foot, side, doc)) = h.edit.update(cx, |x, _| {
+        let e = &mut x.e;
+        if !e.open { return None; }
+        // Narrow: the web's phone. It starts with no pane open.
+        if e.state == "ok" {
+            e.phone = phone;
+            if phone && !e.phone_seen { e.phone_seen = true; e.tab.clear(); e.ed.tab.clear(); }
+        }
+        let ed = &e.ed;
+        let frame = Frame { state: ed.state.clone(), error: ed.error.clone(), phone, sheet: !e.tab.is_empty() };
+        let top = Top { name: ed.name.clone(), save: ed.save.clone(), save_label: ed.save_label.clone(), draft: ed.draft, can_undo: ed.can_undo, can_redo: ed.can_redo, phone, dry: e.run.is_some() };
+        let foot = Foot { issues_label: ed.issues_label.clone(), issues_bad: ed.issues_bad };
+        let dry = e.run.as_ref().map(|run| Dry { run: run.clone(), f: e.dry_f.clone(), answers: e.dry_answers.clone(), notes: e.dry_notes.clone(), err: e.dry_err.clone(), log: e.dry_log.clone(), same: e.dry_same });
+        let side = Side {
+            phone, tab: e.tab.clone(), issues_label: ed.issues_label.clone(), issues_bad: ed.issues_bad, insp: e.insp.clone(), people: if phone { e.people.clone() } else { Default::default() },
+            cr_open: e.cr_open, more_open: e.more_open, dry, known: e.known.clone(), slash,
+        };
+        let doc = parts::Canvas {
+            which: "e", nodes: e.nodes.clone(), edges: e.edges.clone(), zoom: ed.zoom, pan_x: ed.pan_x, pan_y: ed.pan_y, editable: e.run.is_none(), minimap: !phone, controls_top: phone,
+            bounds: (ed.bx, ed.by, ed.bw, ed.bh), conn: ed.conn.then(|| ed.conn_path.clone()), size,
+        };
+        Some((x.parts.clone(), frame, top, foot, side, (doc, e.people.clone())))
+    }) else { return };
+    Part::set(&to.frame, frame, cx);
+    Part::set(&to.top, top, cx);
+    Part::set(&to.foot, foot, cx);
+    Part::set(&to.sel, side, cx);
+    Part::set(&to.doc, doc.0, cx);
+    Part::set(&to.palette, doc.1, cx);
+}
+
+/// The editor: layout, placing its parts' views. One for each factory opened.
+pub struct EditView {
+    pub store: Entity<EditStore>,
+    frame: Entity<Part<Frame>>,
+    fields: Entity<parts::P>,
+    top: Entity<Leaf<Top>>,
+    palette: Entity<Leaf<Shared<Vec<Opt>>>>,
+    doc: Entity<Leaf<parts::Canvas>>,
+    sel: Entity<Leaf<Side>>,
+    foot: Entity<Leaf<Foot>>,
+    _sub: Subscription,
+}
+
+impl EditView {
+    pub fn new(store: &Entity<EditStore>, cx: &mut App) -> Entity<EditView> {
+        let (p, f) = (store.read(cx).parts.clone(), store::handles(cx).fields);
+        let store = store.clone();
+        let (top, palette, doc) = (Leaf::new("factory-ed-bar", &p.top, &f, top_view, cx), Leaf::new("factory-ed-palette", &p.palette, &f, palette_view, cx), Leaf::new("factory-ed-canvas", &p.doc, &f, doc_view, cx));
+        let (sel, foot) = (Leaf::new("factory-ed-pane", &p.sel, &f, side_view, cx), Leaf::new("factory-ed-foot", &p.foot, &f, foot_view, cx));
+        cx.new(|cx| EditView { store, _sub: cx.observe(&p.frame, |_, _, cx| cx.notify()), frame: p.frame, fields: f, top, palette, doc, sel, foot })
     }
-    // Narrow: the web's phone. Its first draw starts with no pane open.
-    let phone = parts::bounds_of(&fx.p, "fx-ed").map(|b| b.size.width < T::FACTORIES_NARROW).unwrap_or(false);
-    fx.e.phone = phone;
-    if phone && !fx.e.phone_seen { fx.e.phone_seen = true; fx.e.tab.clear(); fx.e.ed.tab.clear(); }
-    let tab_now = fx.e.tab.clone();
-    let dry = fx.e.run.is_some();
+}
+
+impl Render for EditView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let f = self.frame.read(cx).get();
+        if f.state == "loading" || f.state.is_empty() { return div().p(T::SP_24).child(note("note", "Loading…")).into_any_element(); }
+        if f.state == "error" {
+            return div().flex().flex_col().p(T::SP_24).gap(T::SP_10).child(note("note", f.error.clone()))
+                .child(div().child(btn("e-back-err", "Back", None, "", true, false).on_click(a0("e-back")))).into_any_element();
+        }
+        let canvas_box = div().relative().flex().flex_1().min_w_0()
+            .on_drop(|d: &PalDrag, window, cx| {
+                let (x, y) = { let o = parts::bounds_in(cx, "cv-e").map(|b| b.origin).unwrap_or_default(); let m = window.mouse_position(); (f32::from(m.x - o.x), f32::from(m.y - o.y)) };
+                fact("e-add-at", &d.kind, &format!("{x},{y}"), cx);
+            })
+            .child(Leaf::full(&self.doc));
+        let row = div().flex().flex_1().min_h_0();
+        let row = if f.phone {
+            // The pane as a sheet over the canvas, or the bar of tabs under it.
+            // (Uncached: it is as high as what it shows, up to a share of the canvas.)
+            row.child(canvas_box.when(f.sheet, |d| d.child(self.sel.clone())))
+        } else {
+            row.child(div().flex_none().h_full().w(T::FACTORIES_LEFT).child(Leaf::full(&self.palette))).child(canvas_box)
+                .child(div().flex_none().h_full().w(T::FACTORIES_RIGHT).child(Leaf::full(&self.sel)))
+        };
+        div().relative().flex().flex_col().size_full().min_h_0()
+            .child(parts::probe(self.fields.clone(), "fx-ed", |_, _| {}))
+            .on_key_down(|e, _, cx| {
+                let m = e.keystroke.modifiers;
+                if !(m.control || m.platform) { return; }
+                match e.keystroke.key.as_str() {
+                    "s" => { fact("e-save", "", "", cx); cx.stop_propagation(); }
+                    "z" => { fact(if m.shift { "e-redo" } else { "e-undo" }, "", "", cx); cx.stop_propagation(); }
+                    "y" => { fact("e-redo", "", "", cx); cx.stop_propagation(); }
+                    _ => {}
+                }
+            })
+            .child(Leaf::row(&self.top, T::CONTROL + T::SP_10)).child(row)
+            .when(f.phone && !f.sheet, |d| d.child(Leaf::fit(&self.foot, cx)))
+            .into_any_element()
+    }
+}
+
+fn top_view(ed: &Top, _: &mut parts::P, _: &mut Window, _: &mut Context<parts::P>) -> AnyElement {
+    let (phone, dry) = (ed.phone, ed.dry);
     let save_c = if ed.save == "conflict" || ed.save == "error" { T::red() } else if ed.draft { T::yellow() } else if ed.save == "saving" || ed.save == "dirty" { T::text_secondary() } else { T::text_muted() };
     let show_status = !phone || ed.save == "conflict" || ed.save == "error";
     let status = div().id("e-status").text_size(T::TEXT_11).text_color(save_c).child(format!("{}{}", ed.save_label, if ed.draft { " · draft" } else { "" }));
@@ -1533,35 +1678,54 @@ pub fn render(fx: &mut Fx, window: &mut Window, cx: &mut Context<Fx>) -> AnyElem
         .child(w::disabled(w::icon_button("e-redo", IconName::Redo2, "Redo (Ctrl+Shift+Z)"), !ed.can_redo || dry).on_click(a0("e-redo")))
         .child(w::disabled(w::icon_button("e-tidy", IconName::LayoutGrid, "Tidy the layout"), dry).on_click(a0("e-tidy")))
         .child(w::icon_button("e-fit", IconName::Maximize, "Fit to screen").on_click(|_, _, cx| fact("cv-fit", "e", "", cx)));
-    let mut row = div().flex().flex_1().min_h_0();
-    if !phone {
-        row = row.child(div().id("e-palette").flex().flex_col().flex_none().w(T::FACTORIES_LEFT).bg(T::bg_secondary()).border_r_1().border_color(T::border()).overflow_y_scroll().p(T::SP_12).gap(T::SP_10)
-            .children(palette(&people)));
-    }
-    let cv = parts::canvas_view(&mut fx.p, cx.entity(), parts::Canvas { which: "e", nodes, edges, zoom: ed.zoom, pan_x: ed.pan_x, pan_y: ed.pan_y, editable: !dry, minimap: !phone, controls_top: phone, bounds: (ed.bx, ed.by, ed.bw, ed.bh), conn: ed.conn.then(|| ed.conn_path.clone()), cb: calls() }, window, cx);
-    let mut canvas_box = div().relative().flex().flex_1().min_w_0()
-        .on_drop(|d: &PalDrag, window, cx| {
-            let (x, y) = { let o = parts::bounds_in(cx, "cv-e").map(|b| b.origin).unwrap_or_default(); let m = window.mouse_position(); (f32::from(m.x - o.x), f32::from(m.y - o.y)) };
-            fact("e-add-at", &d.kind, &format!("{x},{y}"), cx);
-        })
-        .child(cv);
-    // .ff-tabs: (Add on a phone,) Edit, Team, Issues (Fix n), Dry run.
+    top.into_any_element()
+}
+
+fn palette_view(people: &Shared<Vec<Opt>>, _: &mut parts::P, _: &mut Window, _: &mut Context<parts::P>) -> AnyElement {
+    div().id("e-palette").flex().flex_col().size_full().bg(T::bg_secondary()).border_r_1().border_color(T::border()).overflow_y_scroll().p(T::SP_12).gap(T::SP_10)
+        .children(palette(people)).into_any_element()
+}
+
+fn doc_view(c: &parts::Canvas, p: &mut parts::P, window: &mut Window, cx: &mut Context<parts::P>) -> AnyElement {
+    let st = cx.entity();
+    parts::canvas_view(p, st, c, calls(), window, cx)
+}
+
+/// .ff-tabs: (Add on a phone,) Edit, Team, Issues (Fix n), Dry run: their
+/// keys, icons and words.
+fn tab_list(phone: bool, issues: &str) -> Vec<(&'static str, IconName, String)> {
     let mut ids: Vec<(&'static str, IconName, String)> = vec![];
     if phone { ids.push(("add", IconName::Plus, "Add".into())); }
     ids.push(("edit", IconName::SlidersHorizontal, "Edit".into()));
     ids.push(("team", IconName::Users, "Team".into()));
-    ids.push(("issues", IconName::TriangleAlert, ed.issues_label.clone()));
+    ids.push(("issues", IconName::TriangleAlert, issues.to_string()));
     ids.push(("dry", IconName::Route, "Dry run".into()));
-    let on = ids.iter().position(|t| t.0 == tab_now).or_else(|| ids.iter().position(|t| t.0 == "edit")).unwrap_or(0);
-    let marked: Vec<bool> = ids.iter().map(|t| t.0 == "issues" && ed.issues_bad).collect();
+    ids
+}
+
+/// The tabs' strip; `on` the one picked, `words` on every one of them.
+fn tab_strip(id: &'static str, ids: &[(&'static str, IconName, String)], on: Option<usize>, words: bool, bad: bool) -> impl IntoElement {
+    let segs = ids.iter().enumerate().map(|(i, t)| w::SegTab { icon: Some(t.1), label: if words || Some(i) == on { t.2.clone().into() } else { SharedString::default() }, ..Default::default() }).collect::<Vec<_>>();
+    let marked: Vec<bool> = ids.iter().map(|t| t.0 == "issues" && bad).collect();
     let keys: Vec<&'static str> = ids.iter().map(|t| t.0).collect();
-    let segs = |labels: bool| ids.iter().enumerate().map(|(i, t)| w::SegTab { icon: Some(t.1), label: if labels || i == on { t.2.clone().into() } else { SharedString::default() }, ..Default::default() }).collect::<Vec<_>>();
-    let pick = { let keys = keys.clone(); move |i: usize, _: &mut Window, cx: &mut App| fact("e-tab", keys.get(i).copied().unwrap_or("edit"), "", cx) };
+    w::seg_tabs_marked(id, segs, on.unwrap_or(usize::MAX), &marked, move |i: usize, _: &mut Window, cx: &mut App| fact("e-tab", keys.get(i).copied().unwrap_or("edit"), "", cx))
+}
+
+fn foot_view(u: &Foot, _: &mut parts::P, _: &mut Window, _: &mut Context<parts::P>) -> AnyElement {
+    div().flex().flex_none().p(T::SP_4).bg(T::bg_secondary()).border_t_1().border_color(T::border())
+        .child(div().flex_1().child(tab_strip("e-bar", &tab_list(true, &u.issues_label), None, true, u.issues_bad))).into_any_element()
+}
+
+fn side_view(u: &Side, p: &mut parts::P, window: &mut Window, cx: &mut Context<parts::P>) -> AnyElement {
+    let phone = u.phone;
+    let ids = tab_list(phone, &u.issues_label);
+    let on = ids.iter().position(|t| t.0 == u.tab).or_else(|| ids.iter().position(|t| t.0 == "edit")).unwrap_or(0);
     let tabs = div().flex().flex_none().items_center().gap(T::SP_6).p(T::SP_6).border_b_1().border_color(T::border())
-        .child(div().flex_1().min_w_0().child(w::seg_tabs_marked("e-tab", segs(!phone), on, &marked, pick.clone())))
+        .child(div().flex_1().min_w_0().child(tab_strip("e-tab", &ids, Some(on), !phone, u.issues_bad)))
         .when(phone, |d| d.child(w::icon_button("e-sheet-x", IconName::X, "Close").on_click(|_, _, cx| fact("e-tab", "", "", cx))));
     let pane = div().id("e-pane").flex().flex_col().flex_1().min_h_0().overflow_y_scroll().p(T::SP_12).gap(T::SP_10);
-    let pane = if tab_now == "add" { pane.children(palette(&people)) } else { match insp.as_ref() {
+    let fx = &mut Draw { p, s: u };
+    let pane = if u.tab == "add" { pane.children(palette(&u.people)) } else { match u.insp.as_deref() {
         Some(d) => match d.mode.as_str() {
             "node" => node_insp(d, pane, fx, window, cx),
             "edge" => edge_insp(d, pane, fx, window, cx),
@@ -1574,31 +1738,9 @@ pub fn render(fx: &mut Fx, window: &mut Window, cx: &mut Context<Fx>) -> AnyElem
         None => pane,
     } };
     let right = div().flex().flex_col().bg(T::bg_secondary()).child(tabs).child(pane);
-    if !phone {
-        row = row.child(canvas_box).child(right.flex_none().w(T::FACTORIES_RIGHT).border_l_1().border_color(T::border()));
-    } else {
-        // The pane as a sheet over the canvas, or the bar of tabs under it.
-        if !tab_now.is_empty() {
-            canvas_box = canvas_box.child(right.absolute().left_0().right_0().bottom_0().max_h(relative(T::FACTORIES_CANVAS_SHARE)).border_t_1().border_color(T::border()).rounded_t(T::R_CARD).shadow_lg()
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).on_scroll(|_, _, cx| cx.stop_propagation()));
-        }
-        row = row.child(canvas_box);
-    }
-    let bar = (phone && tab_now.is_empty()).then(|| div().flex().flex_none().p(T::SP_4).bg(T::bg_secondary()).border_t_1().border_color(T::border())
-        .child(div().flex_1().child(w::seg_tabs_marked("e-bar", segs(true), usize::MAX, &marked, pick))));
-    div().relative().flex().flex_col().size_full().min_h_0()
-        .child(parts::probe(cx.entity(), "fx-ed", |_, _| {}))
-        .on_key_down(|e, _, cx| {
-            let m = e.keystroke.modifiers;
-            if !(m.control || m.platform) { return; }
-            match e.keystroke.key.as_str() {
-                "s" => { fact("e-save", "", "", cx); cx.stop_propagation(); }
-                "z" => { fact(if m.shift { "e-redo" } else { "e-undo" }, "", "", cx); cx.stop_propagation(); }
-                "y" => { fact("e-redo", "", "", cx); cx.stop_propagation(); }
-                _ => {}
-            }
-        })
-        .child(top).child(row).children(bar).into_any_element()
+    if !phone { return right.size_full().border_l_1().border_color(T::border()).into_any_element(); }
+    right.absolute().left_0().right_0().bottom_0().max_h(relative(T::FACTORIES_CANVAS_SHARE)).border_t_1().border_color(T::border()).rounded_t(T::R_CARD).shadow_lg()
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).on_scroll(|_, _, cx| cx.stop_propagation()).into_any_element()
 }
 
 #[cfg(test)]
@@ -1674,5 +1816,17 @@ mod tests {
             let v: Value = serde_json::from_str(&t).unwrap();
             assert_eq!(v.to_string(), t);
         }
+    }
+}
+
+/// A factory open with no server (redraw_tests.rs).
+#[cfg(test)]
+pub(crate) mod test {
+    use super::{render_model, store, Value, E};
+    use gpui::App;
+    pub fn open(f: Value, cx: &mut App) {
+        store::show_edit(E { open: true, id: "f1".into(), f, z: 1.0, tab: "edit".into(), save: "saved".into(), state: "ok".into(), gn: 1, ..Default::default() }, cx);
+        render_model(cx);
+        crate::factories::publish(cx);
     }
 }
