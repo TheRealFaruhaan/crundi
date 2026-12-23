@@ -24,7 +24,7 @@ fn truthy(v: &Value) -> bool { v.as_bool().unwrap_or(!v.is_null()) }
 fn err_of(v: &Value, fail: &str) -> String { let e = s(v, "error"); if e.is_empty() { fail.into() } else { e } }
 
 /// A path's last part, whichever way its slashes lean.
-pub fn base_name(p: &str) -> String { p.rsplit(['/', '\\']).next().unwrap_or("").to_string() }
+pub fn base_name(p: &str) -> String { crundi_core::files::base_name(p).to_string() }
 
 /// A file's mark in the list (fileIcon): its short text, or an icon; its
 /// colour's name (T::ws_ft), none for the muted default.
@@ -68,9 +68,7 @@ pub fn search_note(n: usize, truncated: bool, gitignore: bool) -> (String, Strin
 /// path (the server says the same, and refuses a name that is taken).
 pub fn new_file_name_error(name: &str) -> Option<&'static str> {
     if name.is_empty() { return Some("Enter a name"); }
-    if name.contains(['/', '\\']) { return Some("A name cannot contain / or \\"); }
-    if name == "." || name == ".." { return Some("That name is not allowed"); }
-    None
+    crundi_core::files::bad_name(name)
 }
 
 /// Where a row's New file goes: inside a folder; beside a file (a search
@@ -98,7 +96,7 @@ pub fn create_answer(r: Result<Value, crundi_core::api::ApiError>) -> Result<Str
 /// the server runs here; `clip`: how many are waiting to be pasted.
 pub fn row_menu_items(dir: bool, name: &str, fm: Option<&str>, clip: Option<usize>, inside: bool) -> Vec<w::MenuEntry> {
     let mut items = vec![w::MenuEntry::new("open", "Open").icon(if dir { IconName::Folder } else { IconName::File })];
-    if !dir && wins::is_source_preview(name) { items.push(w::MenuEntry::new("source", "Edit the source").icon(IconName::Pencil)); }
+    if !dir && crundi_core::files::is_source_picture(name) { items.push(w::MenuEntry::new("source", "Edit the source").icon(IconName::Pencil)); }
     items.push(w::MenuEntry::new("new-file", "New file").icon(IconName::Plus).sep());
     if let Some(fm) = fm {
         if !dir { items.push(w::MenuEntry::new("ext", "Open externally").icon(IconName::ExternalLink).sep()); }

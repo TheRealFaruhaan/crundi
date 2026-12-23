@@ -15,97 +15,18 @@
 //! is its own cached view inside its window.
 
 use crate::{diffview::DiffWin, toast};
+use crundi_core::files::{arrange_rects, ext_of, kind, max_rect, new_rect, resized, snap_rect, zone_at, Kind, Rect, WIN_MIN_H as MIN_H, WIN_MIN_W as MIN_W, WIN_TOP as TOP, WIN_ZONE};
 use crundi_theme::{IconName, T};
 use crundi_widgets as w;
 use gpui::{prelude::FluentBuilder as _, *};
 use serde_json::{json, Value};
 use std::{sync::Arc, time::Duration};
 
-/// Shown as a picture (FE_IMAGE_EXTS); a PDF is shown too (as a page).
-const IMAGE_EXTS: [&str; 9] = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "svg", "avif"];
-/// Shown as a picture, but source worth editing: the row menu offers
-/// "Edit the source" (FE_SOURCE_PREVIEW_EXTS).
-const SOURCE_PREVIEW_EXTS: [&str; 1] = ["svg"];
-const TOP: f32 = T::WS_WIN_TOP;
-const MIN_W: f32 = T::WS_WIN_MIN_W;
-const MIN_H: f32 = T::WS_WIN_MIN_H;
-const ZONE: f32 = T::WS_WIN_ZONE;
+// The windows' measures are the theme's; the rules that use them are core's.
+const _: () = assert!(TOP == T::WS_WIN_TOP && MIN_W == T::WS_WIN_MIN_W && MIN_H == T::WS_WIN_MIN_H && WIN_ZONE == T::WS_WIN_ZONE);
 
-pub fn ext_of(f: &str) -> String { f.rsplit('.').next().filter(|e| *e != f).unwrap_or("").to_ascii_lowercase() }
-/// A file the menu offers to edit as source (an SVG).
-pub fn is_source_preview(f: &str) -> bool { SOURCE_PREVIEW_EXTS.contains(&ext_of(f).as_str()) }
 fn s(v: &Value, k: &str) -> String { v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string() }
 fn ok(v: &Value) -> bool { v.get("ok").and_then(|o| o.as_bool()).unwrap_or(false) }
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Rect { pub x: f32, pub y: f32, pub w: f32, pub h: f32 }
-
-/// A new window's place (feBuildWindow): min(900, 80%) by min(72%, 820),
-/// each next one 28 down and right, six then round again.
-pub fn new_rect(n: u32, vw: f32, vh: f32) -> Rect {
-    let step = 28.0 * (n % 6) as f32;
-    Rect { x: (vw * 0.18).max(40.0) + step, y: 54.0 + step, w: (vw * 0.8).min(900.0).max(MIN_W), h: (vh * 0.72).min(820.0).max(MIN_H) }
-}
-
-/// An expanded window (.fe-window.maximized): 48 down, 6 in, to the edges.
-pub fn max_rect(vw: f32, vh: f32) -> Rect { Rect { x: 6.0, y: TOP, w: vw - 12.0, h: vh - TOP - 6.0 } }
-
-/// The snap zone at a pointer (feZoneAt).
-pub fn zone_at(x: f32, y: f32, vw: f32, vh: f32) -> Option<&'static str> {
-    let (l, r, t, b) = (x < ZONE, x > vw - ZONE, y < ZONE, y > vh - ZONE);
-    if t && l { return Some("tl"); } if t && r { return Some("tr"); }
-    if b && l { return Some("bl"); } if b && r { return Some("br"); }
-    if l { return Some("left"); } if r { return Some("right"); } if t { return Some("max"); }
-    None
-}
-
-/// A zone's rect (feSnapRect).
-pub fn snap_rect(zone: &str, vw: f32, vh: f32) -> Option<Rect> {
-    let h = vh - TOP - 4.0;
-    let w2 = vw / 2.0;
-    let hh = h / 2.0 - 2.0;
-    Some(match zone {
-        "left" => Rect { x: 4.0, y: TOP, w: w2 - 6.0, h },
-        "right" => Rect { x: w2 + 2.0, y: TOP, w: w2 - 6.0, h },
-        "max" => Rect { x: 4.0, y: TOP, w: vw - 8.0, h },
-        "tl" => Rect { x: 4.0, y: TOP, w: w2 - 6.0, h: hh },
-        "tr" => Rect { x: w2 + 2.0, y: TOP, w: w2 - 6.0, h: hh },
-        "bl" => Rect { x: 4.0, y: TOP + h / 2.0 + 2.0, w: w2 - 6.0, h: hh },
-        "br" => Rect { x: w2 + 2.0, y: TOP + h / 2.0 + 2.0, w: w2 - 6.0, h: hh },
-        _ => return None,
-    })
-}
-
-/// Arrange's rects (feArrange) for n windows.
-pub fn arrange_rects(mode: &str, n: usize, vw: f32, vh: f32) -> Vec<Rect> {
-    let (gap, h) = (6.0, vh - TOP - 4.0);
-    match mode {
-        "cascade" => {
-            let (dw, dh) = ((vw * 0.7).min(900.0), (vh * 0.7).min(760.0));
-            (0..n).map(|i| { let off = 28.0 * (i % 8) as f32; Rect { x: 40.0 + off, y: TOP + off, w: dw, h: dh } }).collect()
-        }
-        "tile" => {
-            let cw = (vw - gap) / n.max(1) as f32;
-            (0..n).map(|i| Rect { x: gap / 2.0 + i as f32 * cw, y: TOP, w: cw - gap, h }).collect()
-        }
-        _ => {
-            let cols = (n as f32).sqrt().ceil().max(1.0) as usize;
-            let rows = n.div_ceil(cols).max(1);
-            let cw = (vw - gap) / cols as f32;
-            let ch = (h - gap * (rows as f32 - 1.0)) / rows as f32;
-            (0..n).map(|i| { let (c, r) = (i % cols, i / cols); Rect { x: gap / 2.0 + c as f32 * cw, y: TOP + r as f32 * (ch + gap), w: cw - gap, h: ch } }).collect()
-        }
-    }
-}
-
-/// A resize by a handle (feWireResize): 'e' the right edge, 's' the bottom,
-/// 'c' the corner; from where it started, by the pointer's travel.
-pub fn resized(r: Rect, dir: char, dx: f32, dy: f32) -> Rect {
-    let mut n = r;
-    if dir == 'e' || dir == 'c' { n.w = (r.w + dx).max(MIN_W); }
-    if dir == 's' || dir == 'c' { n.h = (r.h + dy).max(MIN_H); }
-    n
-}
 
 pub struct FileWin {
     pub id: u32,
@@ -458,8 +379,7 @@ pub fn open_file(project: &str, file: &str, cx: &mut App) { open(project, file, 
 pub fn open_source(project: &str, file: &str, cx: &mut App) { open(project, file, true, cx) }
 
 fn open(project: &str, file: &str, source: bool, cx: &mut App) {
-    let ext = ext_of(file);
-    if !source && (IMAGE_EXTS.contains(&ext.as_str()) || ext == "pdf") { return open_viewer(project, file, &ext, cx); }
+    if !source && kind(file) != Kind::Text { return open_viewer(project, file, &ext_of(file), cx); }
     let Some(l) = layer(cx) else { return };
     if let Some(id) = l.read(cx).wins.iter().find(|w| w.kind == "edit" && w.file == file && w.project == project).map(|w| w.id) { return l.update(cx, |l, cx| l.front(id, cx)); }
     let path = format!("/api/files/read?project={}&file={}", crate::enc(project), crate::enc(file));
@@ -560,30 +480,4 @@ pub fn act(name: &str, a: &[String], window: &mut Window, cx: &mut App) -> Optio
         _ => return None,
     }
     Some(json!({ "ok": true }))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{arrange_rects, ext_of, is_source_preview, resized, snap_rect, zone_at, Rect};
-
-    #[test]
-    fn zones_and_arranging() {
-        assert_eq!(zone_at(10.0, 400.0, 1400.0, 860.0), Some("left"));
-        assert_eq!(zone_at(10.0, 10.0, 1400.0, 860.0), Some("tl"));
-        assert_eq!(zone_at(700.0, 400.0, 1400.0, 860.0), None);
-        assert_eq!(snap_rect("left", 1400.0, 860.0), Some(Rect { x: 4.0, y: 48.0, w: 694.0, h: 808.0 }));
-        let t = arrange_rects("tile", 2, 1400.0, 860.0);
-        assert_eq!((t[0].y, t[1].y), (48.0, 48.0));
-        assert!(t[0].x < t[1].x);
-    }
-
-    #[test]
-    fn resizing() {
-        let r = Rect { x: 10., y: 60., w: 500., h: 400. };
-        assert_eq!(resized(r, 'e', 40., 90.), Rect { w: 540., ..r });
-        assert_eq!(resized(r, 's', 40., 90.), Rect { h: 490., ..r });
-        assert_eq!(resized(r, 'c', -400., -400.), Rect { w: 360., h: 200., ..r });
-        assert_eq!(ext_of("a/b.SVG"), "svg");
-        assert!(is_source_preview("x.svg") && !is_source_preview("x.png"));
-    }
 }

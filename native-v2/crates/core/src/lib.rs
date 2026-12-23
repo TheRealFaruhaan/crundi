@@ -38,6 +38,7 @@ pub mod webmd;
 // fixture they pass (scripts/fixtures, read through `fixtures`).
 pub mod crop;
 pub mod days;
+pub mod files;
 #[cfg(test)]
 pub mod fixtures;
 pub mod fit;
