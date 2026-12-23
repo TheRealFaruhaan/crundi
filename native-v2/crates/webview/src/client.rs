@@ -339,7 +339,7 @@ pub fn waiting() -> Vec<String> {
         In::Started(..) => "started".to_string(),
         In::NotStarted(..) => "not-started".to_string(),
         In::Ev(_, e) => { let d = format!("{e:?}"); let name: String = d.chars().take_while(|c| c.is_alphanumeric()).collect(); match ev_id(e) { Some(id) => format!("{name}:{id}"), None => name } }
-    }).chain((crate::page::waiting() > 0).then(|| "frame".to_string())).collect()
+    }).collect()
 }
 
 pub fn pump() {

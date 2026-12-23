@@ -49,6 +49,7 @@ pub mod local;
 mod inbox_ui;
 mod notify;
 mod marks;
+mod page_wake;
 mod passwords;
 mod pclock;
 mod pointer;
@@ -128,6 +129,8 @@ pub fn init(cx: &mut App) {
     let _ = WAKE.set(tx);
     web::set_waker(|| { if let Some(t) = WAKE.get() { let _ = t.unbounded_send(()); } });
     PUMP_RX.with(|r| *r.borrow_mut() = Some(rx));
+    // The pages' frames: a task of their own, not the pump (page_wake.rs).
+    page_wake::init();
     passwords::init();
     hosts::init(cx);
     drawer::init();
@@ -269,6 +272,7 @@ pub fn init_window(shell: &Entity<crundi_shell::Shell>, window: &mut Window, cx:
         let seq = WIDTH_SEQ.with(|s| s.get());
         web::later(Duration::from_millis(500), move || if WIDTH_SEQ.with(|s| s.get()) == seq { drawer::persist(); });
     }).detach();
+    page_wake::start(cx);
     let Some(mut rx) = PUMP_RX.with(|r| r.borrow_mut().take()) else { return };
     cx.spawn(async move |cx: &mut AsyncApp| loop {
         // Asleep until woken or until something falls due; never a tick.
@@ -379,8 +383,6 @@ pub fn pump(window: &mut Window, cx: &mut App) {
     local::pump(cx);
     if local::worker::take_changed() { crundi_operations::settings_part_changed(cx); }
     web::pump();
-    // The pages' new frames into their textures (webview page.rs).
-    web::page::take(window, cx);
     hosts::pump(window, cx);
     host::pump();
     passwords::pump();

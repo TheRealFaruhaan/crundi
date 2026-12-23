@@ -3,10 +3,12 @@
 //! drawn in, written in place from the frame segment's halves.
 //!
 //! - The reader thread (client.rs) checks each `Paint` and puts it here
-//!   (`arrived`); the UI thread takes them (`take`, with the window it is
-//!   in and the app), writes the changed rectangles of each into its
-//!   view's texture, and gives the half back (`Release`) at once: the
-//!   renderer has its own copy by then.
+//!   (`arrived`) and wakes the UI thread's page task (desktop page_wake.rs,
+//!   `set_waker`), which does not wait for the pump: it takes them
+//!   (`take`), writes the changed rectangles of each into its view's
+//!   texture, gives the half back (`Release`) at once (the renderer has its
+//!   own copy by then) and notifies the view that draws that page, and
+//!   nothing else. GPUI still draws at most once a display refresh.
 //! - Every frame is applied, in order: a half is behind the texture by
 //!   exactly what its `Paint` lists, so none may be skipped. A view whose
 //!   window is not known yet (made, not drawn) keeps only its newest frame
@@ -21,7 +23,7 @@
 
 use crate::ipc::{self, Cmd};
 use crate::shm::Segment;
-use gpui::{point, size, AnyWindowHandle, App, Bounds, DevicePixels, PageFormat, PageTexture, Window};
+use gpui::{point, size, AnyWindowHandle, App, Bounds, DevicePixels, EntityId, PageFormat, PageTexture, Window};
 use std::{cell::RefCell, collections::HashMap, sync::{Arc, Mutex}};
 
 /// One `Paint`, checked (ipc.rs `check_paint`), with its segment.
@@ -49,23 +51,24 @@ static WAITING: Mutex<Vec<Frame>> = Mutex::new(Vec::new());
 type Waker = Box<dyn Fn() + Send + Sync>;
 static WAKER: std::sync::OnceLock<Waker> = std::sync::OnceLock::new();
 
-/// Who takes the frames on the UI thread (once, at start). Until it is set,
-/// the pump does (`crate::wake`).
+/// Who takes the frames on the UI thread (desktop page_wake.rs: once, at
+/// start, before any page): called from the reader thread, cheap, never
+/// blocking.
 pub fn set_waker(f: impl Fn() + Send + Sync + 'static) { let _ = WAKER.set(Box::new(f)); }
+
+fn wake() { if let Some(w) = WAKER.get() { w(); } }
 
 /// The reader thread: a checked frame for the UI thread.
 pub(crate) fn arrived(f: Frame) {
     WAITING.lock().unwrap().push(f);
-    match WAKER.get() { Some(w) => w(), None => crate::wake() }
+    wake();
 }
-
-/// Frames waiting (the driver's "why a pump ran").
-pub(crate) fn waiting() -> usize { WAITING.lock().unwrap().len() }
 
 #[derive(Default)]
 struct Surface {
-    /// The window it was last drawn in.
+    /// The window it was last drawn in, and the view that drew it (notified on a new frame).
     window: Option<AnyWindowHandle>,
+    view: Option<EntityId>,
     texture: Option<PageTexture>,
     /// The newest frame while no window is known (its half is still ours).
     held: Option<Frame>,
@@ -82,11 +85,20 @@ fn release(f: &Frame) {
     crate::client::send_to(f.id, Cmd::Release { id: f.id, epoch: f.epoch, slot: f.half });
 }
 
-/// The UI thread: every waiting frame into its view's texture (`window` is
-/// the one this runs in; another window is reached through `cx`), then the
-/// screenshots asked for. The views whose picture changed are told
-/// (engine `on_frame`, frames `on_frame`).
-pub fn take(window: &mut Window, cx: &mut App) {
+/// In `here` if it is that window (one being updated cannot be reached
+/// through `cx`), else through `cx`. None: the window is gone.
+fn in_window<R>(h: AnyWindowHandle, here: &mut Option<&mut Window>, cx: &mut App, f: impl FnOnce(&mut Window) -> R) -> Option<R> {
+    match here {
+        Some(w) if w.window_handle() == h => Some(f(w)),
+        _ => h.update(cx, |_, w, _| f(w)).ok(),
+    }
+}
+
+/// The UI thread: every waiting frame into its view's texture (`here`: the
+/// window this runs in, if any), then the screenshots asked for. The views
+/// whose picture changed are notified, and their owners told (engine
+/// `on_frame`, frames `on_frame`: a first frame ends the waiting state).
+pub fn take(mut here: Option<&mut Window>, cx: &mut App) {
     let all = std::mem::take(&mut *WAITING.lock().unwrap());
     let link = crate::client::link();
     let mut changed: Vec<u64> = Vec::new();
@@ -102,21 +114,22 @@ pub fn take(window: &mut Window, cx: &mut App) {
                 if let Some(o) = old { release(&o); }
             }
             Some(h) => {
-                let ok = if h == window.window_handle() { apply(id, &f, window) } else { h.update(cx, |_, w, _| apply(id, &f, w)).unwrap_or(false) };
+                let ok = in_window(h, &mut here, cx, |w| apply(id, &f, w)).unwrap_or(false);
                 release(&f);
                 if !ok { SURFACES.with(|s| if let Some(s) = s.borrow_mut().get_mut(&id) { s.texture = None; }); }
             }
         }
         if !changed.contains(&id) { changed.push(id); }
     }
-    for id in changed { crate::client::painted(id); }
+    for id in changed {
+        crate::client::painted(id);
+        if let Some(v) = SURFACES.with(|s| s.borrow().get(&id).and_then(|s| s.view)) { cx.notify(v); }
+    }
     for (id, done) in READS.with(|r| std::mem::take(&mut *r.borrow_mut())) {
         let got = SURFACES.with(|s| s.borrow().get(&id).and_then(|s| Some((s.window?, s.texture.clone()?))));
         let px = got.and_then(|(h, t)| {
             let sz = t.size();
-            let read = |w: &mut Window| w.read_page_texture(&t);
-            let b = if h == window.window_handle() { read(window) } else { h.update(cx, |_, w, _| read(w)).ok().flatten() };
-            b.map(|b| (b, sz.width.0 as u32, sz.height.0 as u32))
+            in_window(h, &mut here, cx, |w| w.read_page_texture(&t)).flatten().map(|b| (b, sz.width.0 as u32, sz.height.0 as u32))
         });
         done(px);
     }
@@ -145,14 +158,17 @@ fn apply(id: u64, f: &Frame, window: &mut Window) -> bool {
     ok
 }
 
-/// View `id` is drawn in `window` now: its texture, when it is that
+/// View `id` is drawn in `window` now (called from the render of the view
+/// that draws it, which a new frame notifies): its texture, when it is that
 /// window's. The first window it is drawn in takes the frame held for it;
 /// another window means a new texture there and a whole frame asked for.
 pub fn texture(id: u64, window: &mut Window) -> Option<PageTexture> {
     let h = window.window_handle();
+    let drawer = window.current_view();
     let (moved, held) = SURFACES.with(|s| {
         let mut s = s.borrow_mut();
         let sf = s.entry(id).or_default();
+        sf.view = Some(drawer);
         if sf.window == Some(h) { return (false, None); }
         let moved = sf.window.is_some();
         sf.window = Some(h);
@@ -187,5 +203,5 @@ pub(crate) fn forget_all() { SURFACES.with(|s| s.borrow_mut().clear()); }
 /// (None: no texture, or the renderer cannot read one).
 pub(crate) fn read(id: u64, done: Read) {
     READS.with(|r| r.borrow_mut().push((id, done)));
-    match WAKER.get() { Some(w) => w(), None => crate::wake() }
+    wake();
 }

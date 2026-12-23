@@ -89,6 +89,13 @@ fn browser_of(id: u64) -> Option<Browser> { with(|v| v.get(&id).and_then(|x| x.b
 /// Browsers still there (the host waits for them to go before it shuts CEF down).
 pub fn live() -> usize { LIVE.with(|l| l.get()) }
 
+/// A DevTools window is open on some view (the loop then wakes every 8 ms:
+/// its window's events come outside CEF's pump calls on some systems).
+pub fn devtools_open() -> bool {
+    let hosts: Vec<BrowserHost> = with(|v| v.values().filter_map(|x| x.browser.as_ref().and_then(|b| b.host())).collect());
+    hosts.iter().any(|h| h.has_dev_tools() != 0)
+}
+
 /// Close every view (the host is leaving).
 pub fn close_all() {
     let all: Vec<u64> = with(|v| v.keys().copied().collect());

@@ -18,9 +18,17 @@ pub(crate) use crundi_browser_link::{common, gpu, halves, ipc, proc, shm};
 
 mod cef_app {
     use cef::*;
+    wrap_browser_process_handler! {
+        pub struct Pump;
+        impl BrowserProcessHandler {
+            // The external message pump (host.rs): CEF says when it has work.
+            fn on_schedule_message_pump_work(&self, delay_ms: i64) { crate::host::schedule_pump(delay_ms); }
+        }
+    }
     wrap_app! {
         pub struct NativeApp;
         impl App {
+            fn browser_process_handler(&self) -> Option<BrowserProcessHandler> { Some(Pump::new()) }
             fn on_before_command_line_processing(&self, process_type: Option<&CefString>, command_line: Option<&mut CommandLine>) {
                 if process_type.map(|t| !t.to_string().is_empty()).unwrap_or(false) { return; }
                 let Some(cl) = command_line else { return };

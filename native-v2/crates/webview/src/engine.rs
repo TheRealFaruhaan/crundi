@@ -87,6 +87,8 @@ pub struct Panel {
     pub device: usize,
     /// A size set by the server (browserResize), instead of a named device.
     pub custom: Option<(i32, i32)>,
+    /// The wheel's fractions not sent yet (px), carried to the next event.
+    pub wheel_rest: (f32, f32),
     /// Frames so far (a view picks up a new one when this moves).
     pub frames: u64,
     pub title: String,
@@ -319,11 +321,13 @@ pub(crate) fn on_event(i: usize, id: u64, ev: crate::ipc::Ev) {
 }
 
 /// A frame for panel [i] from its view [id].
-/// (Its picture is in the view's page texture, page.rs.)
+/// (Its picture is in the view's page texture, page.rs, whose view a new
+/// frame notifies by itself: only the first frame, which ends the waiting
+/// state, is a change for the panel's views and bars.)
 pub(crate) fn on_frame(i: usize, id: u64) {
     if view_of(i) != Some(id) { return; }
-    with(|st| st.panels[i].frames += 1);
-    sync(i);
+    let first = with(|st| { let p = &mut st.panels[i]; p.frames += 1; p.frames == 1 });
+    if first { sync(i); }
 }
 
 /// How long a panel never shown stays shown in the host (made before its
@@ -514,9 +518,11 @@ thread_local! {
     static DEFERRED: RefCell<Vec<Box<dyn FnOnce()>>> = RefCell::new(Vec::new());
 }
 
-/// Run a call that comes from a GPUI handler. On macOS and Windows it waits
-/// for the next pump, outside the window's event handling (as when CEF ran
-/// in the app, which it must not re-enter); on Linux it runs now.
+/// Run a call that opens or closes a view from a GPUI handler. On macOS and
+/// Windows it waits for the next pump, outside the window's event handling
+/// (as when CEF ran in the app, which it must not re-enter); on Linux it
+/// runs now. Input (mouse, wheel, keys, text, focus) never waits: since the
+/// host has its own process, a call is a line on a pipe.
 pub fn defer(f: impl FnOnce() + 'static) {
     if cfg!(any(target_os = "macos", target_os = "windows")) {
         DEFERRED.with(|d| d.borrow_mut().push(Box::new(f)));
@@ -829,8 +835,18 @@ pub fn pointer(i: usize, kind: i32, x: f32, y: f32, b: i32, annotating: bool, mo
 }
 
 pub fn wheel(i: usize, x: f32, y: f32, dx: f32, dy: f32) {
-    let (vx, vy) = with(|st| st.panels[i].to_view(x, y));
-    to_view(i, |id| Cmd::Wheel { id, x: vx as i32, y: vy as i32, dx: dx as i32, dy: dy as i32 });
+    let (vx, vy, dx, dy) = with(|st| { let p = &mut st.panels[i]; let (vx, vy) = p.to_view(x, y); let (dx, dy) = carry(&mut p.wheel_rest, dx, dy); (vx, vy, dx, dy) });
+    if dx == 0 && dy == 0 { return; }
+    to_view(i, |id| Cmd::Wheel { id, x: vx as i32, y: vy as i32, dx, dy });
+}
+
+/// The whole px of a wheel delta, the fraction kept in `rest` for the next
+/// event (a slow touchpad's steps under 1 px add up instead of being lost).
+pub(crate) fn carry(rest: &mut (f32, f32), dx: f32, dy: f32) -> (i32, i32) {
+    let (tx, ty) = (rest.0 + dx, rest.1 + dy);
+    let (wx, wy) = (tx.trunc(), ty.trunc());
+    *rest = (tx - wx, ty - wy);
+    (wx as i32, wy as i32)
 }
 
 /// Named keys as text (private-use characters, as the Slint client's) to Windows key codes.
@@ -1024,6 +1040,20 @@ fn net_event(i: usize, method: &str, v: &Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A slow touchpad's steps under 1 px add up and are sent (they were cut to 0 before).
+    #[test]
+    fn the_wheel_carries_its_fractions_to_the_next_event() {
+        let mut rest = (0.0, 0.0);
+        let sent: Vec<(i32, i32)> = (0..12).map(|_| carry(&mut rest, 0.0, 0.25)).collect();
+        assert_eq!(sent.iter().map(|d| d.1).sum::<i32>(), 3, "twelve steps of a quarter px move 3 px");
+        assert!(sent[..3].iter().all(|d| *d == (0, 0)), "not before a whole px");
+        // Whole deltas pass as they are; the other way takes back the fraction first.
+        let mut rest = (0.0, 0.0);
+        assert_eq!(carry(&mut rest, 2.5, -40.0), (2, -40));
+        assert_eq!(carry(&mut rest, -0.75, 0.0), (0, 0));
+        assert_eq!(carry(&mut rest, -0.75, 0.0), (-1, 0));
+    }
 
     /// Shift + drag on a touch device (f17310621): two fingers, the second
     /// the first's mirror about the press, apart by the start gap at once.

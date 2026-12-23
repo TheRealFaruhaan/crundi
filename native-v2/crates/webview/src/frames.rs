@@ -35,6 +35,8 @@ struct Fv {
     scale: f32,
     /// Frames so far (the picture is the view's page texture, page.rs).
     frames: u64,
+    /// The wheel's fractions not sent yet (px), carried to the next event.
+    wheel_rest: (f32, f32),
     /// Off screen (`hidden`): the host sends no frames.
     hidden: bool,
     painted: bool,
@@ -71,7 +73,8 @@ fn changed() { with(|s| s.generation += 1); }
 /// The server's origin, the referrer of a page's first request.
 pub fn set_origin(o: &str) { with(|s| s.origin = o.trim_end_matches('/').to_string()); }
 
-/// Moves on every paint, title or cursor change (the log draws again).
+/// Moves on a first paint, a load, a crash or a cursor change (a new frame
+/// notifies the view that draws the page by itself: page.rs).
 pub fn generation() -> u64 { with(|s| s.generation) }
 
 pub fn loopback(u: &str) -> bool {
@@ -87,7 +90,7 @@ pub fn open(key: &str, target: &str, w: f32, h: f32, scale: f32) -> bool {
     if with(|s| s.frames.contains_key(key)) { resize(key, w, h, scale); return true; }
     let referrer = if target.starts_with("https://") || loopback(target) { with(|s| s.origin.clone()) } else { String::new() };
     let (w, h, scale) = (w.round().max(1.0) as i32, h.round().max(1.0) as i32, scale.max(1.0));
-    with(|s| s.frames.insert(key.to_string(), Fv { messages: vec![], loads: 0, browser: None, crashed: false, w, h, scale, frames: 0, hidden: false, painted: false, cursor: 0, title: String::new(), focused: false, held: None, scroll: None, cdp_next: 0, url: target.to_string(), failed: false, referrer, playing: None, media_call: 0 }));
+    with(|s| s.frames.insert(key.to_string(), Fv { messages: vec![], loads: 0, browser: None, crashed: false, w, h, scale, frames: 0, wheel_rest: (0., 0.), hidden: false, painted: false, cursor: 0, title: String::new(), focused: false, held: None, scroll: None, cdp_next: 0, url: target.to_string(), failed: false, referrer, playing: None, media_call: 0 }));
     if !make(key) { with(|s| s.frames.remove(key)); return false; }
     changed();
     true
@@ -141,12 +144,13 @@ pub fn frame_count(key: &str) -> u64 { with(|s| s.frames.get(key).map(|f| f.fram
 pub fn texture(key: &str, window: &mut Window) -> Option<PageTexture> { view(key).and_then(|id| crate::page::texture(id, window)) }
 
 /// What a view's box draws, for a view's copy (rule 1: taken in its pump,
-/// compared, drawn from the copy): frames so far, crashed, waiting for its
-/// first frame, the pointer's shape. None: no such view.
+/// compared, drawn from the copy): crashed, waiting for its first frame, the
+/// pointer's shape. None: no such view. (Not the frames: a new one notifies
+/// the drawing view by itself, page.rs.)
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub struct Look { pub frames: u64, pub crashed: bool, pub waiting: bool, pub cursor: i32 }
+pub struct Look { pub crashed: bool, pub waiting: bool, pub cursor: i32 }
 pub fn look(key: &str) -> Option<Look> {
-    with(|s| s.frames.get(key).map(|f| Look { frames: f.frames, crashed: f.crashed, waiting: f.browser.is_some() && !f.painted && !f.failed, cursor: f.cursor }))
+    with(|s| s.frames.get(key).map(|f| Look { crashed: f.crashed, waiting: f.browser.is_some() && !f.painted && !f.failed, cursor: f.cursor }))
 }
 pub fn cursor_of(kind: i32) -> CursorStyle { crate::view::cursor_style(kind) }
 
@@ -279,7 +283,10 @@ pub fn wheel(key: &str, x: f32, y: f32, dx: f32, dy: f32) -> bool {
         let hz = if dx > 0.0 { left > 0.5 } else if dx < 0.0 { left < max_left - 0.5 } else { false };
         v || hz
     });
-    if takes { send(key, |id| Cmd::Wheel { id, x: x as i32, y: y as i32, dx: dx as i32, dy: dy as i32 }); }
+    if takes {
+        let (dx, dy) = with(|s| s.frames.get_mut(key).map(|f| crate::engine::carry(&mut f.wheel_rest, dx, dy)).unwrap_or((0, 0)));
+        if dx != 0 || dy != 0 { send(key, |id| Cmd::Wheel { id, x: x as i32, y: y as i32, dx, dy }); }
+    }
     takes
 }
 
@@ -316,13 +323,12 @@ pub fn key(key: &str, ks: &Keystroke) {
 // ─── What the host tells a frame ───
 
 pub(crate) fn on_frame(key: &str, id: u64) {
-    let took = with(|s| {
+    let first = with(|s| {
         let f = s.frames.get_mut(key).filter(|f| f.browser == Some(id))?;
         f.frames += 1;
-        f.painted = true;
-        Some(())
-    }).is_some();
-    if took { changed(); }
+        Some(!std::mem::replace(&mut f.painted, true))
+    }).unwrap_or(false);
+    if first { changed(); }
 }
 
 pub(crate) fn on_event(key: &str, id: u64, ev: Ev) {

@@ -182,7 +182,8 @@ impl PageView {
         let mods = (if m.shift { engine::EVENTFLAG_SHIFT_DOWN } else { 0 }) | (if m.control { engine::EVENTFLAG_CONTROL_DOWN } else { 0 })
             | (if m.alt { engine::EVENTFLAG_ALT_DOWN } else { 0 }) | (if m.platform { engine::EVENTFLAG_COMMAND_DOWN } else { 0 });
         let clicks = clicks.clamp(1, 3) as i32;
-        engine::defer(move || engine::pointer(i, kind, x, y, b, ann, mods, clicks));
+        // At once on every system: a line on the link's pipe (no CEF in the app to re-enter).
+        engine::pointer(i, kind, x, y, b, ann, mods, clicks);
     }
 
     /// The drawer page's right-click menu (389cbd68): Cut, Copy, Paste as
@@ -240,7 +241,7 @@ impl PageView {
                 })));
             }
             (false, _) if std::mem::take(&mut self.middle_pasting) => {}
-            (d, _) => { let k = if d { 1 } else { 2 }; engine::defer(move || engine::pointer(i, k, x, y, 1, false, mods, 1)); }
+            (d, _) => engine::pointer(i, if d { 1 } else { 2 }, x, y, 1, false, mods, 1),
         }
     }
 
@@ -257,7 +258,7 @@ impl PageView {
             None => match &ks.key_char { Some(c) => c.clone(), None if ks.key.chars().count() == 1 => ks.key.clone(), None => return },
         };
         let (ctrl, shift) = (ks.modifiers.control || ks.modifiers.platform, ks.modifiers.shift);
-        engine::defer(move || engine::key(i, &text, down, ctrl, shift));
+        engine::key(i, &text, down, ctrl, shift);
     }
 }
 
@@ -489,7 +490,7 @@ impl Render for PageView {
                 let (dx, dy) = (f32::from(dl.x), f32::from(dl.y));
                 // (T7: a page takes a sideways scroll: the workbench strip doesn't.)
                 if dx.abs() > dy.abs() || e.modifiers.shift { window.claim_x(); }
-                engine::defer(move || engine::wheel(i, x, y, dx, dy));
+                engine::wheel(i, x, y, dx, dy);
             }))
             .on_mouse_down(MouseButton::Middle, cx.listener(|this, e: &MouseDownEvent, window, cx| { window.focus(&this.focus, cx); this.middle(true, e.position, &e.modifiers, cx) }))
             .on_mouse_up(MouseButton::Middle, cx.listener(|this, e: &MouseUpEvent, _, cx| this.middle(false, e.position, &e.modifiers, cx)))
