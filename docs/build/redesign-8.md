@@ -335,6 +335,7 @@ Changes "Out of scope" of the change request: the faults found in the web while 
 | --- | --- |
 | a3b5ec5fe57f00f9 widgets, Cru, saved file names; ce9f48c1f618d82e chat; 5825c40882115766 factory editor; of f5b0fe2a072d5a8f the factory's points | Web chat and server |
 | Of f5b0fe2a072d5a8f Git, file windows, Kanban; 3687a22d7fc69ab5 Services; ae11c69456db0b57 and b7ece24b0b056f69 Notes, Mindmap, Schedule; 702d26609482bf1b words | Web shell |
+| 2c1d065ee9847314 small faults and the alias (24 Dec, seen in 4b's pictures); "Locked since 14:02" (4b's B5) on the web | Web shell |
 | The Android lines of all of them | Android developer 1, after delivery 4b's pictures |
 
 Then: `npm run check`, the Android tests, the web pictures that changed taken again for the pairs, UAT of these cards with the next delivery's.

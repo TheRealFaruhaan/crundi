@@ -767,6 +767,8 @@ Rules as in `redesign-8.md` 11: on the PC only, through `tools/pc-build.sh` and 
 
 The web halves already taken for 7c's UAT are used again where the screen is unchanged since.
 
+**The web's halves are taken** (24 Dec, 237 states, 15 at 1024 wide, 4 at 700): `notes/web-4b/<state>-web.png` in the run's data folder, by `native-v2/test/tools/shots-{states,seed,answers,front}-4b.mjs`. Where a picture and this list differ, this list is right: What's new is a window opened from Settings' order (picture `whats-new` of delivery 1); clearing browser data is a dialog and the drawer has three panels (History, Passwords, Homepool); "This PC" is compared with `settings-device-app`; "since" of the lock (B5) comes to the web in this run. **Faults of the web seen in them are not copied** (card 2c1d065ee9847314): "Show all" of hidden ideas and "No pages yet" stand once, every time is local, a project is called by its name and never its alias, a refused save's alert covers no field, a floating notice covers nothing and never repeats the page's own, Heartbeat's last words are whole, a link to a deleted card says so.
+
 ### 22.3 "Done when", delivery 4b
 
 | Run's line | How |
