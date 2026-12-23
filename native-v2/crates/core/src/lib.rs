@@ -42,8 +42,11 @@ pub mod days;
 #[cfg(test)]
 pub mod fixtures;
 pub mod fit;
+pub mod flow;
 pub mod folds;
 pub mod gauge;
+pub mod git_graph;
+pub mod git_lanes;
 pub mod homepool;
 pub mod jump;
 pub mod nw_bind;
