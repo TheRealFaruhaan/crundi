@@ -327,6 +327,18 @@ The PC client tells the server that somebody is there (the web's `reportPresence
 - `Workbench::full(&self) -> Option<&str>`, so Git's poll rests while another panel is full screen (`git/poll.rs` `on_screen` asks it).
 - The launcher redraws about 18 times a second while a terminal cannot start (seen by PC builder 1, node-pty missing): the busy look is still, or ends.
 
+### 9.3 The web's own faults (owner, 24 Dec: "yes fix the web faults in this run too")
+
+Changes "Out of scope" of the change request: the faults found in the web while building this phase are fixed in this run, on Android too where it has the same one (the clients match in one release). Only the listed todos; nothing else of the web or Android is touched.
+
+| Card | Who |
+| --- | --- |
+| a3b5ec5fe57f00f9 widgets, Cru, saved file names; ce9f48c1f618d82e chat; 5825c40882115766 factory editor; of f5b0fe2a072d5a8f the factory's points | Web chat and server |
+| Of f5b0fe2a072d5a8f Git, file windows, Kanban; 3687a22d7fc69ab5 Services; ae11c69456db0b57 and b7ece24b0b056f69 Notes, Mindmap, Schedule; 702d26609482bf1b words | Web shell |
+| The Android lines of all of them | Android developer 1, after delivery 4b's pictures |
+
+Then: `npm run check`, the Android tests, the web pictures that changed taken again for the pairs, UAT of these cards with the next delivery's.
+
 ## 10. P1b: around the tabs
 
 | Screen | States | Web to match | DS |
