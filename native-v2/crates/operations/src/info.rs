@@ -465,14 +465,16 @@ fn merge_ask(id: String, window: &mut Window, cx: &mut App) {
     });
 }
 
-/// Whose access this is (a person's id, or one grant's) and its project.
+/// Whose access this is (a person's id, or one grant's) and its project, by
+/// its name (the web's projectName: the alias when it has none).
 fn person_of(id: &str, cx: &mut App) -> (String, String) {
     let e = ent(cx);
     let people = &e.read(cx).people;
     let found = people.iter().find_map(|p| p.rows.iter().find(|g| g.id == id).map(|g| (p.name.clone(), g.project.clone())))
         .or_else(|| people.iter().find(|p| p.id == id).map(|p| (p.name.clone(), String::new()))).unwrap_or_default();
+    let project = crundi_shell::stores(cx).projects.read(cx).list.iter().find(|p| p.alias == found.1 && !p.name.is_empty()).map(|p| p.name.clone()).unwrap_or(found.1);
     let or = |s: String, d: &str| if s.is_empty() { d.to_string() } else { s };
-    (or(found.0, "them"), or(found.1, "this project"))
+    (or(found.0, "them"), or(project, "this project"))
 }
 
 fn collab_action(action: &str, id: String, window: &mut Window, cx: &mut App) {
@@ -514,8 +516,14 @@ fn collab_action(action: &str, id: String, window: &mut Window, cx: &mut App) {
                 move |_, cx| collab_send(json!({ "id": id, "action": "reissue" }), cx))
         }
         "collab-merge-owner" => merge_ask(id, window, cx),
-        "collab-remove" => ask(window, cx, w::Ask { title: "Remove this access?".into(), message: "Their working copy is deleted. Their branch and commits are kept.".into(), ok: "Remove".into(), danger: true, ..Default::default() },
-            move |_, cx| collab_send(json!({ "id": id, "action": "remove" }), cx)),
+        "collab-remove" => {
+            let (name, project) = person_of(&id, cx);
+            ask(window, cx, w::Ask {
+                title: format!("Remove {name} from {project}?").into(),
+                message: "Their access ends and their working copy is deleted: what they did not commit is lost. Commits not merged yet stay on their branch.".into(),
+                ok: "Remove".into(), danger: true, ..Default::default()
+            }, move |_, cx| collab_send(json!({ "id": id, "action": "remove" }), cx))
+        }
         _ => {}
     }
 }
@@ -1049,6 +1057,12 @@ mod gpui_tests {
             _ => json!({ "ok": true }),
         })
     }
+    /// The project list as the shell has it: demo is named "Demo app".
+    fn named(cx: &mut gpui::VisualTestContext) {
+        cx.update(|_, cx| crundi_shell::stores(cx).projects.update(cx, |p, _| p.list = vec![crundi_shell::projects::Project {
+            alias: "demo".into(), name: "Demo app".into(), icon: String::new(), dot: "", heart: None, sched: false, factory: None,
+        }]));
+    }
     fn sent(f: &testkit::Fake) -> Vec<String> { f.posts("/api/collaborators").iter().map(|b| b["action"].as_str().unwrap_or("").to_string()).collect() }
     fn press(action: &str, cx: &mut gpui::VisualTestContext) -> Value {
         cx.update(|window, cx| act(action, "g1", window, cx));
@@ -1068,7 +1082,8 @@ mod gpui_tests {
         let cx = testkit::window(cx, &f);
         cx.update(|_, cx| load_collab(cx));
         cx.run_until_parked();
-        for (action, posts, title) in [("collab-revoke", "revoke", "Revoke Ali in demo?"), ("collab-reissue", "reissue", "Make a new passcode for Ali?")] {
+        named(cx);
+        for (action, posts, title) in [("collab-revoke", "revoke", "Revoke Ali in Demo app?"), ("collab-reissue", "reissue", "Make a new passcode for Ali?"), ("collab-remove", "remove", "Remove Ali from Demo app?")] {
             let had = sent(&f).len();
             assert_eq!(press(action, cx)["title"], title);
             assert_eq!(sent(&f).len(), had, "{posts}: nothing is sent before the answer");
@@ -1080,6 +1095,25 @@ mod gpui_tests {
         }
     }
 
+    // A10: Remove says that work is lost, in the web's words.
+    #[gpui::test]
+    fn remove_says_what_is_lost(cx: &mut gpui::TestAppContext) {
+        let f = people(json!({}));
+        let cx = testkit::window(cx, &f);
+        cx.update(|_, cx| load_collab(cx));
+        cx.run_until_parked();
+        named(cx);
+        let ask = press("collab-remove", cx);
+        assert_eq!((&ask["title"], &ask["ok"], &ask["danger"]), (&json!("Remove Ali from Demo app?"), &json!("Remove"), &json!(true)));
+        assert_eq!(ask["message"], "Their access ends and their working copy is deleted: what they did not commit is lost. Commits not merged yet stay on their branch.");
+        // A project with no name of its own reads as its alias.
+        cx.update(|_, cx| crundi_shell::stores(cx).projects.update(cx, |p, _| p.list.clear()));
+        answer(false, cx);
+        assert_eq!(press("collab-remove", cx)["title"], "Remove Ali from demo?");
+        answer(false, cx);
+        assert!(sent(&f).is_empty());
+    }
+
     // H7
     #[gpui::test]
     fn merge_shows_the_commits_and_asks(cx: &mut gpui::TestAppContext) {
@@ -1087,9 +1121,10 @@ mod gpui_tests {
         let cx = testkit::window(cx, &f);
         cx.update(|_, cx| load_collab(cx));
         cx.run_until_parked();
+        named(cx);
         let ask = press("collab-merge-owner", cx);
         assert_eq!(ask["title"], "Merge Ali into main?");
-        assert_eq!(ask["message"], "3 commits from collab/ali in demo.");
+        assert_eq!(ask["message"], "3 commits from collab/ali in Demo app.", "the project by its name (B12)");
         assert_eq!(sent(&f), ["mergePreview"]);
         answer(true, cx);
         assert_eq!(sent(&f), ["mergePreview", "merge"]);
