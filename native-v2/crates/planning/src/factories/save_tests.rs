@@ -3,7 +3,7 @@
 //! a sign-out; and the lists, when a read fails. Each as it went wrong.
 
 // (No glob: gpui's own `test` would come with it.)
-use super::{act, edit, edit_field, model::s, on_batch, on_project, on_signed_in, on_signed_out, on_tab, open_run_in_tab, open_sub, save_unsaved, unsaved, view, with, Screen};
+use super::{act, edit, edit_field, model::s, on_batch, on_project, on_signed_in, on_signed_out, on_tab, open_run_in_tab, open_sub, save_unsaved, unsaved, unsaved_all, view, with, Screen};
 use crundi_core::{api::{Api, Tokens}, live::Event};
 use crundi_shell::Stores;
 use crundi_widgets as w;
@@ -98,9 +98,10 @@ fn start(cx: &mut TestAppContext) -> T<'_> {
 impl T<'_> {
     fn run(&mut self) { self.cx.run_until_parked(); }
     fn wait(&mut self, ms: u64) { self.cx.executor().advance_clock(Duration::from_millis(ms)); self.run(); }
+    /// ("ada" and "grace" are invited people: the shell has no user name for them.)
     fn sign_in(&mut self, who: &str) {
-        let (st, api, who) = (self.stores.clone(), self.api.clone(), who.to_string());
-        self.cx.update(|_, cx| { st.session.update(cx, |s, _| { s.api = Some(api); s.username = who; }); on_signed_in(&st, cx); });
+        let (st, api, who) = (self.stores.clone(), self.api.clone(), if who == "owner" { who.to_string() } else { format!("collab:{who}") });
+        self.cx.update(|_, cx| { st.session.update(cx, |s, _| { s.api = Some(api); s.who = who; }); on_signed_in(&st, cx); });
         self.run();
     }
     /// As the shell does: the API is gone before the areas are told.
@@ -118,6 +119,8 @@ impl T<'_> {
     fn name(&mut self) -> String { s(&self.ed(), "name") }
     fn sub(&mut self) -> String { self.cx.update(|_, cx| with(cx, |f| format!("{} {}", f.tab.sub, f.tab.sub_id).trim().to_string())) }
     fn unsaved(&mut self) -> bool { self.cx.update(|_, cx| unsaved(cx)) }
+    /// What quitting would lose: whose, and what.
+    fn all(&mut self) -> Vec<String> { self.cx.update(|_, cx| unsaved_all(cx)).iter().map(|u| u.words()).collect() }
     /// The question on show: its words.
     fn asked(&mut self) -> Option<String> { let v = self.cx.update(|_, cx| w::ask_props(cx)); (!v.is_null()).then(|| format!("{} {}", s(&v, "title"), s(&v, "intro"))) }
     fn answer(&mut self, ok: bool) { self.cx.update(|window, cx| assert!(w::ask_answer(ok, None, window, cx))); self.run(); }
@@ -206,7 +209,7 @@ fn back_closes_only_what_is_saved(cx: &mut TestAppContext) {
     t.run();
     assert_eq!((t.sub(), t.save()), ("editor f1".into(), "Not saved".into()));
     let q = t.asked().expect("a question");
-    assert!(q.starts_with("Leave without saving?") && q.contains("The disk is full"), "{q}");
+    assert!(q.starts_with("Leave without saving?") && q.ends_with("are not saved. The disk is full."), "{q}");
     // Stay: as it was, and Back asks again.
     t.answer(false);
     assert_eq!((t.sub(), t.name(), t.asked()), ("editor f1".into(), "Mine".into(), None));
@@ -288,13 +291,111 @@ fn what_a_sign_out_could_not_save_is_there_for_the_same_person(cx: &mut TestAppC
     t.mode(Mode::Down);
     t.typed("Mine");
     t.sign_out();
-    assert_eq!((t.unsaved(), t.sub(), t.asked()), (true, "".into(), None));
+    assert_eq!((t.unsaved(), t.sub(), t.asked()), (false, "".into(), None));
+    assert_eq!(t.all(), ["\u{201c}Mine\u{201d}, changed by ada, is not on the server yet."]);
     t.mode(Mode::Up);
     t.sign_in("grace");
     assert_eq!((t.sub(), t.has("f1")), ("".into(), is("Pair", 3)), "not theirs");
     t.sign_out();
     t.sign_in("ada");
     assert_eq!((t.sub(), t.name(), t.save(), t.has("f1"), t.unsaved()), ("editor f1".into(), "Mine".into(), "Saved".into(), is("Mine", 4), false));
+}
+
+/// Phase 8, job L: a kept factory is out of the kept ones only once it is on show (J1).
+#[gpui::test]
+fn a_kept_factory_stays_kept_until_it_is_shown(cx: &mut TestAppContext) {
+    let mut t = start(cx);
+    t.mode(Mode::Down);
+    t.typed("Mine");
+    t.sign_out();
+    t.sign_in("grace");
+    t.mode(Mode::Up);
+    t.cx.update(|_, cx| open_sub("editor", "f2", cx));
+    t.run();
+    t.mode(Mode::Refuse);
+    t.typed("Hers");
+    // The sign-in passes to ada with grace's on show: it cannot be saved, and it stays.
+    t.sign_in("ada");
+    assert!(t.asked().is_some());
+    t.answer(false);
+    assert_eq!((t.name(), t.unsaved()), ("Hers".into(), true));
+    assert!(t.all().iter().any(|x| x.contains("Mine")), "{:?}", t.all());
+    // Opened by its name, it is what was typed, not the server's.
+    t.mode(Mode::Up);
+    t.cx.update(|_, cx| open_sub("editor", "f1", cx));
+    t.run();
+    assert_eq!((t.name(), t.has("f1"), t.has("f2"), t.unsaved()), ("Mine".into(), is("Mine", 4), is("Hers", 4), false));
+}
+
+/// With the question up another leave only changes the place (J2).
+#[gpui::test]
+fn left_again_with_the_question_up_only_the_place_changes(cx: &mut TestAppContext) {
+    let mut t = start(cx);
+    t.mode(Mode::Refuse);
+    t.typed("Mine");
+    t.cx.update(|_, cx| open_sub("editor", "f2", cx));
+    t.run();
+    let (q, saves) = (t.asked(), t.bases().len());
+    assert!(q.is_some());
+    t.cx.update(|_, cx| open_run_in_tab("r1", cx));
+    t.run();
+    assert_eq!((t.asked(), t.bases().len(), t.sub(), t.name()), (q, saves, "editor f1".into(), "Mine".into()));
+    t.answer(true);
+    assert_eq!((t.sub(), t.unsaved(), t.asked()), ("viewer r1".into(), false, None));
+}
+
+/// Another dialog in the question's place takes its answer with it; asked anew, it goes where asked last (J2).
+#[gpui::test]
+fn a_question_another_dialog_took_the_place_of_is_asked_again(cx: &mut TestAppContext) {
+    let mut t = start(cx);
+    t.mode(Mode::Refuse);
+    t.typed("Mine");
+    t.act("e-back");
+    t.run();
+    t.cx.update(|window, cx| w::confirm(window, cx, w::Confirm { title: "Something else?".into(), message: "".into(), ok: "Yes".into(), danger: false }, |_, _| {}));
+    t.run();
+    assert_eq!((t.asked().unwrap().starts_with("Something else?"), t.name()), (true, "Mine".into()));
+    t.cx.update(|_, cx| open_sub("editor", "f2", cx));
+    t.run();
+    assert!(t.asked().unwrap().starts_with("Leave without saving?"));
+    t.answer(true);
+    assert_eq!((t.sub(), t.name(), t.unsaved()), ("editor f2".into(), "Other".into(), false));
+}
+
+/// A sign-out asks about this person's only; quitting about everybody's, with whose it is (J4).
+#[gpui::test]
+fn whose_it_is_that_is_not_saved(cx: &mut TestAppContext) {
+    let mut t = start(cx);
+    t.mode(Mode::Down);
+    t.typed("Mine");
+    t.sign_out();
+    t.mode(Mode::Up);
+    t.sign_in("owner");
+    assert!(!t.unsaved(), "ada's is no matter of the owner's sign-out");
+    let heard = Rc::new(RefCell::new(vec![]));
+    let h = heard.clone();
+    t.cx.update(|_, cx| save_unsaved(cx, move |ok, _| h.borrow_mut().push(ok)));
+    t.run();
+    assert_eq!(*heard.borrow(), [true]);
+    t.cx.update(|_, cx| open_sub("editor", "f2", cx));
+    t.run();
+    t.typed("Ours");
+    assert_eq!((t.unsaved(), t.all()), (true, vec!["\u{201c}Ours\u{201d} is not on the server yet.".into(), "\u{201c}Mine\u{201d}, changed by ada, is not on the server yet.".into()]));
+}
+
+/// A sign-out answers who waits for a save: not saved (J5).
+#[gpui::test]
+fn a_sign_out_answers_who_waits_for_a_save(cx: &mut TestAppContext) {
+    let mut t = start(cx);
+    let heard = Rc::new(RefCell::new(vec![]));
+    t.typed("Mine");
+    let h = heard.clone();
+    t.cx.update(|_, cx| save_unsaved(cx, move |ok, _| h.borrow_mut().push(ok)));
+    let st = t.stores.clone();
+    t.cx.update(|_, cx| { st.session.update(cx, |s, _| s.api = None); on_signed_out(&st, cx); });
+    assert_eq!(*heard.borrow(), [false]);
+    t.run();
+    assert_eq!((heard.borrow().len(), t.has("f1")), (1, is("Mine", 4)));
 }
 
 // ─── A window out of sight (8) ───

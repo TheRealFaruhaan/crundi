@@ -853,7 +853,7 @@ pub fn act(a: &str, x: &str, y: &str, cx: &mut App) {
 }
 
 /// A usage limit as typed (empty, or no number: 0; the server keeps it in its range).
-fn percent(v: &str) -> i64 { v.trim().parse().unwrap_or(0) }
+fn percent(v: &str) -> i64 { super::edit::typed(v).unwrap_or(0) }
 
 pub fn edit(cx: &mut App, form: &str, k: &str, v: &str) {
     match form {

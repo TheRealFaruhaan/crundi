@@ -334,12 +334,17 @@ pub fn on_signed_in(_: &Stores, cx: &mut App) {
     edit::on_signed_in(cx);
 }
 
-/// Something in the factory editor is not with the server yet: unfinished
-/// work. Whoever quits or signs out asks this first, then `save_unsaved`.
+/// Something this person changed in the factory editor is not with the server
+/// yet: unfinished work. Their sign-out asks this first, then `save_unsaved`.
 pub fn unsaved(cx: &mut App) -> bool { edit::unsaved(cx) }
 
+/// The same for quitting: everybody's (a sign-in that ended keeps what it
+/// could not save), each with whose it is.
+pub fn unsaved_all(cx: &mut App) -> Vec<Unsaved> { edit::unsaved_all(cx) }
+pub use edit::Unsaved;
+
 /// Save it; `then(true)` once all of it is with the server, `then(false)`
-/// when it could not be (the caller asks before going on). To be called
+/// when it could not be, or a sign-out came first (the caller asks before going on). To be called
 /// before the sign-in is let go. It asks nothing and has no limit of time.
 pub fn save_unsaved(cx: &mut App, then: impl FnOnce(bool, &mut App) + 'static) { edit::save(cx, then) }
 

@@ -72,6 +72,28 @@ fn a_number_is_typed_through_and_clamped_on_leaving(cx: &mut TestAppContext) {
     assert_eq!(b.shows(), "1");
 }
 
+/// Text that is no number is an empty box, not the smallest value (J8).
+#[gpui::test]
+fn what_is_no_number_is_an_empty_box(cx: &mut TestAppContext) {
+    let cx = editing(cx);
+    let had = Box_::pick(cx, "ed|l5h").settings()["limits"]["pauseAt5h"].clone();
+    for (typed, is) in [("80%", json!(80)), ("7.5", json!(50)), ("66.5 %", json!(67)), ("abc", json!(100)), ("", json!(100))] {
+        let mut b = Box_::pick(cx, "ed|l5h");
+        b.cx.simulate_keystrokes("backspace");
+        b.keys(typed);
+        assert_eq!(b.settings()["limits"]["pauseAt5h"], is, "{typed:?} (was {had})");
+        b.leave();
+        assert_eq!(b.shows(), is.to_string(), "{typed:?}");
+    }
+    for (typed, is) in [("2.6", json!(3)), ("abc", json!(0)), ("inf", json!(0))] {
+        let mut b = Box_::pick(cx, "ed|lpar");
+        b.cx.simulate_keystrokes("backspace");
+        b.keys(typed);
+        assert_eq!(b.settings()["limits"]["maxParallel"], is, "{typed:?}");
+        b.leave();
+    }
+}
+
 #[gpui::test]
 fn a_list_takes_its_new_lines_commas_and_spaces(cx: &mut TestAppContext) {
     let mut b = Box_::pick(editing(cx), "ed|rules");
@@ -123,6 +145,11 @@ fn a_runs_limits_show_what_apply_sends(cx: &mut TestAppContext) {
     b.cx.update(|_, cx| { let mut run = view::test::run(cx); run["usage"] = json!({ "turns": 9, "costUsd": 1.5, "chats": 1 }); view::test::read(cx); view::test::answer(super::redraw_tests::answer(run, &[], 0), cx); });
     b.cx.run_until_parked();
     assert_eq!((b.shows(), b.cx.update(|_, cx| view::test::limits(cx))["pauseAt5h"].clone()), ("75".into(), json!(75)));
+    for (typed, is) in [("80%", 80), ("7.5", 8), ("abc", 0)] {
+        let mut b = Box_::pick(b.cx, "limits|pauseAt5h");
+        b.keys(typed);
+        assert_eq!(b.cx.update(|_, cx| view::test::limits(cx))["pauseAt5h"], json!(is), "{typed}");
+    }
 }
 
 #[gpui::test]
