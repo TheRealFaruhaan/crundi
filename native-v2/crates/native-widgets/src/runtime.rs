@@ -87,8 +87,17 @@ pub struct Native {
     pub(crate) high: Rc<Cell<f32>>,
 }
 
-fn now_ms() -> i64 { chrono::Utc::now().timestamp_millis() }
+pub(crate) fn now_ms() -> i64 { chrono::Utc::now().timestamp_millis() }
 fn object(v: &Value) -> Value { if v.is_object() { v.clone() } else { json!({}) } }
+
+/// What its paths are read from, as the host has it now.
+pub(crate) fn world_of(host: &dyn Host, doc: &Doc) -> World {
+    let data = doc.sources.iter().map(|n| (n.clone(), source(host, n))).collect::<serde_json::Map<_, _>>();
+    World {
+        data: Value::Object(data), store: host.data("store").map_or_else(|| json!({}), |v| object(&v)), defaults: object(&doc.store_defaults), state: object(&doc.state),
+        now: doc.now.unwrap_or_else(now_ms), fixed: doc.now.is_some(), zone: if doc.utc { Zone::utc() } else { Zone::Local },
+    }
+}
 
 impl Native {
     pub fn new(host: Rc<dyn Host>, place: Place, cx: &mut App) -> Entity<Self> {
@@ -102,11 +111,7 @@ impl Native {
             if let Some(p) = view.nodes[i].parent && (view.nodes[p].kind == Kind::Table || owner[p] != p) { owner[i] = owner[p]; }
         }
         let ids = view.nodes.iter().enumerate().filter_map(|(i, n)| Some((s(&n.props, "id")?.to_string(), i))).collect();
-        let data = doc.sources.iter().map(|n| (n.clone(), source(&*host, n))).collect::<serde_json::Map<_, _>>();
-        let world = World {
-            data: Value::Object(data), store: host.data("store").map_or_else(|| json!({}), |v| object(&v)), defaults: object(&doc.store_defaults), state: object(&doc.state),
-            now: doc.now.unwrap_or_else(now_ms), fixed: doc.now.is_some(), zone: if doc.utc { Zone::utc() } else { Zone::Local },
-        };
+        let world = world_of(&*host, &doc);
         cx.new(|cx| {
             let mut n = Native {
                 host, doc, place, view: Rc::new(view), tracker, owner, world: Rc::new(world), recs: HashMap::new(), subs: Rc::default(), acts: Rc::new(RefCell::new(Acts::default())), ids, forms: HashSet::new(),
@@ -574,7 +579,7 @@ fn joined(n: usize, done: Done, cx: &mut Context<Native>) -> Vec<Done> {
 }
 
 /// A source as the paths read it: { value, error }.
-fn source(host: &dyn Host, name: &str) -> Value {
+pub(crate) fn source(host: &dyn Host, name: &str) -> Value {
     let mut o = serde_json::Map::new();
     if let Some(v) = host.data(name) { o.insert("value".into(), (*v).clone()); }
     if let Some(e) = host.data(&format!("error.{name}")) { o.insert("error".into(), (*e).clone()); }

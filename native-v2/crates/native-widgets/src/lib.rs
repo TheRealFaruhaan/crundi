@@ -13,7 +13,9 @@
 //! - `leaf.rs`: a component that is not a layout is a view of its own,
 //!   cached at its measured size, so a changed value draws that one again.
 //! - The components: `content.rs`, `list.rs`, `table.rs`, `calendar.rs`,
-//!   `chart/heatmap.rs`, `inputs.rs` (each field's draft, check and saving).
+//!   `inputs.rs` (each field's draft, check and saving), `chart/`,
+//!   `graph.rs` and `svg.rs` (marks of `draw.rs`).
+//! - `chip.rs`: the widget's own face in the top bar.
 //!
 //! The rules (paths, formats, layout, chart scales, graph places) are
 //! `crundi_core::nw_*`, held by scripts/fixtures/native-widgets.
@@ -23,6 +25,7 @@ mod button;
 mod calendar;
 pub mod capture;
 mod chart;
+mod chip;
 mod content;
 mod draw;
 mod eval;
@@ -40,6 +43,7 @@ mod sizes;
 mod svg;
 mod table;
 
+pub use chip::{chip_face, ChipFace};
 pub use host::{Action, Doc, Do, Done, Export, FileRef, Host, Place, Upload, UploadId};
 pub use runtime::Native;
 

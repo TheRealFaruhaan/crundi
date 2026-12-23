@@ -314,3 +314,28 @@ fn a_graphs_node_is_pressed_by_keys_too(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(host.asked.borrow().len(), 2);
 }
+
+struct Bar(Entity<crate::ChipFace>);
+impl Render for Bar {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement { gpui::div().flex().child(self.0.clone()) }
+}
+
+#[gpui::test]
+fn a_chip_is_drawn_again_for_its_own_values(cx: &mut TestAppContext) {
+    let _g = alone();
+    init(cx);
+    let mut doc = Doc::of_manifest("test/chip", &json!({ "sources": { "ci": {} }, "view": { "type": "text", "text": "x" }, "chip": { "view": [
+        { "type": "icon", "name": "bolt" }, { "type": "badge", "text": "{{ci.state}}", "dot": true }, { "type": "text", "text": "{{ci.long}}" }, { "type": "progress", "value": "ci.pct" },
+        { "type": "chart", "kind": "spark", "series": [{ "values": "ci.runs" }] }, { "type": "text", "text": "late", "show": "ci.late" },
+    ] } }));
+    doc.now = Some(1_766_145_600_000);
+    let ci = |state: &str, note: &str| json!({ "state": state, "long": "a very long line of words that has no room in the bar", "pct": 40, "runs": [1, 3, 2], "note": note });
+    let host = Memory::new(doc, json!({ "ci": ci("ok", "") }), json!({}));
+    let face = cx.update(|cx| crate::chip_face(host.clone(), cx));
+    let f = face.clone();
+    let (_, cx) = cx.add_window_view(move |_, _| Bar(f));
+    cx.run_until_parked();
+    let push = |v: Value| { let (host, face) = (host.clone(), face.clone()); move |cx: &mut VisualTestContext| cx.update(|_, cx| { host.push("ci", v, cx); face.update(cx, |f, cx| f.data_changed("ci", cx)); }) };
+    assert_eq!(drawn(cx, push(ci("failed", ""))), [("nw:chip".to_string(), 1)]);
+    assert_eq!(drawn(cx, push(ci("failed", "nobody reads this"))), []);
+}
