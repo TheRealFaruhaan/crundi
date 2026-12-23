@@ -234,13 +234,13 @@ pub fn of_run(f: &Value, run: &Value, live: bool, times: &HashMap<i64, i64>, tz:
         let tag = if node_type(n) != "decision" { String::new() } else {
             tree::edges(f).into_iter().find(|e| source(e) == id && tree::max_rounds(e) > 0).map(|e| format!("{} / {}", used_rounds(run, &v, e), tree::max_rounds(e))).unwrap_or_default()
         };
-        out.cards.insert(id.to_string(), CardLive { dot: l.dot, sub: l.sub, tone: if l.warn { Tone::Warn } else { Tone::Plain }, tick: l.done, not_started: l.not_started, retired: v.state(id) == NodeState::Retired, since: l.since, tag, rounds: vec![] });
+        out.cards.insert(id.to_string(), CardLive { dot: l.dot, sub: l.sub, tone: l.tone, tick: l.done, not_started: l.not_started, retired: v.state(id) == NodeState::Retired, since: l.since, tag, rounds: vec![] });
     }
     for d in deps.iter() {
         if let Some(l) = v.dept_line(&d.id) { out.frames.insert(d.id.clone(), (l.text, l.tone)); }
         if let Some(l) = v.closed_live(&d.id) {
             // (Kept apart from its manager's card: only one of the two is on show.)
-            out.cards.insert(closed_key(&d.id), CardLive { dot: l.dot, sub: l.sub, tone: if l.warn { Tone::Warn } else { Tone::Plain }, tick: l.done, not_started: l.not_started, retired: false, since: l.since, tag: String::new(), rounds: rounds_of(&d.id) });
+            out.cards.insert(closed_key(&d.id), CardLive { dot: l.dot, sub: l.sub, tone: l.tone, tick: l.done, not_started: l.not_started, retired: false, since: l.since, tag: String::new(), rounds: rounds_of(&d.id) });
         }
     }
     if let Some(l) = v.director_line() { out.frames.insert(DIRECTOR.into(), (l.text, l.tone)); }
