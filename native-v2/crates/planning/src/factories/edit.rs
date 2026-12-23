@@ -205,7 +205,7 @@ fn save_now(cx: &mut App, then: impl FnOnce(bool, &mut App) + 'static) {
         let saved = if with(cx, |e| e.gn != gn) { false } else if b(&r, "ok") {
             with(cx, |e| { e.version = n(&r["factory"], "version") as i64; if r.get("validation").is_some() { e.validation = r["validation"].clone(); } e.save = if e.dirty { "dirty".into() } else { "saved".into() }; });
             true
-        } else if b(&r, "conflict") { with(cx, |e| e.save = "conflict".into()); false } else { with(cx, |e| { e.dirty = true; e.save = "error".into(); }); false };
+        } else if b(&r, "conflict") { with(cx, |e| e.save = "conflict".into()); false } else { with(cx, |e| { e.dirty = true; e.save = "error".into(); }); let why = s(&r, "error"); if !why.is_empty() { flash(&why, cx); } false };
         render_model(cx);
         then(saved, cx);
     });
