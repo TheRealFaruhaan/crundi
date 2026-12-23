@@ -444,7 +444,7 @@ By D12:
 - **Always**: `.appear(false)`; `y_domain` and `y_tick_count` from `niceTicks` (`chart-ticks.json`), so both kinds have the web's lines; colours only `T::series(i)`, `T::LINE…`, `T::T3`: nothing from the library's theme. A test in the gallery sets the library's own chart colours to pure magenta and finds none in the picture.
 - **Tooltip, crosshair, legend**: ours for both kinds, `tip.rs`; the library's `tooltip_content` hands over the index and nothing else. If that shows the library's own box or line in any state, that kind moves to `plot.rs`: one look counts for more than using the library.
 - **Hit areas of scatter** (the web's `pick`: the nearest point) **and of the graph** (cards and edges) are ours. The mouse moving over a chart redraws the tip's leaf and the crosshair, never the lines; `path_cache`.
-- Ninth and later series fold into "Other". Labels thin out by the web's rule. A chart with a click runs its action with the datum.
+- Ninth and later series fold into "Other". Labels thin out by the web's rule. (A chart's click runs nothing: no client has it, nor the schema. 24 Dec.)
 - Checked against the web's pictures at three widths with the component fixtures.
 
 ### 9.6 `svg` and `graph`
@@ -494,6 +494,13 @@ Everything else is still. No chart, list or number appears with a movement. `set
 ### 9.12 The gallery
 
 `app/src/gallery.rs` gets a page `native-widgets`: all 46 component fixtures at 360, 560 and 960, and the four examples in each of their places, from the same JSON files as the web's page. That is what the pictures of 11.2 come from; it needs no server.
+
+### 9.12 What the host keeps, found in the reading of job I (24 Dec)
+
+- saves of one key go one after the other, and an older echo never replaces a newer value not yet answered (else a quick second tick on a checklist can be lost);
+- images and file downloads come from the widget's file address only, never this PC's own disk; no sign-in is sent to other addresses;
+- `set_seen(false)` when hidden; progress, "where", Open and Show in folder of downloads are the host's.
+- The crate's repairs are cloud job O, its missing parts job P (`redesign-8-cloud.md`). Mic, camera, the player behind `Do::Sound` and `Do::Speak` with mute per widget, and the widgets on the screens are this delivery's.
 
 ## 10. What the PC client has that must stay
 

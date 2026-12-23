@@ -1,8 +1,8 @@
 # Phase 8: jobs for cloud sessions
 
 Jobs A to E are done and joined (24 Dec). **The second batch, F to K, and the
-repairs after it, L to N, are at the end; read "For every job" first, then the
-second batch's rules, which hold for L to N too.**
+repairs after it, L to P, are at the end; read "For every job" first, then the
+second batch's rules, which hold for L to P too.**
 
 Five jobs the owner runs as Claude cloud sessions, beside the factory. Each is
 code that waits for nobody and that nobody else is writing. Your prompt names
@@ -527,3 +527,116 @@ message. Also the five small widget repairs job F named in its own last message,
 - **F30** sel_text.rs:24. The selection is byte places, so when the value changes it covers other letters. Repair: clear it when
   the text differs.
 - **F31** log_view.rs. One very long line is copied and wrapped whole at each draw. Kept in mind, not blocking.
+
+## Job O: native widgets' repairs
+
+Files: `native-v2/crates/native-widgets/**`; new states in `native-v2/crates/app/src/gallery/native.rs`. Core's `nw_*` only for I9
+(one function that names the sources a view reads). No shared control in `crates/widgets`. From a reading of job I, not run: check
+each first and say so if one is wrong. A test that fails on today's code for I1 to I14, I17 and I18. Pictures in
+`native-v2/screens/redesign-8/cloud/O/` (job I's folder is a lower-case `i`: never add an `I` beside it).
+
+**Serious**
+- **I1** leaf.rs:158-160 with 45-57 (`Hand::press`). A press acts on the wrong row. When a row's data changes but the button looks
+  the same, `set` stores the new row and returns without drawing, so the drawn click still holds the OLD row. Rows known by place
+  (`i:0`): a new item comes in front, "Open" with `params: {id: "row.id"}` runs for the item that stood there before. The same for
+  an alert's, an empty state's and a download's button. Repair: read the row at press time (keep it in a shared cell the click
+  reads), or draw again when the row changed.
+- **I2** inputs.rs:248 (`later`). Text typed less than 800 ms ago is lost when its field goes: the widget closes, a new view
+  comes, its row goes, a tab turns (runtime.rs:210). 9.4 asks for a save "when it goes". Repair: on release and before a part is
+  dropped, send an unsaved draft straight to the host (the `Native` may be gone by then). A form's draft is not sent.
+- **I3** runtime.rs:210, 307, 317, 331. A folded section, another tab or a shut accordion item inside a ROW loses its parts:
+  drafts, form drafts, a table's sort, an opened log. `recs.retain` drops every unvisited key with `@`. Outside rows they are
+  kept, and the web keeps bodies built and hidden. Repair: drop a part only when its row is gone.
+- **I4** runtime.rs:451-456 (`r.visited`), 505-522. A form split over tabs or sections leaves out what was typed on a tab that is
+  not showing: neither checked nor saved, and it says "Saved". The web sends every field built so far. Repair: count fields that
+  are only folded away; leave out those a `show` hides, as now. When a folded one is wrong, open its tab or section first, then
+  focus it.
+- **I5** layout.rs:372, 405; table.rs:159, 188. A press on a control inside a clickable card, list row or table row also runs the
+  card's or row's action. Only `Hand::press` stops the click. These do not: switch, slider, pills, segments, stars, swatches, the
+  stepper, text and date fields (placing the caret is enough), section and accordion heads, tabs, sort heads, calendar arrows and
+  days, "Show all", Copy, a field's Retry. The web ignores presses on `button, a, input, select, textarea, label`. Repair: one
+  helper that stops the click, on every control of this crate.
+- **I6** runtime.rs:384 and inputs.rs:231. gpui-component's button takes no focus (button.rs:878), so a field does not blur when a
+  button is pressed. Two harms. (a) Type, then press "Send" at once: `run`, `prompt` and `emit` read the value from before the
+  last 800 ms; the web's blur saves first. (b) A button that empties the field (`set store.q ""`) does nothing visible: the field
+  is still `editing`, ignores the new value and keeps the old words. Repair: before a press's actions run, send all due drafts
+  into the store. A key set by an action always replaces what a field shows.
+- **I7** runtime.rs:485-486. A form inside a row submits with `row: None`: `row.id` in its actions is empty or null, and so is a
+  label with `row.*`. Repair: keep the row with the form's key and pass it.
+- **I8** svg.rs:24, `walk`, `marks`; draw.rs:110. A drawing can end or freeze the client, and the server's check has no limit on
+  nesting or on numbers (src/widget-native.js:818). `walk` calls itself per level: thousands of nested `<g>` fit in the 64 KB
+  allowed, more when the svg comes by a path, and would overflow the stack (surely on Windows' 1 MB, not sure on Linux).
+  `stroke-dasharray="0.0001"` makes millions of dashes at each draw. A viewBox of 1 by 1000000 is that high. Repair: no more than
+  64 KB also for one by a path, 32 levels, 5000 elements, a dash no shorter than 0.5 px as drawn (else a solid line), at most 2000
+  high. Tests with each.
+- **I9** host.rs:36-58, runtime.rs:94-99, chip.rs:35-41. What `/api/widgets/doc` really answers cannot be used. It has no
+  `sources`, so `world_of` reads none: every value already pushed is missing until it next changes, in a second copy and in the
+  chip too. Also `chipView` (not `chip.view`), `storeDefaults` (not `store`) and `when` are not read. Repair: `Doc::of_answer`,
+  tested with an answer of src/widget-api.js:492; at the start read every source the view, the chip's face and `when` name,
+  declared or not; `Doc` gets `when`.
+- **I10** runtime.rs:395-406. A checklist with `bind` and an action never marks its row busy: a quick second press unticks it and
+  sends the action again while the first runs. Repair: the same busy guard as other presses, from before the save.
+
+**Medium**
+- **I11** runtime.rs:372, 466. `check` (and sort, filter, download by id) finds only parts outside rows. A button in a row with
+  `check: "note"`, the field beside it, checks nothing and sends an empty required field. The other way round, a field hidden by
+  `show` IS checked: the press then does nothing and says nothing. Repair: look in the press's own row first, then outwards; count
+  only fields that `show` lets be.
+- **I12** inputs.rs:637-658 with layout.rs:318; layout.rs:320; inputs.rs:478, 502, 513; calendar.rs:84. Arrows (9.4). In tabs
+  drawn as segments the first arrow turns the tab but focus stays behind, so the second does nothing. The tab bar, pills, stars,
+  swatches and the calendar's days have none, and each item is a Tab stop of its own (42 in a calendar). Repair: one stop a group
+  and arrows that move the focus; Home and End; in the calendar a day, a week, Page Up and Down a month, as the date picker.
+- **I13** content.rs:414, 439; graph.rs:74; inputs.rs:473; layout.rs:320; table.rs:199; heatmap.rs:118. The wheel up and down over
+  a wide table, log, code, graph, heatmap, tab bar or segments moves it sideways too: GPUI turns the wheel unless
+  `restrict_scroll_to_axis` is set. 9.3 says the wheel goes on to the page. Repair: set it on all seven (planning's notes do).
+- **I14** inputs.rs:552-571. A choice with `from`: the picked row's NUMBER is looked up in the options of now. If the data changed
+  while the menu was open, another option is chosen. Repair: keep the values with the menu. Also its `opener` is the bare
+  component key ("12"), the same in two widgets: opening B's menu within 300 ms of closing A's is swallowed. Put the copy's entity
+  id in it.
+- **I15** leaf.rs:264-269. Each mouse move over a chart paints its lines, axis and legend again (9.5: only the tip and the
+  crosshair). tests.rs:319 expects today's behaviour and changes with it. Repair: a small view of its own for tip and crosshair,
+  told only when another point is hit. svg.rs:24 parses and works out the drawing at every draw and measure (9.6: kept while
+  nothing changes): keep it with the leaf, as `plot` is.
+- **I16** layout.rs:395-412, 204-226; content.rs:409, 438. `list` with `item`, `grid` with `items`, a wrapped log and code lay out
+  all rows or lines on every change (up to 500 rows, code with no limit), seen or not. Repair: `cull_of` with remembered heights
+  for lists and for logs and code that do not wrap; a cap on words drawn from data (about 20,000 characters a part, "…" after).
+- **I17** inputs.rs:231. A value that comes from another device while the person only stands in the field, nothing typed, is not
+  shown after he leaves either; the old one stays until the next change. Repair: on blur, when nothing was typed, show what the
+  key holds. The web has the same fault (inputCtl).
+- **I18** inputs.rs:264. A second save of the same value while the first is still under way answers "done" at once, also if the
+  first then fails: `[save, run]` runs on a value that was not saved. Repair: wait for the save under way.
+- **I19** leaf.rs:65-68; runtime.rs:390, 454. When two rows failed, a list shows either one's line, by chance; a table's and a
+  graph's line does not say which row. The failure of a row that is gone is never forgotten, and one kept by place moves to
+  another row. Fields in rows are ordered by key as text ("i:10" before "i:2"), so the wrong "first" bad field gets the focus.
+  Repair: all failed rows, each under its own; forget a row's failure with its row; order by place.
+- **I20** layout.rs:287-347. Section and accordion open at once; 9.3 and 9.11 want 120 ms, once, none under reduced motion.
+
+**Small**
+- **I21** inputs.rs:326-331: a placeholder that reads data is set once and never again.
+- **I22** inputs.rs:364-370: past `maxLength` the whole text is set again and the caret jumps to the end; typing in the middle
+  breaks.
+- **I23** runtime.rs:527: after a form's save every field counts as saved, also one typed in while it went; a reset clears it too.
+  Compare with what was sent.
+- **I24** download.rs:46: its Retry has no refresh icon (a field's Retry and the web's have).
+- **I25** heatmap.rs: a column's name is cut to two letters with no tooltip (the web gives the whole name).
+- **I26** table.rs:216-227: rows with cells are as high as the tallest of 16; a taller one further down is cut.
+- **I27** runtime.rs:561, 567 and leaf.rs:233: a tab, a fold or a calendar day kept in the store whose save fails says nothing
+  (the web too). At least a line in the log.
+- **I28** inputs.rs:584-600, not sure: a slider let go outside the window may stay "in drag" and ignore new values. Check on the
+  PC.
+
+One more, small: a chart's click runs no action (struck from `redesign-8-3.md` 9.5: no client has it, the schema neither). Date fields keep the
+design system's words ("Not set", "Thu 24 Dec 2026"); the web follows.
+
+## Job P: native widgets' missing parts
+
+After job O has joined, not before (it needs O's `Doc` with `when`). Files: `native-v2/crates/native-widgets/**`,
+`native-v2/crates/app/src/gallery/native.rs`. `docs/build/redesign-8-3.md` section 9 is the spec, `app/vendor/crundi-native-widgets.js` the web.
+
+1. The **audio player**: every look, the position, the line when it fails; playing goes through a new call of the host (a fake one in the
+   gallery and the tests). The position is told four times a second, only while it plays and is in view.
+2. The **`when` rules**, as logic: never at the first values, only `sound` and `speak`, once for all copies of a widget by revisions, as the
+   web's `whenTriggers`.
+3. The **`file`** and **`draw`** fields up to `Host::upload`: size and kind checked as on the web, progress, failure with Retry, removal.
+
+Not in it: mic, camera, the sound behind `Do::Sound` and `Do::Speak`, and the widgets on the screens (delivery 3).
