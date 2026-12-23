@@ -26,7 +26,8 @@
  * the shell unsandboxed if something changes underneath.
  */
 import { spawn, spawnSync } from 'child_process';
-import { existsSync, readFileSync } from 'fs';
+import { existsSync, readFileSync, mkdirSync, realpathSync } from 'fs';
+import { homedir } from 'os';
 import { join, resolve as resolvePath, isAbsolute } from 'path';
 
 export const APPARMOR_PROFILE_PATH = '/etc/apparmor.d/bwrap';
@@ -244,5 +245,61 @@ export function serviceSandboxArgs({ worktree, cacheDir = '', hide = [], cwd, co
   return { bin: setpriv, args };
 }
 
+// Where the programs are does not change while the server runs, and a sandbox that worked once goes on working:
+// git asks many times a second, and the checks above are synchronous.
+let gitTools = null;
+
+/**
+ * Launch arguments for a git call in a collaborator's worktree (F183, F226, F227).
+ *
+ * Git runs what the worktree and its record say: a hook (core.hooksPath inside the repository, as husky sets
+ * it), a filter named in .gitattributes, a config of its own. All of that is theirs to write, so the git the
+ * server runs for them has the reach of their chat and no more:
+ *
+ *   - everything read-only; writable are their worktree, its own record, the object store, and the
+ *     refs/heads/collab folder. A HEAD they pointed at another branch cannot move that branch
+ *   - the server's home, the projects, the worktrees, Crundi's data, /run (the Docker socket) and /tmp are
+ *     empty; back come git's own settings and the folders of PATH
+ *   - no network, no other process in sight, an environment without the server's secrets
+ *
+ * @returns {{bin:string, args:string[], env:object}|null} null when there is no working sandbox: the caller
+ *   then runs git with hooks and filters off instead
+ */
+export function gitSandboxArgs({ root, gitDir, commonDir, hide = [], cwd, args = [], env = process.env }) {
+  if (process.platform !== 'linux' || !root || !gitDir || !commonDir) return null;
+  const at = cwd ? realpathSync(cwd) : root;
+  if (at !== root && !at.startsWith(root + '/')) return null; // another folder than theirs: not this sandbox's
+  if (!gitTools) {
+    if (!sandboxStatus().works) return null;
+    gitTools = { setpriv: which('setpriv'), bwrap: which('bwrap') };
+  }
+  const home = String(env.HOME || homedir());
+  const a = [...CAP_DROP, gitTools.bwrap,
+    '--ro-bind', '/', '/', '--dev', '/dev',
+    '--unshare-pid', '--unshare-ipc', '--unshare-uts', '--unshare-net',
+    '--proc', '/proc', '--tmpfs', '/tmp', '--tmpfs', '/run',
+    '--die-with-parent', '--new-session',
+  ];
+  const gone = [...new Set([home, ...hide].filter((d) => d && existsSync(d)).map((d) => realpathSync(d)).filter((d) => d !== '/'))];
+  // The outer one first: a folder hidden inside a hidden one is made anew, empty.
+  for (const d of gone.sort((x, y) => x.length - y.length)) a.push('--tmpfs', d);
+  const under = (d) => gone.some((g) => d === g || d.startsWith(g + '/')) || d.startsWith('/tmp/');
+  const back = ['.gitconfig', '.config/git/config', '.config/git/ignore', '.config/git/attributes'].map((f) => join(home, f));
+  for (const d of String(env.PATH || '').split(':')) {
+    if (!isAbsolute(d) || !under(resolvePath(d))) continue;
+    back.push(resolvePath(d), join(resolvePath(d), '..', 'lib', 'node_modules')); // a node of the user's own, for a hook
+  }
+  for (const f of back) if (existsSync(f)) a.push('--ro-bind', f, f);
+  a.push('--ro-bind', commonDir, commonDir);
+  a.push('--bind', root, root, '--bind', gitDir, gitDir, '--bind', join(commonDir, 'objects'), join(commonDir, 'objects'));
+  for (const d of [join(commonDir, 'refs', 'heads', 'collab'), join(commonDir, 'logs', 'refs', 'heads', 'collab')]) {
+    try { mkdirSync(d, { recursive: true }); a.push('--bind', d, d); } catch { /* git will say what it could not write */ }
+  }
+  a.push('--chdir', at, 'git', ...args);
+  const e = {};
+  for (const k of Object.keys(env)) if (/^(PATH|HOME|USER|LOGNAME|LANG|LANGUAGE|LC_\w+|TZ|TERM|PAGER|GIT_(TERMINAL_PROMPT|EDITOR|SEQUENCE_EDITOR|MERGE_AUTOEDIT|PAGER|OPTIONAL_LOCKS|INDEX_FILE|LITERAL_PATHSPECS|(AUTHOR|COMMITTER)_(NAME|EMAIL|DATE)|CONFIG_(NOSYSTEM|GLOBAL|SYSTEM)))$/.test(k)) e[k] = env[k];
+  return { bin: gitTools.setpriv, args: a, env: e };
+}
+
 /** For tests. */
-export function _resetSandboxStatusCache() { cached = null; }
+export function _resetSandboxStatusCache() { cached = null; gitTools = null; }

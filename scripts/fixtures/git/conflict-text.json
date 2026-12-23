@@ -1,0 +1,35 @@
+{
+ "ok": true,
+ "file": "src/a.js",
+ "kind": "both-modified",
+ "binary": false,
+ "token": "tok-1",
+ "eol": "lf",
+ "sides": {
+  "a": {
+   "label": "dev",
+   "sub": "d8e2fdb Change it here",
+   "yours": true
+  },
+  "b": {
+   "label": "feature/clash",
+   "sub": "84390a5 Remove gone.js",
+   "yours": false
+  }
+ },
+ "parts": [
+  {
+   "t": "function load() {\n"
+  },
+  {
+   "n": 0,
+   "a": "\tlet a = 2;\n",
+   "b": "\tlet a = 3;\n",
+   "base": "\tlet a = 1;\n"
+  },
+  {
+   "t": "}\n"
+  }
+ ],
+ "text": "function load() {\n<<<<<<< HEAD\n\tlet a = 2;\n=======\n\tlet a = 3;\n>>>>>>> feature/clash\n}\n"
+}

@@ -49,6 +49,9 @@
 //   CrundiDS.lrow(o)  CrundiDS.stat(o)  CrundiDS.sect(o)  CrundiDS.crumbs(list)  a list row, a stat tile, a section head, a breadcrumb
 //   CrundiDS.select(o)                                                          a field that opens a list to choose from, in place of a native select
 //   CrundiDS.tree(rows, o)  CrundiDS.since(root, now)  CrundiDS.elapsed(ms)     the tree and its keys; live timers, written when called
+// Phase 7b, Git and Files (docs/build/redesign-7b.md, 1.1 and 4.2):
+//   CrundiDS.menuAt(x, y, items, o)                                             a context menu at a point; a sheet on a phone
+//   CrundiDS.ask(preview, { onOk })  CrundiDS.form({ title, fields, … })         a question before something is lost; a form
 // None of them runs on a clock: no interval, no frame loop. They draw when they are called or handle an event.
 //
 // Declarative, for simple screens and the style page:
@@ -159,10 +162,14 @@
 
   // Give focus back to where it was, unless the person has already put it somewhere else.
   // After a pointer or a tap no ring shows on it (focusVisible false); after a key it does.
+  // opts.back of a menu, a sheet or a popover: the element focus goes back to, or a function giving it when it closes
+  // (a list whose rows are drawn again: the row as it is then); the trigger when there is none.
   function giveBack(layer, also) {
     var a = document.activeElement;
     var loose = !a || a === document.body || layer.el.contains(a) || (also && also.some(function (l) { return l.el.contains(a); }));
-    if (loose && layer.back && document.contains(layer.back) && layer.back.focus) focusQuiet(layer.back, !byKeys);
+    var back = typeof layer.back === 'function' ? layer.back() : layer.back;
+    if (back && !document.contains(back) && layer.trigger && document.contains(layer.trigger)) back = layer.trigger;
+    if (loose && back && document.contains(back) && back.focus) focusQuiet(back, !byKeys);
   }
   // Focus without the ring when the last input was a pointer: focus() alone leaves that to the browser's guess.
   function focusQuiet(el, quiet, noScroll) {
@@ -223,7 +230,7 @@
     place(trigger, menu, opts && opts.align, parent ? parent.el : opts && opts.beside);
     menu.classList.add('is-open');
     trigger.setAttribute('aria-expanded', 'true');
-    layers.push({ kind: 'menu', el: menu, trigger: trigger, back: trigger, parent: parent });
+    layers.push({ kind: 'menu', el: menu, trigger: trigger, back: (opts && opts.back) || trigger, parent: parent });
     watching();
     var items = menuItems(menu);
     var first = items.filter(function (it) { return !unavailable(it); })[0] || items[0];
@@ -275,11 +282,15 @@
     var back = document.activeElement;
     var menu = find('menu');
     if (menu && back && menu.el.contains(back)) { while (menu.parent) menu = menu.parent; back = menu.trigger; closeMenus(false); }
+    // A menu opened with its own back (a list's row as it is drawn then) hands it on to the sheet.
+    if (menu && menu.back && back === menu.trigger) back = menu.back;
+    if (opts && opts.back) back = opts.back;
     // over: a sheet over the open one, which stays (a select in a form that is a sheet); else one sheet at a time.
     var over = !!(opts && opts.over) && !!find('sheet');
     if (!over) {
       var before = find('sheet');
-      if (before && back && before.el.contains(back)) back = before.back;
+      // A back given as a function (the row as drawn when the sheet closes) is asked then, not here.
+      if (before && back && typeof back !== 'function' && before.el.contains(back)) back = before.back;
       closeSheet(false);
     }
     // Nothing of an earlier drag or slide is on it when it opens.
@@ -344,7 +355,7 @@
 
   function dragStart(target, x, y, id) {
     var layer = top();
-    if (!layer || layer.kind !== 'sheet' || layer.leaving || !target || !target.closest || !layer.el.contains(target)) return null;
+    if (!layer || layer.kind !== 'sheet' || layer.leaving || layer.locked || !target || !target.closest || !layer.el.contains(target)) return null;
     var grab = target.closest(GRAB);
     drag = { layer: layer, id: id, from: target, zone: grab ? 'grab' : 'rows', x: x, y: y, on: false, dy: 0, pts: [{ y: y, t: Date.now() }] };
     return drag;
@@ -454,6 +465,7 @@
   function closeTop() {
     var layer = top();
     if (!layer) return false;
+    if (layer.locked) return true;          // a question whose answer is being carried out: it stays (CrundiDS.ask)
     if (layer.kind === 'menu') closeMenu(); else if (layer.kind === 'pop') closePop(); else closeSheet();
     return true;
   }
@@ -615,7 +627,7 @@
     }
     // A tap on the scrim closes its sheet.
     var sheetLayer = find('sheet');
-    if (sheetLayer && t === sheetLayer.scrim) closeSheet();
+    if (sheetLayer && t === sheetLayer.scrim && !sheetLayer.locked) closeSheet();
   });
 
   // A press outside an open menu closes it; outside a submenu and its parent, both.
@@ -644,7 +656,8 @@
     var layer = find('menu');
     if (!layer) return;
     var t = e.target;
-    var moved = t === document || t === window || (t && t.nodeType === 1 && layer.trigger && t.contains(layer.trigger));
+    var own = layer.trigger || layer.near;   // a menu at a point (menuAt): what was under the point
+    var moved = t === document || t === window || (t && t.nodeType === 1 && own && t.contains(own));
     if (moved) closeMenus();
     // A popover holds a form at times (Secrets): it follows its trigger instead of closing.
     var pop = find('pop');
@@ -1982,7 +1995,7 @@
     place(trigger, pop, align, opts.beside);
     pop.classList.add('is-open');
     if (trigger) trigger.setAttribute('aria-expanded', 'true');
-    layers.push({ kind: 'pop', el: pop, trigger: trigger || null, back: trigger || null, align: align, beside: opts.beside });
+    layers.push({ kind: 'pop', el: pop, trigger: trigger || null, back: opts.back || trigger || null, align: align, beside: opts.beside });
     watching();
     focusInto(pop, focusable(pop)[0], opts);
   }
@@ -2646,8 +2659,415 @@
     if (to !== null && to !== undefined) { e.preventDefault(); treeFocus(host, to); }
   }
 
+  // ─── Phase 7b: the shared menu at a point, the question and the form (docs/build/redesign-7b.md, 1.1 and 4.2) ───
+  //
+  //   CrundiDS.menuAt(x, y, items, { title, trigger, align, label, near }) -> the menu's element
+  //     A context menu: a ds-menu with its corner at the point (under trigger instead, if one is given), kept inside the
+  //     window; on a phone a bottom sheet with the same rows and the title. It is made when it opens and leaves the page
+  //     when it closes. items: { label, icon, run, desc, value, kbd, danger, off, checked } or '-' for a divider; empty
+  //     groups draw no divider. off: a reason in desc says why. `title` may also be set on the items array itself.
+  //
+  //   CrundiDS.options({ options: [[value, label, desc]], value, label, onPick }) -> option tiles, one chosen (a radio group).
+  //
+  //   CrundiDS.ask(preview, { onOk, icon, alt: { label, danger, run }, extra, top, bind }) -> Promise: true, false, or 'alt'
+  //     preview: { title, body, note, confirm, danger, files: [{ file, status, add, del, size, icon }], moreFiles,
+  //     commits: [{ hash, short, subject, date }], moreCommits, conflicts, stale }. Cancel has the focus; the button
+  //     repeats the verb. Eight of a list are shown, then "and 12 more". onOk() may be async: the dialog stays, busy and
+  //     not to be closed, until it settles. What it gives back: nothing or anything true closes it (true);
+  //     { stale: true, preview } draws the open question again in place, saying "This changed since you were asked";
+  //     { ok: false, error }, or a throw, says why in it and leaves it open. alt: a third answer beside Cancel.
+  //     top: an element over the words that stays while they change (a choice the question turns on); bind(hand) gives
+  //     { draw(preview), busy(on), error(text) } for changing the open question when that choice is made.
+  //
+  //   CrundiDS.form({ title, fields, okLabel, required, intro, extra, onOk, okIcon, danger, wide, cancel }) -> Promise: values, or null
+  //     fields: { name, label, kind: 'text' | 'area' | 'select' | 'check' | 'radio', value, options: [[value, label, desc]],
+  //     placeholder, mono, desc, select: how many letters from the start are selected at first, check(value) -> why not }.
+  //     Enter in a text field presses the button. onOk(values): as ask's; { ok: false, error, field } says it under that
+  //     field. extra: an element, or a function of { values(), refresh() } that gives one, drawn over the buttons.
+  //
+  //   Both are ds-dlg: 440 (ask) and 560 (form) wide from 641, a bottom sheet under it.
+
+  var LIST_MAX = 8;
+
+  function menuAt(x, y, items, o) {
+    o = o || {};
+    var given = items || [], title = o.title || given.title || '', near = o.near || (o.trigger ? null : document.elementFromPoint(x, y));
+    var back = document.activeElement;
+    var asSheet = onPhone();
+    var m = make('div', asSheet ? 'ds ds-sheet ds-sheet--menu' : 'ds ds-menu ds-menu--ctx');
+    m.hidden = true;
+    m.setAttribute('role', 'menu');
+    if (asSheet) make('div', 'ds-sheet__grab', m);
+    if (title || o.label) m.setAttribute('aria-label', title || o.label);
+    if (title && asSheet) make('div', 'ds-sheet__title', m).textContent = title;
+    var pend = false, any = false;
+    given.forEach(function (it) {
+      if (!it) return;
+      if (it === '-') { pend = any; return; }
+      if (pend) { var hr = make('div', asSheet ? 'ds-sheet__sep' : 'ds-menu__sep', m); hr.setAttribute('role', 'separator'); pend = false; }
+      any = true;
+      var b = make('button', asSheet ? 'ds-sheet__row' + (it.danger ? ' ds-sheet__row--danger' : '') : 'ds-mi' + (it.danger ? ' ds-mi--danger' : ''), m);
+      b.type = 'button';
+      var tick = typeof it.checked === 'boolean';
+      b.setAttribute('role', tick ? 'menuitemcheckbox' : 'menuitem');
+      if (tick) { b.setAttribute('aria-checked', it.checked ? 'true' : 'false'); icInto(b, 'check', asSheet ? 'ds-sheet__tick' : 'ds-mi__tick'); }
+      if (it.icon) icInto(b, it.icon);
+      if (it.off) b.setAttribute('aria-disabled', 'true');
+      var body = make('span', asSheet ? 'ds-sheet__body' : 'ds-mi__body', b);
+      make('span', asSheet ? '' : 'ds-mi__title', body).textContent = it.label || '';
+      if (it.desc) make('span', asSheet ? 'ds-sheet__desc' : 'ds-mi__desc', body).textContent = it.desc;
+      if (it.value) make('span', asSheet ? 'ds-sheet__value' : 'ds-mi__value', b).textContent = it.value;
+      if (it.kbd && !asSheet) make('kbd', 'ds-kbd', b).textContent = it.kbd;
+      b.addEventListener('click', function (e) {
+        e.stopPropagation();
+        if (it.off) return;
+        if (asSheet) closeSheet(); else closeMenus();
+        if (it.run) it.run();
+      });
+    });
+    if (!any) return null;
+    document.body.appendChild(m);
+    var layer;
+    if (asSheet) { openSheet(m, { keyboard: false, over: true }); layer = find('sheet'); }
+    else {
+      var at = o.trigger || { getBoundingClientRect: function () { return { left: x, right: x, top: y - GAP, bottom: y - GAP }; }, setAttribute: function () {}, contains: function () { return false; } };
+      openMenu(at, m, { align: o.align });
+      layer = find('menu');
+      if (!o.trigger) { layer.trigger = null; layer.near = near; layer.back = back; }
+    }
+    // A click in a frame (an embed in a chat) says nothing to this page but that it lost the focus.
+    if (!asSheet) window.addEventListener('blur', closeMenus);
+    layer.gone = function () {
+      window.removeEventListener('blur', closeMenus);
+      if (layer.made && layer.scrim.parentNode) layer.scrim.parentNode.removeChild(layer.scrim);
+      if (m.parentNode) m.parentNode.removeChild(m);
+    };
+    return m;
+  }
+
+  // The frame both dialogs share. locked: while onOk runs nothing closes it (Esc, the scrim, a drag, Cancel).
+  function dialogFrame(kind, o, onGone) {
+    var d = make('div', 'ds ds-sheet ds-dlg ds-dlg--' + kind + (o.wide ? ' ds-dlg--wide' : ''));
+    d.hidden = true;
+    d.setAttribute('role', kind === 'ask' ? 'alertdialog' : 'dialog');
+    d.setAttribute('aria-modal', 'true');
+    make('div', 'ds-sheet__grab', d);
+    var t = make('div', 'ds-sheet__title ds-dlg__t', d);
+    t.id = 'ds-dlg-' + Math.random().toString(36).slice(2, 9);
+    d.setAttribute('aria-labelledby', t.id);
+    var form = make('form', 'ds-dlg__form', d);
+    form.setAttribute('novalidate', '');
+    var body = make('div', 'ds-dlg__body', form), foot = make('div', 'ds-dlg__foot', form);
+    var no = make('button', 'ds-btn', foot);
+    no.type = 'button';
+    no.setAttribute('data-ds-dlg', 'cancel');
+    no.textContent = o.cancel || 'Cancel';
+    var layer = null;
+    var self = {
+      el: d, title: t, form: form, body: body, foot: foot, no: no, open: false,
+      ok: null,
+      button: function (label, cls, icon, type) {
+        var b = make('button', 'ds-btn' + (cls ? ' ' + cls : ''), foot);
+        b.type = type || 'button';
+        if (icon) icInto(b, icon);
+        make('span', 'ds-spin', b).setAttribute('aria-hidden', 'true');
+        make('span', 'ds-dlg__v', b).textContent = label;
+        return b;
+      },
+      show: function (first) {
+        document.body.appendChild(d);
+        openSheet(d, { keyboard: !!first, first: first, over: true });
+        layer = find('sheet');
+        self.open = true;
+        layer.gone = function () {
+          self.open = false;
+          if (layer.made && layer.scrim.parentNode) layer.scrim.parentNode.removeChild(layer.scrim);
+          if (d.parentNode) d.parentNode.removeChild(d);
+          onGone();
+        };
+      },
+      busy: function (btn, on) {
+        if (layer) layer.locked = on;
+        d.setAttribute('aria-busy', on ? 'true' : 'false');
+        if (on) btn.setAttribute('aria-busy', 'true'); else btn.removeAttribute('aria-busy');
+        list(foot, '.ds-btn').forEach(function (b) { if (b !== btn) b.disabled = on; });
+      },
+      close: function () { if (layer) layer.locked = false; if (find('sheet') === layer) closeSheet(); },
+      // One alert line over the body: what went wrong, or that the question changed. '' takes it away.
+      alert: function (text) {
+        if (self.line) { self.line.parentNode.removeChild(self.line); self.line = null; }
+        if (!text) return;
+        var a = make('div', 'ds-alert'), i = make('span', 'ds-alert__ic', a);
+        icInto(i, 'alert-circle');
+        make('span', 'ds-alert__t', a).textContent = text;
+        a.setAttribute('role', 'alert');
+        body.insertBefore(a, body.firstChild);
+        self.line = a;
+      },
+    };
+    no.addEventListener('click', function () { self.close(); });
+    return self;
+  }
+
+  // What a question is about, listed: files with their + and −, commits with their hash and subject.
+  function askList(parent, rows, more, draw) {
+    if (!rows || !rows.length) return;
+    var box = make('div', 'ds-lose', parent), shown = rows.slice(0, LIST_MAX);
+    box.setAttribute('role', 'list');
+    shown.forEach(function (r) { var row = make('div', 'ds-lose__r', box); row.setAttribute('role', 'listitem'); draw(row, r); });
+    var left = rows.length - shown.length + (Number(more) || 0);
+    if (left > 0) make('div', 'ds-lose__m', box).textContent = 'and ' + left + ' more';
+  }
+  function askFile(row, f) {
+    if (typeof f === 'string') f = { file: f };
+    var s = /^[A-Z]$/.test(String(f.status || '')) ? f.status : LOSE_LETTER[f.status] || '';
+    if (f.icon) { var i = make('span', 'ds-lose__ic', row); icInto(i, f.icon); }
+    else if (s) make('span', 'ds-lose__s ds-lose__s--' + (s === '!' ? 'x' : s.toLowerCase()) + ' ds-mono', row).textContent = s;
+    var n = make('span', 'ds-lose__n ds-mono', row);
+    n.textContent = f.file || f.name || '';
+    n.title = n.textContent;
+    if (f.size) make('span', 'ds-lose__k ds-mono', row).textContent = f.size;
+    if (f.add) make('span', 'ds-lose__add ds-mono', row).textContent = '+' + f.add;
+    if (f.del) make('span', 'ds-lose__del ds-mono', row).textContent = '\u2212' + f.del;
+  }
+  var LOSE_LETTER = { modified: 'M', added: 'A', deleted: 'D', untracked: 'U', renamed: 'R', conflict: '!', conflicted: '!' };
+  function askCommit(row, c) {
+    make('span', 'ds-lose__c ds-mono', row).textContent = c.short || String(c.hash || '').slice(0, 7);
+    var n = make('span', 'ds-lose__n', row);
+    n.textContent = c.subject || '';
+    n.title = n.textContent;
+    if (c.date) make('span', 'ds-lose__k', row).textContent = /\d{4}-\d\d-\d\dT/.test(c.date) ? shortDate(c.date) : c.date;
+  }
+  function shortDate(iso) {
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    var same = d.getFullYear() === new Date().getFullYear();
+    return d.getDate() + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()] + (same ? '' : ' ' + d.getFullYear());
+  }
+
+  // What onOk gave back: { done } closes, { stale } draws the question again, { error, field } is said.
+  async function settle(fn, arg) {
+    var a;
+    try { a = fn ? await fn(arg) : true; } catch (e) { return { error: (e && e.message) || 'That did not work' }; }
+    if (a && a.stale && a.preview) return { stale: a.preview };
+    if (a && typeof a === 'object' && a.ok === false) return { error: a.error || 'That did not work', field: a.field };
+    return { done: true };
+  }
+
+  function ask(preview, o) {
+    o = o || {};
+    return new Promise(function (resolve) {
+      var answer = false, yes = null, other = null;
+      var f = dialogFrame('ask', o, function () { resolve(answer); });
+      function draw(p, stale) {
+        var had = f.open && f.foot.contains(document.activeElement);
+        f.alert('');
+        f.title.textContent = p.title || '';
+        // o.top (a choice the question turns on) keeps its place and its focus while the words under it change.
+        while (f.body.lastChild && f.body.lastChild !== o.top) f.body.removeChild(f.body.lastChild);
+        if (o.top && !f.body.firstChild) f.body.appendChild(o.top);
+        if (p.body) make('p', 'ds-dlg__p', f.body).textContent = p.body;
+        askList(f.body, p.commits, p.moreCommits, askCommit);
+        askList(f.body, p.files, p.moreFiles, askFile);
+        if (p.conflicts && p.conflicts.length) {
+          make('p', 'ds-dlg__p', f.body).textContent = p.conflicts.length === 1 ? 'This file will conflict:' : 'These files will conflict:';
+          askList(f.body, p.conflicts, 0, askFile);
+        }
+        if (p.note) make('p', 'ds-dlg__p', f.body).textContent = p.note;
+        if (o.extra) f.body.appendChild(o.extra);
+        if (yes) f.foot.removeChild(yes);
+        if (other) f.foot.removeChild(other);
+        other = o.alt ? f.button(o.alt.label, o.alt.danger ? 'ds-btn--danger' : '') : null;
+        if (other) other.addEventListener('click', function () { run(other, o.alt.run, 'alt'); });
+        yes = f.button(p.confirm || 'OK', p.danger ? 'ds-btn--danger' : 'ds-btn--primary', typeof o.icon === 'function' ? o.icon(p) : o.icon);
+        yes.setAttribute('data-ds-dlg', 'ok');
+        yes.addEventListener('click', function () { run(yes, o.onOk, true); });
+        if (stale) { f.alert(typeof p.staleWords === 'string' && p.staleWords ? p.staleWords : 'This changed since you were asked. Check it again'); }
+        if (had) f.no.focus();
+      }
+      async function run(btn, fn, value) {
+        f.busy(btn, true);
+        var a = await settle(fn);
+        f.busy(btn, false);
+        if (!f.open) { answer = a.done ? value : answer; return; }
+        if (a.stale) { draw(a.stale, true); return; }
+        if (a.error) { f.alert(a.error); return; }
+        answer = value;
+        f.close();
+      }
+      f.form.addEventListener('submit', function (e) { e.preventDefault(); });
+      draw(preview || {}, !!(preview && preview.stale));
+      // The caller's hand on the open question: other words for another choice, or the reason there are none.
+      if (o.bind) o.bind({ draw: function (p) { if (f.open) draw(p, false); }, busy: function (on) { if (f.open) yes.disabled = !!on; }, error: function (t) { if (f.open) { f.alert(t); yes.disabled = true; } } });
+      f.show(f.no);
+    });
+  }
+
+  // Option tiles, one of them chosen (a radio group): options is [[value, words, description]]; onPick when the person
+  // chooses another, onSet once with the one it starts on.
+  function options(o) {
+    var g = document.createElement('div');
+    g.className = 'ds-opts ds-opts--col';
+    g.setAttribute('role', 'radiogroup');
+    if (o.labelledBy) g.setAttribute('aria-labelledby', o.labelledBy); else if (o.label) g.setAttribute('aria-label', o.label);
+    (o.options || []).forEach(function (q) {
+      var b = make('button', 'ds-opt', g);
+      b.type = 'button';
+      b.setAttribute('role', 'radio');
+      make('span', 'ds-opt__t', b).textContent = q[1];
+      if (q[2]) make('span', 'ds-opt__d', b).textContent = q[2];
+      b.__v = q[0];
+      b.addEventListener('click', function () { pick(b); });
+    });
+    var tiles = list(g, '.ds-opt'), at = null;
+    function mark(b) { at = b; tiles.forEach(function (n) { n.setAttribute('aria-checked', n === b ? 'true' : 'false'); n.tabIndex = n === b ? 0 : -1; }); }
+    function pick(b) { if (b === at) return; mark(b); if (o.onPick) o.onPick(b.__v); }
+    var first = tiles.filter(function (n) { return n.__v === o.value; })[0] || tiles[0];
+    if (first) { mark(first); if (o.onSet) o.onSet(first.__v); }
+    g.addEventListener('keydown', function (e) {
+      var i = tiles.indexOf(document.activeElement), d = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 0;
+      if (i < 0 || !d) return;
+      e.preventDefault();
+      var n = tiles[(i + d + tiles.length) % tiles.length];
+      pick(n); n.focus();
+    });
+    return g;
+  }
+
+  function form(o) {
+    o = o || {};
+    return new Promise(function (resolve) {
+      var out = null, fields = o.fields || [], parts = [];
+      var f = dialogFrame('form', o, function () { resolve(out); });
+      f.title.textContent = o.title || '';
+      function control(name) { return f.form.elements[name]; }
+      function valueOf(p) { return p.f.kind === 'check' ? !!p.input.checked : p.f.kind === 'radio' ? p.value : p.input ? p.input.value : ''; }
+      function values() { var v = {}; parts.forEach(function (p) { v[p.f.name] = valueOf(p); }); return v; }
+      function say(p, text) {
+        if (p.said === text) return;
+        p.said = text;
+        if (p.box) p.box.classList.toggle('is-invalid', !!text);
+        if (p.input && p.input.setAttribute) { if (text) p.input.setAttribute('aria-invalid', 'true'); else p.input.removeAttribute('aria-invalid'); }
+        if (!p.err) { p.err = make('div', 'ds-dlg__err', p.el); p.err.id = p.id + '-e'; p.err.setAttribute('role', 'alert'); if (p.input) p.input.setAttribute('aria-describedby', p.err.id); }
+        p.err.textContent = text || '';
+        p.err.hidden = !text;
+      }
+      function refresh() {
+        var bad = false;
+        parts.forEach(function (p) {
+          if (!p.f.check) return;
+          var v = valueOf(p), why = String(v || '').trim() ? p.f.check(v) || '' : '';
+          say(p, why);
+          if (why) bad = true;
+        });
+        // The required field empty: the button is greyed until it has words (as the mockup and Android).
+        if (o.required && !String(values()[o.required] || '').trim()) bad = true;
+        ok.disabled = bad || held;
+      }
+      // For onChange (a select's): the form's words put right for the new choice, its button held while they are read.
+      var held = !!o.held, hand = {
+        title: function (t) { f.title.textContent = t; },
+        set: function (name, v) { parts.forEach(function (p) { if (p.f.name === name && p.input) p.input.value = v; }); refresh(); },
+        values: values,
+        hold: function (on) { held = !!on; refresh(); },
+      };
+      // Words above the fields: the server's own sentence for what the form does (a merge: what comes in, what will conflict).
+      if (o.intro) { if (typeof o.intro === 'string') make('p', 'ds-dlg__p', f.body).textContent = o.intro; else f.body.appendChild(o.intro); }
+      fields.forEach(function (x, i) {
+        var id = 'ds-dlg-f' + i + '-' + Math.random().toString(36).slice(2, 7), el = make('div', 'ds-dlg__f', f.body), p = { f: x, el: el, id: id, input: null, box: null };
+        parts.push(p);
+        if (x.kind === 'check') {
+          var c = make('label', 'ds-check', el);
+          p.input = make('input', 'ds-check__input', c);
+          p.input.type = 'checkbox'; p.input.name = x.name; p.input.id = id; p.input.checked = !!x.value;
+          icInto(make('span', 'ds-check__box', c), 'check');
+          var ct = make('span', 'ds-check__t', c);
+          ct.textContent = x.label || '';
+          if (x.desc) make('span', 'ds-dlg__d', ct).textContent = x.desc;
+          p.input.addEventListener('change', refresh);
+          return;
+        }
+        var l = x.label ? make(x.kind === 'select' || x.kind === 'radio' ? 'div' : 'label', 'ds-label', el) : null;
+        if (l) { l.textContent = x.label; l.id = id + '-l'; if (l.tagName === 'LABEL') l.htmlFor = id; }
+        if (x.kind === 'radio') {
+          p.value = x.value;
+          el.appendChild(options({ labelledBy: l && l.id, options: x.options, value: x.value, onPick: function (v) { p.value = v; if (ok) refresh(); }, onSet: function (v) { p.value = v; } }));
+          return;
+        }
+        if (x.kind === 'select') {
+          // A select's third item is whether it is off; a form's options may carry a description there (a radio's), which is not that.
+          p.input = select({ id: id, name: x.name, labelEl: l, label: x.label ? undefined : x.name, options: (x.options || []).map(function (q) { return typeof q[2] === 'string' ? [q[0], q[1]] : q; }), value: x.value });
+          el.appendChild(p.input);
+          p.input.addEventListener('change', function () { refresh(); if (o.onChange) o.onChange(x.name, p.input.value, hand); });
+          return;
+        }
+        if (x.kind === 'area') {
+          p.input = p.box = make('textarea', 'ds-area ds-dlg__area', el);
+          p.input.rows = x.rows || 5;
+        } else {
+          p.box = make('label', 'ds-field ds-field--32', el);
+          p.input = make('input', 'ds-field__input' + (x.mono ? ' ds-mono' : ''), p.box);
+          p.input.type = 'text';
+          p.input.autocomplete = 'off';
+          p.input.setAttribute('autocapitalize', 'off');
+          p.input.spellcheck = false;
+        }
+        p.input.id = id; p.input.name = x.name; p.input.value = x.value === undefined || x.value === null ? '' : String(x.value);
+        if (x.placeholder) p.input.placeholder = x.placeholder;
+        if (x.desc) make('div', 'ds-dlg__d', el).textContent = x.desc;
+        p.input.addEventListener('input', function () { if (p.said) say(p, ''); refresh(); });
+      });
+      var ok = null;
+      if (o.extra) { var ex = typeof o.extra === 'function' ? o.extra({ values: values, refresh: refresh }) : o.extra; if (ex) f.body.appendChild(ex); }
+      // plainOk: a default button, not the primary one (a list's own act beside Done); noOk: no button but the close.
+      ok = f.button(o.okLabel || 'Save', o.danger ? 'ds-btn--danger' : o.plainOk ? '' : 'ds-btn--primary', o.okIcon, 'submit');
+      ok.setAttribute('data-ds-dlg', 'ok');
+      if (o.noOk) { ok.hidden = true; ok.style.display = 'none'; }
+      refresh();
+      f.form.addEventListener('submit', async function (e) {
+        e.preventDefault();
+        if (ok.disabled || ok.getAttribute('aria-busy') === 'true') return;
+        var v = values();
+        if (o.required && !String(v[o.required] || '').trim()) {
+          var r = control(o.required), box = r && r.closest('.ds-field, .ds-area');
+          if (box) box.classList.add('is-invalid');
+          if (r) r.focus();
+          return;
+        }
+        f.alert('');
+        if (o.onOk) {
+          f.busy(ok, true);
+          var a = await settle(o.onOk, v);
+          f.busy(ok, false);
+          if (a.error) {
+            var p = parts.filter(function (q) { return q.f.name === a.field; })[0];
+            if (p) { say(p, a.error); if (p.input) p.input.focus(); } else f.alert(a.error);
+            return;
+          }
+        }
+        out = v;
+        f.close();
+      });
+      // Enter in a text field presses the button; in a text area it is a new line.
+      f.el.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' && e.target.matches && e.target.matches('input.ds-field__input') && !e.isComposing) { e.preventDefault(); f.form.requestSubmit(ok); }
+      });
+      // The first text field has the focus with its words selected; on a phone the keyboard waits to be asked for, unless
+      // the form is that one field.
+      var first = parts.filter(function (p) { return p.box; })[0], want = first && (!onPhone() || parts.length === 1);
+      f.show(null);
+      if (want) {
+        first.input.focus();
+        if (first.input.tagName === 'INPUT') { if (typeof first.f.select === 'number') first.input.setSelectionRange(0, first.f.select); else first.input.select(); }
+      }
+    });
+  }
+
   window.CrundiDS = {
     openMenu: openMenu,
+    menuAt: menuAt,
+    ask: ask,
+    form: form,
     closeMenu: function () { closeMenus(); },
     // A submenu alone (focus back on its item); the parent stays open.
     closeSubmenu: function () { var l = find('menu'); if (l && l.parent) closeMenu(); },
@@ -2686,6 +3106,7 @@
     cruForm: cruForm,
     cruRings: cruRings,
     select: select,
+    options: options,
     lrow: lrow,
     stat: stat,
     sect: sect,

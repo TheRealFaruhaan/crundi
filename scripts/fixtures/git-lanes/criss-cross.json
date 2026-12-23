@@ -1,0 +1,242 @@
+{
+ "name": "criss-cross",
+ "about": "Two branches merging each other (a criss-cross): merge parents go to lanes already waiting for them.",
+ "commits": [
+  {
+   "hash": "m1",
+   "parents": [
+    "a2",
+    "b2"
+   ]
+  },
+  {
+   "hash": "m2",
+   "parents": [
+    "b2",
+    "a2"
+   ]
+  },
+  {
+   "hash": "a2",
+   "parents": [
+    "a1"
+   ]
+  },
+  {
+   "hash": "b2",
+   "parents": [
+    "b1"
+   ]
+  },
+  {
+   "hash": "a1",
+   "parents": [
+    "r"
+   ]
+  },
+  {
+   "hash": "b1",
+   "parents": [
+    "r"
+   ]
+  },
+  {
+   "hash": "r",
+   "parents": []
+  }
+ ],
+ "rows": [
+  {
+   "hash": "m1",
+   "lane": 0,
+   "color": 0,
+   "width": 2,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "out"
+    },
+    {
+     "from": 0,
+     "to": 1,
+     "color": 1,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "m2",
+   "lane": 2,
+   "color": 2,
+   "width": 3,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "through"
+    },
+    {
+     "from": 2,
+     "to": 2,
+     "color": 2,
+     "part": "out"
+    },
+    {
+     "from": 2,
+     "to": 0,
+     "color": 0,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "a2",
+   "lane": 0,
+   "color": 0,
+   "width": 3,
+   "segs": [
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "through"
+    },
+    {
+     "from": 2,
+     "to": 2,
+     "color": 2,
+     "part": "through"
+    },
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "in"
+    },
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "b2",
+   "lane": 1,
+   "color": 1,
+   "width": 3,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "in"
+    },
+    {
+     "from": 2,
+     "to": 1,
+     "color": 2,
+     "part": "in"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "a1",
+   "lane": 0,
+   "color": 0,
+   "width": 2,
+   "segs": [
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "through"
+    },
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "in"
+    },
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "b1",
+   "lane": 1,
+   "color": 1,
+   "width": 2,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "in"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "r",
+   "lane": 0,
+   "color": 0,
+   "width": 2,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "in"
+    },
+    {
+     "from": 1,
+     "to": 0,
+     "color": 1,
+     "part": "in"
+    }
+   ]
+  }
+ ],
+ "carry": {
+  "lanes": [],
+  "next": 3
+ }
+}

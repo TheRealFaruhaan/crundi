@@ -1,0 +1,33 @@
+{
+ "ok": false,
+ "error": "This changed since you were asked. Check it again",
+ "code": "stale",
+ "detail": "",
+ "preview": {
+  "act": "discard",
+  "title": "Discard your changes to 2 files?",
+  "body": "1 of them is new and is deleted. This cannot be undone.",
+  "note": "",
+  "confirm": "Discard",
+  "danger": true,
+  "token": "tok-1",
+  "files": [
+   {
+    "file": "src/webapp.js",
+    "status": "modified",
+    "add": 1,
+    "del": 1
+   },
+   {
+    "file": "notes/café.txt",
+    "status": "untracked",
+    "add": 3,
+    "del": 0
+   }
+  ],
+  "moreFiles": 0,
+  "commits": [],
+  "moreCommits": 0,
+  "conflicts": null
+ }
+}

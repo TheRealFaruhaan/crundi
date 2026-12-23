@@ -5,7 +5,7 @@ package mv.obitech.crundi.ui.icons
 /** Each icon's shapes as SVG path data, on a 24 by 24 grid, drawn as 2-wide round strokes. */
 internal object IconPaths {
     /** Names that come from the desktop's ICON_PATHS (the rest are from icons-extra.json). */
-    val desktop: Set<String> = setOf("alert-circle", "alert-triangle", "archive", "arrow-down", "arrow-left", "arrow-up", "aside", "ask", "bar-chart", "bell", "book", "branch", "bug", "calendar", "check", "check-square", "chevron-down", "chevron-left", "chevron-right", "chevron-up", "chevrons-left", "circle", "clipboard", "clock", "cloud", "code", "copy", "corner-down-left", "cpu", "crop", "crown", "database", "decide", "dock", "docker", "dollar-sign", "download", "external-link", "eye", "eye-off", "factory", "file", "file-text", "film", "fit", "flag", "flask", "float", "folder", "gamepad", "git-branch", "globe", "grid", "hard-drive", "heart", "heartbeat", "help-circle", "history", "home", "homepool", "image", "images", "info", "join", "kanban", "key", "keyboard", "layers", "layout", "lightbulb", "link", "list", "lock", "loop", "mail", "max", "maximize", "menu", "message-circle", "message-square", "mic", "mic-off", "min", "mindmap", "minimize", "minus", "more", "move", "music", "network", "note", "package", "pages", "panel", "paperclip", "pause", "pen-tool", "pencil", "pin", "play", "plus", "redo", "refresh", "rocket", "rotate-ccw", "scissors", "search", "send", "server", "settings", "shield", "shield-alert", "shopping-bag", "slash", "smile", "speaking-head", "split-down", "split-right", "square", "star", "stop", "tag", "terminal", "tool", "trash", "type", "undo", "upload", "user", "users", "volume-x", "wait", "workers", "x", "zap", "zoom-in", "zoom-out")
+    val desktop: Set<String> = setOf("alert-circle", "alert-triangle", "archive", "arrow-down", "arrow-left", "arrow-up", "aside", "ask", "bar-chart", "bell", "book", "branch", "bug", "calendar", "check", "check-square", "chevron-down", "chevron-left", "chevron-right", "chevron-up", "chevrons-left", "circle", "clipboard", "clock", "cloud", "code", "copy", "corner-down-left", "cpu", "crop", "crown", "database", "decide", "dock", "docker", "dollar-sign", "download", "external-link", "eye", "eye-off", "factory", "file", "file-text", "film", "filter", "fit", "flag", "flask", "float", "folder", "gamepad", "git-branch", "git-cherry-pick", "git-commit", "git-compare", "git-merge", "git-rebase", "globe", "grid", "hard-drive", "heart", "heartbeat", "help-circle", "history", "home", "homepool", "image", "images", "info", "join", "kanban", "key", "keyboard", "layers", "layout", "lightbulb", "link", "list", "lock", "loop", "mail", "max", "maximize", "menu", "message-circle", "message-square", "mic", "mic-off", "min", "mindmap", "minimize", "minus", "more", "move", "music", "network", "note", "package", "pages", "panel", "paperclip", "pause", "pen-tool", "pencil", "pin", "play", "plus", "redo", "refresh", "rocket", "rotate-ccw", "scissors", "search", "send", "server", "settings", "shield", "shield-alert", "shopping-bag", "slash", "smile", "speaking-head", "split-down", "split-right", "square", "star", "stop", "swap", "tag", "terminal", "tool", "trash", "tree", "type", "undo", "upload", "user", "users", "volume-x", "wait", "window", "workers", "x", "zap", "zoom-in", "zoom-out")
 
     val all: Map<String, List<String>> = mapOf(
         "alert-circle" to listOf("M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0Z", "M12 7.5v5M12 16h.01"),
@@ -55,16 +55,21 @@ internal object IconPaths {
         "file" to listOf("M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z", "M14 3v5h5"),
         "file-text" to listOf("M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z", "M14 2L14 8L20 8", "M16 13L8 13", "M16 17L8 17"),
         "film" to listOf("M4.18 2h15.64a2.18 2.18 0 0 1 2.18 2.18v15.64a2.18 2.18 0 0 1 -2.18 2.18h-15.64a2.18 2.18 0 0 1 -2.18 -2.18v-15.64a2.18 2.18 0 0 1 2.18 -2.18Z", "M7 2L7 22", "M17 2L17 22", "M2 12L22 12", "M2 7L7 7", "M2 17L7 17", "M17 17L22 17", "M17 7L22 7"),
+        "filter" to listOf("M4 6h16M7 12h10M10 18h4"),
         "fingerprint" to listOf("M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4", "M14 13.12c0 2.38 0 6.38-1 8.88", "M17.29 21.02c.12-.6.43-2.3.5-3.02", "M2 12a10 10 0 0 1 18-6", "M2 16h.01", "M21.8 16c.2-2 .131-5.354 0-6", "M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2", "M8.65 22c.21-.66.45-1.32.57-2", "M9 6.8a6 6 0 0 1 9 5.2v2"),
         "fit" to listOf("M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5", "M10 9h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1Z"),
         "flag" to listOf("M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z", "M4 22L4 15"),
         "flask" to listOf("M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3l-5-9V3M7.5 15h9"),
         "float" to listOf("M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2Z", "M13 7h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1Z"),
         "folder" to listOf("M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"),
+        "folder-open" to listOf("M6 14l1.45-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.55 6a2 2 0 0 1-1.94 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.93a2 2 0 0 1 1.66.9l.82 1.2a2 2 0 0 0 1.66.9H18a2 2 0 0 1 2 2v2"),
         "gamepad" to listOf("M6 11L10 11", "M8 9L8 13", "M15 12L15.01 12", "M18 10L18.01 10", "M17.32 5H6.68a4 4 0 0 0-3.98 3.59C2.6 9.42 2 14.46 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.41-1.41A2 2 0 0 1 9.83 16h4.34a2 2 0 0 1 1.41.59L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.55-.6-6.58-.69-7.26A4 4 0 0 0 17.32 5z"),
         "git-branch" to listOf("M6 3L6 15", "M15 6a3 3 0 1 0 6 0a3 3 0 1 0 -6 0Z", "M3 18a3 3 0 1 0 6 0a3 3 0 1 0 -6 0Z", "M18 9a9 9 0 0 1-9 9"),
-        "git-commit" to listOf("M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0Z", "M1.05 12L7 12", "M17.01 12L22.96 12"),
-        "git-merge" to listOf("M15 18a3 3 0 1 0 6 0a3 3 0 1 0 -6 0Z", "M3 6a3 3 0 1 0 6 0a3 3 0 1 0 -6 0Z", "M6 21V9a9 9 0 0 0 9 9"),
+        "git-cherry-pick" to listOf("M3 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0Z", "M9 12h12M17 8l4 4-4 4"),
+        "git-commit" to listOf("M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0Z", "M2 12h6M16 12h6"),
+        "git-compare" to listOf("M15 18a3 3 0 1 0 6 0a3 3 0 1 0 -6 0Z", "M3 6a3 3 0 1 0 6 0a3 3 0 1 0 -6 0Z", "M13 6h3a2 2 0 0 1 2 2v7M11 18H8a2 2 0 0 1-2-2V9"),
+        "git-merge" to listOf("M3 6a3 3 0 1 0 6 0a3 3 0 1 0 -6 0Z", "M15 18a3 3 0 1 0 6 0a3 3 0 1 0 -6 0Z", "M6 21V9a9 9 0 0 0 9 9"),
+        "git-rebase" to listOf("M4 5a2 2 0 1 0 4 0a2 2 0 1 0 -4 0Z", "M4 19a2 2 0 1 0 4 0a2 2 0 1 0 -4 0Z", "M6 7v10M18 20V9M14 13l4-4 4 4"),
         "globe" to listOf("M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0Z", "M2 12L22 12", "M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"),
         "grid" to listOf("M4.5 3h4a1.5 1.5 0 0 1 1.5 1.5v4a1.5 1.5 0 0 1 -1.5 1.5h-4a1.5 1.5 0 0 1 -1.5 -1.5v-4a1.5 1.5 0 0 1 1.5 -1.5Z", "M15.5 3h4a1.5 1.5 0 0 1 1.5 1.5v4a1.5 1.5 0 0 1 -1.5 1.5h-4a1.5 1.5 0 0 1 -1.5 -1.5v-4a1.5 1.5 0 0 1 1.5 -1.5Z", "M4.5 14h4a1.5 1.5 0 0 1 1.5 1.5v4a1.5 1.5 0 0 1 -1.5 1.5h-4a1.5 1.5 0 0 1 -1.5 -1.5v-4a1.5 1.5 0 0 1 1.5 -1.5Z", "M15.5 14h4a1.5 1.5 0 0 1 1.5 1.5v4a1.5 1.5 0 0 1 -1.5 1.5h-4a1.5 1.5 0 0 1 -1.5 -1.5v-4a1.5 1.5 0 0 1 1.5 -1.5Z"),
         "hard-drive" to listOf("M22 12L2 12", "M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z", "M6 16L6.01 16", "M10 16L10.01 16"),
@@ -142,10 +147,12 @@ internal object IconPaths {
         "square" to listOf("M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2Z"),
         "star" to listOf("M12 2L15.09 8.26L22 9.27L17 14.14L18.18 21.02L12 17.77L5.82 21.02L7 14.14L2 9.27L8.91 8.26L12 2Z"),
         "stop" to listOf("M7 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2Z"),
+        "swap" to listOf("M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4"),
         "tag" to listOf("M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z", "M7 7L7.01 7"),
         "terminal" to listOf("M4 17L10 11L4 5", "M12 19L20 19"),
         "tool" to listOf("M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"),
         "trash" to listOf("M3 6L5 6L21 6", "M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6", "M10 11v6M14 11v6", "M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"),
+        "tree" to listOf("M4 5h6M4 5v13a1 1 0 0 0 1 1h5M4 12h6", "M14 5h6M14 12h6M14 19h6"),
         "type" to listOf("M4 7L4 4L20 4L20 7", "M9 20L15 20", "M12 4L12 20"),
         "undo" to listOf("M9 14 4 9l5-5", "M4 9h11a5 5 0 0 1 0 10h-4"),
         "upload" to listOf("M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4", "M17 8L12 3L7 8", "M12 3L12 15"),
@@ -154,6 +161,7 @@ internal object IconPaths {
         "volume-2" to listOf("M11 5L6 9L2 9L2 15L6 15L11 19L11 5Z", "M15.54 8.46a5 5 0 0 1 0 7.07", "M19.07 4.93a10 10 0 0 1 0 14.14"),
         "volume-x" to listOf("M11 5L6 9L2 9L2 15L6 15L11 19L11 5Z", "M23 9L17 15", "M17 9L23 15"),
         "wait" to listOf("M7 3h10M7 21h10M8 3c0 5 8 6 8 9s-8 4-8 9M16 3c0 5-8 6-8 9"),
+        "window" to listOf("M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2Z", "M3 9h18"),
         "workers" to listOf("M4 4h16a2 2 0 0 1 2 2v9a2 2 0 0 1 -2 2h-16a2 2 0 0 1 -2 -2v-9a2 2 0 0 1 2 -2Z", "M8 21h8", "M12 17v4", "M7 9l2 2-2 2", "M12 13h4"),
         "x" to listOf("M18 6L6 18", "M6 6L18 18"),
         "zap" to listOf("M13 2L3 14L12 14L11 22L21 10L12 10L13 2Z"),

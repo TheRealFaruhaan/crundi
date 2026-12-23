@@ -502,7 +502,7 @@ fun ChatScreen(ui: ChatUi, actions: ChatActions, modifier: Modifier = Modifier, 
             Modifier.align(Alignment.BottomCenter).padding(8.dp).heightIn(max = tall * 0.82f), all = ui.composer.all,
         )
         pathMenu?.let { p -> PathMenu(p, c.project.ifEmpty { ui.pane?.project.orEmpty() }, onOpen = { viewing = it }) { pathMenu = null } }
-        viewing?.let { p -> FileViewDialog(p) { viewing = null } }
+        viewing?.let { p -> FileViewDialog(p, c.project.ifEmpty { ui.pane?.project.orEmpty() }) { viewing = null } }
         linkMenu?.let { u -> if (u.startsWith("code:")) CodeMenu(u.removePrefix("code:")) { linkMenu = null } else LinkMenu(u) { linkMenu = null } }
         ui.sheet?.let { s ->
             // A gallery of the chat's pictures (the owner, 11 Nov): swipe to the next or the one before.

@@ -10,7 +10,11 @@
 #                                    complex ones of today when ~/projects/sam-cv has them); the try's
 #                                    project (<alias>, else <name>) also gets the factory seeds
 #                                    (scripts/seed-factory-try.mjs: a copy of "Crundi redesign (Director)",
-#                                    the Finish onward example, a Kanban board of 12 cards, one with a run)
+#                                    the Finish onward example, a Kanban board of 12 cards, one with a run);
+#                                    with <alias>, also the Git seed (scripts/seed-git-try.mjs): projects
+#                                    <alias>-git (branches, a conflict, a stash, a worktree, a remote) and
+#                                    <alias>-two (two repositories in one folder)
+#   scripts/owner-try.sh git  <name> [<alias>]   make <alias>-git and <alias>-two again from nothing
 #   scripts/owner-try.sh apk  <name>   release APK "Crundi <NAME>", package mv.obitech.crundi.<name>
 #   scripts/owner-try.sh down <name>   stop and remove all of it
 #
@@ -24,8 +28,8 @@
 set -euo pipefail
 
 cmd="${1:-}"; name="${2:-}"; seed="${3:-}"
-if [[ ! "$cmd" =~ ^(up|apk|down)$ || ! "$name" =~ ^[a-z][a-z0-9]{1,20}$ || ( -n "$seed" && ! "$seed" =~ ^[a-z][a-z0-9-]{0,30}$ ) ]]; then
-  sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 2
+if [[ ! "$cmd" =~ ^(up|apk|down|git)$ || ! "$name" =~ ^[a-z][a-z0-9]{1,20}$ || ( -n "$seed" && ! "$seed" =~ ^[a-z][a-z0-9-]{0,30}$ ) ]]; then
+  sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 2
 fi
 
 WT="$(git rev-parse --show-toplevel)"
@@ -62,11 +66,20 @@ up)
   FSEED="${seed:-$name}"; FSEEDED=""
   ( cd "$WT" && DATA_DIR="$DATA" DOTENV_PATH="$DATA/.env" node scripts/seed-factory-try.mjs "$DATA" "$FSEED" "$PROJ" ) && FSEEDED="$FSEED" \
     || echo "Note: seeding the factories and the board into $FSEED failed (above); the try works without them." >&2
+  # Git seed (phase 7b), before the server starts, so its first look at the projects finds them.
+  GSEEDED=""
+  if [ -n "$seed" ]; then
+    echo "$seed" > "$TRY/git-alias"
+    ( cd "$WT" && TRY_DIR="$TRY" DOTENV_PATH="$DATA/.env" node scripts/seed-git-try.mjs "$DATA" "$seed" "$TRY" ) && GSEEDED="$seed" \
+      || echo "Note: the Git seed into $seed-git and $seed-two failed (above); the try works without it." >&2
+  fi
   PORT="$(pick 4700 4799 1)"; HP="$(pick 9300 9398 2)"
   echo "$PORT" > "$TRY/port"
   # Without the live server's Telegram bot token, which a service inherits: a second Crundi polling the same
   # bot takes the live one's updates. The try signs in with its own password.
-  CMD="env -u TELEGRAM_BOT_TOKEN CRUNDI_DEV=1 HOMEPOOL_PORT=$HP DATA_DIR=$DATA DOTENV_PATH=$DATA/.env DEV_WEB_PORT=$PORT WEB_HOST=127.0.0.1 node src/index.js --dev"
+  # And without its PROJECTS_DIR, or the try lists every real project on this machine, with a Git tab that can
+  # reset and rebase them: it knows only the projects it was given.
+  CMD="env -u TELEGRAM_BOT_TOKEN -u PROJECTS_DIR CRUNDI_DEV=1 HOMEPOOL_PORT=$HP DATA_DIR=$DATA DOTENV_PATH=$DATA/.env DEV_WEB_PORT=$PORT WEB_HOST=127.0.0.1 node src/index.js --dev"
   r="$(api register_service "$(node -e 'console.log(JSON.stringify({alias:"crundi",name:process.argv[1],command:process.argv[2],cwd:process.argv[3]}))' "$SVC" "$CMD" "$WT")")"
   echo "$r" | grep -q '"ok":true' || { echo "register_service: $r" >&2; exit 1; }
   KEY="$(echo "$r" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);console.log((j.service&&j.service.key)||j.key||"crundi:'"$SVC"'")})')"
@@ -100,6 +113,13 @@ $( [ -n "$SEEDED" ] && echo "- The project \"$SEEDED\" is already added, with se
   || echo "- To add a project: path $PROJ, any alias (the C:\\Projects text is only a hint)." )
 $( [ -n "$FSEEDED" ] && echo "- The project \"$FSEEDED\" has a Kanban board of 12 cards (one started a run of the Finish
   onward example, stopped at Web tester) and the factories \"Crundi redesign (Director)\" and \"Finish onward\"." )
+$( [ -n "$GSEEDED" ] && echo "- Git: the project \"$GSEEDED-git\" is a repository on dev with uncommitted work (several hunks
+  in src/server.js, src/routes.js partly staged, a rename, a new file, a CRLF file, names with spaces and
+  accents), a stash, tools/helper (a repository of its own), the submodule libs/shared and the worktree
+  gitproj-fix on fix/login. Its origin is two commits ahead: Fetch, then Pull; commit, then Push.
+  Commit or stash first, then merge feature/ready (clean) and feature/clash (conflicts in README.md and
+  src/config.js; rebasing it onto dev stops too). \"$GSEEDED-two\" is a folder holding two repositories,
+  web and api. To start them again from nothing: scripts/owner-try.sh git $name." )
 - In the app "Crundi ${name^^}", set the server to $URL.
 - Voice is set up. Notifications and chat bubbles cannot be tried in this build
   (no Firebase for a test package); the bubble's page can be opened in the
@@ -128,6 +148,14 @@ EOF
     --ks-key-alias androiddebugkey --out "$OUT" "$UNSIGNED"
   "$BT/aapt2" dump badging "$OUT" | sed -n 1p
   echo "APK: $OUT  (give it to the owner with show_file)"
+  ;;
+git)
+  # The Git seed again from nothing, while the try runs or not: the folders go and are made again.
+  [ -n "$seed" ] || seed="$(cat "$TRY/git-alias" 2>/dev/null || echo "$name")"
+  [ -d "$TRY/devdata" ] || { echo "No try $name here: run scripts/owner-try.sh up $name $seed first." >&2; exit 1; }
+  echo "$seed" > "$TRY/git-alias"
+  ( cd "$WT" && TRY_DIR="$TRY" DOTENV_PATH="$TRY/devdata/.env" node scripts/seed-git-try.mjs "$TRY/devdata" "$seed" "$TRY" --again )
+  echo "Made $seed-git ($TRY/gitproj) and $seed-two ($TRY/twoproj) again. Refresh the Git tab to see them."
   ;;
 down)
   KEY="$(cat "$TRY/service-key" 2>/dev/null || echo "crundi:$SVC")"

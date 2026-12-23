@@ -155,6 +155,7 @@ fun dsGhostLead(small: Boolean = true): Dp = DsDimens.Hairline + if (small) DsDi
  * phone's "…" with agents: live green while any runs, grey when all have
  * finished, O3e); `markLive` pulses it. Both stand still at rest.
  * `tint` is the glyph's own colour (the canvas's fold toggle in the accent, F244); null is the button's.
+ * `phone` is the size of a phone's screen bar: 36 with an 18 icon (build spec 7b, 7.2).
  */
 @Composable
 fun DsIconButton(
@@ -173,10 +174,11 @@ fun DsIconButton(
     mark: DsDotKind? = null,
     markLive: Boolean = false,
     tint: Color? = null,
+    phone: Boolean = false,
 ) {
     if (mark != null) {
         Box(modifier) {
-            DsIconButton(icon, label, onClick, Modifier, row, on, open, count, enabled, interactionSource, text, live, tint = tint)
+            DsIconButton(icon, label, onClick, Modifier, row, on, open, count, enabled, interactionSource, text, live, tint = tint, phone = phone)
             DsStatusDot(mark, Modifier.align(Alignment.TopEnd).offset(x = DsDimens.DotRailRing, y = -DsDimens.DotRailRing), rail = true, live = markLive)
         }
         return
@@ -188,7 +190,7 @@ fun DsIconButton(
     val down = pressed && able
     val fill = if (down || open) DsColors.Pressed else Color.Transparent
     val fg = tint ?: if (open || on == true) DsColors.T1 else DsColors.T3
-    val side = if (row) DsDimens.IbRow else DsDimens.HSm
+    val side = if (row) DsDimens.IbRow else if (phone) DsDimens.IbPhone else DsDimens.HSm
     val act = if (on != null) {
         Modifier.toggleable(value = on, interactionSource = src, indication = null, enabled = able, role = Role.Button, onValueChange = { if (able) onClick() })
     } else {
@@ -207,7 +209,7 @@ fun DsIconButton(
         horizontalArrangement = Arrangement.spacedBy(DsDimens.IbCountGap, Alignment.CenterHorizontally),
     ) {
         if (text != null) Text(text, style = DsType.LabelSm.copy(color = dsColor(fg)), maxLines = 1, softWrap = false)
-        else DsIcon(icon, size = if (row) DsDimens.IbRowIcon else DsDimens.IconBtn, tint = dsColor(fg))
+        else DsIcon(icon, size = if (row) DsDimens.IbRowIcon else if (phone) DsDimens.IconSheet else DsDimens.IconBtn, tint = dsColor(fg))
         if (count != null && count > 0) {
             Text(count.toString(), style = DsType.LabelSm.merge(DsType.Figures).copy(color = DsColors.T2), maxLines = 1, softWrap = false)
             if (live) DsStatusDot(DsDotKind.Ok, live = true)

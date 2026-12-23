@@ -37,8 +37,8 @@ data class Folder(
 /** GET /api/files/resolve: a path from a chat, made into one that exists. */
 @Serializable data class ResolvedFile(val file: String, val dir: Boolean = false, val size: Long = 0)
 
-/** GET /api/files/read: the file as text (files over 1 MB are refused). */
-@Serializable data class FileText(val content: String = "", val size: Long = 0)
+/** GET /api/files/read: the file as text (files over 1 MB are refused); [rev] names what was read (capability `files-guard`, else ""). */
+@Serializable data class FileText(val content: String = "", val size: Long = 0, val rev: String = "")
 
 /** POST /api/files/transfer: what moved or copied, and what did not. */
 @Serializable data class TransferResult(val done: List<TransferDone> = emptyList(), val failed: List<TransferFailed> = emptyList())
@@ -48,66 +48,7 @@ data class Folder(
 /** An uploaded attachment (POST /api/attachments/upload): put [path] into the message. */
 @Serializable data class Attachment(val path: String, val name: String = "", val size: Long = 0)
 
-// ─── Git ───
-
-/** One changed file. The same path can appear twice: once staged, once not. */
-@Serializable
-data class GitFile(
-    val file: String,
-    /** Porcelain XY code. */
-    val xy: String = "",
-    val staged: Boolean = false,
-    /** added, deleted, renamed, modified, untracked */
-    val status: String = "modified",
-    val add: Int? = null,
-    val del: Int? = null,
-)
-
-/** GET /api/git/info. */
-@Serializable data class GitStatus(val branch: String = "", val files: List<GitFile> = emptyList(), val ahead: Int = 0, val behind: Int = 0) {
-    val staged get() = files.filter { it.staged }
-    val unstaged get() = files.filter { !it.staged }
-}
-
-/** GET /api/git/diff: the unified diff and both whole versions. */
-@Serializable data class GitDiff(val diff: String = "", val old: String = "", val new: String = "", val file: String = "")
-
-/** One commit of the history (GET /api/git/log). [date] is ISO 8601; [refs] are branch and tag names ("HEAD -> main"). */
-@Serializable
-data class GitCommit(
-    val hash: String,
-    val short: String = hash.take(7),
-    val parents: List<String> = emptyList(),
-    val author: String = "",
-    val email: String = "",
-    val date: String = "",
-    val refs: List<String> = emptyList(),
-    val subject: String = "",
-    val body: String = "",
-)
-
-/** GET /api/git/log: a page of history; [more] when older commits follow. */
-@Serializable data class GitLog(val commits: List<GitCommit> = emptyList(), val more: Boolean = false)
-
-/** A file a commit changed, with its line counts. */
-@Serializable data class GitCommitFile(val file: String, val add: Int = 0, val del: Int = 0, val binary: Boolean = false)
-
-/** GET /api/git/show: one commit with its files and patch. */
-@Serializable
-data class GitCommitDetail(
-    val hash: String,
-    val short: String = hash.take(7),
-    val parents: List<String> = emptyList(),
-    val author: String = "",
-    val email: String = "",
-    val date: String = "",
-    val refs: List<String> = emptyList(),
-    val subject: String = "",
-    val body: String = "",
-    val files: List<GitCommitFile> = emptyList(),
-    val diff: String = "",
-    val truncated: Boolean = false,
-)
+// Git is in Git.kt (build spec 7b, 6.1).
 
 // ─── Media library ───
 

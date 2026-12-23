@@ -1,0 +1,54 @@
+{
+ "ok": true,
+ "commits": [
+  {
+   "hash": "5643f245a82f47b0d00902577f17e4ee14269fc7",
+   "short": "5643f24",
+   "parents": [
+    "02d568f347929d13f669458bb4310a77f9a59c7b"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T09:10:00Z",
+   "subject": "Sign-in checks the user",
+   "file": "src/signin.js",
+   "from": null,
+   "status": "modified",
+   "add": 1,
+   "del": 1
+  },
+  {
+   "hash": "02d568f347929d13f669458bb4310a77f9a59c7b",
+   "short": "02d568f",
+   "parents": [
+    "165e47519bf4d4a48cfe9f245803b4d522ac7873"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T09:09:00Z",
+   "subject": "Rename the login form",
+   "file": "src/signin.js",
+   "from": "src/login.js",
+   "status": "renamed",
+   "add": 0,
+   "del": 0
+  },
+  {
+   "hash": "e043dc2d4e095816b4a276e697a8e6a193934d5a",
+   "short": "e043dc2",
+   "parents": [
+    "36cefb64ff34ea8e50765c0c309655ced4879722"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T09:05:00Z",
+   "subject": "Add the login form",
+   "file": "src/login.js",
+   "from": null,
+   "status": "added",
+   "add": 1,
+   "del": 0
+  }
+ ],
+ "cursor": null
+}

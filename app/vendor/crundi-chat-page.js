@@ -37,6 +37,8 @@
   try { sid = decodeURIComponent(location.pathname.replace(/^\/chat\//, '').replace(/\/+$/, '')); } catch (e) { sid = ''; }
   // The widget renderer is window.CrundiNative too (it has mount) and keeps an app's bridge as window.CrundiApp.
   var native = (function () { var b = window.CrundiApp || window.CrundiNative; return b && typeof b.mount !== 'function' ? b : null; })();
+  // In the phone app's bubble, which has a Back of its own.
+  var inBubble = !!(native && typeof native.close === 'function');
   var $ = function (id) { return document.getElementById(id); };
   var bridge = function (name) {
     if (!native || typeof native[name] !== 'function') return undefined;
@@ -207,63 +209,69 @@
     }, function () { return { ok: false, error: 'the server cannot be reached' }; });
   }
   // ─── A file path in the chat ───
-  // The workbench opens one in its editor. There is no editor here, so it is
-  // shown: a picture as a picture, text as text, anything else as something
-  // to download. Where the path really is is the server's to say: Claude
-  // writes them whole, from the project, and from the project with a slash
-  // in front, and only the server can tell which of those exists.
-  var FILE_PICS = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', ico: 'image/x-icon', bmp: 'image/bmp', avif: 'image/avif' };
-  var fileShown = null, filePic = '';
-  function closeFile() {
-    $('cp-file').className = '';
-    $('cp-file-body').textContent = '';
-    if (filePic) { try { URL.revokeObjectURL(filePic); } catch (e) { /* already gone */ } filePic = ''; }
-    fileShown = null;
+  // It opens as it does in the workbench: a file window of app/vendor/crundi-files.js (the whole screen on a phone), with
+  // its line numbers, colours, Find, Edit and Save. That script and the editor are fetched with the first file, not with
+  // the page: a bubble has to open at once. Where the path really is is the server's to say: Claude writes them whole,
+  // from the project, and from the project with a slash in front, and only the server can tell which of those exists.
+  var filesReady = null, fileRoots = {}, fileSpare = false;
+  function loadScript(src) {
+    return new Promise(function (ok, no) {
+      var s = document.createElement('script');
+      s.src = src; s.onload = ok; s.onerror = function () { s.remove(); no(new Error('It could not be loaded')); };
+      document.head.appendChild(s);
+    });
   }
-  function fileMsg(text) { var d = document.createElement('div'); d.className = 'msg'; d.textContent = text; $('cp-file-body').textContent = ''; $('cp-file-body').appendChild(d); }
-  function showFile(file, size) {
-    closeFile();
-    var q = 'project=' + encodeURIComponent(meta.project || '') + '&file=' + encodeURIComponent(file);
-    var name = file.split('/').pop() || 'file';
-    var mine = fileShown = { url: '/api/files/download?' + q, name: name };
-    $('cp-file-name').textContent = file;
-    $('cp-file').className = 'on';
-    fileMsg('Loading…');
-    var ext = (name.indexOf('.') >= 0 ? name.slice(name.lastIndexOf('.') + 1) : '').toLowerCase();
-    if (FILE_PICS[ext]) {
-      apiFetch('/api/files/download?' + q).then(function (r) { return r.ok ? r.blob() : null; }).then(function (b) {
-        if (fileShown !== mine) return;
-        if (!b) { fileMsg('This file could not be read.'); return; }
-        filePic = URL.createObjectURL(new Blob([b], { type: FILE_PICS[ext] }));
-        var img = document.createElement('img'); img.alt = name; img.src = filePic;
-        $('cp-file-body').textContent = ''; $('cp-file-body').appendChild(img);
-      }).catch(function () { if (fileShown === mine) fileMsg('This file could not be read.'); });
-      return;
-    }
-    if (Number(size) > 1024 * 1024) { fileMsg('This file is too large to show here. It can be downloaded.'); return; }
-    apiFetch('/api/files/read?' + q).then(function (r) { return r.json(); }).then(function (d) {
-      if (fileShown !== mine) return;
-      if (!d || !d.ok) { fileMsg((d && d.error) || 'This file could not be read.'); return; }
-      // Not text after all: say so, where a page of nonsense would be shown.
-      if (/\u0000/.test(String(d.content).slice(0, 4000))) { fileMsg('This is not a text file. It can be downloaded.'); return; }
-      var pre = document.createElement('pre'); pre.textContent = d.content;
-      $('cp-file-body').textContent = ''; $('cp-file-body').appendChild(pre);
-    }).catch(function () { if (fileShown === mine) fileMsg('This file could not be read.'); });
+  function filesHere() {
+    if (filesReady) return filesReady;
+    var at = document.body.dataset;
+    // Without the editor a file still opens, in a plain text box.
+    filesReady = loadScript(at.codemirror).catch(function () {}).then(function () { return loadScript(at.files); }).then(function () {
+      window.CrundiFiles.configure({
+        apiFetch: apiFetch, toast: toast, download: download, copy: copyText,
+        project: function () { return meta.project || ''; }, role: function () { return viewerRole || 'owner'; }, caps: function () { return caps || []; },
+        root: function (alias) { return fileRoots[alias] || ''; },
+        // Its history and what it changed are the Git tab's: on the main page. The phone app has its own.
+        openInGit: inBubble ? null : function (path, view, at1) { openMain('/#git-open=' + [meta.project || '', path, view || '', at1 ? at1.repo : '', at1 ? at1.file : ''].map(encodeURIComponent).join('&')); },
+      });
+    });
+    filesReady.catch(function () { filesReady = null; });
+    return filesReady;
+  }
+  // Where the project's folder is: it tells a file inside it from one that may only be read.
+  function fileRoot(alias) {
+    if (fileRoots[alias] !== undefined) return Promise.resolve();
+    return apiFetch('/api/files/list?project=' + encodeURIComponent(alias)).then(function (r) { return r.json(); }).then(function (d) { if (d && d.ok && d.root) fileRoots[alias] = d.root; }).catch(function () { /* asked again with the next file */ });
   }
   function openPath(raw) {
-    var p = String(raw || '').trim();
+    var said = String(raw || '').trim(), line = /:(\d+)(:\d+)?$/.exec(said), p = said.replace(/:\d+(:\d+)?$/, ''), alias = meta.project || '';
     if (!p) return;
-    apiFetch('/api/files/resolve?project=' + encodeURIComponent(meta.project || '') + '&path=' + encodeURIComponent(p))
+    apiFetch('/api/files/resolve?project=' + encodeURIComponent(alias) + '&path=' + encodeURIComponent(p))
       .then(function (r) { return r.json(); })
       .then(function (d) {
         if (!d || !d.ok) { toast('File not found: ' + p, 'error'); return; }
         if (d.dir) { toast('That is a folder: ' + p); return; }
-        showFile(d.file, d.size);
+        return Promise.all([filesHere(), fileRoot(alias)]).then(function () {
+          if (!fileSpare && !inBubble) { try { history.pushState({ cpFile: 1 }, ''); fileSpare = true; } catch (e) { /* Back leaves, as before */ } }
+          return window.CrundiFiles.open(alias, d.file, line ? { line: Number(line[1]) } : {});
+        });
       })
       .catch(function () { toast('Could not open ' + p, 'error'); });
   }
-  $('cp-file-close').onclick = closeFile;
-  $('cp-file-save').onclick = function () { if (fileShown) download(fileShown); };
+  /** The file in front goes (asking first about text that is not saved). -> whether there was one. */
+  function fileBack() { return !!(window.CrundiFiles && window.CrundiFiles.back()); }
+  // The browser's Back closes the file. One entry of the history is kept in front of the chat for it, from the first
+  // file on; with none open, Back goes on to where it was going.
+  window.addEventListener('popstate', function () {
+    if (!fileSpare) return;
+    fileSpare = false;
+    if (fileBack()) { try { history.pushState({ cpFile: 1 }, ''); fileSpare = true; } catch (e) { /* the next Back leaves */ } return; }
+    history.back();
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.defaultPrevented || !window.CrundiFiles) return;
+    if (e.key === 'Escape') { if (window.CrundiFiles.closeTop()) e.preventDefault(); }
+    else if (e.key === 's' && (e.ctrlKey || e.metaKey) && window.CrundiFiles.saveTop()) e.preventDefault();
+  });
 
   function toolExtra(entry) {
     var W = window.CrundiWidgets;
@@ -441,15 +449,7 @@
   }
 
   // ─── The edges ───
-  var toastTimer = 0;
-  function toast(msg, type) {
-    var el = $('cp-toast');
-    el.textContent = String(msg || '');
-    el.classList.add('on');
-    el.classList.toggle('error', type === 'error');
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { el.classList.remove('on'); }, 3200);
-  }
+  function toast(msg, type) { if (window.CrundiToast) CrundiToast.show(msg, type); }
   /** Cover the chat with a plain statement, and at most one thing to do about it. */
   function note(title, text, action, onAction) {
     stopped = true;
@@ -916,16 +916,15 @@
   var DS = window.CrundiDS || null;
   function back() {
     // A file being shown is what is in front: back puts that away first.
-    if (fileShown) { closeFile(); return; }
+    if (fileBack()) return;
     if (bridge('close') !== undefined) return;
     // In a frame, the main page has its own Close; history.back() here would
     // move the main page through its history instead.
     if (framed) { try { window.top.postMessage({ type: 'crundi-chat-close' }, location.origin); } catch (e) { /* fine */ } return; }
-    if (history.length > 1) history.back(); else location.href = '/';
+    if (history.length > (fileSpare ? 2 : 1)) history.back(); else location.href = '/';
   }
   $('cp-back').onclick = back;
   // In the phone app's bubble, Back puts the bubble away, and says so.
-  var inBubble = !!(native && typeof native.close === 'function');
   if (inBubble) { $('cp-back').title = 'Put the bubble away'; $('cp-back').setAttribute('aria-label', 'Put the bubble away'); }
 
   // Renaming is done in the header itself: the title becomes a box to type

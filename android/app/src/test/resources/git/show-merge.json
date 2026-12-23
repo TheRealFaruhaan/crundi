@@ -1,0 +1,39 @@
+{
+ "ok": true,
+ "commit": {
+  "hash": "ef23cc13a559ee03b6c3f46fd65165c7a937fe33",
+  "short": "ef23cc1",
+  "parents": [
+   "c69e4eb39bacaf226a1722f08601fe6a9837918b",
+   "e043dc2d4e095816b4a276e697a8e6a193934d5a"
+  ],
+  "author": "Ada Lovelace",
+  "email": "ada@example.com",
+  "date": "2026-01-01T09:07:00Z",
+  "committer": "Ada Lovelace",
+  "committedAt": "2026-01-01T09:07:00Z",
+  "subject": "Merge feature/x into dev",
+  "body": "Brings the login form.",
+  "refs": [
+   {
+    "name": "origin/dev",
+    "kind": "remote"
+   },
+   {
+    "name": "v1.1",
+    "kind": "tag"
+   }
+  ],
+  "files": [
+   {
+    "file": "src/login.js",
+    "from": null,
+    "status": "added",
+    "add": 1,
+    "del": 0,
+    "binary": false
+   }
+  ],
+  "more": 0
+ }
+}

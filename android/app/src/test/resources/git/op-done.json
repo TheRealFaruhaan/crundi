@@ -1,0 +1,22 @@
+{
+ "ok": true,
+ "rev": "rev-1",
+ "op": {
+  "id": "g_1",
+  "act": "branch-create",
+  "repo": "",
+  "title": "Making the branch fix/login",
+  "state": "done",
+  "line": "",
+  "pct": 100,
+  "canCancel": false,
+  "startedAt": 1797800000000,
+  "endedAt": 1797800004000,
+  "said": "Made the branch fix/login",
+  "result": {
+   "name": "fix/login",
+   "hash": "a3c5422d98e61c3df05014f25151b445ae11e376"
+  },
+  "error": null
+ }
+}

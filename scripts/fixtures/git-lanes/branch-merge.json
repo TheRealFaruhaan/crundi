@@ -1,0 +1,185 @@
+{
+ "name": "branch-merge",
+ "about": "A feature branch merged back with a merge commit: the merge opens a second lane that joins again at the fork.",
+ "commits": [
+  {
+   "hash": "m",
+   "parents": [
+    "d",
+    "f2"
+   ]
+  },
+  {
+   "hash": "d",
+   "parents": [
+    "b"
+   ]
+  },
+  {
+   "hash": "f2",
+   "parents": [
+    "f1"
+   ]
+  },
+  {
+   "hash": "f1",
+   "parents": [
+    "b"
+   ]
+  },
+  {
+   "hash": "b",
+   "parents": [
+    "a"
+   ]
+  },
+  {
+   "hash": "a",
+   "parents": []
+  }
+ ],
+ "rows": [
+  {
+   "hash": "m",
+   "lane": 0,
+   "color": 0,
+   "width": 2,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "out"
+    },
+    {
+     "from": 0,
+     "to": 1,
+     "color": 1,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "d",
+   "lane": 0,
+   "color": 0,
+   "width": 2,
+   "segs": [
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "through"
+    },
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "in"
+    },
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "f2",
+   "lane": 1,
+   "color": 1,
+   "width": 2,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "in"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "f1",
+   "lane": 1,
+   "color": 1,
+   "width": 2,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "in"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "b",
+   "lane": 0,
+   "color": 0,
+   "width": 2,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "in"
+    },
+    {
+     "from": 1,
+     "to": 0,
+     "color": 1,
+     "part": "in"
+    },
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "a",
+   "lane": 0,
+   "color": 0,
+   "width": 1,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "in"
+    }
+   ]
+  }
+ ],
+ "carry": {
+  "lanes": [],
+  "next": 2
+ }
+}

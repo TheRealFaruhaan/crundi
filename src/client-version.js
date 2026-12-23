@@ -422,6 +422,32 @@ export const CAPABILITIES = Object.freeze([
   // GET /api/kanban: a card whose kanban trigger started a run carries
   // run: { id, short, status, line, tone } (read side only, nothing stored).
   'kanban-card-run',
+  // Files: New folder and Rename (POST /api/files/mkdir { project, dir, name }, /api/files/rename { project, file, name };
+  // docs/build/redesign-7b.md 3.5). An older server answers 404, so clients show the two only when this is listed.
+  'files-rename',
+  // Git, several repositories (docs/build/redesign-7b.md 3.1, 3.2): GET /api/git/repos [since, fresh]
+  // → { ok, rev, truncated, repos: [entry] } or { ok, same: true, rev }; an optional `repo` (a
+  // repository's top, from the project's root) and `worktree` on every /api/git/* route; info
+  // answers today's fields plus one entry spread in and files[] rows with from, conflict,
+  // submodule, binary. Without it a client shows the root repository only and never sends `repo`.
+  'git-repos',
+  // Git, the rest of 3.2 and 3.3: graph (lanes laid out here), refs, stash, compare, file-history,
+  // blame, conflicts, conflict, op; diff and show with parts=1; POST /api/git/do { act, token? },
+  // /api/git/preview, /api/git/cancel; events git and git-op. Without it a client keeps today's
+  // routes and says the server does not support the rest.
+  'git-graph',
+  // A commit as an act (F201): POST /api/git/do { act: 'commit', message, all? } runs as a job (op, events
+  // git-op) that can be cancelled while a hook runs, answering busy behind it like the others. Writes stop
+  // after 30 minutes. Without it a client commits by POST /api/git/commit, as before, with no Cancel.
+  'git-commit-act',
+  // Files guarded on the server (contract 1): GET /api/files/read
+  // answers rev (16 hex of the sha-256 of the bytes); POST /api/files/write takes base (that rev,
+  // or 'none' for a new file only) and answers 409 code 'stale' or 'gone' instead of writing over
+  // a newer copy, with the new rev when written; POST /api/files/upload takes fresh: true and
+  // answers 409 code 'exists' instead of replacing a file, and takes an empty file (data '');
+  // POST /api/files/transfer refuses more than 200 items (400 'too-many') instead of cutting.
+  // An older server ignores base and fresh, so clients list the folder or compare first there.
+  'files-guard',
   // A project's own icon, uploaded by the owner (src/project-icon-routes.js):
   // PUT /api/project-icon/own?project=<alias> with the picture's bytes (PNG,
   // JPEG, WebP, SVG or ICO, square, 2 MB at most; 413 past it, 400 with the

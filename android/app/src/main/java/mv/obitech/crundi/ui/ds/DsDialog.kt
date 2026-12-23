@@ -56,7 +56,7 @@ fun DsDialog(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     if (phone) {
-        DsBottomSheet(onDismiss = onDismiss, modifier = modifier, title = title, description = description, form = true, content = content)
+        DsBottomSheet(onDismiss = onDismiss, modifier = modifier, title = title, description = description, form = true, dialog = true, content = content)
         return
     }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {

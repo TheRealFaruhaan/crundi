@@ -1,0 +1,26 @@
+{
+ "ok": true,
+ "file": "src/gone.js",
+ "kind": "deleted-by-them",
+ "binary": false,
+ "token": "tok-1",
+ "eol": "lf",
+ "sides": {
+  "a": {
+   "label": "dev",
+   "sub": "d8e2fdb Change it here",
+   "yours": true
+  },
+  "b": {
+   "label": "feature/clash",
+   "sub": "84390a5 Remove gone.js",
+   "yours": false
+  }
+ },
+ "parts": [
+  {
+   "t": "gone, changed\n"
+  }
+ ],
+ "text": "gone, changed\n"
+}

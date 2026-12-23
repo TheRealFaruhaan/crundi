@@ -165,12 +165,3 @@
 .kan-thumb > .ic { width: 18px; height: 18px; }
 .kan-thumb--add { border-style: dashed; border-color: var(--line-2); background: none; }
 @media (hover: hover) { .kan-thumb:hover { border-color: var(--line-2); color: var(--t1); } }
-
-/* ─── The shared dialog: Add task, Edit, Rename (560 on the desktop, a sheet on the phone) ─── */
-@media not all and (max-width: 640px) { .ds-sheet.kan-dlg.kan-dlg { width: 560px; } }
-.kan-dlg .kan-dlg__t { color: var(--t1); font-size: 14px; font-weight: 500; }
-.kan-dlg__form { margin: 0; padding: 0 var(--s-3); }
-.kan-dlg__f { margin: 0 0 var(--s-3); }
-.kan-dlg__area { min-height: 120px; }
-.kan-dlg__acts { display: flex; justify-content: flex-end; gap: var(--s-2); padding-top: var(--s-1); }
-@media (max-width: 640px) { .kan-dlg__acts > .ds-btn { flex: 1 1 0; } }

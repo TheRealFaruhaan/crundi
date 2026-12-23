@@ -21,19 +21,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.Instant
-import java.util.Locale
 import mv.obitech.crundi.api.CrundiClient
 import mv.obitech.crundi.api.LiveShellSource
 import mv.obitech.crundi.api.model.AgentState
 import mv.obitech.crundi.api.model.BrowserPlaces
-import mv.obitech.crundi.api.model.Crumb
-import mv.obitech.crundi.api.model.FileEntry
-import mv.obitech.crundi.api.model.FileSearch
-import mv.obitech.crundi.api.model.Folder
-import mv.obitech.crundi.api.model.GitCommit
-import mv.obitech.crundi.api.model.GitCommitDetail
-import mv.obitech.crundi.api.model.GitCommitFile
-import mv.obitech.crundi.api.model.GitStatus
 import mv.obitech.crundi.api.model.MediaItem
 import mv.obitech.crundi.api.model.MediaLink
 import mv.obitech.crundi.api.model.ServerBrowser
@@ -58,24 +49,6 @@ import mv.obitech.crundi.ui.workbench.PaneFrame
 import mv.obitech.crundi.ui.workbench.PaneKind
 import mv.obitech.crundi.ui.workbench.PaneView
 import mv.obitech.crundi.ui.workbench.WbCell
-import mv.obitech.crundi.ui.workspace.files.FileBody
-import mv.obitech.crundi.ui.workspace.files.FileClip
-import mv.obitech.crundi.ui.workspace.files.FileItem
-import mv.obitech.crundi.ui.workspace.files.FileViewScreen
-import mv.obitech.crundi.ui.workspace.files.FileViewState
-import mv.obitech.crundi.ui.workspace.files.FilesScreen
-import mv.obitech.crundi.ui.workspace.files.FilesState
-import mv.obitech.crundi.ui.workspace.files.Transfer
-import mv.obitech.crundi.ui.workspace.git.CommitScreen
-import mv.obitech.crundi.ui.workspace.git.CommitState
-import mv.obitech.crundi.ui.workspace.git.DiffParser
-import mv.obitech.crundi.ui.workspace.git.DiffScreen
-import mv.obitech.crundi.ui.workspace.git.DiffState
-import mv.obitech.crundi.ui.workspace.git.GitBusy
-import mv.obitech.crundi.ui.workspace.git.GitScreen
-import mv.obitech.crundi.ui.workspace.git.GitState
-import mv.obitech.crundi.ui.workspace.git.HistoryScreen
-import mv.obitech.crundi.ui.workspace.git.HistoryState
 import mv.obitech.crundi.ui.workspace.media.MediaScreen
 import mv.obitech.crundi.ui.workspace.media.MediaState
 import mv.obitech.crundi.ui.workspace.media.MediaViewScreen
@@ -235,139 +208,6 @@ class WorkspaceScreens : ScreenshotTest() {
 
     @Test fun browsersServerDevices() = shoot("browsers-server-devices") {
         ServerBrowsersScreen(ServerBrowsersState("crundi", loading = false, browsers = serverBrowsers.browsers), pickingDevice = true)
-    }
-
-    // ─── Files ───
-
-    private val folder: Folder get() = FakeApi.model("files-list")
-    private val androidFolder = Folder(
-        entries = listOf(
-            FileEntry("app", "dir", 0, "/home/crundi/projects/crundi/android/app"),
-            FileEntry("gradle", "dir", 0, "/home/crundi/projects/crundi/android/gradle"),
-            FileEntry("tools", "dir", 0, "/home/crundi/projects/crundi/android/tools"),
-            FileEntry(".gitignore", "file", 118, "/home/crundi/projects/crundi/android/.gitignore"),
-            FileEntry("build.gradle.kts", "file", 812, "/home/crundi/projects/crundi/android/build.gradle.kts"),
-            FileEntry("gradle.properties", "file", 1290, "/home/crundi/projects/crundi/android/gradle.properties"),
-            FileEntry("gradlew", "file", 8762, "/home/crundi/projects/crundi/android/gradlew"),
-            FileEntry("README.md", "file", 3420, "/home/crundi/projects/crundi/android/README.md"),
-            FileEntry("release-key.png", "file", 233901, "/home/crundi/projects/crundi/android/release-key.png"),
-            FileEntry("settings.gradle.kts", "file", 402, "/home/crundi/projects/crundi/android/settings.gradle.kts"),
-            FileEntry("crundi-1.0.2.apk", "file", 14_820_113, "/home/crundi/projects/crundi/android/crundi-1.0.2.apk"),
-        ),
-        crumbs = listOf(Crumb("crundi", "/home/crundi/projects/crundi"), Crumb("android", "/home/crundi/projects/crundi/android")),
-        path = "/home/crundi/projects/crundi/android", root = "/home/crundi/projects/crundi", parent = "/home/crundi/projects/crundi",
-    )
-
-    @Test fun filesRoot() = shoot("files-list") { FilesScreen(FilesState("crundi", folder)) }
-    @Test fun filesFolder() = shoot("files-folder") {
-        FilesScreen(FilesState("crundi", androidFolder, clip = FileClip(listOf("/home/crundi/projects/crundi/android/gradlew"), copy = false), transfer = Transfer("Uploading screenshot-1021.png", 412_000, 1_204_000)))
-    }
-    @Test fun filesSearch() = shoot("files-search") { FilesScreen(FilesState("crundi", folder, query = "webapp", search = FakeApi.model<FileSearch>("files-search"))) }
-    @Test fun filesMenu() = shoot("files-menu") {
-        FilesScreen(FilesState("crundi", androidFolder, clip = FileClip(listOf("/home/crundi/projects/crundi/README.md"), copy = true)), menuFor = FileItem("app", "/home/crundi/projects/crundi/android/app", true))
-    }
-    @Test fun filesEmpty() = shoot("files-empty") { FilesScreen(FilesState("crundi", Folder(path = "/home/crundi/projects/crundi/tmp", root = "/home/crundi/projects/crundi", parent = "/home/crundi/projects/crundi", crumbs = listOf(Crumb("crundi", "/home/crundi/projects/crundi"), Crumb("tmp", "/home/crundi/projects/crundi/tmp"))))) }
-    @Test fun filesError() = shoot("files-error") { FilesScreen(FilesState("crundi", error = "The server cannot be reached. Check the connection and try again.")) }
-    @Test fun filesNoProject() = shoot("files-no-project") { FilesScreen(FilesState(null)) }
-
-    private val kotlinSource = """
-        package mv.obitech.crundi.ui.workspace
-
-        import Locale
-
-        /**
-         * "0 B", "8.0 KB", "2.3 MB", as the desktop's Files tab.
-         * Sizes of 0 show nothing at all.
-         */
-        fun formatSize(bytes: Long): String = when {
-            bytes <= 0 -> ""
-            bytes < 1024 -> "${'$'}bytes B"
-            bytes < 1024 * 1024 -> String.format(Locale.US, "%.1f KB", bytes / 1024.0)
-            else -> String.format(Locale.US, "%.1f MB", bytes / 1048576.0) // big
-        }
-
-        data class Transfer(val label: String, val done: Long, val total: Long)
-
-        object Limits {
-            const val MAX_READ = 1_048_576
-            val names = listOf("files", "git", "media", "terminals")
-        }
-    """.trimIndent()
-
-    @Test fun fileView() = shoot("files-view") {
-        FileViewScreen(FileViewState("/home/crundi/projects/crundi/android/app/src/main/java/mv/obitech/crundi/ui/workspace/Common.kt", "crundi", FileBody.Text(kotlinSource)))
-    }
-    @Test fun fileEdit() = shoot("files-edit") {
-        FileViewScreen(FileViewState("/home/crundi/projects/crundi/package.json", "crundi", FileBody.Text("{}"), editing = true, draft = "{\n  \"name\": \"crundi\",\n  \"version\": \"1.21.0-dev.5\",\n  \"type\": \"module\"\n}\n"))
-    }
-    @Test fun fileTooBig() = shoot("files-too-big") {
-        FileViewScreen(FileViewState("/home/crundi/projects/crundi/android/crundi-1.0.2.apk", "crundi", FileBody.TooBig("Files over 1 MB open as a download. Save it to the phone to read it.")))
-    }
-
-    // ─── Git ───
-
-    private val status: GitStatus get() = FakeApi.model("git-info")
-
-    @Test fun gitStatus() = shoot("git-status") { GitScreen(GitState("crundi", status, message = "Native workspace screens")) }
-    @Test fun gitBusy() = shoot("git-pushing") { GitScreen(GitState("crundi", status.copy(files = status.files.filter { !it.staged }), busy = GitBusy.Pushing)) }
-    @Test fun gitClean() = shoot("git-clean") { GitScreen(GitState("crundi", GitStatus("main", ahead = 0, behind = 3))) }
-    @Test fun gitNotRepo() = shoot("git-not-repo") { GitScreen(GitState("ledger", error = "fatal: not a git repository (or any of the parent directories): .git")) }
-
-    private val sampleDiff = """
-        diff --git a/android/app/src/main/java/mv/obitech/crundi/AppGraph.kt b/android/app/src/main/java/mv/obitech/crundi/AppGraph.kt
-        index 3a1f2c0..9b8e7d1 100644
-        --- a/android/app/src/main/java/mv/obitech/crundi/AppGraph.kt
-        +++ b/android/app/src/main/java/mv/obitech/crundi/AppGraph.kt
-        @@ -1,9 +1,10 @@
-         package mv.obitech.crundi
-
-        +import CrundiClient
-         import Context
-         import AppServices
-        -import StaticShellSource
-        +import LiveShellSource
-
-         /** Builds the services for one paired server. */
-         object AppGraph {
-        @@ -14,7 +15,8 @@ object AppGraph {
-             fun create(ctx: Context, server: Server): AppServices {
-        -        val shell = StaticShellSource(ShellData(serverHost = server.host))
-        -        return object : AppServices { override val shell = shell }
-        +        val api = CrundiClient.forServer(ctx, server)
-        +        val shell = LiveShellSource(api, ctx, server.id)
-        +        return object : AppServices { override val shell = shell; override val api = api }
-             }
-         }
-    """.trimIndent()
-
-    @Test fun gitDiff() = shoot("git-diff") {
-        DiffScreen(DiffState("android/app/src/main/java/mv/obitech/crundi/AppGraph.kt", false, loading = false, parsed = DiffParser.parse(sampleDiff).first(), stagedChunks = setOf(0)), onStageChunk = {})
-    }
-
-    private val commits = listOf(
-        GitCommit("06bcec0aa1", "06bcec0", listOf("3ee0922"), "Faruhaan", "faruhan@outlook.com", "2026-10-21T14:52:00Z", listOf("HEAD -> dev", "origin/dev"), "factory: API client done and wired"),
-        GitCommit("3ee0922bb2", "3ee0922", listOf("7c74f58"), "Faruhaan", "faruhan@outlook.com", "2026-10-21T13:40:00Z", emptyList(), "factory: Foundation is in place and builds"),
-        GitCommit("7c74f587e9", "7c74f58", listOf("4aa7770"), "Faruhaan", "faruhan@outlook.com", "2026-10-20T18:05:00Z", listOf("tag: android-1.0.2-dev.3"), "Android 1.0.2-dev.3 (version code 15) for Google Play"),
-        GitCommit("4aa7770cc3", "4aa7770", listOf("7308e8c", "11aa22b"), "Faruhaan", "faruhan@outlook.com", "2026-10-19T09:30:00Z", listOf("main", "origin/main"), "1.21.1-dev.7: Linux desktop updates install without freezing"),
-        GitCommit("7308e8cdd4", "7308e8c", listOf("1a2b3c4"), "Faruhaan", "faruhan@outlook.com", "2026-10-12T16:00:00Z", emptyList(), "Linux desktop: install updates without freezing the app"),
-    )
-
-    @Test fun gitHistory() = shoot("git-history") { HistoryScreen(HistoryState(commits, loading = false, more = true, branch = "dev", now = now)) }
-    @Test fun gitCommit() = shoot("git-commit") {
-        CommitScreen(
-            CommitState(
-                "06bcec0aa1",
-                GitCommitDetail(
-                    "06bcec0aa1", "06bcec0", author = "Faruhaan", email = "faruhan@outlook.com", date = "2026-10-21T14:52:00Z",
-                    subject = "factory: API client done and wired",
-                    body = "CrundiClient with typed suspend APIs for every area.\nLive flows reconnect with backoff.",
-                    files = listOf(GitCommitFile("android/app/src/main/java/mv/obitech/crundi/AppGraph.kt", 3, 2), GitCommitFile("android/app/build.gradle.kts", 6, 0), GitCommitFile("android/app/src/main/res/drawable/mark.png", binary = true)),
-                    diff = sampleDiff,
-                ),
-                DiffParser.parse(sampleDiff),
-                now = now,
-            ),
-        )
     }
 
     // ─── Media ───

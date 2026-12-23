@@ -1,0 +1,10 @@
+{
+  "wide": { "row": 28, "lane": 16, "first": 10, "max": 12, "corner": 10 },
+  "panel": { "row": 44, "lane": 12, "first": 10, "max": 6, "corner": 9 },
+  "phone": { "row": 56, "lane": 12, "first": 10, "max": 6, "corner": 9 },
+  "stroke": 1.5,
+  "dot": 4,
+  "merge": 3.5,
+  "head": 6,
+  "headDot": 3
+}

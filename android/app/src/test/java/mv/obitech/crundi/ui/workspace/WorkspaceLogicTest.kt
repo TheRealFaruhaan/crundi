@@ -187,7 +187,6 @@ class WorkspaceLogicTest {
 
     @Test fun routesCarryTheirAreaKey() {
         assertTrue(WorkspaceRoutes.file("/home/a b/c.kt").startsWith("files/view?path=%2Fhome%2Fa+b%2Fc.kt"))
-        assertTrue(WorkspaceRoutes.diff("src/a.kt", true).startsWith("git/"))
         assertTrue(WorkspaceRoutes.terminal("abc").startsWith("terminals/"))
         assertTrue(WorkspaceRoutes.mediaItem("abc").startsWith("media/"))
     }

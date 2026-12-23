@@ -1,0 +1,23 @@
+{
+ "ok": true,
+ "rev": "rev-1",
+ "op": {
+  "id": "g_1",
+  "act": "fetch",
+  "repo": "",
+  "title": "Fetching origin",
+  "state": "failed",
+  "line": "fatal: unable to access 'https://git.example.com/x.git/': The requested URL returned error: 500",
+  "pct": null,
+  "canCancel": false,
+  "startedAt": 1797800000000,
+  "endedAt": 1797800004000,
+  "said": "",
+  "result": null,
+  "error": {
+   "error": "The remote cannot be reached",
+   "code": "network",
+   "detail": "fatal: unable to access 'https://git.example.com/x.git/': The requested URL returned error: 500"
+  }
+ }
+}

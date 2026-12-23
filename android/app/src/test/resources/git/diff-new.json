@@ -1,0 +1,47 @@
+{
+ "ok": true,
+ "file": "notes/café.txt",
+ "from": null,
+ "status": "untracked",
+ "binary": false,
+ "submodule": false,
+ "eol": "lf",
+ "add": 3,
+ "del": 0,
+ "note": "",
+ "truncated": false,
+ "token": "tok-1",
+ "hunks": [
+  {
+   "id": 0,
+   "oldStart": 0,
+   "oldLines": 0,
+   "newStart": 1,
+   "newLines": 3,
+   "head": "",
+   "lines": [
+    {
+     "k": "+",
+     "o": null,
+     "n": 1,
+     "t": "one",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 2,
+     "t": "two",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 3,
+     "t": "three",
+     "w": []
+    }
+   ]
+  }
+ ]
+}

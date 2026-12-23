@@ -1,0 +1,170 @@
+{
+ "ok": true,
+ "repo": "",
+ "name": "demo",
+ "dir": "/home/me/demo",
+ "kind": "root",
+ "above": false,
+ "linkedTo": null,
+ "rev": "rev-1",
+ "head": {
+  "branch": "dev",
+  "detached": false,
+  "hash": "ad5ed500ec5ca3dd330eb5555b18b264c9943d0d",
+  "short": "ad5ed50",
+  "unborn": false
+ },
+ "upstream": {
+  "name": "origin/dev",
+  "gone": false
+ },
+ "ahead": 4,
+ "behind": 0,
+ "counts": {
+  "files": 9,
+  "staged": 3,
+  "unstaged": 5,
+  "untracked": 2,
+  "conflicted": 0
+ },
+ "stashes": 1,
+ "doing": null,
+ "worktrees": [
+  {
+   "dir": "/home/me/demo-fix",
+   "short": "../demo-fix",
+   "name": "demo-fix",
+   "branch": "fix/login",
+   "head": "9ad362a",
+   "detached": false,
+   "locked": false,
+   "prunable": false,
+   "current": false
+  }
+ ],
+ "op": null,
+ "branch": "dev",
+ "files": [
+  {
+   "file": "assets/logo.png",
+   "xy": " M",
+   "staged": false,
+   "status": "modified",
+   "add": 0,
+   "del": 0,
+   "from": null,
+   "conflict": null,
+   "submodule": false,
+   "binary": true
+  },
+  {
+   "file": "docs/new name.md",
+   "xy": "R ",
+   "staged": true,
+   "status": "renamed",
+   "add": 0,
+   "del": 0,
+   "from": "docs/old name.md",
+   "conflict": null,
+   "submodule": false,
+   "binary": false
+  },
+  {
+   "file": "libs/shared",
+   "xy": " M",
+   "staged": false,
+   "status": "modified",
+   "add": 1,
+   "del": 1,
+   "from": null,
+   "conflict": null,
+   "submodule": true,
+   "binary": false
+  },
+  {
+   "file": "src/a.js",
+   "xy": "MM",
+   "staged": true,
+   "status": "modified",
+   "add": 1,
+   "del": 1,
+   "from": null,
+   "conflict": null,
+   "submodule": false,
+   "binary": false
+  },
+  {
+   "file": "src/a.js",
+   "xy": "MM",
+   "staged": false,
+   "status": "modified",
+   "add": 4,
+   "del": 2,
+   "from": null,
+   "conflict": null,
+   "submodule": false,
+   "binary": false
+  },
+  {
+   "file": "src/git/run.js",
+   "xy": "M ",
+   "staged": true,
+   "status": "modified",
+   "add": 1,
+   "del": 1,
+   "from": null,
+   "conflict": null,
+   "submodule": false,
+   "binary": false
+  },
+  {
+   "file": "src/webapp.js",
+   "xy": " M",
+   "staged": false,
+   "status": "modified",
+   "add": 1,
+   "del": 1,
+   "from": null,
+   "conflict": null,
+   "submodule": false,
+   "binary": false
+  },
+  {
+   "file": "win.txt",
+   "xy": " M",
+   "staged": false,
+   "status": "modified",
+   "add": 3,
+   "del": 3,
+   "from": null,
+   "conflict": null,
+   "submodule": false,
+   "binary": false
+  },
+  {
+   "file": "data/big.csv",
+   "xy": "??",
+   "staged": false,
+   "status": "untracked",
+   "add": 6000,
+   "del": 0,
+   "from": null,
+   "conflict": null,
+   "submodule": false,
+   "binary": false
+  },
+  {
+   "file": "notes/café.txt",
+   "xy": "??",
+   "staged": false,
+   "status": "untracked",
+   "add": 3,
+   "del": 0,
+   "from": null,
+   "conflict": null,
+   "submodule": false,
+   "binary": false
+  }
+ ],
+ "more": 0
+}

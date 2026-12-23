@@ -1,0 +1,721 @@
+{
+ "about": "Today's ten git routes and stageHunk, answered by the base commit c062048b72ee's own code (src/webapp.js 8652-8814, src/git-log.js) on git-fixture.mjs routesRepo; test-git-routes replays the steps on the new routes and holds every field of these answers.",
+ "base": "c062048b72ee",
+ "git": "git version 2.53.0",
+ "steps": [
+  {
+   "method": "GET",
+   "path": "/api/git/info",
+   "query": {},
+   "answer": {
+    "ok": true,
+    "branch": "main",
+    "files": [
+     {
+      "file": "docs/old.md",
+      "xy": " D",
+      "staged": false,
+      "status": "deleted",
+      "add": 0,
+      "del": 1
+     },
+     {
+      "file": "src/a.js",
+      "xy": " M",
+      "staged": false,
+      "status": "modified",
+      "add": 2,
+      "del": 2
+     },
+     {
+      "file": "src/b.js",
+      "xy": "MM",
+      "staged": true,
+      "status": "modified",
+      "add": 1,
+      "del": 0
+     },
+     {
+      "file": "src/b.js",
+      "xy": "MM",
+      "staged": false,
+      "status": "modified",
+      "add": 1,
+      "del": 0
+     },
+     {
+      "file": "notes.txt",
+      "xy": "??",
+      "staged": false,
+      "status": "untracked"
+     }
+    ],
+    "ahead": 1,
+    "behind": 0
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/api/git/diff",
+   "query": {
+    "file": "src/a.js"
+   },
+   "answer": {
+    "ok": true,
+    "diff": "diff --git a/src/a.js b/src/a.js\nindex c4352f8..40321ff 100644\n--- a/src/a.js\n+++ b/src/a.js\n@@ -1,5 +1,5 @@\n line 1\n-line 2\n+LINE 2\n line 3\n line 4\n line 5\n@@ -15,6 +15,6 @@ line 14\n line 15\n line 16\n line 17\n-line 18\n+LINE 18\n line 19\n line 20",
+    "old": "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20",
+    "new": "line 1\nLINE 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nLINE 18\nline 19\nline 20\n",
+    "file": "src/a.js"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/api/git/diff",
+   "query": {
+    "file": "src/b.js",
+    "cached": "1"
+   },
+   "answer": {
+    "ok": true,
+    "diff": "diff --git a/src/b.js b/src/b.js\nindex b89df23..fc041de 100644\n--- a/src/b.js\n+++ b/src/b.js\n@@ -1,2 +1,3 @@\n b\n b2\n+b3",
+    "old": "b\nb2",
+    "new": "b\nb2\nb3",
+    "file": "src/b.js"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/api/git/diff",
+   "query": {
+    "file": "notes.txt"
+   },
+   "answer": {
+    "ok": true,
+    "diff": "",
+    "old": "",
+    "new": "new\nfile\n",
+    "file": "notes.txt"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/api/git/log",
+   "query": {},
+   "answer": {
+    "ok": true,
+    "commits": [
+     {
+      "hash": "7fc665182182be020290ad06e2377ca8edcefc4d",
+      "short": "7fc6651",
+      "parents": [
+       "d833a5213a18401f52022a9806c3749de28f47de"
+      ],
+      "author": "Ada Lovelace",
+      "email": "ada@example.com",
+      "date": "2026-01-01T09:03:00Z",
+      "refs": [
+       "HEAD -> main"
+      ],
+      "subject": "Third: add c",
+      "body": ""
+     },
+     {
+      "hash": "d833a5213a18401f52022a9806c3749de28f47de",
+      "short": "d833a52",
+      "parents": [
+       "e780c4ff8d671106c8e4c58ef0ce99fa2e10711c"
+      ],
+      "author": "Ada Lovelace",
+      "email": "ada@example.com",
+      "date": "2026-01-01T09:02:00Z",
+      "refs": [
+       "origin/main"
+      ],
+      "subject": "Second: b grows",
+      "body": ""
+     },
+     {
+      "hash": "e780c4ff8d671106c8e4c58ef0ce99fa2e10711c",
+      "short": "e780c4f",
+      "parents": [],
+      "author": "Ada Lovelace",
+      "email": "ada@example.com",
+      "date": "2026-01-01T09:01:00Z",
+      "refs": [],
+      "subject": "First commit",
+      "body": ""
+     }
+    ],
+    "more": false
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/api/git/log",
+   "query": {
+    "limit": "1",
+    "skip": "1"
+   },
+   "answer": {
+    "ok": true,
+    "commits": [
+     {
+      "hash": "d833a5213a18401f52022a9806c3749de28f47de",
+      "short": "d833a52",
+      "parents": [
+       "e780c4ff8d671106c8e4c58ef0ce99fa2e10711c"
+      ],
+      "author": "Ada Lovelace",
+      "email": "ada@example.com",
+      "date": "2026-01-01T09:02:00Z",
+      "refs": [
+       "origin/main"
+      ],
+      "subject": "Second: b grows",
+      "body": ""
+     }
+    ],
+    "more": true
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/api/git/show",
+   "query": {
+    "hash": "d833a5213a18401f52022a9806c3749de28f47de"
+   },
+   "answer": {
+    "ok": true,
+    "commit": {
+     "hash": "d833a5213a18401f52022a9806c3749de28f47de",
+     "short": "d833a52",
+     "parents": [
+      "e780c4ff8d671106c8e4c58ef0ce99fa2e10711c"
+     ],
+     "author": "Ada Lovelace",
+     "email": "ada@example.com",
+     "date": "2026-01-01T09:02:00Z",
+     "refs": [
+      "origin/main"
+     ],
+     "subject": "Second: b grows",
+     "body": "",
+     "files": [
+      {
+       "file": "src/b.js",
+       "add": 1,
+       "del": 0,
+       "binary": false
+      }
+     ],
+     "diff": "diff --git a/src/b.js b/src/b.js\nindex 6178079..b89df23 100644\n--- a/src/b.js\n+++ b/src/b.js\n@@ -1 +1,2 @@\n b\n+b2\n",
+     "truncated": false
+    }
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/api/git/stage",
+   "body": {
+    "files": [
+     "src/a.js"
+    ]
+   },
+   "answer": {
+    "ok": true
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/api/git/info",
+   "query": {},
+   "answer": {
+    "ok": true,
+    "branch": "main",
+    "files": [
+     {
+      "file": "docs/old.md",
+      "xy": " D",
+      "staged": false,
+      "status": "deleted",
+      "add": 0,
+      "del": 1
+     },
+     {
+      "file": "src/a.js",
+      "xy": "M ",
+      "staged": true,
+      "status": "modified",
+      "add": 2,
+      "del": 2
+     },
+     {
+      "file": "src/b.js",
+      "xy": "MM",
+      "staged": true,
+      "status": "modified",
+      "add": 1,
+      "del": 0
+     },
+     {
+      "file": "src/b.js",
+      "xy": "MM",
+      "staged": false,
+      "status": "modified",
+      "add": 1,
+      "del": 0
+     },
+     {
+      "file": "notes.txt",
+      "xy": "??",
+      "staged": false,
+      "status": "untracked"
+     }
+    ],
+    "ahead": 1,
+    "behind": 0
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/api/git/unstage",
+   "body": {
+    "files": [
+     "src/a.js"
+    ]
+   },
+   "answer": {
+    "ok": true
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/api/git/info",
+   "query": {},
+   "answer": {
+    "ok": true,
+    "branch": "main",
+    "files": [
+     {
+      "file": "docs/old.md",
+      "xy": " D",
+      "staged": false,
+      "status": "deleted",
+      "add": 0,
+      "del": 1
+     },
+     {
+      "file": "src/a.js",
+      "xy": " M",
+      "staged": false,
+      "status": "modified",
+      "add": 2,
+      "del": 2
+     },
+     {
+      "file": "src/b.js",
+      "xy": "MM",
+      "staged": true,
+      "status": "modified",
+      "add": 1,
+      "del": 0
+     },
+     {
+      "file": "src/b.js",
+      "xy": "MM",
+      "staged": false,
+      "status": "modified",
+      "add": 1,
+      "del": 0
+     },
+     {
+      "file": "notes.txt",
+      "xy": "??",
+      "staged": false,
+      "status": "untracked"
+     }
+    ],
+    "ahead": 1,
+    "behind": 0
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/api/git/stageHunk",
+   "body": {
+    "patch": "diff --git a/src/a.js b/src/a.js\nindex c4352f8..40321ff 100644\n--- a/src/a.js\n+++ b/src/a.js\n@@ -1,5 +1,5 @@\n line 1\n-line 2\n+LINE 2\n line 3\n line 4\n line 5\n"
+   },
+   "answer": {
+    "ok": true
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/api/git/info",
+   "query": {},
+   "answer": {
+    "ok": true,
+    "branch": "main",
+    "files": [
+     {
+      "file": "docs/old.md",
+      "xy": " D",
+      "staged": false,
+      "status": "deleted",
+      "add": 0,
+      "del": 1
+     },
+     {
+      "file": "src/a.js",
+      "xy": "MM",
+      "staged": true,
+      "status": "modified",
+      "add": 1,
+      "del": 1
+     },
+     {
+      "file": "src/a.js",
+      "xy": "MM",
+      "staged": false,
+      "status": "modified",
+      "add": 1,
+      "del": 1
+     },
+     {
+      "file": "src/b.js",
+      "xy": "MM",
+      "staged": true,
+      "status": "modified",
+      "add": 1,
+      "del": 0
+     },
+     {
+      "file": "src/b.js",
+      "xy": "MM",
+      "staged": false,
+      "status": "modified",
+      "add": 1,
+      "del": 0
+     },
+     {
+      "file": "notes.txt",
+      "xy": "??",
+      "staged": false,
+      "status": "untracked"
+     }
+    ],
+    "ahead": 1,
+    "behind": 0
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/api/git/discard",
+   "body": {
+    "file": "docs/old.md"
+   },
+   "answer": {
+    "ok": true
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/api/git/info",
+   "query": {},
+   "answer": {
+    "ok": true,
+    "branch": "main",
+    "files": [
+     {
+      "file": "src/a.js",
+      "xy": "MM",
+      "staged": true,
+      "status": "modified",
+      "add": 1,
+      "del": 1
+     },
+     {
+      "file": "src/a.js",
+      "xy": "MM",
+      "staged": false,
+      "status": "modified",
+      "add": 1,
+      "del": 1
+     },
+     {
+      "file": "src/b.js",
+      "xy": "MM",
+      "staged": true,
+      "status": "modified",
+      "add": 1,
+      "del": 0
+     },
+     {
+      "file": "src/b.js",
+      "xy": "MM",
+      "staged": false,
+      "status": "modified",
+      "add": 1,
+      "del": 0
+     },
+     {
+      "file": "notes.txt",
+      "xy": "??",
+      "staged": false,
+      "status": "untracked"
+     }
+    ],
+    "ahead": 1,
+    "behind": 0
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/api/git/discard",
+   "body": {
+    "file": "notes.txt"
+   },
+   "answer": {
+    "ok": true
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/api/git/info",
+   "query": {},
+   "answer": {
+    "ok": true,
+    "branch": "main",
+    "files": [
+     {
+      "file": "src/a.js",
+      "xy": "MM",
+      "staged": true,
+      "status": "modified",
+      "add": 1,
+      "del": 1
+     },
+     {
+      "file": "src/a.js",
+      "xy": "MM",
+      "staged": false,
+      "status": "modified",
+      "add": 1,
+      "del": 1
+     },
+     {
+      "file": "src/b.js",
+      "xy": "MM",
+      "staged": true,
+      "status": "modified",
+      "add": 1,
+      "del": 0
+     },
+     {
+      "file": "src/b.js",
+      "xy": "MM",
+      "staged": false,
+      "status": "modified",
+      "add": 1,
+      "del": 0
+     }
+    ],
+    "ahead": 1,
+    "behind": 0
+   }
+  },
+  {
+   "do": "stamp",
+   "date": "2026-01-01T09:04:00+00:00"
+  },
+  {
+   "method": "POST",
+   "path": "/api/git/commit",
+   "body": {
+    "message": "Commit from the route"
+   },
+   "answer": {
+    "ok": true
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/api/git/info",
+   "query": {},
+   "answer": {
+    "ok": true,
+    "branch": "main",
+    "files": [
+     {
+      "file": "src/a.js",
+      "xy": " M",
+      "staged": false,
+      "status": "modified",
+      "add": 1,
+      "del": 1
+     },
+     {
+      "file": "src/b.js",
+      "xy": " M",
+      "staged": false,
+      "status": "modified",
+      "add": 1,
+      "del": 0
+     }
+    ],
+    "ahead": 2,
+    "behind": 0
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/api/git/log",
+   "query": {
+    "limit": "2"
+   },
+   "answer": {
+    "ok": true,
+    "commits": [
+     {
+      "hash": "9bb4c7b44ea8015feddc7a85b76ddd7feccaa179",
+      "short": "9bb4c7b",
+      "parents": [
+       "7fc665182182be020290ad06e2377ca8edcefc4d"
+      ],
+      "author": "Ada Lovelace",
+      "email": "ada@example.com",
+      "date": "2026-01-01T09:04:00Z",
+      "refs": [
+       "HEAD -> main"
+      ],
+      "subject": "Commit from the route",
+      "body": ""
+     },
+     {
+      "hash": "7fc665182182be020290ad06e2377ca8edcefc4d",
+      "short": "7fc6651",
+      "parents": [
+       "d833a5213a18401f52022a9806c3749de28f47de"
+      ],
+      "author": "Ada Lovelace",
+      "email": "ada@example.com",
+      "date": "2026-01-01T09:03:00Z",
+      "refs": [],
+      "subject": "Third: add c",
+      "body": ""
+     }
+    ],
+    "more": true
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/api/git/push",
+   "body": {},
+   "answer": {
+    "ok": true
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/api/git/info",
+   "query": {},
+   "answer": {
+    "ok": true,
+    "branch": "main",
+    "files": [
+     {
+      "file": "src/a.js",
+      "xy": " M",
+      "staged": false,
+      "status": "modified",
+      "add": 1,
+      "del": 1
+     },
+     {
+      "file": "src/b.js",
+      "xy": " M",
+      "staged": false,
+      "status": "modified",
+      "add": 1,
+      "del": 0
+     }
+    ],
+    "ahead": 0,
+    "behind": 0
+   }
+  },
+  {
+   "do": "push-from-elsewhere",
+   "date": "2026-01-01T09:05:00+00:00"
+  },
+  {
+   "method": "POST",
+   "path": "/api/git/pull",
+   "body": {},
+   "answer": {
+    "ok": true,
+    "output": "Updating 9bb4c7b..17853bb\nFast-forward\n elsewhere.txt | 1 +\n 1 file changed, 1 insertion(+)\n create mode 100644 elsewhere.txt"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/api/git/info",
+   "query": {},
+   "answer": {
+    "ok": true,
+    "branch": "main",
+    "files": [
+     {
+      "file": "src/a.js",
+      "xy": " M",
+      "staged": false,
+      "status": "modified",
+      "add": 1,
+      "del": 1
+     },
+     {
+      "file": "src/b.js",
+      "xy": " M",
+      "staged": false,
+      "status": "modified",
+      "add": 1,
+      "del": 0
+     }
+    ],
+    "ahead": 0,
+    "behind": 0
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/api/git/log",
+   "query": {
+    "limit": "1"
+   },
+   "answer": {
+    "ok": true,
+    "commits": [
+     {
+      "hash": "17853bbfeecbd175c74fe7560638b5e4ce3d8a89",
+      "short": "17853bb",
+      "parents": [
+       "9bb4c7b44ea8015feddc7a85b76ddd7feccaa179"
+      ],
+      "author": "Ada Lovelace",
+      "email": "ada@example.com",
+      "date": "2026-01-01T09:05:00Z",
+      "refs": [
+       "HEAD -> main",
+       "origin/main",
+       "origin/HEAD"
+      ],
+      "subject": "Pushed from elsewhere",
+      "body": ""
+     }
+    ],
+    "more": true
+   }
+  }
+ ]
+}

@@ -305,3 +305,33 @@ Notes on the layout preview, left as drawn (the page is frozen at phase 1; the r
 - Factory tree: a row's kind ("manager", "round 2 of 3") sits 3 px after its name in the preview (a space); the spec has 6.
 - Factory tree on a phone: a row is 53 high in the preview where the spec draws 50 (the system's 1.6 line height on the phone).
 - Kanban panel: its toolbar (Add task, Trash, History, Board | List) cuts Board | List in a panel under about 400 wide (seen at 367). Settled in 7a: the real toolbar folds by its own width (under 480 Trash, History and Media are icons, under 360 Board | List are icons, under 300 Add task is its plus), so Board | List is whole in a 367 panel and down to 320 (`scripts/test-kanban-ui.mjs`).
+
+## Git and Files (phase 7b)
+
+Read from the code of 22 Dec (`src/webapp-html.js`, `src/webapp.js`, `app/vendor/crundi-chat-page.js`, Android's `ui/workspace/git` and `ui/workspace/files`). Section 8 of `redesign-7b.md` says where each one goes. "Web only" and "Android only" are client differences: 7b closes them.
+
+Git
+
+- The branch with ↑ ahead and ↓ behind; Staged and Changes with their counts; each file's letter, its folder dimmed, +/−.
+- Stage, Unstage, Stage all, Unstage all; Discard, which asks and deletes a new file; the commit message, Commit, Pull and Push with their busy words.
+- A changed file dragged onto a chat, a terminal or a notes page gives its absolute path.
+- The diff: line numbers, Stage on each chunk of an unstaged file, previous and next chunk with "2/5"; a CRLF file does not read as changed on every line; a new file shows as all added.
+- Web only: the diff side by side with both sides scrolling together, the whole file, changed words marked, several diffs open in windows.
+- Android only: Commit off with nothing staged; Refresh; the history (50 at a time, Load older commits, merges marked, branches and tags); a commit with its message, author, email, time, hash, files and diffs ("cut short" past 400 KB); "Binary file" and "No differences"; what to do in a folder that is no repository; Try again.
+- Git as a tab, a workbench panel and the phone's bottom bar. A collaborator: hidden on the web, shown on Android; the server allows reading, staging and committing in their own worktree. Their Push your branch and Ask the owner to merge are on the web only.
+
+Files
+
+- The folder: every part of the path a button, Up and "..", folders first, a mark by type, sizes. The owner may look above the project (reading and downloading only); a collaborator never leaves their own folder.
+- Search by name in the project, with the count, "400+" and the note on ignored files; Esc clears it (web).
+- The row menu (right-click, hold, "…"): Open, New file, Cut, Copy, Paste, Copy path, Download, Delete with its question. The empty space's menu: New file, Paste here.
+- Web only: Edit the source of an SVG; Open externally and Reveal in the file manager (only on the server's own machine); Paste in the current folder from a row; New file and Upload hidden outside the project.
+- One click selects and a double click opens with a mouse; one tap opens on touch.
+- Cut, copy and paste, once; a row dragged onto a folder asks Move or Copy; dragged onto a chat or a terminal it gives its path. Nothing is overwritten: the copy is renamed and said so.
+- New file: one name, never over one that is there, opened at once; "not supported by this server" on an older one.
+- Upload of several files (Android with progress, the web without); downloads with progress in the app (the web's can be cancelled, and past 600 MB the browser does it), to the phone's Downloads folder on Android.
+- A folder that went away: the project's folder, or the nearest above it, with a line saying so.
+- The file: coloured by language, line numbers, editing, Save, Saving…, Saved. Web: CodeMirror (find, undo, folding), Ctrl S. Android only: asks before losing unsaved text; "too large" and "not a text file" with Download; pictures with zoom and pan.
+- Web only: PDFs; the floating windows (drag, resize, snap to sides and corners, expand, Tile, Grid, Cascade, the same file comes to the front, Esc closes the front one). Under 641 wide one window, full screen.
+- Files opened from a path in a chat, by Cru, and "Open the folder" after a pull from a PC (`#pc-open` from the compact page).
+- The compact chat page has no Git or Files tab. A path in its chat opens there: a picture, text, or why it cannot be shown, with Download.

@@ -184,5 +184,7 @@ ok(cv.CAPABILITIES.includes('widget-meta') && cv.CAPABILITIES.indexOf('widget-me
   ok(names.every(n => cv.CAPABILITIES.indexOf(n) === cv.CAPABILITIES.lastIndexOf(n)), 'and each is listed once');
 }
 
+ok(cv.CAPABILITIES.indexOf('files-rename') > cv.CAPABILITIES.indexOf('kanban-card-run'), 'capability files-rename is listed, after kanban-card-run');
+
 console.log(failed ? `\n${failed} FAILED` : '\nAll passed');
 process.exit(failed ? 1 : 0);

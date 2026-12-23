@@ -135,6 +135,8 @@ fun DsBottomSheet(
     headAction: (@Composable () -> Unit)? = null,
     /** The body is a dialog's or a popover's, padded S2 at each side, not sheet rows: it starts under the title, as the rows do (F180). */
     form: Boolean = false,
+    /** A question's or form's sheet (DsDialog on the phone): its title reads as the web's .ds-dlg__t, not a menu's heading. */
+    dialog: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val still = motionStill()
@@ -232,6 +234,7 @@ fun DsBottomSheet(
                     description = description,
                     headAction = headAction,
                     form = form,
+                    dialog = dialog,
                     insets = true,
                     modifier = modifier
                         .align(Alignment.BottomCenter)
@@ -307,8 +310,9 @@ fun DsSheetSurface(
     description: String? = null,
     headAction: (@Composable () -> Unit)? = null,
     form: Boolean = false,
+    dialog: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
-) = SheetBody(title, insets = false, modifier = modifier, grab = grab, description = description, headAction = headAction, form = form, content = content)
+) = SheetBody(title, insets = false, modifier = modifier, grab = grab, description = description, headAction = headAction, form = form, dialog = dialog, content = content)
 
 @Composable
 private fun SheetBody(
@@ -319,6 +323,7 @@ private fun SheetBody(
     description: String? = null,
     headAction: (@Composable () -> Unit)? = null,
     form: Boolean = false,
+    dialog: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(
@@ -353,7 +358,7 @@ private fun SheetBody(
                 .size(DsDimens.SheetGrabW, DsDimens.SheetGrabH)
                 .background(DsColors.Line2, RoundedCornerShape(DsDimens.SheetGrabH / 2)),
         )
-        if (title != null) DsSheetHead(title, description, headAction)
+        if (title != null) DsSheetHead(title, description, headAction, dialog)
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = if (form) DsDimens.SheetFormPadH else 0.dp), content = content)
     }
 }
@@ -547,7 +552,7 @@ fun DsSheetInfo(text: String, modifier: Modifier = Modifier, trailing: (@Composa
  * below the group before the rows.
  */
 @Composable
-internal fun DsSheetHead(title: String, description: String? = null, headAction: (@Composable () -> Unit)? = null) {
+internal fun DsSheetHead(title: String, description: String? = null, headAction: (@Composable () -> Unit)? = null, dialog: Boolean = false) {
     Row(
         Modifier.fillMaxWidth().padding(PaddingValues(start = DsDimens.SheetRowPadH, end = if (headAction != null) DsDimens.S1 else DsDimens.SheetRowPadH, top = DsDimens.S1, bottom = DsDimens.S2)),
         verticalAlignment = Alignment.Top,
@@ -556,8 +561,9 @@ internal fun DsSheetHead(title: String, description: String? = null, headAction:
         Column(Modifier.weight(1f).then(if (headAction != null) Modifier.heightIn(min = DsDimens.HSm) else Modifier), verticalArrangement = if (description == null) Arrangement.Center else Arrangement.Top) {
             Text(
                 title,
-                style = DsType.Control.copy(color = DsColors.T2),
-                maxLines = 1,
+                // A menu's heading is a quiet line; a question's or form's title is its subject, whole.
+                style = if (dialog) DsType.DialogHead else DsType.Control.copy(color = DsColors.T2),
+                maxLines = if (dialog) Int.MAX_VALUE else 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.semantics { heading() },
             )

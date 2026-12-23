@@ -1,0 +1,286 @@
+{
+ "commits": [
+  {
+   "hash": "27ad75ec51a2078d4ebd7d1d721db3f69c2c2d4d",
+   "short": "27ad75e",
+   "parents": [
+    "984ec7677e63066a60a5d636b0cefb46a5b7fbce",
+    "95c59884216718515704ec270861c348c6b4472c",
+    "2235ba9c56201506d359a1903268918ff9dfb224"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T09:48:00Z",
+   "subject": "Octopus merge of three topics"
+  },
+  {
+   "hash": "2235ba9c56201506d359a1903268918ff9dfb224",
+   "short": "2235ba9",
+   "parents": [
+    "a33ab5f32154aae8a1bbdde96e3a4542e74369e3"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T09:47:00Z",
+   "subject": "Work on topic/c"
+  },
+  {
+   "hash": "95c59884216718515704ec270861c348c6b4472c",
+   "short": "95c5988",
+   "parents": [
+    "a33ab5f32154aae8a1bbdde96e3a4542e74369e3"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T09:46:00Z",
+   "subject": "Work on topic/b"
+  },
+  {
+   "hash": "984ec7677e63066a60a5d636b0cefb46a5b7fbce",
+   "short": "984ec76",
+   "parents": [
+    "a33ab5f32154aae8a1bbdde96e3a4542e74369e3"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T09:45:00Z",
+   "subject": "Work on topic/a"
+  },
+  {
+   "hash": "a33ab5f32154aae8a1bbdde96e3a4542e74369e3",
+   "short": "a33ab5f",
+   "parents": [],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T09:44:00Z",
+   "subject": "Base"
+  }
+ ],
+ "rows": [
+  {
+   "hash": "27ad75ec51a2078d4ebd7d1d721db3f69c2c2d4d",
+   "short": "27ad75e",
+   "parents": [
+    "984ec7677e63066a60a5d636b0cefb46a5b7fbce",
+    "95c59884216718515704ec270861c348c6b4472c",
+    "2235ba9c56201506d359a1903268918ff9dfb224"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T09:48:00Z",
+   "subject": "Octopus merge of three topics",
+   "refs": [
+    {
+     "name": "main",
+     "kind": "branch",
+     "current": true,
+     "remote": null,
+     "worktree": null
+    }
+   ],
+   "lane": 0,
+   "color": 0,
+   "width": 3,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "out"
+    },
+    {
+     "from": 0,
+     "to": 1,
+     "color": 1,
+     "part": "out"
+    },
+    {
+     "from": 0,
+     "to": 2,
+     "color": 2,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "2235ba9c56201506d359a1903268918ff9dfb224",
+   "short": "2235ba9",
+   "parents": [
+    "a33ab5f32154aae8a1bbdde96e3a4542e74369e3"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T09:47:00Z",
+   "subject": "Work on topic/c",
+   "refs": [
+    {
+     "name": "topic/c",
+     "kind": "branch",
+     "current": false,
+     "remote": null,
+     "worktree": null
+    }
+   ],
+   "lane": 2,
+   "color": 2,
+   "width": 3,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "through"
+    },
+    {
+     "from": 2,
+     "to": 2,
+     "color": 2,
+     "part": "in"
+    },
+    {
+     "from": 2,
+     "to": 2,
+     "color": 2,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "95c59884216718515704ec270861c348c6b4472c",
+   "short": "95c5988",
+   "parents": [
+    "a33ab5f32154aae8a1bbdde96e3a4542e74369e3"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T09:46:00Z",
+   "subject": "Work on topic/b",
+   "refs": [
+    {
+     "name": "topic/b",
+     "kind": "branch",
+     "current": false,
+     "remote": null,
+     "worktree": null
+    }
+   ],
+   "lane": 1,
+   "color": 1,
+   "width": 3,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 2,
+     "to": 2,
+     "color": 2,
+     "part": "through"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "in"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "984ec7677e63066a60a5d636b0cefb46a5b7fbce",
+   "short": "984ec76",
+   "parents": [
+    "a33ab5f32154aae8a1bbdde96e3a4542e74369e3"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T09:45:00Z",
+   "subject": "Work on topic/a",
+   "refs": [
+    {
+     "name": "topic/a",
+     "kind": "branch",
+     "current": false,
+     "remote": null,
+     "worktree": null
+    }
+   ],
+   "lane": 0,
+   "color": 0,
+   "width": 3,
+   "segs": [
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "through"
+    },
+    {
+     "from": 2,
+     "to": 2,
+     "color": 2,
+     "part": "through"
+    },
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "in"
+    },
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "a33ab5f32154aae8a1bbdde96e3a4542e74369e3",
+   "short": "a33ab5f",
+   "parents": [],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T09:44:00Z",
+   "subject": "Base",
+   "refs": [],
+   "lane": 0,
+   "color": 0,
+   "width": 3,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "in"
+    },
+    {
+     "from": 1,
+     "to": 0,
+     "color": 1,
+     "part": "in"
+    },
+    {
+     "from": 2,
+     "to": 0,
+     "color": 2,
+     "part": "in"
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,685 @@
+/* The Git tab (phase 7b, docs/build/redesign-7b.md 7.1), drawn as mockups/git-redesign.html: gt- is the tab's own
+   layout (app/vendor/crundi-git.js), gd- the diff view (app/vendor/crundi-diff.js). What a control looks like is the
+   design system's (ds-btn, ds-ib, ds-seg, ds-field, ds-tag, ds-sect, ds-alert, ds-menu, ds-sheet, ds-pop). Tokens only,
+   no keyframes and no transitions: nothing here moves on its own. Rows 28 on the desktop, 44 in a panel's graph, 48 to
+   56 on the phone; gaps 4, 8, 12, 16. */
+
+/* ─── The tab's root ─────────────────────────────────────────────────────── */
+
+.gt-root { --gt-row: var(--bg0); box-sizing: border-box; display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; min-height: 0; height: 100%; background: var(--gt-row); color: var(--t1); }
+.gt-root--panel { --gt-row: var(--bg1); }
+.gt-root mark { background: color-mix(in srgb, var(--accent) 28%, transparent); color: inherit; border-radius: 2px; }
+
+/* ─── The screens (from the mockup) ──────────────────────────────────────── */
+
+.gt-bar { gap: var(--s-2); padding-left: var(--s-3); }
+.gt-btn__n { color: var(--t1); font-weight: 400; }
+.ds-btn--primary .gt-btn__n { color: inherit; }
+.ds-btn > .gt-btn__end { width: 12px; height: 12px; color: var(--t3); }
+.gt-branch { min-width: 0; max-width: 320px; }
+.gt-branch > .ic:first-child { color: var(--t3); }
+.gt-branch__n { overflow: hidden; text-overflow: ellipsis; }
+.gt-branch--det { border-color: color-mix(in srgb, var(--warn) 35%, transparent); }
+.gt-branch--det > .ic:first-child { color: var(--warn); }
+.gt-branch--still { display: inline-flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-1); font-weight: 500; }
+.gt-branch--still .ic { width: 14px; height: 14px; }
+.gt-repo { color: var(--t1); padding: 0 var(--s-2); }
+.gt-slash { color: var(--t3); margin: 0 calc(var(--s-1) * -1); }
+.gt-sync { display: inline-flex; gap: var(--s-05); margin-left: var(--s-1); }
+.gt-views { flex: none; padding: var(--s-2) var(--s-3); border-bottom: 1px solid var(--line); }
+.gt-views .ds-field { width: 100%; }
+/* An operation in progress, one running, an error: one band under the bar, never two. */
+.gt-band { display: flex; align-items: center; gap: var(--s-3); flex: none; min-height: 48px; padding: var(--s-2) var(--s-3) var(--s-2) var(--s-4); border-bottom: 1px solid var(--line); background: var(--bg1); font-size: 13px; }
+.gt-band__ic { display: inline-flex; color: var(--t3); }
+.gt-band__ic .ic { width: 15px; height: 15px; }
+.gt-band--warn .gt-band__ic { color: var(--warn); }
+.gt-band--bad .gt-band__ic { color: var(--bad); }
+.gt-band__t { display: flex; flex-wrap: wrap; gap: 0 var(--s-3); min-width: 0; flex: 1 1 auto; color: var(--t2); }
+.gt-band__t b { font-weight: 500; color: var(--t1); }
+.gt-band__m { flex: 0 1 240px; height: 4px; }
+.gt-band__a { display: inline-flex; align-items: center; gap: var(--s-2); flex: none; }
+.gt-words { flex: none; margin: 0; padding: var(--s-3) var(--s-4) var(--s-3) 43px; border-bottom: 1px solid var(--line); background: var(--bg1); color: var(--t2); font-size: 12px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.gt-note { display: flex; align-items: center; gap: var(--s-2); flex: none; padding: var(--s-2) var(--s-3) var(--s-2) var(--s-4); border-bottom: 1px solid var(--line); color: var(--t2); font-size: 12.5px; }
+.gt-note > .ic { width: 14px; height: 14px; color: var(--warn); }
+.gt-note > span { flex: 1; min-width: 0; }
+/* Two sides: the list, what is chosen in it */
+.gt-two { display: grid; grid-template-columns: 400px minmax(0, 1fr); flex: 1; min-height: 0; }
+.gt-two:has(> .gt-left--repos) { grid-template-columns: 480px minmax(0, 1fr); }
+.gt-two--graph { grid-template-columns: minmax(0, 1fr) 720px; }
+.gt-left { display: flex; flex-direction: column; min-width: 0; min-height: 0; flex: 1; }
+.gt-two > .gt-left { border-right: 1px solid var(--line); }
+.gt-left--fill { justify-content: center; }
+.gt-right { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg0); }
+.gt-list { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: auto; padding: var(--s-1) var(--s-2) var(--s-3); scrollbar-width: none; }
+.gt-list > * { flex: none; }
+.gt-sect { margin-bottom: 0; }
+.gt-sect .ds-sect__r { padding-right: var(--s-1); }
+.gt-fs { display: flex; flex-direction: column; margin-bottom: var(--s-2); }
+/* A changed file: its letter, its name, its folder, its lines;what can be done takes the lines' place under the pointer. */
+.gt-f { position: relative; display: flex; align-items: center; gap: var(--s-2); height: 28px; padding: 0 var(--s-2); border-radius: var(--r-ctl); font-size: 13px; cursor: pointer; }
+.gt-f__c { display: inline-flex; justify-content: center; flex: none; width: 16px; font-size: 12px; font-weight: 500; }
+.gt-f__c .ic { width: 13px; height: 13px; }
+.gt-c--t2 { color: var(--t2); }
+.gt-c--ok { color: var(--ok); }
+.gt-c--bad { color: var(--bad); }
+.gt-c--warn { color: var(--warn); }
+.gt-f__n { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gt-f__d { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--t3); }
+.gt-f.is-done { color: var(--t3); }
+.gt-f.is-done .gt-f__c { color: var(--ok); }
+.gt-pm { display: inline-flex; gap: 6px; flex: none; font-size: 12px; }
+.gt-add { color: var(--ok); }
+.gt-del { color: var(--bad); }
+.gt-f__a { display: none; gap: var(--s-05); margin-right: calc(var(--s-1) * -1); }
+.gt-f.is-hov .gt-f__a { display: inline-flex; }
+.gt-f.is-hov .gt-pm { display: none; }
+.gt-f.is-hov { background: var(--bg2); }
+@media (hover: hover) {
+  .gt-f:hover { background: var(--bg2); }
+.gt-f:hover:has(.gt-f__a) .gt-pm { display: none; }
+.gt-f:hover .gt-f__a { display: inline-flex; } }
+/* Chosen in a list whose detail shows beside it (the system's rule from 7a): --bg2 and the 2 px accent bar. */
+.gt-f.is-sel, .gt-g.is-sel, .gt-cl__r.is-sel { background: var(--bg2); }
+.gt-f.is-sel::after, .gt-g.is-sel::after, .gt-cl__r.is-sel::after, .gt-rh.is-sel::after { content: ""; position: absolute; left: 0; top: 6px; bottom: 6px; width: 2px; border-radius: 1px; background: var(--accent); }
+.gt-commit { flex: none; margin: 0 var(--s-3) var(--s-3); }
+.gt-commit .ds-composer__text { min-height: 28px; font-size: 13px; }
+.gt-commit .ds-composer__bar { gap: var(--s-2); }
+.gt-commit__s { font-size: 12px; color: var(--t3); padding: var(--s-1) 0; }
+/* Several repositories */
+.gt-list--repos { padding: 0; }
+.gt-r { border-bottom: 1px solid var(--line); }
+.gt-rh { position: relative; display: flex; align-items: center; gap: var(--s-05); height: 40px; padding: 0 var(--s-2) 0 var(--s-3); }
+.gt-rh.is-sel { background: var(--bg2); }
+.gt-rh__go { display: flex; align-items: center; gap: var(--s-2); flex: 1 1 0; min-width: 0; height: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.gt-rh__go[aria-expanded="false"] > .ds-sect__chev { transform: rotate(-90deg); }
+.gt-rh__n { flex: none; font-weight: 500; }
+.gt-rh__p { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--t3); }
+.gt-rh__c { flex: none; min-width: 20px; margin-right: var(--s-1); text-align: right; font-size: 12px; color: var(--t1); }
+.gt-rh__b { max-width: 150px; padding: 0 var(--s-2); }
+.gt-rh__b > .ic { color: var(--t3); }
+.gt-r__b { padding: 0 var(--s-2); }
+.gt-r__b .gt-commit { margin: var(--s-1) var(--s-1) var(--s-3); }
+.gt-wt { display: flex; align-items: center; gap: var(--s-2); height: 28px; margin-bottom: var(--s-2); padding: 0 var(--s-2); color: var(--t2); font-size: 12px; }
+.gt-wt .ic { width: 13px; height: 13px; margin: 0 1px; color: var(--t3); }
+.gt-wt__p { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--t3); }
+.gt-wt__b { flex: none; color: var(--t1); font-weight: 500; }
+/* Diffs */
+.gt-dh, .gt-sub { display: flex; align-items: center; gap: var(--s-2); flex: none; height: 40px; padding: 0 var(--s-2) 0 var(--s-4); border-bottom: 1px solid var(--line); font-size: 13px; }
+.gt-dh__n, .gt-sub > b { flex: none; font-weight: 500; }
+.gt-dh__d { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--t3); }
+.gt-sub { padding-left: var(--s-2); }
+.gt-nav { display: inline-flex; align-items: center; gap: var(--s-05); font-size: 12px; color: var(--t2); }
+.gt-dbody { flex: 1; min-height: 0; overflow: auto; scrollbar-width: none; background: var(--bg0); }
+.gt-dbody--pad { padding: var(--s-4); }
+.gt-diff { font-size: 12px; line-height: 20px; padding-bottom: var(--s-6); }
+.gt-l { display: grid; grid-template-columns: 44px 44px 20px minmax(0, 1fr); min-height: 20px; }
+.gt-l--one { grid-template-columns: 52px minmax(0, 1fr); }
+.gt-ln { padding-right: 12px; text-align: right; color: var(--t3); user-select: none; }
+.gt-code { white-space: pre; overflow: hidden; color: var(--t1); padding-right: var(--s-3); }
+/* A line chosen for staging: press its number, drag or Shift for more. */
+.gt-l.is-on > .gt-ln { background: color-mix(in srgb, var(--accent) 24%, transparent); color: var(--t1); }
+.gt-l.is-on > .gt-ln:first-child { box-shadow: inset 2px 0 0 var(--accent); }
+/* Conflicts: each side keeps one colour, a square before its branch's name and a tint behind its lines. */
+.gt-side { flex: none; width: 8px; height: 8px; border-radius: 2px; }
+.gt-side--a { background: var(--series-1); }
+.gt-side--b { background: var(--series-2); }
+.gt-l--a { background: color-mix(in srgb, var(--series-1) 9%, transparent); }
+.gt-l--b { background: color-mix(in srgb, var(--series-2) 9%, transparent); }
+.gt-cf { margin: var(--s-2) var(--s-4); border: 1px solid var(--line-2); border-radius: var(--r-ctl); overflow: hidden; }
+.gt-cf__two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.gt-cf__p + .gt-cf__p { border-left: 1px solid var(--line-2); }
+.gt-cf__p, .gt-cf--done { padding-bottom: var(--s-2); }
+.gt-cf__h { display: flex; align-items: center; gap: var(--s-2); height: 40px; padding: 0 var(--s-2) 0 var(--s-3); font: 400 12px/1.5 var(--sans); color: var(--t3); }
+.gt-cf__h b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; font-size: 13px; color: var(--t1); }
+.gt-cf__h > span:not([class]) { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gt-cf__f { display: flex; align-items: center; gap: var(--s-1); padding: var(--s-1); border-top: 1px solid var(--line-2); }
+.gt-cf--done { border-color: var(--line); }
+.gt-cf__ok { display: inline-flex; color: var(--ok); }
+.gt-cf__ok .ic { width: 14px; height: 14px; }
+.gt-whole { display: flex; align-items: center; gap: var(--s-1); padding: 0 var(--s-4) var(--s-4); font-size: 12px; color: var(--t3); }
+.gt-ask { max-width: 640px; }
+.gt-ask__t { margin-bottom: var(--s-3); font-weight: 500; }
+.gt-ask__o { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--s-2); }
+/* The graph: the one strong thing on its screen. Lanes in the categorical palette, everything beside them grey. */
+.gt-gwrap { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
+.gt-gbar { display: flex; align-items: center; gap: var(--s-2); flex: none; height: 44px; padding: 0 var(--s-3); }
+.gt-search { width: 320px; }
+.gt-search .ds-field__note { margin-right: 0; }
+.gt-graph { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--s-2) var(--s-3); scrollbar-width: none; }
+.gt-g { position: relative; display: grid; grid-template-columns: var(--gt-lw) minmax(0, 1fr) 88px 80px 68px; align-items: center; height: var(--gt-h); padding-right: var(--s-2); border-radius: var(--r-ctl); font-size: 13px; cursor: pointer; }
+.gt-lanes { display: block; }
+.gt-g__m { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; padding-right: var(--s-4); white-space: nowrap; }
+.gt-g__s { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.gt-g--merge .gt-g__s, .gt-g--dash .gt-g__s { color: var(--t2); }
+.gt-g__a, .gt-g__t, .gt-g__h { font-size: 12px; color: var(--t3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gt-g__a { color: var(--t2); }
+.gt-g__h { text-align: right; }
+.gt-g.is-sel { --gt-row: var(--bg2); }
+@media (hover: hover) {
+  .gt-g:hover { background: var(--bg2); --gt-row: var(--bg2); } }
+.gt-ref { gap: var(--s-1); height: 18px; padding: 0 5px; }
+.gt-ref > .ic { width: 11px; height: 11px; color: var(--t3); }
+.gt-ref--remote, .gt-ref--tag { color: var(--t3); border-color: var(--line); }
+.gt-ref--cur { border-color: transparent; background: var(--t1); color: var(--bg0); }
+.gt-ref--cur > .ic { color: inherit; stroke-width: 2.5; }
+.gt-ref__2 { display: inline-flex; align-items: center; gap: var(--s-1); align-self: stretch; margin-left: 1px; padding-left: 5px; border-left: 1px solid var(--line-2); font-style: normal; color: var(--t3); }
+.gt-ref__2 .ic { width: 11px; height: 11px; }
+/* The name is its own box: .ds-tag is a flex box, whose bare text never draws an ellipsis (F85). */
+.gt-ref > .ic, .gt-ref__2 { flex: none; }
+.gt-ref__n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gt-loading { display: flex; align-items: center; gap: var(--s-2); height: 40px; padding-left: var(--s-3); font-size: 12px; color: var(--t3); }
+.gt-graph--two .gt-g { grid-template-columns: var(--gt-lw) minmax(0, 1fr); }
+.gt-g__b { display: flex; flex-direction: column; min-width: 0; line-height: 1.5; }
+.gt-g__2 { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; }
+.gt-g__2:empty { display: none; }
+.gt-g__2 .gt-ref { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+.gt-g__2 .gt-g__a, .gt-g__2 .gt-g__t { flex: none; }
+.gt-detail { border-left: 1px solid var(--line); background: var(--bg1); }
+.gt-detail .gt-fs { padding: 0 var(--s-2); margin-bottom: var(--s-3); }
+.gt-detail .gt-sect { margin: 0 var(--s-3); }
+.gt-detail .gt-dh { border-top: 1px solid var(--line); }
+.gt-cd { flex: none; padding: var(--s-4) var(--s-3) var(--s-3) var(--s-4); }
+.gt-cd__h { display: flex; align-items: flex-start; gap: var(--s-1); }
+.gt-cd h2 { flex: 1; margin: 3px 0 0; font: 500 15px/1.45 var(--sans); }
+.gt-cd p { max-width: 68ch; margin: var(--s-2) 0 0; font-size: 12.5px; line-height: 1.55; color: var(--t2); }
+.gt-cd__m { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); margin-top: var(--s-3); font-size: 12px; color: var(--t3); }
+.gt-cd__m b { font-weight: 500; color: var(--t2); }
+.gt-cd__a { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-top: var(--s-4); }
+.gt-hash { display: inline-flex; align-items: center; gap: var(--s-1); padding: 0; border: 0; background: none; color: var(--t2); font-size: 12px; cursor: pointer; }
+.gt-hash .ic { width: 12px; height: 12px; color: var(--t3); }
+/* Compare, history, blame */
+.gt-cmp { display: inline-flex; align-items: center; gap: var(--s-1); }
+.gt-cmp .ds-field { width: 220px; height: 28px; }
+.gt-cmpseg { padding: var(--s-1) var(--s-1) var(--s-2); }
+.gt-cmpbar { flex: none; padding: var(--s-3); border-bottom: 1px solid var(--line); }
+.gt-cmpbar .gt-cmp { display: flex; }
+.gt-cmpbar .ds-field { flex: 1 1 0; min-width: 0; height: 32px; }
+.gt-cl { display: flex; flex-direction: column; margin-bottom: var(--s-2); }
+.gt-cl__r { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--s-3); min-height: 44px; padding: var(--s-1) var(--s-3); border: 0; border-radius: var(--r-ctl); background: none; color: var(--t1); font: 400 13px/1.5 var(--sans); text-align: left; cursor: pointer; }
+.gt-cl__r > .ds-mono { grid-row: 1 / 3; grid-column: 2; font-size: 12px; color: var(--t3); }
+.gt-cl__s, .gt-cl__m { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gt-cl__m { font-size: 12px; color: var(--t2); }
+@media (hover: hover) {
+  .gt-cl__r:hover { background: var(--bg2); } }
+.gt-l--bl { grid-template-columns: 420px 52px minmax(0, 1fr); }
+.gt-blame { padding-top: 0; }
+.gt-l--bl.is-first { box-shadow: inset 0 1px 0 var(--line); }
+.gt-bl { display: flex; gap: var(--s-3); min-width: 0; padding: 0 var(--s-3) 0 var(--s-4); border: 0; border-right: 1px solid var(--line); background: none; font: 400 12px/20px var(--sans); color: var(--t3); text-align: left; cursor: pointer; }
+.gt-bl__w { flex: none; width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--t2); }
+.gt-bl__s { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gt-bl__t { flex: none; white-space: nowrap; }
+/* Popovers and asks */
+.gt-pop__f { padding: var(--s-1) var(--s-1) var(--s-2); }
+.gt-pop__f--b { display: flex; gap: var(--s-2); }
+.gt-pop__f--b .ds-field { flex: 1; }
+.gt-pop__h { padding: 6px var(--s-2) var(--s-1); font-weight: 500; font-size: 13px; }
+.gt-pop__c { padding: var(--s-1) var(--s-2) var(--s-2); }
+.gt-bi, .gt-pr { display: grid; grid-template-columns: 16px auto minmax(0, 1fr) auto; align-items: center; gap: var(--s-2); width: 100%; min-height: 32px; padding: 0 var(--s-2); border: 0; border-radius: 6px; background: none; color: var(--t1); font: 400 13px/1.5 var(--sans); text-align: left; cursor: pointer; }
+.gt-bi__k { display: inline-flex; width: 16px; justify-content: center; }
+.gt-bi__k .ic { width: 14px; height: 14px; color: var(--t3); }
+.gt-bi.is-on > .gt-bi__k .ic { color: var(--t1); }
+.gt-bi__n { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gt-bi__s { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--t3); }
+.gt-bi__v, .gt-pr__v { display: inline-flex; align-items: center; gap: var(--s-05); font-size: 12px; color: var(--t3); }
+.gt-bi__v .ic, .gt-pr__v .ic { width: 11px; height: 11px; }
+.gt-bi__v .ic:not(:first-child), .gt-bi__v span:not(:first-child), .gt-pr__v .ic:not(:first-child), .gt-pr__v b:not(:first-child) { margin-left: 6px; }
+.gt-bi.is-on, .gt-bi.is-key, .gt-pr.is-on { background: var(--bg3); }
+.gt-bi[aria-disabled] { color: var(--t3); cursor: default; }
+/* A branch row's '…' (spec 7.1, F191): under the pointer it stands over the row's end; with no pointer (a touch screen, the
+   phone) it is always there, in the row, so its menu opens with no hold. */
+.gt-bw { position: relative; display: flex; align-items: center; }
+.gt-bw > .gt-bi { flex: 1 1 auto; min-width: 0; }
+.gt-bw > .gt-bi { grid-template-columns: 16px minmax(0, auto) minmax(0, 1fr) auto; }   /* a long name gives way, never the '…' */
+.gt-bw__m { display: none; position: absolute; right: var(--s-1); top: 50%; transform: translateY(-50%); background: var(--bg3); }
+.gt-bw:hover > .gt-bw__m, .gt-bw:focus-within > .gt-bw__m { display: inline-flex; }
+@media (hover: none) { .gt-bw__m { display: inline-flex; position: static; transform: none; flex: none; background: none; } }
+@media (hover: hover) {
+  .gt-bi:not([aria-disabled]):hover, .gt-pr:hover { background: var(--bg3); } }
+.gt-pr { grid-template-columns: 16px minmax(0, 1fr) auto; min-height: 48px; }
+.gt-pr__n, .gt-pr__s { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
+.gt-pr__n b, .gt-pr__v b { font-weight: 500; color: var(--t1); }
+.gt-pr__s { font-size: 12px; color: var(--t2); }
+.gt-pr__s .ic { width: 12px; height: 12px; margin-right: var(--s-1); color: var(--t3); }
+.gt-st { display: flex; align-items: center; gap: var(--s-05); min-height: 48px; padding: 0 var(--s-1) 0 var(--s-2); border-radius: 6px; }
+.gt-st__go { flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: var(--t1); font: 400 13px/1.45 var(--sans); text-align: left; cursor: pointer; }
+.gt-st__go b, .gt-st__go span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gt-st__go b { font-weight: 500; }
+.gt-st__go span { font-size: 12px; color: var(--t2); }
+.gt-st .ds-btn { padding: 0 var(--s-2); }
+.gt-mt { flex: none; margin-left: var(--s-2); font-weight: 400; color: var(--t3); }
+.gt-rem { background: none; }
+.gt-rem .ds-card__row { min-height: 72px; }
+.gt-rem .ds-card__row:first-child { border-top: 0; }
+.gt-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s-1); flex: 1 1 auto !important; padding: var(--s-6); text-align: center; }
+.gt-empty__ic .ic { width: 20px; height: 20px; color: var(--t3); }
+.gt-empty__t { margin-top: var(--s-1); font-weight: 500; }
+.gt-empty__s { max-width: 46ch; font-size: 12.5px; color: var(--t2); }
+.gt-empty .ds-btn { margin-top: var(--s-3); }
+.gt-empty__a { display: inline-flex; gap: var(--s-2); }
+.gt-foot { display: flex; align-items: center; gap: var(--s-2); flex: none; min-height: 48px; padding: var(--s-2) var(--s-3); border-top: 1px solid var(--line); background: var(--bg1); }
+.gt-badic { color: var(--bad); }
+.gt-root--panel .gt-bar { height: 40px; padding: 0 var(--s-2) 0 var(--s-3); }
+.gt-root--panel .gt-views { padding: var(--s-2); }
+.gt-root--panel .gt-gbar { padding: 0 var(--s-2); }
+.gt-root--panel .gt-search { flex: 1; width: auto; }
+.gt-root--panel .gt-commit { margin: 0 var(--s-2) var(--s-2); }
+.gt-root--panel .gt-band, .gt-root--phone .gt-band { flex-wrap: wrap; padding-left: var(--s-3); }
+.gt-root--panel .gt-band__t, .gt-root--phone .gt-band__t { flex: 1 1 0; flex-direction: column; }
+.gt-root--panel .gt-band__a, .gt-root--phone .gt-band__a { flex: 1 0 100%; justify-content: flex-end; }
+/* The phone */
+.gt-top { display: flex; align-items: center; gap: var(--s-1); flex: none; height: 48px; padding: 0 var(--s-2) 0 var(--s-1); border-bottom: 1px solid var(--line); }
+.gt-root--panel .gt-top { height: 40px; }
+.gt-top__t { display: flex; flex-direction: column; flex: 1; min-width: 0; line-height: 1.35; }
+.gt-top__t b { font-weight: 500; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gt-top__t > span { font-size: 12px; color: var(--t3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 640px) {
+  .gt-bar { padding: 0 var(--s-2) 0 var(--s-3); }
+.gt-bar .ds-ib > .ic, .gt-top .ds-ib > .ic { width: 18px; height: 18px; }
+.gt-bar .ds-ib, .gt-top .ds-ib { height: 36px; min-width: 36px; }
+.gt-bar .ds-ib__n { font-size: 13px; }
+.gt-branch, .gt-repo { height: 32px; font-size: 14px; }
+.gt-views { border-bottom: 0; }
+.gt-list { padding: 0 var(--s-3) var(--s-4); }
+.gt-f { height: 48px; padding: 0; gap: var(--s-3); border-radius: 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; align-content: center; row-gap: 0; }
+.gt-f { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto auto; grid-template-rows: auto auto; }
+.gt-f__c { grid-row: 1 / 3; }
+.gt-f__n { grid-column: 2; font-size: 14px; line-height: 1.4; align-self: end; }
+.gt-f__d { grid-column: 2; grid-row: 2; line-height: 1.4; align-self: start; }
+.gt-f:has(.gt-f__d:empty) .gt-f__n { grid-row: 1 / 3; align-self: center; }
+.gt-f .gt-pm { grid-column: 3; grid-row: 1 / 3; }
+.gt-f__a { display: inline-flex; grid-column: 4; grid-row: 1 / 3; gap: var(--s-3); margin: 0; }
+.gt-f.is-hov .gt-pm, .gt-f:hover:has(.gt-f__a) .gt-pm { display: inline-flex; }
+.gt-f.is-hov { background: none; }
+.gt-f__a .ic { width: 16px !important; height: 16px !important; }
+.gt-commit { margin: 0 var(--s-2) var(--s-2); }
+.gt-commit .ds-composer__text { font-size: 15px; }
+.gt-commit .ds-btn { height: 32px; font-size: 13px; }
+.gt-gbar { height: 48px; }
+.gt-search { flex: 1; width: auto; }
+.gt-gbar .ds-btn { height: 32px; font-size: 13px; }
+.gt-graph { padding: 0 var(--s-2) var(--s-3); }
+.gt-g { border-radius: 0; font-size: 14px; }
+.gt-g__2 { height: 20px; }
+.gt-note { flex-wrap: wrap; padding: var(--s-2) var(--s-3); }
+.gt-note > span { flex: 1 1 80%; }
+.gt-note .ds-btn { height: 32px; }
+.gt-l:not(.gt-l--one):not(.gt-l--bl) { grid-template-columns: 0 32px 16px minmax(0, 1fr); }
+.gt-l--one { grid-template-columns: 36px minmax(0, 1fr); }
+.gt-ln { padding-right: var(--s-2); }
+.gt-code { overflow: visible; }
+.gt-diff { overflow-x: auto; scrollbar-width: none; }
+.gt-foot .ds-btn { height: 40px; }
+.gt-foot > .ds-btn:only-child { flex: 1; }
+.gt-foot { padding: var(--s-2) var(--s-3) var(--s-3); }
+.gt-cf { margin: var(--s-2); }
+.gt-cf__two { grid-template-columns: minmax(0, 1fr); }
+.gt-cf__p + .gt-cf__p { border-left: 0; border-top: 1px solid var(--line-2); }
+.gt-cf__h { height: 44px; }
+.gt-cf__f { flex-wrap: wrap; }
+.gt-cf__f .ds-bar__sp { display: none; }
+.gt-whole { padding: 0 var(--s-2) var(--s-4); }
+.gt-cd { padding: var(--s-4) 0 var(--s-3); }
+.gt-cd h2 { font-size: 16px; }
+.gt-cd p { font-size: 14px; }
+.gt-cl__r { min-height: 56px; padding: var(--s-1) 0; border-radius: 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.gt-cl__m { font-size: 13px; }
+.gt-cmpseg { padding: var(--s-3) 0; }
+.gt-cmpseg .ds-seg__item { font-size: 12px; padding: 0 var(--s-1); }
+.gt-l--bl { grid-template-columns: 104px 32px max-content; }
+.gt-bl { padding: 0 var(--s-2) 0 var(--s-3); gap: var(--s-1); }
+.gt-bl__s { display: none; }
+.gt-bl__w { width: auto; flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.gt-bi { min-height: 48px; font-size: 15px; padding: 0 var(--s-3); border-radius: 8px; }
+.gt-bw__m { display: inline-flex; position: static; transform: none; flex: none; width: 40px; height: 40px; background: none; }
+.gt-pr { min-height: 56px; padding: 0 var(--s-3); font-size: 15px; border-radius: 8px; }
+.gt-pr__s { font-size: 13px; }
+.gt-st { min-height: 56px; }
+.gt-st__go { font-size: 15px; }
+.gt-st .ds-btn { height: 36px; }
+.gt-st { gap: var(--s-2); }
+.gt-st .ds-ib--row { position: relative; width: 36px; height: 36px; }
+.gt-st .ds-ib--row::before { content: ""; position: absolute; inset: -4px; }
+.gt-pop__f { padding: var(--s-1) var(--s-2) var(--s-2); }
+.gt-pop__h { font-size: 15px; padding: var(--s-1) var(--s-3) var(--s-2); }
+.gt-pop__c { padding: var(--s-1) var(--s-3) var(--s-3); }
+.gt-pop__f .ds-btn { height: 40px; }
+.gt-pop .ds-check { font-size: 14px; }
+.gt-root--phone .gt-band__a .ds-btn { height: 36px; flex: 1; font-size: 13px; }
+.gt-words { padding: var(--s-3); }
+}
+/* In a narrow band the meter has its own line and the buttons share theirs evenly. */
+.gt-root--phone .gt-band__m, .gt-root--panel .gt-band__m { order: 3; flex: 1 0 100%; }
+.gt-root--phone .gt-band__a, .gt-root--panel .gt-band__a { order: 4; }
+.gt-root--phone .gt-band__a > .ds-ib { order: 9; }
+/* On the phone a section's buttons stand over its rows' buttons: same size, same place. */
+@media (max-width: 640px) {
+  .gt-root--phone .gt-sect .ds-sect__r { padding-right: 0; gap: var(--s-05); margin-right: calc(var(--s-1) * -1); }
+.gt-root--phone .gt-sect .ds-sect__r .ds-ib { width: 36px; }
+.gt-root--phone .gt-sect .ds-sect__r .ds-ib .ic { width: 16px; height: 16px; } }
+/* A panel under 640 reads a diff and a conflict as the phone does: one column of numbers, long lines wrapped, the two sides stacked. */
+.gt-root--panel {
+.gt-l:not(.gt-l--one):not(.gt-l--bl) { grid-template-columns: 0 32px 16px minmax(0, 1fr); }
+.gt-l--one { grid-template-columns: 36px minmax(0, 1fr); }
+.gt-ln { padding-right: var(--s-2); }
+.gt-code { overflow: visible; }
+.gt-diff { overflow-x: auto; scrollbar-width: none; }
+.gt-cf { margin: var(--s-2); }
+.gt-cf__two { grid-template-columns: minmax(0, 1fr); }
+.gt-cf__p + .gt-cf__p { border-left: 0; border-top: 1px solid var(--line-2); }
+.gt-cf__f { flex-wrap: wrap; }
+.gt-cf__f .ds-bar__sp { display: none; }
+.gt-whole { padding: 0 var(--s-2) var(--s-4); }
+}
+.gt-note--q > .ic { color: var(--t3); }
+.gt-note--bad > .ic { color: var(--bad); }
+.gt-graph--flat .gt-g { padding-left: var(--s-2); }
+
+/* ─── The diff view (G5, 3.4) ────────────────────────────────────────────── */
+/* On --bg0 in the mono font at 12, as the chat's diffs (D22) and mockups/git-redesign.html: added lines on --ok 8%,
+   removed on --bad 8%, the changed words on 32% of the same. Rows of one height (--gd-row 20; a hunk's head --gd-head
+   36) so only the rows in view are drawn. Line numbers --t3; a removed or added line's number is a target (click,
+   Shift-click, hold and drag on touch); a chosen line's numbers carry the accent at 24% and a 2 px accent edge.
+   Side by side: two panes, scrolled together. */
+
+.gd {
+  --gd-row: 20px; --gd-head: 36px; --gd-digits: 3;
+  --gd-no: calc(var(--gd-digits) * 1ch + 2 * var(--s-2));
+  position: relative; box-sizing: border-box; display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; min-height: 0; height: 100%;
+  background: var(--bg0); color: var(--t2); font: 400 12px/var(--gd-row) var(--mono); font-variant-numeric: tabular-nums; outline: none;
+}
+.gd-head {
+  display: flex; align-items: center; flex: none; flex-wrap: wrap; gap: var(--s-2); min-width: 0; min-height: 40px; box-sizing: border-box;
+  padding: var(--s-1) var(--s-3); border-bottom: 1px solid var(--line); background: var(--bg1); font: 400 13px/1.5 var(--sans); color: var(--t1);
+}
+.gd-head__file { display: inline-flex; align-items: center; gap: var(--s-1); flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; }
+.gd-head__dir, .gd-head__from { overflow: hidden; text-overflow: ellipsis; color: var(--t3); }
+.gd-head__from { text-decoration: line-through; text-decoration-color: var(--t3); }
+.gd-head__arrow { display: inline-flex; color: var(--t3); }
+.gd-head__arrow > .ic { width: 13px; height: 13px; }
+.gd-head__name { flex: none; font-weight: 500; }
+.gd-head__n { display: inline-flex; gap: var(--s-2); flex: none; font-size: 12px; }
+.gd-head__sp { flex: 1 1 0; min-width: 0; }
+.gd-head__at { flex: none; font-size: 12px; color: var(--t2); }
+.gd-head__mode[hidden] { display: none; }
+.gd-add { color: var(--ok); }
+.gd-del { color: var(--bad); }
+
+.gd-notes:empty { display: none; }
+.gd-notes { flex: none; display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-2) var(--s-3) 0; }
+.gd-note {
+  display: flex; align-items: center; gap: var(--s-2); min-height: var(--h-ctl); box-sizing: border-box; padding: var(--s-1) var(--s-2);
+  border-radius: var(--r-ctl); background: var(--bg2); font: 400 12.5px/1.45 var(--sans); color: var(--t2);
+}
+.gd-note__t { flex: 1 1 auto; min-width: 0; }
+.gd-note--warn { background: var(--warn-dim); color: var(--t1); }
+
+.gd-body { position: relative; display: flex; flex: 1 1 auto; min-height: 0; min-width: 0; }
+.gd-pane { position: relative; flex: 1 1 0; min-width: 0; overflow: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.gd-body--split > .gd-pane--a { border-right: 1px solid var(--line); }
+.gd-spacer {
+  --gd-ch: 80;
+  position: relative; box-sizing: border-box;
+  min-width: calc(var(--gd-ch) * 1ch + 2 * var(--gd-no) + 24px + var(--s-6));
+}
+.gd-pane--a > .gd-spacer, .gd-pane--b > .gd-spacer { min-width: calc(var(--gd-ch) * 1ch + var(--gd-no) + var(--s-6)); }
+.gd-block { position: absolute; left: 0; right: 0; }
+
+.gd-l { display: flex; height: var(--gd-row); white-space: pre; tab-size: 4; -moz-tab-size: 4; }
+.gd-no {
+  flex: none; box-sizing: border-box; width: var(--gd-no); padding: 0 var(--s-2); text-align: right; color: var(--t3);
+  -webkit-user-select: none; user-select: none;
+}
+.gd-no--pick { cursor: pointer; touch-action: pan-x pan-y; }
+@media (hover: hover) { .gd-no--pick:hover { color: var(--t1); background: var(--bg3); } }
+.gd-sign { flex: none; width: 24px; text-align: center; color: var(--t3); -webkit-user-select: none; user-select: none; }
+.gd-code { flex: 1 0 auto; padding: 0 var(--s-6) 0 var(--s-2); color: var(--t2); }
+.gd-l--add .gd-code, .gd-l--del .gd-code { color: var(--t1); }
+.gd-pane--a .gd-code, .gd-pane--b .gd-code { padding-left: var(--s-3); }
+.gd-l--add { background: color-mix(in srgb, var(--ok) 8%, transparent); }
+.gd-l--add .gd-sign { color: var(--ok); }
+.gd-l--del { background: color-mix(in srgb, var(--bad) 8%, transparent); }
+.gd-l--del .gd-sign { color: var(--bad); }
+.gd-l--add .gd-w { background: color-mix(in srgb, var(--ok) 32%, transparent); border-radius: 2px; }
+.gd-l--del .gd-w { background: color-mix(in srgb, var(--bad) 32%, transparent); border-radius: 2px; }
+.gd-l--none { background: repeating-linear-gradient(-45deg, transparent 0 5px, var(--line) 5px 6px); opacity: .5; }
+.gd-l--eof .gd-code { color: var(--t3); font-family: var(--sans); }
+.gd-l.is-sel > .gd-no { background: color-mix(in srgb, var(--accent) 24%, transparent); color: var(--t1); }
+.gd-l.is-sel > .gd-no:first-child { box-shadow: inset 2px 0 0 var(--accent); }
+
+.gd-hunk {
+  display: flex; align-items: center; gap: var(--s-2); height: var(--gd-head); box-sizing: border-box; padding: 0 var(--s-3);
+  padding-left: var(--s-4); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--bg0); color: var(--t3); white-space: nowrap;
+}
+.gd-hunk__t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.gd-hunk--chg .gd-hunk__t { font-family: var(--sans); }
+.gd-acts { position: sticky; right: var(--s-3); display: inline-flex; flex: none; gap: var(--s-1); }
+.gd-acts { align-items: center; }
+.gd-gap { height: var(--gd-row); background: var(--bg1); }
+
+.gd-state { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s-1); flex: 1 1 auto; padding: var(--s-8) var(--s-4); text-align: center; font-family: var(--sans); }
+.gd-state__t { font-size: 13px; line-height: 1.5; font-weight: 500; color: var(--t1); }
+.gd-state__d { font-size: 12.5px; line-height: 1.55; color: var(--t2); }
+
+.gd-selbar {
+  display: flex; align-items: center; flex: none; gap: var(--s-2); height: 48px; box-sizing: border-box; padding: 0 var(--s-3);
+  border-top: 1px solid var(--line-2); background: var(--bg2); font: 400 13px/1.5 var(--sans); color: var(--t1);
+}
+.gd-selbar[hidden] { display: none; }
+.gd-selbar__n { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.gd-selbar__sp { flex: 1 1 0; }
+
+/* Compact (the pane under 641: a phone, a narrow panel): one column of numbers, long lines wrapped, no side scroll. */
+.gd--compact .gd-pane { overflow: hidden auto; scrollbar-width: none; }
+.gd--compact .gd-pane::-webkit-scrollbar { display: none; }
+.gd--compact .gd-spacer { min-width: 0; }
+.gd--compact .gd-l { height: auto; min-height: var(--gd-row); }
+.gd--compact .gd-no { width: max(32px, var(--gd-digits) * 1ch + var(--s-2)); padding-left: 0; }
+.gd--compact .gd-sign { width: 16px; }
+.gd--compact .gd-code { flex: 1 1 0; min-width: 0; padding: 0 var(--s-3) 0 0; white-space: break-spaces; word-break: break-all; line-break: anywhere; }
+.gd--compact .gd-hunk { padding-left: var(--s-3); }
+.gd-pane::-webkit-scrollbar-corner { background: transparent; }
+
+@media (max-width: 640px) {
+  .gd { --gd-row: 22px; --gd-head: 40px; }
+  .gd-head { padding: var(--s-1) var(--s-2); }
+}
+
+/* ─── The graph's rows (G6, 2.5) ─────────────────────────────────────────── */
+/* One small SVG per visible row, from the row's lane, colour, width and segs; the sizes are CrundiGit.GEOMETRY
+   (scripts/fixtures/git/geometry.json). Lanes in the chart palette (O5): --series-1 to --series-8 by the lane's
+   colour 0 to 7, never for a status. Lanes past the most drawn share the last column at 40%. Under each dot a
+   knock-out in the row's own colour, so a line meeting it stops short. The head is a ring with a dot in it. */
+
+.gt-lanes { display: block; flex: none; overflow: visible; }
+.gt-lanes path { fill: none; stroke-width: 1.5; stroke-linecap: round; }
+.gt-lanes circle { stroke-width: 1.5; }
+.gt-lanes .gt-more { opacity: .4; }
+.gt-lanes .gt-knock { fill: var(--gt-row); stroke: none; }
+.gt-c0 { stroke: var(--series-1); fill: var(--series-1); }
+.gt-c1 { stroke: var(--series-2); fill: var(--series-2); }
+.gt-c2 { stroke: var(--series-3); fill: var(--series-3); }
+.gt-c3 { stroke: var(--series-4); fill: var(--series-4); }
+.gt-c4 { stroke: var(--series-5); fill: var(--series-5); }
+.gt-c5 { stroke: var(--series-6); fill: var(--series-6); }
+.gt-c6 { stroke: var(--series-7); fill: var(--series-7); }
+.gt-c7 { stroke: var(--series-8); fill: var(--series-8); }
+.gt-lanes path.gt-c0, .gt-lanes path.gt-c1, .gt-lanes path.gt-c2, .gt-lanes path.gt-c3,
+.gt-lanes path.gt-c4, .gt-lanes path.gt-c5, .gt-lanes path.gt-c6, .gt-lanes path.gt-c7 { fill: none; }
+.gt-lanes .gt-dot--merge { fill: none; }
+.gt-lanes .gt-dot--head { fill: none; stroke: var(--t1); }
+.gt-lanes .gt-dot--hd { fill: var(--t1); stroke: none; }
+.gt-lanes .gt-dot--dash { fill: none; stroke: var(--t2); stroke-dasharray: 2 2; }
+.gt-lanes path.gt-dash { stroke: var(--t3); stroke-dasharray: 2 3; }
+
+/* ─── The parts the mockup leaves to the code ────────────────────────────── */
+
+/* The graph scrolls one tall box; only the rows in view are in it, each placed at its own top. */
+.gt-gsp { position: relative; min-height: 100%; }
+.gt-gsp > .gt-g { position: absolute; left: 0; right: 0; }
+.gt-gsp > .gt-gload { position: absolute; left: 0; right: 0; }
+.gt-gmsg { position: absolute; inset: 0; display: flex; }
+.gt-gnote[hidden], .gt-gbar[hidden] { display: none; }
+.gt-qn, .gt-qx, .gt-fb, .gt-fx { display: contents; }
+.gt-gnote:not(:empty) { flex: none; }
+.gt-g.is-key { box-shadow: inset 0 0 0 1px var(--line-2); }
+.gt-graph:focus-visible { outline: none; }
+.gt-graph:focus-visible .gt-g.is-key { box-shadow: inset 0 0 0 2px var(--accent); }
+.gt-graph--flat .gt-g { grid-template-columns: var(--s-2) minmax(0, 1fr) 88px 80px 68px; }
+.gt-graph--flat.gt-graph--two .gt-g { grid-template-columns: var(--s-2) minmax(0, 1fr); }
+.gt-root--panel .gt-g, .gt-root--phone .gt-g { align-items: center; }
+
+/* One column (a panel, 700 wide, the phone): the list, or one screen with Back. */
+.gt-one { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
+.gt-screen { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; background: var(--bg0); }
+/* Compare, a file's history and its blame (G12 to G14): under the bar, over the list, with their own head. */
+.gt-tool { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
+.gt-tool > .gt-two, .gt-screen > .gt-two { flex: 1; min-height: 0; }
+.gt-sub .gt-cmp { flex: 0 1 auto; min-width: 0; }
+.gt-sub .ds-seg { flex: none; margin-left: var(--s-2); }
+.gt-rev { flex: none; margin-left: var(--s-2); color: var(--t2); font-size: 12px; }
+.gt-dbody--blame .gt-blame { min-width: max-content; }
+.gt-cl__m .ds-mono { font-size: 11.5px; }
+.gt-more-n .ds-btn { margin-top: var(--s-1); }
+.gt-two.gt-two--full, .gt-two.gt-two--full:has(> .gt-left--repos) { grid-template-columns: minmax(0, 1fr); }
+.gt-two--full > .gt-left { display: none; }
+
+/* Several repositories: one block each; one repository: its rows with no head. */
+.gt-rb { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.gt-rl { padding: 0; }
+.gt-rh__w { display: inline-flex; flex: none; color: var(--warn); }
+.gt-rh__w .ic { width: 13px; height: 13px; }
+.gt-none, .gt-more-n { padding: var(--s-2); font-size: 12px; color: var(--t3); }
+.gt-amend { font-size: 12px; color: var(--t2); }
+.gt-btn__l { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Bands and notes under the bar */
+.gt-bands:empty, .gt-notes:empty { display: none; }
+.gt-bands, .gt-notes { display: flex; flex-direction: column; flex: none; }
+.gt-band__w { font-size: 12px; color: var(--t3); }
+.gt-warnic { display: inline-flex; color: var(--warn); }
+.gt-warnic .ic { width: 12px; height: 12px; }
+
+/* The diff in its pane: the diff view fills what its head leaves. */
+.gt-dbody--diff { display: flex; flex-direction: column; overflow: hidden; }
+.gt-dhost { display: flex; flex-direction: column; flex: 1 1 0; min-height: 240px; border-top: 1px solid var(--line); }
+/* A commit's details over its files: as tall as they are, scrolling when long; the diff below takes the rest. */
+.gt-cdwrap { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; overflow: auto; scrollbar-width: none; }
+.gt-cdwrap > * { flex: none; }
+.gt-screen > .gt-cdwrap { flex: 1 1 auto; }
+.gt-cdp { padding: 0 var(--s-4) var(--s-3); }
+
+/* Conflicts: the base, the file by hand */
+.gt-cf__base { border-top: 1px solid var(--line-2); padding-bottom: var(--s-2); }
+.gt-diff--k { padding-bottom: var(--s-2); }
+.gt-editw { display: flex; flex: 1; min-height: 0; padding: var(--s-2) var(--s-4) var(--s-4); }
+.gt-edit {
+  flex: 1; min-height: 320px; box-sizing: border-box; resize: none; padding: var(--s-2) var(--s-3); border: 1px solid var(--line-2);
+  border-radius: var(--r-ctl); background: var(--bg1); color: var(--t1); font: 400 12px/20px var(--mono); tab-size: 4; outline: none;
+}
+.gt-edit:focus-visible { border-color: var(--accent); }
+
+/* Menus, popovers, questions and forms */
+.gt-menu .shl-title__cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gt-pop__l, .gt-stl { max-height: min(420px, 60vh); overflow: auto; padding: 0 var(--s-1) var(--s-1); scrollbar-width: none; }
+.gt-pr__b { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+.gt-anchor { position: fixed; width: 1px; height: 1px; pointer-events: none; }
+
+/* The diff in a floating window (Open in a window): the window's content holds one diff pane. */
+.gt-win { display: flex; flex-direction: column; min-height: 0; background: var(--bg0); }
+
+/* A commit's details on the phone: the list's own margins, nothing past its edge. */
+.gt-root--phone .gt-cdp { padding: 0 0 var(--s-3); }
+.gt-root--phone .gt-cdwrap .gt-sect .ds-sect__r { margin-right: 0; }
+
+/* ─── Fix round 7b ───────────────────────────────────────────────────────── */
+
+/* Detached: "No branch, at" may give way, the hash never does. */
+.gt-branch__w { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gt-branch__h { flex: none; }
+.gt-branch--det { max-width: none; flex: 0 1 auto; }
+.gt-branch--det > .gt-branch__n { display: inline-flex; align-items: baseline; gap: 0.3em; min-width: 0; overflow: hidden; }
+/* On the phone beside the repository's name there is no room for the words: the hash alone, the band under says the rest. */
+.gt-root--phone .gt-bar:has(.gt-repo) .gt-branch--det .gt-branch__w { display: none; }
+.gt-branch--still { min-width: 0; max-width: 100%; white-space: nowrap; }
+.gt-branch--still .gt-branch__n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gt-branch--still .ic { flex: none; }
+
+/* Bands: the under-way bar, then each failure under it. */
+.gt-bandw { display: flex; flex-direction: column; flex: none; }
+.gt-band__m[hidden] { display: none; }
+
+/* Why Commit, Merge and the like are greyed: said beside or under them, not only as a tooltip. */
+.gt-commit__why { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--t3); }
+/* A narrow commit box (a phone, a panel): Amend stays on one line and the reason has its own line above the buttons (F213). */
+.gt-amend .ds-check__t { white-space: nowrap; }
+@container cc-bar (max-width: 480px) {
+  .gt-commit .ds-composer__bar { flex-wrap: wrap; row-gap: var(--s-1); }
+  .gt-commit .gt-commit__why { order: -1; flex: 1 0 100%; white-space: normal; }
+}
+.gt-why { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 2px; min-width: 0; }
+.gt-why__t, .gt-foot__why { font-size: 12px; color: var(--t3); }
+.gt-foot__why { display: block; margin-bottom: var(--s-1); text-align: center; }
+.gt-dh__c { flex: none; font-size: 12px; color: var(--t2); }
+
+/* A linked worktree: its folder cut at its start, so its own name stays. */
+.gt-wt__w { flex: none; color: var(--t3); }
+.gt-wt__p { flex: 0 1 auto; text-align: left; }
+
+/* The graph's end: what went wrong, and Try again. */
+.gt-gload__e { display: inline-flex; align-items: center; gap: var(--s-1); min-width: 0; color: var(--bad); font-size: 12px; }
+.gt-gload__e .ic { width: 13px; height: 13px; flex: none; }
+
+/* Marks are capped; a narrow graph gives up the author, then the time, never the subject. */
+.gt-gwrap { container-type: inline-size; container-name: gtg; }
+.gt-g__m .gt-ref { flex: 0 1 auto; max-width: 160px; min-width: 24px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gt-g__m .gt-g__s { flex: 1 0 120px; }
+.gt-g__2 .gt-ref { max-width: 160px; text-overflow: ellipsis; white-space: nowrap; }
+@container gtg (max-width: 760px) {
+  .gt-graph:not(.gt-graph--two) .gt-g { grid-template-columns: var(--gt-lw) minmax(0, 1fr) 80px 68px; }
+  .gt-graph--flat:not(.gt-graph--two) .gt-g { grid-template-columns: var(--s-2) minmax(0, 1fr) 80px 68px; }
+  .gt-graph:not(.gt-graph--two) .gt-g > .gt-g__a { display: none; }
+}
+@container gtg (max-width: 560px) {
+  .gt-graph:not(.gt-graph--two) .gt-g { grid-template-columns: var(--gt-lw) minmax(0, 1fr) 68px; }
+  .gt-graph--flat:not(.gt-graph--two) .gt-g { grid-template-columns: var(--s-2) minmax(0, 1fr) 68px; }
+  .gt-graph:not(.gt-graph--two) .gt-g > .gt-g__t { display: none; }
+}
+
+/* Edit (G11): line numbers beside the text and the sides' tints behind it; the box grows with the file. */
+.gt-ed { --gt-ed-w: max(36px, calc(var(--gt-ed-n, 2) * 1ch + var(--s-4))); position: relative; display: grid; grid-template-columns: var(--gt-ed-w) minmax(0, 1fr); flex: 1; min-width: 0; align-self: flex-start; border: 1px solid var(--line-2); border-radius: var(--r-ctl); background: var(--bg1); font-size: 12px; overflow: hidden; }
+.gt-ed:focus-within { border-color: var(--accent); }
+.gt-ed__g { grid-column: 1; grid-row: 1; border-right: 1px solid var(--line); user-select: none; }
+.gt-ed__t { grid-column: 1 / -1; grid-row: 1; display: flex; flex-direction: column; min-width: 0; padding: var(--s-2) 0; pointer-events: none; counter-reset: gt-ed; }
+.gt-ed__l { position: relative; display: block; flex: none; min-height: 20px; padding: 0 var(--s-3) 0 calc(var(--gt-ed-w) + var(--s-3)); color: transparent; font: 400 12px/20px var(--mono); tab-size: 4; white-space: pre-wrap; overflow-wrap: anywhere; }
+.gt-ed__l::before { counter-increment: gt-ed; content: counter(gt-ed); position: absolute; left: 0; top: 0; width: calc(var(--gt-ed-w) - var(--s-2)); color: var(--t3); text-align: right; white-space: pre; }
+.gt-ed__l--a { background: color-mix(in srgb, var(--series-1) 9%, transparent); }
+.gt-ed__l--b { background: color-mix(in srgb, var(--series-2) 9%, transparent); }
+.gt-ed__l--o { background: color-mix(in srgb, var(--t3) 8%, transparent); }
+.gt-ed__l--m { background: color-mix(in srgb, var(--warn) 14%, transparent); }
+.gt-ed .gt-edit { grid-column: 2; grid-row: 1; position: relative; min-height: 0; height: 100%; padding: var(--s-2) var(--s-3); overflow: hidden; border: 0; border-radius: 0; background: transparent; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* One ring, the box's own: the page's ring on any focused textarea is not drawn again at the numbers' edge (F215). */
+.gt-ed .gt-edit:focus, .gt-ed .gt-edit:focus-visible { border: 0; outline: none; box-shadow: none; }
+/* The lines kept by a choice keep their side's tint; the base's own lines, a grey one. */
+.gt-l--o { background: color-mix(in srgb, var(--t3) 8%, transparent); }
+.gt-l--m .gt-code { color: var(--warn); }
+
+
+/* A commit on the phone: its page on the list's own colour in a panel (as the mockup). */
+.gt-root--panel .gt-screen, .gt-root--panel .gt-right { background: var(--bg1); }
+
+/* Merge's form: its lists and notes stand 8 from what is round them; a field's note 12 under it is the field's own. */
+.gt-mintro .ds-lose { margin: var(--s-2) 0 var(--s-3); }
+.gt-mintro .ds-dlg__p + .ds-lose { margin-top: var(--s-2); }
+.gt-mintro ~ .ds-dlg__f > .ds-dlg__d { margin-top: var(--s-2); }
+/* A remote's address: cut at its start, so its end (the repository's name) stays. */
+.gt-rem__u { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+/* A phone and a panel never scroll a file sideways: the conflict's lines, blame and Edit wrap their long lines. */
+.gt-root--phone .gt-code, .gt-root--panel .gt-code { min-width: 0; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
+.gt-root--phone .gt-diff, .gt-root--panel .gt-diff { overflow-x: hidden; }
+.gt-root--phone .gt-l--bl, .gt-root--panel .gt-l--bl { grid-template-columns: 104px 32px minmax(0, 1fr); }
+.gt-root--phone .gt-dbody--blame .gt-blame, .gt-root--panel .gt-dbody--blame .gt-blame { min-width: 0; }
+.gt-root--panel .gt-bl { padding: 0 var(--s-2) 0 var(--s-3); gap: var(--s-1); }
+.gt-root--panel .gt-bl__s { display: none; }
+.gt-root--panel .gt-bl__w { width: auto; flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.gt-root--phone .gt-dbody, .gt-root--panel .gt-dbody { overflow-x: hidden; }
+

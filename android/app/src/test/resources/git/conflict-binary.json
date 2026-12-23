@@ -1,0 +1,22 @@
+{
+ "ok": true,
+ "file": "img.bin",
+ "kind": "both-modified",
+ "binary": true,
+ "token": "tok-1",
+ "eol": null,
+ "sides": {
+  "a": {
+   "label": "dev",
+   "sub": "d8e2fdb Change it here",
+   "yours": true
+  },
+  "b": {
+   "label": "feature/clash",
+   "sub": "84390a5 Remove gone.js",
+   "yours": false
+  }
+ },
+ "parts": null,
+ "text": null
+}

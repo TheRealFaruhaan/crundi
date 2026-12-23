@@ -319,11 +319,11 @@ ok(!/shl-sheet__info/.test(src + shell) && cssRule(read('src/design-system/ds.cs
   const esc = i < 0 ? '' : src.slice(i, src.indexOf('}, true);', i));
   const chat = read('app/vendor/claude-chat.js');
   const used = (re) => re.test(chat);
-  ok(esc && has(esc, '.xterm', '.shl-lh-rename', '.ds-menu.is-open', '.ctx-menu', '.fe-editor.visible', '.media-lightbox.visible', 'e.defaultPrevented') && /setTimeout\(\(\) => \{ if \(paneFull\.key && !e\.defaultPrevented\)/.test(esc)
+  ok(esc && has(esc, '.xterm', '.shl-lh-rename', '.ds-menu.is-open', '.fw', '.media-lightbox.visible', 'e.defaultPrevented') && /setTimeout\(\(\) => \{ if \(paneFull\.key && !e\.defaultPrevented\)/.test(esc)
     && used(/if \(ev\.key === 'Escape'\) \{ ev\.preventDefault\(\); hideSlash\(\)/) && used(/agentPanel\.addEventListener\('keydown', function \(ev\) \{\s*if \(ev\.key === 'Escape'\) \{ ev\.preventDefault\(\)/)
     && /if \(e\.key === 'Escape'\) \{\s*if \(closeTop\(\)\) \{ e\.preventDefault\(\)/.test(read('app/vendor/crundi-ds.js'))
     && used(/function modeModalKey\(e\) \{ if \(e\.key === 'Escape'\) \{ e\.preventDefault\(\)/) && /function onVoiceKey[\s\S]{0,400}e\.preventDefault\(\)/.test(chat),
-    'Esc in a full-screen pane leaves it only when nothing used it, decided after the whole dispatch: Rename, a terminal, an open layer, and the chat\'s slash list, agent and task list, mode dialog and voice mode, a link\'s menu, the file editor and the media viewer keep their Esc (F271, F307, F311, F316)');
+    'Esc in a full-screen pane leaves it only when nothing used it, decided after the whole dispatch: Rename, a terminal, an open layer, and the chat\'s slash list, agent and task list, mode dialog and voice mode, a file window and the media viewer keep their Esc (F271, F307, F311, F316)');
   ok(has(fnBody('shlEscLock'), "navigator.keyboard.lock(['Escape'])") && has(fnBody('setPaneFull'), 'shlEscUnlock', 'shlEscLock'), 'in the browser\'s own full screen Esc is asked for (Keyboard Lock) so it reaches the page, and given back on leaving (F314)');
   ok(src.includes("'shl-ask__why ds-t-desc'") && src.includes("'shl-ask__q ds-t-desc'") && src.includes("'shl-ask__wait ds-t-meta'") && src.includes("'shl-ask__note ds-t-meta'") && src.includes("'shl-ask__err ds-t-desc'") && !cssRule(shell, '.shl-ask__why', 'font-size') && !cssRule(shell, '.shl-ask__err', 'font-size') && cssRule(shell, '.shl-ask__err', 'var(--bad)'), 'the workbench Ask sheet uses the type styles, as the compact page, its error line too (F313, F315)');
 }

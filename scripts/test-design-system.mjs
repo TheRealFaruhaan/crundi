@@ -35,7 +35,7 @@ process.on('exit', () => { try { rmSync(sandbox, { recursive: true, force: true 
 
 const { getWebappHtml } = await import('../src/webapp-html.js');
 const { getChatPageHtml } = await import('../src/chat-page.js');
-const { DS_CSS, DS_COMPONENT_CSS, SHELL_CSS, CHAT_CSS: CHAT_CSS_TEXT, WIDGETS_CSS, DS_TOKEN_NAMES, DS_FONT_FILES, DS_FONT_DIR, DS_FONT_NAME, fontFaceCss, FACTORY_CSS: FACTORY_CSS_7A } = await import('../src/design-system.js');
+const { DS_CSS, DS_COMPONENT_CSS, SHELL_CSS, CHAT_CSS: CHAT_CSS_TEXT, WIDGETS_CSS, DS_TOKEN_NAMES, DS_FONT_FILES, DS_FONT_DIR, DS_FONT_NAME, fontFaceCss, FACTORY_CSS: FACTORY_CSS_7A, FILES_CSS } = await import('../src/design-system.js');
 const { stylePageEnabled, getStylePageHtml, iconPathsFromPage, readTokens, scopeBlock } = await import('../src/style-page.js');
 const { getLayoutPreviewHtml } = await import('../src/style-layout.js');
 const { tokenList } = await import('../src/widget-doc.js');
@@ -182,6 +182,11 @@ const PLANNING_CLASSES = [
   'ds-issues__warn', 'ds-pill--edge', 'ds-pill--branch', 'ds-pill--off', 'ds-pill--dash', 'ds-pill__x', 'ds-dot--unread', 'ds-field--32',
   'ds-field--28', 'ds-field--select', 'ds-menu--select', 'ds-sheet--select', 'ds-sheet__list', 'ds-scrim--over', 'ds-sheet--over', 'ds-field__v', 'ds-field__chev', 'ds-field__note', 'ds-label', 'ds-area', 'ds-area--side',
   'ds-opts', 'ds-opt', 'ds-opt__t', 'ds-opt__d',
+  // Phase 7b: the question, the form and the menu at the pointer (CrundiDS.ask, form, menuAt).
+  'ds-menu--ctx', 'ds-dlg', 'ds-dlg__t', 'ds-dlg__form', 'ds-dlg__body', 'ds-dlg__p', 'ds-dlg__foot', 'ds-dlg__f', 'ds-dlg__area', 'ds-dlg__d', 'ds-dlg__err', 'ds-dlg--form', 'ds-dlg--wide',
+  // The short message (app/vendor/crundi-toast.js).
+  'ds-toast', 'ds-toast--ok', 'ds-toast--bad', 'ds-toast__t',
+  'ds-opts--col', 'ds-lose', 'ds-lose__r', 'ds-lose__ic', 'ds-lose__s', 'ds-lose__s--m', 'ds-lose__s--r', 'ds-lose__s--a', 'ds-lose__s--u', 'ds-lose__s--d', 'ds-lose__s--x', 'ds-lose__n', 'ds-lose__add', 'ds-lose__del', 'ds-lose__c', 'ds-lose__k', 'ds-lose__m',
 ];
 // The icons the shell draws that the set did not have (2.3).
 const SHELL_ICONS = ['search', 'chevron-down', 'keyboard', 'key', 'shield', 'minimize', 'homepool', 'workers', 'grid', 'crop', 'zoom-in', 'zoom-out', 'move', 'arrow-down', 'arrow-left', 'minus', 'heartbeat', 'dock', 'float', 'mic-off'];
@@ -339,8 +344,8 @@ const webappJs = read('src', 'webapp.js');
   ok(chatWith.includes('--accent: #6366f1') && chatWith.includes('--bg0: #0e0f11') && chatWith.includes('.ds-btn {'), 'T7  the compact chat page carries the old --accent, the new names and the stylesheet');
   ok(chatWithout.includes('--accent: #6366f1') && !chatWithout.includes('undefined') && !chatWithout.includes('.ds-btn'), 'T7  and still works without the stylesheet');
   // factory.css (the fac- cards and dialogs) builds on the stylesheet's ds- classes, so it is part of the stylesheet: carried with it, gone without it.
-  ok(chatWith.includes(FACTORY_CSS_7A) && !chatWithout.includes(FACTORY_CSS_7A.slice(0, 200)), 'T7  factory.css comes with the stylesheet, and only with it');
-  ok(chatWith.replace(DS_CSS, '').replace(FACTORY_CSS_7A, '') === chatWithout, 'T7  with it or without it the page\'s own CSS is the same, byte for byte: the stylesheet (and factory.css with it) is the only difference');
+  ok(chatWith.includes(FACTORY_CSS_7A) && chatWith.includes(FILES_CSS) && !chatWithout.includes(FACTORY_CSS_7A.slice(0, 200)) && !chatWithout.includes(FILES_CSS.slice(0, 200)), 'T7  factory.css and files.css (a file opened from the chat) come with the stylesheet, and only with it');
+  ok(chatWith.replace(DS_CSS, '').replace(FACTORY_CSS_7A + '\n' + FILES_CSS, '') === chatWithout, 'T7  with it or without it the page\'s own CSS is the same, byte for byte: the stylesheet (and factory.css and files.css with it) is the only difference');
   ok(/<style>\n:root \{[^}]*\}\n@font-face/.test(chatWith), 'T7  the stylesheet sits right after the token block, before the page\'s own rules');
   // Phase 2 gives the compact chat page the shared script (P10, part C3): once, and the stylesheet is still the only difference the scope makes.
   ok((chatWith.match(/<script /g) || []).length === (chatWithout.match(/<script /g) || []).length && (chatWith.match(/\/vendor\/crundi-ds\.js/g) || []).length <= 1, 'T7  the compact chat page loads the same scripts with or without the stylesheet, and the shared script at most once');
@@ -593,8 +598,8 @@ const webappJs = read('src', 'webapp.js');
   ok(/function prune\(\) \{/.test(vendor) && /function top\(\) \{ prune\(\);/.test(vendor) && /function find\(kind\) \{ prune\(\);/.test(vendor) && /if \(inPage\(layer\.el\)\) continue;/.test(vendor) && /new MutationObserver\(prune\)/.test(vendor)
     && /Who cleans up: a menu or sheet opened here is moved to <body>/.test(vendor),
     'T11 a layer removed from the page while open is let go before the list is used, and the head comment says who removes closed ones');
-  ok(/var moved = t === document \|\| t === window \|\| \(t && t\.nodeType === 1 && layer\.trigger && t\.contains\(layer\.trigger\)\);/.test(vendor) && /if \(moved\) closeMenus\(\);/.test(vendor),
-    'T11 a menu closes on a scroll only when the document or something round its trigger scrolls');
+  ok(/var own = layer\.trigger \|\| layer\.near;[^\n]*\n\s*var moved = t === document \|\| t === window \|\| \(t && t\.nodeType === 1 && own && t\.contains\(own\)\);/.test(vendor) && /if \(moved\) closeMenus\(\);/.test(vendor),
+    'T11 a menu closes on a scroll only when the document or something round its trigger (or, at a point, round what was under it) scrolls');
   ok(/if \(menu && back && menu\.el\.contains\(back\)\) \{ while \(menu\.parent\) menu = menu\.parent; back = menu\.trigger; closeMenus\(false\); \}/.test(vendor), 'T11 a sheet opened from a menu item (or a submenu\'s) gives focus back to the first menu\'s trigger');
   ok(/var parent = opts && opts\.sub \? find\('menu'\) : null;/.test(vendor) && /else if \(e\.key === 'ArrowLeft' && layer\.parent\) \{ e\.preventDefault\(\); closeMenu\(\); return; \}/.test(vendor) && /chosen\.getAttribute\('aria-haspopup'\) !== 'menu'\) \{ closeMenus\(\); return; \}/.test(vendor),
     'T11 a submenu keeps its parent open beside it; Left (and Esc) close it alone; an item that opens one does not close the menu');

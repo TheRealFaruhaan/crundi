@@ -1,0 +1,129 @@
+{
+ "commits": [
+  {
+   "hash": "04a97eb2f4719a53fae4356a03d25eca6384af90",
+   "short": "04a97eb",
+   "parents": [
+    "bca8157dacdad942efa728f2abf587110d99f5fc"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:04:00Z",
+   "subject": "Made without a branch"
+  },
+  {
+   "hash": "3567fd2be98a8944fcfa4a428a88fd2147392521",
+   "short": "3567fd2",
+   "parents": [
+    "bca8157dacdad942efa728f2abf587110d99f5fc"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:03:00Z",
+   "subject": "Two"
+  },
+  {
+   "hash": "bca8157dacdad942efa728f2abf587110d99f5fc",
+   "short": "bca8157",
+   "parents": [],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:02:00Z",
+   "subject": "One"
+  }
+ ],
+ "rows": [
+  {
+   "hash": "04a97eb2f4719a53fae4356a03d25eca6384af90",
+   "short": "04a97eb",
+   "parents": [
+    "bca8157dacdad942efa728f2abf587110d99f5fc"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:04:00Z",
+   "subject": "Made without a branch",
+   "refs": [
+    {
+     "name": "HEAD",
+     "kind": "head"
+    }
+   ],
+   "lane": 0,
+   "color": 0,
+   "width": 1,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "3567fd2be98a8944fcfa4a428a88fd2147392521",
+   "short": "3567fd2",
+   "parents": [
+    "bca8157dacdad942efa728f2abf587110d99f5fc"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:03:00Z",
+   "subject": "Two",
+   "refs": [
+    {
+     "name": "main",
+     "kind": "branch",
+     "current": false,
+     "remote": null,
+     "worktree": null
+    }
+   ],
+   "lane": 1,
+   "color": 1,
+   "width": 2,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "bca8157dacdad942efa728f2abf587110d99f5fc",
+   "short": "bca8157",
+   "parents": [],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:02:00Z",
+   "subject": "One",
+   "refs": [],
+   "lane": 0,
+   "color": 0,
+   "width": 2,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "in"
+    },
+    {
+     "from": 1,
+     "to": 0,
+     "color": 1,
+     "part": "in"
+    }
+   ]
+  }
+ ]
+}

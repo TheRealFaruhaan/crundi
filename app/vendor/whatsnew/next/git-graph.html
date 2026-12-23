@@ -1,0 +1,49 @@
+<div class="wna a-ggr">
+  <svg class="g" viewBox="0 0 90 320" width="90" height="320">
+    <path class="l l1" d="M20 20V300"/>
+    <path class="l l2" d="M20 100H34Q44 100 44 110V210Q44 220 34 220H20"/>
+    <path class="l l3" d="M68 60V170Q68 180 58 180H44"/>
+    <circle class="d1" cx="20" cy="20" r="5"/><circle class="d3" cx="68" cy="60" r="5"/><circle class="d1 o" cx="20" cy="100" r="5"/>
+    <circle class="d2" cx="44" cy="140" r="5"/><circle class="d2" cx="44" cy="180" r="5"/><circle class="d1" cx="20" cy="220" r="5"/><circle class="d1" cx="20" cy="260" r="5"/><circle class="d1" cx="20" cy="300" r="5"/>
+  </svg>
+  <div class="rs">
+    <div><span class="rf hd">main</span>Show the real departure<em>7f3a9b0</em></div>
+    <div class="on"><span class="rf">feat/seat-map</span>Hold a seat for ten minutes<em>e41c7d2</em></div>
+    <div class="q">Merge branch &ldquo;fix/timezone&rdquo;<em>2b8e6fa</em></div>
+    <div><span class="rf">fix/timezone</span>Store departures in UTC<em>5d1c3b9</em></div>
+    <div>Test: a sailing past midnight<em>f2296ac</em></div>
+    <div>Cut the home page to one request<em>0c5fe81</em></div>
+    <div>Bump the payment library<em>d2c7a40</em></div>
+    <div><span class="rf">v2.4.0</span>Release 2.4.0<em>5e90ad3</em></div>
+  </div>
+  <div class="mn">
+    <div class="pk">Cherry-pick onto main</div><div>New branch here&hellip;</div><div>Revert</div>
+    <hr><div>Merge into main&hellip;</div><div>Rebase main onto this&hellip;</div><div>Reset main to here&hellip;</div>
+  </div>
+  <style>
+    .a-ggr{position:absolute;inset:0;background:var(--bg-primary);font-family:system-ui,sans-serif;font-size:14px;color:var(--text-primary)}
+    .a-ggr .g{position:absolute;left:36px;top:40px}
+    .a-ggr .l{fill:none;stroke-width:2;stroke-dasharray:340;stroke-dashoffset:0;animation:aggL 6s ease both}
+    .a-ggr .l1{stroke:var(--sky,#5ab0f2)}.a-ggr .l2{stroke:var(--green)}.a-ggr .l3{stroke:var(--yellow)}
+    .a-ggr .l2,.a-ggr .l3{animation-delay:.3s}
+    .a-ggr .d1{fill:var(--sky,#5ab0f2)}.a-ggr .d2{fill:var(--green)}.a-ggr .d3{fill:var(--yellow)}
+    .a-ggr .o{fill:var(--bg-primary);stroke:var(--sky,#5ab0f2);stroke-width:2}
+    .a-ggr .rs{position:absolute;left:128px;right:36px;top:40px}
+    .a-ggr .rs>div{display:flex;align-items:center;gap:8px;height:40px;padding:0 10px;border-radius:6px;white-space:nowrap}
+    .a-ggr .rs .q{color:var(--text-secondary)}
+    .a-ggr .rs em{margin-left:auto;font:12px var(--mono);color:var(--text-muted)}
+    .a-ggr .rf{padding:1px 7px;border:1px solid var(--border);border-radius:4px;font:12px var(--mono);color:var(--text-secondary)}
+    .a-ggr .hd{background:var(--text-primary);color:var(--bg-primary);border-color:transparent}
+    .a-ggr .on{background:var(--bg-hover);animation:aggS 6s ease both}
+    .a-ggr .mn{position:absolute;left:300px;top:122px;width:220px;padding:6px;border:1px solid var(--border);border-radius:10px;background:var(--bg-card);animation:aggM 6s ease both}
+    .a-ggr .mn div{height:32px;line-height:32px;padding:0 10px;border-radius:6px}
+    .a-ggr .mn hr{height:1px;margin:5px 0;border:0;background:var(--border)}
+    .a-ggr .pk{background:var(--bg-hover);animation:aggP 6s ease both}
+    @keyframes aggL{0%{stroke-dashoffset:340}35%,100%{stroke-dashoffset:0}}
+    @keyframes aggS{0%,42%{background:transparent}48%,100%{background:var(--bg-hover)}}
+    @keyframes aggM{0%,54%{opacity:0;transform:translateY(-5px)}62%,100%{opacity:1;transform:none}}
+    @keyframes aggP{0%,76%{background:transparent}84%,100%{background:var(--bg-hover)}}
+    /* Plays once and stays on its last frame; with reduced motion it starts there. */
+    @media (prefers-reduced-motion:reduce){.a-ggr .l,.a-ggr .on,.a-ggr .mn,.a-ggr .pk{animation:none}}
+  </style>
+</div>

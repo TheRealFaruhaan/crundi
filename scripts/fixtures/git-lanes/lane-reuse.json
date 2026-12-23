@@ -1,0 +1,288 @@
+{
+ "name": "lane-reuse",
+ "about": "A short branch ends and its lane is free again: the next branch takes the freed lane, not a new one.",
+ "commits": [
+  {
+   "hash": "h",
+   "parents": [
+    "g"
+   ]
+  },
+  {
+   "hash": "g",
+   "parents": [
+    "f",
+    "s2"
+   ]
+  },
+  {
+   "hash": "s2",
+   "parents": [
+    "s1"
+   ]
+  },
+  {
+   "hash": "f",
+   "parents": [
+    "e"
+   ]
+  },
+  {
+   "hash": "s1",
+   "parents": [
+    "e"
+   ]
+  },
+  {
+   "hash": "e",
+   "parents": [
+    "d",
+    "t1"
+   ]
+  },
+  {
+   "hash": "d",
+   "parents": [
+    "c"
+   ]
+  },
+  {
+   "hash": "t1",
+   "parents": [
+    "c"
+   ]
+  },
+  {
+   "hash": "c",
+   "parents": []
+  }
+ ],
+ "rows": [
+  {
+   "hash": "h",
+   "lane": 0,
+   "color": 0,
+   "width": 1,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "g",
+   "lane": 0,
+   "color": 0,
+   "width": 2,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "in"
+    },
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "out"
+    },
+    {
+     "from": 0,
+     "to": 1,
+     "color": 1,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "s2",
+   "lane": 1,
+   "color": 1,
+   "width": 2,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "in"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "f",
+   "lane": 0,
+   "color": 0,
+   "width": 2,
+   "segs": [
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "through"
+    },
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "in"
+    },
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "s1",
+   "lane": 1,
+   "color": 1,
+   "width": 2,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "in"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "e",
+   "lane": 0,
+   "color": 0,
+   "width": 2,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "in"
+    },
+    {
+     "from": 1,
+     "to": 0,
+     "color": 1,
+     "part": "in"
+    },
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "out"
+    },
+    {
+     "from": 0,
+     "to": 1,
+     "color": 2,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "d",
+   "lane": 0,
+   "color": 0,
+   "width": 2,
+   "segs": [
+    {
+     "from": 1,
+     "to": 1,
+     "color": 2,
+     "part": "through"
+    },
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "in"
+    },
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "t1",
+   "lane": 1,
+   "color": 2,
+   "width": 2,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 2,
+     "part": "in"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 2,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "c",
+   "lane": 0,
+   "color": 0,
+   "width": 2,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "in"
+    },
+    {
+     "from": 1,
+     "to": 0,
+     "color": 2,
+     "part": "in"
+    }
+   ]
+  }
+ ],
+ "carry": {
+  "lanes": [],
+  "next": 3
+ }
+}

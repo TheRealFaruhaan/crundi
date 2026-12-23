@@ -473,7 +473,11 @@ export async function pushBranch(id) {
   if (isExpired(c)) return { ok: false, error: 'That access has ended' };
   if (!c.worktreePath || !existsSync(c.worktreePath)) return { ok: false, error: 'Their worktree is gone' };
 
-  const remote = await git(['remote'], c.worktreePath);
+  // From the project's own folder, not theirs (F227): the branch is the same one there, and a push runs the
+  // pre-push hook and reads the config of the folder it starts in. In theirs, both are theirs to write.
+  const project = getProject(c.project);
+  if (!project) return { ok: false, error: 'Project not found' };
+  const remote = await git(['remote'], project.path);
   if (!remote.ok || !remote.stdout.trim()) {
     return { ok: false, error: 'This project has no git remote to push to.' };
   }
@@ -481,7 +485,8 @@ export async function pushBranch(id) {
   // Explicit src:dst, so the branch cannot land under another name, and
   // --force-with-lease is deliberately ABSENT: a collaborator does not get to
   // overwrite a remote branch, even their own.
-  const r = await git(['push', '--set-upstream', origin, `${c.branch}:${c.branch}`], c.worktreePath);
+  const ref = `refs/heads/${c.branch}`;
+  const r = await git(['-c', 'push.recurseSubmodules=no', '-c', 'submodule.recurse=false', 'push', '--set-upstream', origin, `${ref}:${ref}`], project.path);
   if (!r.ok) return { ok: false, error: (r.stderr || r.error).split('\n').slice(0, 3).join(' ').slice(0, 300) };
   return { ok: true, branch: c.branch, remote: origin, output: (r.stderr || r.stdout).slice(0, 500) };
 }

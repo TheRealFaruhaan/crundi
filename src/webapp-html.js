@@ -9,7 +9,7 @@
 import { statSync } from 'fs';
 import { join, dirname } from 'path';
 import { miniSvg, headSvg, wordSvg, BRAND_CSS } from './brand.js';
-import { DS_CSS, SHELL_CSS, CHAT_CSS, WIDGETS_CSS, WIDGET_NATIVE_CSS, CRU_CSS, KANBAN_CSS, FACTORY_CSS } from './design-system.js';
+import { DS_CSS, SHELL_CSS, CHAT_CSS, WIDGETS_CSS, WIDGET_NATIVE_CSS, CRU_CSS, KANBAN_CSS, FACTORY_CSS, GIT_CSS, FILES_CSS } from './design-system.js';
 import { fileURLToPath } from 'url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -127,6 +127,8 @@ ${WIDGET_NATIVE_CSS}
 ${CRU_CSS}
 ${KANBAN_CSS}
 ${FACTORY_CSS}
+${GIT_CSS}
+${FILES_CSS}
 
     body {
       font-family: -apple-system, "Segoe UI", system-ui, sans-serif;
@@ -435,7 +437,7 @@ ${FACTORY_CSS}
       overflow: hidden;
     }
     .term-cell.term-drop-hover { outline: 2px dashed var(--accent); outline-offset: -2px; }
-    .file-item[data-drag-ref], .git-file[data-drag-ref], .media-card[data-drag-ref] { cursor: grab; }
+    .fl-f[data-drag-ref], .media-card[data-drag-ref] { cursor: grab; }
     body.wb-drag-armed .term-cell[data-tid] { outline: 2px dashed var(--accent); outline-offset: -2px; }
     /* The old header, until Web chat moves the live chat and terminal headers onto panelHeadHtml (then ds-ph). */
     .term-head:not(.ds-ph) {
@@ -793,6 +795,8 @@ ${FACTORY_CSS}
        tab is active, then parked back to its tab slot when you leave. */
     .term-cell.wb-cell .term-body { padding: 0; overflow: hidden; }
     .wb-cell-body { overflow: hidden; }
+    /* Files: the panel's own header has Refresh. */
+    .wb-embedded .fl-ref { display: none; }
     .wb-cell-body > .tab-panel.wb-embedded {
       display: flex !important; flex-direction: column;
       position: absolute; inset: 0; overflow: auto; -webkit-overflow-scrolling: touch;
@@ -1141,34 +1145,7 @@ ${FACTORY_CSS}
     #app-login-modal button.primary { background: var(--accent); border-color: var(--accent); }
     #app-login-modal button.primary:hover { background: var(--accent-hover); }
 
-    /* ─── Notification Toast ─── */
-    /* Info messages come in at the top: at the bottom they sat on the message
-       box and the Send button. Just under the top bar, on the right, on a
-       desktop and a phone alike. */
-    .toast {
-      position: fixed;
-      top: calc(var(--topbar-height) + 10px);
-      right: 16px;
-      max-width: min(420px, calc(100vw - 32px));
-      overflow-wrap: anywhere;
-      background: var(--bg-secondary);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-sm);
-      padding: 12px 20px;
-      font-size: 0.85rem;
-      color: var(--text-primary);
-      z-index: 2000;
-      opacity: 0;
-      transform: translateY(-10px);
-      transition: all 0.2s;
-      pointer-events: none;
-    }
-    .toast.visible { opacity: 1; transform: translateY(0); pointer-events: auto; }
-    @media (max-width: 768px) {
-      .toast { right: 10px; max-width: calc(100vw - 20px); }
-    }
-    .toast.error { border-color: var(--red); }
-    .toast.success { border-color: var(--green); }
+    /* The short message (toast) is the design system's: ds-toast, app/vendor/crundi-toast.js. */
 
     /* ─── PWA update banner (on-device sync prompt) ─── */
     .pwa-upd {
@@ -1239,168 +1216,10 @@ ${FACTORY_CSS}
     .git-panel, .files-panel { flex-direction: column; height: 100%; overflow: hidden; }
 
     /* ─── Git Panel ─── */
-    .git-branch { padding: 8px 12px; font-size: 12px; color: var(--text-secondary); border-bottom: 1px solid var(--border-subtle); display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
-    .git-branch .gb-name { color: var(--accent-hover); font-weight: 600; }
-    .git-branch .gb-sync { font-size: 11px; color: var(--text-muted); }
-    .git-files { flex: 1; overflow-y: auto; padding: 4px 0; }
-    .git-section-head { padding: 6px 12px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-muted); display: flex; align-items: center; gap: 6px; }
-    .git-section-head .gs-count { color: var(--text-secondary); }
-    .git-section-head .gs-actions { margin-left: auto; display: flex; gap: 2px; }
-    .git-section-head .gs-actions button { background: none; border: none; color: var(--text-muted); cursor: pointer; font-size: 12px; padding: 1px 4px; border-radius: 3px; }
-    .git-section-head .gs-actions button:hover { color: var(--text-primary); background: var(--bg-hover); }
-    .git-file { display: flex; align-items: center; gap: 6px; padding: 3px 12px 3px 20px; font-size: 12px; font-family: var(--mono); cursor: pointer; }
-    .git-file:hover { background: var(--bg-hover); }
-    .git-file .gf-status { width: 14px; flex-shrink: 0; font-size: 11px; font-weight: 700; text-align: center; }
-    .git-file .gf-status.gf-M { color: var(--yellow); }
-    .git-file .gf-status.gf-A { color: var(--green); }
-    .git-file .gf-status.gf-D { color: var(--red); }
-    .git-file .gf-status.gf-U { color: var(--accent); }
-    .git-file .gf-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-primary); font-size: 12px; }
-    .git-file .gf-name .gf-dir { color: var(--text-muted); }
-    .git-file .gf-stats { font-size: 10px; flex-shrink: 0; display: flex; gap: 4px; }
-    .git-file .gf-stats .gf-add { color: var(--green); }
-    .git-file .gf-stats .gf-del { color: var(--red); }
-    .git-file .gf-actions { display: flex; gap: 2px; }
-    .git-file .gf-actions button { background: none; border: none; color: var(--text-muted); cursor: pointer; font-size: 12px; padding: 1px 4px; border-radius: 3px; }
-    .git-file .gf-actions button:hover { color: var(--text-primary); background: var(--bg-tertiary); }
-    .git-commit-bar { border-top: 1px solid var(--border); padding: 10px 12px; flex-shrink: 0; }
-    .git-commit-bar textarea { width: 100%; resize: none; border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; font-size: 12px; font-family: inherit; line-height: 1.4; background: var(--bg-primary); color: var(--text-primary); min-height: 48px; }
-    .git-commit-bar textarea:focus { outline: none; border-color: var(--accent); }
-    .git-commit-bar textarea::placeholder { color: var(--text-muted); }
-    .git-commit-btns { display: flex; gap: 6px; margin-top: 8px; }
-    .git-commit-btns button { flex: 1; padding: 6px 10px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--bg-tertiary); color: var(--text-primary); cursor: pointer; font-size: 12px; }
-    .git-commit-btns button:hover { background: var(--accent); border-color: var(--accent); }
-    .git-commit-btns button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-    .git-commit-btns button.primary:hover { background: var(--accent-hover); }
     .git-empty { padding: 20px 12px; text-align: center; color: var(--text-muted); font-size: 12px; }
 
-    /* ─── Files Panel ─── */
-    .files-breadcrumb { padding: 8px 12px; font-size: 12px; color: var(--text-muted); border-bottom: 1px solid var(--border-subtle); display: flex; align-items: center; gap: 4px; flex-shrink: 0; flex-wrap: wrap; }
-    .files-breadcrumb a { color: var(--accent); cursor: pointer; text-decoration: none; }
-    .files-breadcrumb a:hover { text-decoration: underline; }
-    /* Search + breadcrumb toolbar */
-    .files-toolbar { flex-shrink: 0; border-bottom: 1px solid var(--border-subtle); }
-    .files-search {
-      width: 100%; padding: 8px 12px; border: none; border-bottom: 1px solid var(--border-subtle);
-      background: var(--bg-primary); color: var(--text-primary);
-      font-size: 12px; font-family: var(--mono); outline: none;
-    }
-    .files-search:focus { background: var(--bg-secondary); }
-    .files-bc { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; }
-    .files-crumbs { flex: 1; min-width: 0; font-size: 12px; color: var(--text-muted); overflow-x: auto; white-space: nowrap; display: flex; align-items: center; gap: 5px; }
-    .files-crumbs a { color: var(--accent); cursor: pointer; text-decoration: none; }
-    .files-crumbs a:hover { text-decoration: underline; }
-    .files-crumbs .crumb-sep { color: var(--text-muted); opacity: 0.6; }
-    .files-bc-actions { display: flex; gap: 4px; flex-shrink: 0; }
-    .files-act {
-      background: none; border: 1px solid var(--border); color: var(--text-secondary);
-      border-radius: var(--radius-sm); cursor: pointer; padding: 4px 7px;
-      display: inline-flex; align-items: center; justify-content: center; font-size: 13px;
-    }
-    .files-act:hover { color: var(--text-primary); border-color: var(--accent); }
-    .files-results { flex: 1; overflow-y: auto; }
-    .files-search-note { padding: 6px 12px; font-size: 11px; color: var(--text-muted); border-bottom: 1px solid var(--border-subtle); }
-    .file-item .fi-dir { color: var(--text-muted); }
-    .files-list { overflow-y: auto; }
-    .file-item { display: flex; align-items: center; gap: 8px; padding: 4px 12px; font-size: 12px; font-family: var(--mono); cursor: pointer; }
-    .file-item:hover { background: var(--bg-hover); }
-    .file-item { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+    /* The Files tab, its file windows and the menus are the design system's: src/design-system/files.css, ds.css. */
     body.file-dragging iframe { pointer-events: none !important; }
-    .file-item.sel { background: var(--accent-dim); box-shadow: inset 2px 0 0 var(--accent); }
-    /* Cut and waiting to be pasted; a folder a dragged row would land in. */
-    .file-item.cut { opacity: 0.45; }
-    .file-item.files-drop-into, .files-crumbs a.files-drop-into { outline: 2px dashed var(--accent); outline-offset: -2px; background: var(--accent-dim); border-radius: var(--radius-sm); }
-    .files-act.files-paste { color: var(--accent-hover); border-color: var(--accent); }
-    .file-item .fi-more {
-      background: none; border: 0; color: var(--text-muted); cursor: pointer; flex-shrink: 0;
-      padding: 3px 6px; border-radius: 4px; display: inline-flex; align-items: center; font-size: 14px; opacity: 0;
-    }
-    .file-item:hover .fi-more, .file-item.sel .fi-more, .file-item .fi-more:focus-visible { opacity: 1; }
-    .file-item .fi-more:hover { color: var(--text-primary); background: var(--bg-tertiary); }
-    @media (hover: none) { .file-item .fi-more { opacity: 1; padding: 8px 10px; } .file-item { padding-top: 7px; padding-bottom: 7px; } }
-    .ctx-menu {
-      position: fixed; z-index: 1300; min-width: 190px; max-width: min(300px, calc(100vw - 12px)); padding: 5px;
-      background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-lg);
-      display: flex; flex-direction: column; gap: 1px; max-height: calc(100dvh - 12px); overflow-y: auto;
-    }
-    .ctx-item {
-      display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 7px 10px; border: 0; border-radius: 6px;
-      background: none; color: var(--text-primary); font-size: 13px; font-family: inherit; cursor: pointer; white-space: nowrap;
-    }
-    .ctx-item:hover, .ctx-item:focus-visible { background: var(--bg-hover); outline: none; }
-    .ctx-item.danger { color: var(--red); }
-    .ctx-item.danger:hover { background: var(--red-dim); }
-    .ctx-ic { width: 16px; display: inline-flex; justify-content: center; color: var(--text-secondary); font-size: 14px; flex-shrink: 0; }
-    .ctx-item.danger .ctx-ic { color: var(--red); }
-    .ctx-sep { height: 1px; background: var(--border-subtle); margin: 4px 2px; }
-    @media (hover: none) { .ctx-item { padding: 12px 12px; font-size: 14px; } }
-    .file-item .fi-icon { width: 16px; text-align: center; flex-shrink: 0; white-space: nowrap; font-size: 11px; line-height: 1; }
-    .file-item .fi-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .file-item .fi-size { color: var(--text-muted); font-size: 11px; flex-shrink: 0; }
-    .file-item.dir .fi-icon { color: var(--yellow); }
-    .file-item.file .fi-icon { color: var(--text-muted); }
-
-    /* ─── File Editor Modal ─── */
-    .fe-editor { position: fixed; inset: 0; z-index: 2000; display: none; }
-    .fe-editor.visible { display: block; }
-    .fe-window { display: flex; flex-direction: column; background: var(--bg-primary); overflow: hidden; }
-    .fe-arrange, .fe-snap-hint { display: none; }
-    /* Mobile: full-screen modal (dimmed); only one window at a time. */
-    @media (max-width: 768px) {
-      .fe-editor.visible { background: rgba(0,0,0,0.6); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
-      .fe-window { position: absolute; inset: 0; width: 100%; height: 100%; }
-      .fe-expand { display: none; } /* expand/snap are desktop-only */
-    }
-    /* Desktop: NON-modal floating, draggable + resizable windows — no backdrop,
-       clicks in the empty area pass through so you can keep working behind them. */
-    @media (min-width: 769px) {
-      .fe-editor { pointer-events: none; }
-      .fe-window {
-        pointer-events: auto; position: fixed;
-        width: min(900px, 80vw); height: min(72vh, 820px);
-        min-width: 360px; min-height: 200px;
-        border: 1px solid var(--border); border-radius: var(--radius);
-        box-shadow: 0 24px 70px -12px rgba(0,0,0,0.75);
-      }
-      .fe-window.maximized { top: 48px !important; left: 6px !important; width: calc(100vw - 12px) !important; height: calc(100vh - 54px) !important; }
-      .fe-window.maximized .fe-resize { display: none; }
-      .fe-header { cursor: move; }
-      /* Custom resize handles (the editor content covers a native corner grip). */
-      .fe-resize { position: absolute; z-index: 6; }
-      .fe-resize-e { top: 0; right: -2px; width: 8px; height: 100%; cursor: ew-resize; }
-      .fe-resize-s { left: 0; bottom: -2px; height: 8px; width: 100%; cursor: ns-resize; }
-      .fe-resize-se { right: -2px; bottom: -2px; width: 16px; height: 16px; cursor: nwse-resize; }
-      .fe-resize-se::after { content: ''; position: absolute; right: 3px; bottom: 3px; width: 7px; height: 7px; border-right: 2px solid var(--text-muted); border-bottom: 2px solid var(--text-muted); border-bottom-right-radius: 3px; }
-      .fe-window:hover .fe-resize-se::after { border-color: var(--accent); }
-      /* Arrange toolbar (top-center) — only while dragging a window (+ brief linger). */
-      .fe-arrange {
-        pointer-events: auto; position: fixed; top: 54px; left: 50%; transform: translateX(-50%);
-        z-index: 2400; align-items: center; gap: 6px; padding: 5px 8px;
-        background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 999px;
-        box-shadow: 0 6px 22px rgba(0,0,0,0.5);
-      }
-      .fe-editor.show-arrange .fe-arrange { display: flex; }
-      .fe-arrange-label { font-size: 0.72rem; color: var(--text-muted); padding: 0 4px; }
-      .fe-arrange button { border: 1px solid var(--border); background: var(--bg-tertiary); color: var(--text-secondary); border-radius: 999px; padding: 4px 11px; font-size: 0.74rem; cursor: pointer; }
-      .fe-arrange button:hover { border-color: var(--accent); color: #fff; background: var(--accent); }
-      /* Snap target preview while dragging to an edge. */
-      .fe-snap-hint { position: fixed; z-index: 2390; background: var(--accent-dim); border: 2px solid var(--accent); border-radius: var(--radius); pointer-events: none; transition: all 0.08s ease; }
-      .fe-editor.snapping .fe-snap-hint { display: block; }
-    }
-    .fe-header { padding: 8px 12px; background: var(--bg-secondary); border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 8px; flex-shrink: 0; user-select: none; }
-    .fe-header .fe-expand { padding: 4px 9px; }
-    .fe-header .fe-path { flex: 1; font-size: 12px; font-family: var(--mono); color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .fe-header button { padding: 4px 12px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--bg-tertiary); color: var(--text-primary); cursor: pointer; font-size: 12px; }
-    .fe-header button:hover { background: var(--accent); border-color: var(--accent); }
-    .fe-header button.save { background: var(--green); border-color: var(--green); color: #fff; }
-    .fe-content { flex: 1; overflow: hidden; display: flex; flex-direction: column; }
-    .fe-content .cm-editor { height: 100%; }
-    .fe-content .cm-scroller { overflow: auto; }
-    /* Compiled/binary viewers (images, PDFs) */
-    .fe-viewer-img { flex: 1; overflow: auto; display: flex; align-items: center; justify-content: center; background: repeating-conic-gradient(var(--bg-secondary) 0% 25%, var(--bg-primary) 0% 50%) 50% / 22px 22px; padding: 16px; }
-    .fe-viewer-img img { max-width: 100%; max-height: 100%; object-fit: contain; box-shadow: 0 4px 18px rgba(0,0,0,0.5); }
-    .fe-viewer-frame { flex: 1; width: 100%; border: none; background: #fff; }
-    .fe-loading { flex: 1; display: flex; align-items: center; justify-content: center; color: var(--text-muted); font-size: 0.9rem; }
 
     /* ─── Mobile ─── */
     /* The shell's phone form (the top bar, the project sheet, the bottom bar) is at 640, in src/design-system/shell.css.
@@ -2265,21 +2084,16 @@ ${FACTORY_CSS}
     .login-box.restore-mode #telegram-login-container, .login-box.restore-mode #login-or, .login-box.restore-mode #collab-login-link { display: none !important; }
     .lr-link { background: none; border: none; color: var(--accent-hover); font-size: 0.8rem; cursor: pointer; padding: 4px; text-decoration: underline; text-underline-offset: 3px; }
 
-    /* toast: depth + accent edge */
-    .toast { box-shadow: var(--shadow-md); border-left: 3px solid var(--accent); }
-    .toast.error { border-left-color: var(--red); }
-    /* In-app downloads: a small stack above the toast corner. Anchored by its
+    /* In-app downloads: a small stack in the top corner. Anchored by its
        top edge on a phone, where the bottom of the layout can sit under the
        browser's bars. */
     .dl-tray { position: fixed; right: 16px; top: calc(var(--topbar-height) + 64px); z-index: 1250; display: flex; flex-direction: column; gap: 8px; width: min(320px, calc(100vw - 32px)); pointer-events: none; }
     .dl-row {
       pointer-events: auto; display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 12px;
-      background: var(--bg-secondary); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: var(--radius-sm);
-      box-shadow: var(--shadow-md); transition: opacity 0.2s ease, transform 0.2s ease;
+      background: var(--bg2); border: 1px solid var(--line-2); border-radius: var(--r-ctl); font-family: var(--sans);
+      box-shadow: var(--shadow-float); transition: opacity 0.2s ease, transform 0.2s ease;
     }
     .dl-row.out { opacity: 0; transform: translateY(6px); }
-    .dl-row.done { border-left-color: var(--green); }
-    .dl-row.failed { border-left-color: var(--red); }
     .dl-ic { color: var(--accent-hover); font-size: 15px; flex-shrink: 0; display: inline-flex; }
     .dl-row.done .dl-ic { color: var(--green); } .dl-row.failed .dl-ic { color: var(--red); }
     .dl-meta { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
@@ -2291,7 +2105,6 @@ ${FACTORY_CSS}
     .dl-x { background: none; border: 0; color: var(--text-muted); font-size: 17px; line-height: 1; cursor: pointer; padding: 6px 8px; border-radius: 6px; flex-shrink: 0; }
     .dl-x:hover { color: var(--text-primary); background: var(--bg-tertiary); }
     @media (max-width: 768px) { .dl-tray { right: 8px; left: 8px; width: auto; bottom: auto; top: calc(var(--topbar-height) + 64px); } .dl-x { padding: 10px 12px; } }
-    .toast.success { border-left-color: var(--green); }
 
     @media (prefers-reduced-motion: reduce) {
       .svc-card, .info-section, .secret-item { transition: none; }
@@ -2578,19 +2391,6 @@ ${FACTORY_CSS}
   <div id="sched-modal"><div class="sched-modal-card" id="sched-modal-card"></div></div>
 
   <!-- ─── File Editor Modal ─── -->
-  <!-- Floating editor/diff windows are created dynamically inside this overlay.
-       Desktop: multiple draggable / resizable windows with snap + tile. Mobile:
-       a single full-screen window. -->
-  <div class="fe-editor" id="file-editor">
-    <div class="fe-arrange" id="fe-arrange">
-      <span class="fe-arrange-label">Arrange</span>
-      <button data-fe-arrange="tile" title="Tile windows side by side">Tile</button>
-      <button data-fe-arrange="grid" title="Tile windows in a grid">Grid</button>
-      <button data-fe-arrange="cascade" title="Cascade windows">Cascade</button>
-    </div>
-    <div class="fe-snap-hint" id="fe-snap-hint"></div>
-  </div>
-
   <!-- ─── Add Project Modal ─── -->
   <div id="app-login-modal">
     <div class="modal">
@@ -2765,8 +2565,6 @@ ${FACTORY_CSS}
     </div>
   </div>
 
-  <!-- ─── Toast ─── -->
-  <div class="toast" id="toast"></div>
   <div id="bk-notice" role="status" aria-live="polite"></div>
 
   <script src="/vendor/xterm.js?v=${vendorTag('xterm.js')}"><\/script>
@@ -2786,6 +2584,9 @@ ${FACTORY_CSS}
   <script src="/vendor/crundi-factories.js?v=${vendorTag('crundi-factories.js')}"><\/script>
   <script src="/vendor/crundi-factory-cards.js?v=${vendorTag('crundi-factory-cards.js')}"><\/script>
   <script src="/vendor/crundi-factory-bench.js?v=${vendorTag('crundi-factory-bench.js')}"><\/script>
+  <script src="/vendor/crundi-diff.js?v=${vendorTag('crundi-diff.js')}"><\/script>
+  <script src="/vendor/crundi-git.js?v=${vendorTag('crundi-git.js')}"><\/script>
+  <script src="/vendor/crundi-files.js?v=${vendorTag('crundi-files.js')}"><\/script>
   <script src="/vendor/crundi-widgets.js?v=${vendorTag('crundi-widgets.js')}"><\/script>
   <script src="/vendor/crundi-native-widgets.js?v=${vendorTag('crundi-native-widgets.js')}"><\/script>
   <script src="/vendor/crundi-whatsnew.js?v=${vendorTag('crundi-whatsnew.js')}"><\/script>
@@ -2793,6 +2594,7 @@ ${FACTORY_CSS}
   <script src="/vendor/crundi-phone.js?v=${vendorTag('crundi-phone.js')}"><\/script>
   <script src="/vendor/crundi-icons.js?v=${vendorTag('crundi-icons.js')}"><\/script>
   <script src="/vendor/crundi-ds.js?v=${vendorTag('crundi-ds.js')}"><\/script>
+  <script src="/vendor/crundi-toast.js?v=${vendorTag('crundi-toast.js')}"><\/script>
   <script>
     // ─── The shell's breakpoints (docs/build/redesign-2.md 2.1) ───
     // One phone breakpoint for the whole shell, the design system's 640. The key tools and the hold ring follow
@@ -3640,6 +3442,15 @@ ${FACTORY_CSS}
       list: '<line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>',
       docker: '<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>',
       'git-branch': '<line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/>',
+      'git-merge': '<circle cx="6" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/>',
+      'git-commit': '<circle cx="12" cy="12" r="4"/><path d="M2 12h6M16 12h6"/>',
+      'git-compare': '<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7M11 18H8a2 2 0 0 1-2-2V9"/>',
+      'git-cherry-pick': '<circle cx="6" cy="12" r="3"/><path d="M9 12h12M17 8l4 4-4 4"/>',
+      'git-rebase': '<circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><path d="M6 7v10M18 20V9M14 13l4-4 4 4"/>',
+      'swap': '<path d="M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4"/>',
+      'tree': '<path d="M4 5h6M4 5v13a1 1 0 0 0 1 1h5M4 12h6"/><path d="M14 5h6M14 12h6M14 19h6"/>',
+      'window': '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/>',
+      'filter': '<path d="M4 6h16M7 12h10M10 18h4"/>',
       refresh: '<polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>',
       plus: '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>',
       bell: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>',
@@ -4386,13 +4197,7 @@ ${FACTORY_CSS}
     }
 
     // ─── Toast ───
-    function toast(msg, type = '') {
-      const el = $('#toast');
-      el.textContent = msg;
-      el.className = 'toast visible' + (type ? ' ' + type : '');
-      clearTimeout(el._timer);
-      el._timer = setTimeout(() => { el.className = 'toast'; }, 3500);
-    }
+    function toast(msg, type = '') { if (window.CrundiToast) CrundiToast.show(msg, type); }
 
     // ─── Show App ───
     // ─── Claude usage meter (real, account-wide) ───
@@ -5965,7 +5770,7 @@ ${FACTORY_CSS}
       }
       if (!best) return null;
       // Ring the thing itself (the button, the card, the row), not a word inside it, while it stays small.
-      const up = best.closest('button, a, label, .tab-btn, .kan-card, .kan-li, .file-item, .term-cell, .mm-node, tr, li, .card, [role="button"]');
+      const up = best.closest('button, a, label, .tab-btn, .kan-card, .kan-li, .fl-f, .term-cell, .mm-node, tr, li, .card, [role="button"]');
       if (up && cruVisible(up)) { const r = up.getBoundingClientRect(); if (r.height <= 260 && r.width <= window.innerWidth * 0.9) return up; }
       return best;
     }
@@ -6044,11 +5849,8 @@ ${FACTORY_CSS}
         if (d.widget && window.CrundiWidgets && window.CrundiWidgets.selectInTab) window.CrundiWidgets.selectInTab(d.widget);
         if (d.file) {
           if (!currentProject) return ack({ ok: false, error: 'No project is open on the page' });
-          await feOpen(currentProject, d.file);
-          // feOpen only toasts a failure: say it to Cru, which can look the path up (search_files) and try again.
-          const fext = (d.file.includes('.') ? d.file.slice(d.file.lastIndexOf('.') + 1) : '').toLowerCase();
-          const viewer = FE_IMAGE_EXTS.includes(fext) || fext === 'pdf';
-          if (!viewer && !feWins().some(w => w._fe && w._fe.project === currentProject && w._fe.file === d.file)) return ack({ ok: false, error: 'Could not open ' + d.file + ' in ' + currentProject + ': give its path from the project folder (search_files finds it)' });
+          // The window says what went wrong; Cru is told too, so it can look the path up (search_files) and try again.
+          if (!await CrundiFiles.open(currentProject, d.file)) return ack({ ok: false, error: 'Could not open ' + d.file + ' in ' + currentProject + ': give its path from the project folder (search_files finds it)' });
         }
         if (d.highlight) {
           const el = await cruWaitFor(() => cruFindText(d.highlight), 2500);
@@ -6870,7 +6672,7 @@ ${FACTORY_CSS}
       // The mark opens Cru, the voice assistant: only once signed in, the owner's alone.
       setTimeout(attachVoice, 0);
       // Arrived from the chat page's "Open the folder" after a pull from a PC: that folder, once the projects are known.
-      const pcOpen = pcPullFromHash();
+      const pcOpen = pcPullFromHash(), gitOpen = gitOpenFromHash();
       // Arrived from a factory link (the phone's chat page): open that run.
       const fxRun = (location.hash.match(/^#factory-run=([A-Za-z0-9_-]+)$/) || [])[1];
       if (fxRun) {
@@ -6882,7 +6684,7 @@ ${FACTORY_CSS}
       connectWS();
       loadProjectConfig();
       const wgLink = widgetLinkFromUrl();
-      loadProjects().then(() => { if (pcOpen && userRole !== 'collaborator') openPcPullPlace(pcOpen); if (wgLink) openWidgetLink(wgLink); });
+      loadProjects().then(() => { if (pcOpen && userRole !== 'collaborator') openPcPullPlace(pcOpen); if (wgLink) openWidgetLink(wgLink); if (gitOpen) openGitLink(gitOpen); });
       // Don't wait for the first SSE push to learn what is running. Until it
       // arrives the workbench looks empty, and someone whose chat is already
       // open on the server starts a second one.
@@ -7461,10 +7263,9 @@ ${FACTORY_CSS}
       // So a reload, or a second browser, lands where you left off instead of
       // on an empty workbench.
       try { localStorage.setItem('crundi_last_project', alias); } catch { /* private mode */ }
-      filesState = { path: '', root: '', parent: null, inside: true, entries: [], crumbs: [] };
-      filesSearchQuery = ''; filesSearchResults = null;
-      clearInterval(gitRefreshTimer);
-      gitRefreshTimer = null;
+      // There from the first project on: a path clicked in a chat opens before the Files tab was ever looked at.
+      if (filesTab()) filesView.setProject(alias);
+      if (gitTab) gitTab.setProject(alias);
       paintProjectIcon();
       shlNamesClose();
       // Switching project: save the outgoing workbench state and restore this
@@ -7636,10 +7437,9 @@ ${FACTORY_CSS}
         try { await selectProject(dest.project); } catch (err) { /* stays where it is */ }
       }
       if (!currentProject) return;
-      // One load, of that folder: the Files tab loads the folder it is told to
-      // be at when it is switched to. (Switching and then loading were two
-      // requests, and whichever answered last was shown.)
-      filesState.path = dest.path;
+      // One load, of that folder: the Files tab loads the folder it is told to be at when it is switched to.
+      const view = filesTab();
+      if (view) view.openFolder(dest.path);
       switchTab('files');
     }
     // Arrived from the compact chat page's "Open the folder" (#pc-open=<project>&path=<path>, each encoded):
@@ -7650,6 +7450,22 @@ ${FACTORY_CSS}
       try { history.replaceState(null, '', location.pathname + location.search); } catch (err) { /* fine */ }
       try { return { project: decodeURIComponent(m[1]), path: decodeURIComponent(m[2]) }; } catch (err) { return null; }
     }
+    // Arrived from a file open on the compact chat page (#git-open=<project>&<path>&<view>&<repo>&<file>, each encoded):
+    // its history, its blame or what it changed, in the Git tab.
+    function gitOpenFromHash() {
+      const m = String(location.hash || '').match(/^#git-open=([^&]*)&([^&]+)&([^&]*)&([^&]*)&([^&]*)$/);
+      if (!m) return null;
+      try { history.replaceState(null, '', location.pathname + location.search); } catch (err) { /* fine */ }
+      try { const p = m.slice(1).map(decodeURIComponent); return { project: p[0], path: p[1], view: p[2], at: p[4] ? { repo: p[3], file: p[4] } : null }; } catch (err) { return null; }
+    }
+    async function openGitLink(link) {
+      if (link.project && link.project !== currentProject && projects.some(p => p.alias === link.project)) await selectProject(link.project);
+      const v = gitTabView();
+      switchTab('git');
+      if (v) v.openFile(link.path, link.view, link.at);
+    }
+    // The chat page in a frame of this one changes only the address.
+    window.addEventListener('hashchange', () => { const l = appReady ? gitOpenFromHash() : null; if (l) openGitLink(l); });
     async function pullPcChat(tid, btn) {
       const PP = pcPullInit();
       const name = btn && btn.dataset.pc ? btn.dataset.pc : '';
@@ -8656,15 +8472,16 @@ ${FACTORY_CSS}
     // A path clicked in a chat opens in the file viewer, the same as from the
     // Files panel. Absolute paths open in the project that holds them (or as an
     // absolute path, which the owner may read anywhere); relative ones are
-    // relative to the chat's project. A trailing :line(:col) is dropped.
+    // relative to the chat's project. A trailing :line(:col) is where it opens.
     function openPathFromChat(chatProject, raw) {
+      const at = String(raw || '').trim().match(/:(\\d+)(:\\d+)?$/), o = at ? { line: Number(at[1]) } : {};
       const p = String(raw || '').trim().replace(/:\\d+(:\\d+)?$/, '').replace(/^\\.\\//, '');
       if (!p) return;
       if (p.startsWith('/')) {
         const owner = projects
           .filter(x => x.path && (p === x.path || p.startsWith(String(x.path).replace(/\\/+$/, '') + '/')))
           .sort((a, b) => b.path.length - a.path.length)[0];
-        if (owner) return feOpen(owner.alias, p.slice(String(owner.path).replace(/\\/+$/, '').length + 1));
+        if (owner) return CrundiFiles.open(owner.alias, p.slice(String(owner.path).replace(/\\/+$/, '').length + 1), o);
       }
       // Anything else is asked about first: a path with a slash in front is
       // as often meant from the project ("/assets/a.png") as from the disk.
@@ -8674,9 +8491,9 @@ ${FACTORY_CSS}
         .then(d => {
           if (!d || !d.ok) { toast('File not found: ' + p, 'error'); return; }
           if (d.dir) { toast('That is a folder: ' + p); return; }
-          feOpen(proj, d.file);
+          CrundiFiles.open(proj, d.file, o);
         })
-        .catch(() => feOpen(proj, p));
+        .catch(() => CrundiFiles.open(proj, p, o));
     }
 
     // Mount the Claude chat renderer (served from /vendor/claude-chat.js) into a
@@ -8754,7 +8571,7 @@ ${FACTORY_CSS}
           refreshAuth: () => refreshSession(),
           // The sign-in an upload's own request carries (it reports its progress, which a fetch cannot).
           authHeaders: () => Object.assign({}, token ? { Authorization: 'Bearer ' + token } : {}, PAGE_VERSION ? { 'X-Crundi-Web': PAGE_VERSION } : {}),
-          fileIcon: (n) => fileIcon(n),
+          fileIcon: (n) => CrundiFiles.icon(n),
           download: (o) => crundiDownload(o),
         });
         window.CrundiWidgets.setChipHost(document.getElementById('wg-chips'));
@@ -9577,9 +9394,9 @@ ${FACTORY_CSS}
     window.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape' || !paneFull.key) return;
       const t = e.target;
-      // (A link's context menu, the file editor and the media viewer can be opened from inside a full-screen chat,
+      // (A link's context menu, a file window and the media viewer can be opened from inside a full-screen chat,
       // and close on Esc of their own, F316.)
-      const held = !!(document.querySelector('.ds-menu.is-open, .ds-sheet.is-open, .input-modal.visible, .modal.visible, .pin-modal.visible, #shl-jump.is-open, #appr-panel:not([hidden]), .ctx-menu, .fe-editor.visible, .media-lightbox.visible')
+      const held = !!(document.querySelector('.ds-menu.is-open, .ds-sheet.is-open, .input-modal.visible, .modal.visible, .pin-modal.visible, #shl-jump.is-open, #appr-panel:not([hidden]), .fw, .media-lightbox.visible')
         || (t && t.closest && t.closest('.xterm, .shl-lh-rename')));
       if (held) return;
       setTimeout(() => { if (paneFull.key && !e.defaultPrevented) setPaneFull(null, false); }, 0);
@@ -10492,8 +10309,8 @@ ${FACTORY_CSS}
       document.querySelectorAll('.wb-cell-body > .tab-panel').forEach(parkPanelNode);
     }
     function wbLoad(kind) {
-      if (kind === 'files') loadFiles();
-      else if (kind === 'git') loadGitInfo();
+      if (kind === 'files') filesShow();
+      else if (kind === 'git') gitTabShow();
       else if (kind === 'kanban') loadKanban();
       else if (kind === 'mindmap') loadMindmap();
       else if (kind === 'media') loadMedia();
@@ -11415,12 +11232,7 @@ ${FACTORY_CSS}
       if (!el || !el.closest) return null;
       // A file row over a folder (a row, "..", or a folder in the path bar):
       // that is a move or a copy, not a path to insert.
-      if (dragEl && dragEl.matches && dragEl.matches('.file-item[data-fpath]')) {
-        const frow = el.closest('.file-item.dir[data-fpath]');
-        if (frow && frow !== dragEl) return { kind: 'folder', path: frow.dataset.fpath, name: frow.dataset.fup ? 'the parent folder' : (frow.dataset.fname || ''), el: frow };
-        const crumb = el.closest('.files-crumbs a[data-dir]');
-        if (crumb) return { kind: 'folder', path: crumb.dataset.dir, name: crumb.textContent || '', el: crumb };
-      }
+      if (dragEl && window.CrundiFiles) { const t = CrundiFiles.dropTarget(el, dragEl); if (t) return Object.assign({ kind: 'folder' }, t); }
       // A notes page takes text too; the caret follows the pointer there.
       if (el.closest('.nt-root') && window.CrundiNotes && window.CrundiNotes.dropPreview(x, y)) return { kind: 'notes', x, y };
       const field = el.closest('.shl-tin__text');
@@ -11471,34 +11283,38 @@ ${FACTORY_CSS}
     // HTML5 drag doesn't fire on touch, which is why this previously only worked
     // on PC.) Each row carries data-drag-ref / -kind / -abs.
     function dragRefHandlers(el) {
-      let target = null, first = null, moved = false, viaTouch = false, lastXY = [20, 20];
+      let target = null, first = null, moved = false, viaTouch = false, lastXY = [20, 20], lit = null;
       el.addEventListener('touchstart', () => { viaTouch = true; }, { passive: true });
       el.addEventListener('mousedown', () => { viaTouch = false; });
       return {
+        ghost: el.matches('.fl-f[data-fpath]') ? () => CrundiFiles.ghost(el) : null,
         onStart: () => { first = null; moved = false; },
         onMove: (x, y) => {
           lastXY = [x, y];
           if (!first) first = [x, y]; else if (Math.abs(x - first[0]) > 10 || Math.abs(y - first[1]) > 10) moved = true;
           target = wbDropTargetAt(x, y, el); document.body.classList.toggle('wb-drag-armed', !!target && target.kind !== 'parked');
-          document.querySelectorAll('.files-drop-into').forEach(n => { if (!target || n !== target.el) n.classList.remove('files-drop-into'); });
-          if (target && target.kind === 'folder') target.el.classList.add('files-drop-into');
+          if (lit && (!target || lit !== target.el)) { lit.classList.remove('is-drop'); lit = null; }
+          if (target && target.kind === 'folder' && lit !== target.el) { lit = target.el; lit.classList.add('is-drop'); }
         },
         onEnd: (commit) => {
           document.body.classList.remove('wb-drag-armed');
           // Press and hold on a file row, then let go without dragging: that
           // is the phone's right-click. (Hold and drag still inserts the path.)
-          if (viaTouch && !moved && el.matches('.file-item[data-fpath]') && typeof openFileMenu === 'function') {
+          if (lit) { lit.classList.remove('is-drop'); lit = null; }
+          if (viaTouch && !moved && el.matches('.fl-f[data-fpath]')) {
             target = null;
-            if (!ctxMenuEl) openFileMenu(el, first ? first[0] : 20, first ? first[1] : 20);
+            CrundiFiles.rowMenu(el, first ? first[0] : 20, first ? first[1] : 20);
             return;
           }
-          document.querySelectorAll('.files-drop-into').forEach(n => n.classList.remove('files-drop-into'));
           if (commit && target && target.kind === 'folder') {
             const t = target; target = null;
-            filesDropMenu(el.dataset.fpath, t, lastXY[0], lastXY[1]);
+            CrundiFiles.dropMenu(el, t, lastXY[0], lastXY[1]);
             return;
           }
-          if (commit && target) {
+          if (commit && target && el.matches('.fl-f[data-fpath]')) {
+            // Every row that was chosen goes with the one that was dragged.
+            insertRefToTarget(target, CrundiFiles.dragRefs(el).map(f => target.kind === 'notes' ? f.path : formatDragRef(f.kind, f.path)).join(target.kind === 'notes' ? '\\n' : ' '));
+          } else if (commit && target) {
             let v = el.dataset.dragRef || '';
             if (el.dataset.dragAbs === '1') v = absProjectPath(v);
             // A note gets the plain value (a path reads as a path); an agent
@@ -11560,9 +11376,10 @@ ${FACTORY_CSS}
      * XHR rather than fetch, which cannot report upload progress at all. Shared
      * by the chat composer and the terminal input bar so both behave the same.
      */
-    function uploadWithProgress(path, payload, onProgress) {
+    function uploadWithProgress(path, payload, onProgress, handle) {
       return new Promise((resolve, reject) => {
         const xhr = new XMLHttpRequest();
+        if (handle) handle.abort = () => xhr.abort();
         xhr.open('POST', path);
         xhr.setRequestHeader('Content-Type', 'application/json');
         if (token) xhr.setRequestHeader('Authorization', 'Bearer ' + token);
@@ -11844,8 +11661,8 @@ ${FACTORY_CSS}
      * that is the control — this exists so they are not shown doors that open
      * onto a 403.
      */
-    const COLLAB_HIDDEN_TABS = ['git', 'secrets', 'schedule', 'docker', 'homepool', 'workers', 'info', 'settings', 'widgets', 'factories'];
-    const COLLAB_HIDDEN_WB = ['git', 'factory'];
+    const COLLAB_HIDDEN_TABS = ['secrets', 'schedule', 'docker', 'homepool', 'workers', 'info', 'settings', 'widgets', 'factories'];
+    const COLLAB_HIDDEN_WB = ['factory'];
 
     function applyRoleToUi() {
       const collab = userRole === 'collaborator';
@@ -12490,6 +12307,13 @@ ${FACTORY_CSS}
           }
         } catch { /* ignore */ }
       });
+      // The Git tab's two events (3.7): a write by any route, and an operation that started, moved or ended.
+      es.addEventListener('git', (e) => {
+        try { if (gitTab) gitTab.event('git', JSON.parse(e.data)); } catch (err) { /* a malformed frame must not stop the stream */ }
+      });
+      es.addEventListener('git-op', (e) => {
+        try { if (gitTab) gitTab.event('git-op', JSON.parse(e.data)); } catch (err) { /* a malformed frame must not stop the stream */ }
+      });
       es.addEventListener('inbox', (e) => {
         try { ibxOnEvent(JSON.parse(e.data)); } catch (err) { /* a malformed frame must not stop the stream */ }
       });
@@ -12823,6 +12647,8 @@ ${FACTORY_CSS}
       if (currentTab === 'homepool' && tab !== 'homepool' && homepoolView) homepoolView.hide();
       if (currentTab === 'workers' && tab !== 'workers' && workersView) workersView.hide();
       if (currentTab === 'factories' && tab !== 'factories' && factoriesView) factoriesView.hide();
+      if (gitTab && tab !== 'git' && !(tab === 'workbench' && wbCells.some(c => c.kind === 'git'))) gitTab.hide();
+      if (filesView && tab !== 'files' && !(tab === 'workbench' && wbCells.some(c => c.kind === 'files'))) filesView.hide();
       currentTab = tab;
       $$('#tab-bar .tab-btn').forEach(b => { const on = b.dataset.tab === tab; b.classList.toggle('active', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
       $$('.tab-panel').forEach(p => p.classList.toggle('visible', p.dataset.panel === tab));
@@ -12837,8 +12663,8 @@ ${FACTORY_CSS}
       if (tab === 'workers') loadWorkersTab();
       if (tab === 'factories') loadFactoriesTab();
       if (tab === 'browsers') loadBrowsers();
-      if (tab === 'git') loadGitInfo();
-      if (tab === 'files') loadFiles();
+      if (tab === 'git') gitTabShow();
+      if (tab === 'files') filesShow();
       if (tab === 'kanban') loadKanban();
       if (tab === 'notes') loadNotesTab();
       if (tab === 'secrets') loadSecrets();
@@ -13525,639 +13351,102 @@ ${FACTORY_CSS}
       renderTermGrid();
     }
 
-    // ─── Git Panel ───
-    let gitLastInfo = null;
-    let gitRefreshTimer = null;
-
-    async function loadGitInfo() {
-      if (!currentProject) return;
-      try {
-        const res = await apiFetch('/api/git/info?project=' + encodeURIComponent(currentProject));
-        const info = await res.json();
-        if (!info.ok) {
-          gitLastInfo = null;
-          $('#git-panel').innerHTML = '<div class="git-empty">Not a git repository</div>';
-          return;
-        }
-        gitLastInfo = info;
-        renderGitPanel(info);
-      } catch (err) {
-        $('#git-panel').innerHTML = '<div class="git-empty">Error: ' + escHtml(err.message) + '</div>';
-      }
-      // Auto-refresh while git tab is active
-      clearInterval(gitRefreshTimer);
-      if (currentTab === 'git') {
-        gitRefreshTimer = setInterval(loadGitInfo, 8000);
-      }
-    }
-
-    function renderGitPanel(info) {
-      $('#git-panel').innerHTML = gitPanelHtml(info);
-      wireDragRefs($('#git-panel')); // drag changed files onto a terminal/input
-    }
-
-    // Pure HTML builder for the git panel — used by the Git tab and by embedded
-    // Git cells in the workbench. Uses classes (not ids) so multiple instances
-    // can coexist; callers scope queries to their container.
-    function gitPanelHtml(info) {
-      const staged = info.files.filter(f => f.staged);
-      const unstaged = info.files.filter(f => !f.staged);
-
-      // Branch header
-      const syncParts = [];
-      if (info.ahead) syncParts.push('\\u2191' + info.ahead);
-      if (info.behind) syncParts.push('\\u2193' + info.behind);
-      let html = '<div class="git-branch"><span class="gb-name">' + escHtml(info.branch || '\\u2014') + '</span>'
-        + '<span class="gb-sync">' + syncParts.join(' ') + '</span></div>';
-
-      // Files
-      html += '<div class="git-files">';
-      if (!info.files.length) {
-        html += '<div class="git-empty">No changes</div>';
-      } else {
-        if (staged.length) {
-          html += '<div class="git-section-head">Staged <span class="gs-count">(' + staged.length + ')</span>'
-            + '<span class="gs-actions"><button data-action="git-unstage-all" title="Unstage all">\\u2212</button></span></div>';
-          for (const f of staged) {
-            html += renderGitFile(f, true);
-          }
-        }
-        if (unstaged.length) {
-          html += '<div class="git-section-head">Changes <span class="gs-count">(' + unstaged.length + ')</span>'
-            + '<span class="gs-actions"><button data-action="git-stage-all" title="Stage all">\\uff0b</button></span></div>';
-          for (const f of unstaged) {
-            html += renderGitFile(f, false);
-          }
-        }
-      }
-      html += '</div>';
-
-      // Commit bar
-      html += '<div class="git-commit-bar">'
-        + '<textarea class="git-commit-msg" placeholder="Commit message\\u2026" rows="2"></textarea>'
-        + '<div class="git-commit-btns">'
-        + '<button data-action="git-pull" class="git-pull-btn">\\u2193 Pull</button>'
-        + '<button data-action="git-push" class="git-push-btn">\\u2191 Push</button>'
-        + '<button data-action="git-commit" class="primary">Commit</button>'
-        + '</div></div>';
-
-      return html;
-    }
-
-    function renderGitFile(f, isStaged) {
-      const code = isStaged ? (f.xy[0] === '?' ? '?' : f.xy[0]) : (f.xy[1] === '?' ? '?' : f.xy[1]);
-      const dir = f.file.includes('/') ? f.file.substring(0, f.file.lastIndexOf('/') + 1) : '';
-      const name = f.file.includes('/') ? f.file.substring(f.file.lastIndexOf('/') + 1) : f.file;
-      const statsHtml = (f.add != null || f.del != null)
-        ? '<span class="gf-stats">' + (f.add ? '<span class="gf-add">+' + f.add + '</span>' : '') + (f.del ? '<span class="gf-del">-' + f.del + '</span>' : '') + '</span>'
-        : '';
-      const ef = escHtml(f.file);
-      let actions = '';
-      if (isStaged) {
-        actions = '<button data-action="git-diff" data-file="' + ef + '" data-cached="1" title="View diff">\\u25D1</button>'
-          + '<button data-action="git-unstage" data-file="' + ef + '" title="Unstage">\\u2212</button>';
-      } else {
-        actions = '<button data-action="git-diff" data-file="' + ef + '" data-cached="0" title="View diff">\\u25D1</button>'
-          + '<button data-action="git-stage" data-file="' + ef + '" title="Stage">\\uff0b</button>'
-          + '<button data-action="git-discard" data-file="' + ef + '" title="Discard">' + ic('rotate-ccw') + '</button>';
-      }
-      return '<div class="git-file" data-drag-ref="' + ef + '" data-drag-abs="1" data-drag-kind="file" title="Drag onto a terminal to insert its path">'
-        + '<span class="gf-status gf-' + code + '">' + code + '</span>'
-        + '<span class="gf-name" title="' + ef + '">' + (dir ? '<span class="gf-dir">' + escHtml(dir) + '</span>' : '') + escHtml(name) + '</span>'
-        + statsHtml
-        + '<span class="gf-actions">' + actions + '</span>'
-        + '</div>';
-    }
-
-    async function gitStage(file) {
-      await apiFetch('/api/git/stage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ project: currentProject, files: [file] }) });
-      loadGitInfo();
-    }
-    async function gitUnstage(file) {
-      await apiFetch('/api/git/unstage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ project: currentProject, files: [file] }) });
-      loadGitInfo();
-    }
-    async function gitStageAll() {
-      if (!gitLastInfo) return;
-      const files = gitLastInfo.files.filter(f => !f.staged).map(f => f.file);
-      if (files.length) { await apiFetch('/api/git/stage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ project: currentProject, files }) }); loadGitInfo(); }
-    }
-    async function gitUnstageAll() {
-      if (!gitLastInfo) return;
-      const files = gitLastInfo.files.filter(f => f.staged).map(f => f.file);
-      if (files.length) { await apiFetch('/api/git/unstage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ project: currentProject, files }) }); loadGitInfo(); }
-    }
-    async function gitDiscard(file) {
-      if (!confirm('Discard changes to ' + file + '? This cannot be undone.')) return;
-      const r = await apiFetch('/api/git/discard', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ project: currentProject, file }) });
-      const d = await r.json();
-      if (!d.ok) toast(d.error || 'Discard failed', 'error');
-      loadGitInfo();
-    }
-    async function gitCommit() {
-      const msg = ($('#git-panel .git-commit-msg') || {}).value?.trim();
-      if (!msg) { toast('Enter a commit message', 'error'); return; }
-      const r = await apiFetch('/api/git/commit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ project: currentProject, message: msg }) });
-      const d = await r.json();
-      if (d.ok) { const el = $('#git-panel .git-commit-msg'); if (el) el.value = ''; toast('Committed', 'success'); loadGitInfo(); }
-      else toast('Commit failed: ' + (d.error || 'unknown'), 'error');
-    }
-    async function gitPush() {
-      const btn = $('#git-panel .git-push-btn');
-      if (btn) { btn.disabled = true; btn.textContent = '\\u2191 Pushing\\u2026'; }
-      try {
-        const r = await apiFetch('/api/git/push', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ project: currentProject }) });
-        const d = await r.json();
-        if (d.ok) { toast('Pushed', 'success'); loadGitInfo(); }
-        else toast('Push failed: ' + (d.error || 'unknown'), 'error');
-      } finally { if (btn) { btn.disabled = false; btn.textContent = '\\u2191 Push'; } }
-    }
-    async function gitPull() {
-      const btn = $('#git-panel .git-pull-btn');
-      if (btn) { btn.disabled = true; btn.textContent = '\\u2193 Pulling\\u2026'; }
-      try {
-        const r = await apiFetch('/api/git/pull', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ project: currentProject }) });
-        const d = await r.json();
-        if (d.ok) { toast('Pulled', 'success'); loadGitInfo(); }
-        else toast('Pull failed: ' + (d.error || 'unknown'), 'error');
-      } finally { if (btn) { btn.disabled = false; btn.textContent = '\\u2193 Pull'; } }
-    }
-    async function gitViewDiff(file, cached) {
-      const r = await apiFetch('/api/git/diff?project=' + encodeURIComponent(currentProject) + '&file=' + encodeURIComponent(file) + '&cached=' + (cached ? '1' : '0'));
-      const d = await r.json();
-      if (!d.ok) { toast('Failed to load diff', 'error'); return; }
-      diffCached = !!cached;
-      feOpenDiff(file, d.old || '', d.new || '', d.diff || '');
-    }
-
-    let diffCached = false;
-
-    function feOpenDiff(file, oldContent, newContent, rawDiff) {
-      const w = feNewWindow({ kind: 'diff' });
-      Object.assign(w._fe, { project: currentProject, file: '', readOnly: true, kind: 'diff' });
-      const sb = w.querySelector('.fe-save'); if (sb) sb.style.display = 'none';
-      w.querySelector('.fe-path').textContent = file;
-      const container = w.querySelector('.fe-content');
-
-      // Split on any line ending so CRLF (working tree) vs LF (git's normalized
-      // index/HEAD blob) doesn't make every line compare unequal — otherwise the
-      // LCS finds no common lines and the whole file shows as deleted + re-added.
-      const oldLines = oldContent.split(/\\r\\n|\\r|\\n/);
-      const newLines = newContent.split(/\\r\\n|\\r|\\n/);
-      const diff = simpleDiff(oldLines, newLines);
-
-      // Group consecutive changes into chunks
-      const chunks = [];
-      let currentChunk = null;
-      let lineIdx = 0;
-      for (const op of diff) {
-        if (op.type !== 'equal') {
-          if (!currentChunk) { currentChunk = { startLine: lineIdx, ops: [] }; }
-          currentChunk.ops.push(op);
-        } else {
-          if (currentChunk) { currentChunk.endLine = lineIdx; chunks.push(currentChunk); currentChunk = null; }
-        }
-        lineIdx++;
-      }
-      if (currentChunk) { currentChunk.endLine = lineIdx; chunks.push(currentChunk); }
-
-      let currentChunkIdx = 0;
-
-      // Build header
-      const hdr = '<div style="display:flex;align-items:center;padding:6px 12px;background:var(--bg-secondary);border-bottom:1px solid var(--border);gap:8px;">'
-        + '<span style="font-family:var(--mono);font-size:12px;color:var(--text-primary);flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + escHtml(file) + '</span>'
-        + '<button class="diff-prev" style="background:none;border:none;color:var(--text-secondary);cursor:pointer;font-size:14px;" title="Previous chunk">\\u2191</button>'
-        + '<span class="diff-counter" style="font-size:11px;color:var(--text-muted);font-family:var(--mono);">\\u2014/' + chunks.length + '</span>'
-        + '<button class="diff-next" style="background:none;border:none;color:var(--text-secondary);cursor:pointer;font-size:14px;" title="Next chunk">\\u2193</button>'
-        + '</div>';
-
-      const isMobile = window.innerWidth <= 768;
-      const lineH = 20;
-      const lineS = 'display:flex;height:' + lineH + 'px;line-height:' + lineH + 'px;font-family:var(--mono);font-size:12px;';
-      const lnS = 'width:' + (isMobile ? '32' : '40') + 'px;text-align:right;padding:0 ' + (isMobile ? '4' : '8') + 'px 0 0;color:var(--text-muted);flex-shrink:0;user-select:none;';
-      const codeS = 'flex:1;padding:0 6px;white-space:pre;overflow:hidden;text-overflow:ellipsis;';
-
-      let oldHtml = '', newHtml = '', unifiedHtml = '';
-      let oldLn = 1, newLn = 1;
-      let chunkIdx = 0;
-      lineIdx = 0;
-      const chunkLinePositions = [];
-      let inChunk = false;
-
-      for (let di = 0; di < diff.length; di++) {
-        const op = diff[di];
-        // Check if we're entering a chunk — insert stage button
-        if (chunkIdx < chunks.length && lineIdx === chunks[chunkIdx].startLine && !inChunk) {
-          chunkLinePositions.push(lineIdx);
-          const stageBtn = '<div data-chunk="' + chunkIdx + '" style="height:22px;line-height:22px;display:flex;align-items:center;padding:0 6px;background:#1e293b;border-top:1px solid var(--border);border-bottom:1px solid var(--border);">'
-            + '<button data-action="diff-stage-chunk" data-cidx="' + chunkIdx + '" style="padding:1px 8px;border-radius:3px;border:1px solid var(--green);background:transparent;color:var(--green);cursor:pointer;font-size:10px;font-weight:600;">Stage</button>'
-            + '<span style="margin-left:6px;font-size:10px;color:var(--text-muted);">Chunk ' + (chunkIdx + 1) + '</span></div>';
-          if (isMobile) {
-            unifiedHtml += stageBtn;
-          } else {
-            oldHtml += stageBtn;
-            newHtml += '<div style="height:22px;line-height:22px;background:#1e293b;border-top:1px solid var(--border);border-bottom:1px solid var(--border);"></div>';
-          }
-          inChunk = true;
-        }
-
-        if (op.type === 'equal') {
-          if (inChunk) { inChunk = false; chunkIdx++; }
-          if (isMobile) {
-            unifiedHtml += '<div style="' + lineS + 'background:var(--bg-primary);"><span style="' + lnS + '">' + newLn + '</span><span style="' + codeS + '">' + escHtml(op.text) + '</span></div>';
-          } else {
-            oldHtml += '<div style="' + lineS + 'background:var(--bg-primary);"><span style="' + lnS + '">' + oldLn + '</span><span style="' + codeS + '">' + escHtml(op.text) + '</span></div>';
-            newHtml += '<div style="' + lineS + 'background:var(--bg-primary);"><span style="' + lnS + '">' + newLn + '</span><span style="' + codeS + '">' + escHtml(op.text) + '</span></div>';
-          }
-          oldLn++; newLn++;
-        } else if (op.type === 'remove' && di + 1 < diff.length && diff[di + 1].type === 'add') {
-          const addOp = diff[di + 1];
-          const wd = wordDiffHtml(op.text, addOp.text, '#5c2020', '#1a4a2a');
-          if (isMobile) {
-            unifiedHtml += '<div style="' + lineS + 'background:#2d1215;"><span style="' + lnS + '">-</span><span style="' + codeS + 'color:#f87171;">' + wd.oldHtml + '</span></div>';
-            unifiedHtml += '<div style="' + lineS + 'background:#0f291a;"><span style="' + lnS + '">+</span><span style="' + codeS + 'color:#34d399;">' + wd.newHtml + '</span></div>';
-          } else {
-            oldHtml += '<div style="' + lineS + 'background:#2d1215;"><span style="' + lnS + '">' + oldLn + '</span><span style="' + codeS + 'color:#f87171;">' + wd.oldHtml + '</span></div>';
-            newHtml += '<div style="' + lineS + 'background:#0f291a;"><span style="' + lnS + '">' + newLn + '</span><span style="' + codeS + 'color:#34d399;">' + wd.newHtml + '</span></div>';
-          }
-          oldLn++; newLn++;
-          di++; lineIdx++;
-        } else if (op.type === 'remove') {
-          if (isMobile) {
-            unifiedHtml += '<div style="' + lineS + 'background:#2d1215;"><span style="' + lnS + '">-</span><span style="' + codeS + 'color:#f87171;">' + escHtml(op.text) + '</span></div>';
-          } else {
-            oldHtml += '<div style="' + lineS + 'background:#2d1215;"><span style="' + lnS + '">' + oldLn + '</span><span style="' + codeS + 'color:#f87171;">' + escHtml(op.text) + '</span></div>';
-            newHtml += '<div style="' + lineS + 'background:#1a1215;"><span style="' + lnS + '"></span><span style="' + codeS + '"></span></div>';
-          }
-          oldLn++;
-        } else if (op.type === 'add') {
-          if (isMobile) {
-            unifiedHtml += '<div style="' + lineS + 'background:#0f291a;"><span style="' + lnS + '">+</span><span style="' + codeS + 'color:#34d399;">' + escHtml(op.text) + '</span></div>';
-          } else {
-            oldHtml += '<div style="' + lineS + 'background:#0f1a15;"><span style="' + lnS + '"></span><span style="' + codeS + '"></span></div>';
-            newHtml += '<div style="' + lineS + 'background:#0f291a;"><span style="' + lnS + '">' + newLn + '</span><span style="' + codeS + 'color:#34d399;">' + escHtml(op.text) + '</span></div>';
-          }
-          newLn++;
-        }
-        lineIdx++;
-      }
-      if (inChunk) chunkIdx++;
-
-      if (isMobile) {
-        container.innerHTML = hdr
-          + '<div class="diff-unified" style="flex:1;overflow:auto;min-height:0;-webkit-overflow-scrolling:touch;background:var(--bg-primary);">'
-          + unifiedHtml + '</div>';
-      } else {
-        container.innerHTML = hdr
-          + '<div style="display:flex;flex:1;min-height:0;overflow:hidden;">'
-          + '<div class="diff-left" style="flex:1;overflow:auto;border-right:1px solid var(--border);background:var(--bg-primary);">'
-          + '<div style="padding:4px 8px;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:var(--text-muted);background:var(--bg-tertiary);border-bottom:1px solid var(--border-subtle);position:sticky;top:0;z-index:1;">Original</div>'
-          + oldHtml + '</div>'
-          + '<div class="diff-right" style="flex:1;overflow:auto;background:var(--bg-primary);">'
-          + '<div style="padding:4px 8px;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:var(--text-muted);background:var(--bg-tertiary);border-bottom:1px solid var(--border-subtle);position:sticky;top:0;z-index:1;">Modified</div>'
-          + newHtml + '</div>'
-          + '</div>';
-      }
-
-      // Scroll container for chunk navigation (scoped to this window)
-      const scrollEl = isMobile
-        ? container.querySelector('.diff-unified')
-        : container.querySelector('.diff-left');
-
-      // Sync scroll (desktop only)
-      if (!isMobile) {
-        const left = container.querySelector('.diff-left');
-        const right = container.querySelector('.diff-right');
-        let syncing = false;
-        left.addEventListener('scroll', () => { if (!syncing) { syncing = true; right.scrollTop = left.scrollTop; syncing = false; } });
-        right.addEventListener('scroll', () => { if (!syncing) { syncing = true; left.scrollTop = right.scrollTop; syncing = false; } });
-      }
-
-      // Chunk navigation
-      function scrollToChunk(idx) {
-        if (idx < 0 || idx >= chunkLinePositions.length || !scrollEl) return;
-        const pos = chunkLinePositions[idx] * lineH + idx * 22 + (isMobile ? 0 : 28);
-        scrollEl.scrollTop = pos;
-      }
-      container.querySelector('.diff-prev').onclick = () => {
-        if (!chunks.length) return;
-        currentChunkIdx = Math.max(0, currentChunkIdx - 1);
-        container.querySelector('.diff-counter').textContent = (currentChunkIdx + 1) + '/' + chunks.length;
-        scrollToChunk(currentChunkIdx);
-      };
-      container.querySelector('.diff-next').onclick = () => {
-        if (!chunks.length) return;
-        currentChunkIdx = Math.min(chunks.length - 1, currentChunkIdx + 1);
-        container.querySelector('.diff-counter').textContent = (currentChunkIdx + 1) + '/' + chunks.length;
-        scrollToChunk(currentChunkIdx);
-      };
-
-      // Store diff + chunk data for stage-chunk action
-      container._diffData = { oldLines, newLines, diff, chunks, file };
-    }
-
-    async function stageChunk(win, chunkIdx) {
-      const container = win && win.querySelector ? win.querySelector('.fe-content') : null;
-      const data = container && container._diffData;
-      if (!data) { toast('No diff data', 'error'); return; }
-      const { oldLines, diff, chunks, file } = data;
-      const chunk = chunks[chunkIdx];
-      if (!chunk) { toast('Invalid chunk', 'error'); return; }
-
-      // Build a unified diff patch for this chunk
-      // We need to figure out the old/new line numbers at the chunk start
-      let oLn = 1, nLn = 1;
-      let idx = 0;
-      for (const op of diff) {
-        if (idx >= chunk.startLine) break;
-        if (op.type === 'equal') { oLn++; nLn++; }
-        else if (op.type === 'remove') { oLn++; }
-        else if (op.type === 'add') { nLn++; }
-        idx++;
-      }
-
-      let patchBody = '';
-      let removedCount = 0, addedCount = 0, contextBefore = 0, contextAfter = 0;
-      // Add up to 3 context lines before
-      const ctxStart = Math.max(0, chunk.startLine - 3);
-      for (let i = ctxStart; i < chunk.startLine; i++) {
-        if (diff[i] && diff[i].type === 'equal') {
-          patchBody += ' ' + diff[i].text + '\\n';
-          contextBefore++;
-        }
-      }
-      // Add chunk ops
-      for (const op of chunk.ops) {
-        if (op.type === 'remove') { patchBody += '-' + op.text + '\\n'; removedCount++; }
-        else if (op.type === 'add') { patchBody += '+' + op.text + '\\n'; addedCount++; }
-      }
-      // Add up to 3 context lines after
-      for (let i = chunk.endLine; i < Math.min(diff.length, chunk.endLine + 3); i++) {
-        if (diff[i] && diff[i].type === 'equal') {
-          patchBody += ' ' + diff[i].text + '\\n';
-          contextAfter++;
-        }
-      }
-
-      const startOld = oLn - contextBefore;
-      const startNew = nLn - contextBefore;
-      const countOld = contextBefore + removedCount + contextAfter;
-      const countNew = contextBefore + addedCount + contextAfter;
-      const hunkHeader = '@@ -' + startOld + ',' + countOld + ' +' + startNew + ',' + countNew + ' @@\\n';
-      const patch = 'diff --git a/' + file + ' b/' + file + '\\n--- a/' + file + '\\n+++ b/' + file + '\\n' + hunkHeader + patchBody;
-
-      try {
-        const res = await apiFetch('/api/git/stageHunk', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ project: currentProject, patch }),
-        });
-        const d = await res.json();
-        if (d.ok) {
-          toast('Chunk ' + (chunkIdx + 1) + ' staged', 'success');
-          // Highlight the staged chunk
-          const btn = container.querySelector('[data-cidx="' + chunkIdx + '"]');
-          if (btn) { btn.textContent = 'Staged'; btn.disabled = true; btn.style.color = 'var(--text-muted)'; btn.style.borderColor = 'var(--border)'; }
-          loadGitInfo();
-        } else {
-          toast('Stage failed: ' + (d.error || 'unknown'), 'error');
-        }
-      } catch (err) {
-        toast('Error: ' + err.message, 'error');
-      }
-    }
-
-    // Word-level diff: returns HTML with only changed parts highlighted
-    function wordDiffHtml(oldText, newText, removeColor, addColor) {
-      // Tokenize into words and whitespace
-      const tokenize = s => s.match(/\\S+|\\s+/g) || [''];
-      const oldToks = tokenize(oldText);
-      const newToks = tokenize(newText);
-      const N = oldToks.length, M = newToks.length;
-      // LCS on tokens
-      const dp = Array.from({ length: N + 1 }, () => new Uint16Array(M + 1));
-      for (let i = 1; i <= N; i++)
-        for (let j = 1; j <= M; j++)
-          dp[i][j] = oldToks[i-1] === newToks[j-1] ? dp[i-1][j-1] + 1 : Math.max(dp[i-1][j], dp[i][j-1]);
-      // Backtrack
-      const ops = [];
-      let i = N, j = M;
-      while (i > 0 || j > 0) {
-        if (i > 0 && j > 0 && oldToks[i-1] === newToks[j-1]) {
-          ops.push({ type: 'eq', old: oldToks[i-1], new: newToks[j-1] }); i--; j--;
-        } else if (j > 0 && (i === 0 || dp[i][j-1] >= dp[i-1][j])) {
-          ops.push({ type: 'add', old: '', new: newToks[j-1] }); j--;
-        } else {
-          ops.push({ type: 'del', old: oldToks[i-1], new: '' }); i--;
-        }
-      }
-      ops.reverse();
-      // Build HTML for old and new sides
-      let oldH = '', newH = '';
-      for (const o of ops) {
-        if (o.type === 'eq') { oldH += escHtml(o.old); newH += escHtml(o.new); }
-        else if (o.type === 'del') { oldH += '<span style="background:' + removeColor + ';border-radius:2px;">' + escHtml(o.old) + '</span>'; }
-        else if (o.type === 'add') { newH += '<span style="background:' + addColor + ';border-radius:2px;">' + escHtml(o.new) + '</span>'; }
-      }
-      return { oldHtml: oldH, newHtml: newH };
-    }
-
-    // Line diff via Myers' O(ND) algorithm. Fast for similar files (cost scales
-    // with the number of differences, not file size), and — unlike the old LCS
-    // table with its 10k-line cap — it never falls back to "whole file removed +
-    // re-added" on large files. Common prefix/suffix are trimmed first.
-    function myersMiddle(a, b) {
-      const N = a.length, M = b.length;
-      const ops = [];
-      if (N === 0 && M === 0) return ops;
-      if (N === 0) { for (const l of b) ops.push({ type: 'add', text: l }); return ops; }
-      if (M === 0) { for (const l of a) ops.push({ type: 'remove', text: l }); return ops; }
-      const max = N + M;
-      const v = {}; v[1] = 0;
-      const trace = [];
-      let reached = -1;
-      for (let d = 0; d <= max; d++) {
-        trace.push(Object.assign({}, v));
-        for (let k = -d; k <= d; k += 2) {
-          let x;
-          if (k === -d || (k !== d && (v[k - 1] ?? -1) < (v[k + 1] ?? -1))) x = (v[k + 1] ?? 0);
-          else x = (v[k - 1] ?? 0) + 1;
-          let y = x - k;
-          while (x < N && y < M && a[x] === b[y]) { x++; y++; }
-          v[k] = x;
-          if (x >= N && y >= M) { reached = d; break; }
-        }
-        if (reached !== -1) break;
-      }
-      let x = N, y = M;
-      for (let d = reached; d > 0; d--) {
-        const vp = trace[d];
-        const k = x - y;
-        let pk;
-        if (k === -d || (k !== d && (vp[k - 1] ?? -1) < (vp[k + 1] ?? -1))) pk = k + 1;
-        else pk = k - 1;
-        const px = (vp[pk] ?? 0), py = px - pk;
-        while (x > px && y > py) { ops.push({ type: 'equal', text: a[x - 1] }); x--; y--; }
-        if (x === px) { ops.push({ type: 'add', text: b[y - 1] }); y--; }
-        else { ops.push({ type: 'remove', text: a[x - 1] }); x--; }
-      }
-      while (x > 0 && y > 0) { ops.push({ type: 'equal', text: a[x - 1] }); x--; y--; }
-      while (y > 0) { ops.push({ type: 'add', text: b[y - 1] }); y--; }
-      while (x > 0) { ops.push({ type: 'remove', text: a[x - 1] }); x--; }
-      ops.reverse();
-      return ops;
-    }
-    function simpleDiff(oldLines, newLines) {
-      const a = oldLines, b = newLines;
-      let start = 0;
-      while (start < a.length && start < b.length && a[start] === b[start]) start++;
-      let ea = a.length, eb = b.length;
-      while (ea > start && eb > start && a[ea - 1] === b[eb - 1]) { ea--; eb--; }
-      const ops = [];
-      for (let i = 0; i < start; i++) ops.push({ type: 'equal', text: a[i] });
-      for (const o of myersMiddle(a.slice(start, ea), b.slice(start, eb))) ops.push(o);
-      for (let i = ea; i < a.length; i++) ops.push({ type: 'equal', text: a[i] });
-      return ops;
-    }
-
-    // ─── Files Panel ───
-    // Files browsing uses absolute paths (server resolves them), which lets the
-    // browser go above the project root. The server also returns each entry's
-    // absolute path + breadcrumb segments, so the client does no path math.
-    let filesState = { path: '', root: '', parent: null, inside: true, entries: [], crumbs: [] };
-    let filesSearchQuery = '';
-    let filesSearchResults = null; // null = not searching
-    let _filesSearchTimer = null;
-
-    let filesLoadSeq = 0;
-    async function loadFiles(dir) {
-      if (!currentProject) return;
-      const target = (dir !== undefined && dir !== null) ? dir : (filesState.path || '');
-      // Two loads under way (a tab switch and a folder asked for): the one asked for last is shown, whichever answers last.
-      const seq = ++filesLoadSeq;
-      try {
-        const res = await apiFetch('/api/files/list?project=' + encodeURIComponent(currentProject) + '&dir=' + encodeURIComponent(target));
-        const data = await res.json();
-        if (seq !== filesLoadSeq) return;
-        if (!data.ok) { $('#files-panel').innerHTML = '<div class="git-empty">' + escHtml(data.error || 'Failed') + '</div>'; return; }
-        filesState = { path: data.path, root: data.root, parent: data.parent, inside: data.inside, entries: data.entries || [], crumbs: data.crumbs || [], localShell: data.localShell || null };
-        filesSearchQuery = ''; filesSearchResults = null;
-        if (data.fellBack) toast('That folder no longer exists. Showing ' + (filesBaseName(data.path) || data.path) + ' instead.');
-        renderFilesPanel();
-      } catch (err) {
-        $('#files-panel').innerHTML = '<div class="git-empty">Error: ' + escHtml(err.message) + '</div>';
-      }
-    }
-
-    // Back-compat name (some callers say renderFileList).
-    function renderFileList() { renderFilesPanel(); }
-
-    // Rebuild the whole panel (toolbar + results). The search input is recreated
-    // here, so this is only called on navigation — typing in search updates just
-    // the results container so the input keeps focus.
-    function renderFilesPanel() {
-      const panel = $('#files-panel'); if (!panel) return;
-      let h = '<div class="files-toolbar">';
-      if (filesState.inside) {
-        h += '<input id="files-search" class="files-search" type="text" autocomplete="off" placeholder="Search files & folders\\u2026" value="' + escHtml(filesSearchQuery) + '">';
-      }
-      h += filesBreadcrumbHtml() + '</div><div class="files-results" id="files-results"></div>';
-      panel.innerHTML = h;
-      const si = panel.querySelector('#files-search');
-      if (si) {
-        si.addEventListener('input', () => {
-          filesSearchQuery = si.value;
-          clearTimeout(_filesSearchTimer);
-          _filesSearchTimer = setTimeout(runFilesSearch, 220);
-        });
-        si.addEventListener('keydown', (e) => { if (e.key === 'Escape') { si.value = ''; filesSearchQuery = ''; runFilesSearch(); } });
-        if (filesSearchQuery) si.focus();
-      }
-      renderFilesResults();
-    }
-
-    function filesBreadcrumbHtml() {
-      let crumbs = '';
-      (filesState.crumbs || []).forEach((c, i) => {
-        crumbs += (i ? '<span class="crumb-sep">/</span>' : '') + '<a data-action="files-nav" data-dir="' + escHtml(c.path) + '">' + escHtml(c.name) + '</a>';
+    // ─── The Git tab (app/vendor/crundi-git.js, docs/build/redesign-7b.md 1.1) ───
+    // Mounted once on #git-panel, which the workbench moves between the tab and its panel.
+    let gitTab = null;
+    function gitTabOn() { return !!window.CrundiGit; }
+    function gitCtx() {
+      const D = window.CrundiDS || {};
+      const c = Object.assign(factoryCtx(), {
+        ic: ic,
+        project: () => currentProject || '',
+        root: (alias) => ((projects || []).find(p => p.alias === alias) || {}).path || '',
+        role: () => userRole,
+        caps: () => shlCapsNow || [],
+        canDrag: true,
+        openMenu: (x, y, items) => openCtxMenu(x, y, items),
+        download: (o) => crundiDownload(o),
+        openFile: (p) => { if (currentProject && filesTab()) CrundiFiles.open(currentProject, p); },
+        showInFiles: (p) => { const i = String(p).lastIndexOf('/'); switchTab('files'); const f = filesTab(); if (f) f.openFolder(i > 0 ? String(p).slice(0, i) : ''); },
+        openWindow: (title) => {
+          if (!filesTab()) return null;   // the windows are the Files tab's, one set for the whole page
+          const el = document.createElement('div');
+          el.className = 'ds gt-win';
+          const done = [];
+          const at = String(title || '').lastIndexOf('/');
+          const w = CrundiFiles.openWindow({ title: String(title || 'Changes').slice(at + 1), sub: at > 0 ? String(title).slice(0, at) : '', icon: 'git-compare', body: el,
+            onClose: () => done.splice(0).forEach((fn) => { try { fn(); } catch { /* the tab's own */ } }) });
+          return { el: el, onClose: (fn) => done.push(fn), close: () => w.close() };
+        },
+        wireDrag: (el) => wireDragRefs(el),
+        openTerminal: () => { switchTab('workbench'); addTerminalCell(); },
       });
-      let actions = '';
-      // Something cut or copied, waiting to be pasted: offered here because a
-      // full listing leaves no empty space to right-click.
-      if (filesState.inside && filesClipHere()) {
-        const n = filesClip.paths.length;
-        actions += '<button class="files-act files-paste" data-action="files-paste" title="Paste ' + (n === 1 ? escHtml(filesBaseName(filesClip.paths[0])) : n + ' items') + ' into this folder (' + (filesClip.op === 'cut' ? 'move' : 'copy') + ')">' + ic('clipboard') + '</button>';
+      if (userRole === 'collaborator') {
+        c.collabPush = () => shlCollabAsk('push', null);
+        c.collabMerge = () => shlCollabAsk('merge', null);
       }
-      if (filesState.parent) actions += '<button class="files-act" data-action="files-nav" data-dir="' + escHtml(filesState.parent) + '" title="Up to parent folder">' + ic('arrow-up') + '</button>';
-      if (filesState.inside) actions += '<button class="files-act" data-action="files-new" title="New file" aria-label="New file">' + ic('plus') + '</button>';
-      if (filesState.inside) actions += '<button class="files-act" data-action="files-upload" title="Upload to this folder">' + ic('upload') + '</button>';
-      return '<div class="files-bc"><div class="files-crumbs">' + (crumbs || '<span>—</span>') + '</div><div class="files-bc-actions">' + actions + '</div></div>';
+      if (typeof D.ask === 'function') c.ask = D.ask;
+      if (typeof D.form === 'function') c.form = D.form;
+      return c;
     }
-
-    async function runFilesSearch() {
-      const q = (filesSearchQuery || '').trim();
-      if (!q) { filesSearchResults = null; renderFilesResults(); return; }
-      try {
-        const res = await apiFetch('/api/files/search?project=' + encodeURIComponent(currentProject) + '&q=' + encodeURIComponent(q));
-        const data = await res.json();
-        // Ignore stale responses (user kept typing / cleared).
-        if ((filesSearchQuery || '').trim() !== q) return;
-        filesSearchResults = data.ok ? { entries: data.entries || [], truncated: data.truncated, gitignoreApplied: data.gitignoreApplied } : { entries: [], error: data.error };
-      } catch (err) {
-        filesSearchResults = { entries: [], error: err.message };
+    function gitTabView() {
+      if (!gitTabOn()) return null;
+      if (!gitTab) {
+        const el = document.getElementById('git-panel');
+        if (!el) return null;
+        gitTab = window.CrundiGit.mount(el, gitCtx());
+        // The server's capabilities decide the routes: once they are known, ask again by them.
+        if (shlCapsNow === null) shlCaps.ready().then((c) => { if (c && gitTab) gitTab.store.refresh(); });
       }
-      renderFilesResults();
+      return gitTab;
     }
-
-    function renderFilesResults() {
-      const box = $('#files-results'); if (!box) return;
-      box.innerHTML = filesSearchResults ? searchResultsHtml(filesSearchResults) : fileListHtml(filesState);
-      wireDragRefs(box); // pointer-drag rows onto a terminal/input (works on touch)
-    }
-
-    // A file or folder row. Its actions are in a menu, not a strip of buttons:
-    // right-click (press and hold on a phone), or the "more" button at the end
-    // of the row. A click selects it; a DOUBLE click opens it. It used to open
-    // on a click of its name, which is easy to do by accident on the way to
-    // dragging it or just pointing at it.
-    function fileRowHtml(e, isDir, nameHtml) {
-      return '<div class="file-item ' + (isDir ? 'dir' : 'file') + (filesClip && filesClip.op === 'cut' && filesClip.paths.includes(e.path) ? ' cut' : '') + '" data-fpath="' + escHtml(e.path) + '" data-ftype="' + (isDir ? 'dir' : 'file') + '" data-fname="' + escHtml(e.name) + '"'
-        + ' data-drag-ref="' + escHtml(e.path) + '" data-drag-kind="' + (isDir ? 'folder' : 'file') + '" title="Double-click to open. Right-click for more. Drag onto a terminal to insert its path.">'
-        + '<span class="fi-icon">' + (isDir ? ic('folder') : fileIcon(e.name)) + '</span>'
-        + '<span class="fi-name">' + nameHtml + '</span>'
-        + (isDir ? '' : '<span class="fi-size">' + formatFileSize(e.size) + '</span>')
-        + '<button class="fi-more" data-file-menu="1" title="More" aria-label="More actions" aria-haspopup="menu">' + ic('more') + '</button>'
-        + '</div>';
-    }
-
-    // Directory listing (entries carry absolute .path from the server).
-    function fileListHtml(state) {
-      let html = '<div class="files-list">';
-      if (state.parent) {
-        html += '<div class="file-item dir" data-fpath="' + escHtml(state.parent) + '" data-ftype="dir" data-fup="1" title="Double-click to go up">'
-          + '<span class="fi-icon">' + ic('arrow-up') + '</span><span class="fi-name">..</span></div>';
+    function gitVisible() { const el = document.getElementById('git-panel'); return !!el && el.getClientRects().length > 0; }
+    function gitTabShow() {
+      const v = gitTabView();
+      if (!v) {
+        const el = document.getElementById('git-panel');
+        if (el) el.innerHTML = '<div class="git-empty">The Git tab could not load. Reload the page</div>';
+        return false;
       }
-      for (const e of state.entries) html += fileRowHtml(e, e.type === 'dir', escHtml(e.name));
-      html += '</div>';
-      return html;
+      v.show();
+      return true;
     }
 
-    // Flat search results (each entry carries absolute .path + project-relative .rel).
-    function searchResultsHtml(r) {
-      if (r.error) return '<div class="git-empty">Search error: ' + escHtml(r.error) + '</div>';
-      const note = r.entries.length
-        ? '<div class="files-search-note">' + r.entries.length + (r.truncated ? '+' : '') + ' match' + (r.entries.length === 1 ? '' : 'es')
-            + (r.gitignoreApplied ? ' &middot; gitignored files excluded' : '') + '</div>'
-        : '<div class="git-empty">No matches' + (r.gitignoreApplied ? ' (gitignored files are excluded)' : '') + '</div>';
-      let html = note + '<div class="files-list">';
-      for (const e of r.entries) {
-        const dir = e.rel.includes('/') ? e.rel.slice(0, e.rel.lastIndexOf('/') + 1) : '';
-        html += fileRowHtml(e, e.type === 'dir', (dir ? '<span class="fi-dir">' + escHtml(dir) + '</span>' : '') + escHtml(e.name));
+    // ─── The Files tab and the file windows (app/vendor/crundi-files.js, docs/build/redesign-7b.md 1.1, 7.2) ───
+    // Mounted once on #files-panel, which the workbench moves between the tab and its panel.
+    let filesView = null;
+    function filesCtx() {
+      const git = () => gitTabOn();
+      return Object.assign(factoryCtx(), {
+        project: () => currentProject || '',
+        role: () => userRole,
+        // A file's history and blame are the new Git tab's: without it they are not offered.
+        caps: () => (shlCapsNow || []).filter(c => c !== 'git-graph' || git()),
+        root: (alias) => ((projects || []).find(p => p.alias === alias) || {}).path || '',
+        upload: uploadWithProgress,
+        download: (o) => crundiDownload(o),
+        wireDrag: (el) => wireDragRefs(el),
+        copy: (text, said) => copyText(text, said),
+        openInGit: (path, view, at) => {
+          if (window.CrundiGit && window.CrundiGit.openFile) { window.CrundiGit.openFile(path, view, at); return; }
+          switchTab('git');
+          const v = git() ? gitTabView() : null;
+          if (v) v.openFile(path, view, at);
+        },
+        showTab: () => { if (!filesVisible()) switchTab('files'); },
+      });
+    }
+    function filesVisible() { const el = document.getElementById('files-panel'); return !!el && el.getClientRects().length > 0; }
+    function filesTab() {
+      if (!filesView && window.CrundiFiles) {
+        const el = document.getElementById('files-panel');
+        if (el) filesView = CrundiFiles.mount(el, filesCtx());
+        // What this server can do decides what the menus offer: asked once, drawn again when it is known.
+        if (filesView && shlCapsNow === null) shlCaps.ready().then((c) => { if (c) filesView.changed(); });
       }
-      html += '</div>';
-      return html;
+      return filesView;
     }
-
+    function filesShow() { const v = filesTab(); if (v) v.show(); }
     // ─── Downloads that stay in the app ───
     //
     // A download used to be a link opened in a new tab. In an installed app
@@ -14259,39 +13548,9 @@ ${FACTORY_CSS}
     }
     window.crundiDownload = crundiDownload;
 
-    // ─── Context menu (used by file rows) ───
-    let ctxMenuEl = null;
-    function closeCtxMenu() { if (ctxMenuEl) { ctxMenuEl.remove(); ctxMenuEl = null; } }
-    /** items: [{ label, icon, run, danger }] or '-' for a divider. */
-    function openCtxMenu(x, y, items) {
-      closeCtxMenu();
-      const m = document.createElement('div');
-      m.className = 'ctx-menu';
-      m.setAttribute('role', 'menu');
-      for (const it of items) {
-        if (it === '-') { const hr = document.createElement('div'); hr.className = 'ctx-sep'; m.appendChild(hr); continue; }
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'ctx-item' + (it.danger ? ' danger' : '');
-        b.setAttribute('role', 'menuitem');
-        b.innerHTML = '<span class="ctx-ic">' + (it.icon ? ic(it.icon) : '') + '</span><span></span>';
-        b.lastChild.textContent = it.label;
-        b.addEventListener('click', (e) => { e.stopPropagation(); closeCtxMenu(); try { it.run(); } catch (err) { toast(err.message, 'error'); } });
-        m.appendChild(b);
-      }
-      document.body.appendChild(m);
-      // Kept on screen whichever corner it was asked for in.
-      const r = m.getBoundingClientRect();
-      const vw = window.innerWidth, vh = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
-      m.style.left = Math.max(6, Math.min(x, vw - r.width - 6)) + 'px';
-      m.style.top = Math.max(6, Math.min(y, vh - r.height - 6)) + 'px';
-      ctxMenuEl = m;
-    }
-    document.addEventListener('pointerdown', (e) => { if (ctxMenuEl && !ctxMenuEl.contains(e.target)) closeCtxMenu(); }, true);
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeCtxMenu(); });
-    window.addEventListener('blur', closeCtxMenu);
-    window.addEventListener('resize', closeCtxMenu);
-    document.addEventListener('scroll', closeCtxMenu, true);
+    // ─── Context menu (a file's row, a link, a changed file) ───
+    // The shared menu at the pointer; on a phone it is a sheet. items: [{ label, icon, run, danger }] or '-'.
+    function openCtxMenu(x, y, items, o) { return CrundiDS.menuAt(x, y, items, o); }
 
     // ─── A file dragged in from outside, and frames ───
     // A frame (an embed in a chat, a panel) is its own document: a drag over
@@ -14338,12 +13597,14 @@ ${FACTORY_CSS}
       if (shlBackClose()) return true;
       const zoom = document.querySelector('.wg-zoom');
       if (zoom) { if (zoom._close) zoom._close(); else zoom.remove(); return true; }
-      if (ctxMenuEl) { closeCtxMenu(); return true; }
       const lb = document.getElementById('media-lightbox');
       if (lb && lb.classList.contains('visible')) { closeMediaLightbox(); return true; }
       const fs = document.fullscreenElement || document.webkitFullscreenElement;
       if (fs && fs !== document.documentElement) { if (fs._wgLeaveFull) fs._wgLeaveFull(); else { try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch { /* already out */ } } return true; }
-      if (feWins().length) { feClose(); return true; }
+      if (window.CrundiFiles && CrundiFiles.back()) return true;
+      if (gitVisible()) {   // only the tab on view
+        if (gitTab && gitTab.back && gitTab.back()) return true;
+      }
       if (window.CrundiWhatsNew && window.CrundiWhatsNew.isOpen()) { window.CrundiWhatsNew.close(); return true; }
       const mmHelp = document.getElementById('mm-help-modal');
       if (mmHelp && mmHelp.classList.contains('visible')) { mmHelp.classList.remove('visible'); return true; }
@@ -14369,137 +13630,6 @@ ${FACTORY_CSS}
     });
     document.addEventListener('pointerdown', backArm, true);
     document.addEventListener('keydown', backArm, true);
-
-    // ─── Moving and copying in the Files tab ───
-    // What was cut or copied, until it is pasted once. Kept in the page only:
-    // it names paths in one project, and is dropped after a paste so the same
-    // thing cannot be pasted twice by accident.
-    let filesClip = null;   // { op: 'cut'|'copy', project, paths: [] }
-    function filesBaseName(p) { return String(p || '').split('/').pop().split(String.fromCharCode(92)).pop(); }
-    function filesClipHere() { return !!(filesClip && filesClip.project === currentProject && filesClip.paths.length); }
-    function filesSetClip(op, p) {
-      filesClip = { op, project: currentProject, paths: [p] };
-      // Worded as something waiting, not something done: nothing has moved or been copied yet.
-      toast(filesBaseName(p) + (op === 'cut' ? ' is ready to move.' : ' is ready to copy.') + ' Paste it into a folder.');
-      renderFilesPanel();
-    }
-    async function filesTransfer(op, paths, toDir) {
-      try {
-        const d = await (await apiFetch('/api/files/transfer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ project: currentProject, op, items: paths, to: toDir }) })).json();
-        const did = (d.done || []), bad = (d.failed || []);
-        if (did.length) {
-          const first = did[0];
-          toast((op === 'move' ? 'Moved ' : 'Copied ') + (did.length === 1 ? first.name : did.length + ' items') + (did.length === 1 && first.renamed ? ' (renamed: that name was taken)' : ''), 'success');
-        }
-        if (bad.length || !d.ok) toast((bad[0] && (filesBaseName(bad[0].from) + ': ' + bad[0].error)) || d.error || 'Could not ' + op, 'error');
-        return did.length > 0;
-      } catch (err) { toast(err.message, 'error'); return false; }
-      finally { loadFiles(); }
-    }
-    async function filesPaste(toDir) {
-      if (!filesClipHere()) return;
-      const clip = filesClip;
-      filesClip = null;      // one paste only, whatever comes of it
-      await filesTransfer(clip.op === 'cut' ? 'move' : 'copy', clip.paths, toDir);
-    }
-    /** Dropped on a folder: ask which, since a drag does not say. */
-    function filesDropMenu(fromPath, target, x, y) {
-      const name = target.name || filesBaseName(target.path);
-      openCtxMenu(x, y, [
-        { label: 'Move to \u201c' + name + '\u201d', icon: 'scissors', run: () => filesTransfer('move', [fromPath], target.path) },
-        { label: 'Copy to \u201c' + name + '\u201d', icon: 'copy', run: () => filesTransfer('copy', [fromPath], target.path) },
-        '-',
-        { label: 'Cancel', icon: 'x', run: () => {} },
-      ]);
-    }
-
-    function fileRowOpen(row) {
-      if (!row) return;
-      if (row.dataset.ftype === 'dir') loadFiles(row.dataset.fpath);
-      else feOpen(currentProject, row.dataset.fpath);
-    }
-    async function filesShell(act, p) {
-      try {
-        const d = await (await apiFetch('/api/files/shell', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ project: currentProject, file: p, act }) })).json();
-        if (!d.ok) toast(d.error || 'Could not do that', 'error');
-      } catch (err) { toast(err.message, 'error'); }
-    }
-    function openFileMenu(row, x, y) {
-      if (!row || row.dataset.fup) return;
-      const p = row.dataset.fpath, isDir = row.dataset.ftype === 'dir', name = row.dataset.fname || '';
-      document.querySelectorAll('.file-item.sel').forEach(n => n.classList.remove('sel'));
-      row.classList.add('sel');
-      const items = [{ label: 'Open', icon: isDir ? 'folder' : 'file', run: () => fileRowOpen(row) }];
-      if (!isDir && feIsSourcePreview(name)) items.push({ label: 'Edit the source', icon: 'pencil', run: () => feOpen(currentProject, p, { asSource: true }) });
-      // On a folder: inside it. On a file: beside it (a search lists files
-      // from other folders, so its own folder is taken from its path).
-      items.push('-');
-      items.push({ label: 'New file', icon: 'plus', run: () => filesNewFile(isDir ? p : (filesSearchResults ? filesParentOf(p) : filesState.path)) });
-      // Only where this page is on the machine Crundi runs on (server decides).
-      const sh = filesState.localShell;
-      if (sh) {
-        items.push('-');
-        if (!isDir) items.push({ label: 'Open externally', icon: 'external-link', run: () => filesShell('open', p) });
-        items.push({ label: isDir ? 'Open in ' + sh.fileManager : 'Reveal in ' + sh.fileManager, icon: 'folder', run: () => filesShell(isDir ? 'open' : 'reveal', p) });
-      }
-      items.push('-');
-      items.push({ label: 'Cut', icon: 'scissors', run: () => filesSetClip('cut', p) });
-      items.push({ label: 'Copy', icon: 'copy', run: () => filesSetClip('copy', p) });
-      // Paste goes INTO a folder, never over a file. On a file row it means
-      // the folder being looked at; a folder row offers both that and itself.
-      if (filesClipHere()) {
-        const what = filesClip.paths.length === 1 ? '' : ' ' + filesClip.paths.length + ' items';
-        if (isDir) items.push({ label: 'Paste' + what + ' inside \u201c' + name + '\u201d', icon: 'clipboard', run: () => filesPaste(p) });
-        if (filesState.inside) items.push({ label: 'Paste' + what + (isDir ? ' in the current folder' : ' here'), icon: 'clipboard', run: () => filesPaste(filesState.path) });
-      }
-      items.push('-');
-      items.push({ label: 'Copy path', icon: 'copy', run: () => filesCopyPath(p) });
-      if (!isDir) items.push({ label: 'Download', icon: 'download', run: () => filesDownload(p) });
-      items.push('-');
-      items.push({ label: 'Delete', icon: 'trash', danger: true, run: () => filesDelete(p) });
-      openCtxMenu(x, y, items);
-    }
-    // One set of listeners for every file row, in the tab and in a workbench pane.
-    document.addEventListener('click', (e) => {
-      const row = e.target.closest && e.target.closest('.file-item[data-fpath]');
-      if (!row) return;
-      if (e.target.closest('[data-file-menu]')) {
-        e.stopPropagation();
-        const r = e.target.closest('[data-file-menu]').getBoundingClientRect();
-        openFileMenu(row, r.right - 4, r.bottom + 2);
-        return;
-      }
-      document.querySelectorAll('.file-item.sel').forEach(n => { if (n !== row) n.classList.remove('sel'); });
-      row.classList.add('sel');
-      // A finger has no double click: one tap opens, as it always did there.
-      // (pointerType is on the click event in every current browser.)
-      // Where the click does not say what made it, a device with no hover is a touch one.
-      const byTouch = e.pointerType ? (e.pointerType === 'touch' || e.pointerType === 'pen') : (window.matchMedia && window.matchMedia('(hover: none)').matches);
-      if (byTouch) fileRowOpen(row);
-    });
-    document.addEventListener('dblclick', (e) => {
-      const row = e.target.closest && e.target.closest('.file-item[data-fpath]');
-      if (!row || e.target.closest('[data-file-menu]')) return;
-      e.preventDefault();
-      fileRowOpen(row);
-    });
-    document.addEventListener('contextmenu', (e) => {
-      const row = e.target.closest && e.target.closest('.file-item[data-fpath]');
-      if (!row) { if (e.target.closest && e.target.closest('#files-results')) openFilesSpaceMenu(e); return; }
-      if (row.dataset.fup) return;
-      e.preventDefault();
-      if (ctxMenuEl) return;   // a press-and-hold already opened it
-      openFileMenu(row, e.clientX, e.clientY);
-    });
-    /** Right-click on the list but not on a row: the folder being looked at. */
-    function openFilesSpaceMenu(e) {
-      if (!filesState.inside) return;
-      e.preventDefault();
-      if (ctxMenuEl) return;
-      const items = [{ label: 'New file', icon: 'plus', run: () => filesNewFile(filesState.path) }];
-      if (filesClipHere()) items.push('-', { label: 'Paste' + (filesClip.paths.length === 1 ? '' : ' ' + filesClip.paths.length + ' items') + ' here', icon: 'clipboard', run: () => filesPaste(filesState.path) });
-      openCtxMenu(e.clientX, e.clientY, items);
-    }
 
     // Links anywhere in the app: a chat reply, a note, a kanban card.
     //   Mouse: right-click gives Open / Copy link (the desktop app had no menu
@@ -14529,7 +13659,7 @@ ${FACTORY_CSS}
     }
     function webLinkOf(e) {
       const a = e.target.closest && e.target.closest('a[href]');
-      if (!a || a.hasAttribute('download') || e.target.closest('.file-item') || e.target.closest('.ctx-menu')) return null;
+      if (!a || a.hasAttribute('download') || e.target.closest('.fl-f, .ds-menu')) return null;
       const raw = a.getAttribute('href') || '';
       if (raw.indexOf('http://') !== 0 && raw.indexOf('https://') !== 0) return null;
       return a;
@@ -14558,462 +13688,6 @@ ${FACTORY_CSS}
       const r = a.getBoundingClientRect();
       openLinkMenu(a, e.clientX || r.left, (e.clientY || r.bottom) + 10);
     }, true);
-
-    function filesUpload() {
-      const input = document.createElement('input');
-      input.type = 'file';
-      input.multiple = true;
-      input.onchange = async () => {
-        for (const file of input.files) {
-          const reader = new FileReader();
-          reader.onload = async () => {
-            const base64 = reader.result.split(',')[1];
-            try {
-              const res = await apiFetch('/api/files/upload', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ project: currentProject, dir: filesState.path, name: file.name, data: base64 }),
-              });
-              const d = await res.json();
-              if (d.ok) toast('Uploaded ' + file.name, 'success');
-              else toast('Upload failed: ' + (d.error || 'unknown'), 'error');
-              loadFiles();
-            } catch (err) { toast('Error: ' + err.message, 'error'); }
-          };
-          reader.readAsDataURL(file);
-        }
-      };
-      input.click();
-    }
-
-    function filesDownload(relPath) {
-      // The last part of the path, whichever way its slashes lean. (No regex
-      // here on purpose: a backslash in one does not survive this template.)
-      const name = String(relPath || '').split('/').pop().split(String.fromCharCode(92)).pop() || 'download';
-      crundiDownload({ url: '/api/files/download?project=' + encodeURIComponent(currentProject) + '&file=' + encodeURIComponent(relPath), name, size: 0 });
-    }
-
-    function filesCopyPath(p) {
-      // Files-panel rows carry absolute paths already; only resolve if relative.
-      const abs = /^([a-zA-Z]:[\\\\/]|[\\\\/])/.test(p) ? p : absProjectPath(p);
-      navigator.clipboard.writeText(abs).then(
-        () => toast('Path copied'),
-        () => toast('Copy failed', 'error')
-      );
-    }
-
-    async function filesDelete(relPath) {
-      const name = relPath.split('/').pop();
-      if (!confirm('Delete "' + name + '"?\\n\\nThis permanently removes it from disk and cannot be undone.')) return;
-      try {
-        const res = await apiFetch('/api/files/delete', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ project: currentProject, file: relPath }),
-        });
-        const data = await res.json();
-        if (!data.ok) { toast('Delete failed: ' + (data.error || 'unknown'), 'error'); return; }
-        toast('Deleted ' + name, 'success');
-        loadFiles();
-      } catch (err) { toast('Delete failed: ' + err.message, 'error'); }
-    }
-
-    // ─── New file ───
-    // One name in a folder, not a path. Mirrored on the server, which also
-    // refuses a name that is already taken (it never overwrites).
-    function filesNewFileNameError(name) {
-      const bs = String.fromCharCode(92);
-      if (!name) return 'Enter a name';
-      if (name.indexOf('/') >= 0 || name.indexOf(bs) >= 0) return 'A name cannot contain / or ' + bs;
-      if (name === '.' || name === '..') return 'That name is not allowed';
-      return '';
-    }
-    function filesParentOf(p) {
-      const s = String(p || ''), i = Math.max(s.lastIndexOf('/'), s.lastIndexOf(String.fromCharCode(92)));
-      return i > 0 ? s.slice(0, i) : (i === 0 ? s.slice(0, 1) : filesState.path);
-    }
-    async function filesNewFile(dir) {
-      const raw = await askText({ title: 'New file', label: 'File name', okLabel: 'Create' });
-      if (raw === null || raw === undefined) return;
-      const name = String(raw).trim();
-      const bad = filesNewFileNameError(name);
-      if (bad) { toast('New file failed: ' + bad, 'error'); return; }
-      if (dir === filesState.path && (filesState.entries || []).some(en => en.name === name)) { toast('New file failed: \u201c' + name + '\u201d already exists', 'error'); return; }
-      try {
-        const res = await apiFetch('/api/files/create', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ project: currentProject, dir, name }),
-        });
-        let d = {};
-        try { d = await res.json(); } catch { /* not JSON */ }
-        if (res.status === 404 && d.error === 'Not found') { toast('New file is not supported by this server', 'error'); return; }
-        if (!d.ok) { toast('New file failed: ' + (d.error || 'unknown'), 'error'); return; }
-        toast('Created ' + name, 'success');
-        loadFiles();
-        feOpen(currentProject, d.path);
-      } catch (err) { toast('New file failed: ' + err.message, 'error'); }
-    }
-
-    function formatFileSize(bytes) {
-      if (!bytes) return '';
-      if (bytes < 1024) return bytes + ' B';
-      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
-      return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
-    }
-
-    // ─── File Icons ───
-    function fileIcon(name) {
-      const ext = name.includes('.') ? name.slice(name.lastIndexOf('.')).toLowerCase() : '';
-      const base = name.toLowerCase();
-      if (base === 'dockerfile' || base.startsWith('dockerfile.')) return '<span style="color:#2496ed">' + ic('docker') + '</span>';
-      if (base === '.gitignore' || base === '.gitattributes') return '<span style="color:#f1502f">' + ic('file') + '</span>';
-      if (base === 'package.json' || base === 'package-lock.json') return '<span style="color:#cb3837">npm</span>';
-      if (base === '.env' || base.startsWith('.env.')) return '<span style="color:#ecd53f">' + ic('lock') + '</span>';
-      const icons = {
-        '.js': '<span style="color:#f7df1e">JS</span>',
-        '.mjs': '<span style="color:#f7df1e">JS</span>',
-        '.cjs': '<span style="color:#f7df1e">JS</span>',
-        '.ts': '<span style="color:#3178c6">TS</span>',
-        '.tsx': '<span style="color:#3178c6">TX</span>',
-        '.jsx': '<span style="color:#61dafb">JX</span>',
-        '.json': '<span style="color:#a8a8a2">{}</span>',
-        '.html': '<span style="color:#e34c26">\\u25C7</span>',
-        '.css': '<span style="color:#264de4">#</span>',
-        '.scss': '<span style="color:#cd6799">#</span>',
-        '.py': '<span style="color:#3776ab">PY</span>',
-        '.go': '<span style="color:#00add8">Go</span>',
-        '.rs': '<span style="color:#dea584">RS</span>',
-        '.java': '<span style="color:#f89820">JV</span>',
-        '.c': '<span style="color:#555">C</span>',
-        '.cpp': '<span style="color:#659ad2">C+</span>',
-        '.h': '<span style="color:#555">H</span>',
-        '.sh': '<span style="color:#4eaa25">$_</span>',
-        '.ps1': '<span style="color:#012456">PS</span>',
-        '.sql': '<span style="color:#e38c00">DB</span>',
-        '.md': '<span style="color:#519aba">M\\u2193</span>',
-        '.yaml': '<span style="color:#cb171e">YML</span>',
-        '.yml': '<span style="color:#cb171e">YML</span>',
-        '.xml': '<span style="color:#e37933">XML</span>',
-        '.svg': '<span style="color:#ffb13b">' + ic('image') + '</span>',
-        '.png': ic('image'), '.jpg': ic('image'), '.jpeg': ic('image'), '.gif': ic('image'), '.webp': ic('image'),
-        '.zip': ic('archive'), '.tar': ic('archive'), '.gz': ic('archive'),
-        '.pdf': '<span style="color:#e5252a">' + ic('file-text') + '</span>',
-        '.lock': '<span style="color:#ecd53f">' + ic('lock') + '</span>',
-        '.log': ic('list'),
-        '.vue': '<span style="color:#42b883">V</span>',
-        '.svelte': '<span style="color:#ff3e00">S</span>',
-      };
-      return icons[ext] || ic('file');
-    }
-
-    // ─── File Editor (multi-window manager) ───
-    // Desktop: multiple floating, draggable, resizable windows with edge-snap and
-    // tile/grid/cascade. Mobile: a single full-screen window (opening replaces).
-    // Per-window state lives on el._fe = { project, file, original, readOnly, view, kind }.
-    const FE_IMAGE_EXTS = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'ico', 'svg', 'avif'];
-    // Previewable, but the file on disk is source you can meaningfully edit —
-    // an SVG renders as a picture yet is XML. These get an explicit Edit button
-    // in the explorer; a plain click still previews, which is what you want far
-    // more often. Anything added here needs to be BOTH in a preview list above
-    // and genuinely text.
-    const FE_SOURCE_PREVIEW_EXTS = ['svg'];
-    function feIsSourcePreview(name) {
-      const ext = (name.includes('.') ? name.slice(name.lastIndexOf('.') + 1) : '').toLowerCase();
-      return FE_SOURCE_PREVIEW_EXTS.includes(ext);
-    }
-    function feMobile() { return window.innerWidth <= 768; }
-    let feZ = 2100, feFront = null, feCascade = 0;
-    function feOverlay() { return document.getElementById('file-editor'); }
-    function feWins() { return [...document.querySelectorAll('.fe-window')]; }
-    function feSyncOverlay() {
-      const o = feOverlay(); if (!o) return;
-      const has = feWins().length > 0;
-      o.classList.toggle('visible', has);
-      o.classList.toggle('has-windows', has);
-      if (!has) feFront = null;
-    }
-    function feBringFront(win) { if (win) { win.style.zIndex = String(++feZ); feFront = win; } }
-    function feFocusedWin() { return (feFront && feFront.isConnected) ? feFront : (feWins().slice(-1)[0] || null); }
-
-    function feNewWindow(opts = {}) {
-      if (feMobile()) {
-        let w = feWins()[0];
-        if (!w) w = feBuildWindow(opts); else feResetWinContent(w);
-        feSyncOverlay();
-        return w;
-      }
-      const w = feBuildWindow(opts);
-      feSyncOverlay();
-      return w;
-    }
-    function feBuildWindow(opts) {
-      const o = feOverlay();
-      const w = document.createElement('div');
-      w.className = 'fe-window'; w.dataset.fewin = genLocalId();
-      w._fe = { project: '', file: '', original: '', readOnly: false, view: null, kind: opts.kind || 'edit' };
-      w.innerHTML = '<div class="fe-header">'
-        + '<span class="fe-path"></span>'
-        + '<button class="fe-expand" title="Expand / restore">' + ic('maximize') + '</button>'
-        + '<button class="save fe-save" style="display:none">Save</button>'
-        + '<button class="fe-close">Close</button>'
-        + '</div><div class="fe-content"></div>'
-        + '<div class="fe-resize fe-resize-e"></div>'
-        + '<div class="fe-resize fe-resize-s"></div>'
-        + '<div class="fe-resize fe-resize-se"></div>';
-      o.appendChild(w);
-      if (!feMobile()) {
-        const step = 28, n = (feCascade++ % 6);
-        w.style.top = (54 + n * step) + 'px';
-        w.style.left = (Math.max(40, window.innerWidth * 0.18) + n * step) + 'px';
-        // Pin starting size as explicit px so resize math has a baseline.
-        const r = w.getBoundingClientRect();
-        w.style.width = r.width + 'px'; w.style.height = r.height + 'px';
-      }
-      w.querySelector('.fe-close').addEventListener('click', () => feCloseWin(w));
-      w.querySelector('.fe-save').addEventListener('click', () => feSaveWin(w));
-      w.querySelector('.fe-expand').addEventListener('click', () => feExpandWin(w));
-      w.addEventListener('mousedown', () => feBringFront(w), true);
-      feWireDrag(w);
-      feWireResize(w);
-      feWireArrangeBar();
-      feBringFront(w);
-      return w;
-    }
-    function feResetWinContent(w) {
-      if (w._fe && w._fe.view) { try { w._fe.view.destroy(); } catch { /* ignore */ } w._fe.view = null; }
-      const c = w.querySelector('.fe-content'); if (c) { c._diffData = null; c.innerHTML = ''; }
-    }
-    function feCloseWin(w) {
-      if (!w) return;
-      if (w._fe && w._fe.view) { try { w._fe.view.destroy(); } catch { /* ignore */ } }
-      w.remove();
-      feSyncOverlay();
-    }
-    function feExpandWin(w) { if (w) { w.classList.toggle('maximized'); feBringFront(w); } }
-
-    function feMountEditor(w, content, filePath, readOnly) {
-      const container = w.querySelector('.fe-content');
-      container.innerHTML = '';
-      if (w._fe.view) { try { w._fe.view.destroy(); } catch { /* ignore */ } w._fe.view = null; }
-      if (window.CM) {
-        const extensions = [...window.CM.basicSetup, ...window.CM.getLangExtension(filePath || ''), ...window.CM.oneDark];
-        if (readOnly) {
-          extensions.push(window.CM.EditorState.readOnly.of(true));
-        } else {
-          extensions.push(window.CM.EditorView.updateListener.of((update) => {
-            if (update.docChanged) { const b = w.querySelector('.fe-save'); if (b) b.disabled = (w._fe.view.state.doc.toString() === w._fe.original); }
-          }));
-          extensions.push(window.CM.EditorView.domEventHandlers({ keydown(e) { if (e.key === 's' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); feSaveWin(w); } } }));
-        }
-        w._fe.view = new window.CM.EditorView({ doc: content, extensions, parent: container });
-        if (!readOnly) w._fe.view.focus();
-      } else {
-        const ta = document.createElement('textarea');
-        ta.value = content; ta.readOnly = !!readOnly; ta.spellcheck = false;
-        ta.style.cssText = 'width:100%;height:100%;resize:none;border:none;background:var(--bg-primary);color:var(--text-primary);font-family:var(--mono);font-size:13px;padding:12px;line-height:1.5;outline:none;';
-        container.appendChild(ta);
-      }
-    }
-    function feWinContent(w) {
-      if (w._fe.view) return w._fe.view.state.doc.toString();
-      const ta = w.querySelector('.fe-content textarea'); return ta ? ta.value : '';
-    }
-
-    async function feOpen(project, file, opts) {
-      const ext = (file.includes('.') ? file.slice(file.lastIndexOf('.') + 1) : '').toLowerCase();
-      // asSource skips the preview and goes straight to the editor.
-      if (!(opts && opts.asSource) && (FE_IMAGE_EXTS.includes(ext) || ext === 'pdf')) {
-        return feOpenViewer(project, file, ext);
-      }
-      // Already open on desktop → focus it instead of duplicating.
-      if (!feMobile()) {
-        const ex = feWins().find(w => w._fe && w._fe.kind === 'edit' && w._fe.project === project && w._fe.file === file);
-        if (ex) { feBringFront(ex); return; }
-      }
-      try {
-        const res = await apiFetch('/api/files/read?project=' + encodeURIComponent(project) + '&file=' + encodeURIComponent(file));
-        const data = await res.json();
-        if (!data.ok) { toast(data.error || 'Cannot open file', 'error'); return; }
-        const w = feNewWindow({ kind: 'edit' });
-        Object.assign(w._fe, { project, file, original: data.content, readOnly: false, kind: 'edit' });
-        w.querySelector('.fe-path').textContent = file;
-        const b = w.querySelector('.fe-save'); if (b) { b.disabled = true; b.style.display = ''; }
-        feMountEditor(w, data.content, file, false);
-      } catch (err) { toast('Error: ' + err.message, 'error'); }
-    }
-
-    // Read-only viewer for images / PDFs (served inline via a short-lived token).
-    async function feOpenViewer(project, file, ext) {
-      const w = feNewWindow({ kind: 'view' });
-      Object.assign(w._fe, { project: '', file: '', readOnly: true, kind: 'view' });
-      w.querySelector('.fe-path').textContent = file;
-      const b = w.querySelector('.fe-save'); if (b) b.style.display = 'none';
-      const c = w.querySelector('.fe-content');
-      c.innerHTML = '<div class="fe-loading">Loading\\u2026</div>';
-      try {
-        const r = await apiFetch('/api/files/download-link', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ project, file }) });
-        const d = await r.json();
-        if (!d.ok) { c.innerHTML = '<div class="fe-loading">' + escHtml(d.error || 'Cannot open file') + '</div>'; return; }
-        const u = location.origin + d.url + '?inline=1';
-        c.innerHTML = ext === 'pdf'
-          ? '<iframe class="fe-viewer-frame" src="' + u + '"></iframe>'
-          : '<div class="fe-viewer-img"><img src="' + u + '" alt="' + escHtml(file) + '"></div>';
-      } catch (err) { c.innerHTML = '<div class="fe-loading">Error: ' + escHtml(err.message) + '</div>'; }
-    }
-
-    function feOpenContent(title, content, readOnly) {
-      const w = feNewWindow({ kind: 'content' });
-      Object.assign(w._fe, { project: '', file: '', original: content, readOnly: !!readOnly, kind: 'content' });
-      w.querySelector('.fe-path').textContent = title;
-      const b = w.querySelector('.fe-save'); if (b) b.style.display = readOnly ? 'none' : '';
-      feMountEditor(w, content, title, !!readOnly);
-    }
-
-    async function feSaveWin(w) {
-      if (!w || !w._fe || w._fe.readOnly || !w._fe.project || !w._fe.file) return;
-      const content = feWinContent(w);
-      const b = w.querySelector('.fe-save');
-      try {
-        if (b) { b.disabled = true; b.textContent = 'Saving\\u2026'; }
-        const res = await apiFetch('/api/files/write', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ project: w._fe.project, file: w._fe.file, content }) });
-        const data = await res.json();
-        if (data.ok) { w._fe.original = content; toast('Saved', 'success'); if (b) { b.textContent = 'Saved \\u2713'; setTimeout(() => { b.textContent = 'Save'; b.disabled = true; }, 1500); } }
-        else { toast('Save failed: ' + (data.error || 'unknown'), 'error'); if (b) { b.textContent = 'Save'; b.disabled = false; } }
-      } catch (err) { toast('Error: ' + err.message, 'error'); if (b) { b.textContent = 'Save'; b.disabled = false; } }
-    }
-
-    // Legacy/global helpers act on the focused window (Escape, Ctrl+S).
-    function feClose() { const w = feFocusedWin(); if (w) feCloseWin(w); }
-    function feSave() { const w = feFocusedWin(); if (w) feSaveWin(w); }
-    function feAnyOpen() { return feWins().length > 0; }
-    window.feClose = feClose; window.feSave = feSave;
-
-    // ── Drag + edge-snap (desktop) ──
-    // Editor windows stay below this Y (px). The web UI runs in an iframe under a
-    // 32px OS title bar (an app-region drag region); keeping windows — and their
-    // header, hence the drag pointer — clear of the top avoids Windows hijacking
-    // the gesture into a full-app move. Matches --topbar-height (48px).
-    const FE_TOP = 48;
-    function feSnapRect(zone) {
-      const vw = window.innerWidth, vh = window.innerHeight, top = FE_TOP, h = vh - FE_TOP - 4, w2 = vw / 2, hh = (h / 2) - 2;
-      const R = { left: { left: 4, top, width: w2 - 6, height: h }, right: { left: w2 + 2, top, width: w2 - 6, height: h },
-        max: { left: 4, top, width: vw - 8, height: h },
-        tl: { left: 4, top, width: w2 - 6, height: hh }, tr: { left: w2 + 2, top, width: w2 - 6, height: hh },
-        bl: { left: 4, top: top + h / 2 + 2, width: w2 - 6, height: hh }, br: { left: w2 + 2, top: top + h / 2 + 2, width: w2 - 6, height: hh } };
-      return R[zone] || null;
-    }
-    function feZoneAt(x, y) {
-      const vw = window.innerWidth, vh = window.innerHeight, E = 36;
-      const l = x < E, r = x > vw - E, t = y < E, b = y > vh - E;
-      if (t && l) return 'tl'; if (t && r) return 'tr'; if (b && l) return 'bl'; if (b && r) return 'br';
-      if (l) return 'left'; if (r) return 'right'; if (t) return 'max';
-      return null;
-    }
-    function feApplyRect(w, rect) {
-      w.classList.remove('maximized');
-      w.style.left = rect.left + 'px'; w.style.top = rect.top + 'px';
-      w.style.width = rect.width + 'px'; w.style.height = rect.height + 'px';
-    }
-    // NOTE: drag/resize use Pointer Events + setPointerCapture (not mouse events
-    // on document). In the desktop app the webapp runs in an iframe sitting below
-    // a 32px OS title bar that is an app-region drag region. With plain mouse
-    // listeners, dragging a window's header up past the iframe's top edge
-    // leaks the gesture to that title bar and Windows starts moving the WHOLE app.
-    // Capturing the pointer on the header keeps every move/up bound to our element
-    // for the entire gesture, so it never reaches the OS drag region.
-    function feWireDrag(w) {
-      const head = w.querySelector('.fe-header');
-      let sx = 0, sy = 0, ol = 0, ot = 0, dragging = false, zone = null, pid = null;
-      head.addEventListener('pointerdown', (e) => {
-        if (e.target.closest('button') || feMobile() || e.button !== 0) return;
-        feBringFront(w);
-        feShowArrange(); // reveal the Tile/Grid/Cascade bar while moving windows
-        const r = w.getBoundingClientRect();
-        ol = r.left; ot = r.top; sx = e.clientX; sy = e.clientY; dragging = true; pid = e.pointerId;
-        w.classList.remove('maximized');
-        try { head.setPointerCapture(pid); } catch { /* ignore */ }
-        head.addEventListener('pointermove', mv); head.addEventListener('pointerup', up); head.addEventListener('pointercancel', up);
-        e.preventDefault();
-      });
-      function mv(e) {
-        if (!dragging) return;
-        w.style.left = (ol + e.clientX - sx) + 'px';
-        w.style.top = Math.max(FE_TOP, ot + e.clientY - sy) + 'px';
-        zone = feZoneAt(e.clientX, e.clientY);
-        const o = feOverlay(), hint = document.getElementById('fe-snap-hint');
-        if (zone) { const rc = feSnapRect(zone); o.classList.add('snapping'); Object.assign(hint.style, { left: rc.left + 'px', top: rc.top + 'px', width: rc.width + 'px', height: rc.height + 'px' }); }
-        else o.classList.remove('snapping');
-      }
-      function up() {
-        dragging = false;
-        try { head.releasePointerCapture(pid); } catch { /* ignore */ }
-        head.removeEventListener('pointermove', mv); head.removeEventListener('pointerup', up); head.removeEventListener('pointercancel', up);
-        feOverlay().classList.remove('snapping');
-        if (zone) { feApplyRect(w, feSnapRect(zone)); zone = null; }
-        feHideArrangeSoon(); // keep the bar briefly so it stays clickable after a drag
-      }
-    }
-
-    // Custom resize handles (right edge, bottom edge, SE corner). Native CSS
-    // resize is covered by the editor content, so we drive it ourselves. Same
-    // pointer-capture rationale as feWireDrag (avoid leaking to the OS title bar).
-    function feWireResize(w) {
-      w.querySelectorAll('.fe-resize').forEach(handle => {
-        const dir = handle.classList.contains('fe-resize-e') ? 'e' : handle.classList.contains('fe-resize-s') ? 's' : 'se';
-        handle.addEventListener('pointerdown', (e) => {
-          if (feMobile() || e.button !== 0) return;
-          e.preventDefault(); e.stopPropagation();
-          feBringFront(w); w.classList.remove('maximized');
-          const r = w.getBoundingClientRect();
-          const sx = e.clientX, sy = e.clientY, sw = r.width, sh = r.height, pid = e.pointerId;
-          w.style.left = r.left + 'px'; w.style.top = r.top + 'px'; // pin origin
-          const MINW = 360, MINH = 200;
-          try { handle.setPointerCapture(pid); } catch { /* ignore */ }
-          const mv = (ev) => {
-            if (dir === 'e' || dir === 'se') w.style.width = Math.max(MINW, sw + ev.clientX - sx) + 'px';
-            if (dir === 's' || dir === 'se') w.style.height = Math.max(MINH, sh + ev.clientY - sy) + 'px';
-          };
-          const up = () => {
-            try { handle.releasePointerCapture(pid); } catch { /* ignore */ }
-            handle.removeEventListener('pointermove', mv); handle.removeEventListener('pointerup', up); handle.removeEventListener('pointercancel', up);
-          };
-          handle.addEventListener('pointermove', mv); handle.addEventListener('pointerup', up); handle.addEventListener('pointercancel', up);
-        });
-      });
-    }
-
-    // Arrange bar visibility — shown only while dragging a window, with a short
-    // linger afterwards so its buttons stay clickable.
-    let feArrangeTimer = null;
-    function feShowArrange() { const o = feOverlay(); if (o) o.classList.add('show-arrange'); clearTimeout(feArrangeTimer); }
-    function feHideArrangeSoon(ms = 3500) { clearTimeout(feArrangeTimer); feArrangeTimer = setTimeout(() => { const o = feOverlay(); if (o) o.classList.remove('show-arrange'); }, ms); }
-    let feArrangeBarWired = false;
-    function feWireArrangeBar() {
-      if (feArrangeBarWired) return; const bar = document.getElementById('fe-arrange'); if (!bar) return;
-      feArrangeBarWired = true;
-      bar.addEventListener('mouseenter', feShowArrange);
-      bar.addEventListener('mouseleave', () => feHideArrangeSoon(1200));
-    }
-
-    // ── Arrange: tile / grid / cascade ──
-    function feArrange(mode) {
-      const wins = feWins(); if (!wins.length || feMobile()) return;
-      feShowArrange(); feHideArrangeSoon(); // keep the bar up briefly after a click
-      const vw = window.innerWidth, vh = window.innerHeight, top = FE_TOP, gap = 6, h = vh - FE_TOP - 4;
-      wins.forEach(w => w.classList.remove('maximized'));
-      if (mode === 'cascade') {
-        const dw = Math.min(900, vw * 0.7), dh = Math.min(vh * 0.7, 760);
-        wins.forEach((w, i) => { const off = 28 * (i % 8); feApplyRect(w, { left: 40 + off, top: FE_TOP + off, width: dw, height: dh }); });
-      } else if (mode === 'tile') {
-        const n = wins.length, cw = (vw - gap) / n;
-        wins.forEach((w, i) => feApplyRect(w, { left: gap / 2 + i * cw, top, width: cw - gap, height: h }));
-      } else if (mode === 'grid') {
-        const n = wins.length, cols = Math.ceil(Math.sqrt(n)), rows = Math.ceil(n / cols);
-        const cw = (vw - gap) / cols, ch = (h - gap * (rows - 1)) / rows;
-        wins.forEach((w, i) => { const c = i % cols, r = Math.floor(i / cols); feApplyRect(w, { left: gap / 2 + c * cw, top: top + r * (ch + gap), width: cw - gap, height: ch }); });
-      }
-    }
 
     // ─── Services ───
     // How a port is exposed is a property of the port, not of the service, so
@@ -18643,9 +17317,6 @@ ${FACTORY_CSS}
 
     // ─── Event Delegation ───
     document.addEventListener('click', (e) => {
-      // File-editor window arrange controls (tile / grid / cascade)
-      const arrEl = e.target.closest('[data-fe-arrange]');
-      if (arrEl) { feArrange(arrEl.dataset.feArrange); return; }
       // Tab clicks (tolerate clicks on the icon/label inside the button). Only
       // the project's own tab buttons: the browser drawer's tabs carry
       // data-tab too, and taking one for a project tab blanked the page.
@@ -18980,27 +17651,6 @@ ${FACTORY_CSS}
         case 'browser-close': closeBrowserInstance(d.key); break;
         case 'browser-navigate': browserNavigate(d.key); break;
         case 'browser-screenshot': browserScreenshot(d.key); break;
-        // Git actions
-        case 'diff-stage-chunk': stageChunk(e.target.closest('.fe-window'), parseInt(d.cidx)); break;
-        case 'git-stage': gitStage(d.file); break;
-        case 'git-unstage': gitUnstage(d.file); break;
-        case 'git-stage-all': gitStageAll(); break;
-        case 'git-unstage-all': gitUnstageAll(); break;
-        case 'git-discard': gitDiscard(d.file); break;
-        case 'git-commit': gitCommit(); break;
-        case 'git-push': gitPush(); break;
-        case 'git-pull': gitPull(); break;
-        case 'git-diff': gitViewDiff(d.file, d.cached === '1'); break;
-        // Files actions
-        case 'files-nav': loadFiles(d.dir); break;
-        case 'files-open': feOpen(currentProject, d.file); break;
-        case 'files-edit': feOpen(currentProject, d.file, { asSource: true }); break;
-        case 'files-upload': filesUpload(); break;
-        case 'files-new': filesNewFile(filesState.path); break;
-        case 'files-paste': filesPaste(filesState.path); break;
-        case 'files-download': filesDownload(d.file); break;
-        case 'files-copy-path': filesCopyPath(d.file); break;
-        case 'files-delete': filesDelete(d.file); break;
         case 'term-select': if (d.tid) termToggleSelect(d.tid); break;
         case 'term-scroll-bottom': { const v = d.tid && termViews.get(d.tid); if (v) v.term.scrollToBottom(); break; }
         case 'term-send': termSendInput(d.tid); break;
@@ -19349,13 +17999,12 @@ ${FACTORY_CSS}
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         hideAddModal();
-        feClose();
+        // A menu, a question or the editor's own search took this Esc already.
+        if (!e.defaultPrevented && window.CrundiFiles) CrundiFiles.closeTop();
         $('#import-dialog').classList.remove('visible');
       }
-      // Ctrl+S in file editor
-      if (e.key === 's' && (e.ctrlKey || e.metaKey) && $('#file-editor').classList.contains('visible')) {
-        e.preventDefault(); feSave();
-      }
+      // Ctrl S saves the file in front (in the text itself the editor has done it).
+      if (e.key === 's' && (e.ctrlKey || e.metaKey) && !e.defaultPrevented && window.CrundiFiles && CrundiFiles.saveTop()) e.preventDefault();
       if (e.key === 'Enter' && $('#add-project-modal').classList.contains('visible')) {
         addProject();
       }
@@ -19890,61 +18539,13 @@ ${FACTORY_CSS}
       return again;
     }
 
-    // ─── The shared dialog (560 on the desktop, a sheet on the phone): Add task, Edit, Rename ───
-    // fields: { name, label, kind: 'text' | 'area' | 'select', value, options: [[value, label]] }. Resolves with the
-    // values, or null when it is closed without saving.
-    let kanDlgEl = null;
-    function kanDialog(o) {
-      return new Promise((resolve) => {
-        if (kanDlgEl) kanDlgEl.remove();
-        const d = document.createElement('div');
-        d.className = 'ds ds-sheet shl-sheet shl-sheet--dialog kan-dlg';
-        d.hidden = true;
-        d.setAttribute('role', 'dialog');
-        d.setAttribute('aria-modal', 'true');
-        d.setAttribute('aria-labelledby', 'kan-dlg-t');
-        let h = '<div class="ds-sheet__grab"></div><div class="ds-sheet__title kan-dlg__t" id="kan-dlg-t">' + escHtml(o.title) + '</div><form class="kan-dlg__form" novalidate>';
-        o.fields.forEach((f, i) => {
-          const id = 'kan-dlg-f' + i;
-          h += '<div class="kan-dlg__f"><label class="ds-label" for="' + id + '">' + escHtml(f.label) + '</label>';
-          if (f.kind === 'area') h += '<textarea class="ds-area kan-dlg__area" id="' + id + '" name="' + f.name + '" rows="5">' + escHtml(f.value || '') + '</textarea>';
-          else if (f.kind === 'select') h = h.replace('for="' + id + '"', 'id="' + id + '-l"') + '<div data-kselect="' + i + '"></div>';
-          else h += '<label class="ds-field ds-field--32"><input class="ds-field__input" type="text" id="' + id + '" name="' + f.name + '" value="' + escHtml(f.value || '') + '" autocomplete="off"></label>';
-          h += '</div>';
-        });
-        h += '<div class="kan-dlg__acts"><button type="button" class="ds-btn" data-kdlg="cancel">Cancel</button><button type="submit" class="ds-btn ds-btn--primary">' + escHtml(o.okLabel || 'Save') + '</button></div></form>';
-        d.innerHTML = h;
-        o.fields.forEach((f, i) => { if (f.kind === 'select') d.querySelector('[data-kselect="' + i + '"]').replaceWith(CrundiDS.select({ id: 'kan-dlg-f' + i, name: f.name, labelEl: d.querySelector('#kan-dlg-f' + i + '-l'), options: f.options, value: f.value })); });
-        let done = false;
-        const finish = (v) => { if (done) return; done = true; resolve(v); };
-        const form = d.querySelector('form');
-        form.addEventListener('submit', (e) => {
-          e.preventDefault();
-          const out = {};
-          o.fields.forEach((f) => { const el = form.elements[f.name]; out[f.name] = el ? el.value : ''; });
-          if (o.required && !String(out[o.required] || '').trim()) { const el = form.elements[o.required]; if (el) { el.closest('.ds-field').classList.add('is-invalid'); el.focus(); } return; }
-          finish(out);
-          CrundiDS.closeSheet();
-        });
-        d.querySelector('[data-kdlg="cancel"]').addEventListener('click', () => CrundiDS.closeSheet());
-        // Enter in a text field saves; in the description it is a new line.
-        d.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches && e.target.matches('input.ds-field__input') && !e.isComposing) { e.preventDefault(); form.requestSubmit(); } });
-        document.body.appendChild(d);
-        kanDlgEl = d;
-        CrundiDS.openSheet(d);
-        const first = d.querySelector('.ds-field__input, .ds-area');
-        if (first && !isPhone()) { first.focus(); if (first.select && first.tagName === 'INPUT') first.select(); }
-        const mo = new MutationObserver(() => { if (d.hidden) { mo.disconnect(); finish(null); setTimeout(() => { if (d.hidden) d.remove(); if (kanDlgEl === d) kanDlgEl = null; }, 400); } });
-        mo.observe(d, { attributes: true, attributeFilter: ['hidden'] });
-      });
-    }
     async function kanOpenEdit(taskId) {
       const task = kanTask(taskId);
       if (!task) return;
       const sts = kanStatuses();
       const opts = sts.map(st => [st, kanLabel(st)]);
       if (!sts.includes(task.status)) opts.unshift([task.status, 'Other (' + task.status + ')']);
-      const r = await kanDialog({ title: 'Edit task', okLabel: 'Save', required: 'title', fields: [
+      const r = await CrundiDS.form({ title: 'Edit task', okLabel: 'Save', required: 'title', fields: [
         { name: 'title', label: 'Title', kind: 'text', value: task.title },
         { name: 'status', label: 'Column', kind: 'select', value: task.status, options: opts },
         { name: 'description', label: 'Description', kind: 'area', value: task.description || '' },
@@ -19960,7 +18561,7 @@ ${FACTORY_CSS}
       let last = null;
       try { last = localStorage.getItem('crundi_kanban_add_status'); } catch { /* blocked */ }
       if (!sts.includes(last)) last = sts[0];
-      const r = await kanDialog({ title: 'Add task', okLabel: 'Add task', required: 'title', fields: [
+      const r = await CrundiDS.form({ title: 'Add task', okLabel: 'Add task', required: 'title', fields: [
         { name: 'title', label: 'Title', kind: 'text', value: '' },
         { name: 'status', label: 'Column', kind: 'select', value: last, options: sts.map(st => [st, kanLabel(st)]) },
         { name: 'description', label: 'Description', kind: 'area', value: '' },
@@ -19974,7 +18575,7 @@ ${FACTORY_CSS}
       const task = kanTask(taskId);
       const td = task && (task.todos || []).find(x => x.id === todoId);
       if (!td) return;
-      const r = await kanDialog({ title: 'Rename subtask', okLabel: 'Save', required: 'text', fields: [{ name: 'text', label: 'Subtask', kind: 'text', value: td.text }] });
+      const r = await CrundiDS.form({ title: 'Rename subtask', okLabel: 'Save', required: 'text', fields: [{ name: 'text', label: 'Subtask', kind: 'text', value: td.text }] });
       if (r && r.text.trim()) { await kanbanPost({ action: 'updateTodo', taskId, todoId, text: r.text.trim() }); loadKanban(); }
     }
     async function kanMove(taskId, status, index) {
@@ -20107,10 +18708,13 @@ ${FACTORY_CSS}
       const interactive = (t) => { const hit = t && t.closest && t.closest(sel); return !!hit && hit !== trigger && hit !== el && !hit.contains(trigger); };
       function begin(x, y) {
         const r = el.getBoundingClientRect();
-        clone = el.cloneNode(true);
+        // h.ghost: something smaller than the thing itself goes with the pointer, beside it.
+        const ghost = h.ghost && h.ghost();
+        clone = ghost || el.cloneNode(true);
         clone.classList.add('drag-clone');
         Object.assign(clone.style, { position: 'fixed', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', margin: '0', pointerEvents: 'none', zIndex: '9999', opacity: '0.92', transform: 'rotate(1.5deg)' });
         cdx = r.left - x; cdy = r.top - y;
+        if (ghost) { Object.assign(clone.style, { left: (x + 12) + 'px', top: (y + 8) + 'px', width: '', height: '', opacity: '', transform: '' }); cdx = 12; cdy = 8; }
         bx = x; by = y; wandered = false;
         document.body.appendChild(clone);
         dragging = true;

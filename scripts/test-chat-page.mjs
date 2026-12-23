@@ -65,11 +65,11 @@ const html = getChatPageHtml({ version: '1.20.0-dev.1', rootCss, icons, tag: (f)
 ok(html.startsWith('<!DOCTYPE html>') && html.includes('data-version="1.20.0-dev.1"'), 'the page says which server version built it');
 ok(html.includes('--bg-primary: #0a0a0f') && html.includes('--accent: #6366f1'), 'it carries the main page\'s palette, taken from the main page');
 const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
-ok(scripts.length === 13 && scripts.every((m) => /\bsrc="\/vendor\/[a-z-]+\.js\?v=tag-[a-z-]+\.js"/.test(m[1]) && m[2] === ''), 'every script is a file, with a version on its address; none is written into the page');
+ok(scripts.length === 14 && scripts.every((m) => /\bsrc="\/vendor\/[a-z-]+\.js\?v=tag-[a-z-]+\.js"/.test(m[1]) && m[2] === ''), 'every script is a file, with a version on its address; none is written into the page');
 ok(html.indexOf('claude-chat.js') < html.indexOf('crundi-chat-page.js'), 'the chat component loads before the page that hosts it');
 ok(!/\son[a-z]+=/.test(html.replace(/<style>[\s\S]*?<\/style>/, '')), 'and no handler is written into the markup');
 for (const id of ['cp-head', 'cp-back', 'cp-mark', 'cp-title', 'cp-by', 'cp-sub', 'cp-dot', 'cp-proj', 'cp-more', 'cp-conn', 'cp-chat', 'cp-note', 'cp-menu', 'cp-sheet', 'cp-font', 'cp-font-menu', 'cp-aside', 'cp-ask', 'cp-factory']) ok(html.includes(`id="${id}"`), 'the page has its ' + id);
-ok(getChatPageHtml({ version: '"><script>x</script>', rootCss: '', tag: () => '"><b>' }).match(/<script\b/g).length === 13, 'nothing passed in can add markup');
+ok(getChatPageHtml({ version: '"><script>x</script>', rootCss: '', tag: () => '"><b>' }).match(/<script\b/g).length === 14, 'nothing passed in can add markup');
 // "Bring changes back" for a chat on a PC: the shared dialog, loaded before the page's own script.
 ok(html.indexOf('crundi-pc-pull.js') > 0 && html.indexOf('crundi-pc-pull.js') < html.indexOf('crundi-chat-page.js') && !html.includes('id="cp-pc"') && html.includes('data-do="pull"'), 'a chat on a PC has "bring changes back": a row of the "…" list (no longer a header button), the shared dialog');
 
@@ -80,7 +80,7 @@ ok(/<script src="\/vendor\/crundi-ds\.js\?v=[^"]+"><\/script>/.test(scripts[1][0
   const names = scripts.map((m) => /\/vendor\/([a-z-]+\.js)/.exec(m[1])[1]);
   // Mini is retired (docs/build/redesign-5.md, D7): the compact page no longer loads crundi-mini.js.
   // Phase 7a (3.9): the factory's cards, for a Director's chat, before the page.
-  const want = ['crundi-icons.js', 'crundi-ds.js', 'crundi-voice.js', 'claude-chat.js', 'crundi-chat-icons.js', 'crundi-chat-homepool.js',
+  const want = ['crundi-icons.js', 'crundi-ds.js', 'crundi-toast.js', 'crundi-voice.js', 'claude-chat.js', 'crundi-chat-icons.js', 'crundi-chat-homepool.js',
     'crundi-widgets.js', 'crundi-native-widgets.js', 'crundi-secret-lock.js', 'crundi-chat-secrets.js', 'crundi-pc-pull.js', 'crundi-factory-cards.js', 'crundi-chat-page.js'];
   ok(JSON.stringify(names) === JSON.stringify(want), 'the scripts load in this order: the icon set, crundi-ds, …, the chat, its icon picker and homepool card, …, the page (' + names.join(', ') + ')');
   const withCss = getChatPageHtml({ version: '1', rootCss, chatCss: '.cc-root{--probe:1}', icons, tag: (f) => 'tag-' + f });
@@ -165,7 +165,11 @@ ok(main.includes('return window.CrundiWidgets.toolMedia(t.id, entry);') && !main
 ok(html.includes('/vendor/crundi-widgets.js') && js.includes('toolExtra: toolExtra') && js.includes('W.toolMedia(sid, entry)'), 'the compact chat loads it and draws them too: a file offered there used to be invisible');
 ok(widgets.includes("cfg.fileIcon(it.filename || 'file') : IC.file") && /file: svg\(/.test(widgets), 'a file offered in the compact chat is drawn as a file, not as the panels icon');
 ok(!/handleEvent\(d\);\s*dock\(\)/.test(js), 'a panel event is not docked from stale data before the fresh list arrives');
-ok(js.includes('openPath: openPath') && js.includes("'/api/files/resolve?project='") && html.includes('id="cp-file"'), 'a file path in the compact chat opens, as it does in the workbench');
+ok(js.includes('openPath: openPath') && js.includes("'/api/files/resolve?project='") && js.includes('window.CrundiFiles.open(alias, d.file, line ? { line: Number(line[1]) } : {})') && !html.includes('cp-file'), 'a file path in the compact chat opens in the workbench\'s own file window, at its line (F170)');
+ok(/data-codemirror="\/vendor\/codemirror\.js\?v=tag-codemirror\.js" data-files="\/vendor\/crundi-files\.js\?v=tag-crundi-files\.js"/.test(html) && !names14(html).some((n) => /codemirror|crundi-files/.test(n)), 'the editor and the file window are fetched with the first file, not with the page');
+function names14(h) { return [...h.matchAll(/<script src="\/vendor\/([a-z-]+\.js)/g)].map((m) => m[1]); }
+ok(getChatPageHtml({ version: '1', rootCss: '', dsCss: '.ds-x{}', tag: () => 't' }).includes('.fw--full') && !html.includes('.fw--full'), 'the file window\'s styles come with the design system\'s');
+ok(/window\.addEventListener\('popstate'/.test(js) && /if \(fileBack\(\)\) return;/.test(js), 'Back, the page\'s and the browser\'s, closes the file before it leaves the chat (F171)');
 ok(server.includes("path === '/api/files/resolve'") && server.includes("replace(/^[/\\\\]+/, '')"), 'the server says where a path is, trying it from the project when it is not on the disk as written');
 ok(js.includes('return r === undefined ? true : r'), 'a call the app answered with nothing still counts as done, so the page does not do it again');
 ok(js.includes("bridge('download', abs") && js.includes("var name = String(o.name || 'download')") && js.includes('a.download = name'), 'a file is saved by the phone inside the app, and by a plain link in a browser');

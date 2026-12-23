@@ -3,10 +3,6 @@ package mv.obitech.crundi.api
 import mv.obitech.crundi.api.model.Folder
 import mv.obitech.crundi.api.model.FileSearch
 import mv.obitech.crundi.api.model.FileText
-import mv.obitech.crundi.api.model.GitCommitDetail
-import mv.obitech.crundi.api.model.GitDiff
-import mv.obitech.crundi.api.model.GitLog
-import mv.obitech.crundi.api.model.GitStatus
 import mv.obitech.crundi.api.model.MediaItem
 import mv.obitech.crundi.api.model.Project
 import mv.obitech.crundi.api.model.ProjectsConfig
@@ -42,16 +38,24 @@ class FilesApi internal constructor(private val rpc: Rpc) {
     suspend fun resolve(project: String, path: String): ResolvedFile = rpc.read(rpc.get("/api/files/resolve", mapOf("project" to project, "path" to path)), null)
     /** The file as text. Over 1 MB is refused ("File too large"): offer a download instead. */
     suspend fun read(project: String, file: String): FileText = rpc.read(rpc.get("/api/files/read", mapOf("project" to project, "file" to file)), null)
-    suspend fun write(project: String, file: String, content: String) { rpc.post("/api/files/write", mapOf("project" to project, "file" to file, "content" to content)) }
-    /** Upload into [dir] (absolute or relative; created if missing). Overwrites a file of the same name. */
-    suspend fun upload(project: String, dir: String, name: String, size: Long, progress: Progress? = null, open: () -> InputStream): Long =
-        rpc.call("POST", "/api/files/upload", upload = Uploads.base64Json(mapOf("project" to project, "dir" to dir, "name" to name), size, open), progress = progress).long("size") ?: size
+    /**
+     * Write the file's text. With [base] (capability `files-guard`) only over the revision named, "none" for a file that
+     * is not there: else 409 `stale` or `gone`, and nothing is written. The new revision, "" from an older server.
+     */
+    suspend fun write(project: String, file: String, content: String, base: String? = null): String =
+        rpc.post("/api/files/write", mapOf("project" to project, "file" to file, "content" to content, "base" to base)).str("rev") ?: ""
+    /**
+     * Upload into [dir] (absolute or relative; created if missing). Overwrites a file of the same name, unless it is
+     * to be a [fresh] one (capability `files-guard`): then 409 `exists`.
+     */
+    suspend fun upload(project: String, dir: String, name: String, size: Long, progress: Progress? = null, fresh: Boolean = false, open: () -> InputStream): Long =
+        rpc.call("POST", "/api/files/upload", upload = Uploads.base64Json(mapOf("project" to project, "dir" to dir, "name" to name, "fresh" to true.takeIf { fresh }), size, open), progress = progress).long("size") ?: size
     /** Stream a file into [sink] (any size). */
     suspend fun download(project: String, file: String, sink: OutputStream, progress: Progress? = null): DownloadInfo =
         rpc.transport.download(ApiRequest("GET", "/api/files/download", mapOf("project" to project, "file" to file)), sink, progress)
     /** A link that works without a login for 5 minutes ("/dl/<token>"; add ?inline=1 to view). For handing to another app. */
     suspend fun downloadLink(project: String, file: String): String = rpc.transport.baseUrl + (rpc.post("/api/files/download-link", mapOf("project" to project, "file" to file)).str("url") ?: "")
-    /** Move or copy [items] into [to]. Never overwrites: a clash is renamed. */
+    /** Move or copy [items] into [to], at most 200 of them. Never overwrites: a clash is renamed. */
     suspend fun transfer(project: String, items: List<String>, to: String, copy: Boolean = false): TransferResult =
         rpc.read(rpc.post("/api/files/transfer", mapOf("project" to project, "op" to if (copy) "copy" else "move", "items" to items, "to" to to)), null)
     /**
@@ -60,31 +64,17 @@ class FilesApi internal constructor(private val rpc: Rpc) {
      */
     suspend fun create(project: String, dir: String, name: String): String =
         rpc.post("/api/files/create", mapOf("project" to project, "dir" to dir, "name" to name)).str("path") ?: ""
+    /** An empty folder [name] in [dir]: its absolute path. 409 when the name is taken, 400 when it is not a name (capability `files-rename`). */
+    suspend fun mkdir(project: String, dir: String, name: String): String =
+        rpc.post("/api/files/mkdir", mapOf("project" to project, "dir" to dir, "name" to name)).str("path") ?: ""
+    /** Give a file or folder another name in the folder it is in: its new absolute path (capability `files-rename`). */
+    suspend fun rename(project: String, file: String, name: String): String =
+        rpc.post("/api/files/rename", mapOf("project" to project, "file" to file, "name" to name)).str("path") ?: ""
     /** Delete a file or a whole folder. */
     suspend fun delete(project: String, file: String) { rpc.post("/api/files/delete", mapOf("project" to project, "file" to file)) }
 }
 
-/** Git of a project. */
-class GitApi internal constructor(private val rpc: Rpc) {
-    /** Branch, changed files, ahead/behind. Not a repo: ApiException with the server's words. */
-    suspend fun status(project: String): GitStatus = rpc.read(rpc.get("/api/git/info", mapOf("project" to project)), null)
-    suspend fun diff(project: String, file: String, staged: Boolean): GitDiff = rpc.read(rpc.get("/api/git/diff", mapOf("project" to project, "file" to file, "cached" to if (staged) "1" else "0")), null)
-    suspend fun stage(project: String, files: List<String>) { rpc.post("/api/git/stage", mapOf("project" to project, "files" to files)) }
-    suspend fun unstage(project: String, files: List<String>) { rpc.post("/api/git/unstage", mapOf("project" to project, "files" to files)) }
-    /** Stage part of a file: [patch] is a unified diff of the hunk (git apply --cached). */
-    suspend fun stageHunk(project: String, patch: String) { rpc.post("/api/git/stageHunk", mapOf("project" to project, "patch" to patch)) }
-    /** Throw away a file's changes (an untracked file is deleted). */
-    suspend fun discard(project: String, file: String) { rpc.post("/api/git/discard", mapOf("project" to project, "file" to file)) }
-    suspend fun commit(project: String, message: String) { rpc.post("/api/git/commit", mapOf("project" to project, "message" to message)) }
-    suspend fun push(project: String) { rpc.post("/api/git/push", mapOf("project" to project), slow = true) }
-    /** Answers git's output. */
-    suspend fun pull(project: String): String = rpc.post("/api/git/pull", mapOf("project" to project), slow = true).str("output") ?: ""
-    /** The branch's history, newest first: [limit] commits after skipping [skip] (GET /api/git/log). */
-    suspend fun log(project: String, limit: Int = 50, skip: Int = 0): GitLog =
-        rpc.read(rpc.get("/api/git/log", mapOf("project" to project, "limit" to limit.toString(), "skip" to skip.toString())), null)
-    /** One commit: message, files with line counts, and its patch (cut at 400 KB, see [GitCommitDetail.truncated]). */
-    suspend fun show(project: String, hash: String): GitCommitDetail = rpc.read(rpc.get("/api/git/show", mapOf("project" to project, "hash" to hash)), "commit")
-}
+// GitApi is in GitApi.kt (build spec 7b, 6.1).
 
 /** The media library. Pictures and files show through [CrundiClient.images] / download with [MediaItem.rawPath]. */
 class MediaApi internal constructor(private val rpc: Rpc) {

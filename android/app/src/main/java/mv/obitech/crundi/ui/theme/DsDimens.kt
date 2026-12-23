@@ -73,6 +73,8 @@ object DsDimens {
     val BtnIcon = 14.dp
     // Icon button.
     val IbRow = 24.dp
+    /** In a phone's screen bar (Git and Files, build spec 7b): 36, with the 18 icon. */
+    val IbPhone = 36.dp
     /** 13, the size of every icon in a row (the same as IconRow and as the web's). */
     val IbRowIcon = 13.dp
     val IbCountPadH = 8.dp

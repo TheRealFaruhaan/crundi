@@ -318,6 +318,8 @@
    its second press ("Click again to close the chat", 3 s, as ds-ph__close.is-armed): --bad on --bad-dim. A colour
    change only, so nothing moves under reduced motion. */
 .ds-mi--danger, .ds-mi--danger > .ic { color: var(--bad); }
+/* Unavailable outranks destructive: the icon greys with its label (F217). */
+.ds-mi--danger[aria-disabled="true"], .ds-mi--danger[aria-disabled="true"] > .ic, .ds-mi--danger.is-unavailable, .ds-mi--danger.is-unavailable > .ic { color: var(--t3); }
 .ds-mi.is-armed, .ds-sheet__row.is-armed { background: var(--bad-dim); color: var(--bad); }
 .ds-mi.is-armed > .ic, .ds-sheet__row.is-armed > .ic { color: var(--bad); }
 
@@ -365,6 +367,7 @@
 .ds-sheet__value .ic { width: 14px; height: 14px; }
 .ds-sheet__row > .ds-switch { margin-left: auto; }
 .ds-sheet__row--danger, .ds-sheet__row--danger > .ic { color: var(--bad); }
+.ds-sheet__row--danger[aria-disabled="true"], .ds-sheet__row--danger[aria-disabled="true"] > .ic, .ds-sheet__row--danger.is-unavailable, .ds-sheet__row--danger.is-unavailable > .ic { color: var(--t3); }
 @media (hover: hover) { .ds-sheet__row:hover { background: var(--bg3); } }
 .ds-sheet__row.is-hover { background: var(--bg3); }
 .ds-sheet__row:focus-visible, .ds-sheet__row.is-focus { outline: 2px solid var(--accent); outline-offset: -2px; }
@@ -1617,6 +1620,54 @@
 .ds-area:disabled, .ds-area.is-disabled { opacity: .4; cursor: default; pointer-events: none; }
 .ds-area[aria-invalid="true"], .ds-area.is-invalid { border-color: var(--bad); }
 
+/* ─── The question and the form (phase 7b) ──────────────────────────────── */
+/* CrundiDS.ask and CrundiDS.form: a ds-sheet that is a dialog in the middle from 641 (ask 440 wide, form 560), a bottom
+   sheet under it. Title 14/500, one inset for title and body; Cancel then the action at the right, side by side and 40
+   high on the phone. ds-lose lists what would be lost: rows 28 on --bg0, a file's letter, path in mono and its + and −,
+   or a commit's hash and subject; eight, then "and 12 more". What went wrong, or changed, is a ds-alert over the body.
+   ds-dlg__err: a field's reason, 12 --bad. A context menu (CrundiDS.menuAt) is a plain ds-menu, at least 200 wide. */
+.ds-menu--ctx { min-width: 200px; max-width: min(320px, calc(100vw - 16px)); }
+.ds-menu--ctx .ds-mi__title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ds-dlg { display: flex; flex-direction: column; overflow: hidden; }
+.ds-dlg > .ds-dlg__t { flex: none; padding: var(--s-1) var(--s-3); color: var(--t1); font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
+.ds-dlg__form { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; margin: 0; }
+.ds-dlg__body { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; flex: 1 1 auto; gap: var(--s-3); min-height: 0; overflow: auto; overscroll-behavior: contain; padding: var(--s-1) var(--s-3); }
+.ds-dlg__p { margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--t2); overflow-wrap: anywhere; }
+.ds-dlg__foot { display: flex; align-items: center; justify-content: flex-end; flex: none; flex-wrap: wrap; gap: var(--s-2); padding: var(--s-3) var(--s-3) 0; }
+.ds-dlg__f { min-width: 0; }
+.ds-dlg__area { min-height: 120px; }
+.ds-dlg__d { display: block; margin-top: var(--s-05); font-size: 12px; line-height: 1.45; color: var(--t2); }
+.ds-dlg__err { margin-top: var(--s-1); font-size: 12px; line-height: 1.5; color: var(--bad); }
+.ds-dlg__err[hidden] { display: none; }
+.ds-opts--col { grid-auto-flow: row; grid-auto-columns: auto; }
+.ds-lose { box-sizing: border-box; padding: var(--s-1) 0; border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--bg0); }
+.ds-lose__r { display: flex; align-items: center; gap: var(--s-2); min-height: 28px; padding: 0 var(--s-3); font-size: 13px; line-height: 1.5; color: var(--t1); }
+.ds-lose__ic { display: inline-flex; flex: none; color: var(--t3); }
+.ds-lose__ic > .ic { width: 14px; height: 14px; }
+.ds-lose__s { flex: none; width: 12px; font-size: 12px; color: var(--t2); }
+.ds-lose__s--m, .ds-lose__s--r { color: var(--t2); } .ds-lose__s--a, .ds-lose__s--u { color: var(--ok); } .ds-lose__s--d { color: var(--bad); } .ds-lose__s--x { color: var(--warn); }
+.ds-lose__n { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ds-lose__n.ds-mono, .ds-lose__add, .ds-lose__del { font-size: 12px; }
+.ds-lose__c { flex: none; font-size: 12px; color: var(--t2); }
+.ds-lose__k { flex: none; font-size: 12px; color: var(--t3); }
+.ds-lose__add { flex: none; color: var(--ok); } .ds-lose__del { flex: none; color: var(--bad); }
+.ds-lose__m { padding: var(--s-1) var(--s-3); font-size: 12px; line-height: 1.5; color: var(--t2); }
+@media not all and (max-width: 640px) {
+  .ds-sheet.ds-dlg {
+    top: 50%; bottom: auto; left: 50%; right: auto; width: 440px; max-width: calc(100vw - 32px); max-height: calc(100vh - 64px); transform: translate(-50%, -50%);
+    padding: var(--s-3) var(--s-2) var(--s-4); border: 1px solid var(--line-2); border-radius: var(--r-panel); box-shadow: var(--shadow-float);
+  }
+  .ds-sheet.ds-dlg--form { width: 560px; }
+  .ds-sheet.ds-dlg--wide { width: 680px; }
+  .ds-sheet.ds-dlg.is-open { animation-name: ds-fade; }
+  .ds-dlg > .ds-sheet__grab { display: none; }
+}
+@media (max-width: 640px) {
+  .ds-dlg__foot > .ds-btn { flex: 1 1 0; height: 40px; }
+  .ds-dlg .ds-field--32 { height: 40px; }
+  .ds-lose__r { min-height: 32px; }
+}
+
 /* ─── Planning on touch: 44 to a finger ─────────────────────────────────── */
 
 
@@ -1655,6 +1706,22 @@
 .ds-still .ds-pop--sheet.is-open { animation-name: ds-fade; }
 .ds-still .ds-sect__chev { transition: none; }
 .ds-still .ds-tn__tg > .ic { transition: none; }
+
+/* ─── Toast ─────────────────────────────────────────────────────────────── */
+/* The one short message that comes and goes (a result, a refusal): --bg2, a 1 px --line-2 edge all round, radius 8, 13/1.5
+   --t1, at most 420 wide; a 14 check in --ok or alert-circle in --bad before the words of a result. It takes no click, and
+   app/vendor/crundi-toast.js puts it where it covers no control. Markup: div.ds-toast > (svg.ic, span.ds-toast__t). */
+
+.ds-toast {
+  position: fixed; z-index: 2000; box-sizing: border-box; display: flex; align-items: flex-start; gap: var(--s-2); width: max-content; max-width: min(420px, calc(100vw - 32px)); padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--line-2); border-radius: var(--r-ctl); background: var(--bg2); color: var(--t1); box-shadow: var(--shadow-float); font: 400 13px/1.5 var(--sans);
+  opacity: 0; visibility: hidden; pointer-events: none; transition: opacity var(--t-fast) var(--ease), visibility var(--t-fast) var(--ease);
+}
+.ds-toast.is-open { opacity: 1; visibility: visible; }
+.ds-toast > .ic { flex: none; width: 14px; height: 14px; margin-top: 3px; }
+.ds-toast--ok > .ic { color: var(--ok); }
+.ds-toast--bad > .ic { color: var(--bad); }
+.ds-toast__t { min-width: 0; overflow-wrap: anywhere; }
 
 /* ─── Hidden means hidden ───────────────────────────────────────────────── */
 /* Most components set their own display, which outranks the browser's own [hidden] rule, so the hidden attribute

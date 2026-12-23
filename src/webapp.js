@@ -13,10 +13,11 @@ import { Readable } from 'node:stream';
 import { createServer } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
 import * as tls from './tls.js';
-import { createReadStream, readFileSync, writeFileSync, readdirSync, statSync, existsSync, mkdirSync, renameSync, appendFileSync } from 'node:fs';
+import { promises as fsPromises } from 'node:fs';
+import { createReadStream, readFileSync, writeFileSync, readdirSync, statSync, lstatSync, existsSync, mkdirSync, renameSync, appendFileSync, unlinkSync, rmSync } from 'node:fs';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHmac, randomBytes, createHash, timingSafeEqual } from 'node:crypto';
-import { basename, join, dirname, resolve, isAbsolute, sep } from 'node:path';
+import { basename, join, dirname, resolve, isAbsolute, sep, relative } from 'node:path';
 import { homedir, tmpdir, cpus as osCpus } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
@@ -82,7 +83,9 @@ import * as whatsNew from './whatsnew.js';
 import * as clientVersion from './client-version.js';
 import { createPairing, pairingLink, cleanDevice } from './pairing.js';
 import { createAppLogins } from './app-login.js';
-import { gitLog, gitShow } from './git-log.js';
+import { createGitRoutes, confineCollaborator } from './git-routes.js';
+import { git as runGit, confineGit } from './git/run.js';
+import { findRepos } from './git/discover.js';
 import { toSvg as qrSvg } from './qr.js';
 import { toSvg as crundiCodeSvg, doneClass as crundiCodeDoneClass, DONE_MS as CRUNDI_CODE_DONE_MS } from './crundi-code.js';
 import * as forwards from './forwards.js';
@@ -146,7 +149,7 @@ import { speakKidStream, MOOD_EXPRESSIVITY } from './voice/tts.js';
 import { startHostWatch as startDeepgramHostWatch } from './voice/deepgram-host.js';
 import { checkInSandbox } from './widget-render.js';
 import { isLocalDesktopRequest, fileManagerName, runShell } from './local-shell.js';
-import { transfer as transferFiles, listableDir } from './file-transfer.js';
+import { transfer as transferFiles, listableDir, makeFolder, renameItem, insideReal, gitTarget } from './file-transfer.js';
 import { createTunnelEndpoint } from './net-tunnel.js';
 import { createHomepoolService, HOMEPOOL_MCP_TOOLS } from './homepool-service.js';
 import { createWorkersService } from './workers.js';
@@ -158,6 +161,23 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 
 // Single per-project folder for uploads/screenshots/pasted images.
 export const ATTACHMENTS_DIRNAME = 'crundi_attachments';
+/**
+ * A Content-Disposition header for a file name of any letters (F75). Node refuses a header
+ * with characters beyond Latin-1, so the plain filename="…" carries an ASCII stand-in and
+ * filename*=UTF-8''… (RFC 6266 / 5987) the real name, which every browser and Android prefer.
+ */
+export function contentDisposition(kind, name) {
+  const n = String(name || 'download');
+  const ascii = n.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_') || 'download';
+  const star = encodeURIComponent(n).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+  return `${kind === 'inline' ? 'inline' : 'attachment'}; filename="${ascii}"; filename*=UTF-8''${star}`;
+}
+
+/** The rev of a file's bytes, as /api/files/read answers it and /api/files/write takes it as `base` (files-guard). */
+export function fileRev(buf) {
+  return createHash('sha256').update(buf).digest('hex').slice(0, 16);
+}
+
 function ensureAttachmentsDir(projectPath) {
   const dir = join(projectPath, ATTACHMENTS_DIRNAME);
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
@@ -2244,6 +2264,14 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       try { client.res.write(payload); } catch { sseClients.delete(client); }
     }
   }
+
+  /** What git, run for a collaborator, does not see (the server's home is hidden whole): collab-sandbox.js gitSandboxArgs. */
+  const hideFromCollaborators = () => [config.projectsDir, collaborators.worktreesRoot(), config.dataDir];
+  // Every /api/git/* route; `git` and `git-op` go to the owner's pages only (spec 3.7).
+  const gitRoutes = createGitRoutes({ json, readBody, broadcastOwner: broadcastOwnerSSE, isConfined, dataDir: config.dataDir, hideFromCollaborators });
+  // Collaborators' worktrees are theirs to fill, nested repositories and their configs included: git, for
+  // anyone, never goes into one inside them (F183), so nothing written there runs as this server's user.
+  try { confineGit(collaborators.worktreesRoot()); } catch { /* no collaborators set up */ }
 
   /**
    * Narrow a built state to what one principal may know about.
@@ -4357,7 +4385,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         res.writeHead(200, {
           'Content-Type': (inline && CT[ext]) ? CT[ext] : 'application/octet-stream',
           'Content-Length': st.size,
-          'Content-Disposition': (inline ? 'inline' : 'attachment') + `; filename="${entry.filename.replace(/"/g, '\\"')}"`,
+          'Content-Disposition': contentDisposition(inline ? 'inline' : 'attachment', entry.filename),
           'Access-Control-Allow-Origin': '*',
         });
         createReadStream(entry.filePath).pipe(res);
@@ -5151,7 +5179,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       res.writeHead(200, {
         'Content-Type': 'application/octet-stream', 'Content-Length': f.size,
         // RFC 5987, so a name with spaces, quotes or non-Latin letters survives.
-        'Content-Disposition': `attachment; filename="${f.name.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(f.name)}`,
+        'Content-Disposition': contentDisposition('attachment', f.name),
         'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store',
       });
       return createReadStream(f.file).on('error', () => res.destroy()).pipe(res);
@@ -6143,7 +6171,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       const m = cruFiles.get(id);
       if (!m) return json(res, { ok: false, error: 'Not found' }, 404);
       const f = url.searchParams.get('preview') === '1' && m.previewFile ? m.previewFile : m.file;
-      res.writeHead(200, { 'Content-Type': url.searchParams.get('preview') === '1' && m.previewFile ? 'image/jpeg' : (m.mime || 'application/octet-stream'), 'Content-Disposition': `inline; filename="${m.name.replace(/"/g, '')}"`, 'Cache-Control': 'private, max-age=86400' });
+      res.writeHead(200, { 'Content-Type': url.searchParams.get('preview') === '1' && m.previewFile ? 'image/jpeg' : (m.mime || 'application/octet-stream'), 'Content-Disposition': contentDisposition('inline', m.name), 'Cache-Control': 'private, max-age=86400' });
       return createReadStream(f).pipe(res);
     }
     // The owner's voice (capability 'voice-speaker', voice/speaker.js): its
@@ -7619,7 +7647,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
           res.writeHead(200, {
             'Content-Type': inlineOk ? f.mime : 'application/octet-stream',
             'Content-Length': st.size,
-            'Content-Disposition': `${download || !inlineOk ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(f.name)}`,
+            'Content-Disposition': contentDisposition(download || !inlineOk ? 'attachment' : 'inline', f.name),
             'X-Content-Type-Options': 'nosniff',
             'Cache-Control': 'private, max-age=3600',
           });
@@ -8151,13 +8179,19 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       if (!project) return json(res, { ok: false, error: 'Project not found' }, 404);
       if (!body.name || !body.data) return json(res, { ok: false, error: 'Missing name or data' }, 400);
       try {
+        // A collaborator's worktree is theirs to change: its attachments folder may be a link
+        // that leads out of it. Checked before anything is made there, and written with wx.
+        if (isConfined(principal) && (!insideReal(project.path, join(project.path, ATTACHMENTS_DIRNAME)) || gitTarget(project.path, join(project.path, ATTACHMENTS_DIRNAME, 'x')))) {
+          return json(res, { ok: false, error: 'Invalid path' }, 403);
+        }
         const dir = ensureAttachmentsDir(project.path);
         // unique, filesystem-safe name: <ts>-<sanitized original>
         const safe = basename(String(body.name)).replace(/[^\w.\-]+/g, '_').slice(-80) || 'file';
         const name = Date.now() + '-' + safe;
         const filePath = join(dir, name);
+        if (isConfined(principal) && !insideReal(project.path, filePath, { link: true })) return json(res, { ok: false, error: 'Invalid path' }, 403);
         const buf = Buffer.from(body.data, 'base64');
-        writeFileSync(filePath, buf);
+        writeFileSync(filePath, buf, { flag: 'wx' });
         return json(res, { ok: true, path: filePath, name, size: buf.length });
       } catch (err) { return json(res, { ok: false, error: err.message }); }
     }
@@ -8172,10 +8206,14 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       const proj = projAlias ? getProject(projAlias) : null;
       if (proj?.path) searchDirs.push(proj.path);
       const home = homedir();
-      searchDirs.push(join(home, 'Desktop'), join(home, 'Downloads'), join(home, 'Documents'), home);
+      // A collaborator's file is looked for in their own folder only, never in the owner's home.
+      const confined = isConfined(principal);
+      const mine = (p) => !confined || (proj?.path && insideReal(proj.path, p));
+      if (!confined) searchDirs.push(join(home, 'Desktop'), join(home, 'Downloads'), join(home, 'Documents'), home);
       for (const dir of searchDirs) {
         const candidate = join(dir, name);
         try {
+          if (!mine(candidate)) continue;
           const st = statSync(candidate);
           if (st.isFile() && (size == null || st.size === size)) {
             return json(res, { ok: true, path: candidate });
@@ -8189,6 +8227,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
             if (entry.isDirectory() && !entry.name.startsWith('.') && entry.name !== 'node_modules') {
               const candidate = join(proj.path, entry.name, name);
               try {
+                if (!mine(candidate)) continue;
                 const st = statSync(candidate);
                 if (st.isFile() && (size == null || st.size === size)) {
                   return json(res, { ok: true, path: candidate });
@@ -8228,14 +8267,22 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     // project. Used for read-only ops (list/read/download). Write & delete stay
     // jailed to the project (see those handlers).
     //
-    // For a confined caller the absolute-path branch is REMOVED, not merely
-    // checked afterwards: `?dir=/etc` must not resolve to /etc and then be
-    // rejected, because every caller of this has to remember to reject it.
-    // Resolving it under their root means forgetting the check is harmless.
-    function resolveFsPath(project, p, principal = null) {
+    // For a confined caller the path is refused HERE when it leaves their root,
+    // by `..`, by a link that points outside, or by an absolute path: every
+    // route that takes a path comes through this, so forgetting a check
+    // afterwards is harmless. `/etc` is read as etc under their root, as the
+    // chats write paths ("/assets/a.png"); a whole path is taken only when it
+    // is already inside. link: the item itself is moved or deleted, not what
+    // it points at.
+    function resolveFsPath(project, p, principal = null, { link = false } = {}) {
       const root = fsRootFor(principal, project);
       if (!p || p === '.') return root;
-      if (isConfined(principal)) return resolve(root, '.' + sep + String(p).replace(/^[/\\]+/, ''));
+      if (isConfined(principal)) {
+        const raw = String(p);
+        const full = isAbsolute(raw) && isInsideText(root, raw) ? resolve(raw) : resolve(root, '.' + sep + raw.replace(/^[/\\]+/, ''));
+        if (!insideReal(root, full, { link })) throw Object.assign(new Error('Invalid path'), { outside: true });
+        return full;
+      }
       return isAbsolute(p) ? resolve(p) : resolve(root, p);
     }
 
@@ -8244,12 +8291,26 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
      *
      * Normalises BOTH sides. A registered project path may use forward slashes
      * on Windows while resolve() returns backslashes — comparing them raw
-     * silently reports "outside" for paths that are plainly inside.
+     * silently reports "outside" for paths that are plainly inside. For a
+     * collaborator the disk decides too, links followed.
      */
-    function isInsideRoot(principal, project, fullPath) {
-      const root = resolve(fsRootFor(principal, project));
+    function isInsideText(rootPath, fullPath) {
+      const root = resolve(rootPath);
       const pth = resolve(fullPath);
       return pth === root || pth.startsWith(root + sep);
+    }
+    function isInsideRoot(principal, project, fullPath, { link = false } = {}) {
+      const root = fsRootFor(principal, project);
+      return isInsideText(root, fullPath) && (!isConfined(principal) || insideReal(root, fullPath, { link }));
+    }
+    /**
+     * A path this person may change (write, upload, make, rename, move, delete): inside, as above, and for a
+     * collaborator never a .git, in any case or through a link (F182). Their worktree's .git file is what holds
+     * git to their branch; with another worktree's line in it they would act on that branch.
+     */
+    function mayChange(principal, project, fullPath, { link = false } = {}) {
+      return isInsideRoot(principal, project, fullPath, { link })
+        && (!isConfined(principal) || !gitTarget(fsRootFor(principal, project), fullPath, { link }));
     }
 
     if (path === '/api/files/list' && req.method === 'GET') {
@@ -8267,10 +8328,14 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       try {
         const entries = readdirSync(fullPath, { withFileTypes: true })
           .map(e => {
-            const type = e.isDirectory() ? 'dir' : 'file';
-            let size = 0;
-            if (type === 'file') { try { size = statSync(join(fullPath, e.name)).size; } catch {} }
-            return { name: e.name, type, size, path: join(fullPath, e.name) };
+            // A link is listed as what it leads to (FI15): a link to a folder opens as a folder.
+            // Opening it still goes through resolveFsPath, so a collaborator's link out is refused there.
+            let st = null;
+            const leadsOut = e.isSymbolicLink() && isConfined(principal) && !insideReal(fsRootFor(principal, project), join(fullPath, e.name));
+            if (!leadsOut && (e.isSymbolicLink() || !e.isDirectory())) { try { st = statSync(join(fullPath, e.name)); } catch { st = null; } }
+            const type = e.isDirectory() || (e.isSymbolicLink() && st?.isDirectory()) ? 'dir' : 'file';
+            const size = type === 'file' && st ? st.size : 0;
+            return { name: e.name, type, size, path: join(fullPath, e.name), ...(e.isSymbolicLink() ? { link: true } : {}) };
           })
           .sort((a, b) => a.type === b.type ? a.name.localeCompare(b.name) : a.type === 'dir' ? -1 : 1);
         const parent = dirname(fullPath);
@@ -8304,53 +8369,112 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       if (!project) return json(res, { ok: false, error: 'Project not found' }, 404);
       if (!q) return json(res, { ok: true, entries: [], truncated: false, gitignoreApplied: false });
       const CAP = 400;
+      // The person's request gone (they typed on, or left): git and the walk stop (F199).
+      const searchGone = new AbortController();
+      res.once('close', () => { if (!res.writableFinished) searchGone.abort(); });
       try {
-        const root = project.path;
-        let isGit = false;
-        try { isGit = gitExec(root, ['rev-parse', '--is-inside-work-tree']).trim() === 'true'; } catch { isGit = false; }
-        // Collect candidate {rel, type} entries (files + their ancestor folders).
-        const seen = new Set(); // rel paths already added
-        const items = []; // { rel, type }
-        const addFile = (rel) => {
-          rel = rel.replace(/\\/g, '/').replace(/\/+$/, '');
-          if (!rel) return;
-          const parts = rel.split('/');
-          let acc = '';
-          for (let i = 0; i < parts.length; i++) {
-            acc = acc ? acc + '/' + parts[i] : parts[i];
-            const type = i === parts.length - 1 ? 'file' : 'dir';
-            if (!seen.has(acc)) { seen.add(acc); items.push({ rel: acc, type }); }
-          }
-        };
-        if (isGit) {
-          // Tracked + untracked, excluding everything .gitignore (and friends) ignore.
-          const out = gitExec(root, ['ls-files', '--cached', '--others', '--exclude-standard']);
-          for (const line of out.split('\n')) { if (line.trim()) addFile(line.trim()); }
-        } else {
-          // No git: plain recursive walk (skip .git only).
-          const walk = (dir, rel) => {
-            if (items.length > CAP * 20) return;
-            let ents = [];
-            try { ents = readdirSync(dir, { withFileTypes: true }); } catch { return; }
-            for (const e of ents) {
-              if (e.name === '.git') continue;
-              const childRel = rel ? rel + '/' + e.name : e.name;
-              if (e.isDirectory()) { if (!seen.has(childRel)) { seen.add(childRel); items.push({ rel: childRel, type: 'dir' }); } walk(join(dir, e.name), childRel); }
-              else { if (!seen.has(childRel)) { seen.add(childRel); items.push({ rel: childRel, type: 'file' }); } }
+        // From the caller's root (a collaborator's worktree), git's own list with -z (names as
+        // they are, accents and all), and every repository inside: the root one, nested ones,
+        // submodules. Folders outside any repository are walked, skipping .git.
+        const root = fsRootFor(principal, project);
+        const roots = gitRoutes.worktreeRoots().filter((r) => { const rr = resolve(r); return !(resolve(root) === rr || resolve(root).startsWith(rr + sep)); });
+        // A collaborator (F9): git only in their own worktree when its .git really is one of the
+        // project's worktrees, and no walk for repositories inside it; else a plain walk, no git at all.
+        let found;
+        if (isConfined(principal)) {
+          const owner = getProjectUnscoped(alias);
+          const ok = !(await confineCollaborator(root, owner && owner.path ? owner.path : null, hideFromCollaborators()));
+          found = { repos: ok ? [{ dir: root, kind: 'root', above: false }] : [] };
+        } else found = await findRepos(root, { skip: roots, signal: searchGone.signal }).catch(() => ({ repos: [] }));
+        if (searchGone.signal.aborted) return;
+        const repoDirs = found.repos.filter((r) => !r.above).map((r) => resolve(r.dir));
+        const isGit = found.repos.length > 0;
+        // Matches are collected per source (each repository's own list, and the walk outside them),
+        // up to CAP each, then shared out fairly (F22): a large root no longer crowds out the
+        // repositories after it. truncated says when anything was left out.
+        const seen = new Set(); // rel paths already looked at, files and their folders
+        const sources = []; // [{ rel, type }] per source
+        let cut = false;
+        const collector = () => {
+          const list = [];
+          sources.push(list);
+          return (rel, type) => {
+            rel = rel.replace(/\\/g, '/').replace(/\/+$/, '');
+            if (!rel) return;
+            const parts = rel.split('/');
+            let acc = '';
+            for (let i = 0; i < parts.length; i++) {
+              acc = acc ? acc + '/' + parts[i] : parts[i];
+              if (seen.has(acc)) continue;
+              seen.add(acc);
+              if (!parts[i].toLowerCase().includes(q)) continue;
+              if (list.length >= CAP) { cut = true; continue; }
+              list.push({ rel: acc, type: i === parts.length - 1 ? type : 'dir' });
             }
           };
-          walk(root, '');
-        }
-        const matches = [];
-        for (const it of items) {
-          const base = it.rel.split('/').pop().toLowerCase();
-          if (base.includes(q)) {
-            matches.push({ name: it.rel.split('/').pop(), rel: it.rel, type: it.type, path: join(root, it.rel) });
-            if (matches.length >= CAP) break;
+        };
+        const repoAt = new Set(repoDirs);
+        for (const r of found.repos) {
+          // A repository above the root lists from the root down; the others from their own top.
+          const cwd = r.above ? root : r.dir;
+          let out = '';
+          if (searchGone.signal.aborted) return;
+          try { out = (await runGit(cwd, ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { signal: searchGone.signal })).stdout; } catch { continue; }
+          const add = collector();
+          const names = out.split('\0');
+          out = '';
+          for (let ni = 0; ni < names.length; ni++) {
+            // A repository of many files gives the server back now and then, and stops when nobody waits (F199).
+            if (ni % 4096 === 4095) { await new Promise((r) => setImmediate(r)); if (searchGone.signal.aborted) return; }
+            const name = names[ni];
+            if (!name || name.endsWith('/')) continue;
+            const full = resolve(cwd, name);
+            if (full !== resolve(cwd) && repoAt.has(full)) continue; // a submodule's folder is its own repository
+            const rel = relative(root, full).split(sep).join('/');
+            if (rel && !rel.startsWith('..')) add(rel, 'file');
           }
         }
+        if (!found.repos.some((r) => r.kind === 'root')) {
+          // No repository at the root: walk what is outside the repositories (skip .git only), up to a limit.
+          // Asynchronously, folder by folder and nearest first, giving the server back between folders, and
+          // stopped as soon as the person's request is gone (F199): a big folder holds nobody else up.
+          const add = collector();
+          let visited = 0;
+          const LIMIT = 200000;
+          const queue = [[root, '']];
+          for (let qi = 0; qi < queue.length; qi++) {
+            if (searchGone.signal.aborted) return;
+            if (qi % 64 === 63) await new Promise((r) => setImmediate(r));
+            const [dir, rel] = queue[qi];
+            queue[qi] = null;
+            let ents = [];
+            try { ents = await fsPromises.readdir(dir, { withFileTypes: true }); } catch { continue; }
+            for (const e of ents) {
+              if (++visited > LIMIT) { cut = true; break; }
+              if (e.name === '.git') continue;
+              const childRel = rel ? rel + '/' + e.name : e.name;
+              const childAbs = join(dir, e.name);
+              if (e.isDirectory()) {
+                add(childRel, 'dir');
+                if (!repoAt.has(resolve(childAbs))) queue.push([childAbs, childRel]);
+              } else add(childRel, 'file');
+            }
+            if (cut && visited > LIMIT) break;
+          }
+        }
+        // A fair share of CAP for each source, what one leaves unused going to the others.
+        const take = sources.map(() => 0);
+        let left = CAP;
+        while (left > 0) {
+          const open = sources.map((l, i) => i).filter((i) => take[i] < sources[i].length);
+          if (!open.length) break;
+          const share = Math.max(1, Math.floor(left / open.length));
+          for (const i of open) { const n = Math.min(share, sources[i].length - take[i], left); take[i] += n; left -= n; if (!left) break; }
+        }
+        if (sources.some((l, i) => take[i] < l.length)) cut = true;
+        const matches = sources.flatMap((l, i) => l.slice(0, take[i])).map((it) => ({ name: it.rel.split('/').pop(), rel: it.rel, type: it.type, path: join(root, it.rel) }));
         matches.sort((a, b) => a.type === b.type ? a.rel.localeCompare(b.rel) : a.type === 'dir' ? -1 : 1);
-        return json(res, { ok: true, entries: matches, truncated: matches.length >= CAP, gitignoreApplied: isGit });
+        return json(res, { ok: true, entries: matches, truncated: cut, gitignoreApplied: isGit });
       } catch (err) { return json(res, { ok: false, error: err.message }); }
     }
 
@@ -8388,9 +8512,21 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       if (!existsSync(fullPath)) return json(res, { ok: false, error: 'File not found' }, 404);
       try {
         const st = statSync(fullPath);
-        if (st.size > 1024 * 1024) return json(res, { ok: false, error: 'File too large (>1MB)' });
-        const content = readFileSync(fullPath, 'utf-8');
-        return json(res, { ok: true, content, size: st.size });
+        // Too large to send: code too-large, with its size and (up to 64 MB) its rev, so a save can still
+        // be asked about and guarded (F208).
+        if (st.size > 1024 * 1024) {
+          let big = '';
+          if (st.size <= 64 * 1024 * 1024) {
+            big = await new Promise((done) => {
+              const h = createHash('sha256');
+              createReadStream(fullPath).on('data', (c) => h.update(c)).on('end', () => done(h.digest('hex').slice(0, 16))).on('error', () => done(''));
+            });
+          }
+          return json(res, { ok: false, code: 'too-large', error: 'File too large (>1MB)', size: st.size, ...(big ? { rev: big } : {}) });
+        }
+        const buf = readFileSync(fullPath);
+        // rev (files-guard): what a save sends back as `base`, so a newer copy on disk is never written over.
+        return json(res, { ok: true, content: buf.toString('utf-8'), size: st.size, rev: fileRev(buf) });
       } catch (err) { return json(res, { ok: false, error: err.message }); }
     }
 
@@ -8404,10 +8540,24 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       // has no separator boundary, so a sibling directory sharing the project's
       // name as a prefix would pass.
       const fullPath = resolveFsPath(project, body.file || '', principal);
-      if (!isInsideRoot(principal, project, fullPath)) return json(res, { ok: false, error: 'Invalid path' }, 403);
+      if (!mayChange(principal, project, fullPath)) return json(res, { ok: false, error: 'Invalid path' }, 403);
+      const bytes = Buffer.from(typeof body.content === 'string' ? body.content : '', 'utf-8');
       try {
-        writeFileSync(fullPath, body.content || '', 'utf-8');
-        return json(res, { ok: true });
+        // base (files-guard): the rev the person's copy came from. Checked and written with no
+        // await in between, so nothing on this server writes in the gap. 'none': only a new file.
+        if (body.base === 'none') {
+          try { writeFileSync(fullPath, bytes, { flag: 'wx' }); }
+          catch (e) { if (e.code === 'EEXIST') return json(res, { ok: false, code: 'stale', error: 'A file of this name was made since you opened it' }, 409); throw e; }
+          return json(res, { ok: true, rev: fileRev(bytes) });
+        }
+        if (typeof body.base === 'string' && body.base) {
+          let now;
+          try { now = readFileSync(fullPath); }
+          catch (e) { if (e.code === 'ENOENT') return json(res, { ok: false, code: 'gone', error: 'The file was deleted since you opened it' }, 409); throw e; }
+          if (fileRev(now) !== body.base) return json(res, { ok: false, code: 'stale', error: 'The file changed since you opened it', rev: fileRev(now) }, 409);
+        }
+        writeFileSync(fullPath, bytes);
+        return json(res, { ok: true, rev: fileRev(bytes) });
       } catch (err) { return json(res, { ok: false, error: err.message }); }
     }
 
@@ -8428,7 +8578,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       try { if (!statSync(dir).isDirectory()) return json(res, { ok: false, error: 'Folder not found' }, 404); }
       catch { return json(res, { ok: false, error: 'Folder not found' }, 404); }
       const fullPath = join(dir, name);
-      if (!isInsideRoot(principal, project, fullPath)) return json(res, { ok: false, error: 'Invalid path' }, 403);
+      if (!mayChange(principal, project, fullPath)) return json(res, { ok: false, error: 'Invalid path' }, 403);
       try {
         writeFileSync(fullPath, '', { flag: 'wx' });   // wx: fails if anything is there
         return json(res, { ok: true, path: fullPath });
@@ -8436,6 +8586,30 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         if (err.code === 'EEXIST') return json(res, { ok: false, error: '“' + name + '” already exists' }, 409);
         return json(res, { ok: false, error: err.message });
       }
+    }
+
+    // A new folder { project, dir, name }, and another name for a file or folder { project, file, name } (capability
+    // files-rename). Both answer { ok, path } and refuse a taken name (409).
+    if (path === '/api/files/mkdir' && req.method === 'POST') {
+      const body = JSON.parse(await readBody(req));
+      const project = getProject(body.project);
+      if (!project) return json(res, { ok: false, error: 'Project not found' }, 404);
+      const dir = resolveFsPath(project, body.dir || '', principal);
+      if (!isInsideRoot(principal, project, dir)) return json(res, { ok: false, error: 'Invalid path' }, 403);
+      if (!mayChange(principal, project, join(dir, String(body.name ?? '')))) return json(res, { ok: false, error: 'Invalid path' }, 403);
+      const { status, ...r } = makeFolder(dir, body.name);
+      return json(res, r, status || 200);
+    }
+
+    if (path === '/api/files/rename' && req.method === 'POST') {
+      const body = JSON.parse(await readBody(req));
+      const project = getProject(body.project);
+      if (!project) return json(res, { ok: false, error: 'Project not found' }, 404);
+      const src = resolveFsPath(project, body.file || '', principal, { link: true });
+      if (!mayChange(principal, project, src, { link: true })) return json(res, { ok: false, error: 'Invalid path' }, 403);
+      if (!mayChange(principal, project, join(dirname(src), String(body.name ?? '')), { link: true })) return json(res, { ok: false, error: 'Invalid path' }, 403);
+      const { status, ...r } = renameItem(src, body.name, { protect: [project.path, fsRootFor(principal, project)] });
+      return json(res, r, status || 200);
     }
 
     if (path === '/api/files/download' && req.method === 'GET') {
@@ -8451,7 +8625,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         const fname = basename(fullPath);
         res.writeHead(200, {
           'Content-Type': 'application/octet-stream',
-          'Content-Disposition': 'attachment; filename="' + fname.replace(/"/g, '\\"') + '"',
+          'Content-Disposition': contentDisposition('attachment', fname),
           'Content-Length': st.size,
         });
         createReadStream(fullPath).pipe(res);
@@ -8476,14 +8650,23 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       if (!project) return json(res, { ok: false, error: 'Project not found' }, 404);
       const relDir = body.dir || '.';
       const targetDir = resolveFsPath(project, relDir, principal);
-      if (!isInsideRoot(principal, project, targetDir)) return json(res, { ok: false, error: 'Invalid path' }, 403);
-      if (!body.name || !body.data) return json(res, { ok: false, error: 'Missing name or data' }, 400);
+      if (!mayChange(principal, project, targetDir)) return json(res, { ok: false, error: 'Invalid path' }, 403);
+      // An empty file is data '' (FI9); only a missing data is incomplete.
+      if (!body.name || typeof body.data !== 'string') return json(res, { ok: false, error: 'Missing name or data' }, 400);
       try {
         if (!existsSync(targetDir)) mkdirSync(targetDir, { recursive: true });
         const filePath = join(targetDir, basename(body.name));
-        if (!isInsideRoot(principal, project, filePath)) return json(res, { ok: false, error: 'Invalid path' }, 403);
+        if (!mayChange(principal, project, filePath)) return json(res, { ok: false, error: 'Invalid path' }, 403);
         const buf = Buffer.from(body.data, 'base64');
-        writeFileSync(filePath, buf);
+        // A folder with that name is no file to replace: said as such, without code exists, so nobody is
+        // asked to replace it (F210).
+        let isFolder = false; try { isFolder = statSync(filePath).isDirectory(); } catch { /* not there */ }
+        if (isFolder) return json(res, { ok: false, code: 'folder', error: `A folder is already called “${basename(body.name)}”` }, 409);
+        // fresh (files-guard): never over a file that is there, even one the client has not listed (F69).
+        if (body.fresh === true) {
+          try { writeFileSync(filePath, buf, { flag: 'wx' }); }
+          catch (e) { if (e.code === 'EEXIST') return json(res, { ok: false, code: 'exists', error: `“${basename(body.name)}” is already there` }, 409); throw e; }
+        } else writeFileSync(filePath, buf);
         return json(res, { ok: true, size: buf.length });
       } catch (err) { return json(res, { ok: false, error: err.message }); }
     }
@@ -8546,10 +8729,13 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       const op = body.op === 'move' ? 'move' : body.op === 'copy' ? 'copy' : '';
       if (!op) return json(res, { ok: false, error: 'Unknown operation' }, 400);
       const destDir = resolveFsPath(project, body.to || '.', principal);
-      if (!isInsideRoot(principal, project, destDir)) return json(res, { ok: false, error: 'Invalid destination' }, 403);
-      const items = (Array.isArray(body.items) ? body.items : []).slice(0, 200).map((f) => resolveFsPath(project, String(f || ''), principal));
+      if (!mayChange(principal, project, destDir)) return json(res, { ok: false, error: 'Invalid destination' }, 403);
+      const asked = Array.isArray(body.items) ? body.items : [];
+      // More than a batch is refused, never cut (F72): the clients send batches of 200.
+      if (asked.length > 200) return json(res, { ok: false, code: 'too-many', error: 'At most 200 items at a time' }, 400);
+      const items = asked.map((f) => resolveFsPath(project, String(f || ''), principal, { link: true }));
       if (!items.length) return json(res, { ok: false, error: 'Nothing to ' + op }, 400);
-      if (items.some((f) => !isInsideRoot(principal, project, f))) return json(res, { ok: false, error: 'Invalid path' }, 403);
+      if (items.some((f) => !mayChange(principal, project, f, { link: true }) || !mayChange(principal, project, join(destDir, basename(f)), { link: true }))) return json(res, { ok: false, error: 'Invalid path' }, 403);
       try { return json(res, transferFiles({ sources: items, destDir, op, protect: [resolve(project.path), resolve(fsRootFor(principal, project))] })); }
       catch (err) { return json(res, { ok: false, error: err.message }); }
     }
@@ -8558,13 +8744,16 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       const body = JSON.parse(await readBody(req));
       const project = getProject(body.project);
       if (!project) return json(res, { ok: false, error: 'Project not found' }, 404);
-      const fullPath = resolveFsPath(project, body.file || '', principal);
-      if (!isInsideRoot(principal, project, fullPath)) return json(res, { ok: false, error: 'Invalid path' }, 403);
+      const fullPath = resolveFsPath(project, body.file || '', principal, { link: true });
+      if (!mayChange(principal, project, fullPath, { link: true })) return json(res, { ok: false, error: 'Invalid path' }, 403);
       if (fullPath === resolve(project.path)) return json(res, { ok: false, error: 'Cannot delete project root' }, 403);
-      if (!existsSync(fullPath)) return json(res, { ok: false, error: 'Not found' }, 404);
+      // lstat: a link whose target is gone is still there to delete (FI12); the link goes, never its target.
+      let lst = null;
+      try { lst = lstatSync(fullPath); } catch { lst = null; }
+      if (!lst) return json(res, { ok: false, error: 'Not found' }, 404);
       try {
-        const { rmSync } = await import('node:fs');
-        rmSync(fullPath, { recursive: true, force: true });
+        if (lst.isSymbolicLink()) unlinkSync(fullPath);
+        else rmSync(fullPath, { recursive: true, force: true });
         return json(res, { ok: true });
       } catch (err) { return json(res, { ok: false, error: err.message }); }
     }
@@ -8586,9 +8775,11 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         else if (type === 'todo') linkFilter = { type: 'todo', taskId: sp.get('taskId'), todoId: sp.get('todoId') };
         else if (type === 'node') linkFilter = { type: 'node', nodeId: sp.get('nodeId') };
       }
+      // A collaborator sees their own project's media only: never the general shelf or another project's.
+      if (isConfined(principal) && !project) return json(res, { ok: true, items: [] });
       const items = media.listMedia({
         project,
-        includeGeneral: sp.get('includeGeneral') === '1',
+        includeGeneral: !isConfined(principal) && sp.get('includeGeneral') === '1',
         linkFilter,
       }).map(enrichMedia);
       return json(res, { ok: true, items });
@@ -8599,6 +8790,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       const body = JSON.parse(await readBody(req));
       if (!body.name || !body.data) return json(res, { ok: false, error: 'Missing name or data' }, 400);
       let project = body.project || null;
+      if (isConfined(principal) && (!project || aliasDenied(project))) return json(res, { ok: false, error: 'Unknown project' }, 403);
       // A link to a kanban task/todo forces the item's project to that task's
       // project; a node link forces it to the node's effective project.
       const link = body.link || null;
@@ -8610,6 +8802,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
           const n = mindmap.getNode(link.nodeId);
           if (!n) return json(res, { ok: false, error: 'Linked idea not found' }, 404);
           project = n.effectiveProject || null;
+          if (isConfined(principal) && (!project || aliasDenied(project))) return json(res, { ok: false, error: 'Linked idea not found' }, 404);
         }
         const buf = Buffer.from(body.data, 'base64');
         const r = media.addMediaFromBuffer({ name: body.name, buffer: buf, project, link });
@@ -8621,6 +8814,10 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
 
     if (path === '/api/media/delete' && req.method === 'POST') {
       const body = JSON.parse(await readBody(req));
+      if (isConfined(principal)) {
+        const it = media.getMedia(body.id);
+        if (!it || !it.project || aliasDenied(it.project)) return json(res, { ok: false, error: 'Not found' }, 404);
+      }
       const r = media.deleteMedia(body.id);
       if (r.ok) broadcastMedia();
       return json(res, r);
@@ -8634,14 +8831,14 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       const item = media.getMedia(id);
       const fp = item && media.mediaFilePath(item);
       if (!item || !fp || !existsSync(fp)) { res.writeHead(404); res.end('Not found'); return; }
+      if (isConfined(principal) && (!item.project || aliasDenied(item.project))) { res.writeHead(404); res.end('Not found'); return; }
       try {
         const st = statSync(fp);
         const download = url.searchParams.get('download') === '1';
-        const fname = item.originalName.replace(/"/g, '\\"');
         res.writeHead(200, {
           'Content-Type': download ? 'application/octet-stream' : item.mime,
           'Content-Length': st.size,
-          'Content-Disposition': (download ? 'attachment' : 'inline') + '; filename="' + fname + '"',
+          'Content-Disposition': contentDisposition(download ? 'attachment' : 'inline', item.originalName),
           'Cache-Control': 'private, max-age=3600',
           'Access-Control-Allow-Origin': '*',
         });
@@ -8650,168 +8847,8 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       return;
     }
 
-    // ─── Git ───
-
-    function gitExec(cwd, args) {
-      return execFileSync('git', args, { cwd, encoding: 'utf8', timeout: 15000, windowsHide: true, maxBuffer: 5 * 1024 * 1024 }).trimEnd();
-    }
-
-    if (path === '/api/git/info' && req.method === 'GET') {
-      const alias = url.searchParams.get('project');
-      const project = getProject(alias);
-      if (!project) return json(res, { ok: false, error: 'Project not found' }, 404);
-      try {
-        try { gitExec(project.path, ['update-index', '--refresh']); } catch {}
-        const branch = gitExec(project.path, ['rev-parse', '--abbrev-ref', 'HEAD']);
-        const statusRaw = gitExec(project.path, ['status', '--porcelain', '-u']);
-        const files = [];
-        if (statusRaw) for (const line of statusRaw.split('\n')) {
-          if (line.length < 4) continue;
-          const x = line[0], y = line[1];
-          let fStart = 2;
-          while (fStart < line.length && line[fStart] === ' ') fStart++;
-          const file = line.slice(fStart);
-          if (x !== ' ' && x !== '?') {
-            const st = x === 'A' ? 'added' : x === 'D' ? 'deleted' : x === 'R' ? 'renamed' : 'modified';
-            files.push({ file, xy: x + y, staged: true, status: st });
-          }
-          if (y !== ' ' || x === '?') {
-            const st = x === '?' ? 'untracked' : y === 'D' ? 'deleted' : 'modified';
-            files.push({ file, xy: x + y, staged: false, status: st });
-          }
-        }
-        const parseNumstat = (raw, map) => {
-          if (raw) for (const l of raw.split('\n')) {
-            const m = l.match(/^(\d+|-)\t(\d+|-)\t(.+)$/);
-            if (m) map[m[3]] = { add: m[1] === '-' ? 0 : +m[1], del: m[2] === '-' ? 0 : +m[2] };
-          }
-        };
-        const unstagedStats = {}, stagedStats = {};
-        try { parseNumstat(gitExec(project.path, ['diff', '--numstat']), unstagedStats); } catch {}
-        try { parseNumstat(gitExec(project.path, ['diff', '--cached', '--numstat']), stagedStats); } catch {}
-        for (const f of files) {
-          const s = f.staged ? stagedStats[f.file] : unstagedStats[f.file];
-          if (s) { f.add = s.add; f.del = s.del; }
-        }
-        let ahead = 0, behind = 0;
-        try {
-          const ab = gitExec(project.path, ['rev-list', '--left-right', '--count', 'HEAD...@{upstream}']);
-          const p = ab.split(/\s+/); ahead = +p[0] || 0; behind = +p[1] || 0;
-        } catch {}
-        return json(res, { ok: true, branch, files, ahead, behind });
-      } catch (err) { return json(res, { ok: false, error: err.message }); }
-    }
-
-    if (path === '/api/git/diff' && req.method === 'GET') {
-      const alias = url.searchParams.get('project');
-      const file = url.searchParams.get('file');
-      const cached = url.searchParams.get('cached') === '1';
-      const project = getProject(alias);
-      if (!project) return json(res, { ok: false, error: 'Project not found' }, 404);
-      try {
-        const args = cached ? ['diff', '--cached', '--', file] : ['diff', '--', file];
-        const diff = gitExec(project.path, args);
-        let oldContent = '', newContent = '';
-        if (cached) {
-          try { oldContent = gitExec(project.path, ['show', `HEAD:${file}`]); } catch {}
-          try { newContent = gitExec(project.path, ['show', `:${file}`]); } catch {}
-        } else {
-          try { oldContent = gitExec(project.path, ['show', `:${file}`]); } catch {
-            try { oldContent = gitExec(project.path, ['show', `HEAD:${file}`]); } catch {}
-          }
-          try { newContent = readFileSync(join(project.path, file), 'utf-8'); } catch {}
-        }
-        return json(res, { ok: true, diff, old: oldContent, new: newContent, file });
-      } catch (err) { return json(res, { ok: false, error: err.message }); }
-    }
-
-    if (path === '/api/git/stage' && req.method === 'POST') {
-      const body = JSON.parse(await readBody(req));
-      const project = getProject(body.project);
-      if (!project) return json(res, { ok: false, error: 'Project not found' }, 404);
-      try { gitExec(project.path, ['add', '--', ...(body.files || [])]); return json(res, { ok: true }); }
-      catch (err) { return json(res, { ok: false, error: err.message }); }
-    }
-
-    if (path === '/api/git/unstage' && req.method === 'POST') {
-      const body = JSON.parse(await readBody(req));
-      const project = getProject(body.project);
-      if (!project) return json(res, { ok: false, error: 'Project not found' }, 404);
-      try {
-        gitExec(project.path, ['restore', '--staged', '--', ...(body.files || [])]);
-        return json(res, { ok: true });
-      } catch {
-        try { gitExec(project.path, ['reset', 'HEAD', '--', ...(body.files || [])]); return json(res, { ok: true }); }
-        catch (err) { return json(res, { ok: false, error: err.message }); }
-      }
-    }
-
-    if (path === '/api/git/commit' && req.method === 'POST') {
-      const body = JSON.parse(await readBody(req));
-      const project = getProject(body.project);
-      if (!project || !body.message) return json(res, { ok: false, error: 'Missing project or message' }, 400);
-      try { gitExec(project.path, ['commit', '-m', body.message]); return json(res, { ok: true }); }
-      catch (err) { return json(res, { ok: false, error: err.message }); }
-    }
-
-    if (path === '/api/git/push' && req.method === 'POST') {
-      const body = JSON.parse(await readBody(req));
-      const project = getProject(body.project);
-      if (!project) return json(res, { ok: false, error: 'Project not found' }, 404);
-      try { gitExec(project.path, ['push']); return json(res, { ok: true }); }
-      catch (err) { return json(res, { ok: false, error: err.message }); }
-    }
-
-    if (path === '/api/git/pull' && req.method === 'POST') {
-      const body = JSON.parse(await readBody(req));
-      const project = getProject(body.project);
-      if (!project) return json(res, { ok: false, error: 'Project not found' }, 404);
-      try { const out = gitExec(project.path, ['pull']); return json(res, { ok: true, output: out }); }
-      catch (err) { return json(res, { ok: false, error: err.message }); }
-    }
-
-    if (path === '/api/git/discard' && req.method === 'POST') {
-      const body = JSON.parse(await readBody(req));
-      const project = getProject(body.project);
-      if (!project) return json(res, { ok: false, error: 'Project not found' }, 404);
-      try {
-        const status = gitExec(project.path, ['status', '--porcelain', '--', body.file]);
-        if (status.startsWith('??')) {
-          const fullPath = resolve(project.path, body.file);
-          if (existsSync(fullPath)) { const { rmSync } = await import('node:fs'); rmSync(fullPath, { recursive: true, force: true }); }
-        } else {
-          gitExec(project.path, ['checkout', 'HEAD', '--', body.file]);
-        }
-        return json(res, { ok: true });
-      } catch (err) { return json(res, { ok: false, error: err.message }); }
-    }
-
-    if (path === '/api/git/stageHunk' && req.method === 'POST') {
-      const body = JSON.parse(await readBody(req));
-      const project = getProject(body.project);
-      if (!project || !body.patch) return json(res, { ok: false, error: 'Missing project or patch' }, 400);
-      try {
-        execFileSync('git', ['apply', '--cached', '--recount', '--allow-empty', '-'], {
-          cwd: project.path, input: body.patch, encoding: 'utf8', timeout: 15000, windowsHide: true,
-        });
-        return json(res, { ok: true });
-      } catch (err) { return json(res, { ok: false, error: err.message }); }
-    }
-
-    // History (read-only): the phone's Git tab lists commits and opens one.
-    if (path === '/api/git/log' && req.method === 'GET') {
-      const project = getProject(url.searchParams.get('project'));
-      if (!project) return json(res, { ok: false, error: 'Project not found' }, 404);
-      try { return json(res, { ok: true, ...gitLog(project.path, { limit: url.searchParams.get('limit'), skip: url.searchParams.get('skip') }) }); }
-      catch (err) { return json(res, { ok: false, error: err.message }); }
-    }
-
-    if (path === '/api/git/show' && req.method === 'GET') {
-      const project = getProject(url.searchParams.get('project'));
-      if (!project) return json(res, { ok: false, error: 'Project not found' }, 404);
-      try { return json(res, { ok: true, commit: gitShow(project.path, url.searchParams.get('hash')) }); }
-      catch (err) { return json(res, { ok: false, error: err.message }); }
-    }
+    // ─── Git (src/git-routes.js, on the engine in src/git/) ───
+    if (path.startsWith('/api/git/') && await gitRoutes.handle(req, res, { path, url, principal, getProject, ownerProject: (a) => getProjectUnscoped(a) })) return;
 
     // ─── Internal MCP dispatch (from stdio MCP servers) ───
     // Cru's tools, called by Claude Code through voice/mcp-cru.js (the Claude
@@ -9999,6 +10036,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
 
       const onRequest = (req, res) => {
         handleRequest(req, res).catch(err => {
+          if (err && err.outside) { try { json(res, { ok: false, error: err.message }, 403); } catch { /* ignore */ } return; }
           console.error('[webapp] Request error:', err.message);
           try { json(res, { error: 'Internal error' }, 500); } catch { /* ignore */ }
         });

@@ -1,0 +1,15 @@
+{
+ "ok": false,
+ "error": "Your changes to 1 file are in the way",
+ "code": "dirty",
+ "detail": "error: Your local changes to the following files would be overwritten by checkout:\n\tsrc/git/run.js\nPlease commit your changes or stash them before you switch branches.\nAborting",
+ "files": [
+  {
+   "file": "src/git/run.js",
+   "status": "modified",
+   "add": 1,
+   "del": 1
+  }
+ ],
+ "rev": "rev-1"
+}

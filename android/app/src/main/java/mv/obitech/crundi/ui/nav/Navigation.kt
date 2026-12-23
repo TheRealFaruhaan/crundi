@@ -114,6 +114,8 @@ object DeepLinks {
         SettingsPage.byRoute(path.removePrefix("/").removeSuffix("/"))?.let { return it.route }
         // "/?widget=<id>[&project=<alias>]": the Widgets tab at that widget (the compact page's openMain; [widget]).
         if (widget(path) != null) return Area.Panels.key
+        // "/#git-open=…": a file's history, blame or change in the Git tab (a file open in a bubble; [git]).
+        if (gitAsk(path) != null) return Area.Git.key
         // "/?tab=services" and the like: the desktop's own way to point at a tab.
         val tab = path.substringAfter('?', "").split('&').firstOrNull { it.startsWith("tab=") }?.removePrefix("tab=")
         Area.byKey(tab)?.let { return it.key }
@@ -132,8 +134,20 @@ object DeepLinks {
         return mv.obitech.crundi.ui.panels.WidgetAsk(id, q["project"]?.ifEmpty { null })
     }
 
-    /** Open [path] in the app: its route, and for a widget link the Widgets tab told which widget. */
+    private const val GIT = "/#git-open="
+    private fun coded(s: String) = java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20")
+    /** The web's own link to a file in the Git tab: `/#git-open=<project>&<path>&<view>&<repo>&<file>`, each encoded, the last two for the web alone. */
+    fun git(project: String, path: String, view: String): String = GIT + listOf(project, path, view, "", "").joinToString("&", transform = ::coded)
+    /** The project, the file and its view that such a link names; null for any other. */
+    fun gitAsk(path: String?): Triple<String, String, String>? {
+        val p = path?.takeIf { it.startsWith(GIT) }?.removePrefix(GIT)?.split('&')?.takeIf { it.size == 5 } ?: return null
+        val (project, file, view) = runCatching { p.map { URLDecoder.decode(it.replace("+", "%2B"), "UTF-8") } }.getOrNull() ?: return null
+        return if (project.isEmpty() || file.isEmpty()) null else Triple(project, file, view.ifEmpty { "history" })
+    }
+
+    /** Open [path] in the app: its route, and for a link to a widget or a file's history the tab told which. */
     fun open(path: String?): String? {
+        gitAsk(path)?.let { (project, file, view) -> mv.obitech.crundi.ui.workspace.git.GitOpen.open(project, file, view) }
         widget(path)?.let { mv.obitech.crundi.ui.panels.WidgetsTabBus.open(it.id, it.project) }
         return route(path)
     }

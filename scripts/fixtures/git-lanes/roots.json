@@ -1,0 +1,100 @@
+{
+ "name": "roots",
+ "about": "Two unrelated histories (an orphan branch): each ends at its own root, and a lane ends with no line below.",
+ "commits": [
+  {
+   "hash": "x2",
+   "parents": [
+    "x1"
+   ]
+  },
+  {
+   "hash": "y2",
+   "parents": [
+    "y1"
+   ]
+  },
+  {
+   "hash": "x1",
+   "parents": []
+  },
+  {
+   "hash": "y1",
+   "parents": []
+  }
+ ],
+ "rows": [
+  {
+   "hash": "x2",
+   "lane": 0,
+   "color": 0,
+   "width": 1,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "y2",
+   "lane": 1,
+   "color": 1,
+   "width": 2,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "x1",
+   "lane": 0,
+   "color": 0,
+   "width": 2,
+   "segs": [
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "through"
+    },
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "in"
+    }
+   ]
+  },
+  {
+   "hash": "y1",
+   "lane": 1,
+   "color": 1,
+   "width": 2,
+   "segs": [
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "in"
+    }
+   ]
+  }
+ ],
+ "carry": {
+  "lanes": [],
+  "next": 2
+ }
+}

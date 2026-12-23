@@ -98,6 +98,11 @@ const FORBIDDEN = [
   // Git operations that reach past their own branch, or destroy work.
   ['POST', '/api/git/push'], ['POST', '/api/git/pull'],
   ['POST', '/api/git/discard'], ['POST', '/api/git/stageHunk'],
+  // The whole repository's: the graph, the stash, branches, and every act (spec 7b, 3.6).
+  ['POST', '/api/git/do'], ['POST', '/api/git/preview'], ['POST', '/api/git/cancel'],
+  ['GET', '/api/git/graph'], ['GET', '/api/git/refs'], ['GET', '/api/git/stash'], ['GET', '/api/git/compare'],
+  ['GET', '/api/git/op'], ['GET', '/api/git/conflicts'], ['GET', '/api/git/conflict'],
+  ['GET', '/api/git/blame'], ['GET', '/api/git/file-history'],
   // Their chat must not be switchable into a mode that drops the checks.
   ['POST', '/api/ui-sessions/abc/permission-mode'],
   // Auto-compact changes the owner's own Claude Code settings since phase 4
@@ -114,6 +119,8 @@ const ALLOWED = [
   ['GET', '/api/state'], ['GET', '/api/projects'], ['GET', '/api/files/list'],
   ['GET', '/api/files/read'], ['POST', '/api/files/write'], ['POST', '/api/files/delete'],
   ['GET', '/api/git/info'], ['GET', '/api/git/diff'], ['POST', '/api/git/commit'],
+  ['GET', '/api/git/repos'], ['GET', '/api/git/log'], ['GET', '/api/git/show'],
+  ['POST', '/api/git/stage'], ['POST', '/api/git/unstage'],
   ['POST', '/api/collab/push'], ['POST', '/api/collab/request'], ['GET', '/api/collab/me'],
   ['GET', '/api/kanban'], ['POST', '/api/kanban'], ['GET', '/api/mindmap'],
   ['POST', '/api/ui-sessions/create'], ['POST', '/api/ui-sessions/abc/send'],
@@ -168,8 +175,38 @@ check('a refresh cannot outlive the invitation',
   /entry\.collabKey && !collaborators\.liveByIdentity\(entry\.collabKey\)\.length/.test(webapp));
 check('getProject is shadowed so new routes inherit the scope',
   /const getProject = \(alias\) => \{[\s\S]{0,400}?principal\.projects\.includes/.test(webapp));
-check('the absolute-path escape is REMOVED for a collaborator, not checked after',
-  /if \(isConfined\(principal\)\) return resolve\(root, '\.' \+ sep/.test(webapp));
+{
+  // The server's own path functions, run on a real folder with real links (Files: list, read, write, upload, move…).
+  const { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync, realpathSync } = await import('node:fs');
+  const os = await import('node:os'), path = await import('node:path');
+  const { insideReal } = await import('../src/file-transfer.js');
+  const cut = webapp.slice(webapp.indexOf('    function fsRootFor(principal, project) {'), webapp.indexOf("    if (path === '/api/files/list' && req.method === 'GET') {"));
+  const { resolveFsPath, isInsideRoot } = new Function('isConfined', 'resolve', 'isAbsolute', 'sep', 'insideReal', cut + '\nreturn { resolveFsPath, isInsideRoot };')(isConfined, path.resolve, path.isAbsolute, path.sep, insideReal);
+  const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'collab-files-')));
+  try {
+    const wt = path.join(base, 'wt'), out = path.join(base, 'other');
+    mkdirSync(path.join(wt, 'src'), { recursive: true }); mkdirSync(out);
+    writeFileSync(path.join(wt, 'src', 'a.js'), 'a'); writeFileSync(path.join(out, 'secret.txt'), 's');
+    let links = true;
+    try {
+      symlinkSync(out, path.join(wt, 'way-out'), 'dir'); symlinkSync(path.join(out, 'secret.txt'), path.join(wt, 'secret-link'));
+      symlinkSync(path.join(out, 'not-made-yet'), path.join(wt, 'dangling')); symlinkSync(path.join(wt, 'src'), path.join(wt, 'way-in'), 'dir');
+    } catch { links = false; } // Windows without the right to make links
+    const me = { role: ROLE_COLLABORATOR, projects: ['demo'], roots: { demo: wt } }, project = { alias: 'demo', path: wt };
+    const at = (p, o) => { try { return resolveFsPath(project, p, me, o); } catch (e) { return e.outside ? 'refused' : 'broke: ' + e.message; } };
+    check('Files: ../.. is refused for a collaborator, wherever it stands', ['../other', '../../', 'src/../../other/secret.txt', '..', '/../other'].every((p) => at(p) === 'refused'));
+    check('Files: an outside whole path is read under their root, never as itself', at(path.join(out, 'secret.txt')) !== path.join(out, 'secret.txt') && at('/etc/passwd') === path.join(wt, 'etc', 'passwd'));
+    check('Files: their own files, new ones too, by either form', at('src/a.js') === path.join(wt, 'src', 'a.js') && at('/src/a.js') === path.join(wt, 'src', 'a.js') && at(path.join(wt, 'src', 'a.js')) === path.join(wt, 'src', 'a.js') && at('src/new/b.js') === path.join(wt, 'src', 'new', 'b.js') && at('') === wt);
+    if (links) {
+      check('Files: a link that points outside is refused, and what would be made through it', ['way-out', 'way-out/secret.txt', 'way-out/new.txt', 'secret-link', 'dangling'].every((p) => at(p) === 'refused') && !isInsideRoot(me, project, path.join(wt, 'secret-link')));
+      check('Files: the link itself can be renamed or deleted; a link inside is followed', at('secret-link', { link: true }) === path.join(wt, 'secret-link') && at('way-out/secret.txt', { link: true }) === 'refused' && at('way-in/a.js') === path.join(wt, 'way-in', 'a.js'));
+    }
+    const boss = { role: ROLE_OWNER, projects: [], roots: {} };
+    check('Files: the owner still goes above the project', resolveFsPath(project, '../other', boss) === out && resolveFsPath(project, out, boss) === out);
+  } finally { rmSync(base, { recursive: true, force: true }); }
+  check('Files: a refused path answers 403', /err && err\.outside\) \{ try \{ json\(res, \{ ok: false, error: err\.message \}, 403\)/.test(webapp));
+  check('Files: move, copy and the paths of a chat are theirs too, inside only', mayAccess(collab, 'POST', '/api/files/transfer') && mayAccess(collab, 'GET', '/api/files/resolve'));
+}
 check('state is filtered per principal before it is sent',
   /function filterStateFor\(principal, state\)[\s\S]{0,2000}?scheduled: \[\]/.test(webapp));
 check('the websocket refuses terminal traffic',

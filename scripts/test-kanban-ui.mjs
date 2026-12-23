@@ -316,7 +316,7 @@ if (noBrowser) {
           document.querySelector('.kan-card[data-ktask="k4"] [data-kmenu]').click();
           const menu = await wait(() => document.querySelector('.kan-rows.is-open'));
           [...menu.querySelectorAll('.ds-mi')].find((e) => /Edit/.test(e.textContent)).click();
-          const dlg = await wait(() => document.querySelector('.kan-dlg.is-open, .kan-dlg[open], .kan-dlg:not([hidden])'));
+          const dlg = await wait(() => document.querySelector('.ds-dlg.is-open'));
           if (!dlg) return { dlg: false };
           const inp = dlg.querySelector('input'); const sel = dlg.querySelector('.ds-field--select'); const ta = dlg.querySelector('textarea');
           const w = Math.round(dlg.getBoundingClientRect().width);
@@ -447,13 +447,13 @@ if (noBrowser) {
           document.querySelector('.kan-li[data-ktask="k1"] [data-kmenu]').click();
           const sheet = await wait(() => document.querySelector('.ds-sheet.kan-rows.is-open'));
           [...sheet.querySelectorAll('.ds-sheet__row')].find((e) => /^Edit/.test(e.textContent.trim())).click();
-          const dlg = await wait(() => document.querySelector('.kan-dlg.is-open')); const sel = dlg.querySelector('.ds-field--select');
+          const dlg = await wait(() => document.querySelector('.ds-dlg.is-open')); const sel = dlg.querySelector('.ds-field--select');
           const inset = (e) => { const r = document.createRange(); r.selectNodeContents(e); return Math.round(r.getBoundingClientRect().left); }, insets = [inset(dlg.querySelector('.ds-sheet__title')), inset(dlg.querySelector('.ds-label')), Math.round(dlg.querySelector('.ds-field').getBoundingClientRect().left)];
           sel.click(); const m = await wait(() => document.querySelector('.ds-sheet--select.is-open')); await new Promise((r) => setTimeout(r, 300));
           const out = { insets, title: m.querySelector('.ds-sheet__title').textContent, under: !dlg.hidden };
           [...m.querySelectorAll('.ds-sheet__row')].find((e) => e.textContent.trim() === 'Done').click();
           await wait(() => !document.querySelector('.ds-sheet--select')); out.value = sel.value; out.open = !dlg.hidden;
-          dlg.querySelector('[data-kdlg="cancel"]').click(); await wait(() => !document.querySelector('.kan-dlg.is-open'));
+          dlg.querySelector('[data-ds-dlg="cancel"]').click(); await wait(() => !document.querySelector('.ds-dlg.is-open'));
           return out;
         `);
         ok(ed.title === 'Column' && ed.under && ed.value === 'done' && ed.open, '390: Edit\'s Column opens a sheet over the dialog\'s, which stays open with the choice (O-2)', JSON.stringify(ed));

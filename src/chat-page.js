@@ -14,6 +14,7 @@ import { WIDGETS_CSS, WIDGET_NATIVE_CSS } from './design-system.js';
 // loads on a tree that does not have them yet: then the page has the band alone, as before.
 import * as DSM from './design-system.js';
 const FACTORY_CSS = typeof DSM.FACTORY_CSS === 'string' ? DSM.FACTORY_CSS : '';
+const { FILES_CSS } = DSM;   // the file windows (fw-, fl-): a path in the chat opens in one
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -96,7 +97,7 @@ ${dsCss}
 ${chatCss}
 ${widgetsCss}
 ${WIDGET_NATIVE_CSS}
-${dsCss ? FACTORY_CSS : ''}
+${dsCss ? FACTORY_CSS + '\n' + FILES_CSS : ''}
 *{box-sizing:border-box}
 /* The page is the chat's own surface (--bg0, as the transcript): a widget dock above the messages is on it too, no darker band. */
 html,body{margin:0;height:100%;background:var(--bg0, #0e0f11);color:var(--text-primary);font-family:-apple-system,"Segoe UI",system-ui,sans-serif;-webkit-text-size-adjust:100%;overscroll-behavior:none}
@@ -182,24 +183,12 @@ button{font:inherit;color:inherit}
 .ic{width:1em;height:1em;display:inline-block;vertical-align:-0.125em;flex-shrink:0;pointer-events:none}
 #cp-note{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:28px;text-align:center;color:var(--text-secondary);font-size:14px;line-height:1.5;background:var(--bg-primary)}
 #cp-note.on{display:flex}
-#cp-file{position:absolute;inset:0;display:none;flex-direction:column;background:var(--bg-primary);z-index:5}
-#cp-file.on{display:flex}
-#cp-file-head{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--border);background:var(--bg-secondary)}
-#cp-file-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:500 12px var(--mono,monospace);color:var(--text-primary);direction:rtl;text-align:left}
-#cp-file-head button{flex:none;padding:6px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg-card);color:var(--text-primary);font-size:12px;cursor:pointer}
-#cp-file-body{flex:1;min-height:0;overflow:auto;-webkit-overflow-scrolling:touch}
-#cp-file-body pre{margin:0;padding:12px;font:12px/1.5 var(--mono,monospace);color:var(--text-primary);white-space:pre;tab-size:2}
-#cp-file-body img{display:block;max-width:100%;margin:12px auto;background:repeating-conic-gradient(var(--bg-secondary) 0 25%,var(--bg-card) 0 50%) 0 0/16px 16px}
-#cp-file-body .msg{padding:28px;text-align:center;color:var(--text-secondary);font-size:13px;line-height:1.5}
+/* A file opens over the page (files.css, z-index 990); a secret Claude asks for stays over it. */
 #cp-note b{color:var(--text-primary);font-size:16px;font-weight:650}
-#cp-toast{position:fixed;left:50%;bottom:calc(86px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:1003;max-width:86vw;padding:var(--s-2) var(--s-3);border-radius:var(--r-ctl);background:var(--bg2);border:1px solid var(--line-2);color:var(--t1);font-size:13px;opacity:0;pointer-events:none;transition:opacity .2s}
-#cp-toast.on{opacity:1}
-#cp-toast.error{border-color:var(--bad)}
-@media (prefers-reduced-motion:reduce){#cp-toast{transition:none}}
 /* A secret Claude is asking for. It sits over the top of the chat, where it
    cannot be missed: an unanswered one times out and fails the work. */
 #cp-ask{flex:none;display:none;flex-direction:column;gap:var(--s-2);padding:var(--s-2);background:var(--bg1);border-bottom:1px solid var(--line);max-height:60vh;overflow:auto}
-#cp-ask.on{display:flex}
+#cp-ask.on{display:flex;position:relative;z-index:991}
 .cp-ask-card{border:1px solid var(--warn);background:var(--warn-dim);border-radius:var(--r-card);padding:var(--s-3)}
 .cp-ask-card .ds-t-desc{margin-top:var(--s-1)}
 .cp-ask-cmd{font-family:var(--mono);font-size:12px;background:var(--bg0);border:1px solid var(--line-2);border-radius:var(--r-ctl);padding:var(--s-2);margin-top:var(--s-2);white-space:pre-wrap;word-break:break-word;max-height:28vh;overflow:auto}
@@ -210,7 +199,7 @@ button{font:inherit;color:inherit}
 .cp-ask-err{color:var(--bad);margin-top:var(--s-2)}
 </style>
 </head>
-<body data-version="${esc(version)}">
+<body data-version="${esc(version)}" data-codemirror="/vendor/codemirror.js?v=${esc(tag('codemirror.js'))}" data-files="/vendor/crundi-files.js?v=${esc(tag('crundi-files.js'))}">
 <div id="cp">
   <div id="cp-head" class="ds ds-ph shl-cph">
     <button class="ds-ib" id="cp-back" type="button" aria-label="Back" title="Back">${I('chevron-left')}</button>
@@ -232,10 +221,6 @@ button{font:inherit;color:inherit}
     <div id="cp-chat" class="chat-mount"></div>
     <div id="cp-pk" hidden></div>
     <div id="cp-note" role="status"></div>
-    <div id="cp-file" role="dialog" aria-label="File">
-      <div id="cp-file-head"><span id="cp-file-name"></span><button type="button" id="cp-file-save">Download</button><button type="button" id="cp-file-close">Close</button></div>
-      <div id="cp-file-body"></div>
-    </div>
   </div>
 </div>
 <div id="cp-menu" class="ds ds-menu" role="menu" aria-label="Chat" hidden>${menuItems}</div>
@@ -243,9 +228,9 @@ button{font:inherit;color:inherit}
 <div id="cp-font-menu" class="ds ds-menu" role="menu" aria-label="Text size" hidden><div class="ds-menu__title">Text size</div><div class="ds-menu__desc" id="cp-font-now">13 px</div><button type="button" class="ds-mi" role="menuitem" data-font="-1" title="Smaller text">${I('minus')}<span class="ds-mi__body"><span class="ds-mi__title">A−</span></span><span class="ds-mi__value ds-mono cp-font-v"></span></button><button type="button" class="ds-mi" role="menuitem" data-font="1" title="Larger text">${I('plus')}<span class="ds-mi__body"><span class="ds-mi__title">A+</span></span><span class="ds-mi__value ds-mono cp-font-v"></span></button><div class="ds-menu__sep" role="separator"></div><button type="button" class="ds-mi" role="menuitem" data-font="0">${I('rotate-ccw')}<span class="ds-mi__body"><span class="ds-mi__title">Reset to 13 px</span></span></button></div>
 <div id="cp-font-sheet" class="ds ds-sheet" role="dialog" aria-modal="true" aria-labelledby="cp-font-sheet-t" hidden><div class="ds-sheet__grab"></div><div class="ds-sheet__title" id="cp-font-sheet-t">Text size · 13 px</div><button type="button" class="ds-sheet__row" data-font="-1" title="Smaller text">${I('minus')}<span>A−</span><span class="ds-sheet__value ds-mono cp-font-v"></span></button><button type="button" class="ds-sheet__row" data-font="1" title="Larger text">${I('plus')}<span>A+</span><span class="ds-sheet__value ds-mono cp-font-v"></span></button><button type="button" class="ds-sheet__row" data-font="0">${I('rotate-ccw')}<span>Reset to 13 px</span></button></div>
 <div id="cp-aside" class="ds ds-sheet" role="dialog" aria-modal="true" aria-labelledby="cp-aside-t" hidden><div class="ds-sheet__grab"></div><div class="ds-sheet__title" id="cp-aside-t">Ask on the side</div><div id="cp-aside-body"></div></div>
-<div id="cp-toast" class="ds" role="status"></div>
 <script src="/vendor/crundi-icons.js?v=${esc(tag('crundi-icons.js'))}"></script>
 <script src="/vendor/crundi-ds.js?v=${esc(tag('crundi-ds.js'))}"></script>
+<script src="/vendor/crundi-toast.js?v=${esc(tag('crundi-toast.js'))}"></script>
 <script src="/vendor/crundi-voice.js?v=${esc(tag('crundi-voice.js'))}"></script>
 <script src="/vendor/claude-chat.js?v=${esc(tag('claude-chat.js'))}"></script>
 <script src="/vendor/crundi-chat-icons.js?v=${esc(tag('crundi-chat-icons.js'))}"></script>

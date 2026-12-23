@@ -1,0 +1,158 @@
+{
+ "commits": [
+  {
+   "hash": "652815c1aa61e6ee3ffe1617123ab3ce68103b60",
+   "short": "652815c",
+   "parents": [
+    "fc447e9681eb5ae4364258edd07a105895e7ad2d"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T09:31:00Z",
+   "subject": "Commit 4"
+  },
+  {
+   "hash": "fc447e9681eb5ae4364258edd07a105895e7ad2d",
+   "short": "fc447e9",
+   "parents": [
+    "12b2a45c031295acdc5327e4a6a4b558edfd4314"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T09:30:00Z",
+   "subject": "Commit 3"
+  },
+  {
+   "hash": "12b2a45c031295acdc5327e4a6a4b558edfd4314",
+   "short": "12b2a45",
+   "parents": [
+    "92f178de78c8f3cead651aa977f5cbde145f824c"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T09:29:00Z",
+   "subject": "Commit 2"
+  },
+  {
+   "hash": "92f178de78c8f3cead651aa977f5cbde145f824c",
+   "short": "92f178d",
+   "parents": [],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T09:28:00Z",
+   "subject": "Commit 1"
+  }
+ ],
+ "rows": [
+  {
+   "hash": "652815c1aa61e6ee3ffe1617123ab3ce68103b60",
+   "short": "652815c",
+   "parents": [
+    "fc447e9681eb5ae4364258edd07a105895e7ad2d"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T09:31:00Z",
+   "subject": "Commit 4",
+   "refs": [
+    {
+     "name": "main",
+     "kind": "branch",
+     "current": true,
+     "remote": null,
+     "worktree": null
+    }
+   ],
+   "lane": 0,
+   "color": 0,
+   "width": 1,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "fc447e9681eb5ae4364258edd07a105895e7ad2d",
+   "short": "fc447e9",
+   "parents": [
+    "12b2a45c031295acdc5327e4a6a4b558edfd4314"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T09:30:00Z",
+   "subject": "Commit 3",
+   "refs": [],
+   "lane": 0,
+   "color": 0,
+   "width": 1,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "in"
+    },
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "12b2a45c031295acdc5327e4a6a4b558edfd4314",
+   "short": "12b2a45",
+   "parents": [
+    "92f178de78c8f3cead651aa977f5cbde145f824c"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T09:29:00Z",
+   "subject": "Commit 2",
+   "refs": [],
+   "lane": 0,
+   "color": 0,
+   "width": 1,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "in"
+    },
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "92f178de78c8f3cead651aa977f5cbde145f824c",
+   "short": "92f178d",
+   "parents": [],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T09:28:00Z",
+   "subject": "Commit 1",
+   "refs": [],
+   "lane": 0,
+   "color": 0,
+   "width": 1,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "in"
+    }
+   ]
+  }
+ ]
+}

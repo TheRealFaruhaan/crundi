@@ -1,0 +1,130 @@
+{
+ "commits": [
+  {
+   "hash": "91804e6fbe382c94fd7b45ed60ad1005e9901336",
+   "short": "91804e6",
+   "parents": [
+    "ae82ecb23f36e14436b257fc631d6c8fd9e4613e",
+    "f3180026b59357ac54aa046bcef94c02a49724e8"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:07:00Z",
+   "subject": "Join the two histories"
+  },
+  {
+   "hash": "f3180026b59357ac54aa046bcef94c02a49724e8",
+   "short": "f318002",
+   "parents": [],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:06:00Z",
+   "subject": "Root two"
+  },
+  {
+   "hash": "ae82ecb23f36e14436b257fc631d6c8fd9e4613e",
+   "short": "ae82ecb",
+   "parents": [],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:05:00Z",
+   "subject": "Root one"
+  }
+ ],
+ "rows": [
+  {
+   "hash": "91804e6fbe382c94fd7b45ed60ad1005e9901336",
+   "short": "91804e6",
+   "parents": [
+    "ae82ecb23f36e14436b257fc631d6c8fd9e4613e",
+    "f3180026b59357ac54aa046bcef94c02a49724e8"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:07:00Z",
+   "subject": "Join the two histories",
+   "refs": [
+    {
+     "name": "main",
+     "kind": "branch",
+     "current": true,
+     "remote": null,
+     "worktree": null
+    }
+   ],
+   "lane": 0,
+   "color": 0,
+   "width": 2,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "out"
+    },
+    {
+     "from": 0,
+     "to": 1,
+     "color": 1,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "f3180026b59357ac54aa046bcef94c02a49724e8",
+   "short": "f318002",
+   "parents": [],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:06:00Z",
+   "subject": "Root two",
+   "refs": [
+    {
+     "name": "other",
+     "kind": "branch",
+     "current": false,
+     "remote": null,
+     "worktree": null
+    }
+   ],
+   "lane": 1,
+   "color": 1,
+   "width": 2,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "in"
+    }
+   ]
+  },
+  {
+   "hash": "ae82ecb23f36e14436b257fc631d6c8fd9e4613e",
+   "short": "ae82ecb",
+   "parents": [],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:05:00Z",
+   "subject": "Root one",
+   "refs": [],
+   "lane": 0,
+   "color": 0,
+   "width": 1,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "in"
+    }
+   ]
+  }
+ ]
+}

@@ -136,6 +136,12 @@ fun CrundiApp(
     LaunchedEffect(openRoute) {
         if (openRoute != null) { navigator.to(openRoute); onOpened() }
     }
+    // A file asked for in the Git tab, from a chat of another project: that project is gone to first (the tab takes only its own).
+    val gitAsk by mv.obitech.crundi.ui.workspace.git.GitOpen.wanted.collectAsStateWithLifecycle()
+    // Only once: a request left untaken, its project shown and then left, is dropped (F207).
+    LaunchedEffect(gitAsk, data.currentProject, data.projects) {
+        mv.obitech.crundi.ui.workspace.git.GitOpen.projectFor(data.currentProject) { p -> data.projects.any { it.alias == p } }?.let { services.shell.selectProject(it) }
+    }
     // Presence, reconnect on resume, pair again when signed out (API engineer).
     LiveClientEffects(services.api, data.currentProject, host)
     // Cru's unread reports (capability "voice-unread"): the count now, then as it changes.

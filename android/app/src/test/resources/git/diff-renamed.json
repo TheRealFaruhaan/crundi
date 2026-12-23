@@ -1,0 +1,15 @@
+{
+ "ok": true,
+ "file": "docs/new name.md",
+ "from": "docs/old name.md",
+ "status": "renamed",
+ "binary": false,
+ "submodule": false,
+ "eol": null,
+ "add": 0,
+ "del": 0,
+ "note": "Renamed from docs/old name.md, with no other change",
+ "truncated": false,
+ "token": "tok-1",
+ "hunks": []
+}

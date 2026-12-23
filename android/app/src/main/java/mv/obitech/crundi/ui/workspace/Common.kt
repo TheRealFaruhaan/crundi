@@ -28,14 +28,6 @@ object WorkspaceRoutes {
     const val FILE = "files/view?path={path}"
     fun file(path: String) = "files/view?path=" + enc(path)
 
-    const val DIFF = "git/diff?file={file}&staged={staged}"
-    fun diff(file: String, staged: Boolean) = "git/diff?file=" + enc(file) + "&staged=" + staged
-
-    const val HISTORY = "git/history"
-
-    const val COMMIT = "git/commit/{hash}"
-    fun commit(hash: String) = "git/commit/" + enc(hash)
-
     const val MEDIA_ITEM = "media/item/{id}"
     fun mediaItem(id: String) = "media/item/" + enc(id)
 }

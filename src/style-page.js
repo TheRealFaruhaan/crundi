@@ -79,7 +79,8 @@ const COLOUR_ROLES = [
   ['--cru-speak', 'Cru\'s field only: speaking'],
 ];
 
-// The chart series (phase 6, O2): eight colours at one lightness, in this fixed order, for charts only.
+// The categorical palette (phase 6, O2; phase 7b, O5): eight colours at one lightness, in this fixed order, for charts,
+// the Git graph's lanes and code.
 const SERIES = [
   ['--series-1', 'Blue: the first series, a heatmap\'s hue'], ['--series-2', 'Orange'], ['--series-3', 'Teal'], ['--series-4', 'Magenta'],
   ['--series-5', 'Violet'], ['--series-6', 'Yellow'], ['--series-7', 'Green'], ['--series-8', 'Rose. A ninth series folds into "Other" in --t3'],
@@ -1190,7 +1191,31 @@ export function getStylePageHtml({ rootCss, dsCss, widgetsCss = '', icons, tag, 
   const barH = () => '<div class="ds-bar">' + crumbsH([{ icon: 'factory', text: 'Factories' }, { text: 'Crundi redesign' }, { text: ['Run ', { mono: 'r7' }] }])
     + '<span class="ds-bar__sp"></span><div class="ds-bar__meta"><span>Time <span class="ds-mono">1:52</span> of 8:00</span><span class="ds-bar__sep"></span><span>Handoffs <span class="ds-mono">34</span> of 200</span><span class="ds-bar__sep"></span><span>Cost <span class="ds-mono">$18.40</span></span></div>'
     + segIc([['', 'Live'], ['', 'Detail']], 0, { label: 'Run view' }) + btn('Pause', { sm: true, ic: 'pause' }) + btn('Stop', { sm: true, v: 'ghost', ic: 'stop', state: 'ds-btn--danger' }) + '</div>';
+  // Phase 7b: the question, the form and the menu at the pointer, as CrundiDS.ask, .form and .menuAt draw them.
+  const dlg = (kind, title, body, foot, { sheet: asSheet = false } = {}) => (asSheet ? '<div class="ds-scrim is-open"></div>' : '') + '<div class="ds-sheet ds-dlg ds-dlg--' + kind + ' is-open" role="' + (kind === 'ask' ? 'alertdialog' : 'dialog') + '" aria-label="' + esc(title) + '"><div class="ds-sheet__grab"></div><div class="ds-sheet__title ds-dlg__t">' + esc(title) + '</div><form class="ds-dlg__form"><div class="ds-dlg__body">' + body + '</div><div class="ds-dlg__foot">' + foot + '</div></form></div>';
+  const loseFile = (s, f, a, d) => '<div class="ds-lose__r"><span class="ds-lose__s ds-lose__s--' + (s === '!' ? 'x' : s.toLowerCase()) + ' ds-mono">' + s + '</span><span class="ds-lose__n ds-mono">' + esc(f) + '</span>' + (a ? '<span class="ds-lose__add ds-mono">+' + a + '</span>' : '') + (d ? '<span class="ds-lose__del ds-mono">\u2212' + d + '</span>' : '') + '</div>';
+  const loseCommit = (h, t, w) => '<div class="ds-lose__r"><span class="ds-lose__c ds-mono">' + h + '</span><span class="ds-lose__n">' + esc(t) + '</span><span class="ds-lose__k">' + w + '</span></div>';
+  const losePlain = (i, f, s) => '<div class="ds-lose__r"><span class="ds-lose__ic">' + I(i) + '</span><span class="ds-lose__n ds-mono">' + esc(f) + '</span><span class="ds-lose__k ds-mono">' + s + '</span></div>';
+  const askBody = '<p class="ds-dlg__p">Their changes are lost for good.</p><div class="ds-lose">' + loseFile('M', 'src/seats/hold.js', 12, 4) + loseFile('A', 'src/seats/sweep.js', 31) + loseFile('U', 'notes.txt') + loseFile('D', 'src/seats/old.js', 0, 88) + loseFile('R', 'src/seats/map.js') + loseFile('!', 'src/seats/clash.js') + '<div class="ds-lose__m">and 3 more</div></div>';
+  const askFoot = btn('Cancel', { state: 'is-focus' }) + btn('Discard', { state: 'ds-btn--danger', ic: 'trash' });
+  const fieldH = (label, field, after = '') => '<div class="ds-dlg__f"><div class="ds-label">' + label + '</div>' + field + after + '</div>';
+  const newFile = (v, bad = '') => fieldH('Name', sfield(32, { value: v, state: bad ? 'is-invalid' : 'is-focus' }), bad ? '<div class="ds-dlg__err">' + bad + '</div>' : '');
   const planningBlocks = [
+    block('Question', 'ds-dlg, --ask, --wide, __t, __form, __body, __p, __foot; ds-lose, __r, __s, __ic, __n, __add, __del, __c, __k, __m', 'CrundiDS.ask, before anything is lost: a title that asks, what happens, and the files or commits it is about (8, then "and N more"). 440 wide, 680 with ds-dlg--wide, a sheet on the phone with buttons 40 high. The focus is on Cancel. While the work runs the button spins and nothing closes it; what goes wrong is said over the body; a question whose answer changed meanwhile is drawn again in place.',
+      '<div class="dsp-pairrow"><div class="dsp-dlg" inert>' + dlg('ask', 'Discard 8 files?', askBody, askFoot) + '</div>'
+      + '<div class="dsp-dlg" inert>' + dlg('ask', 'Reset main to 4e6b90d?', '<div class="ds-alert"><span class="ds-alert__ic">' + I('alert-circle') + '</span><span class="ds-alert__t">This changed since you were asked. Check it again</span></div><p class="ds-dlg__p">These commits leave the branch:</p><div class="ds-lose">' + loseCommit('a7704de', 'Refund the card that paid, not the newest one', '15 Dec') + loseCommit('5e90ad3', 'Hold a seat for ten minutes', '14 Dec') + '</div>', btn('Cancel') + btn('Reset', { state: 'ds-btn--danger', busy: true })) + '</div>'
+      + '<div class="dsp-dlg dsp-dlg--wide" inert>' + dlg('ask ds-dlg--wide', 'Delete 2 files and 1 folder?', '<p class="ds-dlg__p">This permanently removes them from disk and cannot be undone. Everything in the folder goes too.</p><div class="ds-lose">' + losePlain('folder', 'src/seats/fixtures', '') + losePlain('code', 'src/seats/map.js', '11 KB') + losePlain('image', 'src/seats/lower-deck.svg', '18 KB') + '</div>', btn('Cancel') + btn('Delete', { state: 'ds-btn--danger', ic: 'trash' })) + '</div>'
+      + '<div class="dsp-frame dsp-frame--tall" inert><div class="dsp-frame__bg">On the phone it is a sheet.</div>' + dlg('ask', 'Discard 8 files?', askBody, askFoot, { sheet: true }) + '</div></div>', { wide: true, id: 'p-ask' }),
+    block('Form', 'ds-dlg--form, ds-dlg__f, __area, __d, __err, ds-opts--col', 'CrundiDS.form: a name to give, a card to edit. 560 wide, a sheet on the phone. Fields 32 (40 on the phone) or a text area at least 120 high; a select is the shared one. A reason under its field as it is typed keeps the button off; a refusal from the server lands in the same place. Enter saves from a text field.',
+      '<div class="dsp-pairrow"><div class="dsp-dlg" inert>' + dlg('form', 'New file in src/seats', newFile('sweep.js'), btn('Cancel') + btn('Create', { v: 'primary' })) + '</div>'
+      + '<div class="dsp-dlg" inert>' + dlg('form', 'New file in src/seats', newFile('hold.js', 'hold.js is already here'), btn('Cancel') + btn('Create', { v: 'primary', disabled: true })) + '</div>'
+      + '<div class="dsp-dlg dsp-dlg--wide" inert>' + dlg('form', 'Merge fares into main', fieldH('How', '<div class="ds-opts ds-opts--col"><button type="button" class="ds-opt" role="radio" aria-checked="true"><span class="ds-opt__t">Merge commit</span><span class="ds-opt__d">Keeps every commit and adds one that joins them</span></button><button type="button" class="ds-opt" role="radio" aria-checked="false"><span class="ds-opt__t">Squash</span><span class="ds-opt__d">One new commit with all of it</span></button></div>') + fieldH('Message', '<textarea class="ds-area ds-dlg__area" rows="4" aria-label="Message">Merge fares</textarea>') + '<div class="ds-dlg__f"><label class="ds-check"><input class="ds-check__input" type="checkbox"><span class="ds-check__box">' + I('check') + '</span><span class="ds-check__t">Delete the branch after<span class="ds-dlg__d">On this computer only</span></span></label></div>', btn('Cancel') + btn('Merge', { v: 'primary' })) + '</div></div>', { wide: true, id: 'p-form' }),
+    block('Toast', 'ds-toast, --ok, --bad, __t', 'CrundiToast.show (app/vendor/crundi-toast.js): one short message, 3.5 s, as low as it can stand without covering a control. A result has a check in --ok or an alert in --bad before it; no coloured edge.',
+      '<div class="dsp-pairrow" inert>' + [['', 'Path copied', ''], ['ds-toast--ok', 'Saved hold.js', 'check'], ['ds-toast--bad', 'Not deleted. hold.js: Permission denied', 'alert-circle']].map(([k, t, i]) => '<div class="' + cls('ds-toast is-open dsp-toast', k) + '">' + (i ? I(i) : '') + '<span class="ds-toast__t">' + t + '</span></div>').join('') + '</div>', { wide: true, id: 'c-toast' }),
+    block('Menu at the pointer', 'ds-menu--ctx', 'CrundiDS.menuAt: a right-click, a press and hold, or a row\'s "…". The plain menu, 200 to 320 wide, at the pointer or under its button and kept on the screen; on the phone a sheet with the row\'s name as its title. The destructive item is last, after a divider.',
+      '<div class="dsp-pairrow"><div class="dsp-static" inert><div class="ds-menu ds-menu--ctx is-open" role="menu" aria-label="hold.js">'
+      + mi({ title: 'Open', tick: false, lead: 'file' }) + '<div class="ds-menu__sep" role="separator"></div>' + mi({ title: 'Cut', tick: false, lead: 'scissors', right: kbd('Ctrl X') }) + mi({ title: 'Copy', tick: false, lead: 'copy', right: kbd('Ctrl C') }) + mi({ title: 'Rename', tick: false, lead: 'type', right: kbd('F2') }) + '<div class="ds-menu__sep" role="separator"></div>' + mi({ title: 'Delete', tick: false, lead: 'trash', danger: true }) + '</div></div>'
+      + '<div class="dsp-frame" inert><div class="dsp-frame__bg">On the phone it is a sheet.</div><div class="ds-scrim is-open"></div><div class="ds-sheet ds-sheet--menu is-open" role="menu" aria-label="hold.js"><div class="ds-sheet__grab"></div><div class="ds-sheet__title">hold.js</div>' + sheetRow('file', 'Open') + sheetRow('scissors', 'Cut') + sheetRow('copy', 'Copy') + '</div></div></div>', { wide: true, id: 'p-ctx' }),
     block('Danger with no box', 'ds-btn--ghost.ds-btn--danger', 'The spec\'s Stop and Deny: a ghost button with a --bad label and icon. Hover and press are --bg3 with the label still --bad; never a red fill.',
       grid(['Default', 'Hover', 'Pressed', 'Focus', 'Disabled'], [
         ['Ghost danger', btn('Stop', { v: 'ghost', ic: 'stop', state: 'ds-btn--danger' }), btn('Stop', { v: 'ghost', ic: 'stop', state: 'ds-btn--danger is-hover' }), btn('Stop', { v: 'ghost', ic: 'stop', state: 'ds-btn--danger is-active' }), btn('Stop', { v: 'ghost', ic: 'stop', state: 'ds-btn--danger is-focus' }), btn('Stop', { v: 'ghost', ic: 'stop', state: 'ds-btn--danger', disabled: true })],
@@ -1385,6 +1410,11 @@ html { scrollbar-color: var(--bg3) var(--bg0); }
 .dsp-frame { position: relative; width: 390px; max-width: 100%; height: 440px; border: 1px solid var(--line); border-radius: var(--r-panel); overflow: hidden; background: var(--bg0); }
 .dsp-frame .ds-scrim, .dsp-frame .ds-sheet, .dsp-frame .ds-pop--sheet { position: absolute; }
 .dsp-frame--tall { height: 640px; }
+.dsp-frame .ds-sheet.ds-dlg { top: auto; bottom: 0; left: 0; right: 0; width: auto; max-width: none; border: 0; border-radius: var(--r-sheet) var(--r-sheet) 0 0; transform: none; }
+.dsp-dlg { flex: 0 1 440px; min-width: 0; }
+.dsp-dlg--wide { flex-basis: 560px; }
+.ds-toast.dsp-toast { position: static; }
+.dsp-dlg .ds-sheet.ds-dlg { position: static; width: auto; max-width: none; transform: none; }
 .dsp-col { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
 .dsp-w640 { width: 640px; max-width: 100%; }
 .dsp-frame__bg { padding: 16px; color: var(--t2); font-size: 14px; line-height: 1.6; }
@@ -1569,8 +1599,8 @@ html { scrollbar-color: var(--bg3) var(--bg0); }
     <div class="dsp-sws">${COLOUR_ROLES.map(([n, r]) => swatch(n, r)).join('')}</div>
     <h3 class="dsp-sub">Contrast</h3>
     <div class="dsp-pairs">${CONTRAST.map(([fg, bg, ratio, what]) => '<div class="dsp-pair" style="background: var(' + bg + '); color: var(' + fg + ')"><b>' + esc(what) + '</b><span>' + fg + ' on ' + bg + ', ' + ratio + '</span></div>').join('')}</div>
-    <h3 class="dsp-sub">Chart series</h3>
-    <p class="dsp-lead">Charts and pie slices only, in this order and never cycled; each reads 7 : 1 or more on --bg1 and --bg2. A series keeps its colour when others are filtered out. A chart whose colours mean a status uses --ok, --warn and --bad instead, never mixed with these. Never on chrome.</p>
+    <h3 class="dsp-sub">Categorical palette</h3>
+    <p class="dsp-lead">Three uses. Charts and pie slices, in this order and never cycled: a series keeps its colour when others are filtered out. The lanes of the Git graph, lane by lane in the same order, starting again after the eighth. And the colours of code in the Files and Git tabs. Each reads 7 : 1 or more on --bg1 and --bg2. A chart whose colours mean a status uses --ok, --warn and --bad instead, never mixed with these. Never on chrome.</p>
     <div class="dsp-sws">${SERIES.map(([n, r]) => swatch(n, r)).join('')}</div>
   </section>
 
@@ -1810,7 +1840,7 @@ html { scrollbar-color: var(--bg3) var(--bg0); }
 
   <section class="dsp-sec" id="planning">
     <h2>Planning</h2>
-    <p class="dsp-lead">What the Kanban and the Factory screens add (phase 7a): the boxless danger button, the two-line list row, the section head, the screen bar and its breadcrumb, the segmented control's icon, count and full width, the stat tile, the tree, the card with a head and rows, the checkbox, the mono tag, the meter line, the issues pill, the still pill with an edge, the unread dot and the smaller fields. The same numbers are Android's (ui/ds), held to scripts/fixtures/planning-components.json. At this page's phone width each shows its phone form.</p>
+    <p class="dsp-lead">What the Kanban and the Factory screens add (phase 7a): the boxless danger button, the two-line list row, the section head, the screen bar and its breadcrumb, the segmented control's icon, count and full width, the stat tile, the tree, the card with a head and rows, the checkbox, the mono tag, the meter line, the issues pill, the still pill with an edge, the unread dot and the smaller fields. The same numbers are Android's (ui/ds), held to scripts/fixtures/planning-components.json. At this page's phone width each shows its phone form. Phase 7b adds the question, the form and the menu at the pointer.</p>
     <div class="dsp-blocks">
       ${planningBlocks}
     </div>

@@ -1,0 +1,182 @@
+{
+ "ok": true,
+ "file": "src/a.js",
+ "from": null,
+ "status": "modified",
+ "binary": false,
+ "submodule": false,
+ "eol": "lf",
+ "add": 4,
+ "del": 2,
+ "note": "",
+ "truncated": false,
+ "token": "tok-1",
+ "hunks": [
+  {
+   "id": 0,
+   "oldStart": 7,
+   "oldLines": 8,
+   "newStart": 7,
+   "newLines": 9,
+   "head": "function load() {",
+   "lines": [
+    {
+     "k": " ",
+     "o": 7,
+     "n": 7,
+     "t": "\tlet v6 = 6;",
+     "w": []
+    },
+    {
+     "k": " ",
+     "o": 8,
+     "n": 8,
+     "t": "\tlet v7 = 7;",
+     "w": []
+    },
+    {
+     "k": " ",
+     "o": 9,
+     "n": 9,
+     "t": "\tlet v8 = 8;",
+     "w": []
+    },
+    {
+     "k": "-",
+     "o": 10,
+     "n": null,
+     "t": "\tlet a = 1;",
+     "w": [
+      [
+       9,
+       10
+      ]
+     ]
+    },
+    {
+     "k": "-",
+     "o": 11,
+     "n": null,
+     "t": "\tlet b = a + 1;",
+     "w": [
+      [
+       11,
+       14
+      ]
+     ]
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 10,
+     "t": "\tlet a = 2;",
+     "w": [
+      [
+       9,
+       10
+      ]
+     ]
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 11,
+     "t": "\tlet b = a * 2;",
+     "w": [
+      [
+       11,
+       14
+      ]
+     ]
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 12,
+     "t": "\tconsole.log(a, b);",
+     "w": []
+    },
+    {
+     "k": " ",
+     "o": 12,
+     "n": 13,
+     "t": "\treturn b;",
+     "w": []
+    },
+    {
+     "k": " ",
+     "o": 13,
+     "n": 14,
+     "t": "}",
+     "w": []
+    },
+    {
+     "k": " ",
+     "o": 14,
+     "n": 15,
+     "t": "// filler 1",
+     "w": []
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "oldStart": 36,
+   "oldLines": 5,
+   "newStart": 37,
+   "newLines": 6,
+   "head": "function load() {",
+   "lines": [
+    {
+     "k": " ",
+     "o": 36,
+     "n": 37,
+     "t": "// filler 23",
+     "w": []
+    },
+    {
+     "k": " ",
+     "o": 37,
+     "n": 38,
+     "t": "// filler 24",
+     "w": []
+    },
+    {
+     "k": " ",
+     "o": 38,
+     "n": 39,
+     "t": "export { load };",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 40,
+     "t": "export const version = '1.22';",
+     "w": []
+    },
+    {
+     "k": " ",
+     "o": 39,
+     "n": 41,
+     "t": "",
+     "w": []
+    },
+    {
+     "k": " ",
+     "o": 40,
+     "n": 42,
+     "t": "// end",
+     "w": []
+    },
+    {
+     "k": "\\",
+     "o": null,
+     "n": null,
+     "t": "No newline at end of file",
+     "w": []
+    }
+   ]
+  }
+ ]
+}

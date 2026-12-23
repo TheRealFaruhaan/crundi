@@ -1,0 +1,19 @@
+{
+ "ok": true,
+ "rev": "rev-1",
+ "op": {
+  "id": "g_1",
+  "act": "fetch",
+  "repo": "",
+  "title": "Fetching origin",
+  "state": "running",
+  "line": "",
+  "pct": null,
+  "canCancel": true,
+  "startedAt": 1797800000000,
+  "endedAt": 0,
+  "said": "",
+  "result": null,
+  "error": null
+ }
+}

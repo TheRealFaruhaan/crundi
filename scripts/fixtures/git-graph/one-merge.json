@@ -1,0 +1,192 @@
+{
+ "commits": [
+  {
+   "hash": "26ee1035c12d571ce71fc7d16fb692b6c5555863",
+   "short": "26ee103",
+   "parents": [
+    "2dba7a261a9ce3ec6c43ee81561ac09666588395",
+    "5720efd642fcffb73b2c9c08e80ec1ddf6e2c1f8"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T09:35:00Z",
+   "subject": "Merge feature/x into dev"
+  },
+  {
+   "hash": "5720efd642fcffb73b2c9c08e80ec1ddf6e2c1f8",
+   "short": "5720efd",
+   "parents": [
+    "bbd69d960dcbbaa0b24120f5327ba88b6fc4a020"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T09:33:00Z",
+   "subject": "Add the login form"
+  },
+  {
+   "hash": "2dba7a261a9ce3ec6c43ee81561ac09666588395",
+   "short": "2dba7a2",
+   "parents": [
+    "bbd69d960dcbbaa0b24120f5327ba88b6fc4a020"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T09:34:00Z",
+   "subject": "Fix the header"
+  },
+  {
+   "hash": "bbd69d960dcbbaa0b24120f5327ba88b6fc4a020",
+   "short": "bbd69d9",
+   "parents": [],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T09:32:00Z",
+   "subject": "First commit"
+  }
+ ],
+ "rows": [
+  {
+   "hash": "26ee1035c12d571ce71fc7d16fb692b6c5555863",
+   "short": "26ee103",
+   "parents": [
+    "2dba7a261a9ce3ec6c43ee81561ac09666588395",
+    "5720efd642fcffb73b2c9c08e80ec1ddf6e2c1f8"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T09:35:00Z",
+   "subject": "Merge feature/x into dev",
+   "refs": [
+    {
+     "name": "dev",
+     "kind": "branch",
+     "current": true,
+     "remote": null,
+     "worktree": null
+    }
+   ],
+   "lane": 0,
+   "color": 0,
+   "width": 2,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "out"
+    },
+    {
+     "from": 0,
+     "to": 1,
+     "color": 1,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "5720efd642fcffb73b2c9c08e80ec1ddf6e2c1f8",
+   "short": "5720efd",
+   "parents": [
+    "bbd69d960dcbbaa0b24120f5327ba88b6fc4a020"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T09:33:00Z",
+   "subject": "Add the login form",
+   "refs": [
+    {
+     "name": "feature/x",
+     "kind": "branch",
+     "current": false,
+     "remote": null,
+     "worktree": null
+    }
+   ],
+   "lane": 1,
+   "color": 1,
+   "width": 2,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "in"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "2dba7a261a9ce3ec6c43ee81561ac09666588395",
+   "short": "2dba7a2",
+   "parents": [
+    "bbd69d960dcbbaa0b24120f5327ba88b6fc4a020"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T09:34:00Z",
+   "subject": "Fix the header",
+   "refs": [],
+   "lane": 0,
+   "color": 0,
+   "width": 2,
+   "segs": [
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "through"
+    },
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "in"
+    },
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "bbd69d960dcbbaa0b24120f5327ba88b6fc4a020",
+   "short": "bbd69d9",
+   "parents": [],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T09:32:00Z",
+   "subject": "First commit",
+   "refs": [],
+   "lane": 0,
+   "color": 0,
+   "width": 2,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "in"
+    },
+    {
+     "from": 1,
+     "to": 0,
+     "color": 1,
+     "part": "in"
+    }
+   ]
+  }
+ ]
+}

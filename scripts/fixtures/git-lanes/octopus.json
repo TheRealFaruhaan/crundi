@@ -1,0 +1,221 @@
+{
+ "name": "octopus",
+ "about": "An octopus merge of three branches: three lanes open from one dot and close at the shared base.",
+ "commits": [
+  {
+   "hash": "o",
+   "parents": [
+    "m",
+    "x",
+    "y",
+    "z"
+   ]
+  },
+  {
+   "hash": "x",
+   "parents": [
+    "m"
+   ]
+  },
+  {
+   "hash": "y",
+   "parents": [
+    "m"
+   ]
+  },
+  {
+   "hash": "z",
+   "parents": [
+    "m"
+   ]
+  },
+  {
+   "hash": "m",
+   "parents": []
+  }
+ ],
+ "rows": [
+  {
+   "hash": "o",
+   "lane": 0,
+   "color": 0,
+   "width": 4,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "out"
+    },
+    {
+     "from": 0,
+     "to": 1,
+     "color": 1,
+     "part": "out"
+    },
+    {
+     "from": 0,
+     "to": 2,
+     "color": 2,
+     "part": "out"
+    },
+    {
+     "from": 0,
+     "to": 3,
+     "color": 3,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "x",
+   "lane": 1,
+   "color": 1,
+   "width": 4,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 2,
+     "to": 2,
+     "color": 2,
+     "part": "through"
+    },
+    {
+     "from": 3,
+     "to": 3,
+     "color": 3,
+     "part": "through"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "in"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "y",
+   "lane": 2,
+   "color": 2,
+   "width": 4,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "through"
+    },
+    {
+     "from": 3,
+     "to": 3,
+     "color": 3,
+     "part": "through"
+    },
+    {
+     "from": 2,
+     "to": 2,
+     "color": 2,
+     "part": "in"
+    },
+    {
+     "from": 2,
+     "to": 2,
+     "color": 2,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "z",
+   "lane": 3,
+   "color": 3,
+   "width": 4,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "through"
+    },
+    {
+     "from": 2,
+     "to": 2,
+     "color": 2,
+     "part": "through"
+    },
+    {
+     "from": 3,
+     "to": 3,
+     "color": 3,
+     "part": "in"
+    },
+    {
+     "from": 3,
+     "to": 3,
+     "color": 3,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "m",
+   "lane": 0,
+   "color": 0,
+   "width": 4,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "in"
+    },
+    {
+     "from": 1,
+     "to": 0,
+     "color": 1,
+     "part": "in"
+    },
+    {
+     "from": 2,
+     "to": 0,
+     "color": 2,
+     "part": "in"
+    },
+    {
+     "from": 3,
+     "to": 0,
+     "color": 3,
+     "part": "in"
+    }
+   ]
+  }
+ ],
+ "carry": {
+  "lanes": [],
+  "next": 4
+ }
+}

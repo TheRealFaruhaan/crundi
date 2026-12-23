@@ -134,3 +134,11 @@ export const KANBAN_CSS = readFileSync(join(here, 'design-system', 'kanban.css')
  * page carries it too, for the cards under a Director's transcript.
  */
 export const FACTORY_CSS = readFileSync(join(here, 'design-system', 'factory.css'), 'utf8').replace(/\r\n/g, '\n');
+
+/**
+ * The Git and Files tabs' stylesheets (src/design-system/git.css: gt-… and gd-… classes, the diff view included;
+ * files.css: fl-… and fw-…; docs/build/redesign-7b.md 1.1), as they are on disk with Unix line endings. Only the main
+ * page carries them, after FACTORY_CSS.
+ */
+export const GIT_CSS = readFileSync(join(here, 'design-system', 'git.css'), 'utf8').replace(/\r\n/g, '\n');
+export const FILES_CSS = readFileSync(join(here, 'design-system', 'files.css'), 'utf8').replace(/\r\n/g, '\n');

@@ -58,6 +58,11 @@ class FoundationTest {
         assertEquals(mv.obitech.crundi.ui.panels.WidgetAsk("build-board", "my proj"), DeepLinks.widget("/?project=my%20proj&widget=build-board"))
         assertEquals(mv.obitech.crundi.ui.panels.WidgetAsk("board"), DeepLinks.widget("/?widget=board"))
         assertNull(DeepLinks.widget("/?widget=../x"))
+        // "/#git-open=…": the web's link to a file in the Git tab, each part encoded, its repository and file for the web alone.
+        assertEquals(Triple("my proj", "C:\\a+b\\é&.js", "diff"), DeepLinks.gitAsk("/#git-open=my%20proj&C%3A%5Ca%2Bb%5C%C3%A9%26.js&diff&&"))
+        assertEquals(Triple("p", "a+b.js", "history"), DeepLinks.gitAsk("/#git-open=p&a+b.js&&web&a%2Bb.js"))
+        assertEquals(Area.Git.key, DeepLinks.route(DeepLinks.git("p", "/x/a b.js", "blame"))); assertEquals(Triple("p", "/x/a b.js", "blame"), DeepLinks.gitAsk(DeepLinks.git("p", "/x/a b.js", "blame")))
+        for (bad in listOf("/#git-open=p&a.js", "/#git-open=&a&b&c&d", "/#git-open=p&%zz&&&", "/?git-open=p&a&b&c&d", null)) assertNull(DeepLinks.gitAsk(bad))
         assertNull(DeepLinks.widget("/?tab=services"))
         assertNull(DeepLinks.widget("//evil.example/?widget=x"))
         assertNull(Routes.areaOf(Routes.chat("x")))  // one chat full screen: not a tab, no chrome

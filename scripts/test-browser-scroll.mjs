@@ -2030,7 +2030,7 @@ if (!headless.isSupported()) {
               }
               ok(all && worst < NOT_A_HANG_MS, `a phone tab that navigates under a swipe: the answer says so, and no run waits out a 30 s step: worst ${worst} ms`, `worst ${worst} ms`);
             }
-          } finally { await new Promise((resolve) => srv.close(resolve)); }
+          } finally { await new Promise((resolve) => { srv.close(resolve); srv.closeAllConnections(); }); }
         }
       }
 

@@ -1,0 +1,890 @@
+{
+ "name": "colours",
+ "about": "Ten lanes at once: colours go 0 to 7 by the order lanes start, skipping a neighbour's colour, and wrap after eight.",
+ "commits": [
+  {
+   "hash": "m",
+   "parents": [
+    "b",
+    "l1",
+    "l2",
+    "l3",
+    "l4",
+    "l5",
+    "l6",
+    "l7",
+    "l8",
+    "l9"
+   ]
+  },
+  {
+   "hash": "l1",
+   "parents": [
+    "b"
+   ]
+  },
+  {
+   "hash": "l2",
+   "parents": [
+    "b"
+   ]
+  },
+  {
+   "hash": "l3",
+   "parents": [
+    "b"
+   ]
+  },
+  {
+   "hash": "l4",
+   "parents": [
+    "b"
+   ]
+  },
+  {
+   "hash": "l5",
+   "parents": [
+    "b"
+   ]
+  },
+  {
+   "hash": "l6",
+   "parents": [
+    "b"
+   ]
+  },
+  {
+   "hash": "l7",
+   "parents": [
+    "b"
+   ]
+  },
+  {
+   "hash": "l8",
+   "parents": [
+    "b"
+   ]
+  },
+  {
+   "hash": "l9",
+   "parents": [
+    "b"
+   ]
+  },
+  {
+   "hash": "b",
+   "parents": []
+  }
+ ],
+ "rows": [
+  {
+   "hash": "m",
+   "lane": 0,
+   "color": 0,
+   "width": 10,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "out"
+    },
+    {
+     "from": 0,
+     "to": 1,
+     "color": 1,
+     "part": "out"
+    },
+    {
+     "from": 0,
+     "to": 2,
+     "color": 2,
+     "part": "out"
+    },
+    {
+     "from": 0,
+     "to": 3,
+     "color": 3,
+     "part": "out"
+    },
+    {
+     "from": 0,
+     "to": 4,
+     "color": 4,
+     "part": "out"
+    },
+    {
+     "from": 0,
+     "to": 5,
+     "color": 5,
+     "part": "out"
+    },
+    {
+     "from": 0,
+     "to": 6,
+     "color": 6,
+     "part": "out"
+    },
+    {
+     "from": 0,
+     "to": 7,
+     "color": 7,
+     "part": "out"
+    },
+    {
+     "from": 0,
+     "to": 8,
+     "color": 0,
+     "part": "out"
+    },
+    {
+     "from": 0,
+     "to": 9,
+     "color": 1,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "l1",
+   "lane": 1,
+   "color": 1,
+   "width": 10,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 2,
+     "to": 2,
+     "color": 2,
+     "part": "through"
+    },
+    {
+     "from": 3,
+     "to": 3,
+     "color": 3,
+     "part": "through"
+    },
+    {
+     "from": 4,
+     "to": 4,
+     "color": 4,
+     "part": "through"
+    },
+    {
+     "from": 5,
+     "to": 5,
+     "color": 5,
+     "part": "through"
+    },
+    {
+     "from": 6,
+     "to": 6,
+     "color": 6,
+     "part": "through"
+    },
+    {
+     "from": 7,
+     "to": 7,
+     "color": 7,
+     "part": "through"
+    },
+    {
+     "from": 8,
+     "to": 8,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 9,
+     "to": 9,
+     "color": 1,
+     "part": "through"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "in"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "l2",
+   "lane": 2,
+   "color": 2,
+   "width": 10,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "through"
+    },
+    {
+     "from": 3,
+     "to": 3,
+     "color": 3,
+     "part": "through"
+    },
+    {
+     "from": 4,
+     "to": 4,
+     "color": 4,
+     "part": "through"
+    },
+    {
+     "from": 5,
+     "to": 5,
+     "color": 5,
+     "part": "through"
+    },
+    {
+     "from": 6,
+     "to": 6,
+     "color": 6,
+     "part": "through"
+    },
+    {
+     "from": 7,
+     "to": 7,
+     "color": 7,
+     "part": "through"
+    },
+    {
+     "from": 8,
+     "to": 8,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 9,
+     "to": 9,
+     "color": 1,
+     "part": "through"
+    },
+    {
+     "from": 2,
+     "to": 2,
+     "color": 2,
+     "part": "in"
+    },
+    {
+     "from": 2,
+     "to": 2,
+     "color": 2,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "l3",
+   "lane": 3,
+   "color": 3,
+   "width": 10,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "through"
+    },
+    {
+     "from": 2,
+     "to": 2,
+     "color": 2,
+     "part": "through"
+    },
+    {
+     "from": 4,
+     "to": 4,
+     "color": 4,
+     "part": "through"
+    },
+    {
+     "from": 5,
+     "to": 5,
+     "color": 5,
+     "part": "through"
+    },
+    {
+     "from": 6,
+     "to": 6,
+     "color": 6,
+     "part": "through"
+    },
+    {
+     "from": 7,
+     "to": 7,
+     "color": 7,
+     "part": "through"
+    },
+    {
+     "from": 8,
+     "to": 8,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 9,
+     "to": 9,
+     "color": 1,
+     "part": "through"
+    },
+    {
+     "from": 3,
+     "to": 3,
+     "color": 3,
+     "part": "in"
+    },
+    {
+     "from": 3,
+     "to": 3,
+     "color": 3,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "l4",
+   "lane": 4,
+   "color": 4,
+   "width": 10,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "through"
+    },
+    {
+     "from": 2,
+     "to": 2,
+     "color": 2,
+     "part": "through"
+    },
+    {
+     "from": 3,
+     "to": 3,
+     "color": 3,
+     "part": "through"
+    },
+    {
+     "from": 5,
+     "to": 5,
+     "color": 5,
+     "part": "through"
+    },
+    {
+     "from": 6,
+     "to": 6,
+     "color": 6,
+     "part": "through"
+    },
+    {
+     "from": 7,
+     "to": 7,
+     "color": 7,
+     "part": "through"
+    },
+    {
+     "from": 8,
+     "to": 8,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 9,
+     "to": 9,
+     "color": 1,
+     "part": "through"
+    },
+    {
+     "from": 4,
+     "to": 4,
+     "color": 4,
+     "part": "in"
+    },
+    {
+     "from": 4,
+     "to": 4,
+     "color": 4,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "l5",
+   "lane": 5,
+   "color": 5,
+   "width": 10,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "through"
+    },
+    {
+     "from": 2,
+     "to": 2,
+     "color": 2,
+     "part": "through"
+    },
+    {
+     "from": 3,
+     "to": 3,
+     "color": 3,
+     "part": "through"
+    },
+    {
+     "from": 4,
+     "to": 4,
+     "color": 4,
+     "part": "through"
+    },
+    {
+     "from": 6,
+     "to": 6,
+     "color": 6,
+     "part": "through"
+    },
+    {
+     "from": 7,
+     "to": 7,
+     "color": 7,
+     "part": "through"
+    },
+    {
+     "from": 8,
+     "to": 8,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 9,
+     "to": 9,
+     "color": 1,
+     "part": "through"
+    },
+    {
+     "from": 5,
+     "to": 5,
+     "color": 5,
+     "part": "in"
+    },
+    {
+     "from": 5,
+     "to": 5,
+     "color": 5,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "l6",
+   "lane": 6,
+   "color": 6,
+   "width": 10,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "through"
+    },
+    {
+     "from": 2,
+     "to": 2,
+     "color": 2,
+     "part": "through"
+    },
+    {
+     "from": 3,
+     "to": 3,
+     "color": 3,
+     "part": "through"
+    },
+    {
+     "from": 4,
+     "to": 4,
+     "color": 4,
+     "part": "through"
+    },
+    {
+     "from": 5,
+     "to": 5,
+     "color": 5,
+     "part": "through"
+    },
+    {
+     "from": 7,
+     "to": 7,
+     "color": 7,
+     "part": "through"
+    },
+    {
+     "from": 8,
+     "to": 8,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 9,
+     "to": 9,
+     "color": 1,
+     "part": "through"
+    },
+    {
+     "from": 6,
+     "to": 6,
+     "color": 6,
+     "part": "in"
+    },
+    {
+     "from": 6,
+     "to": 6,
+     "color": 6,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "l7",
+   "lane": 7,
+   "color": 7,
+   "width": 10,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "through"
+    },
+    {
+     "from": 2,
+     "to": 2,
+     "color": 2,
+     "part": "through"
+    },
+    {
+     "from": 3,
+     "to": 3,
+     "color": 3,
+     "part": "through"
+    },
+    {
+     "from": 4,
+     "to": 4,
+     "color": 4,
+     "part": "through"
+    },
+    {
+     "from": 5,
+     "to": 5,
+     "color": 5,
+     "part": "through"
+    },
+    {
+     "from": 6,
+     "to": 6,
+     "color": 6,
+     "part": "through"
+    },
+    {
+     "from": 8,
+     "to": 8,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 9,
+     "to": 9,
+     "color": 1,
+     "part": "through"
+    },
+    {
+     "from": 7,
+     "to": 7,
+     "color": 7,
+     "part": "in"
+    },
+    {
+     "from": 7,
+     "to": 7,
+     "color": 7,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "l8",
+   "lane": 8,
+   "color": 0,
+   "width": 10,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "through"
+    },
+    {
+     "from": 2,
+     "to": 2,
+     "color": 2,
+     "part": "through"
+    },
+    {
+     "from": 3,
+     "to": 3,
+     "color": 3,
+     "part": "through"
+    },
+    {
+     "from": 4,
+     "to": 4,
+     "color": 4,
+     "part": "through"
+    },
+    {
+     "from": 5,
+     "to": 5,
+     "color": 5,
+     "part": "through"
+    },
+    {
+     "from": 6,
+     "to": 6,
+     "color": 6,
+     "part": "through"
+    },
+    {
+     "from": 7,
+     "to": 7,
+     "color": 7,
+     "part": "through"
+    },
+    {
+     "from": 9,
+     "to": 9,
+     "color": 1,
+     "part": "through"
+    },
+    {
+     "from": 8,
+     "to": 8,
+     "color": 0,
+     "part": "in"
+    },
+    {
+     "from": 8,
+     "to": 8,
+     "color": 0,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "l9",
+   "lane": 9,
+   "color": 1,
+   "width": 10,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "through"
+    },
+    {
+     "from": 2,
+     "to": 2,
+     "color": 2,
+     "part": "through"
+    },
+    {
+     "from": 3,
+     "to": 3,
+     "color": 3,
+     "part": "through"
+    },
+    {
+     "from": 4,
+     "to": 4,
+     "color": 4,
+     "part": "through"
+    },
+    {
+     "from": 5,
+     "to": 5,
+     "color": 5,
+     "part": "through"
+    },
+    {
+     "from": 6,
+     "to": 6,
+     "color": 6,
+     "part": "through"
+    },
+    {
+     "from": 7,
+     "to": 7,
+     "color": 7,
+     "part": "through"
+    },
+    {
+     "from": 8,
+     "to": 8,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 9,
+     "to": 9,
+     "color": 1,
+     "part": "in"
+    },
+    {
+     "from": 9,
+     "to": 9,
+     "color": 1,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "b",
+   "lane": 0,
+   "color": 0,
+   "width": 10,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "in"
+    },
+    {
+     "from": 1,
+     "to": 0,
+     "color": 1,
+     "part": "in"
+    },
+    {
+     "from": 2,
+     "to": 0,
+     "color": 2,
+     "part": "in"
+    },
+    {
+     "from": 3,
+     "to": 0,
+     "color": 3,
+     "part": "in"
+    },
+    {
+     "from": 4,
+     "to": 0,
+     "color": 4,
+     "part": "in"
+    },
+    {
+     "from": 5,
+     "to": 0,
+     "color": 5,
+     "part": "in"
+    },
+    {
+     "from": 6,
+     "to": 0,
+     "color": 6,
+     "part": "in"
+    },
+    {
+     "from": 7,
+     "to": 0,
+     "color": 7,
+     "part": "in"
+    },
+    {
+     "from": 8,
+     "to": 0,
+     "color": 0,
+     "part": "in"
+    },
+    {
+     "from": 9,
+     "to": 0,
+     "color": 1,
+     "part": "in"
+    }
+   ]
+  }
+ ],
+ "carry": {
+  "lanes": [],
+  "next": 10
+ },
+ "pages": [
+  4
+ ]
+}

@@ -10,7 +10,7 @@ import { createRequire } from 'module';
 import { EventEmitter } from 'events';
 import {
   existsSync, writeFileSync, readFileSync, mkdirSync, readdirSync,
-  statSync, openSync, readSync, closeSync,
+  statSync, lstatSync, openSync, readSync, closeSync,
 } from 'fs';
 import { join, dirname, resolve as resolvePath } from 'path';
 import { homedir } from 'os';
@@ -173,6 +173,9 @@ export function ensureGitignore(projectPath) {
   const gitignoreFile = join(projectPath, '.gitignore');
   const wanted = ['.mcp.json', 'crundi_attachments/', '.claude/settings.local.json'];
   try {
+    // A .gitignore that is a link is left alone: writing through it would change a file
+    // somewhere else (a collaborator's worktree is theirs to make links in).
+    try { if (lstatSync(gitignoreFile).isSymbolicLink()) return; } catch { /* not there */ }
     if (!existsSync(gitignoreFile)) {
       // No .gitignore at all used to mean "do nothing" — which left .mcp.json,
       // and the API KEY inside it, untracked and unignored in a git repo. One

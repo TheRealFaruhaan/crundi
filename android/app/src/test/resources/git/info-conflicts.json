@@ -1,0 +1,78 @@
+{
+ "ok": true,
+ "repo": "",
+ "name": "clash",
+ "dir": "/home/me/clash",
+ "kind": "root",
+ "above": false,
+ "linkedTo": null,
+ "rev": "rev-1",
+ "head": {
+  "branch": "dev",
+  "detached": false,
+  "hash": "d8e2fdb1ce8fb30a6b7278d7077e965ad06a4396",
+  "short": "d8e2fdb",
+  "unborn": false
+ },
+ "upstream": null,
+ "ahead": 0,
+ "behind": 0,
+ "counts": {
+  "files": 3,
+  "staged": 0,
+  "unstaged": 0,
+  "untracked": 0,
+  "conflicted": 3
+ },
+ "stashes": 0,
+ "doing": {
+  "kind": "merge",
+  "step": 0,
+  "of": 0,
+  "label": "Merging feature/clash into dev",
+  "canSkip": false,
+  "message": "Merge branch 'feature/clash' into dev"
+ },
+ "worktrees": [],
+ "op": null,
+ "branch": "dev",
+ "files": [
+  {
+   "file": "img.bin",
+   "xy": "UU",
+   "staged": false,
+   "status": "conflicted",
+   "add": 0,
+   "del": 0,
+   "from": null,
+   "conflict": "both-modified",
+   "submodule": false,
+   "binary": false
+  },
+  {
+   "file": "src/a.js",
+   "xy": "UU",
+   "staged": false,
+   "status": "conflicted",
+   "add": 0,
+   "del": 0,
+   "from": null,
+   "conflict": "both-modified",
+   "submodule": false,
+   "binary": false
+  },
+  {
+   "file": "src/gone.js",
+   "xy": "UD",
+   "staged": false,
+   "status": "conflicted",
+   "add": 0,
+   "del": 0,
+   "from": null,
+   "conflict": "deleted-by-them",
+   "submodule": false,
+   "binary": false
+  }
+ ],
+ "more": 0
+}

@@ -70,8 +70,12 @@ const COLLABORATOR_ROUTES = [
   ['POST', '/api/files/download-link'],
   ['POST', '/api/files/write'],
   ['POST', '/api/files/create'],
+  ['POST', '/api/files/mkdir'],
+  ['POST', '/api/files/rename'],
   ['POST', '/api/files/upload'],
   ['POST', '/api/files/delete'],
+  ['POST', '/api/files/transfer'],          // sources and destination both inside
+  ['GET', '/api/files/resolve'],            // where a path in a chat is, inside only
   ['POST', '/api/resolve-file-path'],
   ['POST', '/api/attachments'],
 
@@ -86,10 +90,11 @@ const COLLABORATOR_ROUTES = [
   // operation that reaches main. Pull, discard and stageHunk are absent too:
   // pull rewrites their tree from a remote, and discard destroys work with no
   // undo. See COLLABORATOR_NEVER.
+  ['GET', '/api/git/repos'],                // their own repository only (the routes leave out above, linkedTo, worktrees)
   ['GET', '/api/git/info'],
-  ['GET', '/api/git/diff'],
+  ['GET', '/api/git/diff'],                 // a commit's only when their branch holds it; no range: or stash: (routes)
   ['GET', '/api/git/log'],                  // history, read-only
-  ['GET', '/api/git/show'],
+  ['GET', '/api/git/show'],                 // the same: only commits their branch holds
   ['POST', '/api/git/stage'],
   ['POST', '/api/git/unstage'],
   ['POST', '/api/git/commit'],
@@ -157,6 +162,9 @@ const COLLABORATOR_NEVER = [
   /^\/api\/git\/pull$/,
   /^\/api\/git\/discard$/,
   /^\/api\/git\/stageHunk$/,
+  // The graph, the stash, branches and every act are the whole repository's,
+  // other people's work included (spec 7b, 3.6). One rule refuses them all.
+  /^\/api\/git\/(do|preview|cancel|graph|refs|stash|compare|op|conflicts|conflict|blame|file-history)$/,
   /^\/api\/secrets/,        // decryption, and the agent-approval queue
   /^\/api\/schedules/,      // arbitrary commands on a timer
   /^\/api\/chat-schedule/,

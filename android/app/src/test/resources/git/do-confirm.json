@@ -1,0 +1,27 @@
+{
+ "ok": false,
+ "error": "This loses work. Ask first",
+ "code": "confirm",
+ "detail": "",
+ "preview": {
+  "act": "discard",
+  "title": "Discard your changes to a.js?",
+  "body": "This cannot be undone. What is staged stays.",
+  "note": "",
+  "confirm": "Discard",
+  "danger": true,
+  "token": "tok-1",
+  "files": [
+   {
+    "file": "src/a.js",
+    "status": "modified",
+    "add": 4,
+    "del": 2
+   }
+  ],
+  "moreFiles": 0,
+  "commits": [],
+  "moreCommits": 0,
+  "conflicts": null
+ }
+}

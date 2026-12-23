@@ -98,6 +98,8 @@ object DsType {
     val Count = TextStyle(fontFamily = Mono, fontSize = 10.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, color = DsColors.Bg0, fontFeatureSettings = Tabular, lineHeightStyle = LineBox, platformStyle = NoFontPadding, textMotion = Linear)
     /** A dialog's heading (the usage dialog's "Usage"): 15 / 1.4, 500. */
     val DialogTitle = TextStyle(fontFamily = Sans, fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium, color = DsColors.T1, lineHeightStyle = LineBox, platformStyle = NoFontPadding, textMotion = Linear)
+    /** A question's or form's title in its phone sheet (the web's .ds-dlg__t): 14 / 1.6, 500, in --t1; it wraps. */
+    val DialogHead = TextStyle(fontFamily = Sans, fontSize = 14.sp, lineHeight = 22.4.sp, fontWeight = FontWeight.Medium, color = DsColors.T1, lineHeightStyle = LineBox, platformStyle = NoFontPadding, textMotion = Linear)
     /** A chart's axis labels: 10, in the chart's axis colour. */
     val ChartAxis = TextStyle(fontFamily = Sans, fontSize = 10.sp, lineHeight = 10.sp, fontWeight = FontWeight.Normal, color = DsColors.UsageChartAxis, lineHeightStyle = LineBox, platformStyle = NoFontPadding, textMotion = Linear)
     /** The "now" mark's word over a chart: 9. */

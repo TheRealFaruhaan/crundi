@@ -1,0 +1,416 @@
+{
+ "commits": [
+  {
+   "hash": "6a9f83c0b25120e2e790e7967d3e027d2d52fce0",
+   "short": "6a9f83c",
+   "parents": [
+    "68df3c069406bf85c8f2ad7e541a5404ee7ea19b",
+    "61e05d912caeb2ca5866ed79fec51a372663b690"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T09:43:00Z",
+   "subject": "Merge feature/a"
+  },
+  {
+   "hash": "61e05d912caeb2ca5866ed79fec51a372663b690",
+   "short": "61e05d9",
+   "parents": [
+    "25ec431b17ad61cd44f5d144175724d0a30a8e57"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T09:39:00Z",
+   "subject": "A two"
+  },
+  {
+   "hash": "25ec431b17ad61cd44f5d144175724d0a30a8e57",
+   "short": "25ec431",
+   "parents": [
+    "0de8cdc2a1377a8ce9bf0d8e512f12ff18a73267"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T09:37:00Z",
+   "subject": "A one"
+  },
+  {
+   "hash": "68df3c069406bf85c8f2ad7e541a5404ee7ea19b",
+   "short": "68df3c0",
+   "parents": [
+    "62804a204a07084622b7d705a00c7c3d1bfbe811",
+    "665704b470c623a3a25abfddc7efbb99129a7b1f"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T09:42:00Z",
+   "subject": "Merge feature/b"
+  },
+  {
+   "hash": "665704b470c623a3a25abfddc7efbb99129a7b1f",
+   "short": "665704b",
+   "parents": [
+    "2f334b4ddb596cf07eaf767652e0dd3fc02ee7b8"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T09:40:00Z",
+   "subject": "B two"
+  },
+  {
+   "hash": "2f334b4ddb596cf07eaf767652e0dd3fc02ee7b8",
+   "short": "2f334b4",
+   "parents": [
+    "0de8cdc2a1377a8ce9bf0d8e512f12ff18a73267"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T09:38:00Z",
+   "subject": "B one"
+  },
+  {
+   "hash": "62804a204a07084622b7d705a00c7c3d1bfbe811",
+   "short": "62804a2",
+   "parents": [
+    "0de8cdc2a1377a8ce9bf0d8e512f12ff18a73267"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T09:41:00Z",
+   "subject": "Main moves"
+  },
+  {
+   "hash": "0de8cdc2a1377a8ce9bf0d8e512f12ff18a73267",
+   "short": "0de8cdc",
+   "parents": [],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T09:36:00Z",
+   "subject": "Base"
+  }
+ ],
+ "rows": [
+  {
+   "hash": "6a9f83c0b25120e2e790e7967d3e027d2d52fce0",
+   "short": "6a9f83c",
+   "parents": [
+    "68df3c069406bf85c8f2ad7e541a5404ee7ea19b",
+    "61e05d912caeb2ca5866ed79fec51a372663b690"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T09:43:00Z",
+   "subject": "Merge feature/a",
+   "refs": [
+    {
+     "name": "main",
+     "kind": "branch",
+     "current": true,
+     "remote": null,
+     "worktree": null
+    }
+   ],
+   "lane": 0,
+   "color": 0,
+   "width": 2,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "out"
+    },
+    {
+     "from": 0,
+     "to": 1,
+     "color": 1,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "61e05d912caeb2ca5866ed79fec51a372663b690",
+   "short": "61e05d9",
+   "parents": [
+    "25ec431b17ad61cd44f5d144175724d0a30a8e57"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T09:39:00Z",
+   "subject": "A two",
+   "refs": [
+    {
+     "name": "feature/a",
+     "kind": "branch",
+     "current": false,
+     "remote": null,
+     "worktree": null
+    }
+   ],
+   "lane": 1,
+   "color": 1,
+   "width": 2,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "in"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "25ec431b17ad61cd44f5d144175724d0a30a8e57",
+   "short": "25ec431",
+   "parents": [
+    "0de8cdc2a1377a8ce9bf0d8e512f12ff18a73267"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T09:37:00Z",
+   "subject": "A one",
+   "refs": [],
+   "lane": 1,
+   "color": 1,
+   "width": 2,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "in"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "68df3c069406bf85c8f2ad7e541a5404ee7ea19b",
+   "short": "68df3c0",
+   "parents": [
+    "62804a204a07084622b7d705a00c7c3d1bfbe811",
+    "665704b470c623a3a25abfddc7efbb99129a7b1f"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T09:42:00Z",
+   "subject": "Merge feature/b",
+   "refs": [],
+   "lane": 0,
+   "color": 0,
+   "width": 3,
+   "segs": [
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "through"
+    },
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "in"
+    },
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "out"
+    },
+    {
+     "from": 0,
+     "to": 2,
+     "color": 2,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "665704b470c623a3a25abfddc7efbb99129a7b1f",
+   "short": "665704b",
+   "parents": [
+    "2f334b4ddb596cf07eaf767652e0dd3fc02ee7b8"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T09:40:00Z",
+   "subject": "B two",
+   "refs": [
+    {
+     "name": "feature/b",
+     "kind": "branch",
+     "current": false,
+     "remote": null,
+     "worktree": null
+    }
+   ],
+   "lane": 2,
+   "color": 2,
+   "width": 3,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "through"
+    },
+    {
+     "from": 2,
+     "to": 2,
+     "color": 2,
+     "part": "in"
+    },
+    {
+     "from": 2,
+     "to": 2,
+     "color": 2,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "2f334b4ddb596cf07eaf767652e0dd3fc02ee7b8",
+   "short": "2f334b4",
+   "parents": [
+    "0de8cdc2a1377a8ce9bf0d8e512f12ff18a73267"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T09:38:00Z",
+   "subject": "B one",
+   "refs": [],
+   "lane": 2,
+   "color": 2,
+   "width": 3,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "through"
+    },
+    {
+     "from": 2,
+     "to": 2,
+     "color": 2,
+     "part": "in"
+    },
+    {
+     "from": 2,
+     "to": 2,
+     "color": 2,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "62804a204a07084622b7d705a00c7c3d1bfbe811",
+   "short": "62804a2",
+   "parents": [
+    "0de8cdc2a1377a8ce9bf0d8e512f12ff18a73267"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T09:41:00Z",
+   "subject": "Main moves",
+   "refs": [],
+   "lane": 0,
+   "color": 0,
+   "width": 3,
+   "segs": [
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "through"
+    },
+    {
+     "from": 2,
+     "to": 2,
+     "color": 2,
+     "part": "through"
+    },
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "in"
+    },
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "0de8cdc2a1377a8ce9bf0d8e512f12ff18a73267",
+   "short": "0de8cdc",
+   "parents": [],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T09:36:00Z",
+   "subject": "Base",
+   "refs": [],
+   "lane": 0,
+   "color": 0,
+   "width": 3,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "in"
+    },
+    {
+     "from": 1,
+     "to": 0,
+     "color": 1,
+     "part": "in"
+    },
+    {
+     "from": 2,
+     "to": 0,
+     "color": 2,
+     "part": "in"
+    }
+   ]
+  }
+ ]
+}

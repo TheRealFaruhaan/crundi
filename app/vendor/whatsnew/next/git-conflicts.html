@@ -1,0 +1,56 @@
+<div class="wna a-gcf">
+  <div class="hd"><b>pay.js</b><span>src/checkout</span><span class="lf"><span class="c1">1 conflict left</span><span class="c0">Every conflict chosen</span></span><span class="mk">Mark resolved</span></div>
+  <div class="cd c">const total = sum(basket.lines);</div>
+  <div class="bx">
+    <div class="sd sa">
+      <div class="h"><i></i><b>main</b><span class="bt">Use main</span></div>
+      <div class="cd">await charge(card, total);</div>
+    </div>
+    <div class="sd sb">
+      <div class="h"><i></i><b>feat/retry</b><span class="bt us">Use feat/retry</span></div>
+      <div class="cd">await charge(card, total,</div>
+      <div class="cd">&nbsp; { retry: 1 });</div>
+    </div>
+    <div class="ft"><span>Both, main first</span><span>Both, feat/retry first</span></div>
+  </div>
+  <div class="dn">
+    <div class="h"><svg viewBox="0 0 12 12"><path d="M2.5 6.5l2.5 2.5 4.5-5.5"/></svg><b>feat/retry</b><span>kept</span></div>
+    <div class="cd">await charge(card, total,</div>
+    <div class="cd">&nbsp; { retry: 1 });</div>
+    <div class="cd c">return issue(basket);</div>
+  </div>
+  <style>
+    .a-gcf{position:absolute;inset:0;background:var(--bg-primary);font-family:system-ui,sans-serif;font-size:14px;color:var(--text-primary)}
+    .a-gcf .hd{position:absolute;left:30px;right:30px;top:66px;display:flex;align-items:center;gap:9px;height:40px;border-bottom:1px solid var(--border)}
+    .a-gcf .hd>span{color:var(--text-muted);font-size:13px}
+    .a-gcf .lf{position:relative;margin-left:auto;width:140px;height:18px;line-height:18px;text-align:right}
+    .a-gcf .lf span{position:absolute;right:0;top:0;white-space:nowrap}
+    .a-gcf .hd>.mk{padding:6px 12px;border-radius:6px;background:var(--text-primary);color:var(--bg-primary);font-weight:600;animation:agcK 6s ease both}
+    .a-gcf .cd{height:26px;line-height:26px;padding:0 14px;font:13px/26px var(--mono);white-space:pre}
+    .a-gcf .c{color:var(--text-secondary)}
+    .a-gcf>.c{position:absolute;left:30px;right:30px;top:118px}
+    .a-gcf .bx{position:absolute;left:30px;right:30px;top:152px;display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--border);border-radius:8px;overflow:hidden;opacity:0;animation:agcO 6s ease both}
+    .a-gcf .sd{min-height:104px}
+    .a-gcf .sb{border-left:1px solid var(--border)}
+    .a-gcf .h{display:flex;align-items:center;gap:8px;height:42px;padding:0 8px 0 14px}
+    .a-gcf .h i{width:8px;height:8px;border-radius:2px;background:var(--sky,#5ab0f2)}
+    .a-gcf .sb .h i{background:var(--yellow)}
+    .a-gcf .bt{margin-left:auto;padding:4px 10px;border:1px solid var(--border);border-radius:6px;font-size:13px}
+    .a-gcf .us{animation:agcU 6s ease both}
+    .a-gcf .sa .cd{background:var(--bg-secondary)}
+    .a-gcf .sb .cd,.a-gcf .dn .cd:not(.c){background:var(--green-dim)}
+    .a-gcf .ft{grid-column:1/3;display:flex;gap:22px;height:42px;line-height:42px;padding:0 14px;border-top:1px solid var(--border);font-size:13px;color:var(--text-secondary)}
+    .a-gcf .dn{position:absolute;left:30px;right:30px;top:152px;animation:agcI 6s ease both}
+    .a-gcf .dn .h{padding-left:12px;border:1px solid var(--border);border-width:1px 0}
+    .a-gcf .dn .h span{color:var(--text-muted);font-size:13px}
+    .a-gcf .dn svg{width:14px;height:14px;fill:none;stroke:var(--green);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+    .a-gcf .c1{opacity:0;animation:agcO 6s ease both}
+    .a-gcf .c0{animation:agcI 6s ease both}
+    @keyframes agcU{0%,38%{background:transparent}44%,56%{background:var(--bg-hover)}62%,100%{background:transparent}}
+    @keyframes agcO{0%,54%{opacity:1}62%,100%{opacity:0}}
+    @keyframes agcI{0%,58%{opacity:0}66%,100%{opacity:1}}
+    @keyframes agcK{0%,68%{opacity:.35}78%,100%{opacity:1}}
+    /* Plays once and stays on its last frame; with reduced motion it starts there. */
+    @media (prefers-reduced-motion:reduce){.a-gcf .bx,.a-gcf .dn,.a-gcf .us,.a-gcf .hd>.mk,.a-gcf .c1,.a-gcf .c0{animation:none}}
+  </style>
+</div>
