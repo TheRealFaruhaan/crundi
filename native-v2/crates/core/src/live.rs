@@ -306,7 +306,7 @@ fn socket_loop(api: Api, timing: Timing, rx: mpsc::Receiver<String>, resub: mpsc
             if read.is_ok() { heard = Instant::now(); }
             match read {
                 Ok(Message::Text(t)) => {
-                    let Ok(v) = serde_json::from_str::<Value>(t.as_str()) else { continue };
+                    let Some(v) = event_json(t.as_str()) else { continue };
                     match v.get("type").and_then(|t| t.as_str()).unwrap_or("") {
                         "ui-history" | "ui-event" => to_ui(Event::Chat(v)),
                         "native-host" | "native-host-ready" => crate::host::on_message(t.as_str(), host_tx.clone(), "the server"),
@@ -363,6 +363,10 @@ fn shut(ws: &mut WebSocket<MaybeTlsStream<TcpStream>>) {
     }
 }
 
+/// A message of the live link as JSON (crate::json: half an emoji in it is
+/// U+FFFD, not the whole event lost).
+fn event_json(text: &str) -> Option<Value> { crate::json::parse(text.as_bytes()).ok() }
+
 fn events_loop(api: Api, stop: Arc<AtomicBool>, generation: Arc<AtomicU64>, my: u64, to_ui: Arc<dyn Fn(Event) + Send + Sync>, mut resub: Option<Resub>) {
     let current = || generation.load(Ordering::SeqCst) == my && !stop.load(Ordering::Relaxed);
     let mut failed: u32 = 0;
@@ -370,7 +374,7 @@ fn events_loop(api: Api, stop: Arc<AtomicBool>, generation: Arc<AtomicU64>, my: 
         let r = api.events(|name, data| {
             if !current() { return false; }
             failed = 0;
-            let Ok(v) = serde_json::from_str::<Value>(data) else { return true };
+            let Some(v) = event_json(data) else { return true };
             if name == "state" {
                 if let Some((out, subs)) = resub.take() {
                     for id in subs.lock().unwrap().clone() { let _ = out.send(json!({ "type": "subscribe-ui", "id": id }).to_string()); }
@@ -409,6 +413,15 @@ mod tests {
     use super::*;
     use crate::api::Tokens;
     use std::{net::TcpListener, sync::atomic::AtomicUsize, time::Instant};
+
+    /// Job K: an event with half an emoji is read, the half as U+FFFD.
+    #[test]
+    fn an_event_with_half_an_emoji_is_not_lost() {
+        let v = event_json(r#"{"type":"ui-event","text":"cut \ud83d"}"#).expect("read");
+        assert_eq!(v["text"], "cut \u{fffd}");
+        assert_eq!(event_json(r#"{"type":"x","t":"\ud83d\ude00"}"#).unwrap()["t"], "\u{1f600}");
+        assert!(event_json("not json").is_none());
+    }
 
     #[test]
     fn a_silent_connection_reconnects() {

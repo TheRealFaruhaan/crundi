@@ -82,12 +82,16 @@ pub fn normalize_base(input: &str) -> String {
     }
 }
 
+/// An answer's body as JSON (crate::json: half an emoji in it is U+FFFD,
+/// not the whole answer lost); Null when it is none.
+fn body_json(body: &str) -> Value { crate::json::parse(body.as_bytes()).unwrap_or(Value::Null) }
+
 fn read(resp: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> (u16, ApiResult) {
     match resp {
         Ok(mut r) => {
             let status = r.status().as_u16();
             let body = r.body_mut().with_config().limit(256 * 1024 * 1024).read_to_string().unwrap_or_default();
-            let v: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+            let v = body_json(&body);
             if (200..300).contains(&status) {
                 (status, Ok(v))
             } else {
@@ -492,6 +496,14 @@ impl Api {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Job K: an answer with half an emoji is read, the half as U+FFFD.
+    #[test]
+    fn an_answer_with_half_an_emoji_is_not_lost() {
+        assert_eq!(body_json(r#"{"ok":true,"title":"cut \ud83d"}"#)["title"], "cut \u{fffd}");
+        assert_eq!(body_json(r#"{"ok":true}"#)["ok"], true);
+        assert_eq!(body_json("<html>"), Value::Null);
+    }
 
     /// A1: who a session is, from /api/collab/me.
     #[test]
