@@ -1,0 +1,137 @@
+//! What a widget gives and takes (docs/build/redesign-8-3.md 3.4).
+
+use gpui::{App, ImageSource};
+use serde_json::Value;
+use std::rc::Rc;
+
+/// What came of something the host was asked to do: its answer, or why not
+/// ("the server cannot be reached"), said as the web says it.
+pub type Done = Box<dyn FnOnce(Result<Value, String>, &mut App)>;
+
+/// A widget's document: its view and what it starts with. A host keeps one
+/// and hands out the same `Rc`; a new view is a new `Native`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Doc {
+    /// "<project>/<id>": copies of one widget are told by it.
+    pub widget: String,
+    pub title: String,
+    pub icon: Option<String>,
+    /// The linted view (a component) and the chip's face (an array).
+    pub view: Value,
+    pub chip_view: Value,
+    /// The names of its sources.
+    pub sources: Vec<String>,
+    /// The starting values of the copy's own keys, and the store's defaults.
+    pub state: Value,
+    pub store_defaults: Value,
+    pub meta: Value,
+    /// `density: compact`.
+    pub compact: bool,
+    /// A fixed time (epoch ms) and UTC, for the samples and the tests; else
+    /// the clock and the person's own zone.
+    pub now: Option<i64>,
+    pub utc: bool,
+}
+
+impl Doc {
+    /// The document a manifest gives (its view as written: the server's lint
+    /// has already filled what it fills).
+    pub fn of_manifest(widget: impl Into<String>, m: &Value) -> Doc {
+        let text = |k: &str| m.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+        let map = |k: &str| m.get(k).filter(|v| v.is_object()).cloned().unwrap_or_else(|| Value::Object(Default::default()));
+        Doc {
+            widget: widget.into(),
+            title: text("title"),
+            icon: m.get("icon").and_then(Value::as_str).map(str::to_string),
+            view: m.get("view").cloned().unwrap_or(Value::Null),
+            chip_view: m.get("chip").and_then(|c| c.get("view")).cloned().unwrap_or(Value::Null),
+            sources: m.get("sources").and_then(Value::as_object).map(|o| o.keys().cloned().collect()).unwrap_or_default(),
+            state: map("state"),
+            store_defaults: map("store"),
+            meta: m.get("meta").cloned().unwrap_or(Value::Null),
+            compact: text("density") == "compact",
+            now: None,
+            utc: false,
+        }
+    }
+}
+
+/// Where a copy is drawn: it gives the ground under it, and so what a card
+/// inside looks like.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place { Dock, Inline, Pop, Cell, Tab, Render }
+
+/// Something the host does for a widget. `press`: the person pressed for it
+/// (else a condition of the widget's asked).
+pub struct Action {
+    pub what: Do,
+    pub press: bool,
+    pub done: Done,
+}
+
+/// What it is.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Do {
+    /// Send text to the widget's chat, with the files these refs name.
+    Prompt { text: String, attach: Vec<String> },
+    /// Open an http or https address (checked here).
+    Open { url: String },
+    /// Run one of the manifest's actions (a tool, a command, a write).
+    Run { name: String, params: Value },
+    /// Leave a note for Claude.
+    Event { name: String, payload: Value },
+    /// Save a file under `name` (already a safe one).
+    Download { name: String, from: Export },
+    /// Bring what is at this place of the window into view (the first field
+    /// that is not right yet).
+    Focus { at: gpui::Bounds<gpui::Pixels> },
+    /// A sound: one of the built-in ones by name, or a file; at most `seconds`.
+    Sound { name: Option<String>, file: String, seconds: f64 },
+    /// Say it with Cru's voice.
+    Speak { text: String },
+    /// Say it on the screen for a moment ("Copied").
+    Toast { text: String },
+}
+
+/// What a download is made of.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Export {
+    /// A file of the widget, its uploads or its project.
+    File(String),
+    /// Made here from the widget's own data.
+    Made(Rc<Vec<u8>>),
+}
+
+/// A file of the widget (`/api/widgets/file`): what an image is drawn from,
+/// or None while there is nothing to show; and its size, when known.
+#[derive(Clone, Default)]
+pub struct FileRef {
+    pub image: Option<ImageSource>,
+    pub size: Option<u64>,
+}
+
+/// A file a field gives (written by the captures).
+pub struct Upload {
+    pub name: String,
+    pub mime: String,
+    pub bytes: Rc<Vec<u8>>,
+    /// Told 0 to 1 while it goes, then what the store keeps.
+    pub progress: Box<dyn Fn(f32, &mut App)>,
+    pub done: Done,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct UploadId(pub u64);
+
+/// A widget, as Operations hands it over: one per widget, not per copy.
+pub trait Host: 'static {
+    fn doc(&self) -> Rc<Doc>;
+    /// A source's value; None while it has none. Two names are not sources:
+    /// "store" is everything saved ({ key: value }), and "error.<source>" the
+    /// words of a source that failed.
+    fn data(&self, source: &str) -> Option<Rc<Value>>;
+    /// Save a key. The copies are told with `store_changed`.
+    fn store_set(&self, key: &str, v: Value, done: Done, cx: &mut App);
+    fn act(&self, a: Action, cx: &mut App);
+    fn file(&self, path: &str) -> FileRef;
+    fn upload(&self, f: Upload, cx: &mut App) -> UploadId;
+}

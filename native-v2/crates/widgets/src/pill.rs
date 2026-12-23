@@ -34,10 +34,14 @@ pub fn select_pill(id: impl Into<ElementId>, icon: Option<IconName>, label: impl
         .child(div().flex().text_color(T::t3()).child(crate::icon_of(IconName::ChevronDown, T::IC_CHEV)))
 }
 
-/// A plan's state as a pill: "planning", "proposed", "executing", "rejected".
+/// A plan's state as a pill (`.ds-pill--plan`): "planning", "proposed",
+/// "executing", "rejected", its dot `cru_listen`, `warn`, `ok`, `t3`.
+/// Planning (Claude working one out) is a plain pill, not a control; a plan
+/// to read is a button that opens it: hover `t1`, pressed `bg2` and `t1`.
 pub fn plan_pill(id: impl Into<ElementId>, state: &str, label: impl Into<SharedString>) -> Stateful<Div> {
     let c = match state { "planning" => T::cru_listen(), "proposed" => T::warn(), "executing" => T::ok(), _ => T::t3() };
-    pill_box(id).gap(px(6.)).cursor_pointer().hover(|d| d.text_color(T::t1()))
+    pill_box(id).gap(px(6.))
+        .when(state != "planning", |d| d.cursor_pointer().hover(|d| d.text_color(T::t1())).active(|d| d.bg(T::bg2()).text_color(T::t1())))
         .child(div().flex_none().size(T::DOT_DS).rounded_full().bg(c))
         .child(label.into())
 }

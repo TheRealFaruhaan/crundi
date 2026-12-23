@@ -12,11 +12,13 @@
 //! the live dot are drawn in their own sections only, and stop when another
 //! section shows.
 
-use crundi_theme::{IconName, T};
+mod native;
+
+use crundi_theme::{IconName, Ico, T};
 use crundi_widgets::{self as w, looks, Ctl, Kind, MenuRow, MenuOpts, Placement};
-use gpui::*;
+use gpui::{prelude::FluentBuilder as _, *};
 use gpui_component::Disableable as _;
-use std::rc::Rc;
+use std::{rc::Rc, sync::Arc};
 
 mod parts;
 
@@ -42,11 +44,20 @@ pub const SECTIONS: &[(&str, &str, &str)] = &[
     ("form", "Form", "p-form"),
     ("toast", "Toast", "c-toast"),
     ("when", "Date and time", "pg-when"),
+    ("meters", "Pacing meters", "c-meters"),
+    ("panel", "Panel frame and header", "c-panel"),
+    ("rail", "Rail and project picture", "c-rail"),
+    ("jump", "Jump list", "c-jump"),
+    ("crop", "Crop view", "c-crop"),
+    ("conn", "Connection dot and reconnect line", "c-conn"),
+    ("mark", "The mark", "c-crumark"),
+    ("native", "Native widgets", "native-widgets"),
 ];
 
-/// The sections that draw something moving (a spinner, a live dot): every
-/// other one draws no frame while nothing changes.
-pub const MOVING: &[&str] = &["button", "dot", "count"];
+/// The sections that draw something moving (a spinner, a live dot, the
+/// reconnect line's sweep): every other one draws no frame while nothing
+/// changes.
+pub const MOVING: &[&str] = &["button", "dot", "count", "conn", "native"];
 
 /// Every section: the controls', then the page parts'.
 fn sections() -> impl Iterator<Item = &'static (&'static str, &'static str, &'static str)> { SECTIONS.iter().chain(parts::SECTIONS) }
@@ -58,11 +69,11 @@ impl Global for Handle {}
 
 pub struct Gallery {
     section: usize,
-    name: Entity<w::InputState>,
     /// One box per place it is drawn (an entity drawn twice in a frame is
     /// one accessibility node twice).
-    filled: [Entity<w::InputState>; 4],
-    bad: [Entity<w::InputState>; 2],
+    /// The form block's two name boxes: filled, and refused.
+    filled: Entity<w::InputState>,
+    bad: Entity<w::InputState>,
     search: Entity<w::InputState>,
     secret: Entity<w::InputState>,
     area: Entity<w::TextareaState>,
@@ -75,6 +86,16 @@ pub struct Gallery {
     pill_open: bool,
     last: SharedString,
     parts: parts::Parts,
+    /// The jump list's two fields and lists (one per dialog drawn).
+    jump: [Entity<w::InputState>; 2],
+    jump_scroll: [ScrollHandle; 2],
+    /// The app's icon: a project's picture and the crop's.
+    pic: Arc<Image>,
+    meters_open: bool,
+    conn_open: bool,
+    /// The Text field block's boxes: four rows of five, then the two live ones.
+    tf: Vec<Entity<w::InputState>>,
+    native: Entity<native::Samples>,
 }
 
 /// The gallery window's root view.
@@ -87,8 +108,10 @@ pub fn open(window: &mut Window, cx: &mut App) -> Entity<Gallery> {
 /// The driver's `ui gallery <key>`: that section (false: no gallery, or no such section).
 pub fn show(key: &str, window: &mut Window, cx: &mut App) -> bool {
     let Some(g) = cx.try_global::<Handle>().and_then(|h| h.0.upgrade()) else { return false };
+    // "native:table/560": what the native widgets' section shows.
+    let (key, what) = key.split_once(':').unwrap_or((key, ""));
     let Some(i) = sections().position(|s| s.0 == key) else { return false };
-    g.update(cx, |g, cx| { g.section = i; cx.notify(); });
+    g.update(cx, |g, cx| { if key == "native" { g.native.update(cx, |n, cx| n.show(what, cx)); } g.section = i; cx.notify(); });
     window.blur(cx);
     true
 }
@@ -97,7 +120,7 @@ pub fn show(key: &str, window: &mut Window, cx: &mut App) -> bool {
 /// answer a control gave, the open menu.
 pub fn state(cx: &App) -> serde_json::Value {
     match cx.try_global::<Handle>().and_then(|h| h.0.upgrade()) {
-        Some(g) => { let g = g.read(cx); serde_json::json!({ "section": section(g.section).0, "moving": moving(section(g.section).0), "parts": g.parts.state(cx), "last": g.last.to_string(), "when": g.when.to_vec(), "menu": w::menu_props(cx) }) }
+        Some(g) => { let g = g.read(cx); serde_json::json!({ "section": section(g.section).0, "moving": moving(section(g.section).0), "parts": g.parts.state(cx), "last": g.last.to_string(), "seg": g.seg.to_vec(), "when": g.when.to_vec(), "menu": w::menu_props(cx) }) }
         None => serde_json::Value::Null,
     }
 }
@@ -108,18 +131,26 @@ impl Gallery {
             let (v, ph) = (v.to_string(), ph.to_string());
             cx.new(|cx| { let mut s = w::InputState::new(window, cx).placeholder(ph); s.set_value(v, window, cx); s })
         };
-        let name = field("", "Search the log", window, cx);
-        let filled = [(); 4].map(|_| field("restart", "Search the log", window, cx));
-        let bad = [(); 2].map(|_| field("hold.js", "Name", window, cx));
+        let filled = field("restart", "Search the log", window, cx);
+        let bad = field("hold.js", "Name", window, cx);
         let search = field("", "Jump to", window, cx);
         let secret = cx.new(|cx| { let mut s = w::secret_state(w::InputState::new(window, cx).placeholder("Its value")); s.set_value("ghp_4e6b90d7c1", window, cx); s });
         let area = cx.new(|cx| { let mut s = w::TextareaState::new(window, cx).auto_grow(3, 6).placeholder("What should change?"); s.set_value("Keep the hold for ten minutes, then let the seat go.", window, cx); s });
         let parts = parts::Parts::new(window, cx);
         Gallery {
-            section: 0, name, filled, bad, search, secret, area,
+            section: 0, filled, bad, search, secret, area,
             sw: [true, false], chk: true, seg: [0, 1], pick: 0,
             when: ["2026-12-15".into(), "09:30".into(), "2026-12-15T22:00".into(), String::new()],
-            split_open: false, pill_open: false, last: SharedString::default(), parts,
+            split_open: false, pill_open: false, last: SharedString::default(), parts, native: cx.new(|_| native::Samples::new()),
+            jump: [field("re", crundi_core::jump::PLACEHOLDER, window, cx), field("relese", crundi_core::jump::PLACEHOLDER, window, cx)],
+            jump_scroll: [ScrollHandle::new(), ScrollHandle::new()],
+            pic: Arc::new(Image::from_bytes(ImageFormat::Png, include_bytes!("../assets/icon-256.png").to_vec())),
+            meters_open: false, conn_open: false,
+            tf: [("", "Search cards by title"), ("restart", "Search cards by title"), ("restart", "Search cards by title"), ("two words", "Search cards by title"), ("", "Search cards by title"),
+                ("", "Name the secret"), ("GITHUB_TOKEN", "Name the secret"), ("GITHUB_TOKEN", "Name the secret"), ("github token", "Name the secret"), ("", "Name the secret"),
+                ("", "Search cards by title"), ("restart", "Search cards by title"), ("restart", "Search cards by title"), ("two words", "Search cards by title"), ("", "Search cards by title"),
+                ("", "Jump to"), ("", "Jump to"), ("", "Search cards by title"), ("restart", "Search cards by title")]
+                .into_iter().map(|(v, ph)| field(v, ph, window, cx)).collect(),
         }
     }
 
@@ -157,6 +188,18 @@ fn grid(cols: &[&str], cw: Pixels, rows: Vec<(&str, Vec<AnyElement>)>) -> Div {
 }
 const TX_SMALL: Pixels = T::TX_SMALL;
 
+/// A grid whose columns each have their own width, 16 apart, its labels
+/// `lw` wide.
+fn tight_grid(lw: Pixels, cols: &[(&str, Pixels)], rows: Vec<(&str, Vec<AnyElement>)>) -> Div {
+    let label = |t: &str| div().flex_none().w(lw).text_size(T::TX_META).text_color(T::t2()).child(t.to_string());
+    let cell = |w: Pixels| div().flex_none().w(w).flex().items_center();
+    div().flex().flex_col().gap(T::S_3)
+        .child(div().flex().items_center().gap(T::S_4).child(label(""))
+            .children(cols.iter().map(|(c, w)| cell(*w).text_size(TX_SMALL).text_color(T::t3()).child(c.to_string()))))
+        .children(rows.into_iter().map(|(name, cells)| div().flex().items_center().gap(T::S_4).child(label(name))
+            .children(cells.into_iter().zip(cols.iter()).map(|(c, (_, w))| cell(*w).child(c)))))
+}
+
 /// A labelled live example under a grid.
 fn live(caption: &str, body: impl IntoElement) -> Div {
     div().flex().flex_col().gap(T::S_2).pt(T::S_3).border_t_1().border_color(T::line())
@@ -167,7 +210,12 @@ fn live(caption: &str, body: impl IntoElement) -> Div {
 fn row_of(items: Vec<AnyElement>) -> Div { div().flex().flex_wrap().items_center().gap(T::S_3).children(items) }
 
 /// The colours a control takes on hover (looks::colours), drawn still.
-fn hover<E: Styled>(e: E, k: Kind) -> E { let (_, fg, h, _) = looks::colours(k); e.bg(h).text_color(fg) }
+/// A ghost's and an icon's words light to `t1` (looks::init), small ones too.
+fn hover<E: Styled>(e: E, k: Kind) -> E {
+    let (_, fg, h, _) = looks::colours(k);
+    let fg = if matches!(k, Kind::Ghost | Kind::Icon) { T::t1() } else { fg };
+    e.bg(h).text_color(fg)
+}
 /// The focus ring round a control (looks::ring_box), its radius 8.
 fn focus(e: impl IntoElement) -> Div { focus_r(e, T::R_CTL) }
 fn focus_r(e: impl IntoElement, r: Pixels) -> Div { div().relative().flex_none().child(e).child(looks::ring_box(r)) }
@@ -240,6 +288,14 @@ impl Gallery {
                     w::button("g-t3", "Not deleted").on_click(|_, wn, cx| w::toast(wn, cx, "Not deleted. hold.js: Permission denied", w::Toast::Error)).into_any_element(),
                 ])).into_any_element(),
             "when" => self.whens(title, cx),
+            "meters" => self.meters(title, cx),
+            "panel" => self.panels(title),
+            "rail" => self.rails(title),
+            "jump" => self.jumps(title, window),
+            "crop" => self.crops(title),
+            "conn" => self.conns(title, cx),
+            "mark" => self.marks(title),
+            "native" => { self.native.update(cx, |n, cx| n.first(cx)); self.native.clone().into_any_element() }
             _ => self.part_body(key, title, window, cx),
         }
     }
@@ -274,7 +330,7 @@ impl Gallery {
                 w::icon_label_button("g-l1", IconName::Play, "Resume").into_any_element(),
                 w::primary("g-l2", "Compact and resume").into_any_element(),
                 w::ghost("g-l3", "New session").into_any_element(),
-                w::danger("g-l4", "Delete the run").into_any_element(),
+                looks::look(w::icon_label_button("g-l4", IconName::Trash, "Delete the run"), Kind::Danger).into_any_element(),
                 w::busy("g-l5", "Resuming…", Kind::Default, Ctl::Normal).into_any_element(),
             ])))).into_any_element()
     }
@@ -354,13 +410,31 @@ impl Gallery {
     }
 
     fn segs(&self, title: &str, cx: &mut Context<Self>) -> AnyElement {
-        let noop = |_: &usize, _: &mut Window, _: &mut App| {};
+        // The still pictures, one item in a state (the web's is-hover, is-focus, is-active on that item).
+        let n = std::cell::Cell::new(0usize);
+        let still = |labels: &[&str], on: usize, at: Option<(usize, &str)>| {
+            let k = n.get(); n.set(k + 1);
+            let mut t = w::seg::track();
+            for (i, l) in labels.iter().enumerate() {
+                let st = at.filter(|a| a.0 == i).map(|a| a.1);
+                let it = w::seg::look(div().id(("g-sgs", k * 8 + i)), i == on).relative()
+                    .when(st == Some("hover"), |d| d.text_color(T::t1()))
+                    .when(st == Some("pressed"), |d| d.bg(T::bg3()))
+                    .when(st == Some("focus"), |d| d.child(looks::ring_box(T::R_ITEM)))
+                    .child(l.to_string());
+                t = t.child(it);
+            }
+            t
+        };
+        let row = |name: &'static str, labels: &'static [&'static str], on: usize, h: usize, f: usize, p: usize| (name, vec![
+            still(labels, on, None).into_any_element(), still(labels, on, Some((h, "hover"))).into_any_element(), still(labels, on, Some((f, "focus"))).into_any_element(),
+            still(labels, on, Some((p, "pressed"))).into_any_element(), still(labels, on, None).opacity(T::O_OFF).into_any_element()]);
         let rows = vec![
-            ("Two", vec![w::segmented("g-sg0", &["Board", "List"], 0, noop).into_any_element(), w::segmented("g-sg1", &["Board", "List"], 0, noop).opacity(T::O_OFF).into_any_element()]),
-            ("Three", vec![w::segmented("g-sg2", &["Day", "Week", "Month"], 1, noop).into_any_element(), w::segmented("g-sg3", &["Day", "Week", "Month"], 1, noop).opacity(T::O_OFF).into_any_element()]),
-            ("Four", vec![w::segmented("g-sg4", &["All", "Open", "Done", "Mine"], 3, noop).into_any_element(), w::segmented("g-sg5", &["All", "Open", "Done", "Mine"], 3, noop).opacity(T::O_OFF).into_any_element()]),
+            row("Two", &["Board", "List"], 0, 1, 1, 1),
+            row("Three", &["Day", "Week", "Month"], 1, 2, 1, 0),
+            row("Four", &["All", "Open", "Done", "Mine"], 3, 1, 1, 1),
         ];
-        block(title, "Two to four options. Left and Right move focus; the screen chooses.", grid(&["Rest", "Disabled"], T::S_8 * 8., rows)
+        block(title, "Two to four options. Left and Right move focus; the screen chooses.", grid(&["Rest", "Hover", "Focus", "Pressed", "Disabled"], T::S_8 * 7., rows)
             .child(live("Live", row_of(vec![
                 w::segmented("g-sgl0", &["Board", "List"], self.seg[0], Self::set(cx, |g, i: &usize| g.seg[0] = *i)).into_any_element(),
                 w::segmented("g-sgl1", &["Day", "Week", "Month", "All"], self.seg[1], Self::set(cx, |g, i: &usize| g.seg[1] = *i)).into_any_element(),
@@ -368,15 +442,34 @@ impl Gallery {
     }
 
     fn fields(&self, title: &str) -> AnyElement {
-        let at = |e: AnyElement| div().w(T::S_8 * 5.5).child(e).into_any_element();
+        // The web's c-field: 40 high, a 14 --t3 icon or a tool or a keycap
+        // inside, 8 apart. Invalid is the --bad edge; disabled the box at 40%.
+        let at = |e: AnyElement| div().w(T::S_8 * 6.875).child(e).into_any_element();
+        let f = |n: usize| w::field(&self.tf[n]);
+        let icon = |i: w::IconName| div().flex().flex_none().text_color(T::t3()).child(w::icon(i, T::IC));
+        // A disabled box fades its tool with it, once (the web's rule), so the
+        // tool is not faded again.
+        let clear = |n: usize| w::row_icon_button(("g-tf-x", n), w::IconName::X, "Clear");
+        let state = |e: w::Input, k: usize, n: usize| match k {
+            2 => focus(e).w_full().into_any_element(),
+            3 => e.border_color(T::bad()).into_any_element(),
+            4 => e.disabled(true).into_any_element(),
+            _ => { let _ = n; e.into_any_element() }
+        };
+        let row = |name: &'static str, base: usize, make: &dyn Fn(usize, usize) -> w::Input| (name, (0..5).map(|k| at(state(make(base + k, k), k, base + k))).collect::<Vec<_>>());
         let rows = vec![
-            ("Plain", vec![at(w::input(&self.name).into_any_element()), at(w::input(&self.filled[0]).into_any_element()), at(focus(w::input(&self.filled[1])).w_full().into_any_element()),
-                at(div().flex().flex_col().gap(T::S_1).child(w::input(&self.bad[0]).border_color(T::bad())).child(div().text_size(T::TX_META).text_color(T::bad()).child("hold.js is already here")).into_any_element()),
-                at(w::input(&self.filled[2]).disabled(true).into_any_element())]),
-            ("Search", vec![at(w::search_field(&self.search).into_any_element())]),
-            ("Secret", vec![at(w::secret_field(&self.secret).into_any_element())]),
+            row("Plain", 0, &|n, _| f(n)),
+            row("With icon", 5, &|n, _| f(n).prefix(icon(w::IconName::Key))),
+            row("With a tool", 10, &|n, _| f(n).suffix(clear(n))),
+            ("With a keycap", vec![at(f(15).prefix(icon(w::IconName::Search)).suffix(w::kbd("Ctrl K")).into_any_element()), div().into_any_element(),
+                at(focus(f(16).prefix(icon(w::IconName::Search)).suffix(w::kbd("Ctrl K"))).w_full().into_any_element())]),
         ];
-        block(title, "32 high (13), 12 at the start. The placeholder says what happens.", grid(&["Rest", "Filled", "Focus", "Invalid", "Disabled"], T::S_8 * 5.5, rows)
+        block(title, "40 high. The placeholder says what happens.", grid(&["Rest", "Filled", "Focus", "Invalid", "Disabled"], T::S_8 * 6.875, rows)
+            .child(live("Live: Tab from the text to its tool moves the ring from the box to the tool", row_of(vec![
+                div().w(T::S_8 * 8.).child(f(17)).into_any_element(),
+                div().w(T::S_8 * 8.).child(f(18).suffix(clear(18))).into_any_element(),
+            ])))
+            .child(live("The search and secret boxes of a form (32)", row_of(vec![at(w::search_field(&self.search).into_any_element()), at(w::secret_field(&self.secret).into_any_element())])))
             .child(live("Text area: at least 120 high", div().w(T::FORM_W).child(w::textarea(&self.area))))).into_any_element()
     }
 
@@ -417,12 +510,18 @@ impl Gallery {
             (*name, vec![still(("g-mi", n * 8), r, None, false), still(("g-mi", n * 8 + 1), r, Some(0), false), still(("g-mi", n * 8 + 2), r, Some(0), true),
                 still(("g-mi", n * 8 + 3), &[r[0].clone().on(true)], None, false), still(("g-mi", n * 8 + 4), &[r[0].clone().off(true)], None, false)])
         }).collect();
-        block(title, "Opened in place here: permission mode, Send later, and the model menu. The live ones are on the pills and the split button.",
+        block(title, "Opened in place here: permission mode, Send later, the model menu, and the project menu (a picture before, a status dot after). The live ones are on the pills and the split button.",
             div().flex().flex_col().gap(T::S_5)
                 .child(div().flex().items_start().gap(T::S_4)
                     .child(w::still_menu("g-m1", &perm_rows(), None, false))
                     .child(w::still_menu("g-m2", &later_rows(), None, false))
-                    .child(w::still_menu("g-m3", &model_rows(), None, false)))
+                    .child(w::still_menu("g-m3", &model_rows(), None, false))
+                    .child(w::still_menu("g-m4", &[
+                        MenuRow::item("p1", "Crundi redesign").pic("CR", Some(ImageSource::from(self.pic.clone()))).on(true).dot("ok"),
+                        MenuRow::item("p2", "atlas").pic("AT", None).dot("warn"),
+                        MenuRow::item("p3", "dev-box").pic(w::letters("dev-box"), None).dot("parked"),
+                        MenuRow::item("p4", "relay").pic("RE", None),
+                    ], None, false)))
                 .child(div().text_size(T::TX_TITLE).font_weight(T::W_500).child("Item states"))
                 .child(grid(&["Rest", "Hover", "Focus", "Selected", "Unavailable"], T::S_8 * 5.5, grid_rows))).into_any_element()
     }
@@ -503,8 +602,8 @@ impl Gallery {
         let at = |e: AnyElement| div().w(T::S_8 * 7.).child(e).into_any_element();
         block(title, "A name to give, a card to edit. 560 wide. A reason under its field keeps the button off; a refusal from the server lands in the same place. Enter saves from a text field.",
             div().flex().flex_col().gap(T::S_4)
-                .child(div().flex().flex_col().gap(T::S_1).child(w::field_label("Name")).child(at(w::input(&self.filled[3]).into_any_element())))
-                .child(div().flex().flex_col().gap(T::S_1).child(w::field_label("Name")).child(at(w::input(&self.bad[1]).border_color(T::bad()).into_any_element()))
+                .child(div().flex().flex_col().gap(T::S_1).child(w::field_label("Name")).child(at(w::input(&self.filled).into_any_element())))
+                .child(div().flex().flex_col().gap(T::S_1).child(w::field_label("Name")).child(at(w::input(&self.bad).border_color(T::bad()).into_any_element()))
                     .child(div().text_size(T::TX_META).text_color(T::bad()).child("hold.js is already here")))
                 .child(live("Live: hold.js is refused, \"stale\" asks again, any other name is made", w::primary("g-form", "New file").on_click(new_file)))).into_any_element()
     }
@@ -561,4 +660,239 @@ fn model_rows() -> Vec<MenuRow> {
         MenuRow::item("haiku", "Haiku 5.5").desc("The fastest, for quick answers"),
         MenuRow::note("A change applies from the next message."),
     ]
+}
+
+// ─── The shell's controls (redesign-8.md 6.3), as /dev/style's shell blocks ───
+
+/// The page's clock (/dev/style's STYLE_NOW, 14 Dec 2026 12:00 UTC).
+const STYLE_NOW: i64 = 1_797_249_600_000;
+
+/// A meter's model as the page makes it: `used` %, `gone` the share of the
+/// window gone (None: no reset known; Some(-1): reset since).
+fn model(week: bool, used: f64, gone: Option<f64>) -> crundi_core::pace::Pace {
+    use crundi_core::pace::{pace, PaceIn, FIVE_HOURS_MS, WEEK_MS};
+    let win = if week { WEEK_MS } else { FIVE_HOURS_MS };
+    let resets_at = gone.map(|g| if g < 0. { STYLE_NOW - 60_000 } else { STYLE_NOW + ((1. - g) * win as f64).round() as i64 });
+    pace(PaceIn { used, resets_at, window_ms: win, segments: if week { 7 } else { 5 }, now: STYLE_NOW })
+}
+
+/// A specimen shown by a bar of the web's look (.dsp-topbar): 44 high,
+/// 12 in, a line under it, on bg0, its words 12 t2; the line laid over its foot.
+fn topbar(words: &str, line: AnyElement) -> Div {
+    div().relative().flex().items_center().h(T::LROW_H).px(T::S_3).border_b_1().border_color(T::line()).bg(T::bg0())
+        .text_size(T::TX_META).text_color(T::t2()).child(words.to_string()).child(line)
+}
+
+impl Gallery {
+    fn meters(&self, title: &str, cx: &mut Context<Self>) -> AnyElement {
+        let (five, week) = (model(false, 3., Some(0.16)), model(true, 70., Some(0.51)));
+        let m = |open: bool, stale: bool, none: bool| w::Meters { five: Some(&five), week: Some(&week), stale, unavailable: none, open, compact: false };
+        let c = |open: bool, stale: bool, none: bool| w::Meters { compact: true, ..m(open, stale, none) };
+        let n = std::cell::Cell::new(0usize);
+        let id = || { let i = n.get(); n.set(i + 1); ("g-mt", i) };
+        let rows = vec![
+            ("Rest", vec![w::pace_meters(id(), m(false, false, false)).into_any_element(), w::pace_meters(id(), c(false, false, false)).into_any_element()]),
+            ("Hover", vec![w::pace_meters(id(), m(false, false, false)).bg(T::bg2()).into_any_element(), w::pace_meters(id(), c(false, false, false)).bg(T::bg2()).into_any_element()]),
+            ("Focus", vec![focus(w::pace_meters(id(), m(false, false, false))).into_any_element(), focus(w::pace_meters(id(), c(false, false, false))).into_any_element()]),
+            ("Pressed", vec![w::pace_meters(id(), m(false, false, false)).bg(T::bg2()).into_any_element(), w::pace_meters(id(), c(false, false, false)).bg(T::bg2()).into_any_element()]),
+            ("Open", vec![w::pace_meters(id(), m(true, false, false)).into_any_element(), w::pace_meters(id(), c(true, false, false)).into_any_element()]),
+            ("Stale", vec![w::pace_meters(id(), m(false, true, false)).into_any_element(), w::pace_meters(id(), c(false, true, false)).into_any_element()]),
+            ("No sample", vec![w::pace_meters(id(), m(false, false, true)).into_any_element(), w::pace_meters(id(), c(false, false, true)).into_any_element()]),
+        ];
+        // The week always says its reset (the page's meterModel); five hours only when asked.
+        let one = |week: bool, used: f64, gone: Option<f64>, reset: bool| { let p = model(week, used, gone); vec![
+            w::pace_meter(if week { "Week" } else { "5 hours" }, &p, false, week || reset).into_any_element(),
+            w::pace_meter_compact(if week { "Wk" } else { "5h" }, &p, false).into_any_element()] };
+        let pace_rows = vec![
+            ("Under", one(true, 30., Some(0.51), false)),
+            ("On pace", one(true, 50., Some(0.5), false)),
+            ("A fraction ahead", one(true, 50.4, Some(0.5), false)),
+            ("Just ahead", one(true, 51., Some(0.5), false)),
+            ("25 ahead", one(true, 75., Some(0.5), false)),
+            ("40 ahead", one(true, 90., Some(0.5), false)),
+            ("Last segment", one(true, 96., Some(0.95), false)),
+            ("Under an hour", one(false, 50., Some(0.86), true)),
+            ("No reset known", one(true, 70., None, false)),
+            ("Reset since", one(false, 64., Some(-1.), false)),
+        ];
+        let (title_words, _) = crundi_core::pace::meters_words(
+            &crundi_core::pace::Side { label: "5 hours", model: Some(&five) }, &crundi_core::pace::Side { label: "Week", model: Some(&week) }, None,
+            &crundi_core::pace::Age { updated_at: Some(STYLE_NOW - 120_000), stale: false, error: None, now: STYLE_NOW, ..Default::default() });
+        let open = self.meters_open;
+        let live_m = w::pace_meters("g-mt-live", w::Meters { five: Some(&five), week: Some(&week), stale: false, unavailable: false, open, compact: false })
+            .tooltip(w::tooltip(title_words)).on_click(cx.listener(|g, _: &ClickEvent, _, cx| { g.meters_open = !g.meters_open; g.last = "meters".into(); cx.notify(); }));
+        block(title, "Drawn by CrundiDS.meters (here on the server, at 14 Dec 12:00). One target, 28 high; on the phone the two stack in 44. The tick stands inside its own segment; only the stretch past it takes the over-pace colour.",
+            tight_grid(T::S_8 * 4., &[("Desktop", T::S_8 * 20.), ("Phone", T::S_8 * 5.)], rows)
+                .child(div().pt(T::S_3).text_size(T::TX).font_weight(T::W_500).text_color(T::t1()).child("Pace, one meter at a time"))
+                .child(tight_grid(T::S_8 * 4., &[("Desktop", T::S_8 * 10.), ("Phone", T::S_8 * 5.)], pace_rows))
+                .child(live("Live: one button for both meters; its title is the two sentences", live_m))).into_any_element()
+    }
+
+    fn panels(&self, title: &str) -> AnyElement {
+        let aa = |id: &'static str| w::word_button(id, "Aa", "Text size");
+        let secrets = |id: &'static str| w::icon_count(id, IconName::Key, 2, "Secrets for this chat, 2", false);
+        let body = || div().h(T::PH_H);
+        let pn = |wd: f32, focused: bool, full: bool, head: w::PanelHead| div().w(px(wd)).child(w::panel_frame(focused, full).child(head.width(px(wd))).child(body()));
+        let cap = |t: &str| div().pt(T::S_2).text_size(T::TX_META).text_color(T::t3()).child(t.to_string());
+        let chat = |id: &'static str| w::panel_head(id, IconName::MessageSquare, "Fix the reconnect loop in the relay").mark(true).kind("Chat").state("ok", "Working");
+        let term = |id: &'static str| w::panel_head(id, IconName::SquareTerminal, "npm run dev").kind("Terminal").state("idle", "Exited");
+        block(title, "One header for every panel kind, 40 high (48 with a 15 title on the phone, where every tool but \"…\" and Close is in the panel's sheet). Tools in a fixed order: per-panel buttons, \"…\", pin, full screen, close. It folds by the panel's width: under 520 the kind goes, under 360 every ds-ph__tool joins the \"…\". Close and \"…\" never fold.",
+            div().flex().flex_col().gap(T::S_2)
+                .child(cap("A chat, 640 wide and focused"))
+                .child(pn(640., true, false, chat("g-ph1").tool(w::plan_pill("g-ph1p", "proposed", "Plan")).tool(secrets("g-ph1s")).tool(aa("g-ph1a"))))
+                .child(cap("A chat still working out its plan: \"Planning\" is a plain pill, not a button"))
+                .child(pn(640., false, false, chat("g-ph2").tool(w::plan_pill("g-ph2p", "planning", "Planning")).tool(secrets("g-ph2s")).tool(aa("g-ph2a"))))
+                .child(cap("A terminal, 519 wide: its kind has gone"))
+                .child(pn(519., false, false, term("g-ph3").tool(aa("g-ph3a"))))
+                .child(cap("Files, 359 wide: Refresh, Pin and Full screen are in the \"…\""))
+                .child(pn(359., false, false, w::panel_head("g-ph4", IconName::Folder, "Files").tool(w::icon_button("g-ph4r", IconName::RefreshCw, "Refresh"))))
+                .child(cap("Close asks once: \"Sure?\" for 3 s"))
+                .child(pn(520., false, false, term("g-ph5").tool(aa("g-ph5a")).armed(true)))
+                .child(cap("A parked chat; the title with keyboard focus"))
+                .child(pn(520., false, false, w::panel_head("g-ph6", IconName::MessageSquare, "Release notes for 4.2").kind("Closed while idle").state("parked", "Parked").title_ring(true)))
+                .child(cap("Full screen: on --bg0, no frame, Leave full screen, no Close"))
+                .child(pn(640., false, true, chat("g-ph7").tool(w::plan_pill("g-ph7p", "proposed", "Plan")).tool(secrets("g-ph7s")).tool(aa("g-ph7a")).full(true)))
+                .child(div().pt(T::S_3).text_size(T::TX).font_weight(T::W_500).text_color(T::t1()).child("Plan pill"))
+                .child({
+                    let n = std::cell::Cell::new(0usize);
+                    let pp = |st: &'static str, word: &'static str, at: &str| { let k = n.get(); n.set(k + 1); let p = w::plan_pill(("g-pp", k), st, word);
+                        match at { "hover" => p.text_color(T::t1()).into_any_element(), "focus" => focus_r(p, T::R_ITEM).into_any_element(),
+                            "pressed" => p.bg(T::bg2()).text_color(T::t1()).into_any_element(), _ => p.into_any_element() } };
+                    let all = |st: &'static str| vec![pp(st, "Plan", ""), pp(st, "Plan", "hover"), pp(st, "Plan", "focus"), pp(st, "Plan", "pressed")];
+                    grid(&["Rest", "Hover", "Focus", "Pressed"], T::S_8 * 3., vec![
+                        ("Planning", vec![pp("planning", "Planning", "")]), ("Proposed", all("proposed")), ("Executing", all("executing")), ("Rejected", all("rejected"))])
+                })
+                .child(div().text_size(T::TX_META).text_color(T::t2()).max_w(T::FORM_W).child("Today's words and colours: planning sky (--cru-listen) while Claude works one out; then Plan, proposed --warn, executing --ok, sent back --t3. A plan to read is a button that opens it."))
+                .child(live("Live: \"Aa\" opens the text size, \"…\" the panel's menu; Tab reaches every tool", pn(560., false, false, term("g-ph8").tool(aa("g-ph8a"))
+                    .on_more(|_, _, _| {}).on_close(|_, _, _| {}))))).into_any_element()
+    }
+
+    fn rails(&self, title: &str) -> AnyElement {
+        let pic = |l: &str| w::project_pic(l.to_string(), None, w::Pic::Rail);
+        let img = || Some(ImageSource::Image(self.pic.clone()));
+        let rail = w::rail()
+            .child(w::rail_item("g-r1", pic("AT"), true, Some("ok")).tooltip(w::tooltip("Atlas · 2 of 3 services running")))
+            .child(w::rail_item("g-r2", pic("CR"), false, Some("warn")).bg(T::bg2()).text_color(T::t1()))
+            .child(focus_r(w::rail_item("g-r3", pic("DH"), false, Some("parked")), T::RAIL_R))
+            .child(w::rail_item("g-r4", pic("BA"), false, None).bg(T::bg3()))
+            .child(w::rail_item("g-r5", w::project_pic("CR", img(), w::Pic::Rail), false, Some("ok")))
+            .child(w::rail_add("g-r6").tooltip(w::tooltip("Add project")))
+            .child(w::rail_foot_box()
+                .child(w::rail_foot("g-r7", IconName::Settings, None).tooltip(w::tooltip("App settings")))
+                .child(w::rail_foot("g-r8", w::icon(IconName::ChevronsLeft, T::RAIL_FOOT_IC).rotate(radians(std::f32::consts::PI)), None).tooltip(w::tooltip("Show project names")))
+                .child(w::rail_foot("g-r9", IconName::Mail, Some("3".into())).tooltip(w::tooltip("Inbox, 3 new"))));
+        let pics = |image: bool| [w::Pic::S16, w::Pic::S24, w::Pic::S36, w::Pic::S64].into_iter()
+            .map(|s| w::project_pic("AT", if image { img() } else { None }, s).into_any_element()).collect::<Vec<_>>();
+        block(title, "The rail, 56: a 36 square per project (radius 10), its picture 34 inside, the status dot at its corner ringed in the rail's --bg1; selected: --bg3, --line-2 and a 2 × 20 bar. A project is drawn the same everywhere: its picture, or its two letters in mono on --bg2.",
+            div().flex().items_start().gap(T::S_4)
+                .child(rail)
+                .child(div().flex().flex_col().gap(T::S_3)
+                    .child(tight_grid(T::S_8 * 2.25, &[("16", T::PIC_16), ("24", T::PIC_24), ("36", T::PIC_36), ("64", T::PIC_64)], vec![("Letters", pics(false)), ("Picture", pics(true))]))
+                    .child(div().text_size(T::TX_META).text_color(T::t2()).max_w(T::FORM_W).child("In the rail, top to bottom: selected and running, hover and needs you, focus and parked, pressed, a picture, add project; at the foot App settings, Show project names and the Inbox.")))).into_any_element()
+    }
+
+    fn jumps(&self, title: &str, window: &mut Window) -> AnyElement {
+        use crundi_core::jump::{rows, Go, Item, CARDS, CHATS, PANELS, PROJECTS};
+        let it = |g: &str, t: &str, meta: &str, hay: &str, go: Go| Item { group: g.into(), id: t.into(), title: t.into(), meta: meta.into(), hay: if hay.is_empty() { t.into() } else { hay.into() }, go };
+        let mut items = vec![
+            it(PANELS, "Fix the reconnect loop in the relay", "Chat", "", Go::Panel("1".into())),
+            it(PANELS, "npm run dev", "Terminal", "", Go::Panel("2".into())),
+            it(CHATS, "Release notes for 4.2", "atlas · Closed while idle", "Release notes for 4.2 atlas", Go::Chat("3".into())),
+            it(CHATS, "Write the build spec", "crundi · Working", "Write the build spec crundi", Go::Chat("4".into())),
+        ];
+        for (i, t) in ["Redesign phase 2: Shell", "Restyle the Kanban cards", "Retire Mini", "Remove the old usage bars", "Reorder projects on Android"].iter().enumerate() {
+            items.push(it(CARDS, t, if i == 0 { "In progress" } else { "Backlog" }, "", Go::Card(t.to_string())));
+        }
+        items.push(it(PROJECTS, "Relay", "Project", "", Go::Project("relay".into())));
+        items.push(it(PROJECTS, "Crundi redesign", "Project", "Crundi redesign", Go::Project("crundi".into())));
+        let pic = self.pic.clone();
+        let lead = move |i: &Item| match i.group.as_str() {
+            PROJECTS => w::Lead::Pic { letters: w::letters(&i.title), image: (i.title == "Crundi redesign").then(|| ImageSource::Image(pic.clone())) },
+            CHATS => w::Lead::Icon(IconName::MessageSquare),
+            CARDS => w::Lead::Icon(IconName::Kanban),
+            _ => w::Lead::Icon(if i.meta == "Terminal" { IconName::SquareTerminal } else { IconName::MessageSquare }),
+        };
+        let mut out = Vec::new();
+        for (k, limit) in [(0usize, 2usize), (1, crundi_core::jump::LIMIT)] {
+            let q = if k == 0 { "re" } else { "relese" };
+            let got = crundi_core::jump::matches(&items, q);
+            let r = rows(&got, &[], limit);
+            let list = w::jump_list(&r, 0, q, &lead, Rc::new(|_, _, _| {}));
+            out.push(div().id(("g-jump", k)).child(w::jump_dialog(w::jump_field(&self.jump[k], |_, _, _| {}), list, &self.jump_scroll[k], window)).into_any_element());
+        }
+        block(title, "Ctrl K. A dialog 560 wide, 12 under the top bar; groups in order, at most 8 each, then \"Show n more\". On the phone it is the whole screen, square at the top, with Back before the field and no Esc keycap. CrundiDS.jump keeps its keys: Up and Down move, Enter goes, Esc closes.",
+            div().flex().flex_col().gap(T::S_3)
+                .child(div().flex().flex_wrap().items_start().gap(T::S_4).children(out))
+                .child(div().text_size(T::TX_META).text_color(T::t2()).child("Drawn by CrundiDS.jump, with a limit of 2 a group here so \"Show n more\" shows (the screens use 8)."))).into_any_element()
+    }
+
+    fn crops(&self, title: &str) -> AnyElement {
+        use crundi_core::crop::Place;
+        let img = || ImageSource::Image(self.pic.clone());
+        let side = 208.;
+        block(title, "Icon… for a project: a square stage (240; on the phone the sheet's width less 32, at most 320), --scrim outside the frame. CrundiDS.crop draws each move in its own handler; nothing runs between moves.",
+            div().flex().flex_col().gap(T::S_3)
+                .child(div().flex().flex_wrap().items_start().gap(T::S_4)
+                    .child(w::crop_view("g-cr1", img(), Place { x: 16., y: 16., w: side, h: side }, 1.))
+                    .child(w::crop_view("g-cr2", img(), Place { x: -60., y: -40., w: side * 2., h: side * 2. }, 2.).zoom_ring(true))
+                    .child(w::crop_view("g-cr3", img(), Place { x: 16., y: 16., w: side, h: side }, 1.).disabled(true)))
+                .child(div().text_size(T::TX_META).text_color(T::t2()).child("At rest; zoomed 2× and moved, the range with focus; the range disabled while saving."))).into_any_element()
+    }
+
+    fn conns(&self, title: &str, cx: &mut Context<Self>) -> AnyElement {
+        use w::Conn;
+        let n = std::cell::Cell::new(0usize);
+        let id = || { let i = n.get(); n.set(i + 1); ("g-cn", i) };
+        let tip = || w::tooltip("Connected to dev.faruhaan.com");
+        let rows = [("Connected", Conn::Connected), ("Reconnecting", Conn::Reconnecting), ("Offline", Conn::Offline)].into_iter().map(|(name, c)| (name, vec![
+            w::conn_dot(id(), c, true, false).tooltip(tip()).into_any_element(),
+            w::conn_dot(id(), c, true, false).bg(T::bg2()).into_any_element(),
+            focus(w::conn_dot(id(), c, true, false)).into_any_element(),
+            w::conn_dot(id(), c, true, false).bg(T::bg3()).into_any_element(),
+            w::conn_dot(id(), c, true, true).into_any_element(),
+        ])).collect();
+        let open = self.conn_open;
+        block(title, "A still dot and its word (the word goes under 740 and on the phone); a button that opens the connection popover or sheet. The line is 2 high at the foot of the top bar: a 30% --warn sweep while reconnecting (the one loop, only while it lasts), still --bad offline, --ok fading once when back.",
+            grid(&["Rest", "Hover", "Focus", "Pressed", "Open"], T::S_8 * 4., rows)
+                .child(div().flex().flex_col().gap(T::S_3).pt(T::S_4)
+                    .child(topbar("Reconnecting", w::reconn_line("g-rc1", w::Reconn::Busy)))
+                    .child(topbar("This device is offline", w::reconn_line("g-rc2", w::Reconn::Off)))
+                    .child(topbar("Connected again (held at its start here; it fades in 1.6 s)", w::reconn_still(w::Reconn::Back, 0.))))
+                .child(live("Live", w::conn_dot("g-cn-live", Conn::Connected, true, open).tooltip(tip())
+                    .on_click(cx.listener(|g, _: &ClickEvent, _, cx| { g.conn_open = !g.conn_open; g.last = "conn".into(); cx.notify(); }))))).into_any_element()
+    }
+
+    fn marks(&self, title: &str) -> AnyElement {
+        let line = |b: Stateful<Div>, words: &str| div().flex().items_center().gap(T::S_3).text_size(T::TX_META).text_color(T::t2()).child(b.tooltip(w::tooltip(words.to_string()))).child(words.to_string()).into_any_element();
+        block(title, "Cru's button, top left: the head 26 in a 36 square. A click opens Cru in its form and closes it again; hovering opens it floating only. Unheard reports: the 6 sky dot ringed in --bg0, the count in the title. Open: --bg3; floating adds a 1 px --cru-listen ring.",
+            div().flex().flex_col().gap(T::S_4)
+                .child(row_of(vec![
+                    line(w::mark_button("g-mk1", false, false, false, false), "At rest"),
+                    line(w::mark_button("g-mk2", false, false, true, false), "Talk to Cru, 3 unheard"),
+                    line(w::mark_button("g-mk3", true, false, false, false), "Open, docked"),
+                    line(w::mark_button("g-mk4", true, true, false, false), "Open, floating"),
+                ]))
+                .child(div().text_size(T::TX_META).text_color(T::t3()).child("In the top bar (44), the mark and the name; at its end the window's own buttons, whose Close hovers --bad"))
+                .child(div().flex().items_center().h(T::SHL_TOP).pr(T::S_2).border_b_1().border_color(T::line()).bg(T::bg0())
+                    .child(div().mx(T::S_2).child(w::mark_button("g-mk5", false, false, false, false))).child(w::brand_word())
+                    .child(div().flex_1())
+                    .child(w::win_row()
+                        .child(w::win_button("g-win-min", Ico::Minus, "Minimize", false))
+                        .child(w::win_button("g-win-max", Ico::Square, "Maximize", false))
+                        .child(w::win_button("g-win-x", Ico::X, "Close", true))))
+                .child(row_of(vec![
+                    w::win_button("g-win-x2", Ico::X, "Close", true).bg(T::bad()).text_color(T::t1()).into_any_element(),
+                    div().text_size(T::TX_META).text_color(T::t2()).child("Close, hovered").into_any_element(),
+                ]))
+                .child(div().text_size(T::TX_META).text_color(T::t3()).child("A side column's splitter: 6 on --bg0, its line --accent while hovered or dragged (the right one is dragged)"))
+                .child(div().flex().h(T::S_8 * 3.).border_1().border_color(T::line()).rounded(T::R_CTL).overflow_hidden()
+                    .child(div().flex_1().bg(T::bg1()))
+                    .child(w::col_split("g-split-1", false))
+                    .child(div().flex_1().bg(T::bg1()))
+                    .child(w::col_split("g-split-2", true))
+                    .child(div().w(T::S_8 * 4.).bg(T::bg1())))
+                .child(div().text_size(T::TX_META).text_color(T::t3()).child("Start-up, signing in, and signing in on a short window"))
+                .child(div().flex().items_end().gap(T::S_8).p(T::S_4).bg(T::bg0()).rounded(T::R_CARD)
+                    .child(w::boot_mark()).child(w::sign_in_mark()).child(w::sign_in_mark_with(true)))).into_any_element()
+    }
 }

@@ -1,5 +1,6 @@
-//! A view's frame segment: shared memory the host writes a BGRA frame into
-//! and the app reads it out of (ipc.rs: `Shm`, `Paint`, `Ack`).
+//! A view's frame segment: shared memory the host writes BGRA frames into
+//! (two halves, ipc.rs `frame_at`) and the app reads them out of (ipc.rs:
+//! `Shm`, `Paint`, `Release`).
 //!
 //! - Linux: a memfd (never in /dev/shm), its fd passed over the socket;
 //!   gone once both sides unmap it.
@@ -22,8 +23,11 @@ pub struct Segment {
     handle: windows_sys::Win32::Foundation::HANDLE,
 }
 
-// The mapping is plain memory; each side uses it from one thread at a time.
+// The mapping is plain memory. The host writes a half only while the app
+// does not hold it (`Paint` hands it over, `Release` gives it back), so the
+// app may read a half it holds from whichever thread it is on.
 unsafe impl Send for Segment {}
+unsafe impl Sync for Segment {}
 
 impl Segment {
     pub fn cap(&self) -> usize { self.cap }

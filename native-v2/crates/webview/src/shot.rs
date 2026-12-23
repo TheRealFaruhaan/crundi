@@ -27,10 +27,11 @@ pub fn capture(i: usize, done: Box<dyn FnOnce(Result<Vec<u8>, String>)>) {
         use base64::Engine;
         match v.get("data").and_then(|d| d.as_str()) {
             Some(d) if ok => match base64::engine::general_purpose::STANDARD.decode(d) { Ok(b) => done(Ok(b)), Err(_) => done(Err("capture failed".into())) },
-            _ => match browser::screenshot(i) {
+            // No picture from Chromium: the page texture read back.
+            _ => browser::screenshot(i, Box::new(move |b64| match b64 {
                 Some(b64) => done(base64::engine::general_purpose::STANDARD.decode(b64).map_err(|_| "capture failed".to_string())),
                 None => done(Err("capture failed".into())),
-            },
+            })),
         }
     }));
 }

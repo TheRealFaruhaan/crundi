@@ -1,5 +1,5 @@
 //! The browser bridge (Desktop's, AREAS.md): off-screen Chromium browsers
-//! (CEF), one per page, whose frames are drawn as GPUI images, with the
+//! (CEF), one per page, whose frames are drawn from page textures, with the
 //! mouse, wheel and keys passed back, and the marks drawn over the page.
 //!
 //! Chromium runs in a process of its own, the browser host: its own
@@ -13,6 +13,7 @@
 //!   their state, devices, input, marks, console, network log, CDP;
 //! - `frames`: live frames (a chat's embeds, Cru's screen, What's new);
 //! - `view`: `PageView`, a GPUI view of one panel;
+//! - `page`: each view's page texture, written from the frames' segment;
 //! - `net`: the drawer's networks (the server's, through the host's socket);
 //! - `shot`: a page's picture with its marks, and clearing browsing data;
 //! - `client`: the host process and its link; `ipc`, `shm`, `proc`,
@@ -31,6 +32,7 @@ pub mod engine;
 pub mod frames;
 mod measure;
 pub mod net;
+pub mod page;
 pub mod shot;
 mod view;
 pub use crundi_browser_link::{common, gpu, ipc, proc, shm};

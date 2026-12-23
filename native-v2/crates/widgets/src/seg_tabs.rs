@@ -34,12 +34,12 @@ pub fn seg_tabs_marked(id: &'static str, tabs: Vec<SegTab>, on: usize, marked: &
         let p = pick.clone();
         let sel = i == on;
         let f = Rc::new(move |i: &usize, w: &mut Window, cx: &mut App| p(*i, w, cx));
-        d = d.child(crate::seg::item((id, i), sel, f, i, n)
+        d = d.child(crate::seg::keys(crate::seg::item((id, i), sel, f.clone(), i, n)
             .when(marked.get(i).copied().unwrap_or(false), |d| d.text_color(T::warn()))
             .children(t.icon.map(|ic| crate::icon(ic, T::IC_ROW)))
             .child(t.label)
             .when(!t.count.is_empty() && !t.alert, |d| d.child(div().font_family(T::MONO_DS).text_size(T::TX_SMALL).text_color(T::t3()).child(t.count.clone())))
-            .when(!t.count.is_empty() && t.alert, |d| d.child(crate::count_badge(t.count.clone()))));
+            .when(!t.count.is_empty() && t.alert, |d| d.child(crate::count_badge(t.count.clone()))), id, i, n, sel, f));
     }
     d
 }

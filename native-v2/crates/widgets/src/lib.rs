@@ -35,8 +35,8 @@ pub mod field; pub use field::{search_field, secret_field, secret_state};
 pub mod icon_count; pub use icon_count::icon_count;
 pub mod split_button; pub use split_button::split_button;
 pub mod pill; pub use pill::{count, plan_pill, pill, pill_box, select_pill, status_dot};
-mod seg;
-pub mod menu; pub use menu::{still_menu, Anchor, MenuOpts, MenuRow, Placement, RowKind};
+pub mod seg;
+pub mod menu; pub use menu::{still_menu, Anchor, MenuOpts, MenuPic, MenuRow, Placement, RowKind};
 pub use gpui_component::input::{Input, InputEvent, InputState};
 // One file per control (AREAS.md "A new control"), each once.
 pub mod modal; pub use modal::{modal, modal_layer, modal_open, modal_pinned, ModalLayer};
@@ -45,9 +45,18 @@ pub mod layer; pub use layer::{layer, text_box, watch_focus, Layer};
 mod shimmer; pub use shimmer::shimmer;
 mod markdown; pub use markdown::markdown;
 pub mod tip; pub use tip::{inner, tip, tooltip};
-mod icon; pub use icon::icon;
+mod icon; pub use icon::{icon, ico};
 pub mod cru_mark; pub use cru_mark::{cru_mark, cru_mark_kid};
-pub mod brand_mark; pub use brand_mark::{boot_mark, brand_head, brand_mark, brand_mark_with, sign_in_mark, warm_marks};
+pub mod pace_meter; pub use pace_meter::{meter_track, no_sample, over_colour, pace_meter, pace_meter_compact, pace_meters, Meters};
+pub mod project_pic; pub use project_pic::{letters, project_pic, Pic};
+pub mod rail_item; pub use rail_item::{rail, rail_add, rail_dot, rail_foot, rail_foot_box, rail_item};
+pub mod panel_head; pub use panel_head::{panel_frame, panel_head, PanelHead};
+pub mod jump_list; pub use jump_list::{jump_dialog, jump_field, jump_list, jump_row, Lead};
+pub mod crop_view; pub use crop_view::{crop_frame, crop_view, CropView};
+pub mod conn_dot; pub use conn_dot::{conn_dot, Conn};
+pub mod reconn_line; pub use reconn_line::{reconn_line, reconn_still, Reconn};
+pub mod shell_bits; pub use shell_bits::{col_split, win_button, win_row};
+pub mod brand_mark; pub use brand_mark::{boot_mark, brand_head, brand_mark, brand_mark_with, brand_word, mark_button, sign_in_mark, sign_in_mark_with, warm_marks};
 pub mod scrollbar; pub use scrollbar::scrollbar;
 pub mod ref_drag; pub use ref_drag::{drag_ref, drag_ref_row, edge_scroll, edge_step, EDGE_TICK, ref_target, ref_target_drag, ref_text, RefDrag, Scroller};
 pub mod textarea; pub use textarea::{code_editor, code_state, message_box, textarea, Editor, EditorState, Textarea, TextareaState};
@@ -74,7 +83,7 @@ pub mod key_row; pub use key_row::key_row;
 pub mod page_item; pub use page_item::page_item;
 pub mod meter; pub use meter::meter;
 pub mod seg_tabs; pub use seg_tabs::{seg_tabs, seg_tabs_marked, SegTab};
-pub mod slider; pub use slider::slider;
+pub mod slider; pub use slider::{range, slider};
 pub mod arm_button; pub use arm_button::{arm_button, ArmButton};
 pub mod select; pub use select::select;
 pub mod link; pub use link::{link, link_sized, muted_link, quiet_link};
@@ -107,7 +116,7 @@ pub mod chat_controls; pub use chat_controls::{agent_list_row, agent_row, call_a
 
 // The page parts (docs/build/redesign-8.md 6.3, redesign-8-4a.md 4, redesign-8-4b.md 4).
 mod sizes;
-pub mod part; pub use part::{act, ico, mono, words, Act, Show, Words};
+pub mod part; pub use part::{act, mono, words, Act, Show, Words};
 pub mod elapsed; pub use elapsed::elapsed;
 pub mod lrow; pub use lrow::{lrow, LRow};
 pub mod row2; pub use row2::{row2, Row2};
@@ -212,11 +221,27 @@ pub fn icon_button(id: impl Into<ElementId>, icon: IconName, tip: impl Into<Shar
     inner(sized(look(Button::new(id), Kind::Icon), None, Some(icon), false, Ctl::Normal).child(find::label_mark(tip.clone())).tooltip(tip))
 }
 
+/// The same with one of Crundi's own icons (`Ico`: Leave full screen's
+/// minimize, the crop's zoom-in and zoom-out).
+pub fn ico_button(id: impl Into<ElementId>, icon: crundi_theme::Ico, tip: impl Into<SharedString>) -> Button {
+    let tip = tip.into();
+    inner(sized(look(Button::new(id), Kind::Icon), None, None, false, Ctl::Normal).child(crate::ico(icon, T::ICON_BTN_ICON)).child(find::label_mark(tip.clone())).tooltip(tip))
+}
+
+/// An icon button whose face is a short word, 12/500 (a panel's Text size,
+/// "Aa"): 28 square, `t3`, hover `bg3` and `t1`, as `icon_button`.
+pub fn word_button(id: impl Into<ElementId>, word: impl Into<SharedString>, tip: impl Into<SharedString>) -> Button {
+    let tip = tip.into();
+    inner(look(Button::new(id), Kind::Icon).w(T::ICON_BTN).h(T::ICON_BTN).px(px(0.)).rounded(T::R_CTL)
+        .child(div().text_size(T::TX_META).font_weight(T::W_500).line_height(relative(1.)).child(word.into()))
+        .child(find::label_mark(tip.clone())).tooltip(tip))
+}
+
 /// DS › Icon button in a row (`.ds-ib--row`): 24 square, its icon 13; a
 /// row's remove, a list's "…".
 pub fn row_icon_button(id: impl Into<ElementId>, icon: IconName, tip: impl Into<SharedString>) -> Button {
     let tip = tip.into();
-    inner(look(Button::new(id), Kind::Icon).w(T::ICON_BTN_ROW).h(T::ICON_BTN_ROW).rounded(T::R_CTL)
+    inner(look(Button::new(id), Kind::Icon).w(T::ICON_BTN_ROW).h(T::ICON_BTN_ROW).px(px(0.)).flex_none().rounded(T::R_CTL)
         .child(control::icon_of(icon, T::IC_ROW)).child(find::label_mark(tip.clone())).tooltip(tip))
 }
 
@@ -242,8 +267,28 @@ pub fn variant(danger: bool) -> ButtonVariant {
 }
 
 /// Disable a button (a thin re-export, so areas need not import the trait):
-/// at 40%, as every disabled control.
-pub fn disabled(b: Button, off: bool) -> Button { b.disabled(off).when(off, |b| b.opacity(T::O_OFF)) }
+/// at 40%, as every disabled control. The web fades the button as one;
+/// GPUI fades each layer, which dims a filled button's words twice (its
+/// words at 40% over its fill at 40%). So a button with a fill is drawn flat
+/// in the colours the web's faded one shows (`looks::faded`: fill, edge and
+/// words, on the card's `bg1`); a clear one (ghost, icon) fades, which is
+/// the same there.
+pub fn disabled(mut b: Button, off: bool) -> Button {
+    if !off { return b.disabled(false); }
+    let st = b.style();
+    let fill = st.background.as_ref().and_then(|f| match f { Fill::Color(c) => c.as_solid() }).filter(|f| f.a > 0.01);
+    let (fg, edge) = (st.text.color, st.border_color);
+    match fill {
+        Some(fill) => {
+            let (g, o) = (T::bg1(), T::O_OFF);
+            let mut b = b.bg(looks::faded(fill, g, g, o));
+            if let Some(c) = fg { b = b.text_color(looks::faded(c, fill, g, o)); }
+            if let Some(c) = edge { b = b.border_color(looks::faded(c, fill, g, o)); }
+            b.disabled(true)
+        }
+        None => b.disabled(true).opacity(T::O_OFF),
+    }
+}
 
 // ─── Choices ───
 
@@ -305,13 +350,14 @@ impl RenderOnce for Check {
 }
 
 /// DS › Segmented control: a `bg0` track with a `line` edge, 2 in; items 24
-/// high, radius 6, 12 `t2`, the one on `bg3` and `t1`. ← → move it.
+/// high, radius 6, 12 `t2`, the one on `bg3` and `t1`. Tab reaches the
+/// chosen one; ← → move the focus, Enter or Space chooses (seg.rs).
 pub fn segmented(id: &'static str, labels: &[&'static str], on: usize, pick: impl Fn(&usize, &mut Window, &mut App) + 'static) -> Div {
     let pick = std::rc::Rc::new(pick);
     let n = labels.len();
     let mut d = seg::track();
     for (i, l) in labels.iter().copied().enumerate() {
-        d = d.child(seg::item((id, i), i == on, pick.clone(), i, n).child(l));
+        d = d.child(seg::keys(seg::item((id, i), i == on, pick.clone(), i, n).child(l), id, i, n, i == on, pick.clone()));
     }
     d
 }
@@ -321,9 +367,18 @@ pub fn segmented(id: &'static str, labels: &[&'static str], on: usize, pick: imp
 /// A one-line text box over an InputState (create the state once, with
 /// `InputState::new(window, cx)`, and keep it in the view).
 pub fn input(state: &Entity<InputState>) -> Input {
-    // DS › Text field, the form's 32: `bg2`, a `line_2` edge, radius 8 (the
-    // kit's theme gives the fill, edge, ring and placeholder from the tokens).
-    Input::new(state).h(T::INPUT_H).px(T::INPUT_PAD_X).text_size(T::INPUT_TEXT).rounded(T::R_CTL)
+    // DS › Text field, the form's 32 (ds-field--32): `bg2`, a `line_2` edge,
+    // radius 8 (the kit's theme gives the fill, edge, ring and placeholder
+    // from the tokens). The height through Styled: the kit's own `h` is for
+    // a box of many lines, and a one-line box ignored it (it came out 26).
+    Styled::h(Input::new(state), T::INPUT_H).px(T::INPUT_PAD_X).text_size(T::INPUT_TEXT).rounded(T::R_CTL)
+}
+
+/// DS › Text field at its own size (`.ds-field`): 40 high, 12 in, 13; the
+/// box a view's search or a jump stands in. Its icon (`prefix`), its tool or
+/// keycap (`suffix`) go on as on any Input.
+pub fn field(state: &Entity<InputState>) -> Input {
+    Styled::h(Input::new(state), T::H_FIELD).px(T::S_3).text_size(T::TX).rounded(T::R_CTL)
 }
 
 /// A form field's label: small, upper case, muted, wide.

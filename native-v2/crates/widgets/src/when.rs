@@ -331,7 +331,7 @@ fn times(st: &Entity<St>, s: &St) -> Div {
         c
     };
     div().flex_none().w(T::WHEN_TIME_W).flex().flex_col().gap(T::S_1)
-        .child(crate::input(&s.input).h(T::INPUT_H_SM).font_family(T::MONO_DS).when(s.bad, |i| i.border_color(T::bad())))
+        .child(Styled::h(crate::input(&s.input), T::INPUT_H_SM).font_family(T::MONO_DS).when(s.bad, |i| i.border_color(T::bad())))
         .child(div().flex().gap(T::S_1).h(T::WHEN_COLS_H)
             .child(col("when-hours", 24, 1, &s.hours))
             .child(col("when-mins", 12, 5, &s.mins)))

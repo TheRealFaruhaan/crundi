@@ -78,3 +78,6 @@ pub const EMPTY_MAX: Pixels = px(322.);
 pub const TILE_H: Pixels = px(56.);
 /// The focus ring lies so far out (2 off, 2 wide).
 pub const RING: Pixels = px(4.);
+/// `.ds-area`'s padding is 12; the kit's text area adds 10 and 8 of its own inside.
+pub const AREA_PX: Pixels = px(2.);
+pub const AREA_PY: Pixels = px(4.);

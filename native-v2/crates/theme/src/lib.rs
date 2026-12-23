@@ -257,6 +257,116 @@ impl T {
     /// Disabled controls at this.
     pub const O_OFF: f32 = 0.4;
 
+    // ─── The shell's controls (docs/build/redesign-8.md 6.3; ds.css) ───
+    /// The pacing meter: the week's track 112 (7 segments), five hours' 80
+    /// (5), 12 high; a segment 6 high, radius 2, 2 apart; the tick 2 × 12;
+    /// the figure at least 4ch of the mono 12 (Geist Mono's 0.6 em: 29).
+    pub const METER_W7: Pixels = px(112.);
+    pub const METER_W5: Pixels = px(80.);
+    pub const METER_TRACK_H: Pixels = px(12.);
+    pub const METER_SEG_H: Pixels = px(6.);
+    pub const METER_SEG_R: Pixels = px(2.);
+    pub const METER_TICK_W: Pixels = px(2.);
+    pub const METER_V_W: Pixels = px(29.);
+    /// The phone's pair (ds-meters--compact): the two stacked in 44, each row
+    /// 16 high and 6 apart inside, a 16 mono label, a 72 track 9 high with
+    /// 5-high segments, the figure 24 at least.
+    pub const METER_C_H: Pixels = px(44.);
+    pub const METER_C_ROW: Pixels = px(16.);
+    pub const METER_C_GAP: Pixels = px(6.);
+    pub const METER_C_S_W: Pixels = px(16.);
+    pub const METER_C_W: Pixels = px(72.);
+    pub const METER_C_TRACK_H: Pixels = px(9.);
+    pub const METER_C_SEG_H: Pixels = px(5.);
+    pub const METER_C_V_W: Pixels = px(24.);
+    pub const METER_C_STALE: Pixels = px(6.);
+    /// The phone pair's label and figure: mono 10.
+    pub const METER_C_TX: Pixels = px(10.);
+    /// The project picture: 16, 24, 36 and 64, radius 4, 6, 10 and 16, its
+    /// letters mono 8, 10, 11 and 20; in a rail item 34, radius 9.
+    pub const PIC_16: Pixels = px(16.);
+    pub const PIC_24: Pixels = px(24.);
+    pub const PIC_36: Pixels = px(36.);
+    pub const PIC_64: Pixels = px(64.);
+    pub const PIC_R_16: Pixels = px(4.);
+    pub const PIC_R_24: Pixels = px(6.);
+    pub const PIC_R_36: Pixels = px(10.);
+    pub const PIC_R_64: Pixels = px(16.);
+    pub const PIC_TX_16: Pixels = px(8.);
+    pub const PIC_TX_24: Pixels = px(10.);
+    pub const PIC_TX_36: Pixels = px(11.);
+    pub const PIC_TX_64: Pixels = px(20.);
+    pub const PIC_RAIL: Pixels = px(34.);
+    pub const PIC_R_RAIL: Pixels = px(9.);
+    /// The rail: 56 wide, its items 36 (radius 10), 4 apart, 8 in at the
+    /// ends; the selected bar 2 × 20, 10 left of the item, 7 down; the foot's
+    /// icons 18, the add icon 16.
+    pub const RAIL_W: Pixels = px(56.);
+    pub const RAIL_IT: Pixels = px(36.);
+    pub const RAIL_R: Pixels = px(10.);
+    pub const RAIL_BAR_W: Pixels = px(2.);
+    pub const RAIL_BAR_H: Pixels = px(20.);
+    pub const RAIL_BAR_X: Pixels = px(10.);
+    pub const RAIL_BAR_Y: Pixels = px(7.);
+    pub const RAIL_FOOT_IC: Pixels = px(18.);
+    pub const RAIL_ADD_IC: Pixels = px(16.);
+    /// The panel header: 40 high, 12 in on the left, 4 on the right; its
+    /// mark 12. It folds by the panel's width: the kind under 520, every
+    /// tool but "…" and Close under 360.
+    pub const PH_H: Pixels = px(40.);
+    pub const PH_MARK: Pixels = px(12.);
+    pub const PH_FOLD_KIND: Pixels = px(520.);
+    pub const PH_FOLD_TOOLS: Pixels = px(360.);
+    /// The jump list: 560 wide, 56 from the window's top, 80 less than the
+    /// window at most; its list at most 60% of the window; a row's lead in a
+    /// 16 box; the meta at most 45% of the row.
+    pub const JUMP_W: Pixels = px(560.);
+    pub const JUMP_TOP: Pixels = px(56.);
+    pub const JUMP_ROOM: Pixels = px(80.);
+    pub const JUMP_LIST: f32 = 0.6;
+    pub const JUMP_LEAD: Pixels = px(16.);
+    pub const JUMP_META: f32 = 0.45;
+    /// The crop view: the stage 240, the frame 16 in; the range's track 4,
+    /// its knob 16.
+    pub const CROP_STAGE: Pixels = px(240.);
+    pub const CROP_FRAME_IN: Pixels = px(16.);
+    pub const RANGE_TRACK: Pixels = px(4.);
+    pub const RANGE_KNOB: Pixels = px(16.);
+    /// The reconnect line: 2 high; the busy sweep (30% wide) crosses in
+    /// 1.4 s while it lasts; back, it fades once in 1.6 s.
+    pub const RECONN_H: Pixels = px(2.);
+    pub const RECONN_SWEEP: f32 = 0.3;
+    pub const RECONN_SWEEP_MS: u64 = 1400;
+    pub const RECONN_BACK_MS: u64 = 1600;
+    /// The Cru mark's button: a 36 square, radius 10, the head 26; its unheard
+    /// dot 6, 4 in from the top right, ringed 2.
+    pub const MARK_BTN: Pixels = px(36.);
+    pub const MARK_HEAD: Pixels = px(26.);
+    /// The shell's sizes (shell.css, the custom properties on .shl-app): the
+    /// top bar 44 (48 on the phone), the rail 56, the tab strip 40, a panel's
+    /// header 40, the phone's strip 44 and its nav 60.
+    pub const SHL_TOP: Pixels = px(44.);
+    pub const SHL_TOP_PHONE: Pixels = px(48.);
+    pub const SHL_RAIL: Pixels = Self::RAIL_W;
+    pub const SHL_TABS: Pixels = px(40.);
+    pub const SHL_PH: Pixels = Self::PH_H;
+    pub const SHL_STRIP: Pixels = px(44.);
+    pub const SHL_NAV: Pixels = px(60.);
+    /// The window's own buttons (.shl-win): 36 wide, 2 apart, 4 after the bar.
+    pub const SHL_WIN_W: Pixels = px(36.);
+    /// A side column's splitter (.shl-colsplit): 6 on bg0, its line 2 wide, 2 in.
+    pub const SHL_SPLIT: Pixels = px(6.);
+    pub const SHL_SPLIT_LINE: Pixels = px(2.);
+    /// Cru docked: 380, from 320 to 560 (double-click goes back to 380).
+    pub const SHL_CRU_W: Pixels = px(380.);
+    pub const SHL_CRU_MIN: Pixels = px(320.);
+    pub const SHL_CRU_MAX: Pixels = px(560.);
+    /// The shell's menus (.shl-menu): 240 to 360 wide, at most 560 high.
+    pub const SHL_MENU_MIN: Pixels = px(240.);
+    pub const SHL_MENU_MAX: Pixels = px(360.);
+    pub const SHL_MENU_MAX_H: Pixels = px(560.);
+    pub const MARK_UNREAD_IN: Pixels = px(4.);
+
     // ═══ The names of before: aliases of the system's values so every
     // screen still compiles. OLD: each goes in the last delivery of phase 8,
     // when the screens have moved to the names above. ═══

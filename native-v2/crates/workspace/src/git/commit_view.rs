@@ -13,12 +13,12 @@ use super::{
     asks::{self, At},
     branches,
     diff::model::{Changed, Commit, Of, Refused},
-    graph::{failed, ico, mark, mark_tip, GraphView, Says},
+    graph::{failed, mark, mark_tip, GraphView, Says},
     menus, sizes as S,
     store::{Answer, Fail, GitStore, Kind, News, Stash},
 };
 use crundi_core::git_graph::{GraphRow, MarkKind, RefMark};
-use crundi_theme::{Ico, IconName, T};
+use crundi_theme::{IconName, T};
 use crundi_widgets as w;
 use gpui::{prelude::FluentBuilder as _, *};
 use serde_json::{json, Value};
@@ -70,7 +70,7 @@ fn plus(add: u32, del: u32) -> Div {
 impl CommitView {
     pub fn new(store: Entity<GitStore>, repo: &str, open: Open, head: bool, cx: &mut Context<Self>) -> Self {
         let _sub = cx.subscribe(&store, |v: &mut CommitView, _, n: &News, cx| if n.repo == v.repo && matches!(n.kind, Kind::Ops | Kind::Refs) || n.kind == Kind::Repos { cx.notify() });
-        let mut v = CommitView { store, repo: repo.into(), open, data: None, error: None, load: 0, parent: 0, file: None, head, diff: None, list: ListState::new(0, ListAlignment::Top, S::FILE * 8.), focus: cx.focus_handle(), _sub };
+        let mut v = CommitView { store, repo: repo.into(), open, data: None, error: None, load: 0, parent: 0, file: None, head, diff: None, list: ListState::new(0, ListAlignment::Top, S::FILE * 8.), focus: branches::stop(cx), _sub };
         v.read(cx);
         v
     }
@@ -178,7 +178,7 @@ impl CommitView {
                     .child(if c.email.is_empty() { author.into_any_element() } else { w::tip(author, c.email.clone()).into_any_element() })
                     .when(!c.committer.is_empty() && c.committer != c.author, |d| d.child(meta(format!("committed by {}", c.committer))))
                     .child(when(0, &c.date))
-                    .child(w::tip(hash_button("git-commit-hash".into()).child(c.short.clone()).child(w::icon(IconName::Copy, S::HASH_IC).text_color(T::t3())).on_click(say(Do::Copy { text: c.hash.clone(), said: "Copied the hash" })), "Copy the whole hash"))
+                    .when(self.head, |d| d.child(w::tip(hash_button("git-commit-hash".into()).child(c.short.clone()).child(w::icon(IconName::Copy, S::HASH_IC).text_color(T::t3())).on_click(say(Do::Copy { text: c.hash.clone(), said: "Copied the hash" })), "Copy the whole hash")))
                     .children(parents)
             }
         };
@@ -190,7 +190,7 @@ impl CommitView {
                 .child(b(w::small_button("git-stash-apply", "Apply", None, w::Kind::Default)).on_click(say(Do::StashApply(h()))))
                 .child(b(w::small_button("git-stash-pop", "Pop", None, w::Kind::Default)).on_click(say(Do::StashPop(h()))))
                 .child(b(w::small_button("git-stash-branch", "New branch from this stash…", None, w::Kind::Ghost)).on_click(say(Do::StashBranch(h()))))
-                .child(b(w::small_button("git-stash-drop", "Drop…", None, w::Kind::Danger)).on_click(say(Do::StashDrop(h()))))
+                .child(b(w::small_button("git-stash-drop", "Drop…", None, w::Kind::Ghost).text_color(T::bad())).on_click(say(Do::StashDrop(h()))))
         });
         let (add, del) = c.totals();
         let count = format!("{}{}", c.files.len(), if c.more > 0 { "+" } else { "" });
@@ -240,13 +240,14 @@ impl CommitView {
 impl Render for CommitView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered("git-commit");
-        let root = div().id("git-commit").size_full().min_w_0().flex().flex_col().bg(T::bg1()).text_color(T::t1());
+        // (The keys are the whole screen's: Escape leaves it while it is still being read.)
+        let root = div().id("git-commit").track_focus(&self.focus).tab_index(0).on_key_down(cx.listener(Self::press)).size_full().min_w_0().flex().flex_col().bg(T::bg1()).text_color(T::t1());
         if let Some(f) = &self.error { return root.child(failed("git-commit-retry", "the commit", f, cx.listener(|v, _, _, cx| v.read(cx)))); }
         if self.data.is_none() { return root.child(branches::reading("Reading the commit")); }
         let ring = self.focus.is_focused(window) && window.last_input_was_keyboard();
         let me = cx.weak_entity();
         let files = list(self.list.clone(), move |i, _, cx| me.update(cx, |v, cx| v.item(i, ring, cx)).unwrap_or_else(|_| div().into_any_element())).size_full();
-        root.child(div().flex_1().min_h_0().pb(T::S_3).track_focus(&self.focus).tab_index(0).on_key_down(cx.listener(Self::press)).child(files))
+        root.child(div().flex_1().min_h_0().pb(T::S_3).child(files))
             .when_some(self.diff.clone(), |d, v| d.child(div().flex_1().min_h(S::DIFF_MIN).border_t_1().border_color(T::line()).child(v)))
     }
 }
@@ -317,6 +318,8 @@ impl Screens {
                 self.commit = Some(c);
             }
         }
+        // Over the graph it has the keys.
+        if !self.wide() && let Some(c) = &self.commit { let f = c.read(cx).focus.clone(); window.focus(&f, cx); }
         cx.notify();
     }
     pub fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -341,11 +344,12 @@ impl Screens {
         let v = c.read(cx);
         let stash = v.stash().is_some();
         let short: String = v.data.as_ref().map(|d| d.short.clone()).unwrap_or_else(|| v.open.hash().chars().take(7).collect());
+        let hash = v.open.hash().to_string();
         let c = c.clone();
         div().flex().flex_none().items_center().gap(T::S_2).h(S::SUB).pl(T::S_2).pr(T::S_2).border_b_1().border_color(T::line()).text_size(T::TX)
-            .child(w::icon_button("git-commit-back", IconName::ChevronLeft, "Back").on_click(cx.listener(|v, _, window, cx| v.close(window, cx))))
-            .child(ico(if stash { Ico::Archive } else { Ico::GitCommit }, T::IC))
-            .child(div().flex_1().min_w_0().truncate().when(!stash, |d| d.font_family(T::MONO_DS)).child(if stash { "Stash".to_string() } else { short }))
+            .child(w::icon_button("git-commit-back", IconName::ArrowLeft, "Back").on_click(cx.listener(|v, _, window, cx| v.close(window, cx))))
+            .child(div().flex_1().min_w_0().truncate().font_weight(T::W_500).when(!stash, |d| d.font_family(T::MONO_DS)).child(if stash { "Stash".to_string() } else { short }))
+            .when(!stash, |d| d.child(w::icon_button("git-commit-copy", IconName::Copy, "Copy the hash").on_click(cx.listener(move |v, _, window, cx| v.act(Do::Copy { text: hash.clone(), said: "Copied the hash" }, window, cx)))))
             .when(!stash, |d| d.child(w::icon_button("git-commit-more", IconName::Ellipsis, "What to do with it").on_click(move |e, window, cx| { let (c, at, key) = (c.clone(), e.position(), window.last_input_was_keyboard()); cx.defer(move |cx| CommitView::menu(&c, w::Placement::At(at), key, cx)); })))
     }
 
@@ -359,7 +363,7 @@ impl Render for Screens {
         let measure = canvas(move |b, _, cx| { let me = me.clone(); cx.defer(move |cx| { let _ = me.update(cx, |v, cx| v.resized(b.size.width, cx)); }); }, |_, _, _, _| {}).absolute().size_full();
         let full = || StyleRefinement::default().size_full();
         let graph = || AnyView::from(self.graph.clone()).cached(full());
-        let root = div().id("git-screens").relative().size_full().min_w_0().flex().bg(T::bg0()).child(measure);
+        let root = div().id("git-screens").relative().size_full().min_w_0().flex().bg(if self.wide() { T::bg0() } else { T::bg1() }).child(measure);
         let root = match self.commit.clone() {
             None => root.child(div().flex_1().min_w_0().h_full().child(graph())),
             Some(c) if self.wide() => root.child(div().flex_1().min_w_0().h_full().child(graph()))
@@ -409,7 +413,11 @@ pub fn driver(a: &[String], window: &mut Window, cx: &mut App) -> Value {
         }));
     }
     let v = cx.global::<Tried>().0.clone();
-    if v.read(cx).project != project || v.read(cx).screens.read(cx).repo != repo { v.update(cx, |v, cx| { *v = Try::new(&repo, window, cx); cx.notify(); }); }
+    if v.read(cx).project != project || v.read(cx).screens.read(cx).repo != repo {
+        // (The one before asks no more; this one is on the screen where that one was.)
+        v.update(cx, |v, cx| { v.screens.update(cx, |s, cx| s.set_shown(false, window, cx)); *v = Try::new(&repo, window, cx); cx.notify(); });
+        if crundi_shell::stores(cx).nav.read(cx).tab == TAB { v.update(cx, |v, cx| v.screens.update(cx, |s, cx| s.set_shown(true, window, cx))); }
+    }
     let screens = v.read(cx).screens.clone();
     crundi_shell::stores(cx).nav.update(cx, |n, cx| if n.tab != TAB { n.tab = TAB.into(); cx.notify(); });
     let (store, at) = (screens.read(cx).store.clone(), { let place = Bounds { origin: window.viewport_size().center() - point(S::POP / 2., px(200.)), size: Default::default() }; screens.update(cx, |s, cx| { s.place = place; s.at(cx) }) });
@@ -429,6 +437,7 @@ pub fn driver(a: &[String], window: &mut Window, cx: &mut App) -> Value {
         "pop-close" => branches::pop_close(cx),
         "search" => { let q = s(1).to_string(); GitStore::run(&store, cx, |x| x.search_graph(&repo, &q)) }
         "pick" => if let Some(r) = row(s(1), cx) { screens.read(cx).graph.clone().update(cx, |g, cx| g.pick(&r.hash, cx)) },
+        "menu" => { let k = s(1).parse().unwrap_or(0); screens.read(cx).graph.clone().update(cx, |g, cx| g.menu_at(k, true, cx)) }
         "ask" => {
             let (n, r) = (Now::of(store.read(cx), &repo), row(&name(2, "1"), cx).unwrap_or_default());
             let d = match s(1) {
@@ -440,11 +449,12 @@ pub fn driver(a: &[String], window: &mut Window, cx: &mut App) -> Value {
                 "new-tag" => Do::NewTag { at: r.hash.clone(), label: r.short.clone() },
                 "rename" => Do::Rename(name(2, n.branch())),
                 "upstream" => Do::Upstream { branch: name(2, n.branch()), now: n.info(&name(2, n.branch())).and_then(|b| b.upstream.clone()).unwrap_or_default() },
-                "delete" => Do::DeleteBranch { name: name(2, ""), remote: s(3).into() },
+                "delete" => Do::DeleteBranch { name: name(2, ""), remote: n.info(&name(2, "")).and_then(|b| b.upstream.clone()).and_then(|u| u.split_once('/').map(|(r, _)| r.into())).unwrap_or_default() },
                 "delete-tag" => Do::TagDelete { name: name(2, ""), remote: s(3).into() },
                 "delete-remote" => Do::DeleteRemote(name(2, "")),
                 "rebase" => Do::Rebase { onto: name(2, ""), label: String::new(), branch: None },
                 "push" => Do::Push(Default::default()),
+                "force" => Do::Push(super::acts::Push { force: true, ..Default::default() }),
                 "pull" => Do::Pull { how: "" },
                 "push-to" => Do::PushTo,
                 "checkout" => Do::Checkout(name(2, "")),
