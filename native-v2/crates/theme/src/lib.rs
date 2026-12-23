@@ -1,16 +1,47 @@
-//! The one constant theme (DESIGN.md): every colour, size, radius, gap and
-//! weight the client draws with, as named tokens, with the Slint client's
-//! values (native-client/ui/theme.slint). Screens never type a number; they
-//! take it from here. The same tokens reach gpui-component's own controls as
-//! a registered theme (`init`), for light and dark alike, so the system's
-//! appearance can't swap it.
+//! The one constant theme: the design system's tokens (docs/design-system.md,
+//! "Foundations" and "Tokens and migration"; the web's one :root block in
+//! src/webapp-html.js, Android's DsColors / DsType / DsDimens), as named
+//! values on `T`. Screens never type a number; they take it from here. The
+//! same tokens reach gpui-component's own controls as a registered theme
+//! (`init`), for light and dark alike, so no library default shows.
 //!
-//! Only the Lead changes the scales. An area adds a named structural size in
-//! its own section at the end of `T` (AREAS.md).
+//! The names of before (bg, border, text_muted, red, R_CONTROL…) are aliases
+//! of the new values, marked OLD, so every screen still compiles and already
+//! wears the new palette; they go in phase 8's last delivery.
+//!
+//! Also here: Geist and Geist Mono (bundled), and Crundi's icon set (`Ico`,
+//! generated from the web's ICON_PATHS by tools/gen-icons.mjs; the lucide
+//! IconNames the screens use are drawn as their Crundi twins).
+//!
+//! An area adds a named structural size in its own section at the end of `T`
+//! (AREAS.md).
 
 use gpui::{px, rgb, rgba, App, FontWeight, Hsla, Pixels};
 
 pub use gpui_kit_assets::IconName;
+
+mod icons;
+pub use icons::{Ico, ICO_DIR, LUCIDE, LUCIDE_KEPT};
+
+impl gpui_kit_assets::IconNamed for Ico {
+    fn path(self) -> gpui::SharedString { format!("{ICO_DIR}{}.svg", self.name()).into() }
+}
+
+// `.child(Ico::Check)`, as IconName: the text's size and colour.
+impl gpui::RenderOnce for Ico {
+    fn render(self, window: &mut gpui::Window, _: &mut App) -> impl gpui::IntoElement {
+        use gpui::Styled as _;
+        let ts = window.text_style();
+        gpui::svg().path(gpui_kit_assets::IconNamed::path(self)).flex_shrink_0().size(ts.font_size.to_pixels(window.rem_size())).text_color(ts.color)
+    }
+}
+
+/// The SVG served at an asset path: a Crundi icon by its own path, or in place
+/// of the lucide one a screen asks for (`LUCIDE`).
+fn crundi_svg(path: &str) -> Option<&'static str> {
+    if let Some(name) = path.strip_prefix(ICO_DIR).and_then(|p| p.strip_suffix(".svg")) { return Ico::from_name(name).map(Ico::svg); }
+    LUCIDE.iter().find(|(p, _)| *p == path).map(|(_, i)| i.svg())
+}
 
 /// The client's asset source: the icon catalog, and the two fonts gpui's SVG
 /// renderer asks for by path (IBM Plex Sans and Lilex, OFL, as Zed ships
@@ -29,12 +60,14 @@ impl gpui::AssetSource for AllAssets {
         if let Some((_, data)) = SVG_FONTS.iter().find(|(p, _)| *p == path) {
             return Ok(Some(std::borrow::Cow::Borrowed(*data)));
         }
+        if let Some(svg) = crundi_svg(path) { return Ok(Some(std::borrow::Cow::Borrowed(svg.as_bytes()))); }
         gpui_kit_assets::AllAssets.load(path)
     }
 
     fn list(&self, path: &str) -> gpui::Result<Vec<gpui::SharedString>> {
         let mut all = gpui_kit_assets::AllAssets.list(path)?;
         all.extend(SVG_FONTS.iter().filter(|(p, _)| p.starts_with(path)).map(|(p, _)| (*p).into()));
+        all.extend(Ico::ALL.iter().map(|i| gpui::SharedString::from(format!("{ICO_DIR}{}.svg", i.name()))).filter(|p| p.starts_with(path)));
         Ok(all)
     }
 }
@@ -44,39 +77,247 @@ pub struct T;
 
 #[allow(dead_code)]
 impl T {
-    // ─── Colours (the web's palette) ───
-    pub fn bg() -> Hsla { rgb(0x0a0a0f).into() }
-    pub fn bg_secondary() -> Hsla { rgb(0x12121a).into() }
-    pub fn bg_tertiary() -> Hsla { rgb(0x1a1a28).into() }
-    pub fn bg_hover() -> Hsla { rgb(0x22223a).into() }
-    pub fn bg_card() -> Hsla { rgb(0x14141f).into() }
-    pub fn border() -> Hsla { rgb(0x2a2a3d).into() }
-    pub fn border_subtle() -> Hsla { rgb(0x1e1e30).into() }
-    pub fn text() -> Hsla { rgb(0xe8e8f0).into() }
-    pub fn text_secondary() -> Hsla { rgb(0x8888a8).into() }
-    pub fn text_muted() -> Hsla { rgb(0x5a5a78).into() }
+    // ═══ The design system (docs/design-system.md, "Tokens and migration";
+    // the web's one :root block in src/webapp-html.js). New code takes these. ═══
+
+    // ─── Colour ───
+    /// App floor, full-screen chat, diff background.
+    pub fn bg0() -> Hsla { rgb(0x0e0f11).into() }
+    /// Panels, the rail, docked side panels.
+    pub fn bg1() -> Hsla { rgb(0x141518).into() }
+    /// Raised: cards, inputs, the parked card, menus.
+    pub fn bg2() -> Hsla { rgb(0x1a1b1f).into() }
+    /// Hover, active tab, selected menu item, your message bubble.
+    pub fn bg3() -> Hsla { rgb(0x212226).into() }
+    /// Hairline borders and dividers (rgba(230,232,238,.07)).
+    pub fn line() -> Hsla { rgba(0xe6e8ee12).into() }
+    /// Borders on controls and the focused panel (rgba(230,232,238,.12)).
+    pub fn line_2() -> Hsla { rgba(0xe6e8ee1f).into() }
+    /// Primary text, and the primary button's fill.
+    pub fn t1() -> Hsla { rgb(0xe7e8eb).into() }
+    /// Secondary text, descriptions.
+    pub fn t2() -> Hsla { rgb(0xa2a4ac).into() }
+    /// Muted: meta, counts, idle icons, placeholders.
+    pub fn t3() -> Hsla { rgb(0x6b6e77).into() }
+    /// Focus ring, the current selection, selected text (at 30%). Never a button fill.
+    pub fn accent() -> Hsla { rgb(0x8b8ef5).into() }
+    /// Running, passed, added lines.
+    pub fn ok() -> Hsla { rgb(0x5fb98a).into() }
+    /// Waiting, a long conversation.
+    pub fn warn() -> Hsla { rgb(0xd6a24a).into() }
+    /// Failed, removed lines, recording, destructive actions.
+    pub fn bad() -> Hsla { rgb(0xd0736c).into() }
+    pub fn ok_dim() -> Hsla { rgba(0x5fb98a24).into() }
+    pub fn warn_dim() -> Hsla { rgba(0xd6a24a24).into() }
+    pub fn bad_dim() -> Hsla { rgba(0xd0736c24).into() }
+    /// The mark only.
+    pub fn brand_1() -> Hsla { rgb(0x818cf8).into() }
+    pub fn brand_2() -> Hsla { rgb(0x4f46e5).into() }
+    pub fn brand_warm() -> Hsla { rgb(0xfbbf24).into() }
+    /// Cru's field and the mark; cru_listen is also the plan pill's planning dot.
+    pub fn cru_listen() -> Hsla { rgb(0x38bdf8).into() }
+    pub fn cru_think() -> Hsla { rgb(0xc084fc).into() }
+    pub fn cru_speak() -> Hsla { rgb(0x10b981).into() }
+    /// Chart series and pie slices, the Git graph's lanes, an open file's
+    /// code, in this order; nowhere else (never chrome, never a status).
+    pub const SERIES: [u32; 8] = [0x68b2ef, 0xe5955d, 0x52bfb9, 0xe38ab5, 0xb699eb, 0xc0aa54, 0x7dbd7f, 0xe39096];
+    /// Series `i` (0-based, wrapping).
+    pub fn series(i: usize) -> Hsla { rgb(Self::SERIES[i % 8]).into() }
+    /// Under a phone sheet and a dialog (rgba(0,0,0,.55)).
+    /// The primary button's hover (#fff).
     pub fn white() -> Hsla { rgb(0xffffff).into() }
-    pub fn accent() -> Hsla { rgb(0x6366f1).into() }
-    pub fn accent_hover() -> Hsla { rgb(0x818cf8).into() }
-    pub fn accent_deep() -> Hsla { rgb(0x4f46e5).into() }
-    pub fn accent_dim() -> Hsla { rgba(0x6366f126).into() }
-    /// accent_dim laid on bg_secondary, opaque: the hover of a control over other content (T4).
-    pub fn accent_dim_on_secondary() -> Hsla { rgb(0x1e1f3a).into() }
-    /// accent_dim laid on bg, opaque.
-    pub fn accent_dim_on_bg() -> Hsla { rgb(0x171831).into() }
-    pub fn accent_edge() -> Hsla { rgba(0x6366f159).into() }
-    pub fn amber() -> Hsla { rgb(0xfbbf24).into() }
-    pub fn green() -> Hsla { rgb(0x10b981).into() }
-    pub fn green_dim() -> Hsla { rgba(0x10b98126).into() }
-    pub fn red() -> Hsla { rgb(0xef4444).into() }
-    pub fn red_dim() -> Hsla { rgba(0xef444426).into() }
-    pub fn yellow() -> Hsla { rgb(0xf59e0b).into() }
-    pub fn yellow_dim() -> Hsla { rgba(0xf59e0b26).into() }
-    pub fn sky() -> Hsla { rgb(0x38bdf8).into() }
+    /// Selected text: the accent at 30% behind the characters.
+    /// A floating layer's shadow (0 12px 32px rgba(0,0,0,.45)): menus, toasts, dialogs.
+    pub fn shadow_float() -> Vec<gpui::BoxShadow> {
+        vec![gpui::BoxShadow { color: gpui::hsla(0., 0., 0., 0.45), offset: gpui::point(px(0.), px(12.)), blur_radius: px(32.), spread_radius: px(0.), inset: false }]
+    }
+    /// Cru floating: the one large shadow (0 18px 60px rgba(0,0,0,.6)).
+    pub fn shadow_cru() -> Vec<gpui::BoxShadow> {
+        vec![gpui::BoxShadow { color: gpui::hsla(0., 0., 0., 0.6), offset: gpui::point(px(0.), px(18.)), blur_radius: px(60.), spread_radius: px(0.), inset: false }]
+    }
+    /// The over-pace colour's two ends (Usage pacing: amber just ahead, `bad` at 25 points).
+    pub fn pace_amber() -> Hsla { rgb(0xf59e0b).into() }
+
+    // ─── Spacing: the 4 px grid (2 inside small controls) ───
+    pub const S_05: Pixels = px(2.);
+    pub const S_1: Pixels = px(4.);
+    pub const S_2: Pixels = px(8.);
+    pub const S_3: Pixels = px(12.);
+    pub const S_4: Pixels = px(16.);
+    pub const S_5: Pixels = px(20.);
+    pub const S_6: Pixels = px(24.);
+    pub const S_8: Pixels = px(32.);
+
+    // ─── The five control heights ───
+    /// A pill, a segment, a row's icon button.
+    pub const H_PILL: Pixels = px(24.);
+    /// A small button, an icon button, a tab, the side panel's field.
+    pub const H_SM: Pixels = px(28.);
+    /// A button, a form's field, a select, a row.
+    pub const H_CTL: Pixels = px(32.);
+    /// The text field and the composer.
+    pub const H_FIELD: Pixels = px(40.);
+    /// A bar, a setting row, a phone row.
+    pub const H_ROW: Pixels = px(48.);
+
+    // ─── Radii: inner = outer − padding, never under 4 ───
+    pub const R_CTL: Pixels = px(8.);
+    pub const R_CARD: Pixels = px(12.);
+    pub const R_PANEL: Pixels = px(12.);
+    pub const R_SHEET: Pixels = px(16.);
+    /// A pill, a segment's item, a menu's item (12 less its 6 padding).
+    pub const R_ITEM: Pixels = px(6.);
+    /// A keycap, a tag, a checkbox.
+    pub const R_KEY: Pixels = px(4.);
+
+    // ─── Type: Geist and Geist Mono (bundled) ───
+    /// Body, labels, buttons (13 / 1.5; 500 for names and buttons).
+    pub const TX: Pixels = px(13.);
+    pub const LH: f32 = 1.5;
+    /// Descriptions, card text (12.5 / 1.55).
+    pub const TX_DESC: Pixels = px(12.5);
+    pub const LH_DESC: f32 = 1.55;
+    /// Meta, counts, hints (12 / 1.5).
+    pub const TX_META: Pixels = px(12.);
+    /// Small meta (day markers, keycaps): mono 11 / 1, 500.
+    pub const TX_SMALL: Pixels = px(11.);
+    /// A dialog's title (14 / 500), the phone's body.
+    pub const TX_TITLE: Pixels = px(14.);
+    /// The phone bar's title (15 / 500).
+    pub const TX_BAR: Pixels = px(15.);
+    /// The count badge's figures (mono 10).
+    pub const TX_COUNT: Pixels = px(10.);
+    pub const W_400: FontWeight = FontWeight(400.);
+    pub const W_500: FontWeight = FontWeight(500.);
+    /// Rare.
+    pub const W_600: FontWeight = FontWeight(600.);
+    pub const SANS: &'static str = "Geist";
+    pub const MONO_DS: &'static str = "Geist Mono";
+
+    // ─── Icons: 14 in buttons, 15 in tabs, 13 in rows, 20 for an empty state ───
+    pub const IC: Pixels = px(14.);
+    pub const IC_TAB: Pixels = px(15.);
+    pub const IC_ROW: Pixels = px(13.);
+    pub const IC_CHEV: Pixels = px(12.);
+    pub const IC_EMPTY: Pixels = px(20.);
+
+    // ─── Motion: one curve, 120 ms feedback, 180 ms entering ───
+    pub const FAST: std::time::Duration = std::time::Duration::from_millis(120);
+    pub const ENTER: std::time::Duration = std::time::Duration::from_millis(180);
+    /// The one curve's control points: cubic-bezier(.2,.7,.2,1).
+    pub const EASE: [f32; 4] = [0.2, 0.7, 0.2, 1.0];
+    /// The one curve at `t` in 0..1 (an Animation's easing: `.with_easing(T::ease)`).
+    pub fn ease(t: f32) -> f32 { let [a, b, c, d] = Self::EASE; cubic_bezier(a, b, c, d, t) }
+
+    // ─── Floating layers and the page frame ───
+    /// A menu: at least this wide; a select's list at most this high.
+    pub const MENU_W: Pixels = px(240.);
+    pub const MENU_MAX_H: Pixels = px(320.);
+    /// A question dialog, a form dialog, a wide one.
+    pub const ASK_W: Pixels = px(440.);
+    pub const FORM_W: Pixels = px(560.);
+    pub const FORM_W_WIDE: Pixels = px(680.);
+    /// The page's column: at most 880 (a form 720).
+    pub const PAGE_COL: Pixels = px(880.);
+    pub const PAGE_COL_FORM: Pixels = px(720.);
+    /// Two columns: the list 300 (a page's own navigation 240), both from 760 of their own width.
+    pub const COLS_LIST: Pixels = px(300.);
+    pub const COLS_NAV: Pixels = px(240.);
+    pub const COLS_MIN: Pixels = px(760.);
+    /// A list row (44), a setting row's select (200), the search in a bar (220).
+    pub const LROW_H: Pixels = px(44.);
+    pub const SET_CTL_W: Pixels = px(200.);
+    pub const SEARCH_W: Pixels = px(220.);
+    /// The key and value list's key column.
+    pub const KV_KEY_W: Pixels = px(140.);
+    /// Output at most 320 high.
+    pub const PRE_MAX_H: Pixels = px(320.);
+    /// The switch (36 × 22, knob 16).
+    pub const SWITCH_W: Pixels = px(36.);
+    pub const SWITCH_H: Pixels = px(22.);
+    pub const SWITCH_KNOB: Pixels = px(16.);
+    /// The checkbox (16, its tick 12).
+    pub const CHECKBOX: Pixels = px(16.);
+    /// The status dot (6; 8 with its ring on the rail), the count badge (16).
+    pub const DOT_DS: Pixels = px(6.);
+    pub const DOT_RAIL: Pixels = px(8.);
+    pub const COUNT: Pixels = px(16.);
+    /// The split button's halves (Send 28 + the chevron 22).
+    pub const SPLIT_MORE: Pixels = px(22.);
+    /// The date picker's cells (32), the time picker's column (112) and its height (216).
+    pub const WHEN_CELL: Pixels = px(32.);
+    pub const WHEN_TIME_W: Pixels = px(112.);
+    pub const WHEN_COLS_H: Pixels = px(216.);
+    /// The spinner (12, a 1.5 ring), turning once in 0.9 s.
+    pub const SPIN: Pixels = px(12.);
+    /// The live dot's slow pulse (1.6 s).
+    pub const LIVE_MS: u64 = 1600;
+    /// Pressed buttons scale to this.
+    pub const PRESS_SCALE: f32 = 0.98;
+    /// Disabled controls at this.
+    pub const O_OFF: f32 = 0.4;
+
+    // ═══ The names of before: aliases of the system's values so every
+    // screen still compiles. OLD: each goes in the last delivery of phase 8,
+    // when the screens have moved to the names above. ═══
+    /// OLD: bg0.
+    pub fn bg() -> Hsla { Self::bg0() }
+    /// OLD: bg1.
+    pub fn bg_secondary() -> Hsla { Self::bg1() }
+    /// OLD: bg2.
+    pub fn bg_tertiary() -> Hsla { Self::bg2() }
+    /// OLD: bg3.
+    pub fn bg_hover() -> Hsla { Self::bg3() }
+    /// OLD: bg2.
+    pub fn bg_card() -> Hsla { Self::bg2() }
+    /// OLD: line_2.
+    pub fn border() -> Hsla { Self::line_2() }
+    /// OLD: line.
+    pub fn border_subtle() -> Hsla { Self::line() }
+    /// OLD: t1.
+    pub fn text() -> Hsla { Self::t1() }
+    /// OLD: t2.
+    pub fn text_secondary() -> Hsla { Self::t2() }
+    /// OLD: t3.
+    pub fn text_muted() -> Hsla { Self::t3() }
+    /// OLD: removed with no successor: t1 as text (nothing stays indigo but focus and selection).
+    pub fn accent_hover() -> Hsla { Self::t1() }
+    /// OLD: brand_2 (the mark only).
+    pub fn accent_deep() -> Hsla { Self::brand_2() }
+    /// OLD: removed with no successor: bg3 as a fill (the accent is no longer a fill).
+    pub fn accent_dim() -> Hsla { Self::bg3() }
+    /// OLD: bg3.
+    pub fn accent_dim_on_secondary() -> Hsla { Self::bg3() }
+    /// OLD: bg3.
+    pub fn accent_dim_on_bg() -> Hsla { Self::bg3() }
+    /// OLD: line_2.
+    pub fn accent_edge() -> Hsla { Self::line_2() }
+    /// OLD: brand_warm (the mark only).
+    pub fn amber() -> Hsla { Self::brand_warm() }
+    /// OLD: ok.
+    pub fn green() -> Hsla { Self::ok() }
+    /// OLD: ok_dim.
+    pub fn green_dim() -> Hsla { Self::ok_dim() }
+    /// OLD: bad.
+    pub fn red() -> Hsla { Self::bad() }
+    /// OLD: bad_dim.
+    pub fn red_dim() -> Hsla { Self::bad_dim() }
+    /// OLD: warn.
+    pub fn yellow() -> Hsla { Self::warn() }
+    /// OLD: warn_dim.
+    pub fn yellow_dim() -> Hsla { Self::warn_dim() }
+    /// OLD: cru_listen.
+    pub fn sky() -> Hsla { Self::cru_listen() }
+    /// OLD: cru_listen at 16%.
     pub fn sky_dim() -> Hsla { rgba(0x38bdf829).into() }
-    pub fn error_text() -> Hsla { rgb(0xfca5a5).into() }
-    pub fn error_edge() -> Hsla { rgba(0xef444466).into() }
-    pub fn placeholder() -> Hsla { rgb(0x757575).into() }
+    /// OLD: bad.
+    pub fn error_text() -> Hsla { Self::bad() }
+    /// OLD: bad at 40%.
+    pub fn error_edge() -> Hsla { rgba(0xd0736c66).into() }
+    /// OLD: t3.
+    pub fn placeholder() -> Hsla { Self::t3() }
+    /// OLD: bg0.
+    pub fn frame_bg() -> Hsla { Self::bg0() }
     pub fn annotate() -> Hsla { rgb(0xea580c).into() }
     // Kid mode's palette (desktop's; crundi-voice.js .cv-ov.kid): the sky
     // to the sun, the deep-indigo type, the white bubbles, the button indigo,
@@ -112,10 +353,11 @@ impl T {
     /// attachment tag (.cv-m .att: rgba(255,255,255,.08)).
     pub fn cru_att_bad() -> Hsla { rgb(0xf87171).into() }
     pub fn cru_att_tag() -> Hsla { rgba(0xffffff14).into() }
-    pub fn selection() -> Hsla { rgb(0x0236a1).into() }
+    /// Selected text: the accent at 30% behind the characters.
+    pub fn selection() -> Hsla { rgba(0x8b8ef54d).into() }
+    /// Under a phone sheet and a dialog (rgba(0,0,0,.55)).
     pub fn scrim() -> Hsla { rgba(0x0000008c).into() }
     pub fn backdrop() -> Hsla { rgba(0x000000db).into() }
-    pub fn frame_bg() -> Hsla { rgb(0x0f0f14).into() }
     pub fn usage_used() -> Hsla { rgba(0x6366f138).into() }
     pub fn usage_time() -> Hsla { rgba(0x7daaff29).into() }
 
@@ -135,9 +377,10 @@ impl T {
 
     // ─── Radius: chip, control, field, card / pane, bubble, pill ───
     pub const R_CHIP: Pixels = px(4.);
-    pub const R_CONTROL: Pixels = px(6.);
-    pub const R_FIELD: Pixels = px(8.);
-    pub const R_CARD: Pixels = px(10.);
+    /// OLD: R_CTL.
+    pub const R_CONTROL: Pixels = Self::R_CTL;
+    /// OLD: R_CTL.
+    pub const R_FIELD: Pixels = Self::R_CTL;
     pub const R_BUBBLE: Pixels = px(12.);
     pub const R_PILL: Pixels = px(999.);
 
@@ -227,19 +470,24 @@ impl T {
     pub const DRAWER_MIN: Pixels = px(320.);
     pub const DRAWER_RESERVE: Pixels = px(420.);
     pub const DIVIDER: Pixels = px(5.);
-    pub const DIALOG_W: Pixels = px(380.);
-    pub const DIALOG_W_LG: Pixels = px(460.);
-    pub const DIALOG_W_XL: Pixels = px(560.);
+    /// OLD: ASK_W (a question).
+    pub const DIALOG_W: Pixels = Self::ASK_W;
+    /// OLD: ASK_W.
+    pub const DIALOG_W_LG: Pixels = Self::ASK_W;
+    /// OLD: FORM_W (a form).
+    pub const DIALOG_W_XL: Pixels = Self::FORM_W;
     pub const DIALOG_MAX_H: Pixels = px(560.);
     /// A dragged row's ghost (the web's drag-clone opacity).
     pub const DRAG_GHOST_O: f32 = 0.92;
     /// The toast (the web's .toast: at most 420 px, 0.85rem).
     pub const TOAST_MAX_W: Pixels = px(420.);
-    pub const TOAST_TEXT: Pixels = Self::TEXT_14;
-    pub const CONTROL_SM: Pixels = px(28.);
+    pub const TOAST_TEXT: Pixels = Self::TX;
+    /// OLD: H_SM.
+    pub const CONTROL_SM: Pixels = Self::H_SM;
     /// The kid screen's grown-ups' lock (.cv-lock: 30px).
     pub const KID_LOCK: Pixels = px(30.);
-    pub const CONTROL: Pixels = px(34.);
+    /// OLD: H_CTL.
+    pub const CONTROL: Pixels = Self::H_CTL;
     pub const CONTROL_LG: Pixels = px(36.);
     /// The Schedule dialog's weekday button (the web's .sm-day, 34x32).
     pub const DAY_W: Pixels = px(34.);
@@ -248,8 +496,8 @@ impl T {
     pub const ICON_MD: Pixels = px(14.);
     pub const ICON_LG: Pixels = px(16.);
     pub const ICON_XL: Pixels = px(20.);
-    pub const DOT: Pixels = px(8.);
-    pub const MENU_MIN_W: Pixels = px(190.);
+    pub const DOT: Pixels = Self::DOT_DS;
+    pub const MENU_MIN_W: Pixels = Self::MENU_W;
 
     // ─── Controls: every control's dimensions (the owner, 16 Nov: "buttons
     // and such dimensions on the theme"). The widgets crate sets each control
@@ -258,37 +506,46 @@ impl T {
     /// A button (text, icon and text, a dropdown, an armed button): its
     /// height, side padding, the gap between icon and label, the icon, the
     /// label's size and weight, the radius (the web's .svc-btn).
-    pub const BTN_H: Pixels = Self::CONTROL_SM;
-    pub const BTN_PAD_X: Pixels = Self::SP_10;
-    pub const BTN_GAP: Pixels = Self::SP_6;
-    pub const BTN_ICON: Pixels = Self::ICON_MD;
+    pub const BTN_H: Pixels = Self::H_CTL;
+    pub const BTN_PAD_X: Pixels = Self::S_3;
+    pub const BTN_GAP: Pixels = Self::S_2;
+    pub const BTN_ICON: Pixels = Self::IC;
+    /// The small button (toolbars, menus, cards): 28, 10 padding, 12 / 500.
+    pub const BTN_H_SM: Pixels = Self::H_SM;
+    pub const BTN_PAD_X_SM: Pixels = Self::SP_10;
+    pub const BTN_TEXT_SM: Pixels = Self::TX_META;
     /// A button's label: the theme's base size (gpui-component draws it at
     /// 1 rem, and the registered theme's font size is this token).
-    pub const BTN_TEXT: Pixels = Self::TEXT_13;
-    pub const BTN_WEIGHT: FontWeight = Self::W_MEDIUM;
-    pub const BTN_RADIUS: Pixels = Self::R_CONTROL;
+    pub const BTN_TEXT: Pixels = Self::TX;
+    pub const BTN_WEIGHT: FontWeight = Self::W_500;
+    pub const BTN_RADIUS: Pixels = Self::R_CTL;
     /// The big button (Send, a form's main action): the control height.
-    pub const BTN_H_LG: Pixels = Self::CONTROL;
-    pub const BTN_PAD_X_LG: Pixels = Self::SP_12;
-    pub const BTN_WEIGHT_LG: FontWeight = Self::W_SEMIBOLD;
+    pub const BTN_H_LG: Pixels = Self::H_FIELD;
+    pub const BTN_PAD_X_LG: Pixels = Self::S_4;
+    pub const BTN_WEIGHT_LG: FontWeight = Self::W_500;
     /// An icon-only button: a square of BTN_H, its icon.
-    pub const ICON_BTN: Pixels = Self::BTN_H;
-    pub const ICON_BTN_ICON: Pixels = Self::ICON_LG;
+    pub const ICON_BTN: Pixels = Self::H_SM;
+    pub const ICON_BTN_ICON: Pixels = Self::IC;
+    /// The row's icon button (24, its icon 13).
+    pub const ICON_BTN_ROW: Pixels = Self::H_PILL;
     /// A text box: its height, side padding and text size.
-    pub const INPUT_H: Pixels = Self::CONTROL;
-    pub const INPUT_PAD_X: Pixels = Self::SP_10;
-    pub const INPUT_TEXT: Pixels = Self::TEXT_13;
+    /// A form's field is 32 (ds-field--32); the lone text field 40 (INPUT_H_LG); the side panel's 28.
+    pub const INPUT_H: Pixels = Self::H_CTL;
+    pub const INPUT_H_LG: Pixels = Self::H_FIELD;
+    pub const INPUT_H_SM: Pixels = Self::H_SM;
+    pub const INPUT_PAD_X: Pixels = Self::S_3;
+    pub const INPUT_TEXT: Pixels = Self::TX;
     /// A switch (the web's .toggle): its track, the thumb, the inset between them (F69).
-    pub const TOGGLE_W: Pixels = px(36.);
-    pub const TOGGLE_H: Pixels = Self::SP_20;
-    pub const TOGGLE_THUMB: Pixels = Self::ICON_MD;
-    pub const TOGGLE_INSET: Pixels = Self::SP_2;
+    pub const TOGGLE_W: Pixels = Self::SWITCH_W;
+    pub const TOGGLE_H: Pixels = Self::SWITCH_H;
+    pub const TOGGLE_THUMB: Pixels = Self::SWITCH_KNOB;
+    pub const TOGGLE_INSET: Pixels = px(3.);
     /// A checkbox's box and the gap to its label (F69).
-    pub const CHECK_BOX: Pixels = Self::ICON_MD;
+    pub const CHECK_BOX: Pixels = Self::CHECKBOX;
     pub const CHECK_GAP: Pixels = Self::SP_8;
     pub const CHECK_TEXT: Pixels = Self::TEXT_13;
     /// The loading spinner (F69).
-    pub const SPINNER: Pixels = Self::ICON_LG;
+    pub const SPINNER: Pixels = Self::SPIN;
     /// The most frames a second a decorative animation (a spinner, a live
     /// label's pulse) asks for. Each of its frames draws its pane again; at
     /// the display's rate a running tool's spinner kept the window busy
@@ -296,8 +553,8 @@ impl T {
     pub const ANIM_FPS: f32 = 24.0;
 
     // ─── Type ───
-    pub const UI_FONT: &'static str = "DejaVu Sans";
-    pub const MONO: &'static str = "DejaVu Sans Mono";
+    pub const UI_FONT: &'static str = Self::SANS;
+    pub const MONO: &'static str = Self::MONO_DS;
 
     // ─── The areas' named sizes (AREAS.md): each only in its own section ───
     // ── workspace ──
@@ -874,64 +1131,220 @@ impl T {
 /// The bundled fonts (DejaVu, as the Slint client), so the look is the same
 /// on every machine (a Linux without desktop fonts has no ".SystemUIFont").
 const FONTS: &[&[u8]] = &[
+    // The design system's faces (Geist, Geist Mono: assets/fonts/geist), first.
+    include_bytes!("../assets/fonts/geist/geist_regular.ttf"),
+    include_bytes!("../assets/fonts/geist/geist_medium.ttf"),
+    include_bytes!("../assets/fonts/geist/geist_semibold.ttf"),
+    include_bytes!("../assets/fonts/geist/geist_mono_regular.ttf"),
+    include_bytes!("../assets/fonts/geist/geist_mono_medium.ttf"),
+    // DejaVu: the fallback for what Geist does not draw (box drawing, arrows,
+    // symbols in content), never chosen by name.
     include_bytes!("../assets/fonts/DejaVuSans.ttf"),
     include_bytes!("../assets/fonts/DejaVuSans-Bold.ttf"),
     include_bytes!("../assets/fonts/DejaVuSans-Oblique.ttf"),
     include_bytes!("../assets/fonts/DejaVuSans-BoldOblique.ttf"),
     include_bytes!("../assets/fonts/DejaVuSansMono.ttf"),
     include_bytes!("../assets/fonts/DejaVuSansMono-Bold.ttf"),
-    // Emoji and symbols in content (a chat, a file): DejaVu has none, and a
-    // Linux may have no emoji font, so it shows boxes. Noto Emoji (OFL,
-    // monochrome) is the fallback. The no-emoji rule is for our own UI only.
+    // Emoji and symbols in content (a chat, a file): a Linux may have no
+    // emoji font, so it shows boxes. Noto Emoji (OFL, monochrome) is the
+    // fallback. The no-emoji rule is for our own UI only.
     include_bytes!("../assets/fonts/NotoEmoji.ttf"),
 ];
 
-/// The emoji and symbol fallback font's family.
 pub const EMOJI_FONT: &str = "Noto Emoji";
+/// What Geist lacks falls back to these, in order.
+pub const FALLBACK_FONT: &str = "DejaVu Sans";
+pub const FALLBACK_MONO: &str = "DejaVu Sans Mono";
 
-/// The UI font with its fallbacks (emoji, symbols), for the window's root:
-/// everything under it inherits the fallbacks, whatever family it sets.
+/// The window's face: Geist, then DejaVu, then the emoji.
 pub fn ui_font() -> gpui::Font {
     gpui::Font {
         family: T::UI_FONT.into(),
         features: Default::default(),
-        fallbacks: Some(gpui::FontFallbacks::from_fonts(vec![EMOJI_FONT.to_string()])),
+        fallbacks: Some(gpui::FontFallbacks::from_fonts(vec![FALLBACK_FONT.to_string(), EMOJI_FONT.to_string()])),
         weight: Default::default(),
         style: Default::default(),
     }
 }
 
-/// gpui-component's theme from the tokens: its colours are rebuilt from a
-/// theme definition, so editing them directly does nothing.
+/// The mono face (figures, paths, commands, timers): Geist Mono with tabular
+/// figures, then DejaVu Sans Mono, then the emoji.
+pub fn mono_font() -> gpui::Font {
+    gpui::Font {
+        family: T::MONO.into(),
+        features: gpui::FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)])),
+        fallbacks: Some(gpui::FontFallbacks::from_fonts(vec![FALLBACK_MONO.to_string(), EMOJI_FONT.to_string()])),
+        weight: Default::default(),
+        style: Default::default(),
+    }
+}
+
+/// gpui-component's own theme, every colour from the tokens (so no library
+/// default ever shows): its buttons, inputs, menus, lists, popovers, switches,
+/// tabs, tables, scrollbars, notifications.
 pub fn theme_config(mode: &str) -> serde_json::Value {
     let hex = |c: Hsla| {
         let r = c.to_rgb();
-        format!("#{:02x}{:02x}{:02x}{:02x}", (r.r * 255.) as u8, (r.g * 255.) as u8, (r.b * 255.) as u8, (r.a * 255.) as u8)
+        format!("#{:02x}{:02x}{:02x}{:02x}", (r.r * 255.).round() as u8, (r.g * 255.).round() as u8, (r.b * 255.).round() as u8, (r.a * 255.).round() as u8)
     };
+    let (bg0, bg1, bg2, bg3) = (hex(T::bg0()), hex(T::bg1()), hex(T::bg2()), hex(T::bg3()));
+    let (line, line2, t1, t2, t3) = (hex(T::line()), hex(T::line_2()), hex(T::t1()), hex(T::t2()), hex(T::t3()));
+    let (accent, ok, warn, bad, white) = (hex(T::accent()), hex(T::ok()), hex(T::warn()), hex(T::bad()), hex(T::white()));
+    let (okd, warnd, badd) = (hex(T::ok_dim()), hex(T::warn_dim()), hex(T::bad_dim()));
+    let s = |i: usize| hex(T::series(i));
+    let colors: Vec<(&str, String)> = vec![
+        ("background", bg0.clone()),
+        ("foreground", t1.clone()),
+        ("border", line2.clone()),
+        ("input.border", line2.clone()),
+        ("ring", accent.clone()),
+        ("caret", t1.clone()),
+        ("selection.background", hex(T::selection())),
+        ("link", accent.clone()),
+        ("link.hover", accent.clone()),
+        ("link.active", accent.clone()),
+        ("overlay", hex(T::scrim())),
+        ("window.border", line.clone()),
+        ("button.background", bg2.clone()),
+        ("button.foreground", t1.clone()),
+        ("button.hover.background", bg3.clone()),
+        ("button.active.background", bg3.clone()),
+        ("button.primary.background", t1.clone()),
+        ("button.primary.foreground", bg0.clone()),
+        ("button.primary.hover.background", white.clone()),
+        ("button.primary.active.background", white.clone()),
+        ("button.secondary.background", bg2.clone()),
+        ("button.secondary.foreground", t1.clone()),
+        ("button.secondary.hover.background", bg3.clone()),
+        ("button.secondary.active.background", bg3.clone()),
+        ("button.danger.background", bg2.clone()),
+        ("button.danger.foreground", bad.clone()),
+        ("button.danger.hover.background", bg3.clone()),
+        ("button.danger.active.background", bg3.clone()),
+        ("button.success.background", bg2.clone()),
+        ("button.success.foreground", ok.clone()),
+        ("button.success.hover.background", bg3.clone()),
+        ("button.success.active.background", bg3.clone()),
+        ("button.warning.background", bg2.clone()),
+        ("button.warning.foreground", warn.clone()),
+        ("button.warning.hover.background", bg3.clone()),
+        ("button.warning.active.background", bg3.clone()),
+        ("button.info.background", bg2.clone()),
+        ("button.info.foreground", t1.clone()),
+        ("button.info.hover.background", bg3.clone()),
+        ("button.info.active.background", bg3.clone()),
+        ("primary.background", t1.clone()),
+        ("primary.foreground", bg0.clone()),
+        ("primary.hover.background", white.clone()),
+        ("primary.active.background", white.clone()),
+        ("secondary.background", bg2.clone()),
+        ("secondary.foreground", t1.clone()),
+        ("secondary.hover.background", bg3.clone()),
+        ("secondary.active.background", bg3.clone()),
+        ("danger.background", badd.clone()),
+        ("danger.foreground", bad.clone()),
+        ("danger.hover.background", badd.clone()),
+        ("danger.active.background", badd.clone()),
+        ("success.background", okd.clone()),
+        ("success.foreground", ok.clone()),
+        ("success.hover.background", okd.clone()),
+        ("success.active.background", okd.clone()),
+        ("warning.background", warnd.clone()),
+        ("warning.foreground", warn.clone()),
+        ("warning.hover.background", warnd.clone()),
+        ("warning.active.background", warnd.clone()),
+        ("info.background", bg3.clone()),
+        ("info.foreground", t2.clone()),
+        ("info.hover.background", bg3.clone()),
+        ("info.active.background", bg3.clone()),
+        ("muted.background", bg2.clone()),
+        ("muted.foreground", t3.clone()),
+        ("accent.background", bg3.clone()),
+        ("accent.foreground", t1.clone()),
+        ("popover.background", bg2.clone()),
+        ("popover.foreground", t1.clone()),
+        ("list.background", bg1.clone()),
+        ("list.active.background", bg3.clone()),
+        ("list.active.border", line2.clone()),
+        ("list.hover.background", bg3.clone()),
+        ("list.even.background", bg1.clone()),
+        ("list.head.background", bg1.clone()),
+        ("list.highlight.foreground", t1.clone()),
+        ("table.background", bg1.clone()),
+        ("table.active.background", bg3.clone()),
+        ("table.active.border", line2.clone()),
+        ("table.even.background", bg1.clone()),
+        ("table.head.background", bg1.clone()),
+        ("table.head.foreground", t2.clone()),
+        ("table.hover.background", bg2.clone()),
+        ("table.row.border", line.clone()),
+        ("table.foot.background", bg1.clone()),
+        ("table.foot.foreground", t2.clone()),
+        ("tab.background", "#00000000".to_string()),
+        ("tab.active.background", bg3.clone()),
+        ("tab.active.foreground", t1.clone()),
+        ("tab.foreground", t2.clone()),
+        ("tab_bar.background", bg1.clone()),
+        ("tab_bar.segmented.background", bg0.clone()),
+        ("switch.background", bg3.clone()),
+        ("switch.thumb.background", t3.clone()),
+        ("slider.background", t2.clone()),
+        ("slider.thumb.background", t1.clone()),
+        ("progress.bar.background", t2.clone()),
+        ("scrollbar.background", "#00000000".to_string()),
+        ("scrollbar.thumb.background", line2.clone()),
+        ("scrollbar.thumb.hover.background", t3.clone()),
+        ("sidebar.background", bg1.clone()),
+        ("sidebar.foreground", t2.clone()),
+        ("sidebar.border", line.clone()),
+        ("sidebar.accent.background", bg3.clone()),
+        ("sidebar.accent.foreground", t1.clone()),
+        ("sidebar.primary.background", t1.clone()),
+        ("sidebar.primary.foreground", bg0.clone()),
+        ("title_bar.background", bg1.clone()),
+        ("title_bar.border", line.clone()),
+        ("status_bar.background", bg1.clone()),
+        ("status_bar.border", line.clone()),
+        ("group_box.background", bg2.clone()),
+        ("group_box.foreground", t1.clone()),
+        ("group_box.title.foreground", t2.clone()),
+        ("description_list.label.background", bg2.clone()),
+        ("description_list.label.foreground", t2.clone()),
+        ("accordion.background", bg1.clone()),
+        ("skeleton.background", bg3.clone()),
+        ("drag.border", accent.clone()),
+        ("drop_target.background", bg3.clone()),
+        ("chart.1", s(0)),
+        ("chart.2", s(1)),
+        ("chart.3", s(2)),
+        ("chart.4", s(3)),
+        ("chart.5", s(4)),
+        ("chart.bullish", ok.clone()),
+        ("chart.bearish", bad.clone()),
+        ("chart.grid", line.clone()),
+        ("base.blue", s(0)),
+        ("base.blue.light", s(0)),
+        ("base.cyan", s(2)),
+        ("base.cyan.light", s(2)),
+        ("base.green", ok.clone()),
+        ("base.green.light", ok.clone()),
+        ("base.magenta", s(4)),
+        ("base.magenta.light", s(4)),
+        ("base.red", bad.clone()),
+        ("base.red.light", bad.clone()),
+        ("base.yellow", warn.clone()),
+        ("base.yellow.light", warn.clone()),
+    ];
     serde_json::json!({
         "name": "Crundi", "mode": mode,
         "font.family": T::UI_FONT, "font.size": f32::from(T::BTN_TEXT),
-        "mono_font.family": T::MONO, "mono_font.size": 12.0,
-        "radius": 6,
-        "colors": {
-            "background": hex(T::bg()), "foreground": hex(T::text()), "border": hex(T::border()),
-            "input.border": hex(T::border()), "ring": hex(T::accent()), "caret": hex(T::text()),
-            "primary.background": hex(T::accent()), "primary.foreground": hex(T::white()), "primary.hover.background": hex(T::accent_hover()),
-            "button.primary.background": hex(T::accent()), "button.primary.foreground": hex(T::white()), "button.primary.hover.background": hex(T::accent_hover()),
-            "secondary.background": hex(T::bg_tertiary()), "secondary.foreground": hex(T::text()), "secondary.hover.background": hex(T::bg_hover()),
-            "danger.background": hex(T::red()), "danger.foreground": hex(T::white()),
-            "muted.background": hex(T::bg_card()), "muted.foreground": hex(T::text_muted()),
-            "accent.background": hex(T::bg_hover()), "accent.foreground": hex(T::text()),
-            "popover.background": hex(T::bg_secondary()), "popover.foreground": hex(T::text()),
-            "list.active.background": hex(T::accent_dim()), "list.hover.background": hex(T::bg_hover()),
-            "selection.background": hex(T::selection()),
-            "scrollbar.thumb.background": hex(T::border())
-        }
+        "mono_font.family": T::MONO, "mono_font.size": f32::from(T::TX_META),
+        "radius": f32::from(T::R_CTL) as usize, "radius.lg": f32::from(T::R_CARD) as usize,
+        "shadow": false,
+        "colors": serde_json::Value::Object(colors.into_iter().map(|(k, v)| (k.to_string(), serde_json::Value::String(v))).collect())
     })
 }
 
-/// Load the fonts and register the theme (light and dark the same: the PC
-/// client is dark). Call once, after gpui_component::init.
 pub fn init(cx: &mut App) {
     let _ = cx.text_system().add_fonts(FONTS.iter().map(|f| std::borrow::Cow::Borrowed(*f)).collect());
     let dark = serde_json::from_value::<gpui_component::ThemeConfig>(theme_config("dark"));
@@ -962,6 +1375,32 @@ pub fn init(cx: &mut App) {
     gpui_component::Theme::sync_base(cx);
 }
 
+/// A CSS cubic-bezier(x1, y1, x2, y2) at progress `t` (0..1): the curve's y
+/// where its x is `t` (Newton's method, then bisection, as browsers do).
+pub fn cubic_bezier(x1: f32, y1: f32, x2: f32, y2: f32, t: f32) -> f32 {
+    let t = t.clamp(0., 1.);
+    let bx = |u: f32| 3. * x1 * u * (1. - u) * (1. - u) + 3. * x2 * u * u * (1. - u) + u * u * u;
+    let by = |u: f32| 3. * y1 * u * (1. - u) * (1. - u) + 3. * y2 * u * u * (1. - u) + u * u * u;
+    let dx = |u: f32| 3. * x1 * (1. - u) * (1. - u) + 6. * (x2 - x1) * u * (1. - u) + 3. * (1. - x2) * u * u;
+    let mut u = t;
+    for _ in 0..8 {
+        let e = bx(u) - t;
+        if e.abs() < 1e-5 { return by(u); }
+        let d = dx(u);
+        if d.abs() < 1e-6 { break; }
+        u = (u - e / d).clamp(0., 1.);
+    }
+    let (mut lo, mut hi) = (0f32, 1f32);
+    u = t;
+    for _ in 0..30 {
+        let x = bx(u);
+        if (x - t).abs() < 1e-5 { break; }
+        if x < t { lo = u } else { hi = u }
+        u = (lo + hi) / 2.;
+    }
+    by(u)
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -973,6 +1412,54 @@ mod tests {
 
     /// T2: the paths gpui's SVG renderer loads (vendor/gpui/src/svg_renderer.rs
     /// load_bundled_fonts) are served, and the icons still are.
+    #[test]
+    fn the_tokens_are_the_design_systems() {
+        use super::T;
+        let hex = |c: gpui::Hsla| { let r = c.to_rgb(); ((r.r * 255.).round() as u32) << 24 | ((r.g * 255.).round() as u32) << 16 | ((r.b * 255.).round() as u32) << 8 | (r.a * 255.).round() as u32 };
+        // docs/design-system.md, "Tokens and migration" (alpha: .07 -> 0x12, .12 -> 0x1f, .14 -> 0x24, .55 -> 0x8c).
+        for (c, v) in [(T::bg0(), 0x0e0f11ff), (T::bg1(), 0x141518ff), (T::bg2(), 0x1a1b1fff), (T::bg3(), 0x212226ff),
+            (T::line(), 0xe6e8ee12), (T::line_2(), 0xe6e8ee1f), (T::t1(), 0xe7e8ebff), (T::t2(), 0xa2a4acff), (T::t3(), 0x6b6e77ff),
+            (T::accent(), 0x8b8ef5ff), (T::ok(), 0x5fb98aff), (T::warn(), 0xd6a24aff), (T::bad(), 0xd0736cff),
+            (T::ok_dim(), 0x5fb98a24), (T::warn_dim(), 0xd6a24a24), (T::bad_dim(), 0xd0736c24), (T::scrim(), 0x0000008c),
+            (T::series(0), 0x68b2efff), (T::series(7), 0xe39096ff)] {
+            assert!(hex(c).abs_diff(v) <= 0x01010101, "{:08x} != {v:08x}", hex(c));
+        }
+        // The old names are the new values.
+        assert_eq!(T::bg(), T::bg0()); assert_eq!(T::border(), T::line_2()); assert_eq!(T::text_muted(), T::t3()); assert_eq!(T::red(), T::bad());
+        assert_eq!((T::H_PILL, T::H_SM, T::H_CTL, T::H_FIELD, T::H_ROW), (gpui::px(24.), gpui::px(28.), gpui::px(32.), gpui::px(40.), gpui::px(48.)));
+        assert_eq!((T::R_CTL, T::R_CARD, T::R_SHEET), (gpui::px(8.), gpui::px(12.), gpui::px(16.)));
+        assert_eq!((T::FAST.as_millis(), T::ENTER.as_millis()), (120, 180));
+    }
+
+    #[test]
+    fn the_one_curve() {
+        let e = super::T::ease;
+        assert!(e(0.).abs() < 1e-4 && (e(1.) - 1.).abs() < 1e-4);
+        // cubic-bezier(.2,.7,.2,1) rises fast: past 0.8 at half way, and never falls.
+        assert!(e(0.5) > 0.8 && e(0.5) < 0.95, "{}", e(0.5));
+        let mut last = 0.;
+        for i in 0..=100 { let v = e(i as f32 / 100.); assert!(v + 1e-4 >= last); last = v; }
+    }
+
+    #[test]
+    fn serves_crundis_icons() {
+        use gpui::AssetSource;
+        let a = super::AllAssets;
+        // Its own path, and in place of the lucide one a screen asks for.
+        let own = a.load("crundi-icons/check.svg").unwrap().unwrap();
+        assert!(std::str::from_utf8(&own).unwrap().contains("stroke-width=\"1.5\""));
+        assert_eq!(a.load("icons/check.svg").unwrap().unwrap(), own);
+        // A kept lucide name still comes from the catalog.
+        assert!(!std::str::from_utf8(&a.load("icons/bot.svg").unwrap().unwrap()).unwrap().contains("stroke-width=\"1.5\""));
+        assert!(a.list("crundi-icons/").unwrap().len() >= 167);
+        for i in super::Ico::ALL { assert!(i.svg().starts_with("<svg") && i.svg().ends_with("</svg>"), "{}", i.name()); }
+    }
+
+    #[test]
+    fn bundles_geist() {
+        for f in super::FONTS.iter().take(5) { assert!(f.len() > 100_000 && f[..4] == [0, 1, 0, 0]); }
+    }
+
     #[test]
     fn serves_the_svg_renderer_fonts() {
         use gpui::AssetSource;

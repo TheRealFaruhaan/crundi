@@ -1,12 +1,14 @@
 # native-v2: the architecture
 
 Crundi's native PC client, built for speed the way Zed is built on GPUI.
-It replaces `native-gpui/` with **exactly the same user experience**: the
-reference is the web UI and the Electron app (`src/webapp-html.js`, `app/`,
-`app/vendor/*.js`), with `native-gpui/` as a second reference where it
-matches them (where it differs, the web and Electron client win). Speed
+It shows **exactly what the web page shows**: the spec is
+`docs/design-system.md` (with the approved build specs, `docs/build/`) and
+the web page that is built from it (`src/webapp-html.js`, `app/vendor/*.js`,
+`src/design-system/ds.css`; `/dev/style` on a dev Crundi draws every token
+and shared component), screen for screen, as the Android app does. The
+Electron app and the removed `native-gpui/` are no longer references. Speed
 work changes how a screen is built, never what the person sees or does.
-Nothing is invented: when the reference is unclear, ask the Manager.
+Nothing is invented: when the reference is unclear, ask the Director.
 
 This file holds the rules. Every crate follows them; a rule you need to
 break is a question for the Manager, not a shortcut. `AREAS.md` is the
@@ -525,7 +527,7 @@ inside theirs.
 | Crate | What |
 |---|---|
 | `crates/core` (`crundi-core`) | No GPUI. API, sign-in, live link (batched channel, heartbeat), saved login, `Conversation` (with changed-entry tracking), mosaic, rules, driver protocol |
-| `crates/theme` (`crundi-theme`) | The tokens (`T`), registered as gpui-component's theme, fonts, icons (ported from native-gpui) |
+| `crates/theme` (`crundi-theme`) | The design system's tokens (`T`), registered as gpui-component's theme; Geist and Geist Mono; Crundi's icons (`Ico`, generated from the web's ICON_PATHS) |
 | `crates/widgets` (`crundi-widgets`) | Every control once, from tokens (ported from native-gpui) |
 | `crates/shell` (`crundi-shell`) | The stores' handles (`Stores`), `Session`, `Projects`, `Usage`, the live hub, the area registry; the window's views: Shell, TopBar, Sidebar, ProjectBar, TabBody, SignIn, the drawer's place |
 | `crates/workbench` (`crundi-workbench`) | The pane host: the mosaic's layout, pane kinds, PaneHead, PaneBody, gutters, moving panes, "+" menu |
@@ -559,6 +561,10 @@ Xvfb); test/desktop.mjs runs under `dbus-run-session`.
 
 ## Building
 
-Only through `tools/build.sh` (one shared `CARGO_TARGET_DIR`, two jobs, a
-lock, `oom_score_adj 1000`); `tools/check.sh` (the no-refresh check) runs
-first. CI: `.github/workflows/native-v2.yml` on Linux, Windows and macOS.
+On the owner's PC only, never on the Crundi server (11 GB shared with the
+live Crundi: an out-of-memory once took it down), and only through
+`tools/pc-build.sh` (`tools/build.sh` inside a memory cap, on the machine's
+build lock, `oom_score_adj 1000`, measured into
+`~/.cache/crundi-native-logs/builds.tsv`); `tools/check.sh` (no window
+refresh, no conflict markers, the icons up to date) runs first. CI:
+`.github/workflows/native-v2.yml` on Linux, Windows and macOS.
