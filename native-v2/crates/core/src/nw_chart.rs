@@ -8,7 +8,8 @@
 //! - what [`nice_ticks`] is given: with `stacked`, the sums of each point's values, those from 0 up and those under it
 //!   apart; then each reference line's value; then `yMin` and `yMax` in place of the ends, before the call and again
 //!   on the answer's `lo` and `hi`;
-//! - an axis whose ends come back the same (see [`nice_ticks`]): the range is 1 before anything is divided by it;
+//! - an axis whose ends are the same once `yMin` and `yMax` are put in place of the answer's: the range is 1 before
+//!   anything is divided by it;
 //! - a drawn pie takes only the slices above 0, and its whole is their sum; its legend has all of them, and a share
 //!   there is of the sum of all.
 
@@ -52,11 +53,8 @@ fn tidy(x: f64) -> f64 {
 
 /// The axis over [lo, hi] in 3 to 5 nice steps (niceTicks): the smallest step of 1, 2, 2.5 or 5 × 10ⁿ that covers
 /// the range in at most 5. `zero` (bars and areas with no yMin) takes in 0 first; an empty range is lo ± 10%
-/// (0 gives 0 to 1).
-///
-/// Two values that differ only in their last digits (0.3 and 0.1 + 0.2) give `lo` and `hi` the same, their ticks being
-/// the same at 12 digits: take 1 for the range before dividing by it, as the web does (`sc.hi - sc.lo || 1`). (The web
-/// itself never comes back from such a pair: a fault of its own.)
+/// (0 gives 0 to 1). Values nearer than the 12 digits a tick is written with (0.3 beside 0.1 + 0.2) are one value: no
+/// step between them can be written.
 pub fn nice_ticks(lo: f64, hi: f64, zero: bool) -> Ticks {
     let (mut lo, mut hi) = if lo.is_finite() && hi.is_finite() { (lo, hi) } else { (0.0, if zero { 1.0 } else { 0.0 }) };
     if lo > hi {
@@ -65,6 +63,9 @@ pub fn nice_ticks(lo: f64, hi: f64, zero: bool) -> Ticks {
     if zero {
         lo = lo.min(0.0);
         hi = hi.max(0.0);
+    }
+    if hi - lo <= lo.abs().max(hi.abs()) * 1e-12 {
+        hi = lo;
     }
     if lo == hi {
         if lo == 0.0 {
@@ -92,6 +93,10 @@ pub fn nice_ticks(lo: f64, hi: f64, zero: bool) -> Ticks {
             let b = (hi / step - 1e-9).ceil();
             if b - a > 5.0 {
                 continue;
+            }
+            // Past the largest number there is.
+            if !(a * step).is_finite() || !(b * step).is_finite() {
+                break;
             }
             let ticks = (a as i64..=b as i64).map(|k| tidy(k as f64 * step)).collect();
             return Ticks { lo: tidy(a * step), hi: tidy(b * step), step, ticks };
@@ -283,7 +288,7 @@ mod tests {
             }
         }
         assert!(wrong.is_empty(), "{} of {n} wrong:\n{}", wrong.len(), wrong.join("\n"));
-        assert_eq!(n, 31);
+        assert_eq!(n, 32);
     }
 
     #[test]
@@ -317,14 +322,24 @@ mod tests {
     /// Every range has an end to its search, a step that is not 0, and ticks that are numbers.
     #[test]
     fn no_range_is_without_a_step() {
-        for (lo, hi) in [(0.0, 5e-324), (0.0, 2e-323), (-5e-324, 5e-324), (5e-324, 1e-323), (2.0, 2.0f64.next_up()), (1e300, 1e300f64.next_up())] {
+        for (lo, hi) in [(0.0, 5e-324), (0.0, 2e-323), (-5e-324, 5e-324), (5e-324, 1e-323), (2.0, 2.0f64.next_up()), (1e300, 1e300f64.next_up()), (1e308, f64::MAX)] {
             let t = nice_ticks(lo, hi, false);
-            assert!(t.step > 0.0 && t.lo <= lo && t.hi >= hi || t.lo == t.hi, "{lo} to {hi}: {t:?}");
+            assert!(t.step > 0.0 && t.lo <= lo && t.hi >= hi && t.lo < t.hi, "{lo} to {hi}: {t:?}");
             assert!((1..=6).contains(&t.ticks.len()) && t.ticks.iter().all(|x| x.is_finite()), "{lo} to {hi}: {t:?}");
         }
-        // 0.3 and 0.1 + 0.2: the ends are one number, which the caller looks out for.
-        let t = nice_ticks(0.3, 0.1 + 0.2, false);
-        assert_eq!((t.lo, t.hi), (0.3, 0.3));
+    }
+
+    /// Two values nearer than 12 digits are one, and its axis is 10% wide each way: as the web's, to the digit.
+    #[test]
+    fn nearly_equal_values_are_one() {
+        let ends = |lo: f64, hi: f64, zero: bool| { let t = nice_ticks(lo, hi, zero); (t.lo, t.hi, t.step) };
+        assert_eq!(ends(0.3, 0.1 + 0.2, false), (0.26, 0.34, 0.02));
+        assert_eq!(ends(0.3, 0.1 + 0.2, true), (0.0, 0.3, 0.1));
+        assert_eq!(ends(-0.3, -0.1 - 0.2, true), (-0.3, 0.0, 0.1));
+        assert_eq!(ends(1e16, 1e16 + 2.0, false), (9e15, 1.1e16, 5e14));
+        assert_eq!(ends(1e308, f64::MAX, true), (0.0, f64::MAX, f64::MAX), "no step past the largest number");
+        // Apart at the 12th digit: two values.
+        assert_eq!(ends(1.0, 1.00000000002, false), (1.0, 1.00000000002, 5e-12));
     }
 
     #[test]
