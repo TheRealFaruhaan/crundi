@@ -150,6 +150,13 @@ impl Native {
             "emit" => ask(Do::Event { name: word("name"), payload: a.get("payload").map_or_else(|| json!({}), |p| nw_bind::eval_literal(p, &ev.ctx())) }, done, cx),
             "run" => ask(Do::Run { name: word("name"), params: a.get("params").map_or_else(|| json!({}), |p| nw_bind::eval_literal(p, &ev.ctx())) }, done, cx),
             "download" => self.download(a, row, press, done, cx),
+            // The host plays it, or not (muted, no device): never a failure of the press.
+            "sound" => {
+                let (name, file) = (s(a, "sound").map(str::to_string), crate::eval::src(a.get("src"), &ev));
+                let seconds = a.get("maxSeconds").and_then(Value::as_f64).filter(|n| *n != 0.).unwrap_or(10.).clamp(0.1, 10.);
+                if name.is_some() || !file.is_empty() { ask(Do::Sound { name, file, seconds }, Box::new(|_, _| {}), cx); }
+                done(Ok(Value::Null), cx)
+            }
             "speak" => {
                 ask(Do::Speak { text: ev.text(a.get("text")).chars().take(300).collect() }, Box::new(|_, _| {}), cx);
                 done(Ok(Value::Null), cx)

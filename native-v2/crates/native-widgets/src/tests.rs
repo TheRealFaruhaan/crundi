@@ -365,6 +365,19 @@ fn a_chip_is_drawn_again_for_its_own_values(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_sound_is_the_hosts_to_play(cx: &mut TestAppContext) {
+    let _g = alone();
+    init(cx);
+    let view = json!({ "type": "button", "label": "Play", "action": [{ "kind": "sound", "sound": "chime" }, { "kind": "sound", "src": "store.memo", "maxSeconds": 60 }] });
+    let host = widget(view, json!({}), json!({ "memo": { "ref": "files/memo.m4a" } }));
+    let (native, cx) = mount(&host, 360., cx);
+    cx.simulate_click(point(px(20.), px(16.)), Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(*host.asked.borrow(), [Do::Sound { name: Some("chime".into()), file: String::new(), seconds: 10. }, Do::Sound { name: None, file: "files/memo.m4a".into(), seconds: 10. }]);
+    assert!(native.update(cx, |n, _| n.acts.borrow().failed.is_empty()));
+}
+
+#[gpui::test]
 fn downloads_are_made_from_the_widgets_own_data(cx: &mut TestAppContext) {
     let _g = alone();
     init(cx);
