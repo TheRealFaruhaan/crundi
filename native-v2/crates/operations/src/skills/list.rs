@@ -430,7 +430,7 @@ fn upload(cx: &mut App, file: PathBuf, scope: String, name: String, overwrite: b
     let f2 = file.clone();
     busy(cx, true);
     crundi_shell::call(cx, move |api| {
-        let bytes = std::fs::read(&f2).map_err(|e| ApiError::Net(e.to_string()))?;
+        let bytes = std::fs::read(&f2).map_err(|e| ApiError::Status(0, e.to_string()))?;
         c::raw(api.post_with_progress(&url, &bytes, &|_, _| {}))
     }, move |r, cx| {
         busy(cx, false);
@@ -556,7 +556,7 @@ fn pick_asset(cx: &mut App) {
             let url = format!("/api/skills/file-upload?{}", c::query(&[("scope", &scope), ("name", &name), ("path", &f2)]));
             busy(cx, true);
             crundi_shell::call(cx, move |api| {
-                let bytes = std::fs::read(&p).map_err(|e| ApiError::Net(e.to_string()))?;
+                let bytes = std::fs::read(&p).map_err(|e| ApiError::Status(0, e.to_string()))?;
                 c::raw(api.post_with_progress(&url, &bytes, &|_, _| {}))
             }, move |r, cx| {
                 busy(cx, false);

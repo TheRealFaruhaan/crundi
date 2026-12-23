@@ -35,7 +35,7 @@ impl std::fmt::Display for ApiError {
             ApiError::Status(404, _) => write!(f, "Not supported by this server"),
             ApiError::Status(code, msg) if msg.is_empty() => write!(f, "The server answered {code}"),
             ApiError::Status(_, msg) => write!(f, "{msg}"),
-            ApiError::Net(e) => write!(f, "Cannot reach the server: {e}"),
+            ApiError::Net(_) => f.write_str(crate::reach::CANNOT_REACH),
         }
     }
 }
@@ -95,7 +95,7 @@ fn read(resp: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> (u16, Ap
                 (status, Err(ApiError::Status(status, msg)))
             }
         }
-        Err(e) => (0, Err(ApiError::Net(e.to_string()))),
+        Err(e) => (0, Err(crate::reach::net(e))),
     }
 }
 
@@ -385,7 +385,7 @@ impl Api {
         let mut access = self.access();
         for attempt in 0..2 {
             let r = self.0.agent.get(&url).header("Authorization", &format!("Bearer {access}")).call();
-            let mut resp = match r { Ok(resp) => resp, Err(e) => return Err(ApiError::Net(e.to_string())) };
+            let mut resp = match r { Ok(resp) => resp, Err(e) => return Err(crate::reach::net(e)) };
             let status = resp.status().as_u16();
             if status == 401 && attempt == 0 { self.refresh_after(&access)?; access = self.access(); continue; }
             if status == 401 { return Err(ApiError::SignedOut); }
@@ -394,7 +394,7 @@ impl Api {
             let mut rd = resp.body_mut().with_config().limit(u64::MAX).reader();
             let mut buf = vec![0u8; 64 * 1024];
             loop {
-                let n = rd.read(&mut buf).map_err(|e| ApiError::Net(e.to_string()))?;
+                let n = rd.read(&mut buf).map_err(|e| crate::reach::net(e))?;
                 if n == 0 { break; }
                 if !sink(&buf[..n], total) { return Ok((499, String::new())); }
             }
@@ -417,7 +417,7 @@ impl Api {
                 .header("Content-Type", "application/json")
                 .header("Accept", accept)
                 .send(&bytes[..]);
-            let mut resp = match r { Ok(resp) => resp, Err(e) => return Err(ApiError::Net(e.to_string())) };
+            let mut resp = match r { Ok(resp) => resp, Err(e) => return Err(crate::reach::net(e)) };
             let status = resp.status().as_u16();
             if status == 401 && attempt == 0 { self.refresh_after(&access)?; access = self.access(); continue; }
             if status == 401 { return Err(ApiError::SignedOut); }
@@ -428,7 +428,7 @@ impl Api {
             let mut rd = resp.body_mut().with_config().limit(u64::MAX).reader();
             let mut buf = vec![0u8; 16 * 1024];
             loop {
-                let n = rd.read(&mut buf).map_err(|e| ApiError::Net(e.to_string()))?;
+                let n = rd.read(&mut buf).map_err(|e| crate::reach::net(e))?;
                 if n == 0 { break; }
                 if !sink(&buf[..n]) { return Ok((499, String::new())); }
             }
@@ -462,7 +462,7 @@ impl Api {
         // response's head are bounded: a restarting server never holds it (T14).
         let a: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).user_agent(USER_AGENT)
             .timeout_connect(Some(Duration::from_secs(10))).timeout_recv_response(Some(Duration::from_secs(30))).build().into();
-        let resp = a.get(&url).header("Accept", "text/event-stream").call().map_err(|e| ApiError::Net(e.to_string()))?;
+        let resp = a.get(&url).header("Accept", "text/event-stream").call().map_err(|e| crate::reach::net(e))?;
         let status = resp.status().as_u16();
         if status == 401 {
             self.refresh_after(&token)?;
@@ -472,7 +472,7 @@ impl Api {
         let reader = std::io::BufReader::new(resp.into_body().into_reader());
         let (mut name, mut data) = (String::new(), String::new());
         for line in reader.lines() {
-            let line = line.map_err(|e| ApiError::Net(e.to_string()))?;
+            let line = line.map_err(|e| crate::reach::net(e))?;
             if line.is_empty() {
                 if !data.is_empty() && !on_event(if name.is_empty() { "message" } else { &name }, &data) { return Ok(()); }
                 name.clear();

@@ -170,7 +170,7 @@ pub fn stores(cx: &App) -> Stores { cx.global::<StoresHandle>().0.clone() }
 /// with nobody to decide, the app quits (F113).
 pub fn close_window(window: &mut Window, cx: &mut App) {
     let s = stores(cx);
-    if !registry::run_action(&s, "window-close", window, cx) { cx.quit() }
+    if !registry::run_action(&s, "window-close", window, cx) { session::quit(cx) }
 }
 
 /// The API of the signed-in server (None when signed out).

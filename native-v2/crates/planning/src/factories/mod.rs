@@ -300,6 +300,7 @@ pub fn tab(_: &Stores, window: &mut Window, cx: &mut App) -> AnyView {
 
 /// At start: the tab's badge, the panel's pane kind.
 pub fn init(cx: &mut App) {
+    crundi_shell::session::add_keeper(cx, keeper());
     let badge = store::handles(cx).shown.badge;
     let b2 = badge.clone();
     crundi_shell::register_tab_badge(cx, "factories", &badge, move |_, cx| { let b = b2.read(cx).get().to_string(); (!b.is_empty()).then(|| w::tab_count(b).into_any_element()) });
@@ -342,6 +343,30 @@ pub fn unsaved(cx: &mut App) -> bool { edit::unsaved(cx) }
 /// when it could not be (the caller asks before going on). To be called
 /// before the sign-in is let go. It asks nothing and has no limit of time.
 pub fn save_unsaved(cx: &mut App, then: impl FnOnce(bool, &mut App) + 'static) { edit::save(cx, then) }
+
+/// The editor's keeper for leaving (crundi_shell::session, B12): quitting
+/// and signing out save an edit first, and ask when it could not be.
+fn keeper() -> crundi_shell::session::Keeper {
+    crundi_shell::session::Keeper {
+        send: std::rc::Rc::new(|cx, done| {
+            if !unsaved(cx) { return false; }
+            save_unsaved(cx, move |_, cx| done(cx));
+            true
+        }),
+        left: std::rc::Rc::new(left_words),
+    }
+}
+
+/// What the question at leaving says of an edit that could not be saved,
+/// in the words of the editor's own Leave question (edit.rs ask_leave).
+fn left_words(cx: &mut App) -> Option<String> {
+    if !unsaved(cx) { return None; }
+    let p = edit::props(cx);
+    let open = matches!(p["save"].as_str(), Some("dirty" | "saving" | "error" | "conflict"));
+    let name = match p["name"].as_str().filter(|x| open && !x.is_empty()) { Some(x) => format!("\u{201c}{x}\u{201d}"), None if open => "this factory".into(), None => "a factory".into() };
+    Some(if p["save"] == "conflict" { format!("{name} was changed elsewhere, so your last changes are not saved. Stay to look at them; Reload then shows the other version.") }
+        else { format!("Your last changes to {name} are not saved. The server could not be reached.") })
+}
 
 pub fn on_signed_out(_: &Stores, cx: &mut App) {
     with(cx, |s| { let view = s.tab.view.clone(); let t = s.cur_tab.clone(); let gn = (s.tab.gn + 1, s.panel.gn + 1); *s = fresh(); (s.tab.gn, s.panel.gn) = gn; s.tab.view = if view.is_empty() { "library".into() } else { view }; s.cur_tab = t; });

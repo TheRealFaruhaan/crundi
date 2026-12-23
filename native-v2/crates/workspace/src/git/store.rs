@@ -67,7 +67,7 @@ pub fn read(r: ApiResult) -> Option<Answer> {
         Err(ApiError::Status(404, m)) => Err(Fail::new("no-project", &m)),
         Err(ApiError::Status(403, m)) => Err(Fail::new("forbidden", if m.is_empty() { "Git could not do it" } else { &m })),
         Err(ApiError::Status(n, m)) => Err(Fail { detail: if m.is_empty() { format!("The server answered {n}") } else { m }, ..Fail::new("git", "Git could not do it") }),
-        Err(ApiError::Net(e)) => Err(Fail { detail: e, ..Fail::new("offline", "The server cannot be reached") }),
+        Err(ApiError::Net(_)) => Err(Fail::new("offline", "The server cannot be reached")),
     })
 }
 

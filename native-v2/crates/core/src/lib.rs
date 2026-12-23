@@ -20,6 +20,7 @@ pub mod media;
 pub mod mosaic;
 pub mod netwatch;
 pub mod questions;
+pub mod reach;
 pub mod resume;
 pub mod sched;
 pub mod secrets;

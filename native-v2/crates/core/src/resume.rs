@@ -107,6 +107,7 @@ pub fn park_busy_label(mode: &str) -> &'static str {
 /// The picker's error: the reason alone (the line says "Could not load
 /// earlier conversations: " before it, as the web's).
 pub fn list_error(e: &str) -> String {
+    if e == crate::reach::CANNOT_REACH { return format!("{}. Check the connection and try again", crate::reach::REASON); }
     e.strip_prefix("Cannot reach the server: ").unwrap_or(e).to_string()
 }
 
@@ -164,5 +165,6 @@ mod tests {
         assert_eq!(park_busy_label("resume"), "Resuming…");
         assert_eq!(list_error("Cannot reach the server: Failed to fetch"), "Failed to fetch");
         assert_eq!(list_error("Unknown project"), "Unknown project");
+        assert_eq!(list_error(crate::reach::CANNOT_REACH), "the server cannot be reached. Check the connection and try again");
     }
 }

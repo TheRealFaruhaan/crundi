@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use std::{cell::RefCell, collections::HashMap, io::{BufRead, BufReader, Read, Write}, net::{TcpListener, TcpStream}, rc::Rc, sync::{Arc, Mutex}, time::{Duration, Instant}};
 
 #[derive(Clone, Copy, PartialEq)]
-enum Mode { Up, Down, Refuse }
+enum Mode { Up, Down, Refuse, Silent }
 
 struct Srv { factories: HashMap<String, Value>, runs: Vec<Value>, triggers: Vec<Value>, mode: Mode, saves: Vec<Value>, asked: Vec<String> }
 
@@ -63,6 +63,8 @@ fn serve(s: &Mutex<Srv>, mut c: TcpStream) -> Option<()> {
     }
     let mut b = vec![0; n];
     r.read_exact(&mut b).ok()?;
+    // Silent: the request is taken and never answered (the line goes after a while).
+    if s.lock().unwrap().mode == Mode::Silent { std::thread::sleep(Duration::from_millis(800)); return None; }
     let a = { let mut s = s.lock().unwrap(); if s.mode == Mode::Down { return None; } s.answer(&path, serde_json::from_slice(&b).unwrap_or(Value::Null)) }.to_string();
     write!(c, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{a}", a.len()).ok()
 }
@@ -100,7 +102,7 @@ impl T<'_> {
     fn wait(&mut self, ms: u64) { self.cx.executor().advance_clock(Duration::from_millis(ms)); self.run(); }
     fn sign_in(&mut self, who: &str) {
         let (st, api, who) = (self.stores.clone(), self.api.clone(), who.to_string());
-        self.cx.update(|_, cx| { st.session.update(cx, |s, _| { s.api = Some(api); s.username = who; }); on_signed_in(&st, cx); });
+        self.cx.update(|_, cx| { st.session.update(cx, |s, _| { s.api = Some(api); s.who = format!("collab:{who}"); s.username = who; }); on_signed_in(&st, cx); });
         self.run();
     }
     /// As the shell does: the API is gone before the areas are told.
@@ -193,6 +195,47 @@ fn who_waits_for_a_save_hears_of_the_last_one(cx: &mut TestAppContext) {
     ask(&mut t, 3);
     t.run();
     assert_eq!((heard.borrow().last().copied(), t.unsaved(), t.asked()), (Some((3, false)), true, None));
+}
+
+// ─── Quitting and signing out (B12, the shell's one way out) ───
+
+/// An edit is saved before the client quits; a server that does not
+/// answer: asked once, with the factory's name, and Stay keeps it. Signing
+/// out asks the same.
+#[gpui::test]
+fn quitting_saves_an_edit_first_and_asks_when_it_could_not_be(cx: &mut TestAppContext) {
+    let mut t = start(cx);
+    t.cx.update(|_, cx| crundi_shell::session::add_keeper(cx, super::keeper()));
+    let quit = Rc::new(std::cell::Cell::new(0));
+    let go = |t: &mut T| { let q = quit.clone(); t.cx.update(|_, cx| crundi_shell::session::quit_then(cx, move |_| q.set(q.get() + 1))); t.run(); };
+    go(&mut t);
+    assert_eq!(quit.get(), 1, "nothing to save: at once");
+    t.typed("Pair 1");
+    go(&mut t);
+    assert_eq!((quit.get(), t.has("f1")), (2, is("Pair 1", 4)), "saved first, then gone");
+    t.mode(Mode::Silent);
+    t.typed("Pair 2");
+    go(&mut t);
+    t.wait(2_000);
+    let a = t.cx.update(|_, cx| w::ask_props(cx));
+    assert_eq!((s(&a, "title"), s(&a, "message")), ("Quit without saving?".into(), "Your last changes to \u{201c}Pair 2\u{201d} are not saved. The server could not be reached.".into()), "{a}");
+    assert_eq!((a["buttons"].clone(), quit.get()), (json!(["Quit", "Stay"]), 2));
+    t.cx.update(|window, cx| assert!(w::ask_pick("Stay", window, cx)));
+    t.run();
+    assert!(quit.get() == 2 && t.unsaved(), "Stay: still here, the edit too");
+    // His own sign-out asks the same; Stay keeps him signed in.
+    let st = t.stores.clone();
+    t.cx.update(|_, cx| st.session.update(cx, |x, cx| x.sign_out("", cx)));
+    t.run();
+    t.wait(2_000);
+    assert_eq!(s(&t.cx.update(|_, cx| w::ask_props(cx)), "title"), "Sign out without saving?");
+    t.cx.update(|window, cx| assert!(w::ask_pick("Stay", window, cx)));
+    t.run();
+    assert!(t.cx.update(|_, cx| st.session.read(cx).signed_in()));
+    // The server back: saved, and it quits without asking.
+    t.mode(Mode::Up);
+    go(&mut t);
+    assert_eq!((quit.get(), t.has("f1"), t.unsaved()), (3, is("Pair 2", 5), false));
 }
 
 // ─── Leaving (2, 3) ───

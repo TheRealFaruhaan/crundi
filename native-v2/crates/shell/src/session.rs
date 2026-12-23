@@ -37,6 +37,10 @@ pub struct Session {
     /// Signing in through the browser: the code to compare with the page's ("" none).
     pub oauth_code: String,
     oauth_cancel: Option<Arc<AtomicBool>>,
+    /// Open while this sign-in is the current one: its Api stores the
+    /// tokens it renews only through it (shut at sign-out, so a late renewal
+    /// never writes over the next person's).
+    tokens_gate: Option<TokenGate>,
     /// The project to open after sign-in (the saved one).
     pub want_project: String,
     /// The start-up screen has been up a while: its note says so (1.5 s).
@@ -420,7 +424,9 @@ impl Session {
             s.who = keep.clone();
         });
         self.who = who;
-        let api = Api::new(&base, tokens, |t| store::update(|s| s.refresh_token = t.refresh.clone()));
+        let gate = TokenGate::default();
+        let api = Api::new(&base, tokens, gate.writer(|t| store::update(|s| s.refresh_token = t.refresh.clone())));
+        if let Some(old) = self.tokens_gate.replace(gate) { old.shut(); }
         // The live link's one channel to the UI thread (the hub takes what is
         // waiting once per frame).
         let (tx, rx) = futures::channel::mpsc::unbounded();
@@ -449,6 +455,7 @@ impl Session {
             return;
         }
         let (api, live) = (self.api.take(), self.live.take());
+        if let Some(g) = self.tokens_gate.take() { g.shut(); }
         if let Some(l) = live { l.stop(); }
         self.events = None;
         if let (Some(api), true) = (api, why.is_empty()) {
@@ -639,10 +646,24 @@ pub fn open_url(url: &str) -> Result<(), String> {
     }
 }
 
+/// One sign-in's say over the stored tokens: open until it ends. The
+/// check and the write are one step under its lock, so a renewal that is
+/// writing finishes before a sign-out goes on, and none starts after.
+#[derive(Clone)]
+struct TokenGate(Arc<std::sync::Mutex<bool>>);
+impl Default for TokenGate { fn default() -> Self { TokenGate(Arc::new(std::sync::Mutex::new(true))) } }
+impl TokenGate {
+    fn writer(&self, write: impl Fn(&api::Tokens) + Send + Sync + 'static) -> impl Fn(&api::Tokens) + Send + Sync + 'static {
+        let g = self.0.clone();
+        move |t| { let open = g.lock().unwrap_or_else(|p| p.into_inner()); if *open { write(t); } }
+    }
+    fn shut(&self) { *self.0.lock().unwrap_or_else(|p| p.into_inner()) = false; }
+}
+
 /// A sign-in call's failure in the web's words.
 fn web_error(e: ApiError, fallback: &str) -> String {
     match e {
-        ApiError::Net(m) => format!("Could not reach the server: {m}"),
+        ApiError::Net(_) => crundi_core::reach::SIGN_IN.to_string(),
         ApiError::Status(_, m) if !m.is_empty() => m,
         _ => fallback.to_string(),
     }
@@ -652,7 +673,7 @@ fn st(v: &Value, k: &str) -> String { v.get(k).and_then(|x| x.as_str()).unwrap_o
 
 #[cfg(test)]
 mod tests {
-    use super::{add_keeper, api, collab_who, let_go, name_for, quit_then, store, Api, Keeper, Session, LEAVE_WAIT};
+    use super::{add_keeper, api, collab_who, let_go, name_for, quit_then, store, Api, Keeper, Session, TokenGate, LEAVE_WAIT};
     use gpui::{App, AppContext as _, TestAppContext};
     use serde_json::Value;
     use std::{cell::Cell, rc::Rc};
@@ -769,5 +790,27 @@ mod tests {
         cx.update(|cx| s.update(cx, |s, cx| s.sign_out("Your sign-in ended. Sign in again.", cx)));
         assert!(!cx.update(|cx| s.read(cx).signed_in()));
         assert!(dialog(cx).is_null());
+    }
+
+    /// A signed-out Api stores no tokens: a renewal that comes after the
+    /// sign-out (the logout call's own, a request still out) cannot write
+    /// its refresh token over the stored one, the next person's maybe.
+    #[gpui::test]
+    fn a_signed_out_api_stores_no_tokens(cx: &mut TestAppContext) {
+        use std::sync::{Arc, Mutex};
+        let tok = |r: &str| api::Tokens { access: "a".into(), refresh: r.into(), expires_at: std::time::Instant::now() };
+        let stored: Arc<Mutex<Vec<String>>> = Arc::default();
+        let gate = TokenGate::default();
+        let w = { let st = stored.clone(); gate.writer(move |t| st.lock().unwrap().push(t.refresh.clone())) };
+        w(&tok("r1"));
+        let s = cx.update(|cx| cx.new(|_| Session { api: Some(Api::new("http://127.0.0.1:9", tok("r0"), |_| {})), who: "owner".into(), tokens_gate: Some(gate.clone()), hold: true, ..Default::default() }));
+        cx.update(|cx| s.update(cx, |s, cx| s.sign_out("Your sign-in ended. Sign in again.", cx)));
+        assert!(!cx.update(|cx| s.read(cx).signed_in()));
+        w(&tok("r2"));
+        assert_eq!(*stored.lock().unwrap(), vec!["r1".to_string()], "after the sign-out the old sign-in writes nothing");
+        let next = TokenGate::default();
+        let w2 = { let st = stored.clone(); next.writer(move |t| st.lock().unwrap().push(t.refresh.clone())) };
+        w2(&tok("n1"));
+        assert_eq!(stored.lock().unwrap().last().map(String::as_str), Some("n1"), "the next sign-in's own renewals are stored");
     }
 }
