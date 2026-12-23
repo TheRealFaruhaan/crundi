@@ -107,14 +107,14 @@ pub fn open_for(stores: &Stores, alias: &str, place: w::Placement, cx: &mut App)
 }
 
 /// `Project ▾`: the switcher, under it ("Switch project").
-pub fn open_switcher(stores: &Stores, place: w::Placement, cx: &mut App) {
+pub fn open_switcher(stores: &Stores, place: w::Placement, closed: Option<std::rc::Rc<dyn Fn(&mut Window, &mut App)>>, cx: &mut App) {
     let p = stores.projects.read(cx);
     let list: Vec<(String, String)> = p.list.iter().map(|x| (x.alias.clone(), x.name.clone())).collect();
     let open = p.open.clone();
     let (title, line) = p.list.iter().find(|x| x.alias == open).map(|x| (x.name.clone(), crundi_core::project::line(&x.name, &x.facts, false))).unwrap_or_else(|| ("Projects".into(), String::new()));
     let rows = switcher_rows(&list, &open, p.collaborator(), p.mode != "single", can_icon(cx));
     let s = stores.clone();
-    w::open_menu(cx, place, menu_rows(&title, &line, &rows), opts("shl-proj"), move |id, window, cx| act(&s, &open, &id, window, cx));
+    w::open_menu(cx, place, menu_rows(&title, &line, &rows), w::MenuOpts { closed, ..opts("shl-proj") }, move |id, window, cx| act(&s, &open, &id, window, cx));
 }
 
 /// Remove a project (removeProject), asked first: "Remove Atlas?", its files stay.

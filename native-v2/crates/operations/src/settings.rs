@@ -1498,7 +1498,7 @@ pub fn fold(key: &'static str, title: &str, open: bool, body: impl FnOnce() -> A
 fn fold_head(key: &'static str, title: &str, open: bool) -> Stateful<Div> {
     div().id(eid("set-fold", key)).flex().items_center().gap(T::SP_8).px(T::SP_16).py(T::SP_12).cursor_pointer()
         .text_color(T::text()).hover(|d| d.text_color(T::accent()))
-        .child(div().flex_1().min_w_0().text_size(T::TEXT_14).font_weight(T::W_MEDIUM).child(title.to_string()))
+        .child({ let t: SharedString = title.to_string().into(); div().relative().flex_1().min_w_0().text_size(T::TEXT_14).font_weight(T::W_MEDIUM).child(t.clone()).child(w::find::mark(t)) })
         .child(w::icon(if open { IconName::ChevronDown } else { IconName::ChevronRight }, T::ICON_SM))
         .on_click(move |_, _, cx| { let on = !is_open(cx, key); set_open(cx, key, on); })
 }

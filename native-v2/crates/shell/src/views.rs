@@ -179,9 +179,11 @@ impl Shell {
             // The mark, Cru's way in, at the bar's left (8.1).
             .child(t.cru.clone().cached(s().flex_none().h_full().w(wm)))
             .child(t.bar.clone().cached(s().flex_1().min_w_0().h_full()))
-            .child(t.pill.clone().cached(s().flex_none().h_full().w(wp)))
+            // Push, Ask to merge, Telegram offline; things waiting; the meters' place; a line; the connection.
             .child(t.right.clone().cached(s().flex_none().h_full().w(wr)))
             .child(t.appr.clone().cached(s().flex_none().h_full().w(wa)))
+            .child(t.pill.clone().cached(s().flex_none().h_full().w(wp)))
+            .child(div().flex_none().self_center().ml(T::S_2).w(px(1.)).h(T::S_4).bg(T::line()))
             .child(t.conn.clone().cached(s().flex_none().h_full().w(wc)))
             .child(t.win.clone().cached(s().flex_none().h_full().w(ww)))
             .child(t.line.clone().cached(s().absolute().left_0().right_0().bottom_0().h(T::SP_2)))
@@ -314,6 +316,8 @@ pub fn driver_state(stores: &Stores, cx: &App) -> Value {
         "presence": crate::presence::props(cx),
         "jump": crate::jump::props(cx),
         "tabsFold": crate::tabs::fold_props(),
+        // The top bar's fold by fit (8.1): its step, what it needs and has.
+        "topFit": cx.try_global::<crate::top::TopFitH>().map(|h| h.0.read(cx).props()),
         // An open context menu (the project's, the switcher, More).
         "shellMenu": w::menu_props(cx),
         "tgBadge": tg_badge(&u.tg).map(|t| t.0),

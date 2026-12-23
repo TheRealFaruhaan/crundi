@@ -31,6 +31,8 @@ pub mod slots;
 pub(crate) mod tabs;
 // The top bar's leaves.
 mod top;
+// The top bar's fold by fit, for the pieces that fold (the chips, the meters, the connection).
+pub use top::{fold_saves, top_fit, top_fold, TopFit};
 pub mod usage;
 // Filled by P1b (docs/build/redesign-8.md section 10): the usage history,
 // the project's icon, the notices.
@@ -102,7 +104,7 @@ pub fn register_top_overlay(cx: &mut App, v: AnyView) { cx.default_global::<TopO
 /// Cru live (listening, thinking, talking) and its unread reports. An
 /// entity the TopBar observes: it redraws only when this changed.
 #[derive(Clone, Default, PartialEq)]
-pub struct CruMark { pub live: bool, pub unread: i64 }
+pub struct CruMark { pub live: bool, pub unread: i64, pub float: bool }
 struct CruMarkHandle(Entity<CruMark>);
 impl Global for CruMarkHandle {}
 pub fn cru_mark(cx: &mut App) -> Entity<CruMark> {
@@ -111,9 +113,14 @@ pub fn cru_mark(cx: &mut App) -> Entity<CruMark> {
     cx.set_global(CruMarkHandle(e.clone()));
     e
 }
-pub fn set_cru_mark(cx: &mut App, live: bool, unread: i64) {
-    let m = CruMark { live, unread };
+/// Cru floating from the mark (the web's is-float: a 1 px ring on it).
+pub fn set_cru_float(cx: &mut App, float: bool) {
     let e = cru_mark(cx);
+    if e.read(cx).float != float { e.update(cx, |x, cx| { x.float = float; cx.notify(); }); }
+}
+pub fn set_cru_mark(cx: &mut App, live: bool, unread: i64) {
+    let e = cru_mark(cx);
+    let m = CruMark { live, unread, float: e.read(cx).float };
     if *e.read(cx) != m { e.update(cx, |x, cx| { *x = m; cx.notify(); }); }
 }
 
@@ -308,7 +315,7 @@ pub fn init(cx: &mut App) -> Stores {
                 "remove-project" => project_menu::remove(stores, &a(0), window, cx),
                 // The project's menu as a right-click on its rail item opens it, and the switcher (Project ▾).
                 "project-menu" => project_menu::open_for(stores, &a(0), crundi_widgets::Placement::At(point(px(240.), px(120.))), cx),
-                "switcher" => project_menu::open_switcher(stores, crundi_widgets::Placement::At(point(px(80.), T_TOP)), cx),
+                "switcher" => project_menu::open_switcher(stores, crundi_widgets::Placement::At(point(px(80.), T_TOP)), None, cx),
                 _ => return None,
             }
             Some(serde_json::json!({ "ok": true }))

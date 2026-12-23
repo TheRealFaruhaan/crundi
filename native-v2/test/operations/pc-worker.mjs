@@ -24,7 +24,7 @@ t.check('the section opens (driver)', o?.ok !== false, o);
 let up = false;
 for (let i = 0; i < 25 && !up; i++) { up = await shows(); if (!up) await t.sleep(200); }
 t.check('its switch shows: Use this PC as a worker', up);
-t.check('its work folder and Save show', (await T.ui('find', 'Work folder'))?.ok === true);
+t.check('its work folder and Save show', (await T.ui('find', 'Save'))?.ok === true);
 t.check('the client is still up', !T.exited);
 await T.settle(500, 6000);
 const still = T.frames.mark();

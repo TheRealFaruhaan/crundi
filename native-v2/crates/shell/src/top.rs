@@ -10,7 +10,7 @@ use crundi_theme::{IconName, T};
 use crundi_widgets as w;
 use gpui::{prelude::FluentBuilder as _, *};
 use serde_json::json;
-use std::sync::Arc;
+use std::{cell::Cell, rc::Rc, sync::Arc};
 
 /// A usage label at `at` (0-1) of its row: just after the fill's end, or
 /// past 85% just inside it; on the row's top (usage) or bottom (time) edge.
@@ -56,13 +56,129 @@ impl Render for UsageRows {
             }
         }
         // One paint layer (w::layer): the bar is replayed every frame.
-        w::layer(div().relative().size_full().bg(T::bg_secondary()).border_b_1().border_color(T::border()).child(rows))
+        w::layer(div().relative().size_full().bg(T::bg0()).border_b_1().border_color(T::line()).child(rows))
     }
 }
 
-/// The mark and the project ("/ No project" when none is open), then a
-/// panel's chips at the right (the "chips" top item, Operations').
-pub struct TopBar { stores: Stores, shown: (String, Option<Arc<Image>>), chips: Vec<Slot>, _subs: Vec<Subscription> }
+/// The shell's own sizes (shell.css 28 to 130) until the theme has them
+/// (`SHL_*`, redesign-8.md 6.1).
+const MARK_BOX: Pixels = px(36.);
+const MARK_HEAD: Pixels = px(26.);
+const MARK_R: Pixels = px(10.);
+const WHERE_MIN: Pixels = px(152.);
+const NAME_MIN: Pixels = px(36.);
+const SEARCH_W: Pixels = px(320.);
+const SEARCH_MIN: Pixels = px(120.);
+/// Under this window width the jump search goes (`.shl-search`, 1179).
+const SEARCH_FROM: Pixels = px(1180.);
+const WIN_W: Pixels = px(36.);
+
+// ─── The fold by fit (8.1; shlTopFit, W 2886 to 2940) ───
+
+/// What the bar needs at each step 0 to 6, from what it needs at step `at`
+/// (`need`) and what each step gives back (`saves[n]`, 1 to 6): a step past
+/// `at` takes its room off, one up to `at` puts it back.
+pub fn step_widths(need: f32, at: usize, saves: &[f32; 7]) -> Vec<f32> {
+    (0..=crundi_core::fit::TOP_STEPS).map(|i| {
+        let back: f32 = (i + 1..=at).map(|j| saves[j]).sum();
+        let off: f32 = (at + 1..=i).map(|j| saves[j]).sum();
+        need + back - off
+    }).collect()
+}
+
+/// The top bar's step (`shl-top--f1` to `f6`): what the bar needs at the
+/// step it is at and the room it has (the window's width), both measured
+/// once it is laid out, never before; and what each step gives back, said
+/// by the piece that folds (`saves`). Notifies only when the step changes:
+/// the pieces that fold redraw then, and nothing else.
+#[derive(Default)]
+pub struct TopFit { step: usize, saves: [f32; 7], need: Option<(f32, f32)>, seen: Option<(f32, f32)> }
+
+impl TopFit {
+    pub fn step(&self) -> usize { self.step }
+    pub fn fold(&self) -> crundi_core::fit::TopFold { crundi_core::fit::TopFold::at(self.step) }
+
+    /// A measurement at the current step; true when the step changed.
+    pub fn measured(&mut self, need: f32, room: f32) -> bool {
+        if self.seen == Some((need, room)) { return false; }
+        self.seen = Some((need, room));
+        self.need = Some((need, room));
+        self.refit()
+    }
+
+    /// Step `n` gives back `w` (0: it changes nothing now); true when the step changed.
+    pub fn saves(&mut self, n: usize, w: f32) -> bool {
+        if n == 0 || n > crundi_core::fit::TOP_STEPS || (self.saves[n] - w).abs() < 0.5 { return false; }
+        self.saves[n] = w;
+        self.refit()
+    }
+
+    fn refit(&mut self) -> bool {
+        let Some((need, room)) = self.need else { return false };
+        let widths = step_widths(need, self.step, &self.saves);
+        let s = crundi_core::fit::top_step(&widths, room);
+        if s == self.step { return false; }
+        // Until it is measured there, what it needs at the new step is foreseen.
+        self.need = Some((widths[s], room));
+        self.step = s;
+        true
+    }
+
+    pub fn props(&self) -> serde_json::Value {
+        json!({ "step": self.step, "need": self.need.map(|n| n.0), "room": self.need.map(|n| n.1), "saves": self.saves })
+    }
+}
+
+pub(crate) struct TopFitH(pub(crate) Entity<TopFit>);
+impl Global for TopFitH {}
+
+pub fn top_fit(cx: &mut App) -> Entity<TopFit> {
+    if let Some(h) = cx.try_global::<TopFitH>() { return h.0.clone(); }
+    let e = cx.new(|_| TopFit::default());
+    cx.set_global(TopFitH(e.clone()));
+    e
+}
+
+/// The top bar's folds now (for a piece that folds: the chips, the meters,
+/// the connection, Telegram). Observe `top_fit` to hear a change.
+pub fn top_fold(cx: &App) -> crundi_core::fit::TopFold {
+    cx.try_global::<TopFitH>().map(|h| h.0.read(cx).fold()).unwrap_or_default()
+}
+
+/// Step `n` gives back `w` (a piece's width with its gap), told after the draw.
+pub fn fold_saves(n: usize, w: Pixels, cx: &mut App) {
+    let e = top_fit(cx);
+    let w = f32::from(w);
+    if (e.read(cx).saves[n.min(6)] - w).abs() < 0.5 { return; }
+    cx.defer(move |cx| e.update(cx, |f, cx| if f.saves(n, w) { cx.notify(); }));
+}
+
+/// Where each part of the bar's left was last laid out (for the fit).
+#[derive(Default, Clone, Copy)]
+struct Parts { place: Option<Bounds<Pixels>>, name: Option<Bounds<Pixels>>, search: Option<Bounds<Pixels>>, fill: Option<Bounds<Pixels>>, chips: Option<Bounds<Pixels>> }
+
+/// A probe over its parent: its bounds into `parts` as it is laid out.
+fn probe(parts: &Rc<Cell<Parts>>, put: fn(&mut Parts, Bounds<Pixels>)) -> impl IntoElement {
+    let p = parts.clone();
+    canvas(move |b, _, _| { let mut v = p.get(); put(&mut v, b); p.set(v); }, |_, _, _, _| {}).absolute().inset_0()
+}
+
+/// What the bar needs (at its step) and has, from its parts: the left's
+/// content with the name at its least (36, the place at 152), the search at
+/// its least, no spare room; and the leaves at the right as they are.
+fn bar_need(p: &Parts, row: Bounds<Pixels>, vw: Pixels) -> Option<(f32, f32)> {
+    let (place, name, fill) = (p.place?, p.name?, p.fill?);
+    let right = [Some(place), p.search, Some(fill), p.chips].into_iter().flatten().map(|b| b.right()).fold(row.left(), |a, b| a.max(b));
+    let place_least = WHERE_MIN.max(place.size.width - name.size.width + NAME_MIN);
+    let give = (place.size.width - place_least).max(px(0.)) + p.search.map(|s| (s.size.width - SEARCH_MIN).max(px(0.))).unwrap_or(px(0.));
+    let need = (right - row.left()) - fill.size.width - give + (vw - row.size.width);
+    Some((f32::from(need).round(), f32::from(vw).round()))
+}
+
+/// `crundi / Project ▾` (the switcher), the jump search, the spare room
+/// (the Shell's: it drags the window) and a panel's chips at the right (the
+/// "chips" top item). It measures itself for the fold by fit (TopFit).
+pub struct TopBar { stores: Stores, shown: (String, Option<Arc<Image>>), chips: Vec<Slot>, menu_open: bool, parts: Rc<Cell<Parts>>, told: Rc<Cell<Option<(f32, f32)>>>, _subs: Vec<Subscription> }
 
 impl TopBar {
     pub(crate) fn new(stores: Stores, cx: &mut Context<Self>) -> Self {
@@ -76,7 +192,15 @@ impl TopBar {
         let chips: Vec<Slot> = slots::top_items(cx).into_iter().filter(|s| s.name == "chips").collect();
         subs.extend(slots::observe_slots(&chips, cx));
         let shown = of(stores.projects.read(cx));
-        TopBar { stores, shown, chips, _subs: subs }
+        TopBar { stores, shown, chips, menu_open: false, parts: Rc::default(), told: Rc::default(), _subs: subs }
+    }
+
+    fn switcher(&mut self, at: Bounds<Pixels>, cx: &mut Context<Self>) {
+        let me = cx.entity().downgrade();
+        self.menu_open = true;
+        cx.notify();
+        let closed: Rc<dyn Fn(&mut Window, &mut App)> = Rc::new(move |_, cx| { let _ = me.update(cx, |t, cx| if t.menu_open { t.menu_open = false; cx.notify(); }); });
+        crate::project_menu::open_switcher(&self.stores, w::Placement::Below(at), Some(closed), cx);
     }
 }
 
@@ -85,24 +209,59 @@ impl Render for TopBar {
         crundi_core::driver::rendered("top-bar");
         let (name, picon) = self.shown.clone();
         let chips: Vec<AnyElement> = self.chips.iter().filter_map(|s| (s.draw)(window, cx)).collect();
-        // (The mark is Cru's leaf, just before this one.)
-        w::layer(div().flex().size_full().min_w_0().items_center().gap(T::SP_12).pl(T::SP_8).overflow_hidden()
-            .child(div().text_color(T::text_muted()).child("/"))
-            .children(picon.map(w::project_icon))
-            // Project ▾: the switcher, under it (project_menu.rs).
-            .child({
-                let anchor = w::Anchor::of("shl-proj", window, cx);
-                let a2 = anchor.clone();
-                div().id("shl-proj").relative().flex().items_center().gap(T::S_1).min_w_0().cursor_pointer().text_color(T::text_secondary()).hover(|s| s.text_color(T::text()))
-                    .child(div().id("current-project").min_w_0().truncate().child(if name.is_empty() { "No project".to_string() } else { name }))
-                    .child(div().flex_none().text_size(T::TEXT_12).child(IconName::ChevronDown))
-                    .child(anchor.measure())
-                    .tooltip(w::tooltip("Switch project"))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(move |this, _, _, cx| crate::project_menu::open_switcher(&this.stores, w::Placement::Below(a2.bounds()), cx)))
-            })
-            .child(div().flex_1())
-            .children(chips))
+        let wide = window.viewport_size().width >= SEARCH_FROM;
+        self.parts.set(Parts::default());
+        let parts = self.parts.clone();
+        let anchor = w::Anchor::of("shl-proj", window, cx);
+        let a2 = anchor.clone();
+        // crundi / Project ▾ (.shl-where; the name is cut last).
+        let place = div().relative().flex().flex_none().items_center().gap(T::SP_6).min_w(WHERE_MIN).overflow_hidden()
+            .child(div().flex_none().text_size(T::TX).font_weight(T::W_500).text_color(T::t1()).child("crundi"))
+            .child(div().flex_none().text_color(T::t3()).child("/"))
+            .child(div().id("shl-proj").relative().flex().items_center().gap(T::SP_6).min_w_0().h(T::H_SM).px(T::SP_6).rounded(T::R_CTL).cursor_pointer()
+                .text_size(T::TX).font_weight(T::W_500).text_color(T::t1())
+                .when(self.menu_open, |d| d.bg(T::bg3())).when(!self.menu_open, |d| d.hover(|s| s.bg(T::bg2())))
+                .children(picon.map(w::project_icon))
+                .child(div().id("current-project").relative().min_w(NAME_MIN).truncate().child(if name.is_empty() { "No project".to_string() } else { name })
+                    .child(probe(&parts, |p, b| p.name = Some(b))))
+                .child(div().flex_none().text_color(T::t3()).child(w::icon(IconName::ChevronDown, T::IC)))
+                .child(anchor.measure())
+                .child(w::find::label_mark("Switch project"))
+                .tooltip(w::tooltip("Switch project"))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(cx.listener(move |this, _, _, cx| this.switcher(a2.bounds(), cx))))
+            .child(probe(&parts, |p, b| p.place = Some(b)));
+        let stores = self.stores.clone();
+        // The jump search (.shl-search): it opens the jump list; gone under 1180.
+        let search = wide.then(|| {
+            let mut d = div().id("shl-search").relative().flex().items_center().gap(T::S_2).flex_basis(SEARCH_W).min_w(SEARCH_MIN).ml(T::S_4)
+                .h(T::H_SM).pl(T::S_3).pr(T::S_1).rounded(T::R_CTL).border_1().border_color(T::line()).bg(T::bg1()).cursor_pointer()
+                .text_size(T::TX_META).text_color(T::t3()).hover(|s| s.bg(T::bg2()).border_color(T::line_2()))
+                .child(w::icon(IconName::Search, T::IC))
+                .child(div().flex_1().min_w_0().truncate().child("Jump to a panel, card or chat"))
+                .child(w::kbd("Ctrl K"))
+                .child(w::find::label_mark("Jump to a panel, card or chat"))
+                .child(probe(&parts, |p, b| p.search = Some(b)))
+                .tooltip(w::tooltip("Jump to a panel, card or chat"))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(move |_, _, cx| crate::jump::open(&stores, cx));
+            // It gives way before the name (flex-shrink 400 against 1).
+            d.style().flex_shrink = Some(400.);
+            d
+        });
+        let fill = div().relative().flex_1().min_w_0().h_full().child(probe(&parts, |p, b| p.fill = Some(b)));
+        let chips = (!chips.is_empty()).then(|| div().relative().flex().flex_none().items_center().gap(T::SP_6).children(chips).child(probe(&parts, |p, b| p.chips = Some(b))));
+        // Last: everything above is laid out; what the bar needs goes to the fit.
+        let (p3, told) = (parts.clone(), self.told.clone());
+        let measure = canvas(move |row, window, cx| {
+            let Some(m) = bar_need(&p3.get(), row, window.viewport_size().width) else { return };
+            if told.get() == Some(m) { return; }
+            told.set(Some(m));
+            let e = top_fit(cx);
+            cx.defer(move |cx| e.update(cx, |f, cx| if f.measured(m.0, m.1) { cx.notify(); }));
+        }, |_, _, _, _| {}).absolute().inset_0();
+        w::layer(div().relative().flex().size_full().min_w_0().items_center().gap(T::S_2).overflow_hidden()
+            .child(place).children(search).child(fill).children(chips).child(measure))
     }
 }
 
@@ -132,7 +291,7 @@ impl Render for UsagePill {
             v.get("fetchedAt").and_then(|f| f.as_str()).and_then(crundi_core::time::parse_iso).map(|f| now - f).unwrap_or(at.elapsed().as_secs_f64())
         });
         let stores = self.stores.clone();
-        let pill = age.map(|age| div().pl(T::SP_12).child(w::tip(
+        let pill = age.map(|age| div().pl(T::S_2).child(w::tip(
             w::status_pill("usage-updated", Some(IconName::ChartBar), crate::usage::ago(age), w::PillTone::Neutral)
                 .on_click(move |_, window, cx| { registry::run_action(&stores, "open-usage", window, cx); }),
             format!("Claude usage updated {} · click for history chart", local_time(age)))));
@@ -149,17 +308,22 @@ pub struct TopRight {
     collab: bool,
     pushing: bool,
     merging: bool,
+    /// The fold by fit took the pill (step 5; the popover still says it).
+    tg_folded: bool,
     _subs: Vec<Subscription>,
 }
 
 impl TopRight {
     pub(crate) fn new(stores: Stores, cx: &mut Context<Self>) -> Self {
+        let fit = top_fit(cx);
         let subs = vec![
-            // Usage ticks each minute: only Telegram's status redraws this.
+            // Only Telegram's status redraws this (not every sample).
             cx.observe(&stores.usage, |this: &mut Self, u, cx| { let t = u.read(cx).tg.clone(); if t != this.tg { this.tg = t; cx.notify(); } }),
             cx.observe(&stores.projects, |this: &mut Self, p, cx| { let c = p.read(cx).collaborator(); if c != this.collab { this.collab = c; cx.notify(); } }),
+            // The fold's step 5 hides the pill.
+            cx.observe(&fit, |this: &mut Self, f, cx| { let t = f.read(cx).fold().telegram; if t != this.tg_folded { this.tg_folded = t; cx.notify(); } }),
         ];
-        TopRight { stores, tg: None, collab: false, pushing: false, merging: false, _subs: subs }
+        TopRight { stores, tg: None, collab: false, pushing: false, merging: false, tg_folded: false, _subs: subs }
     }
 
     /// Push your branch (collabPush).
@@ -210,16 +374,23 @@ impl Render for TopRight {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered("top-right");
         // (A collaborator has no reason to see the owner's bot.)
-        let tg = tg_badge(&self.tg).filter(|_| !self.collab).map(|(label, on)| w::tip(w::status_pill("tg-badge", None, label, if on { w::PillTone::Connected } else { w::PillTone::Disconnected }), "Telegram: offline"));
+        let tg = tg_badge(&self.tg).filter(|_| !self.collab);
+        if tg.is_none() { fold_saves(5, px(0.), cx); }
+        // Telegram offline (.shl-tg): what step 5 gives back is its width and the gap.
+        let tg = tg.filter(|_| !self.tg_folded).map(|(label, _)| w::tip(div().id("tg-badge").relative().flex().flex_none().items_center().h(T::H_PILL).px(T::S_2).rounded(T::R_CTL)
+            .bg(T::warn_dim()).text_color(T::warn()).text_size(T::TX_META).font_weight(T::W_500).whitespace_nowrap()
+            .child(SharedString::from(label.clone())).child(w::find::mark(label))
+            .child(canvas(|b, _, cx| fold_saves(5, b.size.width + T::S_2, cx), |_, _, _, _| {}).absolute().inset_0()),
+            "The Telegram bot is set up but not connected"));
         let collab = self.collab;
-        let push = collab.then(|| w::tip(w::topbar_act("collab-push", IconName::Upload, "Push", self.pushing)
-            .when(!self.pushing, |d| d.on_click(cx.listener(|this, _, _, cx| this.push(cx)))), "Push your branch so the owner can see it"));
-        let merge = collab.then(|| w::tip(w::topbar_act("collab-merge", IconName::GitMerge, "Ask to merge", self.merging)
-            .when(!self.merging, |d| d.on_click(cx.listener(|this, _, window, cx| this.ask_merge(window, cx)))), "Ask the owner to merge your branch"));
+        let push = collab.then(|| if self.pushing { w::busy("collab-push", "Push", w::Kind::Default, w::Ctl::Small).into_any_element() } else {
+            w::small_button("collab-push", "Push", Some(IconName::Upload), w::Kind::Default).tooltip("Push your branch so the owner can see it").on_click(cx.listener(|this, _, _, cx| this.push(cx))).into_any_element() });
+        let merge = collab.then(|| if self.merging { w::busy("collab-merge", "Ask to merge", w::Kind::Default, w::Ctl::Small).into_any_element() } else {
+            w::small_button("collab-merge", "Ask to merge", Some(IconName::GitBranch), w::Kind::Default).tooltip("Ask the owner to merge your branch").on_click(cx.listener(|this, _, window, cx| this.ask_merge(window, cx))).into_any_element() });
         let any = tg.is_some() || push.is_some();
         // One paint layer (w::layer): replayed every frame.
-        w::layer(measured("right", div().flex().items_center().gap(T::SP_12).when(any, |d| d.pl(T::SP_12))
-            .children(tg).children(push).children(merge)))
+        w::layer(measured("right", div().flex().items_center().gap(T::S_2).when(any, |d| d.pl(T::S_2))
+            .children(push).children(merge).children(tg)))
     }
 }
 
@@ -244,17 +415,20 @@ impl CruButton {
 impl Render for CruButton {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered("cru-mark");
-        let logo = div().flex_none().child(w::brand_mark_with(T::BRAND_HEAD, true));
-        if self.collab { return measured("cru", div().pl(T::SP_16).child(logo)); }
+        // The 36 square in a column as wide as the rail (.shl-mark: 8 either side).
+        let sq = || div().relative().flex().flex_none().items_center().justify_center().size(MARK_BOX).rounded(MARK_R).child(w::brand_head(MARK_HEAD));
+        if self.collab { return measured("cru", div().px(T::S_2).child(sq())); }
         let stores = self.stores.clone();
         let m = self.mark.read(cx).clone();
         let tip: SharedString = if m.unread > 0 { format!("Talk to Cru ({} unread)", m.unread).into() } else { "Talk to Cru".into() };
-        let cru = div().id("cru").relative().flex_none().flex().items_center().p(T::SP_4).rounded(T::R_CONTROL).cursor_pointer()
-            .hover(|s| s.bg(T::bg_hover())).active(|s| s.bg(T::bg_tertiary()))
-            .child(logo)
+        let cru = sq().id("cru").cursor_pointer()
+            // Cru open: bg3; floating from the mark: a 1 px ring in Cru's listening colour.
+            .when(m.live, |d| d.bg(T::bg3())).when(!m.live, |d| d.hover(|s| s.bg(T::bg2())))
+            .when(m.float, |d| d.border_1().border_color(T::cru_listen()))
             // Where the mark is: Cru's screen opens under it (cru_anchor).
             .child(canvas(|b, _, cx| crate::set_cru_anchor(cx, b), |_, _, _, _| {}).absolute().inset_0())
-            .when(m.unread > 0, |d| d.child(w::layer(w::dot(T::sky()).absolute().top(px(1.)).right(px(1.)).border_2().border_color(T::bg_secondary()))))
+            .when(m.unread > 0, |d| d.child(w::layer(div().absolute().top(T::S_1).right(T::S_1).size(px(6.)).rounded_full().bg(T::cru_listen()).border_2().border_color(T::bg0()))))
+            .child(w::find::label_mark(tip.clone()))
             .tooltip(w::tooltip(tip))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |this, _, window, cx| { this.cru_hover += 1; registry::run_action(&stores, "cru", window, cx); }))
@@ -269,7 +443,7 @@ impl Render for CruButton {
                     let _ = this.update_in(cx, |this, window, cx| if this.cru_hover == n { registry::run_action(&stores, "cru-hover", window, cx); });
                 }).detach();
             }));
-        measured("cru", div().pl(T::SP_12).child(cru))
+        measured("cru", div().px(T::S_2).child(cru))
     }
 }
 
@@ -291,17 +465,59 @@ impl Render for Approvals {
         let appr: Vec<AnyElement> = if self.collab { vec![] } else { self.appr.iter().filter_map(|s| (s.draw)(window, cx)).collect() };
         let appr: Vec<AnyElement> = appr.into_iter().map(|el| div().relative().flex_none().child(el).into_any_element()).collect();
         let any = !appr.is_empty();
-        w::layer(measured("appr", div().flex().items_center().gap(T::SP_12).when(any, |d| d.pl(T::SP_12)).children(appr)))
+        w::layer(measured("appr", div().flex().items_center().gap(T::S_2).when(any, |d| d.pl(T::S_2)).children(appr)))
     }
 }
 
-/// Minimise, maximise, close (the web's #win-controls).
+/// Minimise, maximise, close (the web's #win-controls, .shl-win): 36 wide, `t2`.
 pub struct WinButtons;
 impl Render for WinButtons {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        w::layer(measured("win", div().flex().items_center().gap(T::SP_12).pl(T::SP_12).pr(T::SP_4)
-            .child(w::icon_button("win-min", IconName::Minus, "Minimize").on_click(|_, window, _| window.minimize_window()))
-            .child(w::icon_button("win-max", IconName::Square, "Maximize").on_click(|_, window, _| crate::winctl::toggle_maximize(window)))
-            .child(w::icon_button("win-close", IconName::X, "Close").on_click(|_, window, cx| crate::close_window(window, cx)))))
+        let b = |id: &'static str, i: IconName, tip: &'static str| w::icon_button(id, i, tip).w(WIN_W).text_color(T::t2());
+        w::layer(measured("win", div().flex().items_center().gap(T::S_05).ml(T::S_1).pr(T::S_2)
+            .child(b("win-min", IconName::Minus, "Minimize").on_click(|_, window, _| window.minimize_window()))
+            .child(b("win-max", IconName::Square, "Maximize").on_click(|_, window, _| crate::winctl::toggle_maximize(window)))
+            .child(b("win-close", IconName::X, "Close").on_click(|_, window, cx| crate::close_window(window, cx)))))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{step_widths, TopFit};
+
+    #[test]
+    fn the_fold_steps_from_what_the_bar_needs() {
+        // Only Telegram (step 5, 120) and the chips (step 1, 200) give anything back.
+        let mut saves = [0.0; 7];
+        saves[1] = 200.0;
+        saves[5] = 120.0;
+        assert_eq!(step_widths(1000.0, 0, &saves), vec![1000.0, 800.0, 800.0, 800.0, 800.0, 680.0, 680.0]);
+        // At step 5 the same bar: the steps before put their room back.
+        assert_eq!(step_widths(680.0, 5, &saves), vec![1000.0, 800.0, 800.0, 800.0, 800.0, 680.0, 680.0]);
+
+        let mut f = TopFit::default();
+        // Nothing before it is measured.
+        assert!(!f.saves(5, 120.0));
+        assert!(!f.saves(1, 200.0));
+        assert_eq!(f.step(), 0);
+        // Room for it all: no fold.
+        assert!(!f.measured(1000.0, 1440.0));
+        // A narrower window: the chips fold, and no further than needed.
+        assert!(f.measured(1000.0, 900.0));
+        assert_eq!(f.step(), 1);
+        assert!(f.fold().chips && !f.fold().telegram);
+        // Measured there as foreseen: it stays.
+        assert!(!f.measured(800.0, 900.0));
+        // Narrower still: through to Telegram.
+        assert!(f.measured(800.0, 700.0));
+        assert_eq!(f.step(), 5);
+        // The same measurement again changes nothing.
+        assert!(!f.measured(800.0, 700.0));
+        // Wide again: everything back.
+        assert!(f.measured(680.0, 1440.0));
+        assert_eq!(f.step(), 0);
+        // Too narrow for even the last step: the last step.
+        assert!(f.measured(1000.0, 300.0));
+        assert_eq!(f.step(), 6);
     }
 }

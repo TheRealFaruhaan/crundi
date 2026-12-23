@@ -204,6 +204,32 @@ await snap('tabs-more');
 await d.send({ cmd: 'resize', w: 1440, h: 900 });
 await until('back at 1440: fewer folded', (s) => s.tabsFold && !s.tabsFold.folded.includes('git'), 5000);
 await ui('tab', 'workbench');
+
+// The top bar (8.1): crundi / Project, the jump search (gone under 1180); the fold by fit, measured after the first layout.
+s = await until('the top bar is measured and needs no fold at 1440', (s) => s.topFit?.room === 1440 && s.topFit.step === 0 && s.topFit.need <= s.topFit.room, 5000);
+const jsearch = await ui('find', 'Jump to a panel, card or chat');
+ok('the jump search shows at 1440', jsearch?.ok, jsearch);
+if (jsearch?.ok) {
+  await d.send({ cmd: 'mouse', kind: 'click', x: jsearch.x + jsearch.w / 2, y: jsearch.y + jsearch.h / 2 });
+  await until('a press on it opens the jump list', (s) => s.jump?.open, 3000);
+  await ui('jump-close');
+  await until('it closes', (s) => !s.jump?.open, 3000);
+}
+const pj = await ui('find', 'Switch project');
+ok('Project \u25be is there', pj?.ok, pj);
+if (pj?.ok) {
+  await d.send({ cmd: 'mouse', kind: 'click', x: pj.x + pj.w / 2, y: pj.y + pj.h / 2 });
+  await until('a press on Project \u25be opens the switcher', (s) => s.shellMenu?.items?.[0]?.id === 'pick:demo', 3000);
+  await snap('top-switcher');
+  await d.send({ cmd: 'key', text: 'Escape', mods: [] });
+  await until('Esc closes it', (s) => !s.shellMenu, 3000);
+}
+await d.send({ cmd: 'resize', w: 1024, h: 700 });
+await until('at 1024 the room follows the window', (s) => s.topFit?.room === 1024, 5000);
+ok('under 1180 the jump search is gone', (await ui('find', 'Jump to a panel, card or chat'))?.ok !== true);
+await snap('top-1024');
+await d.send({ cmd: 'resize', w: 1440, h: 900 });
+await until('back at 1440', (s) => s.topFit?.room === 1440, 5000);
 // (The switches above settle: the tabs' badges and the project's data arrive.)
 await sleep(2500);
 

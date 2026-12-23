@@ -195,7 +195,7 @@ impl Render for ConnBadge {
         let (label, tone, tip) = self.conn.read(cx).badge_look();
         let (at, at2) = (self.at.clone(), self.at.clone());
         // (pl: the top bar's gap before it, part of the measured width.)
-        measured("conn", div().pl(T::SP_12).child(div().id("conn-pop").relative().cursor_pointer()
+        measured("conn", div().pl(T::S_2).child(div().id("conn-pop").relative().cursor_pointer()
             .child(w::tip(w::status_pill("conn", None, label, tone), tip))
             .child(canvas(move |b, _, _| at.set(Some(b)), |_, _, _, _| {}).absolute().inset_0())
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
