@@ -40,6 +40,8 @@ Numbered B, so they do not meet D, K or O.
 - **B6, B12**: as recommended; told to the owner on 23 Dec.
 - **B9**: the Tech lead corrects DS in one commit.
 
+**A panel is given its project** (24 Dec, `redesign-8-windows.md` section 6): a store is found by project, a view is given its project, nothing under a panel calls `shell::project(cx)`. A panel may stand in a window of its own while another project is open in the main one. "Is it seen" asks whether its window is **visible**, not whether it is active.
+
 ## 1. What is in it
 
 | Item | Where |

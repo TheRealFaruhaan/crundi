@@ -30,6 +30,8 @@ Numbered K, so they do not meet the numbers of deliveries 3 and 4b, written at t
 
 **Ported on 24 Dec (e987cbfb):** `core/src/flow/{tree,model,route,words,tidy,live,replay}.rs`, `git_lanes.rs`, `git_graph.rs`. A moment's open questions and permissions come from `flow::replay::open_at` (K3). What the journal cannot say, and the replay therefore leaves out: the Director's own requests; whether a permission waited on the person or on a manager; a question asked before the first line the server sends. N5 builds on `flow/tree.rs`, N6 on the rest; neither is written again.
 
+**A panel is given its project** (24 Dec, `redesign-8-windows.md` section 6): a store is found by project, a view is given its project, nothing under a panel calls `shell::project(cx)`. A panel may stand in a window of its own while another project is open in the main one. "Is it seen" asks whether its window is **visible**, not whether it is active.
+
 ## 1. What is in it
 
 | Item | Where |

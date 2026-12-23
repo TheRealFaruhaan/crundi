@@ -26,6 +26,8 @@ In one paragraph: a panel's view can be drawn by another window and keeps everyt
 | **W3** | A window that sticks to the pointer while it is torn off (as a browser's tab) needs `xdg-toplevel-drag-v1`. Mutter has it since 48, GPUI does not, and GNOME Shell 49 crashed with Chrome's use of it, which ends the whole session ([2397256](https://bugzilla.redhat.com/show_bug.cgi?id=2397256), [2399795](https://bugzilla.redhat.com/show_bug.cgi?id=2399795)) | Not now. A dashed outline inside the window, and the window opens on letting go |
 | **W4** | When the PC is locked in full, or kid mode starts, are panel windows covered or closed | **Closed, and opened again after.** A minimised or hidden window draws no new picture, so its last one, with the chat in it, would stay in the desktop's overview. Cost on GNOME: after an unlock they stand where GNOME puts them |
 
+**Director, 24 Dec: W1 to W4 as recommended.** O6 and O7 were told to the owner on 24 Dec and are built as recommended unless he says otherwise. The place in the run: W-A when GPU step 2 and cloud job F are joined, W-B after delivery 2 and before 4a. Section 1 went to the Native client developer on 24 Dec.
+
 ## 1. For N2, from the start
 
 For the Native client developer, before the rest. Nothing here opens a window or changes what is seen; it keeps N2 from being written twice. All in `crates/workbench/**` and `core/src/mosaic.rs`.
