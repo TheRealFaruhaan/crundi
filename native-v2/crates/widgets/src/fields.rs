@@ -38,7 +38,7 @@ pub fn number_state(window: &mut Window, cx: &mut App, value: &str, min: Option<
 /// The number box (the web's `<input type="number">`: typed, or stepped
 /// with its arrows and ↑ / ↓). Its height and text are the text box's.
 pub fn number_input(state: &Entity<InputState>) -> NumberInput {
-    NumberInput::new(state).with_size(gpui_component::Size::Size(T::INPUT_TEXT)).h(T::INPUT_H)
+    NumberInput::new(state).with_size(gpui_component::Size::Size(T::INPUT_TEXT)).h(T::INPUT_H).bg(T::bg2())
 }
 
 /// A number box's value (None when empty or not a number).

@@ -314,28 +314,6 @@ fn item_el(it: &Item, card_w: Pixels, inp: &Inputs, live: bool, cx: &App) -> Any
     }
 }
 
-/// Whether an item draws a text box (the blank card, a new subtask row).
-fn holds_input(it: &Item) -> bool {
-    matches!(it, Item::Foot { adding: true, other: false, .. }) || matches!(it, Item::Card { card, .. } if card.adding)
-}
-
-/// A list row holding a text box. The box asks to be scrolled into view as
-/// it takes the focus; GPUI's list answers by laying its rows out again in
-/// the same frame, which draws the box twice ("Duplicate a11y node id" in a
-/// debug build: test/planning/kanban.mjs, "Enter adds it, the blank card
-/// stays"). So the row takes the ask itself, after the box, and reveals
-/// itself on the next frame: the box still comes into view, drawn once.
-fn with_reveal(el: AnyElement, has_input: bool, list: &ListState, ix: usize) -> AnyElement {
-    if !has_input { return el; }
-    let list = list.clone();
-    div().w_full().child(el).child(canvas(move |_, window, _| {
-        if window.take_autoscroll().is_some() {
-            let (list, view) = (list.clone(), window.current_view());
-            window.on_next_frame(move |_, cx| { list.scroll_to_reveal_item(ix); cx.notify(view); });
-        }
-    }, |_, _, _, _| {}).absolute().size_0()).into_any_element()
-}
-
 /// The end of a column: "+ Add task", or the blank card it opens.
 fn add_task(status: &str, adding: bool, inp: &Inputs) -> AnyElement {
     let s = status.to_string();
@@ -645,7 +623,7 @@ impl Render for ColumnView {
         let _ = window;
         let (hot, all) = (self.hot, self.store.read(cx).all_live);
         // A card held near the column's top or bottom scrolls it (the web's wbAutoScroll).
-        let body = w::edge_scroll::<w::RefDrag>(div().id("kanban-col-body"), w::Scroller::List(self.list.clone()), false, true, cx.entity_id()).w_full().flex_1().min_h_0().child(w::layer(list(self.list.clone(), { let ls = self.list.clone(); move |ix, _, cx| items.get(ix).map(|it| with_reveal(item_el(it, card_w, &inp2, all || hot == Some(ix), cx), holds_input(it), &ls, ix)).unwrap_or_else(|| div().into_any_element()) })
+        let body = w::edge_scroll::<w::RefDrag>(div().id("kanban-col-body"), w::Scroller::List(self.list.clone()), false, true, cx.entity_id()).w_full().flex_1().min_h_0().child(w::layer(list(self.list.clone(), move |ix, _, cx| items.get(ix).map(|it| item_el(it, card_w, &inp2, all || hot == Some(ix), cx)).unwrap_or_else(|| div().into_any_element()))
             .size_full().into_any_element()));
         let (ls, me, status, other, boxes) = (self.list.clone(), cx.entity().downgrade(), c.status.clone(), c.other, inp.boxes.clone());
         // After the list has laid out: the column's box (a drop target), and
@@ -772,7 +750,7 @@ impl Render for StackView {
             }))
             .on_hover(cx.listener(|this, on: &bool, _, cx| if !*on && this.hot.is_some() { this.hot = None; cx.notify(); }))
             // (The stack's sides, sp-12, are the list's padding.)
-            .child(w::layer(list(self.list.clone(), { let ls = self.list.clone(); move |ix, _, cx| rows.get(ix).map(|r| with_reveal(srow_el(r, card_w, &inp, all || hot == Some(ix), cx), matches!(r, SRow::It { item, .. } if holds_input(item)), &ls, ix)).unwrap_or_else(|| div().into_any_element()) }).size_full().px(T::SP_12).into_any_element()))
+            .child(w::layer(list(self.list.clone(), move |ix, _, cx| rows.get(ix).map(|r| srow_el(r, card_w, &inp, all || hot == Some(ix), cx)).unwrap_or_else(|| div().into_any_element())).size_full().px(T::SP_12).into_any_element()))
     }
 }
 

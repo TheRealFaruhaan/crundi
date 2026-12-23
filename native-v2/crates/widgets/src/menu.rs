@@ -69,6 +69,9 @@ pub struct MenuRow {
     /// A status dot at the end ("ok", "warn", "bad", "parked", "idle"): the
     /// project menu's state of each project.
     pub dot: Option<&'static str>,
+    /// A switch item (a panel's "Pin size and position", a chat's "Enter
+    /// sends"): the row is the control, its switch drawn at the end, on or off.
+    pub switch: Option<bool>,
 }
 
 /// A menu row's project picture: its letters, or its image over them.
@@ -95,6 +98,8 @@ impl MenuRow {
     pub fn sep(mut self) -> Self { self.sep = true; self }
     pub fn pic(mut self, letters: impl Into<SharedString>, image: Option<ImageSource>) -> Self { self.pic = Some(MenuPic { letters: letters.into(), image }); self }
     pub fn dot(mut self, tone: &'static str) -> Self { self.dot = Some(tone); self }
+    /// A switch item, on or off (DS › Menu item with a switch).
+    pub fn switch(mut self, on: bool) -> Self { self.switch = Some(on); self }
     fn reachable(&self) -> bool { self.kind == RowKind::Item }
 }
 
@@ -284,6 +289,7 @@ fn item(i: usize, r: &MenuRow, ticks: bool, hi: bool, ring: bool, live: bool) ->
         .when(!r.value.is_empty(), |d| d.child(div().flex_none().ml_auto().text_size(T::TX_META).line_height(px(19.5)).text_color(T::t3()).whitespace_nowrap().child(r.value.clone())))
         .when(!r.key.is_empty(), |d| d.child(div().flex_none().ml_auto().mt(px(1.)).child(crate::kbd(r.key.clone()))))
         .when_some(r.dot, |d, tone| d.child(div().flex_none().ml_auto().h(px(19.5)).flex().items_center().child(crate::status_dot(tone, false))))
+        .when_some(r.switch, |d, on| d.child(div().flex_none().ml_auto().child(crate::switch_face(on, false).when(off, |s| s.opacity(T::O_OFF)))))
         .when(live, |d| d.on_hover(move |over, _, cx| if *over { crate::ask::menu_hover(i, cx); }))
         // A plain closure: menu_pick updates the layer, so a listener on it
         // would lease it twice (F227).

@@ -2124,6 +2124,7 @@ dependencies = [
  "crundi-shell",
  "crundi-theme",
  "crundi-widgets",
+ "gpui-component",
  "gpui-pre",
  "log",
  "serde_json",

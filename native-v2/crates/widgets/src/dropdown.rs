@@ -15,7 +15,7 @@ pub fn dropdown(
     on: usize,
     disabled: bool,
     pick: impl Fn(usize, &mut Window, &mut App) + 'static,
-) -> impl IntoElement {
+) -> SelectField {
     dropdown_of(id, items.iter().map(|s| SharedString::from(*s)).collect(), on, disabled, false, pick)
 }
 
@@ -30,7 +30,7 @@ pub fn dropdown_of(
     disabled: bool,
     full: bool,
     pick: impl Fn(usize, &mut Window, &mut App) + 'static,
-) -> impl IntoElement {
+) -> SelectField {
     dropdown_off(id, items, &[], on, disabled, full, pick)
 }
 
@@ -45,7 +45,7 @@ pub fn dropdown_off(
     disabled: bool,
     full: bool,
     pick: impl Fn(usize, &mut Window, &mut App) + 'static,
-) -> impl IntoElement {
+) -> SelectField {
     let label = items.get(on).cloned().unwrap_or_default();
     choices(id, label, items, off.to_vec(), Some(on), disabled, full, pick)
 }
@@ -65,9 +65,9 @@ pub(crate) fn choices(
     disabled: bool,
     full: bool,
     pick: impl Fn(usize, &mut Window, &mut App) + 'static,
-) -> impl IntoElement {
+) -> SelectField {
     let rows = items.iter().enumerate().map(|(i, l)| MenuRow::item(i.to_string(), l.clone()).on(Some(i) == on).off(off.get(i).copied().unwrap_or(false))).collect();
-    SelectField { id: id.into(), label, rows, disabled, full, pick: std::rc::Rc::new(move |s: String, w: &mut Window, cx: &mut App| if let Ok(i) = s.parse() { pick(i, w, cx) }) }
+    SelectField { id: id.into(), label, rows, disabled, full, invalid: false, pick: std::rc::Rc::new(move |s: String, w: &mut Window, cx: &mut App| if let Ok(i) = s.parse() { pick(i, w, cx) }) }
 }
 
 /// A dropdown whose choices come in named groups (a <select> with
@@ -79,7 +79,7 @@ pub fn dropdown_groups(
     on: usize,
     full: bool,
     pick: impl Fn(usize, &mut Window, &mut App) + 'static,
-) -> impl IntoElement {
+) -> SelectField {
     let label = groups.iter().flat_map(|g| g.1.iter()).nth(on).cloned().unwrap_or_default();
     let mut rows = vec![];
     let mut n = 0;
@@ -87,19 +87,27 @@ pub fn dropdown_groups(
         rows.push(MenuRow::group(g.clone()));
         for l in items { rows.push(MenuRow::item(n.to_string(), l.clone()).on(n == on)); n += 1; }
     }
-    SelectField { id: id.into(), label, rows, disabled: false, full, pick: std::rc::Rc::new(move |s: String, w: &mut Window, cx: &mut App| if let Ok(i) = s.parse() { pick(i, w, cx) }) }
+    SelectField { id: id.into(), label, rows, disabled: false, full, invalid: false, pick: std::rc::Rc::new(move |s: String, w: &mut Window, cx: &mut App| if let Ok(i) = s.parse() { pick(i, w, cx) }) }
 }
 
-/// The select's field (a stateful element: its focus and where it is drawn
-/// are kept between frames, nothing redrawn for them).
+/// The select's field (DS › Select; a stateful element: its focus and where
+/// it is drawn are kept between frames, nothing redrawn for them).
+/// `.invalid(on)` gives it the `bad` edge.
 #[derive(IntoElement)]
-pub(crate) struct SelectField {
+pub struct SelectField {
     id: ElementId,
     label: SharedString,
     rows: Vec<MenuRow>,
     disabled: bool,
     full: bool,
+    invalid: bool,
     pick: std::rc::Rc<dyn Fn(String, &mut Window, &mut App)>,
+}
+
+impl SelectField {
+    /// Invalid (ds.css `.ds-field--select[aria-invalid]`): the `bad` edge;
+    /// its message goes under it (`field_msg`).
+    pub fn invalid(mut self, on: bool) -> Self { self.invalid = on; self }
 }
 
 impl RenderOnce for SelectField {
@@ -116,7 +124,7 @@ impl RenderOnce for SelectField {
         let opener = std::rc::Rc::new(opener);
         let (a1, a2, o1, o2) = (anchor.clone(), anchor.clone(), opener.clone(), opener);
         div().id(self.id).relative().flex().flex_none().items_center().gap(T::S_2).h(T::INPUT_H).px(T::INPUT_PAD_X).rounded(T::R_CTL)
-            .bg(if open { T::bg3() } else { T::bg2() }).border_1().border_color(T::line_2())
+            .bg(if open { T::bg3() } else { T::bg2() }).border_1().border_color(if self.invalid { T::bad() } else { T::line_2() })
             .text_size(T::TX).text_color(T::t1())
             .when(self.full, |d| d.w_full())
             .when(off, |d| d.opacity(T::O_OFF))

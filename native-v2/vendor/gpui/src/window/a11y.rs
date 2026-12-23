@@ -213,6 +213,12 @@ impl A11y {
         self.active_this_frame = self.is_enabled() && self.active_flag.load(Ordering::SeqCst);
     }
 
+    /// crundi patch (i), tests only: as if a screen reader asked.
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) fn crundi_on(&mut self) {
+        self.active_flag.store(true, Ordering::SeqCst);
+    }
+
     pub(crate) fn is_enabled(&self) -> bool {
         !self.force_disabled
     }
@@ -368,6 +374,17 @@ impl<'a> A11ySubtreeBuilder<'a> {
     }
 }
 
+/// A place in the builder to go back to (`A11yNodeBuilder::savepoint`).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct A11ySave {
+    all_nodes: usize,
+    seen: usize,
+    depth: usize,
+    children: usize,
+    focus: Option<NodeId>,
+    active_descendant: Option<NodeId>,
+}
+
 pub(crate) struct A11yNodeBuilder {
     ids_stack: SmallVec<[NodeId; 16]>,
     nodes_stack: SmallVec<[accesskit::Node; 16]>,
@@ -375,6 +392,10 @@ pub(crate) struct A11yNodeBuilder {
     /// `HashMap<NodeId, Node>` to remove the need for `seen_ids`
     all_nodes: Vec<(NodeId, accesskit::Node)>,
     seen_ids: FxHashSet<NodeId>,
+    /// The ids in `seen_ids`, in the order they came this frame: a prepaint
+    /// tried again (`Window::transact`) takes back what it added (crundi
+    /// patch (i), PATCH.md).
+    seen_log: Vec<NodeId>,
     /// The node that GPUI considers focused. Note that this may be different to
     /// what is reported to accesskit - see [`Self::active_descendant`]
     focus: Option<NodeId>,
@@ -394,6 +415,7 @@ impl A11yNodeBuilder {
             nodes_stack: SmallVec::new(),
             all_nodes: Vec::new(),
             seen_ids: FxHashSet::default(),
+            seen_log: Vec::new(),
             focus: None,
             active_descendant: None,
             #[cfg(debug_assertions)]
@@ -411,7 +433,9 @@ impl A11yNodeBuilder {
     fn can_push(&mut self, id: NodeId) -> bool {
         debug_assert!(!self.ids_stack.is_empty(), "node pushed before push_root");
 
-        if !self.seen_ids.insert(id) {
+        if self.seen_ids.insert(id) {
+            self.seen_log.push(id);
+        } else {
             debug_assert!(
                 false,
                 "Duplicate a11y node id: {id:?}. In a release build, this node would be silently discarded from the a11y tree."
@@ -470,12 +494,49 @@ impl A11yNodeBuilder {
         }
     }
 
+    /// Where the builder is, for a prepaint that may be tried again.
+    pub(crate) fn savepoint(&self) -> A11ySave {
+        A11ySave {
+            all_nodes: self.all_nodes.len(),
+            seen: self.seen_log.len(),
+            depth: self.ids_stack.len(),
+            children: self.nodes_stack.last().map_or(0, |n| n.children().len()),
+            focus: self.focus,
+            active_descendant: self.active_descendant,
+        }
+    }
+
+    /// Take back what was added since `save` (crundi patch (i)): the nodes,
+    /// their ids, and the children they gave the node they were pushed
+    /// under. A list that prepaints its items twice in one frame (to scroll
+    /// to one that asked to be revealed) then pushes them once.
+    pub(crate) fn rollback(&mut self, save: A11ySave) {
+        self.all_nodes.truncate(save.all_nodes);
+        for id in self.seen_log.drain(save.seen..) {
+            self.seen_ids.remove(&id);
+            #[cfg(debug_assertions)]
+            self.node_info.remove(&id);
+        }
+        self.ids_stack.truncate(save.depth.max(1));
+        self.nodes_stack.truncate(save.depth.max(1));
+        if let Some(top) = self.nodes_stack.last_mut() {
+            let kids = top.children();
+            if kids.len() > save.children {
+                let keep: Vec<NodeId> = kids[..save.children].to_vec();
+                top.set_children(keep);
+            }
+        }
+        self.focus = save.focus;
+        self.active_descendant = save.active_descendant;
+    }
+
     /// Push the root node to start a new frame.
     fn begin_frame(&mut self, window_title: Option<&SharedString>) {
         self.all_nodes.clear();
         self.ids_stack.clear();
         self.nodes_stack.clear();
         self.seen_ids.clear();
+        self.seen_log.clear();
         #[cfg(debug_assertions)]
         self.node_info.clear();
         let mut root_node = accesskit::Node::new(accesskit::Role::Window);

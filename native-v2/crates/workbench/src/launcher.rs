@@ -1,27 +1,37 @@
 //! A new pane's launcher (F18; the web's pending cell, src/webapp-html.js
-//! buildCellEl's 'pending', "New terminal"): ">_", Empty Shell, then the
-//! Claude box: UI Mode and Terminal, each with its Skip Permissions shield.
+//! buildCellEl's 'pending', Q24 and `redesign-3.md` 3.12): the terminal
+//! icon, Empty shell, then the "Claude" group: Chat (primary) and Terminal
+//! side by side, one button per mode (no Skip permissions halves: every
+//! Claude starts able to switch to Bypass checks). Nothing moves on its own:
+//! no drift, no peek, and the busy look is still (the 18 redraws a second
+//! while a terminal could not start came from the old drift).
 //! The workbench puts one in when it has no panes (the web's "a project
 //! with no cells gets one placeholder"): the first screen of a fresh
 //! project, and after the last pane closes.
 //!
-//! UI Mode starts a chat in this pane's place (the resume picker, when the
+//! Chat starts a chat in this pane's place (the resume picker, when the
 //! chat area registers one with `set_chooser`, asks which conversation
-//! first, as the web's openSessionChooser). Empty Shell and Terminal are
+//! first, as the web's openSessionChooser). Empty shell and Terminal are
 //! the terminal area's (`set_terminal_launcher`; PLAN.md): until it is in,
 //! they do nothing.
 //!
+//! Under the group, the mode a new chat starts in ("Starts in Plan", or
+//! "Starts with Claude Code's own setting"; the web's fillStarts), from
+//! GET /api/chat-defaults, asked once a minute at most for every launcher;
+//! a server without it, or one that refuses, shows nothing.
+//!
 //! The button this project launched last carries the web's "last used"
-//! mark (tl-last: a dot, and "Last used for this project" in its tooltip).
+//! mark (tl-last: a 6 dot, and "Last used for this project" in its tooltip).
 //! As the web's localStorage crundi_last_mode_<project>, it is kept on this
-//! computer (launch-modes.json in the config folder); Empty Shell is not
+//! computer (launch-modes.json in the config folder); Empty shell is not
 //! recorded (it is not a Claude mode).
 
 use crate::{workbench, Workbench};
 use crundi_theme::{IconName, T};
-use crundi_widgets::{self as w, LaunchLook as L};
-use gpui::*;
-use std::{rc::Rc, time::Duration};
+use crundi_widgets as w;
+use gpui::{prelude::FluentBuilder as _, *};
+use gpui_component::Disableable as _;
+use std::rc::Rc;
 
 /// One launch (docs/build/redesign-8-2.md 3.5): the pane's key, what starts
 /// there, on which PC (None: this server), and which conversation. P1d moves
@@ -58,30 +68,55 @@ struct Launchers(std::collections::HashMap<String, WeakEntity<Launcher>>);
 impl Global for Launchers {}
 
 /// The pressed terminal button of a launcher while its start is under way
-/// (3 Empty Shell, 4 Terminal, 5 its Skip Permissions; 0 when done), as the
-/// web shows the button busy until the server answers.
+/// (3 Empty shell, 4 Terminal; 0 when done), as the web shows the button
+/// busy until the server answers.
 pub fn set_busy(cx: &mut App, key: &str, busy: u8) {
     let Some(l) = cx.try_global::<Launchers>().and_then(|l| l.0.get(key)).and_then(|w| w.upgrade()) else { return };
     l.update(cx, |l, cx| if l.busy != busy { l.busy = busy; cx.notify(); });
 }
 
+/// The words under the group, shared by every launcher, and when they were
+/// asked (the web's chatDefaultsGet: a minute).
+#[derive(Default)]
+struct Starts { words: String, at: Option<std::time::Instant>, asking: bool }
+impl Global for Starts {}
+
+/// The web's CHAT_MODE_WORDS and chatStartsWords.
+fn starts_words(v: &serde_json::Value) -> String {
+    if v.get("ok").and_then(|o| o.as_bool()) != Some(true) { return String::new(); }
+    let word = match v.get("permissionMode").and_then(|m| m.as_str()).unwrap_or("") {
+        "default" => "Manual", "acceptEdits" => "Accept edits", "plan" => "Plan", "auto" => "Auto", "dontAsk" => "Don\u{2019}t ask", "bypassPermissions" => "Bypass checks", _ => "",
+    };
+    if word.is_empty() { "Starts with Claude Code\u{2019}s own setting".into() } else { format!("Starts in {word}") }
+}
+
+/// Ask the server what a new chat starts in, unless asked in the last
+/// minute; every launcher on show draws the answer (once, when it changes).
+fn ask_starts(cx: &mut App) {
+    let s = cx.default_global::<Starts>();
+    if s.asking || s.at.is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(60)) { return; }
+    s.asking = true;
+    crundi_shell::call(cx, |api| api.get("/api/chat-defaults"), |r, cx| {
+        let words = r.map(|v| starts_words(&v)).unwrap_or_default();
+        let s = cx.default_global::<Starts>();
+        s.asking = false;
+        s.at = Some(std::time::Instant::now());
+        if s.words == words { return; }
+        s.words = words;
+        let all: Vec<_> = cx.try_global::<Launchers>().map(|l| l.0.values().filter_map(|w| w.upgrade()).collect()).unwrap_or_default();
+        for l in all { l.update(cx, |_, cx| cx.notify()); }
+    });
+}
+
 pub struct Launcher {
     key: String,
-    /// The pressed button while its launch is under way: 1 UI Mode, 2 its
-    /// shield, 3 Empty Shell, 4 Terminal, 5 its shield.
+    /// The pressed button while its launch is under way: 1 Chat, 3 Empty
+    /// shell, 4 Terminal.
     busy: u8,
-    /// A row whose shield is open (hovered, or peeking): 1 or 2.
-    open: u8,
-    peek: u8,
-    /// The mode this project launched last ("chat", "chat-skip", "normal",
-    /// "skip" or ""), read when the launcher is made.
+    /// The mode this project launched last ("chat", "normal" or ""; the old
+    /// "chat-skip" and "skip" mark their own mode's button), read when the
+    /// launcher is made.
     last: String,
-    _peek: Option<Task<()>>,
-    /// UI Mode's drift and blink run only while the window is focused and
-    /// on screen (OWNER-DECISIONS, 20 Nov): unfocused, minimised or
-    /// covered, the button rests and draws no frames.
-    live: bool,
-    _live: [Subscription; 2],
 }
 
 /// The modes the mark knows (the web's LAUNCH_MODES).
@@ -107,30 +142,14 @@ pub fn remember_mode(project: &str, mode: &str) {
 }
 
 impl Launcher {
-    pub fn new(key: &str, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        // The shields peek open once on first paint (the web's peekShields:
-        // the first row at 300 ms for 900 ms, the second 1150 ms later).
-        let peek = cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            for (row, wait) in [(1u8, 300u64), (0, 900), (2, 250), (0, 900)] {
-                cx.background_executor().timer(Duration::from_millis(wait)).await;
-                if this.update(cx, |l, cx| { l.peek = row; cx.notify(); }).is_err() { return; }
-            }
-        });
+    pub fn new(key: &str, _window: &mut Window, cx: &mut Context<Self>) -> Self {
         let me = cx.entity().downgrade();
         let launchers = cx.default_global::<Launchers>();
         launchers.0.retain(|_, w| w.upgrade().is_some());
         launchers.0.insert(key.to_string(), me);
-        let last = last_mode(&crundi_shell::project(cx));
-        let live = window.is_window_active() && window.is_visible();
-        let relive = |l: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
-            let on = window.is_window_active() && window.is_visible();
-            if on != l.live { l.live = on; cx.notify(); }
-        };
-        let _live = [
-            cx.observe_window_activation(window, move |l, window, cx| relive(l, window, cx)),
-            cx.observe_window_visibility(window, move |l, _, window, cx| relive(l, window, cx)),
-        ];
-        Launcher { key: key.to_string(), busy: 0, open: 0, peek: 0, last, _peek: Some(peek), live, _live }
+        let last = match last_mode(&crundi_shell::project(cx)).as_str() { "chat" | "chat-skip" => "chat", "normal" | "skip" => "normal", _ => "" }.to_string();
+        ask_starts(cx);
+        Launcher { key: key.to_string(), busy: 0, last }
     }
 
     fn chat(&mut self, skip: bool, cx: &mut Context<Self>) {
@@ -149,11 +168,13 @@ impl Launcher {
     fn create(&mut self, skip: bool, mode: &str, resume_id: &str, cx: &mut Context<Self>) {
         let project = crundi_shell::project(cx);
         remember_mode(&project, if skip { "chat-skip" } else { "chat" });
-        self.busy = if skip { 2 } else { 1 };
+        self.busy = 1;
         cx.notify();
         let body = crundi_core::resume::create_body(&project, skip, mode, resume_id);
         let me = cx.entity().downgrade();
         let key = self.key.clone();
+        // A refusal is told in the window the launcher is in.
+        let h = workbench(cx).and_then(|wb| wb.read(cx).window_of());
         crundi_shell::call(cx, move |api| api.post("/api/ui-sessions/create", &body), move |r, cx| {
             let _ = me.update(cx, |l, cx| { l.busy = 0; cx.notify(); });
             let err = match &r {
@@ -162,7 +183,7 @@ impl Launcher {
                 Err(e) => Some(format!("Failed to launch: {e}")),
             };
             if let Some(e) = err {
-                if let Some(h) = cx.active_window() { let _ = h.update(cx, |_, window, cx| w::toast(window, cx, e, w::Toast::Error)); }
+                if let Some(h) = h { let _ = h.update(cx, |_, window, cx| w::toast(window, cx, e, w::Toast::Error)); }
                 return;
             }
             let Some(id) = r.ok().and_then(|v| v.get("id").and_then(|i| i.as_str()).map(String::from)) else { return };
@@ -177,45 +198,73 @@ impl Launcher {
         f(&self.key, mode, window, cx);
     }
 
-    fn hover_shield(&mut self, row: u8, on: bool, cx: &mut Context<Self>) {
-        let n = if on { row } else if self.open == row { 0 } else { self.open };
-        if n != self.open { self.open = n; cx.notify(); }
-    }
+}
+
+/// A launch button's busy look, still (DS › Spinner as under reduced
+/// motion): the ring with its top quarter, in the button's place, nothing
+/// turning (rule 2: a start that never answers draws nothing more).
+fn still_ring(fg: Hsla) -> impl IntoElement {
+    canvas(|_, _, _| {}, move |b, _, window, _| {
+        let w = 1.5f32;
+        let r = f32::from(b.size.width.min(b.size.height)) / 2. - w / 2.;
+        let c = b.center();
+        let pts = |a0: f32, a1: f32| (0..=24).map(|i| { let a = a0 + (a1 - a0) * i as f32 / 24.; point(c.x + px(r * a.sin()), c.y - px(r * a.cos())) }).collect::<Vec<_>>();
+        let tau = std::f32::consts::TAU;
+        let mut ring = PathBuilder::stroke(px(w));
+        ring.add_polygon(&pts(0., tau), true);
+        if let Ok(p) = ring.build() { window.paint_path(p, T::line_2()); }
+        let mut top = PathBuilder::stroke(px(w));
+        top.add_polygon(&pts(-tau / 8., tau / 8.), false);
+        if let Ok(p) = top.build() { window.paint_path(p, fg); }
+    }).size(T::SPIN).flex_none()
 }
 
 impl Render for Launcher {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered("launcher");
         let (busy, off) = (self.busy, self.busy != 0);
-        let open = |row: u8| self.open == row || (self.open == 0 && self.peek == row);
-        let row = |main: Stateful<Div>, shield: Stateful<Div>| div().flex().gap(T::LAUNCH_GAP).w(T::LAUNCH_ROW_W).max_w_full().child(main).child(shield);
-        // The last-used mark and its words (the web's lastCls / peekShields).
         let last = self.last.clone();
-        let mark = |b: Stateful<Div>, mode: &str, tip: &'static str| -> Stateful<Div> {
-            if last != mode { return if tip.is_empty() { b } else { b.tooltip(w::tooltip(tip)) }; }
-            let words = if tip.is_empty() { "Last used for this project".to_string() } else { format!("{tip} \u{2014} Last used for this project") };
-            b.child(w::launch_mark()).tooltip(w::tooltip(words))
+        // The last-used mark: a 6 dot 4 in from the top right, `t2` (`bg0` on
+        // the primary), and its words in the tooltip.
+        let mark = move |b: gpui_component::button::Button, mode: &str, primary: bool| {
+            if last != mode { return b; }
+            b.child(div().absolute().top(T::S_1).right(T::S_1).size(px(6.)).rounded_full().bg(if primary { T::bg0() } else { T::t2() }))
+                .tooltip("Last used for this project")
         };
-        let ui = mark(w::launch_button("ui-mode", L::Chat, None, "UI Mode", !open(1), busy == 1, off, self.live), "chat", "")
-            .on_click(cx.listener(|this, _, _, cx| this.chat(false, cx)));
-        let ui_skip = mark(w::launch_button("ui-skip", L::Shield, Some(IconName::ShieldAlert), "Skip Permissions", open(1), busy == 2, off, false), "chat-skip", "UI Mode \u{2014} Skip Permissions")
-            .on_hover(cx.listener(|this, on: &bool, _, cx| this.hover_shield(1, *on, cx)))
-            .on_click(cx.listener(|this, _, _, cx| this.chat(true, cx)));
-        let term = mark(w::launch_button("term-mode", L::Normal, Some(IconName::Terminal), "Terminal", !open(2), busy == 4, off, false), "normal", "")
-            .on_click(cx.listener(|this, _, window, cx| this.terminal("normal", window, cx)));
-        let term_skip = mark(w::launch_button("term-skip", L::Shield, Some(IconName::ShieldAlert), "Skip Permissions", open(2), busy == 5, off, false), "skip", "Terminal \u{2014} Skip Permissions")
-            .on_hover(cx.listener(|this, on: &bool, _, cx| this.hover_shield(2, *on, cx)))
-            .on_click(cx.listener(|this, _, window, cx| this.terminal("skip", window, cx)));
-        let shell = w::launch_button("empty-shell", L::Shell, None, "Empty Shell", true, busy == 3, off, false)
+        // Busy: the pressed one shows the still ring alone, the others are off (0.4).
+        let face = |b: gpui_component::button::Button, me: u8, fg: Hsla| {
+            let b = b.disabled(off);
+            if busy == me { b.child(div().absolute().inset_0().flex().items_center().justify_center().child(still_ring(fg))).text_color(gpui::transparent_black()) }
+            else if off { b.opacity(0.4) } else { b }
+        };
+        let shell = face(w::button("empty-shell", "Empty shell").min_w(T::LAUNCH_MIN_W).relative(), 3, T::t2())
             .on_click(cx.listener(|this, _, window, cx| this.terminal("shell", window, cx)));
-        let claude = div().flex().flex_col().items_center().gap(T::SP_10).mt(T::SP_4).py(T::LAUNCH_BOX_PY).px(T::LAUNCH_BOX_PX)
-            .rounded(T::R_CARD).border_1().border_color(T::border())
-            .child(div().text_size(T::LAUNCH_LABEL).font_weight(T::W_BOLD).text_color(T::text_muted()).child("CLAUDE"))
-            .child(row(ui, ui_skip))
-            .child(row(term, term_skip));
-        div().size_full().flex().flex_col().items_center().justify_center().gap(T::SP_10).text_color(T::text_muted())
-            .child(div().text_size(T::LAUNCH_MARK).opacity(0.3).child(">_"))
+        let chat = face(mark(w::primary_icon("launch-chat", IconName::MessageSquare, "Chat").flex_1().min_w_0().h(T::H_FIELD).relative(), "chat", true), 1, T::bg0())
+            .on_click(cx.listener(|this, _, _, cx| this.chat(false, cx)));
+        let term = face(mark(w::icon_label_button("launch-term", IconName::Terminal, "Terminal").flex_1().min_w_0().h(T::H_FIELD).relative(), "normal", false), 4, T::t2())
+            .on_click(cx.listener(|this, _, window, cx| this.terminal("normal", window, cx)));
+        // The "Claude" group: a `line` edge, the card's radius, 16 by 20 in, 8 apart.
+        let claude = div().flex().flex_col().items_center().gap(T::S_2).mt(T::S_1).py(T::S_4).px(T::S_5)
+            .rounded(T::R_CARD).border_1().border_color(T::line())
+            .child(div().text_size(T::TX_META).text_color(T::t3()).child("Claude"))
+            .child(div().flex().gap(T::S_2).w(T::LAUNCH_ROW_W).max_w_full().child(chat).child(term))
+            .when_some(cx.try_global::<Starts>().map(|s| s.words.clone()).filter(|w| !w.is_empty()), |d, w| d.child(div().text_size(T::TX_META).text_color(T::t3()).child(w)));
+        div().id("launcher").size_full().flex().flex_col().items_center().justify_center().gap(T::S_3).text_color(T::t3())
+            .child(div().flex().child(w::icon(IconName::Terminal, T::IC_EMPTY)))
             .child(shell)
             .child(claude)
+            .when(off, |d| d.cursor_default())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn starts_words_as_the_web() {
+        let w = |v: serde_json::Value| super::starts_words(&v);
+        assert_eq!(w(serde_json::json!({ "ok": true, "permissionMode": "plan" })), "Starts in Plan");
+        assert_eq!(w(serde_json::json!({ "ok": true, "permissionMode": "bypassPermissions" })), "Starts in Bypass checks");
+        assert_eq!(w(serde_json::json!({ "ok": true, "permissionMode": "" })), "Starts with Claude Code\u{2019}s own setting");
+        assert_eq!(w(serde_json::json!({ "ok": false, "error": "no" })), "");
     }
 }

@@ -4805,8 +4805,11 @@ impl Window {
     pub fn transact<T, U>(&mut self, f: impl FnOnce(&mut Self) -> Result<T, U>) -> Result<T, U> {
         self.invalidator.debug_assert_prepaint();
         let index = self.prepaint_index();
+        // Crundi patch (i): the a11y nodes pushed in the try go back with it.
+        let a11y_save = self.a11y.nodes.savepoint();
         let result = f(self);
         if result.is_err() {
+            self.a11y.nodes.rollback(a11y_save);
             self.next_frame.hitboxes.truncate(index.hitboxes_index);
             self.next_frame
                 .tooltip_requests
@@ -7810,6 +7813,13 @@ impl Window {
     /// See the [accessibility guide](crate::_accessibility) for an overview.
     pub fn is_a11y_active(&self) -> bool {
         self.a11y.is_active()
+    }
+
+    /// crundi patch (i), tests only: build the a11y tree from the next frame
+    /// on, as when a screen reader asks for it.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn crundi_a11y_on(&mut self) {
+        self.a11y.crundi_on();
     }
 
     /// Debug representation of the last frame's accessibility information.

@@ -1,11 +1,18 @@
 //! The workbench (ARCHITECTURE.md, "The view tree"): the pane host. The
 //! Workbench view is layout only: the mosaic's rectangles (core::mosaic, the
-//! web's), the gutters, empty panes, and each pane: its head (PaneHead, a
-//! cached view) and its body (the kind's elements around its own cached
-//! views). A pane's change redraws that pane's view; the Workbench, an
-//! ancestor of every pane, re-renders with it (GPUI marks every ancestor of
-//! a notified view dirty), so its render stays small: the mosaic's
-//! rectangles and one div per leaf, nothing per row or per message.
+//! web's), the gutters, empty panes, and each panel: its frame (PanelFrame,
+//! a small cached view) holding its header (PaneHead, cached) and its body
+//! (the kind's elements around its own cached views). A pane's change
+//! redraws that pane's views; the Workbench, an ancestor of every pane,
+//! re-renders with it (GPUI marks every ancestor of a notified view dirty),
+//! so its render stays small: the mosaic's rectangles and one div per leaf,
+//! nothing per row or per message.
+//!
+//! A panel is made by `make_panel` from its key and told where it is hosted
+//! (`Host`); its header asks its host for everything it does (`HeadAct`,
+//! `Workbench::head_act`), so a panel can later live in a window of its own
+//! (`redesign-8-windows.md` 1). The layout leaves out the panels held
+//! elsewhere (`out`, none today: `Mosaic::layout_without`).
 //!
 //! A pane kind registers once (`register_kind`): its key prefix ("live:"
 //! for a chat), how its body and head are made, what A- / A+ and × do.
@@ -34,15 +41,15 @@ pub mod parked;
 pub mod pull;
 
 pub use add_menu::{set_open as set_add_menu, toggle as toggle_add_menu};
-pub use extra::{register_head, ExtraFn, HeadAction, HeadButton, HeadExtra, HeadTag, KindHead};
-pub use head::{HeadInfo, PaneHead};
+pub use extra::{register_head, ExtraFn, HeadAction, HeadButton, HeadExtra, HeadTag, KindHead, MoreFn, SizeFn, TextSize};
+pub use head::{folds, state_word, Folds, Frame, HeadAct, HeadInfo, Host, PaneHead};
 
-use crundi_core::{mosaic::{Dir, Dropped, LeafRect, Mosaic}, store};
+use crundi_core::{mosaic::{Dir, Dropped, LeafRect, Moved, Mosaic}, store};
 use crundi_shell::Stores;
 use crundi_theme::{IconName, T};
 use crundi_widgets as w;
 use gpui::{prelude::FluentBuilder as _, *};
-use std::{cell::Cell, collections::HashMap, rc::Rc, time::{Duration, Instant}};
+use std::{cell::Cell, collections::{HashMap, HashSet}, rc::Rc, time::{Duration, Instant}};
 
 /// What a pane kind makes for one pane.
 pub struct PaneParts {
@@ -87,9 +94,83 @@ fn kind_of(cx: &App, key: &str) -> Option<PaneKind> {
     cx.try_global::<Kinds>().and_then(|k| k.0.iter().find(|k| key.starts_with(k.prefix)).cloned())
 }
 
-struct Pane {
+/// A panel in the map of frames: its project and its key.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub struct PanelId { pub project: String, pub key: String }
+
+/// Where a panel shows: nowhere, in the workbench, or in a window of its
+/// own (not yet: never Window today).
+#[derive(Clone, Copy, Debug)]
+pub enum Place { None, Workbench, Window(AnyWindowHandle) }
+
+/// Where the panel `key` of `project` shows.
+pub fn place_of(cx: &App, project: &str, key: &str) -> Place {
+    let here = match workbench(cx) {
+        Some(w) => { let w = w.read(cx); w.layouts.get(project).map(|m| m.leaf_of(key).is_some() && !w.out.contains(key)) }
+        None => None,
+    };
+    let here = here.unwrap_or_else(|| store::load().layouts.get(project).and_then(|v| serde_json::from_value::<Mosaic>(v.clone()).ok()).is_some_and(|m| m.leaf_of(key).is_some()));
+    if here { Place::Workbench } else { Place::None }
+}
+
+/// A panel: its frame (DS › Panel frame), its header and its body, one
+/// view its host holds. Its frame (width, full screen, pinned, focused) is
+/// set by the host (`set_frame`); it redraws only when that changes.
+pub struct PanelFrame {
+    key: String,
     head: Entity<PaneHead>,
     body: Entity<PaneBody>,
+    f: Frame,
+}
+
+impl PanelFrame {
+    pub fn key(&self) -> &str { &self.key }
+    pub fn head(&self) -> &Entity<PaneHead> { &self.head }
+    /// The host's frame, passed on to the header (each redraws on a change).
+    pub fn set_frame(&mut self, f: Frame, cx: &mut Context<Self>) {
+        if self.f != f { self.f = f; cx.notify(); }
+        self.head.update(cx, |h, cx| h.set_frame(f, cx));
+    }
+}
+
+impl Render for PanelFrame {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        crundi_core::driver::rendered("panel-frame");
+        let f = self.f;
+        // A wheel inside a pane stays in it (the workbench's sideways scroll
+        // would otherwise move with a log: native-gpui's 19 Nov fix), unless
+        // it is sideways and nothing in the pane can use it (T7: no area
+        // there scrolls sideways, no canvas nor page took it): then the
+        // workbench strip scrolls.
+        let body = div().relative().flex_1().min_h_0().w_full()
+            .on_scroll(|e: &ScrollEvent, window, cx| {
+                if !sideways(e, window) || window.claimed_x() { cx.stop_propagation(); }
+            })
+            // The kind's body (elements around its cached views), hosted cached.
+            .child(self.body.clone().cached(StyleRefinement::default().size_full()));
+        // Full screen: a chat's column at most 820, centred (Panels).
+        let body = if f.full && self.key.starts_with("live:") {
+            div().flex().flex_1().min_h_0().w_full().justify_center().child(body.max_w(T::FULL_CHAT_W))
+        } else { body };
+        // The frame without its clip: the head and the body clip themselves
+        // (see PaneBody), so the box moving with the grid's scroll leaves
+        // their cached views' clip as it was (F213).
+        w::panel_frame(f.focused && !f.full, f.full).size_full().map(|mut d| { d.style().overflow.x = Some(Overflow::Visible); d.style().overflow.y = Some(Overflow::Visible); d })
+            .child(self.head.clone().cached(StyleRefinement::default().w_full().h(T::PH_H).flex_none()))
+            .child(body)
+    }
+}
+
+/// Make the panel `key`: its kind's parts, its header told its host.
+pub fn make_panel(key: &str, stores: &Stores, host: Host, window: &mut Window, cx: &mut App) -> Option<Entity<PanelFrame>> {
+    let kind = kind_of(cx, key)?;
+    let parts = (kind.make)(key, stores, window, cx);
+    let projects = stores.projects.clone();
+    let k = key.to_string();
+    let head = cx.new(|cx| PaneHead::new(k, kind.chat, kind.zoom.is_some(), parts.info, projects, host, parts.watch, cx));
+    let body = parts.body;
+    let body = cx.new(|_| PaneBody { body });
+    Some(cx.new(|_| PanelFrame { key: key.to_string(), head, body, f: Frame::default() }))
 }
 
 /// A pane's body, hosted in a cached view of its own (F146). The Workbench
@@ -117,9 +198,10 @@ impl Global for Handle {}
 /// The workbench view (for handlers: the chat area places its panes).
 pub fn workbench(cx: &App) -> Option<Entity<Workbench>> { cx.try_global::<Handle>().and_then(|h| h.0.upgrade()) }
 
-/// A gutter being dragged: its split and index, the pair's shares and px at
-/// the press, along a row or not, and where the press was.
-struct GutterDrag { split: u32, index: usize, a0: f32, b0: f32, total: f32, row: bool, from: f32 }
+/// A gutter being dragged: its split and the two children it is between,
+/// the pair's shares and px at the press, along a row or not, and where the
+/// press was.
+struct GutterDrag { split: u32, a: u32, b: u32, a0: f32, b0: f32, total: f32, row: bool, from: f32 }
 
 /// A press on a head (window px): a drag once it moves 6px.
 #[derive(Clone, Copy)]
@@ -137,7 +219,7 @@ struct Ghost { title: SharedString, at: (f32, f32), w: f32 }
 impl Render for Ghost {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered("drag-card");
-        let card = div().w(px(self.w)).h(T::PANE_HEAD).flex().items_center().px(T::SP_10).rounded(T::R_CARD).border_1().border_color(T::accent()).bg(T::bg_tertiary()).opacity(0.92)
+        let card = div().w(px(self.w)).h(T::PH_H).flex().items_center().px(T::SP_10).rounded(T::R_CARD).border_1().border_color(T::accent()).bg(T::bg_tertiary()).opacity(0.92)
             .shadow_lg().text_size(T::TEXT_12).font_weight(T::W_SEMIBOLD).text_color(T::text())
             .child(div().truncate().child(self.title.clone()));
         // A window-sized frame at the window's corner, the card placed in it:
@@ -153,17 +235,18 @@ pub struct Workbench {
     stores: Stores,
     project: String,
     layouts: HashMap<String, Mosaic>,
-    panes: HashMap<String, Pane>,
+    panes: HashMap<PanelId, Entity<PanelFrame>>,
+    /// The panels held elsewhere (a window of their own): left out of the
+    /// layout. None today.
+    out: HashSet<String>,
+    /// The full-screen cover's focus (Esc leaves it).
+    full_focus: FocusHandle,
     /// The workbench's size (measured each frame; a change re-lays it out).
     area: (f32, f32),
     pub focused: u32,
-    armed: u32,
-    arm_gen: u64,
     full: Option<String>,
     gutter: Option<GutterDrag>,
     scroll: ScrollHandle,
-    /// Each pane head's frame, as last laid out.
-    frames: HashMap<String, head::Frame>,
     /// The launcher put in because there were no panes (the next pane
     /// placed takes its place), and the launchers' numbers.
     seeded: Option<String>,
@@ -193,6 +276,8 @@ pub struct Workbench {
     sf: f32,
     /// T7: the pane last scrolled into view, and the area it was then.
     revealed: Option<(u32, (f32, f32))>,
+    /// The window it is drawn in (what it says goes there).
+    window: Option<AnyWindowHandle>,
 }
 
 /// The mosaic's rectangles for a project and an area (the grid's width,
@@ -203,8 +288,8 @@ impl Workbench {
     pub fn new(stores: Stores, cx: &mut Context<Self>) -> Self {
         cx.set_global(Handle(cx.entity().downgrade()));
         let project = stores.projects.read(cx).open.clone();
-        Workbench { stores, project, layouts: HashMap::new(), panes: HashMap::new(), area: (0., 0.), focused: 0, armed: 0, arm_gen: 0, full: None, gutter: None, scroll: ScrollHandle::new(), frames: HashMap::new(), seeded: None, pend: 0, protect: HashMap::new(), chip_leaf: None,
-            origin: Rc::new(Cell::new((0., 0.))), press: None, drag: None, moved: false, ghost: None, edge: None, laid: None, sf: 1., revealed: None }
+        Workbench { stores, project, layouts: HashMap::new(), panes: HashMap::new(), out: HashSet::new(), full_focus: cx.focus_handle(), area: (0., 0.), focused: 0, full: None, gutter: None, scroll: ScrollHandle::new(), seeded: None, pend: 0, protect: HashMap::new(), chip_leaf: None,
+            origin: Rc::new(Cell::new((0., 0.))), press: None, drag: None, moved: false, ghost: None, edge: None, laid: None, sf: 1., revealed: None, window: None }
     }
 
     /// The open project's mosaic (loaded from the saved layouts the first
@@ -226,9 +311,10 @@ impl Workbench {
     fn laid(&mut self) -> Rc<Laid> {
         if let Some(l) = self.laid.as_ref().filter(|l| l.project == self.project && l.area == self.area) { return l.clone(); }
         let (aw, ah) = self.area;
+        let out = self.out.clone();
         let m = self.mosaic_ro();
-        let gw = m.content_width(aw);
-        let (leaves, gutters) = m.layout(gw, ah);
+        let gw = m.content_width_without(aw, &out);
+        let (leaves, gutters) = m.layout_without(gw, ah, &out);
         let l = Rc::new(Laid { project: self.project.clone(), area: self.area, gw, leaves, gutters });
         self.laid = Some(l.clone());
         l
@@ -305,14 +391,43 @@ impl Workbench {
         self.seeded = Some(k);
     }
 
+    /// Every panel of the layout (those held elsewhere too).
     pub fn keys(&mut self) -> Vec<String> { self.mosaic_ro().keys() }
+
+    /// The panels laid out here.
+    pub fn keys_here(&mut self) -> Vec<String> { let out = self.out.clone(); self.mosaic_ro().keys_here(&out) }
+
+    /// The jump list's Panels (the web's shlJumpItems): each panel laid out
+    /// here, its title as its header draws it, its kind as the header says
+    /// it ("Chat", "Terminal"; nothing for a new one; else the kind's word
+    /// or "Panel").
+    fn jump_items(&self, cx: &App) -> Vec<crundi_core::jump::Item> {
+        let Some(m) = self.layouts.get(&self.project) else { return vec![] };
+        m.keys_here(&self.out).into_iter().map(|k| {
+            let head = self.head_of(&k, cx);
+            let title = head.as_ref().and_then(|h| h.read(cx).drawn_title()).filter(|t| !t.is_empty()).unwrap_or_else(|| {
+                if k.starts_with("live:") { "Chat".into() } else if k.starts_with("term:") { "Terminal".into() } else if k.starts_with("pend:") { "New panel".into() }
+                else { add_menu::ITEMS.iter().find(|i| k.strip_prefix("panel:").is_some_and(|r| r.split(':').next() == Some(i.0))).map(|i| i.1.to_string()).unwrap_or_else(|| "Panel".into()) }
+            });
+            let kind = if k.starts_with("live:") { "Chat".to_string() } else if k.starts_with("term:") { "Terminal".into() } else if k.starts_with("pend:") { String::new() }
+                else { head.and_then(|h| h.read(cx).kind_shown(cx)).unwrap_or_else(|| "Panel".into()) };
+            crundi_core::jump::panel(&k, &title, &kind)
+        }).collect()
+    }
+
+    /// The window the workbench is drawn in.
+    pub fn window_of(&self) -> Option<AnyWindowHandle> { self.window }
+
+    /// The panel over the whole window, if one is.
+    pub fn full(&self) -> Option<&str> { self.full.as_deref() }
 
     /// The laid-out leaves (the grid's own coordinates).
     fn leaves(&mut self) -> Vec<LeafRect> {
         let (w, h) = self.area;
+        let out = self.out.clone();
         let m = self.mosaic_ro();
-        let gw = m.content_width(w.max(1.));
-        m.layout(gw, h.max(1.)).0
+        let gw = m.content_width_without(w.max(1.), &out);
+        m.layout_without(gw, h.max(1.), &out).0
     }
 
     /// The focused pane's key (else the first pane's).
@@ -353,22 +468,6 @@ impl Workbench {
         self.changed(cx);
     }
 
-    /// × : a chat's takes two clicks ("Sure?" for 3 s), then the kind closes it.
-    pub fn pane_close(&mut self, leaf: u32, cx: &mut Context<Self>) {
-        let key = self.key_of(leaf).unwrap_or_default();
-        let kind = kind_of(cx, &key);
-        if !kind.as_ref().is_some_and(|k| k.chat) { self.armed = 0; return self.close_pane(leaf, cx); }
-        if self.armed == leaf { self.armed = 0; cx.notify(); return self.close_pane(leaf, cx); }
-        self.armed = leaf;
-        self.arm_gen += 1;
-        let g = self.arm_gen;
-        cx.spawn(async move |this: WeakEntity<Workbench>, cx: &mut AsyncApp| {
-            cx.background_executor().timer(Duration::from_millis(3000)).await;
-            let _ = this.update(cx, |w, cx| if w.armed == leaf && w.arm_gen == g { w.armed = 0; cx.notify(); });
-        }).detach();
-        cx.notify();
-    }
-
     fn close_pane(&mut self, leaf: u32, cx: &mut Context<Self>) {
         let key = self.key_of(leaf).unwrap_or_default();
         let close = kind_of(cx, &key).and_then(|k| k.close);
@@ -384,12 +483,53 @@ impl Workbench {
         }));
     }
 
-    fn pane_full(&mut self, leaf: u32, cx: &mut Context<Self>) {
+    fn pane_full(&mut self, leaf: u32, window: &mut Window, cx: &mut Context<Self>) {
         let Some(key) = self.key_of(leaf) else { return };
         self.full = if self.full.as_deref() == Some(key.as_str()) { None } else { Some(key) };
-        self.armed = 0;
         self.press = None;
+        // Esc leaves it (`full_esc`): the cover takes the focus, unless what
+        // has it is in the panel (a chat's box), once it is drawn there.
+        if self.full.is_some() {
+            let f = self.full_focus.clone();
+            window.on_next_frame(move |window, cx| if !f.contains_focused(window, cx) { window.focus(&f, cx); });
+        }
         cx.notify();
+    }
+
+    /// Esc in full screen, when nothing else used the key (F307): menus and
+    /// dialogs take it first (the ask layer's interceptor), then a rename's
+    /// box, a terminal and the slash list (their own listeners and actions,
+    /// nearer the focus): only what is left reaches the cover.
+    fn full_esc(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.full.take().is_none() { return false; }
+        cx.notify();
+        true
+    }
+
+    /// What a header asks (`HeadAct`), for the panel `key`.
+    pub fn head_act(&mut self, key: &str, act: HeadAct, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(leaf) = self.mosaic_ro().leaf_of(key) else { return };
+        match act {
+            HeadAct::Focus => self.focus_pane(leaf, cx),
+            HeadAct::Press(p) => { self.focus_pane(leaf, cx); if self.full.is_none() { self.head_press(leaf, f32::from(p.x), f32::from(p.y), cx); } }
+            HeadAct::Close => self.close_pane(leaf, cx),
+            HeadAct::Pin => self.pane_pin(leaf, cx),
+            HeadAct::Full => self.pane_full(leaf, window, cx),
+            HeadAct::SplitRight => self.split(leaf, false, cx),
+            HeadAct::SplitDown => self.split(leaf, true, cx),
+            HeadAct::MoveLeft | HeadAct::MoveRight => {
+                let out = self.out.clone();
+                match self.mosaic().move_by(key, if act == HeadAct::MoveLeft { -1 } else { 1 }, &out) {
+                    Moved::Yes => { if let Some(l) = self.mosaic_ro().leaf_of(key) { self.focused = l; } self.changed(cx); }
+                    Moved::Pinned => w::toast(window, cx, "A pinned pane stays where it is. Unpin it to move it.", w::Toast::Info),
+                    Moved::Edge => {}
+                }
+            }
+            HeadAct::Maximize => self.pane_maximize(leaf, cx),
+            HeadAct::TextSize(d) => self.pane_zoom(leaf, d as i32, cx),
+            // A panel in a window of its own: not yet.
+            HeadAct::OwnWindow => {}
+        }
     }
 
     fn pane_maximize(&mut self, leaf: u32, cx: &mut Context<Self>) {
@@ -407,13 +547,16 @@ impl Workbench {
         if let Some(z) = kind_of(cx, &key).and_then(|k| k.zoom) { z(&key, d, cx); }
     }
 
-    /// The "+" menu's Fit to screen (the web's mosaicFitToScreen): every
-    /// split even, the row back at its start; if it still scrolls sideways,
-    /// an error says why.
-    pub fn fit(&mut self, cx: &mut Context<Self>) {
-        self.mosaic().fit();
+    /// The "+" menu's "Share the width out again" (the web's
+    /// mosaicFitToScreen): every split even among what is laid out, the row
+    /// back at its start; if it still scrolls sideways, an error says why
+    /// (in the window it was asked in).
+    pub fn fit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let out = self.out.clone();
+        self.mosaic().fit_without(&out);
         self.scroll.set_offset(point(px(0.), px(0.)));
         self.changed(cx);
+        let h = window.window_handle();
         cx.spawn(async move |this: WeakEntity<Workbench>, cx: &mut AsyncApp| {
             cx.background_executor().timer(Duration::from_millis(60)).await;
             let msg = this.update(cx, |w, _| {
@@ -422,7 +565,7 @@ impl Workbench {
                 over.then(|| if w.mosaic().has_pin() { "Does not fit: the pinned panes plus the others at their minimum width are wider than the window" }
                     else { "Does not fit: too many panes side by side for this window, even at their minimum width" })
             }).ok().flatten();
-            if let Some(m) = msg { let _ = cx.update(|cx| if let Some(h) = cx.active_window() { let _ = h.update(cx, |_, window, cx| w::toast(window, cx, m, w::Toast::Error)); }); }
+            if let Some(m) = msg { let _ = cx.update(|cx| { let _ = h.update(cx, |_, window, cx| w::toast(window, cx, m, w::Toast::Error)); }); }
         }).detach();
     }
 
@@ -478,7 +621,7 @@ impl Workbench {
             if (x - p.x).abs() <= 6. && (y - p.y).abs() <= 6. { return; }
             let Some(l) = self.leaves().into_iter().find(|l| l.id == p.leaf) else { self.press = None; return };
             let (lx, ly, _, _) = self.window_rect(&l);
-            let title = l.key.as_ref().and_then(|k| self.panes.get(k)).and_then(|p| p.head.read(cx).drawn_title()).unwrap_or_default();
+            let title = l.key.as_ref().and_then(|k| self.head_of(k, cx)).and_then(|h| h.read(cx).drawn_title()).unwrap_or_default();
             let (dx, dy) = (p.x - lx, p.y - ly);
             self.ghost = Some(cx.new(|_| Ghost { title: title.into(), at: (x - dx, y - dy), w: l.w }));
             self.drag = Some(Drag { src: p.leaf, target: 0, x, y, dx, dy });
@@ -551,44 +694,61 @@ impl Workbench {
         self.edge = None;
         let Some(d) = self.drag.take() else { return };
         self.ghost = None;
-        let target = self.leaf_at(x, y).map(|l| l.id);
-        match target.map(|t| self.mosaic().drop_on(d.src, t)).unwrap_or(Dropped::Nothing) {
+        if let Some(key) = self.key_of(d.src) { self.drop_at(&key, point(px(x), px(y)), window, cx); } else { cx.notify(); }
+    }
+
+    /// A panel let go at a window point: on a leaf it swaps or moves there;
+    /// elsewhere in the window nothing; outside the window
+    /// `Dropped::Outside` with its size (nothing yet: a window of its own
+    /// comes later). The pointer is never held to the window.
+    pub fn drop_at(&mut self, key: &str, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) -> Dropped {
+        let Some(src) = self.mosaic_ro().leaf_of(key) else { return Dropped::Nothing };
+        let vp = window.viewport_size();
+        let inside = at.x >= px(0.) && at.y >= px(0.) && at.x < vp.width && at.y < vp.height;
+        let (x, y) = (f32::from(at.x), f32::from(at.y));
+        let target = if inside { self.leaf_at(x, y).map(|l| l.id) } else { None };
+        let r = if !inside {
+            let l = self.leaves().into_iter().find(|l| l.id == src);
+            Dropped::Outside(l.as_ref().map_or(0, |l| l.w.round() as i32), l.as_ref().map_or(0, |l| l.h.round() as i32))
+        } else {
+            target.map(|t| self.mosaic().drop_on(src, t)).unwrap_or(Dropped::Nothing)
+        };
+        match &r {
             Dropped::Pinned => { w::toast(window, cx, "This pane is pinned. Unpin it to move it.", w::Toast::Info); cx.notify(); }
-            Dropped::Nothing => cx.notify(),
+            Dropped::Nothing | Dropped::Outside(..) => cx.notify(),
             _ => { if let Some(t) = target { self.focused = t; } self.changed(cx); }
         }
+        r
     }
 
-    /// A pane's views, made the first time it is laid out (in a handler: the
-    /// layout pass that found it, before its frame is drawn).
-    fn pane(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) -> Option<(Entity<PaneHead>, Entity<PaneBody>)> {
-        if !self.panes.contains_key(key) {
-            let kind = kind_of(cx, key)?;
-            let parts = (kind.make)(key, &self.stores, window, cx);
-            let me = cx.entity().downgrade();
-            let k = key.to_string();
-            let projects = self.stores.projects.clone();
-            let head = cx.new(|cx| PaneHead::new(k, kind.chat, parts.info, projects, me, parts.watch, cx));
-            let body = parts.body;
-            let body = cx.new(|_| PaneBody { body });
-            self.panes.insert(key.to_string(), Pane { head, body });
+    fn id_of(&self, key: &str) -> PanelId { PanelId { project: self.project.clone(), key: key.to_string() } }
+
+    /// A panel, made the first time it is laid out (in a handler: the layout
+    /// pass that found it, before its frame is drawn).
+    fn pane(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) -> Option<Entity<PanelFrame>> {
+        let id = self.id_of(key);
+        if !self.panes.contains_key(&id) {
+            let host = Host::Workbench(cx.entity().downgrade());
+            let p = make_panel(key, &self.stores, host, window, cx)?;
+            self.panes.insert(id.clone(), p);
         }
-        self.panes.get(key).map(|p| (p.head.clone(), p.body.clone()))
+        self.panes.get(&id).cloned()
     }
 
-    fn head_of(&self, key: &str) -> Option<Entity<PaneHead>> { self.panes.get(key).map(|p| p.head.clone()) }
+    fn head_of(&self, key: &str, cx: &App) -> Option<Entity<PaneHead>> { self.panes.get(&self.id_of(key)).map(|p| p.read(cx).head.clone()) }
 
-    /// What a head needs from the workbench (its leaf, armed, pinned, narrow…).
-    pub(crate) fn frame_of(&self, key: &str) -> Option<head::Frame> { self.frames.get(key).copied() }
-
-    fn head_state(&self, leaf: u32, pinned: bool, w: f32, full: bool) -> head::Frame {
-        head::Frame { leaf, w, armed: self.armed == leaf, pinned, narrow: crundi_core::head::narrow(w), full, focused: self.focused == leaf }
+    /// What the host decides about a panel's header.
+    fn frame_for(&mut self, leaf: u32, key: &str, pinned: bool, w: f32, full: bool) -> Frame {
+        let out = self.out.clone();
+        let m = self.mosaic_ro();
+        let (can_left, can_right) = (m.can_move(key, -1, &out), m.can_move(key, 1, &out));
+        Frame { w, full, pinned, focused: self.focused == leaf, can_left, can_right }
     }
 
     fn pointer_move(&mut self, x: f32, y: f32, cx: &mut Context<Self>) {
         let Some(g) = &self.gutter else { return };
-        let (split, index, a0, b0, total, d) = (g.split, g.index, g.a0, g.b0, g.total, if g.row { x } else { y } - g.from);
-        self.mosaic().drag_from(split, index, a0, b0, total, d);
+        let (split, a, b, a0, b0, total, d) = (g.split, g.a, g.b, g.a0, g.b0, g.total, if g.row { x } else { y } - g.from);
+        self.mosaic().drag_pair(split, a, b, a0, b0, total, d);
         cx.notify();
     }
 
@@ -596,69 +756,54 @@ impl Workbench {
         if self.gutter.take().is_some() { self.changed(cx); }
     }
 
-    /// An empty leaf (.mosaic-empty): a dashed edge, the message, the chips,
-    /// then Split right / Split down / remove.
-    fn empty_leaf(&self, id: u32, open: &[String], cx: &mut Context<Self>) -> Div {
+    /// An empty leaf (the web's .mosaic-empty, emptyLeafHtml): 3 in, a 1 px
+    /// dashed `line_2` edge, radius 12, `t3` 13; the message, the chips
+    /// (small buttons), then Split right, Split down and Remove pane (small
+    /// ghost buttons), 10 apart, centred. The split buttons over its top
+    /// show while the pointer is on it (the web's .leaf-ctrls).
+    fn empty_leaf(&self, id: u32, w: f32, open: &[String], cx: &mut Context<Self>) -> Div {
         // The chips wrap in a row at most 300 wide, centred (.me-chips).
         let mut chips = div().flex().flex_wrap().justify_center().gap(T::SP_6).max_w(T::LEAF_CHIPS_W).mb(T::SP_2);
         for (k, label) in empty_chips(open) {
-            let icon = match k { "terminal" => IconName::Terminal, "files" => IconName::Folder, "git" => IconName::GitBranch, "kanban" => IconName::Kanban, "notes" => IconName::FileText, "mindmap" => IconName::Network, "media" => IconName::Images, "factory" => IconName::Factory, _ => IconName::LayoutDashboard };
+            let icon = if k == "widget" { IconName::LayoutGrid } else { add_menu::icon_of(k) };
             let me = cx.entity();
-            chips = chips.child(w::leaf_chip(SharedString::from(format!("chip-{k}-{id}")), icon, label, format!("Add {label}"))
+            let tip = if k == "widget" { "Add a widget".to_string() } else { format!("Add {label}") };
+            chips = chips.child(w::small_button(SharedString::from(format!("chip-{k}-{id}")), label, Some(icon), w::Kind::Default).tooltip(tip)
                 .on_click(move |_, window, cx| Workbench::chip(&me, id, k, window, cx)));
         }
-        // The web's .mosaic-empty: 3px in, a 2px dashed border, the message,
-        // the chips and the actions 10 apart, centred. A double-click on it
-        // fills its split (the web's dblclick: mosaicMaximizeLeaf).
-        div().size_full().p(T::LEAF_INSET)
+        let ghost = |key: &str, icon: IconName, label: &'static str| w::small_button(SharedString::from(format!("{key}-{id}")), label, Some(icon), w::Kind::Ghost).tooltip(label);
+        let group: SharedString = format!("leaf-{id}").into();
+        let ctrls = div().absolute().top(px(3.)).left(px((w / 2.0 - 23.5).max(0.0))).flex().gap(px(3.)).opacity(0.)
+            .group_hover(group.clone(), |s| s.opacity(1.))
+            .child(w::leaf_split(("lc-right", id), IconName::Columns2, "Split right").on_click(cx.listener(move |this, _, _, cx| { cx.stop_propagation(); this.split(id, false, cx); })))
+            .child(w::leaf_split(("lc-down", id), IconName::Rows2, "Split down").on_click(cx.listener(move |this, _, _, cx| { cx.stop_propagation(); this.split(id, true, cx); })));
+        // A double-click on it fills its split (the web's dblclick:
+        // mosaicMaximizeLeaf).
+        div().size_full().p(px(3.)).group(group)
             .on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, _, cx| if e.click_count == 2 { this.pane_maximize(id, cx); }))
             .child(
-            div().size_full().rounded(T::R_CARD).border_2().border_dashed().border_color(T::border()).overflow_hidden()
-                .flex().flex_col().gap(T::SP_10).items_center().justify_center().text_size(T::TEXT_13).text_color(T::text_muted())
+            div().size_full().rounded(T::R_PANEL).border_1().border_dashed().border_color(T::line_2()).overflow_hidden()
+                .flex().flex_col().gap(T::SP_10).items_center().justify_center().text_size(T::TX).text_color(T::t3())
                 .child("Drop a panel here or launch a new one")
                 .child(chips)
                 .child(div().flex().items_center().gap(T::SP_6)
-                    .child(w::leaf_act(("e-right", id), IconName::Plus, Some("Split \u{25b8}"), "Split right").on_click(cx.listener(move |this, _, _, cx| this.split(id, false, cx))))
-                    .child(w::leaf_act(("e-down", id), IconName::Plus, Some("Split \u{25be}"), "Split down").on_click(cx.listener(move |this, _, _, cx| this.split(id, true, cx))))
-                    .child(w::leaf_act(("e-x", id), IconName::X, None, "Remove pane")
-                        .on_click(cx.listener(move |this, _, _, cx| { this.mosaic().close(id); this.changed(cx); })))))
+                    .child(ghost("e-right", IconName::Columns2, "Split right").on_click(cx.listener(move |this, _, _, cx| this.split(id, false, cx))))
+                    .child(ghost("e-down", IconName::Rows2, "Split down").on_click(cx.listener(move |this, _, _, cx| this.split(id, true, cx))))
+                    .child(ghost("e-x", IconName::X, "Remove pane").on_click(cx.listener(move |this, _, _, cx| { this.mosaic().close(id); this.changed(cx); })))))
+            .child(ctrls)
     }
 
-    /// A pane: its head and body side by side, each cached (rule 3). The
-    /// panel's own box, which the caller places (the leaf): the Workbench
-    /// re-renders on every frame that draws any pane, so a pane is as few
-    /// elements as it can be (the box, its head, its body's box, the kind's).
-    fn frame(&mut self, key: &str, f: head::Frame, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let Some((head, body)) = self.pane(key, window, cx) else {
+    /// A panel in its leaf: its frame view, cached, told its frame (the
+    /// frame and its header redraw only when theirs changed, F11: a focus
+    /// change redraws two panels, not all). A notify while the window draws
+    /// marks them dirty for this draw, before their cached elements are laid
+    /// out, without asking for another frame.
+    fn frame(&mut self, key: &str, f: Frame, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let Some(p) = self.pane(key, window, cx) else {
             return div().size_full().child(w::empty("Not built yet in the v2 client."));
         };
-        // The head's frame (armed, pinned, narrow, focused) is the
-        // workbench's: the head reads it, and is notified here only when its
-        // own frame changed (F11: a focus change redraws two heads, not all).
-        // A notify while the window draws marks the head dirty for this
-        // draw, before its cached element is laid out, without asking for
-        // another frame.
-        if self.frames.get(key) != Some(&f) { self.frames.insert(key.to_string(), f); head.update(cx, |_, cx| cx.notify()); }
-        let hh = if f.narrow { T::PANE_HEAD_NARROW } else { T::PANE_HEAD };
-        // A wheel inside a pane stays in it (the workbench's sideways scroll
-        // would otherwise move with a log: native-gpui's 19 Nov fix), unless
-        // it is sideways and nothing in the pane can use it (T7: no area
-        // there scrolls sideways, no canvas nor page took it): then the
-        // workbench strip scrolls.
-        let body = div().relative().flex_1().min_h_0().w_full()
-            .on_scroll(|e: &ScrollEvent, window, cx| {
-                if !sideways(e, window) || window.claimed_x() { cx.stop_propagation(); }
-            })
-            // The kind's body (elements around its cached views), hosted cached.
-            .child(body.cached(StyleRefinement::default().size_full()));
-        // The panel's box without its clip: the head and the body clip
-        // themselves (see PaneBody), so the box moving with the grid's
-        // scroll leaves their cached views' clip as it was (F213).
-        w::panel_box().map(|mut d| { d.style().overflow.x = Some(Overflow::Visible); d.style().overflow.y = Some(Overflow::Visible); d })
-            .child(head.cached(StyleRefinement::default().w_full().h(hh).flex_none()))
-            .child(body)
-            .when(f.focused && !f.full, |d| d.border_color(T::accent()))
-            .when(f.full, |d| d.rounded_none())
+        p.update(cx, |p, cx| p.set_frame(f, cx));
+        div().child(p.cached(StyleRefinement::default().size_full()))
     }
 
     /// While a pane moves, every leaf is outlined (1px dashed) and the one
@@ -673,14 +818,14 @@ impl Workbench {
 }
 
 /// An empty pane's chips (the web's emptyLeafHtml): Terminal, the panels not
-/// in the workbench yet (Notes always), Panel (the web's widgetsOn: always
+/// in the workbench yet (Notes always), Widget (the web's widgetsOn: always
 /// for the owner; v2 has no collaborator sign-in yet).
 fn empty_chips(open: &[String]) -> Vec<(&'static str, &'static str)> {
     let mut items: Vec<(&'static str, &'static str)> = vec![("terminal", "Terminal")];
     for (k, l) in [("files", "Files"), ("git", "Git"), ("kanban", "Kanban"), ("notes", "Notes"), ("mindmap", "Mindmap"), ("media", "Media"), ("factory", "Factory")] {
         if k == "notes" || !open.iter().any(|o| o == k) { items.push((k, l)); }
     }
-    items.push(("widget", "Panel"));
+    items.push(("widget", "Widget"));
     items
 }
 
@@ -694,7 +839,7 @@ pub fn add_pane(kind: &str, window: &mut Window, cx: &mut App) {
     if stores.projects.read(cx).open.is_empty() { return w::toast(window, cx, "Select a project first", w::Toast::Error); }
     stores.nav.update(cx, |n, cx| n.show_tab("workbench", cx));
     let wb = workbench(cx);
-    if kind == "fit" { if let Some(wb) = wb { wb.update(cx, |w, cx| w.fit(cx)); } return; }
+    if kind == "fit" { if let Some(wb) = wb { wb.update(cx, |w, cx| w.fit(window, cx)); } return; }
     if let Some(p) = kind.strip_prefix("layout:") { if let Some(wb) = wb { let p = p.to_string(); wb.update(cx, |w, cx| w.preset(&p, cx)); } return; }
     let kind = if kind == "panel" { "widget" } else { kind };
     if kind == "terminal" {
@@ -715,6 +860,7 @@ impl Render for Workbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered("workbench");
         self.sf = window.scale_factor();
+        self.window = Some(window.window_handle());
         if !self.project.is_empty() { self.ensure_launcher(); }
         let laid = self.laid();
         let (gw, ah) = (laid.gw, self.area.1);
@@ -722,8 +868,8 @@ impl Render for Workbench {
         let open: Vec<String> = leaves.iter().filter_map(|l| l.key.as_deref()).filter_map(|k| k.strip_prefix("panel:").map(|r| r.split(':').next().unwrap_or("").to_string())).collect();
         // Panes no longer laid out drop their views.
         let keys: Vec<String> = leaves.iter().filter_map(|l| l.key.clone()).collect();
-        self.panes.retain(|k, _| keys.contains(k));
-        self.frames.retain(|k, _| keys.contains(k));
+        let project = self.project.clone();
+        self.panes.retain(|k, _| k.project == project && keys.contains(&k.key));
         let me = cx.entity();
         let (me2, origin) = (me.downgrade(), self.origin.clone());
         let measure = canvas(
@@ -751,16 +897,33 @@ impl Render for Workbench {
                 });
             },
         ).absolute().size_full();
+        // No project: the web's empty workbench (3.12, .shl-empty); the shell
+        // shows Info with only the server's tabs, but a workbench asked for
+        // all the same says this.
+        if self.project.is_empty() {
+            let s = self.stores.clone();
+            return div().id("workbench").relative().size_full().child(measure).child(
+                div().size_full().flex().flex_col().items_center().justify_center().gap(T::S_2).p(T::S_6)
+                    .child(div().flex().text_color(T::t3()).child(w::icon(IconName::Terminal, T::IC_EMPTY)))
+                    .child(div().text_size(T::TX).text_color(T::t2()).child("Select a project to open the workbench"))
+                    .child(div().mt(T::S_2).text_size(T::TX_META).text_color(T::t3()).child("Or add a new project"))
+                    .child(w::icon_label_button("wb-add-project", IconName::Plus, "Add project")
+                        .on_click(move |_, window, cx| { crundi_shell::run_action(&s, "add-project", window, cx); })))
+                .into_any_element();
+        }
         // Full screen: that pane alone, over the whole window (the web's
         // .pane-full: fixed, inset 0), the grid not drawn under it.
         if let Some(full) = self.full.clone() {
             let leaf = leaves.iter().find(|l| l.key.as_deref() == Some(full.as_str())).map(|l| (l.id, l.pinned));
             if let Some((id, pinned)) = leaf {
                 let vp = window.viewport_size();
-                let f = self.head_state(id, pinned, f32::from(vp.width), true);
-                let pane = self.frame(&full, f, window, cx);
+                let f = self.frame_for(id, &full, pinned, f32::from(vp.width), true);
+                let pane = self.frame(&full, f, window, cx).size_full();
+                // On bg0 (Panels); Esc leaves when nothing else used it.
                 let cover = deferred(anchored().position(point(px(0.), px(0.))).child(
-                    div().id("pane-full").occlude().w(vp.width).h(vp.height).bg(T::bg()).child(pane)));
+                    div().id("pane-full").occlude().w(vp.width).h(vp.height).bg(T::bg0()).track_focus(&self.full_focus)
+                        .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| if e.keystroke.key == "escape" && this.full_esc(cx) { cx.stop_propagation(); }))
+                        .child(pane)));
                 return div().id("workbench").relative().size_full().child(measure).child(cover).into_any_element();
             }
             self.full = None;
@@ -792,34 +955,38 @@ impl Render for Workbench {
             // The leaf is the pane's panel itself (one element less per pane).
             let leaf = match &l.key {
                 Some(k) => {
-                    let f = self.head_state(id, l.pinned, l.w, false);
-                    // V5, the web's .leaf-ctrls: Split right / Split down,
-                    // centred over the pane's head while the pointer is on the pane.
-                    let group: SharedString = format!("leaf-{id}").into();
-                    let ctrls = div().absolute().top(px(3.)).left(px((l.w / 2.0 - 23.5).max(0.0))).flex().gap(px(3.)).opacity(0.)
-                        .group_hover(group.clone(), |s| s.opacity(1.))
-                        .child(w::leaf_split(("lc-right", id), IconName::Columns2, "Split right").on_click(cx.listener(move |this, _, _, cx| { cx.stop_propagation(); this.split(id, false, cx); })))
-                        .child(w::leaf_split(("lc-down", id), IconName::Rows2, "Split down").on_click(cx.listener(move |this, _, _, cx| { cx.stop_propagation(); this.split(id, true, cx); })));
-                    self.frame(k, f, window, cx).group(group).child(ctrls)
+                    let f = self.frame_for(id, k, l.pinned, l.w, false);
+                    self.frame(k, f, window, cx)
                 }
-                None => self.empty_leaf(id, &open, cx),
+                None => self.empty_leaf(id, l.w, &open, cx),
             };
             grid = grid.child(leaf.id(("leaf", id)).absolute().left(px(l.x)).top(px(l.y)).w(px(l.w)).h(px(l.h))
                 .children(self.drag_outline(id))
                 .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| this.focus_pane(id, cx))));
         }
+        // A gutter (the web's .mosaic-gutter): a 1px line_2 line at its
+        // centre, t3 under the pointer and on every gutter while one is
+        // dragged; a locked one (a pinned pane beside it) at 0.4, not-allowed.
+        let resizing = self.gutter.is_some();
         for (n, g) in gutters.iter().enumerate() {
-            let (split, index, row, span, locked) = (g.split, g.index, g.dir == Dir::Row, g.span, g.locked);
-            grid = grid.child(div().id(("gutter", n)).absolute().left(px(g.x)).top(px(g.y)).w(px(g.w)).h(px(g.h))
-                .when(!locked, |d| d.when(row, |d| d.cursor_col_resize()).when(!row, |d| d.cursor_row_resize()).hover(|s| s.bg(T::accent_edge())))
+            let (split, a, b, row, span, locked) = (g.split, g.a, g.b, g.dir == Dir::Row, g.span, g.locked);
+            let group: SharedString = format!("gutter-{n}").into();
+            let mid = crundi_core::mosaic::GUTTER / 2. - 0.5;
+            let line = div().absolute().bg(if resizing { T::t3() } else { T::line_2() })
+                .when(row, |d| d.top_0().bottom_0().left(px(mid)).w(px(1.)))
+                .when(!row, |d| d.left_0().right_0().top(px(mid)).h(px(1.)))
+                .when(locked, |d| d.opacity(0.4))
+                .when(!locked, |d| d.group_hover(group.clone(), |s| s.bg(T::t3())));
+            grid = grid.child(div().id(("gutter", n)).group(group).absolute().left(px(g.x)).top(px(g.y)).w(px(g.w)).h(px(g.h)).child(line)
+                .when(locked, |d| d.cursor_not_allowed())
+                .when(!locked, |d| d.when(row, |d| d.cursor_col_resize()).when(!row, |d| d.cursor_row_resize()))
                 .on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, _, cx| {
                     cx.stop_propagation();
                     if locked { return; }
-                    if e.click_count == 2 { this.mosaic().even(split, index); return this.changed(cx); }
-                    let shares = this.mosaic().shares(split).unwrap_or_default();
-                    let (a0, b0) = (shares.get(index).copied().unwrap_or(50.), shares.get(index + 1).copied().unwrap_or(50.));
+                    if e.click_count == 2 { this.mosaic().even_pair(split, a, b); return this.changed(cx); }
+                    let (a0, b0) = this.mosaic().pair_shares(split, a, b).unwrap_or((50., 50.));
                     let from = f32::from(if row { e.position.x } else { e.position.y });
-                    this.gutter = Some(GutterDrag { split, index, a0, b0, total: span - crundi_core::mosaic::GUTTER, row, from });
+                    this.gutter = Some(GutterDrag { split, a, b, a0, b0, total: span - crundi_core::mosaic::GUTTER, row, from });
                 })));
         }
         // The card that follows the pointer while a pane moves (it places
@@ -865,7 +1032,7 @@ pub fn init(cx: &mut App) {
             let k = key.to_string();
             PaneParts {
                 body: { let v = cx.new(|cx| launcher::Launcher::new(&k, window, cx)); Rc::new(move |_| v.clone().cached(StyleRefinement::default().size_full()).into_any_element()) },
-                info: Rc::new(|_| HeadInfo { title: "New terminal".into(), long: String::new(), state: String::new() }),
+                info: Rc::new(|_| HeadInfo { title: "New panel".into(), long: String::new(), state: String::new() }),
                 watch: Box::new(|_| vec![]),
             }
         }),
@@ -886,6 +1053,15 @@ pub fn init(cx: &mut App) {
         // The project bar's "+" (F77).
         .action("add-menu", |_, window, cx| add_menu::toggle(window, cx))
         .on_project(|_, alias, cx| if let Some(w) = workbench(cx) { w.update(cx, |w, cx| w.set_project(alias, cx)); })
+        // Ctrl K's Panels: a panel picked comes forward, focused and in view.
+        .jump(|_, cx| workbench(cx).map(|w| w.read(cx).jump_items(cx)).unwrap_or_default(), |stores, go, _, cx| {
+            let crundi_core::jump::Go::Panel(key) = go else { return false };
+            let Some(w) = workbench(cx) else { return false };
+            stores.nav.update(cx, |n, cx| n.show_tab("workbench", cx));
+            let k = key.clone();
+            w.update(cx, |w, cx| { if w.full.as_deref().is_some_and(|f| f != k) { w.full = None; } if let Some(l) = w.mosaic_ro().leaf_of(&k) { w.focus_pane(l, cx); } });
+            true
+        })
         // The driver's head and leaf actions, as a person's clicks: ×
         // (twice: the first arms "Sure?"), split, A- / A+, an empty leaf's
         // chip, full screen, pin, the double-click's maximise, a rename, the
@@ -901,18 +1077,25 @@ pub fn init(cx: &mut App) {
             let leaf_of = |w: &Entity<Workbench>, key: &str, cx: &mut App| -> Option<u32> { if let Ok(n) = key.parse::<u32>() { return Some(n); } w.update(cx, |w, _| w.mosaic().leaf_of(key)) };
             let head_at = |w: &Entity<Workbench>, key: &str, cx: &mut App| -> Option<Entity<PaneHead>> {
                 let l = leaf_of(w, key, cx)?;
-                w.update(cx, |w, _| w.key_of(l).and_then(|k| w.head_of(&k)))
+                w.update(cx, |w, cx| w.key_of(l).and_then(|k| w.head_of(&k, cx)))
             };
             match name {
-                "pane-close" => { let l = leaf_of(&w, &s(0), cx)?; w.update(cx, |w, cx| w.pane_close(l, cx)); }
+                // × as pressed (a chat's or a terminal's arms "Sure?" first).
+                "pane-close" => { let h = head_at(&w, &s(0), cx)?; h.update(cx, |h, cx| h.press_close(window, cx)); }
                 "pane-split" => { let l = leaf_of(&w, &s(0), cx)?; let down = s(1) == "true" || s(1) == "down"; w.update(cx, |w, cx| w.split(l, down, cx)); }
                 "pane-zoom" => { let l = leaf_of(&w, &s(0), cx)?; let d: i32 = s(1).parse().unwrap_or(0); w.update(cx, |w, cx| w.pane_zoom(l, d, cx)); }
-                "pane-full" => { let l = leaf_of(&w, &s(0), cx)?; w.update(cx, |w, cx| w.pane_full(l, cx)); }
+                "pane-full" => { let l = leaf_of(&w, &s(0), cx)?; w.update(cx, |w, cx| w.pane_full(l, window, cx)); }
+                "pane-move" => { let h = head_at(&w, &s(0), cx)?; let act = if s(1) == "left" || s(1) == "-1" { HeadAct::MoveLeft } else { HeadAct::MoveRight }; h.update(cx, |h, cx| h.host_act(act, window, cx)); }
+                "pane-esc" => { w.update(cx, |w, cx| w.full_esc(cx)); }
+                "pane-size" => { let h = head_at(&w, &s(0), cx)?; h.update(cx, |h, cx| h.open_size(window, cx)); }
                 "pane-pin" => { let l = leaf_of(&w, &s(0), cx)?; w.update(cx, |w, cx| w.pane_pin(l, cx)); }
                 "pane-maximize" => { let l = leaf_of(&w, &s(0), cx)?; w.update(cx, |w, cx| w.pane_maximize(l, cx)); }
                 "pane-rename" => { let h = head_at(&w, &s(0), cx)?; let t = s(1); h.update(cx, |h, cx| h.rename_to(&t, cx)); }
-                "pane-menu" => { let h = head_at(&w, &s(0), cx)?; let open = s(1) != "false"; h.update(cx, |h, cx| h.set_menu(open, cx)); }
+                "pane-menu" => { let h = head_at(&w, &s(0), cx)?; if s(1) != "false" { h.update(cx, |h, cx| h.open_more(window, cx)); } else { w::menu_close(window, cx); } }
                 "leaf-chip" => { let l: u32 = s(0).parse().ok()?; let k = s(1); Workbench::chip(&w, l, &k, window, cx); }
+                // The open project's layout as given (a saved Mosaic's JSON):
+                // the picture pairs lay the workbench out as the web's.
+                "wb-layout" => { let m: Mosaic = serde_json::from_str(&s(0)).ok()?; w.update(cx, |w, cx| { w.full = None; *w.mosaic() = m; w.changed(cx); }); }
                 _ => return None,
             }
             Some(serde_json::json!({ "ok": true }))
@@ -922,20 +1105,20 @@ pub fn init(cx: &mut App) {
             let last = launcher::last_mode(&stores.projects.read(cx).open);
             let Some(w) = workbench(cx) else { return serde_json::json!({ "addMenu": add, "launchLast": last }) };
             let (keys, focused, heads, head_props, leaves, full, drag, grid) = w.update(cx, |w, cx| {
-                let heads: serde_json::Map<String, serde_json::Value> = w.panes.iter().filter_map(|(k, p)| p.head.read(cx).drawn_title().map(|t| (k.clone(), t.into()))).collect();
-                let props: serde_json::Map<String, serde_json::Value> = w.panes.iter().map(|(k, p)| (k.clone(), p.head.read(cx).props())).collect();
-                let armed = w.armed;
+                let heads: serde_json::Map<String, serde_json::Value> = w.panes.iter().filter_map(|(k, p)| p.read(cx).head.read(cx).drawn_title().map(|t| (k.key.clone(), t.into()))).collect();
+                let props: serde_json::Map<String, serde_json::Value> = w.panes.iter().map(|(k, p)| (k.key.clone(), p.read(cx).head.read(cx).props(cx))).collect();
                 let rects = w.leaves();
                 let leaves: Vec<serde_json::Value> = rects.iter().map(|l| {
                     let (x, y, lw, lh) = w.window_rect(l);
-                    let narrow = crundi_core::head::narrow(l.w);
-                    serde_json::json!({ "id": l.id, "key": l.key, "armed": armed == l.id, "pinned": l.pinned, "narrow": narrow, "x": x, "y": y, "w": lw, "h": lh })
+                    let armed = l.key.as_ref().and_then(|k| w.head_of(k, cx)).is_some_and(|h| h.read(cx).armed());
+                    let narrow = l.w < 360.;
+                    serde_json::json!({ "id": l.id, "key": l.key, "armed": armed, "pinned": l.pinned, "narrow": narrow, "x": x, "y": y, "w": lw, "h": lh })
                 }).collect();
                 let drag = w.drag.map(|d| serde_json::json!({ "src": d.src, "target": d.target }));
                 let b = w.grid_bounds();
                 let grid = serde_json::json!({ "x": f32::from(b.origin.x), "y": f32::from(b.origin.y), "w": f32::from(b.size.width), "h": f32::from(b.size.height),
                     "scroll": -f32::from(w.scroll.offset().x), "max": f32::from(w.scroll.max_offset().x), "edge": w.edge.is_some() });
-                (w.keys(), w.focused_key(), heads, props, leaves, w.full.clone(), drag, grid)
+                (w.keys_here(), w.focused_key(), heads, props, leaves, w.full.clone(), drag, grid)
             });
             // "heads": each pane head's title as it last drew it (F29);
             // "headProps": its tags, buttons, lock, "…" menu and rename box;
@@ -958,6 +1141,6 @@ mod tests {
         assert!(!chips.iter().any(|(k, _)| *k == "git"));
         assert!(chips.iter().any(|(k, _)| *k == "notes"));
         assert_eq!(chips.first().unwrap().1, "Terminal");
-        assert_eq!(chips.last().unwrap().1, "Panel");
+        assert_eq!(chips.last().unwrap().1, "Widget");
     }
 }

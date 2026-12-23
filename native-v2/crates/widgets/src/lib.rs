@@ -61,7 +61,7 @@ pub mod scrollbar; pub use scrollbar::scrollbar;
 pub mod ref_drag; pub use ref_drag::{drag_ref, drag_ref_row, edge_scroll, edge_step, EDGE_TICK, ref_target, ref_target_drag, ref_text, RefDrag, Scroller};
 pub mod textarea; pub use textarea::{code_editor, code_state, message_box, textarea, Editor, EditorState, Textarea, TextareaState};
 pub mod square; pub use square::{square_button, SquareLook};
-pub mod dropdown; pub use dropdown::{dropdown, dropdown_groups, dropdown_of, dropdown_off};
+pub mod dropdown; pub use dropdown::{dropdown, dropdown_groups, dropdown_of, dropdown_off, SelectField};
 pub mod tone_button; pub use tone_button::tone_button;
 pub mod stop_button; pub use stop_button::stop_button;
 pub mod choice; pub use choice::{choice_card, choice_mark};
@@ -316,15 +316,22 @@ impl RenderOnce for Switch {
         // `line_2` edge inside, the knob `t3`; on: the `t1` track, the knob `bg0`
         // 14 along. (`tone("green")` is Homepool's: the `ok` track.)
         let (on, off, f, green) = (self.on, self.disabled, self.toggled, self.green);
-        let track = if green { T::ok() } else { T::t1() };
-        div().id(self.id).relative().flex_none().w(T::SWITCH_W).h(T::SWITCH_H).rounded(T::SWITCH_H / 2.)
-            .bg(if on { track } else { T::bg3() })
-            .when(!on, |d| d.shadow(vec![BoxShadow { color: T::line_2(), offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: px(1.), inset: true }]))
+        switch_face(on, green).id(self.id)
             .when(off, |d| d.opacity(T::O_OFF))
             .when(!off, |d| d.cursor_pointer().on_click(move |_, window, cx| f(&!on, window, cx)))
-            .child(div().absolute().top(T::TOGGLE_INSET).left(T::TOGGLE_INSET + if on { T::SWITCH_W - T::SWITCH_H } else { px(0.) })
-                .size(T::SWITCH_KNOB).rounded_full().bg(if on { T::bg0() } else { T::t3() }))
     }
+}
+
+/// The switch as drawn, nothing to press: the switch's own face, and the
+/// one a menu item that is the control draws (DS › Switch: "inside a menu
+/// item the row is the control and the switch is drawn").
+pub(crate) fn switch_face(on: bool, green: bool) -> Div {
+    let track = if green { T::ok() } else { T::t1() };
+    div().relative().flex_none().w(T::SWITCH_W).h(T::SWITCH_H).rounded(T::SWITCH_H / 2.)
+        .bg(if on { track } else { T::bg3() })
+        .when(!on, |d| d.shadow(vec![BoxShadow { color: T::line_2(), offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: px(1.), inset: true }]))
+        .child(div().absolute().top(T::TOGGLE_INSET).left(T::TOGGLE_INSET + if on { T::SWITCH_W - T::SWITCH_H } else { px(0.) })
+            .size(T::SWITCH_KNOB).rounded_full().bg(if on { T::bg0() } else { T::t3() }))
 }
 
 /// A ticked row: the box and its label.
@@ -374,14 +381,28 @@ pub fn input(state: &Entity<InputState>) -> Input {
     // radius 8 (the kit's theme gives the fill, edge, ring and placeholder
     // from the tokens). The height through Styled: the kit's own `h` is for
     // a box of many lines, and a one-line box ignored it (it came out 26).
-    Styled::h(Input::new(state), T::INPUT_H).px(T::INPUT_PAD_X).text_size(T::INPUT_TEXT).rounded(T::R_CTL)
+    // The ground is `bg2`, opaque: the kit's own is a see-through tint of the
+    // edge colour, darker on a page and lighter in a dialog than the web's.
+    Styled::h(Input::new(state), T::INPUT_H).px(T::INPUT_PAD_X).text_size(T::INPUT_TEXT).rounded(T::R_CTL).bg(T::bg2())
 }
 
 /// DS › Text field at its own size (`.ds-field`): 40 high, 12 in, 13; the
 /// box a view's search or a jump stands in. Its icon (`prefix`), its tool or
 /// keycap (`suffix`) go on as on any Input.
 pub fn field(state: &Entity<InputState>) -> Input {
-    Styled::h(Input::new(state), T::H_FIELD).px(T::S_3).text_size(T::TX).rounded(T::R_CTL)
+    Styled::h(Input::new(state), T::H_FIELD).px(T::S_3).text_size(T::TX).rounded(T::R_CTL).bg(T::bg2())
+}
+
+/// Invalid (DS › Text field; ds.css `.ds-field.is-invalid`, `.ds-area.is-invalid`):
+/// a text field's or an area's edge in `bad`. A select takes `.invalid(on)`.
+/// Its message goes under it (`field_msg`).
+pub fn invalid<E: Styled>(e: E, on: bool) -> E { if on { e.border_color(T::bad()) } else { e } }
+
+/// The message under an invalid field: 12/1.5 `bad`, 4 below it, read out
+/// as it shows (an alert to assistive technology).
+pub fn field_msg(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Stateful<Div> {
+    let text = text.into();
+    div().id(id).role(gpui::Role::Alert).aria_label(text.clone()).mt(T::S_1).text_size(T::TX_META).line_height(relative(1.5)).text_color(T::bad()).child(text)
 }
 
 /// A form field's label: small, upper case, muted, wide.

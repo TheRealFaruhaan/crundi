@@ -95,6 +95,10 @@ the lines marked `crundi patch (a)` to `crundi patch (e)` (and the
   The three renderers implement the atlas methods, each in its own vendored
   crate (`vendor/gpui-wgpu`, `vendor/gpui-windows`, `vendor/gpui-apple`;
   their PATCH.md say where)
+- (i, N2) in `src/window/a11y.rs` `A11ySave`, `A11yNodeBuilder::seen_log`,
+  `savepoint`, `rollback` and `A11y::crundi_on`; in `src/window.rs` the two
+  lines of `transact` that call them and `crundi_a11y_on`: a prepaint tried again takes its a11y nodes
+  back with the rest of the frame's state
 
 `crates/shell/tests/gpui_patch.rs` checks both behaviours in `cargo test`
 on every OS: a clean cached child isn't rendered when its parent is, a moved
@@ -456,3 +460,27 @@ calls `done` when the GPU has finished, so the slot can go back to the host
 (BGRA or RGBA). A device lost clears the imports with the atlas; the owner
 makes them again from the handles it keeps. Windows and macOS answer
 `None` and refuse slots until steps 5 and 6.
+
+## (i) A prepaint tried again takes its a11y nodes back
+
+`Window::transact` runs a prepaint that may be thrown away: a `list` with
+an item that asked to be revealed prepaints its items, finds the item off
+screen, and tries again at the new offset. The first try's hitboxes,
+tooltips, dispatch nodes and text layouts were rolled back, its a11y nodes
+were not, so the second try pushed the same ids again: a duplicate-id
+assert in a debug build, and in a release build the items' nodes dropped
+from the tree. Kanban held its reveals back to dodge it (round 3).
+
+Now `transact` takes `A11yNodeBuilder::savepoint()` before the try and
+`rollback` on its failure: the nodes pushed since, their ids (`seen_log`
+keeps the order they came in), any node still open on the stack, the
+children they gave the node they went under, and focus and the active
+descendant go back to where they were. With a11y off the builder is
+empty and this costs a few lengths. `Window::crundi_a11y_on` (tests only)
+turns the tree on as a screen reader would.
+
+Test: `a_list_laid_out_again_puts_each_row_in_the_a11y_tree_once` in
+`crates/shell/tests/gpui_patch.rs`: a list whose row asks to be revealed far
+below; without the rollback it panics on the duplicate id (debug) and keeps
+the first try's rows in the tree (release). Kanban's workaround
+(`with_reveal`, `holds_input` in crates/planning/src/kanban/view.rs) is gone.
