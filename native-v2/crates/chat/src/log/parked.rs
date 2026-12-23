@@ -49,9 +49,34 @@ pub fn follow(v: &mut LogView, cx: &mut Context<LogView>) {
     if !parked {
         v.ui.parked.peek = false;
         v.store.update(cx, |st, _| { st.log.park_busy.clear(); st.log.park_preview = false; });
+        // Live again, whoever resumed it (this card, another client, a call
+        // whose answer was lost): subscribe again. The subscription made while
+        // it was parked reached no chat, and the log holds the stored preview,
+        // so without this the pane would wait for events that never come
+        // (3eff8fe8). The server replaces a subscription it already has.
+        crundi_shell::subscribe(cx, &chat);
     } else if v.store.read(cx).conv.entries.is_empty() { load_preview(v, cx); }
     cx.notify();
 }
+
+/// The server's state now, taken as the event stream's would be: whatever a
+/// resume's answer was (done, refused as "not parked", no answer), the pane
+/// follows what the server holds, never a stale card (3eff8fe8). An older
+/// server or no answer leaves it to the next state push.
+pub fn reconcile(cx: &mut App, then: impl FnOnce(&mut App) + 'static) {
+    crundi_shell::call(cx, |api| api.get("/api/state"), move |r, cx| {
+        if let Some(v) = r.ok().filter(|v| v.get("terminals").and_then(|t| t.as_array()).is_some()) {
+            let stores = crundi_shell::stores(cx);
+            stores.projects.update(cx, |p, cx| p.apply_state(&v, cx));
+            crate::sync(&stores, cx);
+        }
+        then(cx);
+    });
+}
+
+/// The server's refusal of a resume because the pane is live already: the
+/// state then says so, and the pane follows it with no toast.
+fn not_parked(e: &str) -> bool { e.contains("not parked") }
 
 /// Resume (mode resume | compact | new): refused, a toast and the card back.
 pub fn resume_chat(v: &mut LogView, mode: &str, cx: &mut Context<LogView>) {
@@ -70,15 +95,16 @@ pub fn resume_chat(v: &mut LogView, mode: &str, cx: &mut Context<LogView>) {
             Err(e) => Some(e.clone()),
         };
         store.update(cx, |st, cx| { st.log.park_busy.clear(); if err.is_none() { st.log.park_preview = false; } cx.notify(); });
-        match err {
-            Some(e) => { if let Some(win) = cx.active_window() { let _ = win.update(cx, move |_, window, cx| w::toast(window, cx, e, w::Toast::Error)); } }
-            None => {
-                let _ = me.update(cx, |v, cx| { v.ui.parked.peek = false; cx.notify(); });
-                // The chat runs again under the same id: subscribe again (the
-                // one made while parked was ignored by the server).
-                crundi_shell::subscribe(cx, &id);
-            }
-        }
+        if err.is_none() { let _ = me.update(cx, |v, cx| { v.ui.parked.peek = false; cx.notify(); }); }
+        // Done or refused, the card follows the server's state now, not the
+        // next push (which a dead event stream may never bring): a resume that
+        // went through takes the card away and subscribes again (follow). A
+        // refusal is told unless the state showed it live already.
+        reconcile(cx, move |cx| {
+            let Some(e) = err else { return };
+            if not_parked(&e) && item(cx, &id).is_none() { return; }
+            if let Some(win) = cx.active_window() { let _ = win.update(cx, move |_, window, cx| w::toast(window, cx, e, w::Toast::Error)); }
+        });
     });
 }
 

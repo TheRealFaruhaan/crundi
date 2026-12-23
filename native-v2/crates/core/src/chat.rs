@@ -91,15 +91,23 @@ impl Conversation {
         self.slots.push(Slot { text: text.into(), uuid: String::new(), state: "sent".into() });
     }
 
-    /// The send's answer for a slot: injected (the oldest slot with that text
-    /// and no id takes the id), or not (the server was idle: it's in the log,
-    /// no slot).
+    /// The send's answer for a slot, keyed by the server's id from here on
+    /// (fd291355): not injected (the server was idle: it's in the log, no
+    /// slot); injected and already held under that id (the CLI's queued-state
+    /// or a history's pendingInjections came first, over the socket): that
+    /// slot is the message, nothing is added; else the oldest slot with that
+    /// text and no id takes the id; else (a plain send the server took as
+    /// handed over) a slot of its own.
     pub fn sent(&mut self, text: &str, injected: bool, uuid: &str) {
         let i = self.slots.iter().position(|x| x.text == text && x.uuid.is_empty());
-        match (i, injected) {
-            (Some(i), false) => { self.slots.remove(i); }
-            (Some(i), true) => { if !uuid.is_empty() { self.slots[i].uuid = uuid.into(); } }
-            _ => {}
+        if !injected {
+            if let Some(i) = i { self.slots.remove(i); }
+            return;
+        }
+        if !uuid.is_empty() && self.slots.iter().any(|x| x.uuid == uuid) { return; }
+        match i {
+            Some(i) => { if !uuid.is_empty() { self.slots[i].uuid = uuid.into(); } }
+            None => self.slots.push(Slot { text: text.into(), uuid: uuid.into(), state: "sent".into() }),
         }
     }
 
@@ -110,7 +118,11 @@ impl Conversation {
 
     /// The slots that can still be taken back: (uuid, text), oldest first.
     pub fn recallable(&self) -> Vec<(String, String)> {
-        self.slots.iter().filter(|x| !x.uuid.is_empty() && x.state == "queued").map(|x| (x.uuid.clone(), x.text.clone())).collect()
+        let mut out: Vec<(String, String)> = vec![];
+        for x in self.slots.iter().filter(|x| !x.uuid.is_empty() && x.state == "queued") {
+            if !out.iter().any(|(u, _)| *u == x.uuid) { out.push((x.uuid.clone(), x.text.clone())); }
+        }
+        out
     }
 
     /// The handed-over drawer: what it says, and its body (every slot's text,
@@ -588,6 +600,51 @@ mod tests {
         assert_eq!(c.handed(), Some((Handed::Waiting, "four".into())));
         assert!(c.apply(&json!({ "type": "exit", "code": 0 })));
         assert!(c.slots.is_empty());
+    }
+
+    /// fd291355: one queued send is held once, whichever comes first: the
+    /// CLI's queued-state on the socket or the send's answer; a history
+    /// replayed (a reconnect, a re-subscribe) before the answer too.
+    #[test]
+    fn a_queued_send_is_held_once() {
+        let mut c = Conversation::default();
+        c.load(&json!({ "id": "c", "state": "working", "messages": [] }));
+        // The queued-state first, then the answer.
+        c.add_slot("hello");
+        assert!(c.apply(&json!({ "type": "queued-state", "uuid": "u1", "state": "queued", "text": "hello" })));
+        c.sent("hello", true, "u1");
+        assert_eq!(c.slots.len(), 1, "{:?}", c.slots);
+        assert_eq!(c.handed(), Some((Handed::Recallable, "hello".into())));
+        assert_eq!(c.recallable(), vec![("u1".into(), "hello".into())]);
+        // The answer first, then the queued-state.
+        c.add_slot("again");
+        c.sent("again", true, "u2");
+        assert!(c.apply(&json!({ "type": "queued-state", "uuid": "u2", "state": "queued", "text": "again" })));
+        assert_eq!(c.slots.iter().map(|x| x.uuid.as_str()).collect::<Vec<_>>(), vec!["u1", "u2"]);
+        // A history before the answer (a reconnect replays pendingInjections).
+        c.add_slot("third");
+        c.load(&json!({ "id": "c", "state": "working", "messages": [], "pendingInjections": [
+            { "text": "hello", "uuid": "u1", "state": "queued" }, { "text": "again", "uuid": "u2", "state": "queued" }, { "text": "third", "uuid": "u3", "state": "queued" }] }));
+        c.sent("third", true, "u3");
+        assert_eq!(c.slots.len(), 3, "{:?}", c.slots);
+        // …and the same history again (a second replay) changes nothing.
+        let before = c.slots.clone();
+        c.load(&json!({ "id": "c", "state": "working", "messages": [], "pendingInjections": [
+            { "text": "hello", "uuid": "u1", "state": "queued" }, { "text": "again", "uuid": "u2", "state": "queued" }, { "text": "third", "uuid": "u3", "state": "queued" }] }));
+        assert_eq!(c.slots, before);
+        // A plain send the server took as handed over: one slot of its own.
+        c.sent("plain", true, "u4");
+        c.sent("plain", true, "u4");
+        assert_eq!(c.slots.iter().filter(|x| x.uuid == "u4").count(), 1);
+        // Two identical texts are two messages, each by its own id.
+        c.add_slot("same");
+        c.add_slot("same");
+        c.sent("same", true, "u5");
+        c.sent("same", true, "u6");
+        assert_eq!(c.slots.iter().filter(|x| x.text == "same").map(|x| x.uuid.as_str()).collect::<Vec<_>>(), vec!["u5", "u6"]);
+        // Even a slot held twice is taken back once.
+        c.slots.push(Slot { text: "hello".into(), uuid: "u1".into(), state: "queued".into() });
+        assert_eq!(c.recallable().iter().filter(|(u, _)| u == "u1").count(), 1);
     }
 
     #[test]
