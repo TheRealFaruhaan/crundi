@@ -243,6 +243,8 @@ As the Director briefed them, on their files above. What the spec adds:
 
 **P2a is in (767af398).** What the later parts take from it: `core/src/netwatch.rs`, `Live::offline()` and `Event::Network{offline}` for the reconnect line (P2b). For N1's one dialog layer: an answer runs in `cx.defer`, and an `ask` that replaces an open one must not run the old one's callback inside the caller (`widgets/ask.rs` 124, met by `shell/src/local_ui.rs` 75 and 83). Five listeners that update or read their own view (`planning/src/media.rs` 315; `operations/src/info.rs` 638, 737, 753, 822) are repaired with P2b's round 0.
 
+**P1a's browser cards are in (e87db1f4).** Rulings: a site's own HTTP sign-in shows the site's 401 page, as in the earlier Electron client (Chrome's prompt was never visible in a windowless page); `cef-dll-sys` stays as `Cargo.lock` holds it until the GPU work moves CEF to 156.0.35. Still to prove: the pinch end to end, and a homepool network with a real homepool (UAT).
+
 ## 8. P2b: the shell's frame
 
 Web to match: W 540 to 625 (markup), 2652 to 3010 (top bar and its fit), 3104 to 3372 (rail, menus), 8604 to 8838 (tabs, More), 10100 to 10226 (jump), `shell.css` 28 to 222. DS › Layout › Desktop shell, Components, Usage pacing, Brand and Cru.
@@ -413,5 +415,9 @@ From `~/.cache/crundi-native-logs/builds.tsv` on the PC (`tools/pc-build.sh` wri
 | 23 Dec, P2a | 8d1b784e | client | 6 | 94 s | 1.5 GB | over 8 GB | 0 |
 | 23 Dec, P2a | 06486e11 | `test -p crundi-core -p crundi-chat` | 6 | 83 s | 2.2 GB | 8.1 GB | 0 |
 | 23 Dec, P2a | 06486e11 | `test -p crundi-operations settings::` | 6 | 64 s | 1.5 GB | over 8 GB | 0 |
+| 23 Dec 23:12, P1a | e87db1f4 | client | 6 | 86 s | 2.0 GB | 8.5 GB | 0 |
+| 23 Dec, P1a | e87db1f4 | check of `browser-link`, `webview`, `desktop` | 6 | 69 s | 1.5 GB | over 8 GB | 0 |
+| 23 Dec, P1a | e87db1f4 | test of the three | 6 | 51 s | 1.9 GB | over 8 GB | 0 |
+| 23 Dec, P1a | e87db1f4 | `-p crundi-browser-host`, eight times | 6 | 3 to 6 s | 0.2 GB | over 8 GB | 0 |
 
 **Setting in use: -j6** (Director, 23 Dec, the default in `tools/pc-build.sh`): the three builds at -j4 left over 8 GB free; back to -j2 after any kill or under 2 GB free. The peak is far under the 7 GB rustc once took; the cap of 10 GB stays. Shared target folder: `~/.cache/crundi-native-target`, never another.
