@@ -18,8 +18,8 @@ pub fn tone_button(id: impl Into<ElementId>, icon: IconName, label: Option<Share
         // Retired: the small button's frame (radius 8, `bg2`, hover `bg3`), its words and edge in their tone.
         .px(T::S_2).rounded(T::R_CTL).border_1().border_color(edge).bg(T::bg2()).cursor_pointer().text_color(fg)
         .text_size(T::TX_META * scale)
-        .hover(|d| d.bg(T::bg3()))
-        .when(!keep_edge, |d| d.hover(|d| d.bg(T::bg3()).border_color(T::line_2())))
+        // One hover: a second is a panic in a debug build.
+        .hover(move |d| { let d = d.bg(T::bg3()); if keep_edge { d } else { d.border_color(T::line_2()) } })
         .child(Icon::new(icon).size(T::ICON_MD * scale).text_color(fg))
         .when_some(label, |d, l| d.child(div().whitespace_nowrap().child(l)));
     tip(d, tooltip)

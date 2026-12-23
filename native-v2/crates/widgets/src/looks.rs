@@ -14,7 +14,7 @@
 //! press is the `bg3` fill alone here.
 
 use crundi_theme::T;
-use gpui::*;
+use gpui::{prelude::FluentBuilder as _, *};
 use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 
 /// Which look.
@@ -87,6 +87,22 @@ pub fn colours(k: Kind) -> (Hsla, Hsla, Hsla, Hsla) {
     }
 }
 
+/// A colour of a box the web fades as one (`opacity`), worked out flat for
+/// GPUI, which fades layer by layer (a disabled primary's words at 40% over
+/// its fill at 40% were dimmed twice). The web's faded group lands at
+/// `o·c' + (1−o)·ground`, `c'` the colour laid on what is under it inside
+/// the box (`under`: the box's own fill for its words and edge, the ground
+/// for the fill). `ground`: the card's (`bg1`); the others differ from it
+/// by too little to show through 40%. Opaque, so it is drawn at full
+/// strength, with no fade of its own.
+pub fn faded(c: Hsla, under: Hsla, ground: Hsla, o: f32) -> Hsla {
+    let (g, u) = (Rgba::from(ground), Rgba::from(under));
+    let u = Rgba { r: u.a * u.r + (1. - u.a) * g.r, g: u.a * u.g + (1. - u.a) * g.g, b: u.a * u.b + (1. - u.a) * g.b, a: 1. };
+    let c = Rgba::from(c);
+    let on = |cc: f32, uu: f32| cc * c.a + uu * (1. - c.a);
+    Hsla::from(Rgba { r: o * on(c.r, u.r) + (1. - o) * g.r, g: o * on(c.g, u.g) + (1. - o) * g.g, b: o * on(c.b, u.b) + (1. - o) * g.b, a: 1. })
+}
+
 /// The keyboard's focus ring (DS: a 2 px `accent` ring 2 px away) as a
 /// shadow round a box on `ground`; shown only after a key, never for a pointer.
 /// GPUI draws a shadow under the whole box, so this is for a filled control
@@ -104,4 +120,41 @@ pub fn ring(ground: Hsla) -> Vec<BoxShadow> {
 pub fn ring_box(radius: Pixels) -> Div {
     let out = T::S_1;
     div().absolute().top(-out).left(-out).right(-out).bottom(-out).rounded(radius + out).border_2().border_color(T::accent())
+}
+
+/// Whether `f` has the focus and the last input was a key: the focus ring
+/// shows then only (DS: "focus ring only after a key"), never for a pointer.
+pub fn key_focused(f: &FocusHandle, window: &Window) -> bool { f.is_focused(window) && window.last_input_was_keyboard() }
+
+/// A box that takes the keyboard's focus by `f`, with the ring (`ring_box`,
+/// at `radius`) while it has it after a key.
+pub fn key_focus(d: Stateful<Div>, f: &FocusHandle, radius: Pixels, window: &Window) -> Stateful<Div> {
+    let on = key_focused(f, window);
+    d.relative().track_focus(f).when(on, |d| d.child(ring_box(radius)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::faded;
+    use gpui::{rgb, rgba, Hsla, Rgba};
+
+    fn hex(c: Hsla) -> u32 { let r = Rgba::from(c); ((r.r * 255.).round() as u32) << 16 | ((r.g * 255.).round() as u32) << 8 | (r.b * 255.).round() as u32 }
+
+    /// A disabled primary as the web draws it: bg0 words on the t1 fill, the
+    /// box at 40% on bg1. Worked out per channel: the fill lands at
+    /// .4·t1 + .6·bg1, the words at .4·bg0 + .6·bg1 (they cover the fill
+    /// inside the box), never the fill's mix again.
+    #[test]
+    fn a_faded_box_lands_where_the_webs_does() {
+        let (bg0, bg1, t1): (Hsla, Hsla, Hsla) = (rgb(0x0e0f11).into(), rgb(0x141518).into(), rgb(0xe7e8eb).into());
+        let mix = |a: u32, b: u32, t: f32| { let ch = |s: u32| ((((a >> s) & 0xff) as f32) * t + (((b >> s) & 0xff) as f32) * (1. - t)).round() as u32; ch(16) << 16 | ch(8) << 8 | ch(0) };
+        let fill = faded(t1, bg1, bg1, 0.4);
+        assert_eq!(hex(fill), mix(0xe7e8eb, 0x141518, 0.4));
+        assert_eq!(hex(faded(bg0, t1, bg1, 0.4)), mix(0x0e0f11, 0x141518, 0.4));
+        // A see-through fill (Armed's bad_dim) is laid on the ground first.
+        let dim: Hsla = rgba(0xd0736c24).into();
+        let laid = 0x24 as f32 / 255.;
+        let want = |s: u32| { let (c, g) = (((0xd0736c >> s) & 0xff) as f32, ((0x141518 >> s) & 0xff) as f32); (0.4 * (laid * c + (1. - laid) * g) + 0.6 * g).round() as u32 };
+        assert_eq!(hex(faded(dim, bg1, bg1, 0.4)), want(16) << 16 | want(8) << 8 | want(0));
+    }
 }
