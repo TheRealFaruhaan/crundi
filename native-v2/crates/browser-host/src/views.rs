@@ -700,7 +700,7 @@ wrap_context_menu_handler! {
             if !self.frame {
                 if let Some(p) = params {
                     let image = if *p.media_type().as_ref() as i32 == 1 { CefString::from(&p.source_url()).to_string() } else { String::new() };
-                    emit(&Ev::Menu { id: self.id, x: p.xcoord(), y: p.ycoord(), edit: p.edit_state_flags().as_ref().0,
+                    emit(&Ev::Menu { id: self.id, x: p.xcoord(), y: p.ycoord(), edit: p.edit_state_flags().as_ref().0 as u32,
                         editable: p.is_editable() != 0, link: CefString::from(&p.link_url()).to_string(), image, selection: CefString::from(&p.selection_text()).to_string() });
                 }
             }

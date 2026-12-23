@@ -245,6 +245,8 @@ As the Director briefed them, on their files above. What the spec adds:
 
 **P1a's browser cards are in (e87db1f4).** Rulings: a site's own HTTP sign-in shows the site's 401 page, as in the earlier Electron client (Chrome's prompt was never visible in a windowless page); `cef-dll-sys` stays as `Cargo.lock` holds it until the GPU work moves CEF to 156.0.35. Still to prove: the pinch end to end, and a homepool network with a real homepool (UAT).
 
+**The pure modules against the web** (`redesign-8-2-ports.md`, Web chat, 23 Dec). Whoever builds on one reads its rows there first. Rulings: the two faults of `usage_chart.rs` (day labels where clocks move at midnight; the read-out lists only the layers that are drawn) are Android developer 2's now. One rule for a project's dot: `project::facts`; P2b moves `shell/projects.rs` to it, delivery 3 `desktop/cru.rs`, then `head.rs`'s goes. `fit` is not called before the first layout. "Working" stays on a phone-wide chat, as in the port and on Android; the long title starts at 560.
+
 ## 8. P2b: the shell's frame
 
 Web to match: W 540 to 625 (markup), 2652 to 3010 (top bar and its fit), 3104 to 3372 (rail, menus), 8604 to 8838 (tabs, More), 10100 to 10226 (jump), `shell.css` 28 to 222. DS › Layout › Desktop shell, Components, Usage pacing, Brand and Cru.
