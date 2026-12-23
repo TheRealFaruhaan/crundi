@@ -226,7 +226,11 @@ impl PageView {
         let Some(i) = self.panel.filter(|_| !self.annotating) else { return };
         let (x, y) = self.at(p);
         let mods = if m.shift { engine::EVENTFLAG_SHIFT_DOWN } else { 0 } | if m.control { engine::EVENTFLAG_CONTROL_DOWN } else { 0 };
-        let primary = if cfg!(target_os = "linux") { cx.read_from_primary().and_then(|c| c.text()).filter(|t| !t.is_empty()) } else { None };
+        // GPUI has the call on Linux only, so `cfg!` would not compile elsewhere.
+        #[cfg(target_os = "linux")]
+        let primary = cx.read_from_primary().and_then(|c| c.text()).filter(|t| !t.is_empty());
+        #[cfg(not(target_os = "linux"))]
+        let primary: Option<String> = None;
         match (down, primary) {
             (true, Some(text)) => {
                 let (vx, vy) = engine::with(|st| st.panels.get(i).map(|q| q.to_view(x, y)).unwrap_or((x, y)));

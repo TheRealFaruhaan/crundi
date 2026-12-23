@@ -543,6 +543,7 @@ fn test_input(name: &str, args: &[String], window: &mut Window, cx: &mut App) ->
             let image = c.as_ref().and_then(|c| c.entries().iter().find_map(|e| if let ClipboardEntry::Image(i) = e { Some(json!({ "type": i.format.mime_type(), "bytes": i.bytes.len() })) } else { None }));
             Some(json!({ "ok": true, "text": c.and_then(|c| c.text()), "image": image }))
         }
+        #[cfg(target_os = "linux")]
         "primary-set" => { cx.write_to_primary(ClipboardItem::new_string(a(0))); Some(json!({ "ok": true })) }
         "page-button" => {
             let page = views(cx)?.drawer.read(cx).page().clone();
