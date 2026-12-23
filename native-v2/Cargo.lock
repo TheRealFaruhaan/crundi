@@ -1986,6 +1986,7 @@ dependencies = [
  "crundi-core",
  "crundi-shell",
  "crundi-theme",
+ "crundi-webview",
  "crundi-widgets",
  "crundi-workbench",
  "crundi-workspace",

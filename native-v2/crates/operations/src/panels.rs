@@ -18,11 +18,20 @@
 //! script ahead of the runtime writes the runtime's messages (ready, height,
 //! fault, call) into the page's title, read here every tick.
 //!
+//! Lifetimes (93a92872): a global widget's copies are keyed by "_global",
+//! not the open project, so a switch of project keeps the same page. A copy
+//! not drawn is hidden after 2 s and its page freed after its grace: the
+//! Widgets tab and a pane of its own keep it for the settings' minutes (10),
+//! every other place 30 s (CRUNDI_BROWSER_UNLOAD_SECS); at most the
+//! settings' pages (5) are live, the one seen longest ago freed first and
+//! never one on screen (`plan`, prefs.rs).
+//!
 //! Everything else is the web's: the list, placement, the tab's bar and
 //! panes, grants, the chooser, docks, chips and their popover, events.
 //! view.rs draws it.
 
 mod view;
+pub mod prefs;
 pub use view::{chips, dock, inline_card, overlay};
 
 use crundi_core::api::ApiError;
@@ -167,6 +176,69 @@ pub fn parse_key(key: &str) -> Option<(String, String, String)> {
 }
 
 pub fn frame_key(frame: &str, project: &str, id: &str) -> String { format!("wg|{frame}|{project}|{id}") }
+
+/// The scope of global widgets (the server's GLOBAL).
+pub const GLOBAL: &str = "_global";
+
+/// A copy's key in its place: a global widget's is the same in every
+/// project ("_global"), a project's own has its project.
+pub fn place_key(frame: &str, project: &str, id: &str, global: bool) -> String {
+    frame_key(frame, if global { GLOBAL } else { project }, id)
+}
+
+/// `place_key` for a widget of the list (global as the list says).
+pub(crate) fn key_of(frame: &str, project: &str, id: &str, cx: &App) -> String {
+    let global = rd(cx, |st| by_id(st, id).is_some_and(|w| flag(&w, "global")));
+    place_key(frame, project, id, global)
+}
+
+/// The places whose copies are widget pages of their own: the Widgets tab
+/// and a widget in a pane of its own (the longer grace).
+pub fn own_page(frame: &str) -> bool { matches!(frame, "tab" | "cell") }
+
+/// One copy as the tick sees it.
+#[derive(Clone, Debug)]
+pub struct Look {
+    pub frame: String,
+    /// Since it was last drawn (None: never).
+    pub unseen: Option<Duration>,
+    /// It holds a page.
+    pub live: bool,
+}
+
+/// What the tick does with the copies (indices into the looks).
+#[derive(Debug, Default, PartialEq)]
+pub struct Plan { pub free: Vec<usize>, pub forget: Vec<usize> }
+
+/// Drawn within this: on screen (never freed, never counted out).
+pub const ON_SCREEN: Duration = Duration::from_secs(2);
+
+/// The one rule of every copy's page: freed once not drawn for its grace
+/// (`widget` for a page of its own, `other` elsewhere; 2 s at least); past
+/// `cap` live pages, the ones seen longest ago are freed early, never one
+/// on screen; a copy not drawn for its grace (30 s at least) and 5 s is
+/// forgotten.
+pub fn plan(looks: &[Look], widget: Duration, other: Duration, cap: usize) -> Plan {
+    let grace = |l: &Look| if own_page(&l.frame) { widget } else { other }.max(ON_SCREEN);
+    let past = |l: &Look, d: Duration| l.unseen.is_none_or(|u| u > d);
+    let mut p = Plan::default();
+    for (i, l) in looks.iter().enumerate() {
+        if l.live && past(l, grace(l)) { p.free.push(i); }
+        if past(l, grace(l).max(Duration::from_secs(30)) + Duration::from_secs(5)) { p.forget.push(i); }
+    }
+    let mut kept: Vec<usize> = (0..looks.len()).filter(|i| looks[*i].live && !p.free.contains(i)).collect();
+    if kept.len() > cap {
+        // The off-screen ones, seen longest ago first.
+        let mut off: Vec<usize> = kept.iter().copied().filter(|i| past(&looks[*i], ON_SCREEN)).collect();
+        off.sort_by_key(|i| std::cmp::Reverse(looks[*i].unseen.unwrap_or(Duration::MAX)));
+        for i in off {
+            if kept.len() <= cap { break; }
+            p.free.push(i);
+            kept.retain(|k| *k != i);
+        }
+    }
+    p
+}
 
 /// The frame's name as the panel's context says it (the web's).
 pub fn frame_name(frame: &str) -> &'static str {
@@ -572,7 +644,7 @@ fn restore(id: &str, version: &str, cx: &mut App) {
 /// Reload: every copy of the panel in this project loads again.
 fn reload_id(id: &str, cx: &mut App) {
     let pk = with(cx, |st| pkey(&st.project));
-    let keys: Vec<String> = with(cx, |st| st.views.iter().filter(|(_, v)| v.id == id && pkey(&v.alias) == pk).map(|(k, _)| k.clone()).collect());
+    let keys: Vec<String> = with(cx, |st| st.views.iter().filter(|(_, v)| v.id == id && (v.alias == GLOBAL || pkey(&v.alias) == pk)).map(|(k, _)| k.clone()).collect());
     for k in keys { load(&k, cx); }
 }
 
@@ -937,6 +1009,9 @@ fn on_widget_event(d: &Value, cx: &mut App) {
 pub fn init(cx: &mut App) {
     let st = cx.new(|_| St::default());
     cx.set_global(StH(st.clone()));
+    prefs::init(cx);
+    // Settings › Desktop App: how long and how many widget pages, the warm browser.
+    crate::compat::register_settings_part(cx, "device-widgets", prefs::part);
     crundi_shell::register_top_item(cx, "chips", &st, chips);
     crundi_workbench::register_kind(cx, crundi_workbench::PaneKind {
         prefix: "panel:widget",
@@ -984,6 +1059,10 @@ pub fn place_pane(cx: &mut App) {
 fn on_screen(key: &str, cx: &mut App) -> Option<bool> {
     let (frame, _, id) = parse_key(key)?;
     let tab = crate::compat::current_tab(cx);
+    // Only the copy its place draws now: the widget's key in this project
+    // (a copy left under its other scope, global or not, is not on screen).
+    let project = rd(cx, |st| st.project.clone());
+    if matches!(frame.as_str(), "tab" | "pop" | "cell") && key != key_of(&frame, &project, &id, cx) { return Some(false); }
     Some(match frame.as_str() {
         "tab" => tab == "panels" && with(cx, |st| st.selected == id && st.pane.is_empty()),
         "pop" => with(cx, |st| st.pop == id),
@@ -1020,27 +1099,26 @@ fn tick(cx: &mut App) {
     for k in &keys {
         if on_screen(k, cx) == Some(true) { with(cx, |st| if let Some(v) = st.views.get_mut(k) { v.seen = Some(now); }); }
     }
-    let grace = crate::web::unload_grace(cx);
+    let other = crate::web::unload_grace(cx);
+    let (widget, cap) = (prefs::grace(cx), prefs::cap(cx));
     let host = crate::web::host(cx);
-    let (due, unseen, gone, watch) = with(cx, |st| {
+    let (due, free, gone, watch) = with(cx, |st| {
         st.ticks += 1;
         let now = Instant::now();
         let due: Vec<String> = st.views.iter().filter(|(_, v)| v.reload_at.is_some_and(|t| t <= now) && !v.loading).map(|(k, _)| k.clone()).collect();
-        let old = |v: &View, secs: u64| v.seen.is_none_or(|t| t.elapsed() > Duration::from_secs(secs));
-        // The one rule of every web view: not drawn, hidden at once; not
-        // drawn for the unload grace, its page freed (drawn again: loaded again).
-        let unseen: Vec<String> = st.views.iter().filter(|(_, v)| v.panel.is_some() && v.seen.is_none_or(|t| t.elapsed() > grace.max(Duration::from_secs(2)))).map(|(k, _)| k.clone()).collect();
-        let hide: Vec<usize> = st.views.values_mut().filter(|v| v.panel.is_some() && !v.hidden && old(v, 2)).filter_map(|v| { v.hidden = true; v.panel }).collect();
+        // Not drawn: hidden at once (no frames); then `plan`'s rule.
+        let hide: Vec<usize> = st.views.values_mut().filter(|v| v.panel.is_some() && !v.hidden && v.seen.is_none_or(|t| t.elapsed() > ON_SCREEN)).filter_map(|v| { v.hidden = true; v.panel }).collect();
         if let Some(h) = &host { for i in hide { h.panel_parked(i, true); } }
-        let keep = grace.as_secs().max(30) + 5;
-        let gone: Vec<String> = st.views.iter().filter(|(_, v)| old(v, keep)).map(|(k, _)| k.clone()).collect();
-        (due, unseen, gone, st.ticks % 100 == 0)
+        let keys: Vec<String> = st.views.keys().cloned().collect();
+        let looks: Vec<Look> = keys.iter().map(|k| { let v = &st.views[k]; Look { frame: v.frame.clone(), unseen: v.seen.map(|t| now.saturating_duration_since(t)), live: v.panel.is_some() } }).collect();
+        let p = plan(&looks, widget, other, cap);
+        (due, p.free.iter().map(|i| keys[*i].clone()).collect::<Vec<_>>(), p.forget.iter().map(|i| keys[*i].clone()).collect::<Vec<_>>(), st.ticks % 100 == 0)
     });
     for k in due {
         let drawn = with(cx, |st| st.views.get(&k).is_some_and(|v| v.seen.is_some_and(|t| t.elapsed() < Duration::from_secs(2))));
         if drawn { load(&k, cx); } else { with(cx, |st| if let Some(v) = st.views.get_mut(&k) { v.reload_at = None; }); release(&k, cx); }
     }
-    for k in unseen { release(&k, cx); }
+    for k in free { release(&k, cx); }
     for k in gone { release(&k, cx); with(cx, |st| st.views.remove(&k)); }
     if watch { keep_alive(cx); }
 }
@@ -1152,6 +1230,13 @@ pub fn test_ui(name: &str, args: &[String], window: &mut Window, cx: &mut App) -
         "panels-slot-menu" => { slot_menu(&a(0), point(crundi_theme::T::DIALOG_W, crundi_theme::T::SP_48 * 4.), cx); ok }
         // The driver's look at an inline card (project, id, chat; no id: hide).
         "panels-card" => { with(cx, |st| st.preview = (a(0), a(1), a(2))); bump(cx); ok }
+        // The Settings rows' change (minutes, pages, warm: "-" keeps one).
+        "panels-prefs" => {
+            let p = prefs::get(cx);
+            let num = |i: usize, d: u32| a(i).parse::<u32>().ok().filter(|n| *n >= 1).unwrap_or(d);
+            prefs::set(prefs::Prefs { minutes: num(0, p.minutes), pages: num(1, p.pages), warm: if a(2) == "-" || a(2).is_empty() { p.warm } else { a(2) == "true" } }, cx);
+            json!({ "ok": true, "prefs": prefs::props(cx) })
+        }
         "panels-cells" => json!({ "ok": true, "cells": cell_ids(cx), "swaps": with(cx, |st| st.picked.iter().map(|(k, v)| (k.clone(), Value::from(v.0.clone()))).collect::<serde_json::Map<_, _>>()) }),
         _ => return None,
     })
@@ -1178,15 +1263,70 @@ pub fn props(_window: &mut Window, cx: &mut App) -> Value {
             "shots": st.shots.iter().map(|x| json!({ "caption": x.0, "ready": x.1.is_some() })).collect::<Vec<_>>(), "checksState": st.checks_state,
             "picked": st.picked.iter().map(|(k, v)| (k.clone(), Value::from(v.0.clone()))).collect::<serde_json::Map<_, _>>(),
             "chipValues": st.chip_values, "pop": st.pop,
-            "views": views, "opened": st.opened, "lastCall": st.last_call,
+            "views": views, "opened": st.opened, "lastCall": st.last_call, "prefs": prefs::props(cx),
+            "live": st.views.values().filter(|v| v.panel.is_some()).count(),
         })
     })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{build_html, chip_text, frame_name, image_size, is_inline_card, item_badge, item_sub, parse_key, parse_title, path_get, pick_status, pkey, place_of, s, n, scope_of, slot_options, tab_order, enc, TITLE_MARK};
+    use super::{build_html, chip_text, frame_name, image_size, is_inline_card, item_badge, item_sub, parse_key, parse_title, path_get, pick_status, pkey, place_key, place_of, plan, s, n, scope_of, slot_options, tab_order, enc, Look, Plan, TITLE_MARK};
     use serde_json::json;
+    use std::time::Duration;
+
+    #[::core::prelude::v1::test]
+    fn a_global_widget_has_one_copy_per_place_across_projects() {
+        // Global: the same key in project A and B (no second page, no reload on the switch).
+        assert_eq!(place_key("tab", "alpha", "clock", true), "wg|tab|_global|clock");
+        assert_eq!(place_key("tab", "beta", "clock", true), place_key("tab", "alpha", "clock", true));
+        assert_eq!(place_key("inline:c1", "beta", "clock", true), "wg|inline:c1|_global|clock");
+        // A project's own: per project, as before.
+        assert_eq!(place_key("tab", "alpha", "board", false), "wg|tab|alpha|board");
+        assert_ne!(place_key("cell", "alpha", "board", false), place_key("cell", "beta", "board", false));
+        // The key reads back; "_global" is the server's scope (its pkey too).
+        assert_eq!(parse_key(&place_key("dock:c2", "x", "clock", true)), Some(("dock:c2".into(), "_global".into(), "clock".into())));
+        assert_eq!(pkey("_global"), "_global");
+    }
+
+    fn look(frame: &str, secs: Option<u64>, live: bool) -> Look { Look { frame: frame.into(), unseen: secs.map(Duration::from_secs), live } }
+    const MIN10: Duration = Duration::from_secs(600);
+    const S30: Duration = Duration::from_secs(30);
+
+    #[::core::prelude::v1::test]
+    fn the_grace_per_place() {
+        // 9 minutes away: the tab's and a pane's pages are kept, an inline card's or a dock's freed.
+        let l = [look("tab", Some(540), true), look("cell", Some(540), true), look("inline:c", Some(540), true), look("dock:c", Some(540), true), look("pop", Some(540), true)];
+        let p = plan(&l, MIN10, S30, 10);
+        assert_eq!(p.free, vec![2, 3, 4]);
+        // 11 minutes: the tab's page goes too (it loads again when shown).
+        let p = plan(&[look("tab", Some(660), true)], MIN10, S30, 10);
+        assert_eq!(p.free, vec![0]);
+        // Elsewhere 30 s: 29 s kept, 31 s freed.
+        assert_eq!(plan(&[look("inline:c", Some(29), true)], MIN10, S30, 10), Plan::default());
+        assert_eq!(plan(&[look("inline:c", Some(31), true)], MIN10, S30, 10).free, vec![0]);
+        // Forgotten after the grace (30 s at least) and 5 s; a page of its own after its 10 minutes and 5 s.
+        assert_eq!(plan(&[look("inline:c", Some(36), false)], MIN10, S30, 10).forget, vec![0]);
+        assert!(plan(&[look("tab", Some(599), false)], MIN10, S30, 10).forget.is_empty());
+        assert_eq!(plan(&[look("tab", Some(606), false)], MIN10, S30, 10).forget, vec![0]);
+        // A short grace (a test's) is 2 s at least: one on screen is never freed.
+        assert!(plan(&[look("tab", Some(1), true)], Duration::ZERO, Duration::ZERO, 10).free.is_empty());
+    }
+
+    #[::core::prelude::v1::test]
+    fn at_most_the_cap_the_oldest_off_screen_first() {
+        // Six live pages, cap 5: the one seen longest ago (off screen) goes.
+        let l = [look("tab", Some(0), true), look("cell", Some(100), true), look("cell", Some(300), true), look("tab", Some(200), true), look("cell", Some(1), true), look("cell", Some(50), true)];
+        assert_eq!(plan(&l, MIN10, S30, 5).free, vec![2]);
+        // Cap 2: the oldest three off screen, oldest first; the two on screen stay.
+        assert_eq!(plan(&l, MIN10, S30, 2).free, vec![2, 3, 1, 5]);
+        // On screen is never freed, even past the cap.
+        let on = [look("tab", Some(0), true), look("cell", Some(1), true), look("cell", Some(0), true)];
+        assert!(plan(&on, MIN10, S30, 1).free.is_empty());
+        // A page freed by its grace counts out first; pages not live do not count.
+        let l = [look("inline:c", Some(40), true), look("tab", Some(10), true), look("tab", Some(20), false)];
+        assert_eq!(plan(&l, MIN10, S30, 1).free, vec![0]);
+    }
 
     #[::core::prelude::v1::test]
     fn keys_and_names() {

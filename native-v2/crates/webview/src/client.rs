@@ -116,10 +116,44 @@ pub fn state() -> State { with(|c| c.state) }
 /// While this says so (the drawer is open), the host is kept with no views.
 pub fn set_keep_alive(f: fn() -> bool) { KEEP_ALIVE.with(|k| k.set(f)); }
 
+/// The shortest idle the host keeps (93a92872: never shorter than how long
+/// a widget page is kept, so a widget come back to does not also pay
+/// Chromium's cold start), in ms; set by Panels from its settings.
+static IDLE_FLOOR_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// The warm browser (Settings: start the browser in the background): the
+/// host started after the window is up and kept with no views.
+static WARM: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The host's idle end is at least `d` (the pump looks again).
+pub fn set_idle_floor(d: Duration) {
+    IDLE_FLOOR_MS.store(d.as_millis().min(u64::MAX as u128) as u64, std::sync::atomic::Ordering::Relaxed);
+    crate::wake();
+}
+
+/// The warm browser on: the host started now (when there is a browser)
+/// and kept with no views; off: today's lazy start and idle stop.
+pub fn set_warm(on: bool) {
+    WARM.store(on, std::sync::atomic::Ordering::Relaxed);
+    if on { ensure(); }
+    crate::wake();
+}
+pub fn warm() -> bool { WARM.load(std::sync::atomic::Ordering::Relaxed) }
+
+/// Kept with no views: the drawer open, or the warm browser.
+fn kept() -> bool { warm() || KEEP_ALIVE.with(|k| k.get())() }
+
+/// The idle end: CRUNDI_BROWSER_IDLE_SECS when set (the tests'), else 60 s
+/// or the floor, the longer.
+pub fn idle_for(env: Option<&str>, floor: Duration) -> Duration {
+    match env.and_then(|v| v.parse::<f64>().ok()) {
+        Some(s) => Duration::from_secs_f64(s.max(0.0)),
+        None => Duration::from_secs(60).max(floor),
+    }
+}
+
 /// How long the host stays with no view.
 pub fn idle_grace() -> Duration {
-    let s = std::env::var("CRUNDI_BROWSER_IDLE_SECS").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(60.0);
-    Duration::from_secs_f64(s.max(0.0))
+    idle_for(std::env::var("CRUNDI_BROWSER_IDLE_SECS").ok().as_deref(), Duration::from_millis(IDLE_FLOOR_MS.load(std::sync::atomic::Ordering::Relaxed)))
 }
 
 /// How long a web view that is not visible keeps its page before it is
@@ -375,7 +409,7 @@ fn gone() {
 pub(crate) fn next_due() -> Option<Instant> {
     with(|c| match c.state {
         State::Stopping => c.stop_at.map(|t| t + Duration::from_secs(3) + Duration::from_millis(10)),
-        State::Starting | State::Up if c.owners.is_empty() && !KEEP_ALIVE.with(|k| k.get())() => Some(c.idle_since.unwrap_or_else(Instant::now) + idle_grace()),
+        State::Starting | State::Up if c.owners.is_empty() && !kept() => Some(c.idle_since.unwrap_or_else(Instant::now) + idle_grace()),
         // The booting overlay's second line, due at 10 s.
         State::Starting => c.started_at.map(|t| t + BOOT_SLOW).filter(|t| *t > Instant::now()),
         _ => None,
@@ -385,7 +419,7 @@ pub(crate) fn next_due() -> Option<Instant> {
 fn idle() {
     let (state, views) = with(|c| (c.state, c.owners.len()));
     if !matches!(state, State::Starting | State::Up) { return; }
-    if views > 0 || KEEP_ALIVE.with(|k| k.get())() { with(|c| c.idle_since = None); return; }
+    if views > 0 || kept() { with(|c| c.idle_since = None); return; }
     let since = with(|c| *c.idle_since.get_or_insert_with(Instant::now));
     if since.elapsed() >= idle_grace() { stop(); }
 }
@@ -464,7 +498,7 @@ pub fn props() -> Value {
         "state": match c.state { State::Off => "off", State::Starting => "starting", State::Up => "up", State::Stopping => "stopping" },
         "pid": if c.state == State::Off { Value::Null } else { json!(c.pid) },
         "views": c.owners.len(), "starts": c.starts, "crashes": c.crashes, "available": c.available,
-        "reaped": c.reaped, "idleSecs": idle_grace().as_secs_f64(), "unloadSecs": unload_grace().as_secs_f64(), "error": c.last_error,
+        "reaped": c.reaped, "idleSecs": idle_grace().as_secs_f64(), "warm": warm(), "unloadSecs": unload_grace().as_secs_f64(), "error": c.last_error,
         "boot": match &b { Some(Boot::Starting { slow }) => json!(if *slow { "slow" } else { "starting" }), Some(Boot::Failed(_)) => json!("failed"), None => Value::Null },
         // Frames: taken by the app (all hosts this run), and the running
         // host's counters (sent, not sent as unchanged or hidden, bytes
@@ -483,4 +517,23 @@ pub fn libcef_mapped() -> Value {
     { json!(std::fs::read_to_string("/proc/self/maps").map(|m| m.lines().any(|l| l.contains("libcef"))).unwrap_or(false)) }
     #[cfg(not(target_os = "linux"))]
     { Value::Null }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::idle_for;
+    use std::time::Duration;
+
+    #[test]
+    fn the_idle_end_is_never_shorter_than_the_widget_grace() {
+        // No floor: 60 s, as before.
+        assert_eq!(idle_for(None, Duration::ZERO), Duration::from_secs(60));
+        // A widget page kept 10 minutes: the host waits as long.
+        assert_eq!(idle_for(None, Duration::from_secs(600)), Duration::from_secs(600));
+        // A floor under 60 s leaves 60 s.
+        assert_eq!(idle_for(None, Duration::from_secs(5)), Duration::from_secs(60));
+        // The tests' variable wins, as before.
+        assert_eq!(idle_for(Some("2"), Duration::from_secs(600)), Duration::from_secs(2));
+        assert_eq!(idle_for(Some("nonsense"), Duration::from_secs(90)), Duration::from_secs(90));
+    }
 }

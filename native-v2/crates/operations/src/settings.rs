@@ -1434,7 +1434,8 @@ fn body_of(key: &str, want: Want, window: &mut Window, cx: &mut App) -> Parts {
         "backup" => crate::skills::backup_section(want, window, cx),
         // The PC client's own (Desktop's part: local/mod.rs worker_part).
         "pcworker" => { let p = crate::compat::settings_parts(window, cx, "pc-worker"); Parts::one(div().flex().flex_col().children(p)) }
-        _ => desktop_body(want, cx),
+        // Today's rows, then the parts others fill (panels/prefs.rs: widget pages, the warm browser).
+        _ => { let d = desktop_body(want, cx); let w = crate::rows::shift(want, d.len()); d.then(crate::rows::parts(px(0.)).wanting(w).part(|| div().flex().flex_col().gap(T::SP_12).children(crate::compat::settings_parts(window, cx, "device-widgets"))), T::SP_12) }
     }
 }
 

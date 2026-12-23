@@ -63,7 +63,7 @@ fn list(window: &mut Window, cx: &mut App) -> AnyElement {
         let stage: AnyElement = if pane == "checks" { checks(cx).into_any_element() }
             else if pane == "history" { history(&id, cx).into_any_element() }
             else if s(&sv, "state") != "open" { msg("This panel is closed.", false, "Reopen it to see it here and wherever it was placed.").into_any_element() }
-            else { frame(&frame_key("tab", &project, &id), false, T::PANELS_INLINE_MAX, true, window, cx) };
+            else { frame(&key_of("tab", &project, &id, cx), false, T::PANELS_INLINE_MAX, true, window, cx) };
         main = main.child(div().flex().flex_col().flex_1().min_w_0().min_h_0().child(stage));
     }
     div().flex().flex_1().min_w_0().size_full().min_h_0()
@@ -189,7 +189,7 @@ pub(crate) fn frame(key: &str, auto: bool, max_h: Pixels, wheel: bool, _window: 
 pub(crate) fn pane(key: &str, window: &mut Window, cx: &mut App) -> AnyElement {
     let id = picked_of(key, cx);
     let project = rd(cx, |st| st.project.clone());
-    if !id.is_empty() { return div().flex().flex_col().size_full().child(frame(&frame_key("cell", &project, &id), false, T::PANELS_INLINE_MAX, true, window, cx)).into_any_element(); }
+    if !id.is_empty() { return div().flex().flex_col().size_full().child(frame(&key_of("cell", &project, &id, cx), false, T::PANELS_INLINE_MAX, true, window, cx)).into_any_element(); }
     // A workbench pane is replayed on every frame another pane draws: its
     // chooser (text over backgrounds only) paints in one layer.
     w::layer(picker(key, cx)).into_any_element()
@@ -223,7 +223,7 @@ fn picker(key: &str, cx: &App) -> AnyElement {
 /// height (at most panels-inline-max). For the chat log: the chat's
 /// project, the call's input id, the chat's id.
 pub fn inline_card(project: &str, id: &str, chat: &str, window: &mut Window, cx: &mut App) -> AnyElement {
-    let key = frame_key(&format!("inline:{chat}"), project, id);
+    let key = key_of(&format!("inline:{chat}"), project, id, cx);
     let f = frame_info(&key, cx);
     let name = if !f.title.is_empty() { f.title.clone() } else { Some(title_of(id, cx)).filter(|t| !t.is_empty()).unwrap_or_else(|| id.to_string()) };
     let id2 = id.to_string();
@@ -258,7 +258,7 @@ pub fn dock(chat: &str, max_h: Pixels, window: &mut Window, cx: &mut App) -> Opt
             .child(slot_select(format!("wg-dock-slot-{chat}-{i}"), wv))
             .child(w::icon_button(("wg-dock-collapse", i), if folded { IconName::ChevronDown } else { IconName::ChevronUp }, if folded { "Expand" } else { "Collapse" }).on_click(move |_, _, cx| collapse(&i2, !folded, cx)))
             .child(w::icon_button(("wg-dock-x", i), IconName::X, "Close panel").on_click(move |_, _, cx| close(&i3, cx))));
-        if !folded { col = col.child(frame(&frame_key(&format!("dock:{chat}"), &project, &id), true, max_h, true, window, cx)); }
+        if !folded { col = col.child(frame(&key_of(&format!("dock:{chat}"), &project, &id, cx), true, max_h, true, window, cx)); }
     }
     Some(col.into_any_element())
 }
@@ -313,7 +313,7 @@ pub fn overlay(window: &mut Window, cx: &mut App) -> Option<AnyElement> {
                     .child(div().flex_1().min_w_0().truncate().text_size(T::TEXT_11).font_weight(T::W_BOLD).text_color(T::text_secondary()).child(s(&pw, "title").to_uppercase()))
                     .child(slot_select("wg-pop-slot", &pw))
                     .child(w::icon_button("wg-pop-x", IconName::X, "Close").on_click(|_, _, cx| close_pop(cx))))
-                .child(frame(&frame_key("pop", &project, &id), false, T::PANELS_INLINE_MAX, true, window, cx)));
+                .child(frame(&key_of("pop", &project, &id, cx), false, T::PANELS_INLINE_MAX, true, window, cx)));
     }
     if !preview.1.is_empty() {
         let card = inline_card(&preview.0, &preview.1, &preview.2, window, cx);
