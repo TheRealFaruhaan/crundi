@@ -10,6 +10,8 @@
 //! frames); the list draws only the rows on screen (`uniform_list`: every
 //! row is a control's height).
 
+pub mod diff;
+
 use crate::diffview;
 use crundi_theme::{IconName, T};
 use crundi_widgets as w;
