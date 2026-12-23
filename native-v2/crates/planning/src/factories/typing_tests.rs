@@ -29,7 +29,7 @@ impl Box_<'_> {
     fn pick<'a>(cx: &'a mut VisualTestContext, key: &str) -> Box_<'a> {
         cx.update(|window, cx| parts::focus_key(key, window, cx));
         cx.run_until_parked();
-        cx.simulate_keystrokes("ctrl-a");
+        cx.simulate_keystrokes("secondary-a");
         Box_ { cx, key: key.into() }
     }
     /// One key at a time, each drawn.
@@ -65,7 +65,7 @@ fn a_number_is_typed_through_and_clamped_on_leaving(cx: &mut TestAppContext) {
     // Emptied: what it is without one.
     let mut b = Box_::pick(b.cx, "ed|max-minutes");
     b.keys("90");
-    b.cx.simulate_keystrokes("ctrl-a backspace");
+    b.cx.simulate_keystrokes("secondary-a backspace");
     b.cx.run_until_parked();
     assert_eq!((b.shows(), b.settings()["caps"]["maxMinutes"].clone()), ("".into(), json!(1)));
     b.leave();
