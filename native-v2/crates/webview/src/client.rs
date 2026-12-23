@@ -248,6 +248,7 @@ fn reader(epoch: u32, recv: &mut ipc::RecvFn, out: mpsc::Sender<Vec<u8>>) {
                 }
                 Ev::Paint { id, w, h } => {
                     let img = maps.get(&id).and_then(|s| image_from(s.bytes(), w, h));
+                    if crate::measure::on() { if let Some(s) = maps.get(&id) { crate::measure::frame(s.bytes(), w, h); } }
                     let _ = out.send(ipc::encode(&Cmd::Ack { id }));
                     if let Some(img) = img { FRAMES.fetch_add(1, Ordering::Relaxed); push(In::Frame(epoch, id, img)); }
                 }
@@ -473,6 +474,8 @@ pub fn props() -> Value {
         "host": c.stats,
         "gpu": { "asked": crate::gpu::name(crate::gpu::asked()), "mode": crate::gpu::name(crate::gpu::mode()), "textures": TEXTURES.load(Ordering::Relaxed), "textureError": TEXTURE_ERROR.lock().unwrap().clone() },
         "libcef": libcef_mapped(),
+        // tools/measure-pages.mjs's key page: each number with when it arrived (measure.rs; null when off).
+        "measure": crate::measure::props(),
     }))
 }
 

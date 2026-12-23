@@ -332,6 +332,8 @@ One script, `tools/measure-pages.mjs`, not in any suite, run by PC builder 1 on 
 - Numbers: from input to the frame that shows it (the page draws the event's number as blocks, the app reads them when it takes the frame), pages' frames shown per second, processor time of app, host and Chromium together per frame, bytes copied by the processor.
 - Written to `perf/pages-<date>.md`. Not compared with Electron and not turned into limits.
 
+**Written (24 Dec, Android developer 2):** `tools/measure-pages.mjs`, usage in its head. The key page's number is read by the client as it takes a frame (`crates/webview/src/measure.rs`, only with `CRUNDI_MEASURE_PAGES=1`, which the script sets); with the GPU path (step 4) the read moves to where the slot is taken. Tried on a debug client under Xvfb: every page at both sizes, every key seen. No numbers kept: there the app draws with lavapipe (software), most of the app's processor time, and the GPU mode needs a display on the GPU, so where the release runs happen is the Director's to say. It writes to `perf/` only with `MEASURE_PERF=1`, and only from a release client.
+
 **What decides the default on Linux:** GPU mode is on if, against step 3, the canvas and the video cost clearly less processor time and the key page is not slower by more than one refresh of his 144 Hz screen (7 ms). If only the second fails, tell the Director: it is a choice between smoother pages and a slightly later key, and his to put to the owner.
 
 ## 8. Done when
