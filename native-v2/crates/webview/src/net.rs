@@ -100,18 +100,14 @@ pub fn proxy_port(network: &str) -> Option<u16> {
         None if network == "server" => (String::new(), "Server network".to_string()),
         None => return None,
     };
-    {
-        let ps = PROXIES.lock().unwrap();
-        if let Some(p) = ps.iter().find(|p| p.prefix == prefix) { return Some(p.port); }
-    }
+    // Looked for and made under one lock: two asking at once get one proxy.
+    let mut ps = PROXIES.lock().unwrap();
+    if let Some(p) = ps.iter().find(|p| p.prefix == prefix) { return Some(p.port); }
     let l = TcpListener::bind("127.0.0.1:0").ok()?;
     let port = l.local_addr().ok()?.port();
-    let base = {
-        let mut ps = PROXIES.lock().unwrap();
-        let base = if prefix.is_empty() { 0 } else { (1..255).find(|b| !ps.iter().any(|p| p.base == *b)).unwrap_or(254) };
-        ps.push(Proxy { base, prefix: prefix.clone(), heading, port, next: 1, streams: HashMap::new(), taken: 0 });
-        base
-    };
+    let base = if prefix.is_empty() { 0 } else { (1..255).find(|b| !ps.iter().any(|p| p.base == *b)).unwrap_or(254) };
+    ps.push(Proxy { base, prefix, heading, port, next: 1, streams: HashMap::new(), taken: 0 });
+    drop(ps);
     thread::spawn(move || {
         for s in l.incoming().flatten() { thread::spawn(move || conn(base, s)); }
     });
@@ -305,6 +301,15 @@ mod tests {
         }
         assert!(props()["server"]["port"].as_u64().is_some());
         assert!(props()["hp:home"]["port"].as_u64().is_some());
+    }
+
+    /// Several tabs asking for one network at once get one proxy (Windows CI, 24 Dec).
+    #[test]
+    fn one_proxy_a_network() {
+        let gate = std::sync::Arc::new(std::sync::Barrier::new(8));
+        let all: Vec<_> = (0..8).map(|_| { let g = gate.clone(); thread::spawn(move || { g.wait(); proxy_port("hp:race") }) }).collect();
+        let ports: Vec<_> = all.into_iter().map(|t| t.join().unwrap().unwrap()).collect();
+        assert!(ports.iter().all(|p| *p == ports[0]), "{ports:?}");
     }
 
     /// The proxy end to end, with the server's side played here: a CONNECT

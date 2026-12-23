@@ -348,7 +348,7 @@ export function createInboxStore({ dataDir, now = () => Date.now(), maxItems = M
         const kind = threadKind(key);
         t = {
           key, kind, title: '', subtitle: '', project: '', chatId: '',
-          last: { id: it.id, at: it.at, kind: it.kind, title: it.title, text: String(it.text || '').slice(0, 300) },
+          last: { id: it.id, at: it.at, kind: it.kind, title: it.title, text: String(it.text || '').slice(0, 300).replace(/[\uD800-\uDBFF]$/, '') },   // never half an emoji: the PC client cannot read one
           unread: 0, count: 0,
         };
         by.set(key, t);

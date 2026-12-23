@@ -1,5 +1,7 @@
 # Delivery 3: the ported modules against the web's own functions
 
+**Director, 24 Dec.** The repairs are cloud job K (`redesign-8-cloud.md`). Rows 5 and 6: the port is right, the web follows later; row 7 the same, on every other client later; both on card a3b5ec5fe57f00f9, with the freeze of row 3. Cru stays above dialogs on the PC, as today: that pair of pictures differs on purpose. The server no longer cuts an Inbox text or a storage title through an emoji.
+
 Read on `9dc81a6c` (groups 3 to 5): `nw_{view,bind,format,names,layout,chart,graph}`, `cru_rings`, `cru_forms`, `workers`,
 `plain_text`, `day`, `sched_words`, `hp_words` in `native-v2/crates/core/src`, beside the web's function; nothing was changed. No
 screen calls them yet, so "real" means it will be seen once one does. Short names: nw = `app/vendor/crundi-native-widgets.js`,

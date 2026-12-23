@@ -1,6 +1,6 @@
 # Phase 8: jobs for cloud sessions
 
-Jobs A to E are done and joined (24 Dec). **The second batch, F to J, is at the
+Jobs A to E are done and joined (24 Dec). **The second batch, F to K, is at the
 end, with rules of its own; read "For every job" first, then those.**
 
 Five jobs the owner runs as Claude cloud sessions, beside the factory. Each is
@@ -303,3 +303,30 @@ to 9 gets a test that fails on today's code. In this order:
     `RunTime` (`Figures`: core's clock is the right one). `MONTHS` and `days_back` are in
     `core/src/days.rs`. `day_word`, `when`, `ago`, `short_ago`, `to_midnight` move to
     `core/src/time.rs`, held by the web's cases.
+
+## Job K: the ported rules' repairs
+
+Files: `native-v2/crates/core/src/{nw_view,nw_chart,nw_layout,nw_format,cru_forms,workers,sched_words,plain_text}.rs`, a new
+`core/src/local_time.rs` with its `mod` line, a new `core/src/json.rs` with its `mod` line, `scripts/fixtures/**` (rows added). Not
+`nw_names`, `api.rs`, `live.rs`, `time.rs`, `days.rs`: others are in them. No screens and no pictures: `test -p crundi-core` only.
+
+Read `docs/build/redesign-8-3-ports.md` first: its table numbers are used here. Each repair has a test that fails before it. The
+web's side is run in node to get the expected values, never worked out by hand.
+
+1. Row 1: no filter on declared sources; `chipView` read beside `chip.view`. Tested with an answer as `/api/widgets/doc` gives it
+   (`src/widget-api.js`, about 492), not only with a manifest. Keep today's function names: job I's crate calls them.
+2. Row 2: a table's `filter`: its cells are marked too (the fixture with `filter: "state.q"`).
+3. Rows 3 and 4: a guard for a step of 0; ticks rounded half away from zero at 12 digits.
+4. Rows 5, 6: stay as they are (the web is put right later). Say so in a comment with a test each.
+5. Row 8: one helper `local_time` for a time without an offset: both offsets tried, the earlier instant when the hour repeats, the
+   offset before the change when it is skipped; used by `nw_format` and `sched_words`. Berlin, Cairo, Beirut, New York, Lord Howe,
+   both changes of a year, each beside node's answer for the same zone.
+6. Rows 9, 10: `clamp_width` takes the drawer; the form is asked with the stored width as it is; a stored width outside 320 to
+   560 is 380. One function gives form and width together, so a caller cannot take them in the wrong order.
+7. Row 11: no `width` and `"auto"` are two values.
+8. Row 12: a small type that remembers copies' names over reports.
+9. `json::parse(&[u8])`: a lone surrogate escape (`\ud83d` without its other half, either half) becomes U+FFFD, everything else is
+   untouched, a good text is parsed without a copy. With tests on escapes of escapes (`\\ud83d` is text). PC builder 1 calls it
+   from `api.rs` and `live.rs` afterwards.
+10. "Left to the caller" of the same document: each of those a line in the module's own documentation, where the caller looks.
+11. `plain_text`: thousands of nested marks do not end the client: a depth limit, a test with 100,000.
