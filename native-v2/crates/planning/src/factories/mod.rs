@@ -31,6 +31,7 @@ mod dlg;
 mod valid;
 mod engine;
 mod journal;
+mod canvas;
 #[cfg(test)]
 mod redraw_tests;
 
@@ -838,6 +839,8 @@ pub fn test_ui(_: &Stores, name: &str, args: &[String], window: &mut Window, cx:
     let a = |i: usize| args.get(i).cloned().unwrap_or_default();
     let name = name.strip_prefix("factories-")?;
     let r = match name {
+        // The new canvas by itself, until the editor and the run take it: factories-canvas <open|...> (canvas/demo.rs).
+        "canvas" => canvas::drive(args, cx),
         // Any button: factories-act <what> <id> <more>.
         "act" => { act(&a(0), &a(1), &a(2), cx); json!({ "ok": true }) }
         "edit" => { edit_field(&a(0), &a(1), &a(2), cx); json!({ "ok": true }) }
