@@ -10,6 +10,7 @@
 #   tools/build.sh -p crundi-chat      one crate
 #   tools/build.sh --release           a release build (the frame budget's numbers)
 #   tools/build.sh test --workspace    cargo test, the same way (the same lock and touch)
+#   tools/build.sh check -p crundi-chat  cargo check: errors only, the cheapest
 #
 #   CRUNDI_BUILD_JOBS=<n>              more jobs where the machine is yours (default 2)
 #
@@ -25,7 +26,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 tools/check.sh
-CMD=build; if [ "${1:-}" = test ]; then CMD=test; shift; fi
+CMD=build; case "${1:-}" in test|check) CMD=$1; shift;; esac
 export PATH="$HOME/.cargo/bin:$PATH"
 export CARGO_TARGET_DIR="$HOME/.cache/crundi-native-target"
 JOBS="${CRUNDI_BUILD_JOBS:-2}"
