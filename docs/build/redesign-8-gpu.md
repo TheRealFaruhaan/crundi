@@ -1,0 +1,329 @@
+# Build spec: GPU frames for the PC client's web pages
+
+Card `32b245c331b9919f`, and todo `91ee1095` of card `6efdc2e4fc5215e9`. Base `3fcde135` (the run's branch). Owner of the build: **PC builder 1**, after his part of delivery 2 (D6). It lands with delivery 4b at the latest, or earlier when done. The rules of `redesign-8.md` hold here and are not repeated.
+
+Everything is in `native-v2/`. **Host** is `crates/browser-host` (the process with CEF in it), **link** `crates/browser-link`, **app** the client itself (`crates/webview`, `crates/desktop`). **Slot**: a texture the host owns and shares with the app. **Page texture**: the texture the app owns and draws a page from.
+
+In one paragraph: a page's picture is today copied about four times by the processor, then uploaded, and a new texture is made for every frame. After this, each page has **one lasting texture in the client**, changed in place. With a working GPU the change comes from a shared texture and no pixel passes through the processor. Without one it comes from shared memory, only the changed part, once in the host and once in the app. Both paths share the same texture and the same drawing, so the better CPU path (step 2) is worth building even if the GPU path turns out to be a no-go.
+
+## 0. Questions
+
+### 0.1 For the owner
+
+| # | Question | Recommendation |
+| --- | --- | --- |
+| **O5** | On macOS nobody has a machine to try it on: the code would be built and unit-tested on GitHub and never seen drawing a real page. On or off by default there? | **Off by default**, on with `CRUNDI_BROWSER_GPU=1`. macOS still gets the better CPU path at once. It becomes the default when somebody with a Mac has tried it. The self-check (3.6) catches a texture that cannot be shared, not a picture that is wrong in some other way |
+
+### 0.2 For the Director
+
+| # | Question | Recommendation, used below until you say otherwise |
+| --- | --- | --- |
+| **D11** | **Our CEF has a known fault that matters here.** We fetch 156.0.26 (`tools/fetch-cef.mjs`). CEF issue 4313: on NVIDIA a frame can be read before it is drawn. The fix (`57389f04a6`) is first in 156.0.28, two commits later | Raise CEF, in a step of its own (step 1), to `156.0.35+gee5e2fa+chromium-156.0.8078.149`, the newest stable of the same branch when I looked. If anything in it fails, `156.0.31+ge603d97+chromium-156.0.8078.100`, which is exactly what our Rust bindings were made from. One download per machine (262 MB Linux, 142 MB Windows, 105 MB macOS) and new cache keys in CI |
+| **D12** | Three more GPUI crates must be patched: `gpui-pre-wgpu`, `gpui-pre-windows`, `gpui-pre-apple` (Apache-2.0, 0.5, 0.7 and 1.2 MB). GPUI's renderers are not in `vendor/gpui` | Accept. Copied into `native-v2/vendor/` like `gpui` and patched the same way, documented in `vendor/gpui/PATCH.md` as patch (h). There is no other way to draw from a texture of our own: every renderer is closed to it (section 1) |
+| **D13** | Windows default. The VM shows that it works or that it falls back, probably only the second: it has no GPU that we know of | On by default behind the self-check, **if** the VM or CI shows the shared-texture test passing (7.2). It uses the plain, documented Direct3D 11 way, and the fallback is automatic. Say plainly in the release notes that Windows with a real graphics card is new. If no Windows run passes the texture test, off by default like macOS |
+| **D14** | Video memory: at 1920x1080 a page takes 8 MB for its texture and 24 MB for three slots | Accept, for visible pages only. A hidden page's slots are freed after 10 s, its own texture when it is unloaded (today's rule for web pages' lifetimes, card 93a92872) |
+
+## 1. What the code really does today
+
+Read in the source. The card is wrong in two places.
+
+| | Linux | Windows | macOS |
+| --- | --- | --- | --- |
+| GPUI draws with | **wgpu 30** on Vulkan, or GL when there is no Vulkan (`gpui-pre-wgpu 0.3.12`) | **Direct3D 11** (`gpui-pre-windows`, `directx_renderer.rs`). Not D3D12, not wgpu: the card's "wgpu-hal import" does not apply | **Metal** (`gpui-pre-apple`, `metal_renderer.rs`) |
+| Its GPU | The compositor's first, then a discrete one. `ZED_DEVICE_ID` picks another | The first adapter that `EnumAdapters` lists and that can do D3D11 | Of all Metal devices, not removable first, then low power |
+| Can it draw somebody else's texture | No: the `Surfaces` batch is empty on wgpu | No | Only `surface()` with an NV12 video buffer, not BGRA |
+| CEF hands over (`on_accelerated_paint`) | dma-buf: up to 4 planes, each with fd, stride, offset, size; one `modifier`; BGRA **or** RGBA | `shared_texture_handle`: an NT handle, no keyed mutex, RGBA | `shared_texture_io_surface`, RGBA |
+| When it is taken back | When the callback returns, on all three. CEF draws into a pool of about 11 and reuses them | same | same |
+| Our code today | Off (`gpu::mode()`), CPU path | Off by default; `CRUNDI_BROWSER_GPU=1` reads the texture back into memory; `=texture` also passes a handle that the app opens and closes, undrawn | Off by default; `=1` reads back |
+
+Two mistakes to fix on the way: `gpu.rs` and `Ev::Paint` take every texture for BGRA and ignore `info.format`; and the head of `gpu.rs` points to a README part "GPU textures" that is no longer there.
+
+### 1.1 Where the time goes today
+
+1. CEF draws in software (`--disable-gpu --disable-gpu-compositing`) and calls `on_paint`.
+2. The host compares and copies the changed rows into the page's one segment, then is `busy` until the app says `Ack`. A frame that comes meanwhile is dropped and asked for again, whole.
+3. The host's loop waits up to 4 ms for a command between two turns of CEF's work, all day, also with nothing to do (about 250 wakes a second).
+4. The app's reader thread copies the whole frame (`image_from`, `to_vec`), whatever changed.
+5. The app's pump runs, then sleeps `FRAME` (8 ms). A frame that comes right after a pump waits for it.
+6. GPUI copies the whole frame again (`swizzle_upload_data`), makes a **new** texture, uploads it through a staging copy, and drops the old one.
+7. On Windows and macOS a click or key inside a page is queued for the next pump (`engine::defer`), so it can wait those 8 ms too. On Linux it is sent at once.
+
+### 1.2 What to expect, said honestly
+
+GPU frames take away steps 2, 4 and 6. They also **add** one: with shared textures CEF captures each composited frame through Chromium's video capturer, where today's path draws straight into `on_paint`. CEF's own numbers for that capture (PR 4314) are a median of 3.4 ms for a light page and 8 ms for a heavy one on NVIDIA. So for a small, simple page the GPU path may be no quicker than a good CPU path; the gain is in large pages, scrolling, video, WebGL and CSS effects. That is why the CPU path is made good first, and why the measurement in step 7 decides the default on Linux.
+
+### 1.3 Prior art, checked
+
+| Project | Real | Licence | Use |
+| --- | --- | --- | --- |
+| **`zeronsh/zui` PR 18** (not in the card; the best match) | Yes, open | Apache-2.0 for its GPUI parts | **The model for Linux.** A wgpu 30 GPUI atlas tile updated in place from pixels or from a dma-buf made by *another process*, damage only, with a callback when the GPU is done. `gpui_wgpu/src/dmabuf.rs` (394 lines) may be adapted, with its notice |
+| **`GrenAnHao/cef-rs-gpui`** (not in the card) | Yes | MIT | **The model for Windows.** The same GPUI 0.3.12 and CEF 156, `directx_atlas.rs` and `directx_renderer.rs` patched to draw a shared D3D11 texture. One process, so no hand-over |
+| The `cef` crate's own `accelerated_osr` feature (`osr_texture_import/`) | Yes, already in our tree | Apache-2.0 or MIT | **The model for the host's import**: plane checks, barriers, copy and wait inside the callback. It needs wgpu in the host and its copy cannot be shared, so read it, do not switch it on |
+| `bite-gpui/gpui_interop` | Yes | Apache-2.0 | Read only. Made for their fork of GPUI. Linux and Windows; macOS is not written |
+| `water-rs/wgpu-external-frame` | Yes | Apache-2.0 or MIT | One lesson (PR 18): wgpu 30 does not allow raw Vulkan barriers and wgpu commands in one encoder; use separate encoders in one submit. No dependency needed: `wgpu-hal` 30 already imports a dma-buf |
+| "The Daedalus PR" | Yes: `Prometheus-Dynamics/Daedalus` 113 | **GPL-2.0** | **Do not copy or adapt.** Not needed |
+| `bokuweb/gpui-cef` | Yes | Apache-2.0 or MIT | No use: CEF only on macOS, inside the app's process |
+
+Ours is MIT. Apache-2.0 code may be adapted into it, and `vendor/*` already is Apache-2.0: keep each file's header and name the source at its top.
+
+## 2. The page texture (both paths)
+
+One per view, made by the window's renderer, living in its atlas as an ordinary colour tile in a texture of its own. GPUI already draws such a tile (`PolychromeSprite`), so no new shader: clipping, round corners, opacity, layers and cached views keep working, and a cached view that is replayed shows the newest picture.
+
+**Patch (h)** to GPUI, in one new file `vendor/gpui/src/page_texture.rs` and small additions:
+
+| Piece | What |
+| --- | --- |
+| `PageTexture` | A handle: id, size in device pixels, format (BGRA or RGBA, as the frame came). Dropped when the last clone goes |
+| `page_picture(texture)` | The element: paints the texture over its bounds, scaled if the sizes differ (as `img().size_full()` today) |
+| `Window::page_gpu() -> Option<GpuIdentity>` | Which GPU this window draws with: Linux render node (`/dev/dri/renderD…`), driver name and version, and the dma-buf modifiers it can import; Windows adapter LUID; macOS registry id. `None` where it cannot import (GL, an old driver) |
+| `Window::new_page_texture(size, format)` | |
+| `Window::write_page_texture(&t, rect, stride, bytes)` | From pixels, one rectangle, no other copy than the renderer's own staging |
+| `Window::import_slot(SharedSlot) -> Result<SlotId>`, `drop_slot` | Once per slot, not per frame |
+| `Window::copy_slot(&t, slot, rect, done)` | On the GPU; `done` runs when the GPU has finished reading the slot |
+| `Window::read_page_texture(&t)` | Back to bytes. Only for the self-check, `engine::screenshot` and tests |
+
+They are new methods on the `PlatformAtlas` trait **with default answers** ("not supported"), so the headless and test atlases compile unchanged. The three renderers implement them:
+
+- **wgpu**: in `wgpu_atlas.rs`, plus `page_slots.rs` for the import. Its device must be opened with `Features::VULKAN_EXTERNAL_MEMORY_DMA_BUF` when the adapter has it (`create_device` asks only for dual-source blending today); when it has not, everything but the import works. On GL the pixel path works.
+- **Direct3D 11**: `directx_atlas.rs`: `UpdateSubresource` for pixels, `OpenSharedResource1` and `CopySubresourceRegion` for a slot.
+- **Metal**: `metal_atlas.rs`: pixels go through a shared buffer and a blit, **not** `replaceRegion`, which would change a texture the GPU may still be reading; a slot is `newTextureWithDescriptor:iosurface:plane:`.
+
+Rules for the three: a page texture belongs to one window's renderer (a page drawn in another window gets a new one there and asks for a whole frame); a dropped texture is freed after the frame that used it; a sprite whose texture is gone is skipped, as today.
+
+The page texture replaces `Panel::frame`, `frames::image`, `frame_image` (`operations/src/web.rs`) and the `img(ImageSource::Render(..))` in `view.rs`, `hosts.rs` and `cru_frame.rs`. `LiveFrame`, `PageView` and `CruFrame` stay as they are otherwise, with their loading, crash and marks layers. The other pictures of the app (inbox, chat media, Cru's cards) are ordinary images and are not touched. `shot.rs` keeps taking its picture from Chromium and falls back to `read_page_texture` where it used the frame.
+
+## 3. The GPU path
+
+### 3.1 The way of one frame
+
+```
+CEF calls on_accelerated_paint          host, inside the callback
+  wait until CEF's drawing is done      (Linux only: the dma-buf's fence)
+  GPU copy: CEF's texture -> free slot  only what this slot is behind by
+  wait for that copy, return            CEF may now reuse its texture
+Ev::Frame {id, epoch, slot, rect}   ->  app, UI thread
+                                          GPU copy: slot -> page texture
+                                          the page's view is notified, GPUI draws
+Cmd::Release {id, epoch, slot}      <-  when the GPU has finished that copy
+```
+
+Two GPU copies, none by the processor. Drawing straight from the slot would save one, at the price of holding slots as long as GPUI may draw them. It is not in this build.
+
+**Why the copy in the host cannot be left out:** CEF's texture is taken back when the callback returns. CEF has open requests to hold one longer (4357, 4358), not in 156.
+
+### 3.2 Slots
+
+- **Three per view**, of the view's size and the frame's format. The host writes only to a slot the app has released.
+- Each slot remembers the area it is behind by (the union of the damage since it was last written), so a slot gets only that. CEF gives one rectangle per frame (`capture_update_rect`).
+- **No slot free**: the frame is noted, not queued. On the next `Release` the host asks CEF for one repaint. The newest picture always wins, nothing piles up.
+- Hidden view: no copy, no message (as `was_hidden` today). Its slots are freed after 10 s, from a timer that is set at the hide and runs once.
+- A still page: CEF does not call, so nothing runs in either process.
+
+### 3.3 Per system
+
+| | Linux | Windows | macOS |
+| --- | --- | --- | --- |
+| Switches the host adds in GPU mode (and `disable-gpu*` left out) | `use-angle=gl-egl`, `ozone-platform=x11`. CEF's own sample adds both itself; a host must do it (CEF issue 3953). On X11 Chromium takes the X server's GPU (DRI3) and has no switch for another; only its Wayland side reads `render-node-override`, so that is added if the probe ends on Wayland. Needs a Wayland or X11 display (4356) | `use-adapter-luid=<app's LUID>` | none |
+| The host's device | Vulkan by `ash` 0.38 (already in our lock file), on the physical device whose `VK_EXT_physical_device_drm` node is the app's | D3D11 on that LUID (today's `Reader::device`, given an adapter) | `MTLCreateSystemDefaultDevice`, or the one with the app's registry id |
+| Waiting for CEF's drawing | `poll(fd, POLLIN)` on the dma-buf. Mesa (AMD, Intel) attaches the fence; NVIDIA does not, and relies on CEF 156.0.28 or newer (D11) | None: CEF finishes first | None |
+| Taking CEF's texture | Import by the modifier CEF names. All planes must lie in one buffer (compare with `fstat`, as the `cef` crate does), else 3.6 applies. Here compressed layouts (AMD DCC, several planes) are allowed: same GPU, same driver | `OpenSharedResource1` on the duplicated or original handle, inside the callback | `newTextureWithDescriptor:iosurface:` |
+| The slot | Image with `VK_EXT_image_drm_format_modifier`, exportable, one plane, **uncompressed**: the first of the app's list that the host can also write to, else linear. `uncompressed()` in zui's `dmabuf.rs` has the rule per vendor | Texture with `SHARED \| SHARED_NTHANDLE` | IOSurface made by the host |
+| Crossing | One fd per slot, `SCM_RIGHTS` on the link that carries the segments' memfd today (`emit_fd`), with modifier, stride and offset in the message | The handle duplicated into the app (`gpu::duplicate_into`, exists). The app closes it after opening | A mach port (3.4) |
+| In the app | `wgpu-hal`'s dma-buf import (`texture_from_dmabuf_fd`), or zui's version of it, which also checks sizes. Barriers from and to the foreign queue in encoders of their own, in one submit with the copy | `OpenSharedResource1` | `newTextureWithDescriptor:iosurface:plane:` |
+| Host knows its copy is done | A Vulkan fence | An event query, after `Flush` | `waitUntilCompleted` |
+| App knows its copy is done | wgpu's `on_submitted_work_done`. It runs only when the device is polled: poll after each present, and once more by a one-time wait on a background thread while a release is outstanding, so a page that stops does not leave a slot taken | An event query, asked the same way | The command buffer's completed handler |
+
+The host copies every pixel as it is: slot and page texture take the frame's own format (`info.format`), and the shader reads red as red from either. So no conversion anywhere.
+
+Each wait in the host has a limit of 100 ms. Past it the frame is given up and counted as an error (3.6). A hung driver must not hang every page.
+
+### 3.4 macOS: how the port crosses
+
+Surface ids that any process can look up are deprecated, so a mach port it is. The app registers a name of its own (`bootstrap_check_in`, `com.crundi.pages.<app pid>.<random>`, as Chromium does for its helpers), and gives it to the host in `Hello`. The host looks it up and sends, per slot, one mach message with `IOSurfaceCreateMachPort`'s port and `{view, epoch, slot, w, h}`. The app takes only messages whose sender (audit trailer) is the host's pid. `IOSurfaceLookupFromMachPort` gives the surface, and `Ev::Slot` on the ordinary link says that it is there. The bundle needs no new entitlement: both processes are ours and neither is sandboxed.
+
+### 3.5 Which GPU
+
+The app decides, the host follows. The app knows its window's GPU only once the window exists, so `Hello` carries it (`page_gpu()`); with no window yet, the last one known in this run, else CPU mode.
+
+**On the owner's PC**: GNOME runs on the AMD (Renoir, RADV), GPUI draws there because it follows the compositor, and Chromium also looks for `amdgpu` before NVIDIA. Xwayland, which Chromium's X11 side asks, runs on the compositor's GPU too. So all three meet on the AMD without help. The NVIDIA is idle, as it should be on a laptop.
+
+| Case | What happens |
+| --- | --- |
+| The same GPU everywhere | GPU path |
+| The app on the NVIDIA (`ZED_DEVICE_ID`, or an external screen's compositor) | The host's own device follows, by node or LUID. Chromium follows on Windows (LUID); on Linux with X11 it stays on the compositor's GPU. The host compares: if Chromium's texture cannot be imported on the app's GPU, fallback. On Linux a compressed or tiled layout of another vendor is refused by its modifier, before any import; a linear one may work |
+| Two GPUs that would need a linear copy between them | Not built. Fallback |
+| No Vulkan, or a driver without modifiers (older NVIDIA) | `page_gpu()` is `None`: CPU mode from the start |
+| Windows: another GPU chosen for `crundi-v2.exe` than for the host in Windows' own graphics settings | The LUID settles it |
+
+### 3.6 The test that decides
+
+The decision is made **per run of the host, before CEF starts**, and it is a real picture, not a list of features:
+
+1. The app starts the host and sends `Hello` with its GPU, or none.
+2. The host makes its device and one 64x64 slot, fills it on the GPU with a pattern (four colours, and a gradient so that a wrong stride or tiling shows), and sends it (`Ev::Probe`).
+3. The app imports it, copies it to a small page texture, reads it back once and compares every byte. It answers `Cmd::Frames { shared: true or false }`.
+4. The host starts CEF in that mode, with that mode's switches.
+
+Everything else that can go wrong, and what follows. The rule: **a page a person has seen is never reloaded for this.**
+
+| What fails | Then |
+| --- | --- |
+| Any part of 1 to 3, or no answer in 3 s | CPU mode for this run |
+| The driver crashes the app or the host during the check | `browser-gpu.json` in the client's config folder is written "trying" before and "passed" after, with driver, driver version and CEF version. Found at "trying" on the next start: CPU mode until one of those changes |
+| The host cannot open CEF's texture at a view's first frame | That view's browser is made again without shared textures, at its address: nothing was shown yet. Every later view too |
+| It stops working later, or the app cannot import a slot | New slots once. If that fails too, the host reads the frames back into the segment (what `CRUNDI_BROWSER_GPU=1` does today on Windows and macOS; on Linux a copy into a host-visible buffer). The page lives on. The next host starts in CPU mode |
+| CEF calls `on_paint` in GPU mode (Chromium gave up its GPU) | The CPU path takes the frame as usual. No special case |
+| The host dies twice within 10 minutes in GPU mode | The next one starts in CPU mode. Today's crash screen and Reload are unchanged |
+
+`CRUNDI_BROWSER_GPU`: `0` always CPU, `1` GPU mode also where it is off by default (the check still decides), unset the default of section 0. `texture` goes away with `Mode::Texture` and `Ev::Texture`. The driver's `browserHost.gpu` and the log say the mode and, in words, why. Nothing about it is shown to the person: it is not theirs to act on.
+
+### 3.7 Resize
+
+Slots are of one size, and each set has an `epoch`. When a frame of a new size comes, the host makes three new slots, sends them (`Ev::Slot`), then the frame. The app keeps drawing the old page texture, scaled into the new box as today, until the first new frame has been copied into a new page texture, then swaps and drops the old one. Messages of an old epoch are answered with `Release` and not drawn. While a panel is being dragged this happens per size CEF really draws, which is at most one per frame; slots are made at multiples of 64 pixels, with the used part in the message, so most steps of a drag reuse them.
+
+### 3.8 A lost device
+
+- **The app's** (sleep, driver update, a GPU reset): GPUI makes a new device and clears its atlas. The patch tells the owner of each page texture (`PageTexture` answers "lost"), who makes a new one and new imports from the handles it still holds, and asks for one whole frame (`Cmd::Repaint`). Linux and macOS keep the fd or surface; on Windows the host sends new handles. After a second loss within a minute: readback.
+- **The host's**: the copy returns "device lost". New device and slots once, then readback.
+- **Chromium's GPU process**: Chromium starts it again by itself.
+
+### 3.9 Messages
+
+In `ipc.rs`. App and host always come from one build, so no compatibility is needed; the new fields still get `serde(default)`, as the file does.
+
+| | |
+| --- | --- |
+| `Cmd::Hello { gpu: Option<GpuIdentity>, port: String }` | `textures` goes |
+| `Cmd::Frames { shared: bool, why: String }` | The check's answer |
+| `Cmd::Release { id, epoch, slot }` | Takes `Ack`'s place. On the CPU path `slot` is the segment's half |
+| `Cmd::Repaint { id }` | One whole frame, please |
+| `Ev::Probe { slot }`, `Ev::Slot { id, epoch, slot, w, h, format, stride, offset, modifier, handle }` | Linux with one fd |
+| `Ev::Frame { id, epoch, slot, w, h, rect }` | A GPU frame |
+| `Ev::Paint { id, half, w, h, rects }` | A CPU frame |
+| `Ev::Stats { … }` | Plus: slots, frames that found none free, longest wait in the callback, mode and reason |
+
+Everything in a message from the host is checked by the app before it is used (sizes 1 to 16384, rectangle inside, stride and offset inside the buffer's real size): the host runs web pages' browser process, so it is trusted less than the app.
+
+## 4. The CPU path, for everybody who falls back
+
+| Today | After |
+| --- | --- |
+| One area in the segment, host `busy` until `Ack` | **Two halves.** The host writes one while the app reads the other. Each half knows what it is behind by, so only that is copied |
+| A frame that comes while busy: dropped, asked again, whole | Dropped only when both halves are taken; the damage is added up and only that is copied later |
+| `Paint` says the size only | It carries the changed rectangles (at most 8, else their union). Rows that hold the same pixels are still not sent: the compare stays |
+| The app copies the whole frame, GPUI copies it again and makes a new texture | The changed rectangles go from the segment straight into the page texture (`write_page_texture`), then `Release` |
+
+One copy in the host stays. The card asks for CEF to write into the segment itself; it cannot: `on_paint` hands over a buffer of its own.
+
+**Shown on arrival, input at once** (both paths):
+
+- The app's reader thread puts page frames in a list of their own and wakes a small task on the UI thread (`desktop/src/page_wake.rs`). It takes the newest frame of each page, updates the texture and notifies that page's view, and nothing else. It does not wait for the pump and does not sleep after itself. GPUI still draws at most once per display refresh.
+- The pump keeps its 8 ms rest for everything else. Titles, cursors, dialogs and network events stay there.
+- Windows and macOS: mouse, wheel, keys, text and focus leave the handler at once. `defer` was needed when CEF ran inside the app; now a call is a line on a pipe. It stays only for what opens or closes a view.
+- Wheel deltas keep their fractions: `engine::wheel` and `frames::wheel` cut them to whole numbers today, so a slow touchpad stands still. The remainder is carried to the next event, per view.
+- The host's loop: `external_message_pump: 1` and `on_schedule_message_pump_work` say when CEF wants to work; the loop sleeps until then or until a command comes. At most 1 s asleep as a safety net, 8 ms while a DevTools window is open (its window events come outside of that call on some systems). If any of the browser suites shows a page that stalls, the loop goes back to 4 ms while a page is visible and sleeps only when none is.
+
+**Nothing drawn while still or hidden**, both paths: the only things that lead to a draw are a frame that changed pixels and a change of the page's state. No timer in this work redraws anything. Review checks it by reading; the suites by counters (7.1).
+
+## 5. The probe, before anything else is written
+
+**What:** `crates/browser-host/examples/gpu_probe.rs`, only behind a feature `gpu-probe`, so it is not in any build. About 400 lines, thrown away or turned into the tests after. It needs no change to GPUI, the app or the link.
+
+It starts CEF off screen with the switches of 3.3 and shared textures on, opens a `data:` page made of four known colour fields and one square that moves by a script, and:
+
+1. Prints for the first frame: GPU and driver of the host's Vulkan device, planes, modifier (and whether compressed), format, coded size, visible rectangle.
+2. In the callback: waits on the fence, imports, copies into an exportable uncompressed slot, waits.
+3. Passes the slot's fd **to a second process** (itself, started again), which opens a **wgpu** device on the same GPU with the dma-buf feature, imports, copies, reads back and compares the four fields and the square's place with the frame's number (drawn as a row of black and white blocks).
+4. Does this for 300 frames, with three changes of size in between and one hide and show.
+5. Prints pixels right or wrong per frame, median and worst time in the callback, and frames that were late.
+
+Then once more with the NVIDIA as the device of 2 and 3 (an argument of the probe). That one is for information only.
+
+**Go** when, on the AMD:
+
+- all 300 frames are right, also after each change of size, and
+- the second process imports the slot in a tiled layout or, failing that, linear, and
+- the time in the callback is under 4 ms at the median and under 8 ms at the 95th percentile, at 1920x1080.
+
+**No-go** when any of these fails and one day's look at it does not explain it. **Stop and tell the Director** with the probe's output. Then steps 1 to 3 are still built, for all three systems; 4 to 6 are not, and the card stays open with what was found.
+
+The probe runs on CEF 156.0.26 as it is: Mesa attaches the fences, so the AMD is not touched by issue 4313. Only `-p crundi-browser-host` is built (0.7 GB, 30 s last time). It runs with the display free and nothing beside it.
+
+## 6. The steps
+
+Each ends with a client that works and can be merged alone. One build at a time (`redesign-8.md` 12.1); `check -p` and `test -p` of the crates in the table, the whole client once per step.
+
+| Step | What | Files | Leaves |
+| --- | --- | --- | --- |
+| **0** | The probe (5), and the **before** numbers (7.3) | `browser-host/examples/gpu_probe.rs`, `browser-host/Cargo.toml` | Nothing changed. Go or no-go |
+| **1** | CEF raised (D11) | `tools/fetch-cef.mjs`; the cache keys in `.github/workflows/native-v2.yml:56` and `native-v2-package.yml:60,177` (the same change by the Director if he prefers to own workflows) | Today's client on a newer CEF. The browser suites once |
+| **2** | Page texture, and the CPU path of section 4, on all three systems | New `vendor/gpui-pre-{wgpu,windows,apple}` (first an **unchanged** copy as a commit of its own, so the patch can be read), `vendor/gpui/src/{page_texture,platform,window,gpui}.rs`, `PATCH.md`, `Cargo.toml` `[patch.crates-io]`; `browser-link/{ipc,shm}.rs`; `browser-host/views.rs`; `webview/{client,engine,frames,view,shot}.rs`; `desktop/{hosts,cru_frame,browsers}.rs`; `operations/{web,extras}.rs` (the picture's type only) | Every page drawn from its own texture. GPU path still off |
+| **3** | Shown on arrival, input at once, wheel fractions, the host's loop | New `desktop/page_wake.rs`; `desktop/lib.rs` (the pump's page part); `webview/engine.rs`, `frames.rs`; `browser-host/host.rs`, `main.rs` | The CPU path finished. **This is what everybody gets in any case** |
+| **4** | Linux GPU: slots, the check, fallbacks, resize, lost device | New `browser-host/slots/{mod,linux}.rs`, `browser-link/gpu.rs` (rewritten: modes, `GpuIdentity`, checks), `vendor/gpui-pre-wgpu/src/{page_slots,wgpu_atlas,wgpu_context}.rs`; `browser-host/{main,host,views}.rs`; `webview/client.rs` | On by default on Linux once 7.3 says so |
+| **5** | Windows GPU | `browser-host/slots/windows.rs`, `vendor/gpui-pre-windows/src/{directx_atlas,directx_renderer}.rs` | As D13 |
+| **6** | macOS GPU | `browser-host/slots/macos.rs`, `browser-link/mach.rs`, `vendor/gpui-pre-apple/src/{metal_atlas,metal_renderer}.rs` | As O5 |
+| **7** | The **after** numbers, the texts | `PATCH.md` (h), `README.md` ("GPU textures" written again), the heads of `gpu.rs` and `client.rs`, `perf/` one page, `ARCHITECTURE.md` "Paint layers" one paragraph | The card can close |
+
+Steps 5 and 6 can be written while another holds the build lock, since neither can be compiled on the PC: they are compiled by CI. Ask the Director for one push of the run's branch with both, not one each.
+
+**Ownership.** `browser-host`, `browser-link`, `webview`, `desktop/{hosts,cru_frame,page_wake}.rs` and all of `vendor/gpui-pre-*` are PC builder 1's. `vendor/gpui/src/{platform,window}.rs`: he adds, in one block marked `(h)`, and tells the Native client developer before he starts step 2. `operations/{web,extras}.rs` and `desktop/{lib,browsers}.rs` belong to 4b's parts: if those are out, his few lines there are agreed first, or go in at the join. `cru_frame.rs` is touched by delivery 3 (Cru): step 2 comes after that part has joined, or leaves it for the join.
+
+**The card's other todos.** Mini goes in delivery 1, and its todo with it. The idle check: 4 and 7.1. The Electron comparison and the budget test: dropped by the owner (23 Dec, O1).
+
+## 7. Testing
+
+### 7.1 What is tested where it runs
+
+| Test | Where | Proves |
+| --- | --- | --- |
+| `browser-link`: messages both ways; bad sizes, strides and rectangles refused; the damage kept per slot and per half | unit, all systems | The bookkeeping |
+| `gpui-pre-wgpu`: a rectangle written changes only that rectangle; a slot copied, read back; a dropped texture freed; unsupported layouts refused; `uncompressed()` | unit; those that need Vulkan skip without it, and the slot test skips when the driver has no dma-buf (CI's software Vulkan may not) | The texture, on the PC's AMD |
+| `gpui-pre-windows`: the same, with a slot made in a **child process** | unit, on Direct3D's software device (WARP), so also in CI and the VM | Sharing between two processes on Windows |
+| `gpui-pre-apple`: the same, with a child process and the mach port | unit; skips when the machine has no Metal device | The same on macOS, if CI's machines offer Metal |
+| `test/desktop/{drawer,host,hostproc}.mjs`, `unload.mjs`, `browsers.mjs`, and `cru.mjs`'s live screen | PC, once in each mode (`CRUNDI_BROWSER_GPU=0` and `1`) | Every page as before, in both |
+| New in `hostproc.mjs`: the picture is right (a page of known colours, read by `read_page_texture`), after a resize, a hide and show, a reload | PC, both modes | |
+| New: **the fallback**. `CRUNDI_TEST_GPU_FAIL=check\|crash\|open\|import\|late\|lost\|died` makes the host or app fail at that point; the page must still show the right colours, unreloaded for `import`, `late` and `lost`, and the mode and reason are as in 3.6 | PC | The part nobody sees until it is needed |
+| New: **still and hidden**. A still page for 3 s, then a page that moves but is hidden: `sent` does not move, `rendered("page")`, `("chat-frame")` and `("cru-frame")` do not move | PC, both modes | Rule 2 |
+
+No test asks how fast anything is.
+
+### 7.2 What can be proven, said plainly for the owner
+
+- **Linux, your PC:** all of it, on the AMD graphics that draws your screen: pages, resizing, sleep and wake, the fallback. The NVIDIA is tried once; it works or it falls back, and we tell you which.
+- **Windows:** GitHub builds it and tests that two processes can share a picture, with Windows' own software graphics. The virtual machine shows that the app runs and that pages appear, most likely by the fallback, because the machine has no graphics card we know of. **A Windows computer with a real graphics card is not tested by us.** If sharing fails there, the page still shows, the old way but quicker than today.
+- **macOS:** GitHub builds it, and tests the sharing if its machines allow it. **Nobody has seen it draw a page**, so it is off until somebody tries it (O5).
+- **Everybody**, also without a usable graphics card, gets the quicker ordinary path.
+
+### 7.3 Before and after, on Linux only
+
+One script, `tools/measure-pages.mjs`, not in any suite, run by PC builder 1 on the PC: before step 1, after step 3, after step 4. A release build is needed for it, so the Director is asked for each (`CRUNDI_JOINED=1`), or all three are taken from commits built in one go at the end.
+
+- Pages, each at the drawer's size and at 1920x1080, from a local file: a long text page scrolled by the wheel, a canvas that repaints all of itself, a playing video, a small moving square on a still page, a page that shows a key as it is pressed.
+- Numbers: from input to the frame that shows it (the page draws the event's number as blocks, the app reads them when it takes the frame), pages' frames shown per second, processor time of app, host and Chromium together per frame, bytes copied by the processor.
+- Written to `perf/pages-<date>.md`. Not compared with Electron and not turned into limits.
+
+**What decides the default on Linux:** GPU mode is on if, against step 3, the canvas and the video cost clearly less processor time and the key page is not slower by more than one refresh of his 144 Hz screen (7 ms). If only the second fails, tell the Director: it is a choice between smoother pages and a slightly later key, and his to put to the owner.
+
+## 8. Done when
+
+1. The probe's result is in this file, with go or no-go.
+2. Pages in the drawer, chats, panels and Cru's screen draw from their page texture in both modes, on Linux; every browser suite passes in both.
+3. Every row of the table in 3.6 but one has been seen to happen, on the PC, by the fallback test. The one: Chromium giving up its GPU by itself, which is read in review.
+4. A still page and a hidden page: no frames sent, nothing drawn, read in review and held by the counters.
+5. CI builds and passes on Linux, Windows and macOS, with the Windows sharing test **run**, not skipped.
+6. The Windows VM: the app starts, a page shows, its mode and reason are in the handoff.
+7. The before and after numbers are in `perf/`, with the default they led to.
+8. No feature of the browser lost: marks, screenshots, DevTools, downloads, passwords, touch and device sizes, crash and reload, live widgets. `docs/build/features-that-stay.md` is the list.
+9. The probe is gone or a test; `Mode::Texture`, `Ev::Texture` and `AppTextures` are gone.
+
+## 9. Risks, and what to do
+
+| Risk | Then |
+| --- | --- |
+| Chromium on X11 under GNOME's Wayland (`ozone-platform=x11`) draws on another GPU, or its DevTools window looks different | The probe tries `wayland` too and keeps the one that works. CEF 3953 reports trouble with GDK there, so X11 comes first |
+| AMD hands over compressed frames with several planes | The host imports them with all their planes; the slot is uncompressed. If RADV refuses, the check in 3.6 falls back. The probe tells |
+| wgpu treats an imported texture's content as empty at its first use | The barriers of 3.3; uncompressed slots only, for which drivers move nothing (zui's note) |
+| `external_message_pump` makes a page stall | The way back in section 4 |
+| Upstream GPUI gets something of the kind | Nothing there now (Zed PR 60573 was closed unmerged). Patch (h) is one new file and marked blocks, so it can be taken out |
+| CEF later lets a texture be held (4357, 4358) | The host's copy goes, and the slots with it. Nothing else changes |
