@@ -59,6 +59,12 @@ pub(crate) mod caps {
     pub fn forget() { *KNOWN.lock().unwrap_or_else(|e| e.into_inner()) = None; }
 }
 
+/// The server ended the sign-in.
+pub(crate) fn signed_out(cx: &mut App) {
+    let s = crundi_shell::stores(cx);
+    s.session.update(cx, |s, cx| s.sign_out("Your sign-in ended. Sign in again.", cx));
+}
+
 /// A query-string value.
 pub(crate) fn enc(s: &str) -> String {
     s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
@@ -144,8 +150,9 @@ fn refresh(prefix: &str, cx: &mut App) {
 struct ShownTab { last: String }
 impl Global for ShownTab {}
 
-/// Reload Git, Files (the folder on show) and Media each time their tab is
-/// shown, as the web's switchTab (loadGitInfo, loadFiles, loadMedia).
+/// Reload Files (the folder on show) and Media each time their tab is
+/// shown, as the web's switchTab (loadFiles, loadMedia); Git watches for
+/// itself (git/poll.rs).
 /// Watched from the first workspace tab made; that first show loads in ensure.
 fn watch_tab_switch(stores: &crundi_shell::Stores, cx: &mut App) {
     if cx.has_global::<ShownTab>() { return; }
@@ -156,7 +163,6 @@ fn watch_tab_switch(stores: &crundi_shell::Stores, cx: &mut App) {
         if cx.global::<ShownTab>().last == tab { return; }
         cx.global_mut::<ShownTab>().last = tab.clone();
         match tab.as_str() {
-            "git" => if let Some(g) = git::view(cx) { g.update(cx, |g, cx| g.load(cx)); },
             "files" => if let Some(f) = files::view(cx) { f.update(cx, |f, cx| f.load(None, cx)); },
             "media" => if let Some(m) = media::view(cx) { m.update(cx, |m, cx| m.load(cx)); },
             // The Workbench shown again: each panel in its layout reloads,
@@ -164,7 +170,7 @@ fn watch_tab_switch(stores: &crundi_shell::Stores, cx: &mut App) {
             "workbench" => {
                 let Some(w) = wb::workbench(cx) else { return };
                 let keys = w.update(cx, |w, _| w.keys());
-                for p in ["panel:git", "panel:files", "panel:media"] {
+                for p in ["panel:files", "panel:media"] {
                     if keys.iter().any(|k| k == p) { refresh(p, cx); }
                 }
             }
@@ -236,6 +242,11 @@ pub fn init(cx: &mut App) {
             terms::route(batch, cx);
             if batch.iter().any(|e| matches!(e, Event::Connected(true))) { caps::forget(); terms::resubscribe(cx); }
             if batch.iter().any(|e| matches!(e, Event::State(_))) { terms::sync(stores, cx); }
+            // A repository moved: the Git on screen asks once, however many say so.
+            let open = crundi_shell::project(cx);
+            if batch.iter().any(|e| matches!(e, Event::Server(n, v) if n == "git" && v.get("project").and_then(|p| p.as_str()) == Some(open.as_str()))) {
+                if let Some(g) = git::view(cx) { g.update(cx, |g, cx| g.moved(&open, cx)); }
+            }
         })
         .on_project(|stores, alias, cx| {
             if let Some(l) = wins::layer(cx) { l.update(cx, |l, cx| l.reopen(alias, cx)); }

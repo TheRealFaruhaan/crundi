@@ -15,7 +15,7 @@
 //! changes the layer, which may be drawing or answering the press itself.
 
 use super::{layer, show_editor, FileWin, WinLayer};
-use crate::{files::{base_name, doc::{self, Disk, Doc, Fault, Http, Question, Save, Server, Step}, kept::{self, Kept}}, toast};
+use crate::{files::{base_name, doc::{self, Disk, Doc, Fault, Http, Question, Save, Server, Step}, kept::{self, Kept}}, signed_out, toast};
 use crundi_theme::{IconName, T};
 use crundi_widgets as w;
 use gpui::*;
@@ -51,11 +51,6 @@ fn ask(cx: &mut App, q: Question, then: impl Fn(bool, &mut WinLayer, &mut Contex
         let a = w::Ask { title: q.title.into(), message: q.body.into(), ok: q.ok.into(), danger: q.danger, ..Default::default() };
         w::ask_confirm(window, cx, a, move |yes, _, cx| { let then = then.clone(); answer(cx, move |l, cx| then(yes, l, cx)); });
     });
-}
-
-fn signed_out(cx: &mut App) {
-    let s = crundi_shell::stores(cx);
-    s.session.update(cx, |s, cx| s.sign_out("Your sign-in ended. Sign in again.", cx));
 }
 
 impl FileWin {

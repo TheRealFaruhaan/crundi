@@ -2,20 +2,22 @@
 //! the project's branch with ↑ahead ↓behind; Staged and Changes with their
 //! counts, Unstage all / Stage all; each file's status letter, folder, name,
 //! +/− counts, View diff, Stage / Unstage, Discard (asks first); the commit
-//! box with ↓ Pull, ↑ Push and Commit. Refreshed every 8 s while the tab is
-//! on show.
+//! box with ↓ Pull, ↑ Push and Commit. When it asks the server again is
+//! git/poll.rs: every 8 s while it is on screen, and at once when something moved.
 //!
 //! The server's answer becomes rows once, when it arrives (`GitView::lines`);
 //! a refresh that changed nothing notifies nothing (an idle Git tab draws no
 //! frames); the list draws only the rows on screen (`uniform_list`: every
 //! row is a control's height).
 
+mod poll;
+
 use crate::diffview;
+use crundi_core::api::ApiError;
 use crundi_theme::{IconName, T};
 use crundi_widgets as w;
 use gpui::{prelude::FluentBuilder as _, *};
 use serde_json::{json, Value};
-use std::time::Duration;
 
 /// A changed file's row (renderGitFile).
 #[derive(Clone, Debug, PartialEq)]
@@ -66,7 +68,12 @@ pub struct GitView {
     rows: Vec<Line>,
     pub pulling: bool,
     pub pushing: bool,
-    loading: bool,
+    /// When the server is asked, and what is known of it already.
+    asker: poll::Asker,
+    /// The next question's timer: only while Git is on screen and Crundi's window is the active one.
+    timer: Option<Task<()>>,
+    window_active: bool,
+    watch: Option<poll::Watch>,
     project: String,
     msg: Entity<w::TextareaState>,
     /// Each row's place on screen as last painted ("staged:<file>" / "change:<file>"), for the test driver.
@@ -86,45 +93,59 @@ pub fn view(cx: &App) -> Option<Entity<GitView>> { cx.try_global::<GitHandle>().
 impl GitView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let msg = cx.new(|cx| w::TextareaState::new(window, cx).auto_grow(2, 2).placeholder("Commit message…"));
-        GitView { state: "loading".into(), error: String::new(), branch: String::new(), sync: String::new(), staged: vec![], changes: vec![], rows: vec![], pulling: false, pushing: false, loading: false, project: crundi_shell::project(cx), msg, list: UniformListScrollHandle::new(), root: String::new(), width: px(320.), row_at: Default::default() }
+        GitView { state: "loading".into(), error: String::new(), branch: String::new(), sync: String::new(), staged: vec![], changes: vec![], rows: vec![], pulling: false, pushing: false, asker: Default::default(), timer: None, window_active: false, watch: None, project: crundi_shell::project(cx), msg, list: UniformListScrollHandle::new(), root: String::new(), width: px(320.), row_at: Default::default() }
     }
 
     pub fn clear(&mut self, cx: &mut Context<Self>) {
         self.branch.clear(); self.sync.clear(); self.state = "loading".into(); self.error.clear(); self.staged.clear(); self.changes.clear(); self.rows.clear();
         self.project = crundi_shell::project(cx);
+        // What was asked for the other project comes too late.
+        self.asker.reset();
+        self.timer = None;
         cx.notify();
     }
 
-    /// GET /api/git/info: the branch and the files; "Not a git repository"
-    /// when the server says no. Notifies only if what it shows changed.
+    /// Ask the server now (one request at a time: git/poll.rs).
     pub fn load(&mut self, cx: &mut Context<Self>) {
         let project = crundi_shell::project(cx);
-        if project != self.project { self.project = project.clone(); cx.notify(); }
-        if project.is_empty() || self.loading { return; }
-        self.loading = true;
-        let path = format!("/api/git/info?project={}", crate::enc(&project));
+        if project != self.project { self.project = project.clone(); self.asker.reset(); cx.notify(); }
+        self.timer = None;
+        if project.is_empty() { return; }
+        let Some(api) = crundi_shell::api(cx) else { return };
+        let Some(turn) = self.asker.start() else { return };
+        let known = self.asker.known.clone();
         let me = cx.entity().downgrade();
-        crundi_shell::call(cx, move |api| api.get(&path), move |r, cx| {
+        crundi_shell::run(cx, move || poll::ask(&|p| api.get(p), crate::caps::has(&api, "git-repos"), &project, &known), move |r, cx| {
+            if matches!(r, Err(ApiError::SignedOut)) { return crate::signed_out(cx); }
             let _ = me.update(cx, |g, cx| {
-                g.loading = false;
-                if crundi_shell::project(cx) != project { return; }
-                let (state, error, branch, sync, staged, changes) = match r {
-                    Ok(v) if v.get("ok").is_some_and(truthy) => {
-                        let files: Vec<Value> = v.get("files").and_then(|f| f.as_array()).cloned().unwrap_or_default();
-                        let staged: Vec<FileRow> = files.iter().filter(|f| f.get("staged").is_some_and(truthy)).map(file_row).collect();
-                        let changes: Vec<FileRow> = files.iter().filter(|f| !f.get("staged").is_some_and(truthy)).map(file_row).collect();
-                        ("ok".to_string(), String::new(), s(&v, "branch"), sync_line(&v), staged, changes)
-                    }
-                    Ok(_) => ("not-repo".into(), String::new(), String::new(), String::new(), vec![], vec![]),
-                    Err(e) => ("error".into(), e, g.branch.clone(), g.sync.clone(), g.staged.clone(), g.changes.clone()),
-                };
-                if (&state, &error, &branch, &sync, &staged, &changes) == (&g.state, &g.error, &g.branch, &g.sync, &g.staged, &g.changes) { return; }
-                g.root = crundi_shell::stores(cx).projects.read(cx).path_of(&project);
-                g.rows = lines(&staged, &changes);
-                (g.state, g.error, g.branch, g.sync, g.staged, g.changes) = (state, error, branch, sync, staged, changes);
-                cx.notify();
+                let Some(next) = g.asker.ended(turn) else { return };
+                match r {
+                    Ok(a) => { g.asker.known = a.known; if let Some(v) = a.info { g.show(Ok(v), cx); } }
+                    Err(e) => { g.asker.known = Default::default(); g.show(Err(e.to_string()), cx); }
+                }
+                g.go(next, cx);
             });
         });
+    }
+
+    /// GET /api/git/info's answer: the branch and the files; "Not a git repository" when the server says no. Notifies
+    /// only if what it shows changed.
+    fn show(&mut self, r: Result<Value, String>, cx: &mut Context<Self>) {
+        let (state, error, branch, sync, staged, changes) = match r {
+            Ok(v) if v.get("ok").is_some_and(truthy) => {
+                let files: Vec<Value> = v.get("files").and_then(|f| f.as_array()).cloned().unwrap_or_default();
+                let staged: Vec<FileRow> = files.iter().filter(|f| f.get("staged").is_some_and(truthy)).map(file_row).collect();
+                let changes: Vec<FileRow> = files.iter().filter(|f| !f.get("staged").is_some_and(truthy)).map(file_row).collect();
+                ("ok".to_string(), String::new(), s(&v, "branch"), sync_line(&v), staged, changes)
+            }
+            Ok(_) => ("not-repo".into(), String::new(), String::new(), String::new(), vec![], vec![]),
+            Err(e) => ("error".into(), e, self.branch.clone(), self.sync.clone(), self.staged.clone(), self.changes.clone()),
+        };
+        if (&state, &error, &branch, &sync, &staged, &changes) == (&self.state, &self.error, &self.branch, &self.sync, &self.staged, &self.changes) { return; }
+        self.root = crundi_shell::stores(cx).projects.read(cx).path_of(&self.project);
+        self.rows = lines(&staged, &changes);
+        (self.state, self.error, self.branch, self.sync, self.staged, self.changes) = (state, error, branch, sync, staged, changes);
+        cx.notify();
     }
 
     fn post_then_load(&mut self, path: &'static str, body: Value, fail: &'static str, cx: &mut Context<Self>) {
@@ -350,20 +371,12 @@ impl Render for GitView {
     }
 }
 
-/// Make the view (once the window exists) and refresh it every 8 s while
-/// the Git tab is on show (a refresh that finds nothing new draws nothing).
+/// Make the view (once the window exists); it asks from now on while it is on screen.
 pub fn ensure(window: &mut Window, cx: &mut App) -> Entity<GitView> {
     if let Some(v) = view(cx) { return v; }
     let v = cx.new(|cx| GitView::new(window, cx));
     cx.set_global(GitHandle(v.clone()));
-    v.update(cx, |g, cx| g.load(cx));
-    cx.spawn(async move |cx: &mut AsyncApp| loop {
-        cx.background_executor().timer(Duration::from_secs(8)).await;
-        let _ = cx.update(|cx| {
-            let tab = crundi_shell::stores(cx).nav.read(cx).tab.clone();
-            if tab == "git" { if let Some(v) = view(cx) { v.update(cx, |g, cx| g.load(cx)); } }
-        });
-    }).detach();
+    v.update(cx, |g, cx| { g.load(cx); g.watch(window, cx); });
     v
 }
 
