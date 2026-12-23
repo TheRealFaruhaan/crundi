@@ -11,6 +11,7 @@
 //! them, then make `Colours` there too; until they are in, the text stands plain. A layout or width that changes the
 //! `Layout` needs new `Rows` only.
 
+pub mod legacy;
 pub mod model;
 pub mod rows;
 pub mod select;
