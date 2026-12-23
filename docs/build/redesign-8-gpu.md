@@ -252,6 +252,29 @@ Then once more with the NVIDIA as the device of 2 and 3 (an argument of the prob
 
 The probe runs on CEF 156.0.26 as it is: Mesa attaches the fences, so the AMD is not touched by issue 4313. Only `-p crundi-browser-host` is built (0.7 GB, 30 s last time). It runs with the display free and nothing beside it.
 
+### 5.1 The probe's result (24 Dec, Android developer 2): **GO**
+
+Run on the owner's PC with CEF 156.0.26 as it is (`crates/browser-host/examples/gpu_probe.rs`, `--features gpu-probe`), off screen, X11 (`ozone-platform=x11`, `use-angle=gl-egl`), at 1920x1080, then 1280x720, 800x600 and 1920x1080 again, hidden and shown once in the last quarter.
+
+| | AMD Renoir (RADV, Mesa 26.2.4), `/dev/dri/renderD128` |
+| --- | --- |
+| CEF's frame | one plane, stride 7680, offset 0, BGRA, coded size = visible size. **Modifier: none given** (`DRM_FORMAT_MOD_INVALID`): an implicit layout |
+| The slot | exportable, one plane, the first uncompressed tiling of the device's list: AMD `0x0200000000401a01`. The second process (wgpu 30, `VULKAN_EXTERNAL_MEMORY_DMA_BUF`) imported it **tiled**; linear was never needed |
+| Pixels | **300 of 300 right in each of five runs in a row**, after every change of size and the hide and show; never an older picture after a newer one. A run with the copy left out (`PROBE_BREAK=1`) finds 60 of 60 wrong, so the check does catch a broken path |
+| Time in the callback at 1920x1080 | median **2.20 to 2.35 ms**, 95th **2.91 to 3.23 ms**, worst 3.41 to 4.75 ms (limits 4 and 8). Of it, the fence: median 0.8 ms. All sizes: median 1.6 ms |
+| No slot free | 0 to 2 frames a run (noted, a repaint asked: 3.2) |
+| The second process | import once per slot; its copy and readback (the readback only for the check) median 2.7 ms, not in the callback |
+
+Found on the way, and what the build does with it:
+
+1. **CEF names no modifier on this AMD** (`0x00ffffffffffffff`). Importing it with explicit-modifier tiling crashes RADV. It is imported as an **optimally tiled image with a dedicated allocation**, for which RADV reads the layout from the buffer's own metadata. So 3.3's "import by the modifier CEF names" has a second case, *none named*. That case is Mesa's behaviour; a driver that cannot do it fails the check of 3.6 and falls back. Our own slots always carry an explicit modifier.
+2. **At a resize, Chromium's capturer sends one frame at the old size with the new page scaled into it**: `source_size` is the new size, and `content_rect` is letterboxed when the shape changed (1280x720 into the old 1920x1080; 800x600 at `[160,0,960,720]` of 1280x720). The next frame comes at the new size 6 to 30 ms later. This adds a rule to 3.7: **a frame whose `source_size` or `content_rect` is not its visible size is not shown** (dropped and counted, 0 to 3 a run); the old page texture stays until the first right frame. Without the rule, 2 or 3 frames a run were wrong.
+3. `ozone-platform=wayland`: CEF gives no frame at all ("Unable to allocate frame for first frame capture"). X11 stays, as 9 says.
+
+**The NVIDIA could not be tried**: on this PC it has no driver loaded (neither `nvidia` nor `nouveau`; only one render node, and Vulkan lists only RADV and llvmpipe). The probe says so (`--gpu nvidia`: "no Vulkan device of vendor 10de"). That run was for information only; a PC with the NVIDIA driver loaded meets the case of 3.5 (another GPU than the compositor's), which falls back.
+
+The probe stays in the tree until step 4, where its parts become the tests of 7.1, then goes (8.9).
+
 ## 6. The steps
 
 Each ends with a client that works and can be merged alone. One build at a time (`redesign-8.md` 12.1); `check -p` and `test -p` of the crates in the table, the whole client once per step.

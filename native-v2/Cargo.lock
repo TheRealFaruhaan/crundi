@@ -1870,11 +1870,14 @@ dependencies = [
 name = "crundi-browser-host"
 version = "0.1.0"
 dependencies = [
+ "ash",
  "cef",
  "crundi-browser-link",
+ "futures",
  "libc",
  "objc2 0.6.5",
  "serde_json",
+ "wgpu",
 ]
 
 [[package]]
