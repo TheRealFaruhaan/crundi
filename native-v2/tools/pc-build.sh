@@ -46,5 +46,5 @@ read -r PEAK LOW < "$OUT.v"; rm -f "$OUT.v"
 SECS=$(( $(date +%s) - S ))
 printf '%s\t%s\t-j%s\t%ss\tpeak %s MB\tleast free %s MB\texit %s\t%s\n' "$(date -Is)" "$(git rev-parse --short HEAD)" \
   "$CRUNDI_BUILD_JOBS" "$SECS" "$PEAK" "$LOW" "$RC" "${*:-client}" | tee -a "$LOGS/builds.tsv"
-journalctl --user -k --since "@$S" --no-pager 2>/dev/null | grep -i 'out of memory\|oom-kill' | tail -3
+journalctl -k --since "@$S" --no-pager 2>/dev/null | grep -i 'out of memory\|oom-kill' | tail -3
 exit $RC
