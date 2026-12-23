@@ -366,12 +366,11 @@ fn act(action: &str, arg: &str, window: &mut Window, cx: &mut App) {
         "inv-project" => with(cx, |s, _| { if !s.picked.remove(&arg) { s.picked.insert(arg); } }),
         "inv-edit" => with(cx, |_, _| {}),
         "collab-create" => collab_create(Some(window), cx),
-        "collab-sandbox-setup" => w::ask_confirm(window, cx, w::Ask {
+        "collab-sandbox-setup" => ask(window, cx, w::Ask {
             title: "Set up the collaborator sandbox?".into(),
             message: "This uses sudo on the server to install bubblewrap and socat, and adds an AppArmor profile that lets bubblewrap create sandboxes.".into(),
             ok: "Set up".into(), ..Default::default()
-        }, |yes, _, cx| {
-            if !yes { return; }
+        }, |_, cx| {
             post(cx, "/api/collaborators", json!({ "action": "sandboxSetup" }), |r, cx| {
                 if rules::ok(&r) { toast(cx, "Sandbox ready", w::Toast::Success); } else { toast(cx, rules::err_of(&r, "Setup failed"), w::Toast::Error); }
                 load_collab(cx);
@@ -443,38 +442,80 @@ fn collab_send(body: Value, cx: &mut App) {
     });
 }
 
+/// Ask, and run the answer once the dialog's own press is over (`cx.defer`): it
+/// may come while this screen is being changed, and it changes this screen.
+fn ask(window: &mut Window, cx: &mut App, a: w::Ask, then: impl Fn(String, &mut App) + 'static) {
+    let then = Rc::new(then);
+    w::ask(window, cx, a, move |r, _, cx| if let Some(r) = r { let then = then.clone(); cx.defer(move |cx| then(r, cx)); });
+}
+
+/// Merge: what it would bring and where it would conflict, then the question.
+/// One that conflicts is told, with nothing to press but Close.
+fn merge_ask(id: String, window: &mut Window, cx: &mut App) {
+    let (name, project) = person_of(&id, cx);
+    let win = window.window_handle();
+    post(cx, "/api/collaborators", json!({ "id": id, "action": "mergePreview" }), move |r, cx| {
+        if !rules::ok(&r) { toast(cx, rules::err_of(&r, "Could not compare the branches"), w::Toast::Error); return; }
+        let _ = win.update(cx, |_, window, cx| match rules::merge_words(&name, &project, &r) {
+            rules::Merge::Nothing(t) => w::toast(window, cx, t, w::Toast::Info),
+            rules::Merge::Conflicts { title, message } => w::ask_buttons(window, cx, &title, &message, &["Close"], 0, 0, |_, _, _| {}),
+            rules::Merge::Ask { title, message } => ask(window, cx, w::Ask { title: title.into(), message: message.into(), ok: "Merge".into(), ..Default::default() },
+                move |_, cx| collab_send(json!({ "id": id, "action": "merge" }), cx)),
+        });
+    });
+}
+
+/// Whose access this is (a person's id, or one grant's) and its project.
+fn person_of(id: &str, cx: &mut App) -> (String, String) {
+    let e = ent(cx);
+    let people = &e.read(cx).people;
+    let found = people.iter().find_map(|p| p.rows.iter().find(|g| g.id == id).map(|g| (p.name.clone(), g.project.clone())))
+        .or_else(|| people.iter().find(|p| p.id == id).map(|p| (p.name.clone(), String::new()))).unwrap_or_default();
+    let or = |s: String, d: &str| if s.is_empty() { d.to_string() } else { s };
+    (or(found.0, "them"), or(found.1, "this project"))
+}
+
 fn collab_action(action: &str, id: String, window: &mut Window, cx: &mut App) {
     match action {
-        "collab-extend" => w::ask(window, cx, w::Ask {
+        "collab-extend" => ask(window, cx, w::Ask {
             title: "Extend access".into(), message: "Extend access by how long? e.g. 6h, 3d, or 7 for seven days".into(),
             ok: "Extend".into(), prompt: Some("7d".into()), ..Default::default()
-        }, move |raw, window, cx| {
-            let Some(raw) = raw else { return };
-            match rules::parse_extend(&raw) { Some(h) => collab_send(json!({ "id": id, "action": "update", "hours": h }), cx), None => w::toast(window, cx, "Try something like 6h or 3d", w::Toast::Error) }
+        }, move |raw, cx| {
+            match rules::parse_extend(&raw) { Some(h) => collab_send(json!({ "id": id, "action": "update", "hours": h }), cx), None => toast(cx, "Try something like 6h or 3d", w::Toast::Error) }
         }),
-        "collab-revoke" => collab_send(json!({ "id": id, "action": "revoke" }), cx),
+        "collab-revoke" => {
+            let (name, project) = person_of(&id, cx);
+            ask(window, cx, w::Ask {
+                title: format!("Revoke {name} in {project}?").into(),
+                message: "They lose access now and their chats there close. Their working copy and branch stay, and you can restore the access.".into(),
+                ok: "Revoke".into(), danger: true, ..Default::default()
+            }, move |_, cx| collab_send(json!({ "id": id, "action": "revoke" }), cx))
+        }
         "collab-unrevoke" => collab_send(json!({ "id": id, "action": "update", "revoked": false }), cx),
         "collab-limit" => {
             let cur = ent(cx).read(cx).people.iter().find(|p| p.id == id).map(|p| p.limit).unwrap_or(0.0);
-            w::ask(window, cx, w::Ask {
+            ask(window, cx, w::Ask {
                 title: "Token limit".into(), message: "Token limit for this person, across all their projects. e.g. 2M or 500k. Leave empty for no limit.".into(),
                 ok: "Save".into(), prompt: Some(if cur > 0.0 { rules::fmt_tok(cur) } else { String::new() }), ..Default::default()
-            }, move |raw, window, cx| {
-                let Some(raw) = raw else { return };
+            }, move |raw, cx| {
                 let n = if raw.trim().is_empty() { Some(0.0) } else { rules::parse_tok(&raw).filter(|x| *x > 0.0) };
-                match n { Some(n) => collab_send(json!({ "id": id, "action": "setLimit", "tokenLimit": n }), cx), None => w::toast(window, cx, "Try something like 2M or 500k", w::Toast::Error) }
+                match n { Some(n) => collab_send(json!({ "id": id, "action": "setLimit", "tokenLimit": n }), cx), None => toast(cx, "Try something like 2M or 500k", w::Toast::Error) }
             });
         }
         "collab-domain-remove" => {
             let (pid, host) = id.split_once('\n').map(|(a, b)| (a.to_string(), b.to_string())).unwrap_or_default();
             collab_send(json!({ "id": pid, "action": "removeDomain", "host": host }), cx);
         }
-        "collab-reset-usage" => w::ask_confirm(window, cx, w::Ask { title: "Reset usage".into(), message: "Reset their token count to zero?".into(), ok: "Reset".into(), ..Default::default() },
-            move |yes, _, cx| if yes { collab_send(json!({ "id": id, "action": "resetUsage" }), cx); }),
-        "collab-reissue" => collab_send(json!({ "id": id, "action": "reissue" }), cx),
-        "collab-merge-owner" => collab_send(json!({ "id": id, "action": "merge" }), cx),
-        "collab-remove" => w::ask_confirm(window, cx, w::Ask { title: "Remove this access?".into(), message: "Their working copy is deleted. Their branch and commits are kept.".into(), ok: "Remove".into(), danger: true, ..Default::default() },
-            move |yes, _, cx| if yes { collab_send(json!({ "id": id, "action": "remove" }), cx); }),
+        "collab-reset-usage" => ask(window, cx, w::Ask { title: "Reset usage".into(), message: "Reset their token count to zero?".into(), ok: "Reset".into(), ..Default::default() },
+            move |_, cx| collab_send(json!({ "id": id, "action": "resetUsage" }), cx)),
+        "collab-reissue" => {
+            let (name, _) = person_of(&id, cx);
+            ask(window, cx, w::Ask { title: format!("Make a new passcode for {name}?").into(), message: "The one they have stops working.".into(), ok: "New passcode".into(), ..Default::default() },
+                move |_, cx| collab_send(json!({ "id": id, "action": "reissue" }), cx))
+        }
+        "collab-merge-owner" => merge_ask(id, window, cx),
+        "collab-remove" => ask(window, cx, w::Ask { title: "Remove this access?".into(), message: "Their working copy is deleted. Their branch and commits are kept.".into(), ok: "Remove".into(), danger: true, ..Default::default() },
+            move |_, cx| collab_send(json!({ "id": id, "action": "remove" }), cx)),
         _ => {}
     }
 }
@@ -992,5 +1033,80 @@ mod gpui_tests {
                 assert!(v.logs.last().is_some_and(|l| l.0.ends_with(&format!("line {}", LOG_KEEP + 24))));
             });
         });
+    }
+
+    use super::{act, load_collab};
+    use crate::homepool::testkit;
+    use crundi_widgets as w;
+    use serde_json::Value;
+
+    /// The server's side of the collaborators, whose branch merges as `preview` says.
+    fn people(preview: Value) -> testkit::Fake {
+        testkit::Fake::start(move |path, body| match (path, body["action"].as_str()) {
+            ("/api/collaborators", None) => json!({ "ok": true, "collaborators": [{ "id": "g1", "name": "Ali", "project": "demo", "branch": "collab/ali", "expiresAt": 4102444800000i64 }] }),
+            ("/api/collaborators", Some("mergePreview")) => preview.clone(),
+            ("/api/collaborators", Some("merge")) => json!({ "ok": true, "merged": "collab/ali", "into": "main" }),
+            _ => json!({ "ok": true }),
+        })
+    }
+    fn sent(f: &testkit::Fake) -> Vec<String> { f.posts("/api/collaborators").iter().map(|b| b["action"].as_str().unwrap_or("").to_string()).collect() }
+    fn press(action: &str, cx: &mut gpui::VisualTestContext) -> Value {
+        cx.update(|window, cx| act(action, "g1", window, cx));
+        cx.run_until_parked();
+        cx.update(|_, cx| w::ask_props(cx))
+    }
+    /// The dialog's answer, given while the screen itself is being changed (as a listener of its own does).
+    fn answer(ok: bool, cx: &mut gpui::VisualTestContext) {
+        cx.update(|window, cx| ent(cx).update(cx, |_, cx| assert!(w::ask_answer(ok, None, window, cx))));
+        cx.run_until_parked();
+    }
+
+    // H7
+    #[gpui::test]
+    fn revoke_and_a_new_passcode_ask_first(cx: &mut gpui::TestAppContext) {
+        let f = people(json!({}));
+        let cx = testkit::window(cx, &f);
+        cx.update(|_, cx| load_collab(cx));
+        cx.run_until_parked();
+        for (action, posts, title) in [("collab-revoke", "revoke", "Revoke Ali in demo?"), ("collab-reissue", "reissue", "Make a new passcode for Ali?")] {
+            let had = sent(&f).len();
+            assert_eq!(press(action, cx)["title"], title);
+            assert_eq!(sent(&f).len(), had, "{posts}: nothing is sent before the answer");
+            answer(false, cx);
+            assert_eq!(sent(&f).len(), had, "{posts}: nothing on Cancel");
+            press(action, cx);
+            answer(true, cx);
+            assert_eq!(sent(&f)[had..], [posts.to_string()]);
+        }
+    }
+
+    // H7
+    #[gpui::test]
+    fn merge_shows_the_commits_and_asks(cx: &mut gpui::TestAppContext) {
+        let f = people(json!({ "ok": true, "clean": true, "conflicts": [], "commits": 3, "target": "main", "branch": "collab/ali" }));
+        let cx = testkit::window(cx, &f);
+        cx.update(|_, cx| load_collab(cx));
+        cx.run_until_parked();
+        let ask = press("collab-merge-owner", cx);
+        assert_eq!(ask["title"], "Merge Ali into main?");
+        assert_eq!(ask["message"], "3 commits from collab/ali in demo.");
+        assert_eq!(sent(&f), ["mergePreview"]);
+        answer(true, cx);
+        assert_eq!(sent(&f), ["mergePreview", "merge"]);
+    }
+
+    // H7
+    #[gpui::test]
+    fn a_merge_that_conflicts_shows_them_and_cannot_be_pressed(cx: &mut gpui::TestAppContext) {
+        let f = people(json!({ "ok": true, "clean": false, "conflicts": ["src/a.js", "README.md"], "commits": 1, "target": "main", "branch": "collab/ali" }));
+        let cx = testkit::window(cx, &f);
+        cx.update(|_, cx| load_collab(cx));
+        cx.run_until_parked();
+        let ask = press("collab-merge-owner", cx);
+        let words = ask["message"].as_str().unwrap_or("");
+        assert!(words.starts_with("1 commit from collab/ali in demo.") && words.contains("src/a.js") && words.contains("README.md") && words.contains("rebase onto main"), "{words}");
+        assert_eq!(ask["buttons"], json!(["Close"]));
+        answer(true, cx);
+        assert_eq!(sent(&f), ["mergePreview"], "no merge is sent");
     }
 }
