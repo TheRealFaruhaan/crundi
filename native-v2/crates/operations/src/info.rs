@@ -610,7 +610,7 @@ impl InfoView {
         d
     }
 
-    fn maint_panel(&self, want: Want, cx: &mut Context<Self>) -> Parts {
+    fn maint_panel(&self, want: Want, _cx: &mut Context<Self>) -> Parts {
         match self.maint_state.as_str() {
             "loading" => return Parts::one(quiet("Measuring…")).wanting(want),
             "error" => return Parts::one(quiet("Could not read reclaimable space.")).wanting(want),
@@ -635,7 +635,7 @@ impl InfoView {
                     .child(div().text_size(T::TEXT_12).text_color(T::text_muted()).child(t.desc.clone()))
                     .when(!t.detail.is_empty(), |d| d.child(div().font_family(T::MONO).text_size(T::TEXT_12).text_color(T::yellow()).child(t.detail.clone()))))
                 .child(div().flex_none().font_family(T::MONO).text_size(T::TEXT_13).text_color(if t.none { T::text_muted() } else { T::text() }).child(t.size.clone()))
-                .child(btn.on_click(cx.listener(move |_, _, window, cx| act("maint-run", &id, window, cx)))));
+                .child(btn.on_click(on("maint-run", id))));
         }
         d
     }
@@ -734,7 +734,7 @@ impl InfoView {
                         .text_size(T::TEXT_13).text_color(T::text()).when(big, |d| d.font_family(T::MONO)).child(v.to_string()))
                     .child(if self.copied == id { w::primary(ElementId::Name(format!("cred-copy-{id}").into()), "Copied") } else { w::button(ElementId::Name(format!("cred-copy-{id}").into()), "Copy") }.on_click(on("cred-copy", id))));
             ("cred-close", vec![
-                w::modal_head("cred-x", c.title.clone(), false, cx.listener(|_, _, window, cx| act("cred-close", "", window, cx))).into_any_element(),
+                w::modal_head("cred-x", c.title.clone(), false, on("cred-close", "")).into_any_element(),
                 div().flex().flex_col().gap(T::SP_10).p(T::SP_8)
                     .child(hint("Send these three things to them however you like."))
                     .child(field("Sign in at", &c.url, "url", false, cx))
@@ -750,7 +750,7 @@ impl InfoView {
             ])
         } else if let Some(g) = &self.git {
             ("git-cancel", vec![
-                w::modal_head("git-x", g.title.clone(), false, cx.listener(|_, _, window, cx| act("git-cancel", "", window, cx))).into_any_element(),
+                w::modal_head("git-x", g.title.clone(), false, on("git-cancel", "")).into_any_element(),
                 div().flex().flex_col().gap(T::SP_10).p(T::SP_8)
                     .child(hint("Sharing gives each person their own branch, so it needs one. Setting it up makes a first commit of what is in the folder now."))
                     .child(div().text_size(T::TEXT_12).text_color(T::text_secondary()).child(g.commit.clone()))
@@ -819,7 +819,7 @@ impl InfoView {
             _ => parts(T::SP_10)
                 .child(div().flex().items_center().gap(T::SP_8)
                     .child(div().flex_1().min_w_0().text_size(T::TEXT_12).font_weight(T::W_SEMIBOLD).text_color(T::text_muted()).child("SERVER LOGS"))
-                    .child(w::button("copy-logs", "Copy").icon(IconName::Copy).on_click(cx.listener(|_, _, window, cx| act("copy-logs", "", window, cx)))))
+                    .child(w::button("copy-logs", "Copy").icon(IconName::Copy).on_click(on("copy-logs", ""))))
                 .child(self.log_box(cx)),
         })
     }

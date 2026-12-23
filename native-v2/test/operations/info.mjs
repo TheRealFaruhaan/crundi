@@ -6,6 +6,23 @@
 // is only filled in (with the sandbox not set up, Create access is off).
 
 const info = (p) => p.areas.ops.info;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** A real press on the button with these words (the driver's find goes by
+ * the words on screen), the page scrolled until it shows. The listeners that
+ * read or updated their own view panicked on a press (8ae9afae's audit); the
+ * driver's info-act runs outside the view and never met it. */
+async function press(T, words) {
+  for (const dy of [-240, 240]) {
+    for (let i = 0; i < 15; i++) {
+      const b = await T.ui('find', words);
+      if (b?.ok) { await T.mouse('click', b.x + b.w / 2, b.y + b.h / 2); await sleep(300); return b; }
+      await T.mouse('wheel', 900, 520, { dy });
+      await sleep(80);
+    }
+  }
+  return null;
+}
 
 export async function run(T, t) {
   await T.ui('tab', 'info');
@@ -58,6 +75,18 @@ export async function run(T, t) {
   const pc = await T.props();
   t.check('info: Copy puts the log on the clipboard', /a warning from the native test/.test(pc.clipboard || ''), (pc.clipboard || '').slice(-200));
   t.check('info: and says so', /Logs copied/.test(JSON.stringify(pc.toast || '')), pc.toast);
+  // The same by a real press on Copy (info.rs's listener read InfoView inside its own update).
+  await T.ui('toasts-clear');
+  const cp = await press(T, 'Copy');
+  t.check('info: Copy is on screen for a press', !!cp, cp);
+  t.check('info: a press on Copy: the client is still up, and it says so', !T.exited && /Logs copied/.test(JSON.stringify((await T.props()).toast || '')));
+  // A first press on a reclaim button only arms it (nothing is removed): the
+  // listener read InfoView inside its own update. Only when one is enabled.
+  m = await T.mine();
+  if (m.info.maint.state === 'data') {
+    const rb = await press(T, 'Clear') || await press(T, 'Remove');
+    if (rb) t.check('info: a first press on a reclaim button arms it, the client up', !T.exited && (await T.mine()).info.maint.tasks.some((x) => x.armed), (await T.mine()).info.maint);
+  }
 
   // The invite form: the expiry follows the amount and the unit.
   await T.act('info-field', 'amount', '4');
