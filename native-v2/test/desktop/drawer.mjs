@@ -17,10 +17,26 @@ import { FrameMeter } from '../../tools/frames.mjs';
 let PAGE = null;
 /** A page server (ephemeral port), started once: a button that counts
  *  clicks, a link that opens a window, a sign-in form, an animating page. */
+/** The colours of /colors' quarters (top left, top right, bottom left, bottom right). */
+export const COLORS = ['#e61414', '#14c828', '#1e3cdc', '#f0dc1e'];
+const HITS = new Map();
+/** How often the page server was asked for `path` (with its query). */
+export const hits = (path) => HITS.get(path) || 0;
+
 export async function pageServer() {
   if (PAGE) return PAGE;
   const srv = http.createServer((req, res) => {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    HITS.set(req.url, (HITS.get(req.url) || 0) + 1);
+    // Four known colours, one a quarter (hostproc.mjs: the picture is right);
+    // ?anim=<n>: a small square in the corner moves for n frames, then stops.
+    if (req.url.startsWith('/colors')) {
+      const n = Number(new URL(req.url, 'http://x').searchParams.get('anim') || 0);
+      return res.end(`<!doctype html><title>colors</title><style>html,body{margin:0;height:100%;overflow:hidden}i{position:fixed;width:50%;height:50%}</style>
+<i style="left:0;top:0;background:${COLORS[0]}"></i><i style="left:50%;top:0;background:${COLORS[1]}"></i><i style="left:0;top:50%;background:${COLORS[2]}"></i><i style="left:50%;top:50%;background:${COLORS[3]}"></i>
+<b id=m style="position:fixed;left:4px;top:4px;width:12px;height:12px;background:#000"></b>
+<script>let k=0;const N=${n};(function f(){if(k++>=N)return;document.getElementById('m').style.background=k%2?'#fff':'#000';requestAnimationFrame(f)})()</script>`);
+    }
     // A sign-in form (saved passwords): it posts to /welcome, which has none.
     if (req.url.startsWith('/login')) return res.end(`<!doctype html><title>login</title><body style="font:16px sans-serif;margin:20px">
 <form action="/welcome" method="post"><input id=u name=u type=text placeholder=Email><input id=p name=p type=password placeholder=Password><button id=go type=submit>Sign in</button></form>`);
