@@ -18,7 +18,7 @@ use crundi_core::nw_view::{Kind, View};
 use crundi_theme::{Ico, IconName, T};
 use crundi_widgets::{self as w, InputEvent, InputState, MenuOpts, MenuRow, Placement, TextareaState, WhenKind, WhenOpts};
 use gpui::{prelude::FluentBuilder as _, *};
-use gpui_component::{input::{Input, Textarea}, Icon};
+use gpui_component::{input::{Input, Textarea}, Icon, Sizable as _, Size};
 use serde_json::Value;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -419,7 +419,8 @@ impl Leaf {
             .when(retry, |d| d.child(w::small_button("retry", "Retry", Some(IconName::RefreshCw), w::Kind::Default).on_click(cx.listener(|me, _: &ClickEvent, _, cx| { if let Some(f) = me.field.as_mut() { f.dirty = true; } me.save_field(None, cx) })))));
         let head = (m.what != What::Switch).then(|| div().w_full().flex().items_center().gap(T::S_2).child(small(m.label.clone(), T::t2()).min_w_0().truncate()).children(said).children(shown.map(|t| mono(t, T::t1()).flex_none().when(status.is_empty(), |d| d.ml_auto()))));
         let d = if beside {
-            div().w_full().flex().items_start().gap(T::S_3).children(head.map(|h| h.w(LABEL_MAX).flex_none().min_h(T::H_CTL))).child(div().flex_1().min_w_0().flex().flex_col().gap(T::S_1).child(control).children(bad))
+            // The web keeps the error's gap under the control, error or not.
+            div().w_full().flex().items_start().gap(T::S_3).when(bad.is_none(), |d| d.pb(T::S_1)).children(head.map(|h| h.w(LABEL_MAX).flex_none().min_h(T::H_CTL))).child(div().flex_1().min_w_0().flex().flex_col().gap(T::S_1).child(control).children(bad))
         } else { div().w_full().flex().flex_col().gap(T::S_1).children(head).child(control).children(bad) };
         d.when(m.off, |d| d.opacity(T::O_OFF)).into_any_element()
     }
@@ -442,12 +443,13 @@ impl Leaf {
         match m.what {
             What::Text | What::Number | What::Email | What::Url => {
                 let Some(TextBox::One(st)) = &f.text else { return div().h(T::H_CTL).into_any_element() };
-                w::input(st).disabled(off).bg(fill).border_color(edge).when(m.what == What::Number, |i| i.font_family(T::MONO_DS))
+                w::input(st).min_h(T::H_CTL).disabled(off).bg(fill).border_color(edge).when(m.what == What::Number, |i| i.font_family(T::MONO_DS))
                     .when_some(m.num("width"), |i, x| i.max_w(px(x.clamp(24., 960.) as f32))).into_any_element()
             }
             What::Lines => {
                 let Some(TextBox::Many(st)) = &f.text else { return div().h(px(53.)).into_any_element() };
-                Textarea::new(st).disabled(off).bg(fill).border_color(edge).rounded(T::R_CTL).py(GAP_6).px(T::S_3).text_size(T::TX).line_height(relative(T::LH))
+                // The kit pads its small one 2 and 8; the rest makes the web's 6 and 12.
+                Textarea::new(st).with_size(Size::Small).disabled(off).bg(fill).border_color(edge).rounded(T::R_CTL).p(T::S_1).text_size(T::TX).line_height(relative(T::LH))
                     .when_some(m.num("width"), |i, x| i.max_w(px(x.clamp(24., 960.) as f32))).into_any_element()
             }
             What::Stepper => {
@@ -529,7 +531,7 @@ impl Leaf {
                     if let Some(st) = me.field.as_ref().and_then(|f| f.hex.clone()) { let h = st.focus_handle(cx); window.defer(cx, move |window, cx| h.focus(window, cx)); }
                     me.changed(cx);
                 })))));
-                div().w_full().flex().flex_col().gap(T::S_2).child(row).children(hex.map(|h| w::input(&h).w(FIELD_W).font_family(T::MONO_DS).bg(fill).border_color(edge))).into_any_element()
+                div().w_full().flex().flex_col().gap(T::S_2).child(row).children(hex.map(|h| w::input(&h).min_h(T::H_CTL).w(FIELD_W).font_family(T::MONO_DS).bg(fill).border_color(edge))).into_any_element()
             }
             What::Date | What::Time | What::DateTime => {
                 let me = cx.weak_entity();

@@ -14,7 +14,7 @@ use crundi_core::nw_bind::Tone;
 use crundi_core::nw_layout::{self, RowWidth, WidthClass};
 use crundi_core::nw_view::{Kind, Node};
 use crundi_theme::T;
-use crundi_widgets::{self as w, SegTab};
+use crundi_widgets::{self as w};
 use gpui::{prelude::FluentBuilder as _, *};
 use serde_json::Value;
 use std::cell::Cell;
@@ -311,8 +311,8 @@ impl Native {
             let me = cx.weak_entity();
             let places: Vec<usize> = tabs.iter().map(|t| t.i).collect();
             let at = places.iter().position(|i| *i == on).unwrap_or(0);
-            let segs = tabs.iter().map(|t| SegTab { icon: None, label: t.label.clone(), count: t.count.clone(), alert: false }).collect();
-            div().flex().child(w::seg_tabs("tabs", segs, at, move |i, _, cx| { let (key, i) = (key.clone(), places[i]); me.update(cx, |me, cx| me.pick_tab(id, &key, i, cx)).ok(); })).into_any_element()
+            let segs = tabs.iter().map(|t| (None, t.label.clone(), t.count.clone())).collect();
+            div().flex().child(crate::inputs::segments("tabs", segs, Some(at), false, false, None, move |i, _, cx| { let (key, i) = (key.clone(), places[i]); me.update(cx, |me, cx| me.pick_tab(id, &key, i, cx)).ok(); })).into_any_element()
         } else {
             div().id("bar").w_full().overflow_x_scroll().flex().items_center().gap(T::S_05).children(tabs.iter().map(|t| {
                 let (sel, key, i) = (t.i == on, key.clone(), t.i);
