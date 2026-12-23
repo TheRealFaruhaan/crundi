@@ -16,6 +16,8 @@ In one paragraph: a page's picture is today copied about four times by the proce
 
 ### 0.2 For the Director
 
+**Director, 23 Dec: D11 to D14 as recommended** (156.0.35 is on CEF's list for all three systems). **O5**: the owner said macOS needs no test, only to build; so its GPU mode is off by default until somebody with a Mac has tried it, and the owner was told. PC builder 1 builds this after his part of delivery 2; the lines in other people's files are given out when it starts.
+
 | # | Question | Recommendation, used below until you say otherwise |
 | --- | --- | --- |
 | **D11** | **Our CEF has a known fault that matters here.** We fetch 156.0.26 (`tools/fetch-cef.mjs`). CEF issue 4313: on NVIDIA a frame can be read before it is drawn. The fix (`57389f04a6`) is first in 156.0.28, two commits later | Raise CEF, in a step of its own (step 1), to `156.0.35+gee5e2fa+chromium-156.0.8078.149`, the newest stable of the same branch when I looked. If anything in it fails, `156.0.31+ge603d97+chromium-156.0.8078.100`, which is exactly what our Rust bindings were made from. One download per machine (262 MB Linux, 142 MB Windows, 105 MB macOS) and new cache keys in CI |
