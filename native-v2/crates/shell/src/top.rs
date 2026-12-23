@@ -12,66 +12,14 @@ use gpui::{prelude::FluentBuilder as _, *};
 use serde_json::json;
 use std::{cell::Cell, rc::Rc, sync::Arc};
 
-/// A usage label at `at` (0-1) of its row: just after the fill's end, or
-/// past 85% just inside it; on the row's top (usage) or bottom (time) edge.
-fn usage_label(at: f32, top: bool) -> Div {
-    let d = div().absolute().whitespace_nowrap().text_size(T::TEXT_9);
-    let d = if at > 0.85 { d.right(relative(1.0 - at)).pr(T::SP_6) } else { d.left(relative(at)).pl(T::SP_6) };
-    if top { d.top(px(1.)) } else { d.bottom(px(1.)) }
-}
-
-/// The bar's background and, for the owner, the weekly and 5-hour usage
-/// bars behind the whole bar (the web's #usage-bg). Redrawn each minute
-/// while there is usage (its countdowns), alone.
-pub struct UsageRows { stores: Stores, _sub: Subscription }
-
-impl UsageRows {
-    pub(crate) fn new(stores: Stores, cx: &mut Context<Self>) -> Self {
-        let _sub = cx.observe(&stores.usage, |_, _, cx| cx.notify());
-        UsageRows { stores, _sub }
-    }
-}
-
-impl Render for UsageRows {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        crundi_core::driver::rendered("usage-rows");
-        let now = crundi_core::time::now_secs();
-        let r = self.stores.usage.read(cx).usage.as_ref().and_then(|(v, _)| crate::usage::rows(v, now));
-        let mut rows = div().absolute().inset_0().flex().flex_col();
-        if let Some(r) = r {
-            for (i, row) in r.iter().enumerate() {
-                let (used, time) = (row.used / 100.0, row.time.unwrap_or(0.0) / 100.0);
-                let over_c = { let t = crate::usage::over_strength(row.over); let c = T::yellow().blend(T::red().opacity(t)); c.opacity(0.18 + 0.4 * t) };
-                rows = rows.child(div().relative().flex_1().overflow_hidden().when(i > 0, |d| d.border_t_1().border_color(T::border_subtle()))
-                    .child(div().absolute().left(px(0.)).top(px(0.)).bottom(px(0.)).w(relative(time)).bg(T::usage_time()))
-                    .child(div().absolute().left(px(0.)).top(px(0.)).bottom(px(0.)).w(relative(used)).bg(T::usage_used()))
-                    .when(row.over > 0.0, |d| d.child(div().absolute().top(px(0.)).bottom(px(0.)).left(relative(time)).w(relative(row.over / 100.0)).bg(over_c)))
-                    // Each row's labels as the web's (.ublabel, placeUsageLabel):
-                    // its usage on the row's top edge where the usage fill
-                    // ends, its countdown on the row's bottom edge where the
-                    // time fill ends; past 85% inside the end, reading leftward.
-                    .child(usage_label(used, true).font_weight(T::W_BOLD).text_color(T::text()).opacity(0.9).child(format!("{} {}%", row.tag, row.used.round())))
-                    .when(row.time.is_some(), |d| d.child(usage_label(time, false).flex().items_center().gap(T::SP_2).text_color(T::text_secondary()).opacity(0.7)
-                        .child(w::icon(IconName::Clock, T::TEXT_9)).child(row.left.clone()))));
-            }
-        }
-        // One paint layer (w::layer): the bar is replayed every frame.
-        w::layer(div().relative().size_full().bg(T::bg0()).border_b_1().border_color(T::line()).child(rows))
-    }
-}
-
 /// The shell's own sizes (shell.css 28 to 130) until the theme has them
 /// (`SHL_*`, redesign-8.md 6.1).
-const MARK_BOX: Pixels = px(36.);
-const MARK_HEAD: Pixels = px(26.);
-const MARK_R: Pixels = px(10.);
 const WHERE_MIN: Pixels = px(152.);
 const NAME_MIN: Pixels = px(36.);
 const SEARCH_W: Pixels = px(320.);
 const SEARCH_MIN: Pixels = px(120.);
 /// Under this window width the jump search goes (`.shl-search`, 1179).
 const SEARCH_FROM: Pixels = px(1180.);
-const WIN_W: Pixels = px(36.);
 
 // ─── The fold by fit (8.1; shlTopFit, W 2886 to 2940) ───
 
@@ -255,6 +203,7 @@ impl Render for TopBar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered("top-bar");
         let (name, picon) = self.shown.clone();
+        let name_raw = name.clone();
         let chips: Vec<AnyElement> = self.chips.iter().filter_map(|s| (s.draw)(window, cx)).collect();
         let wide = window.viewport_size().width >= SEARCH_FROM;
         self.parts.set(Parts::default());
@@ -264,12 +213,12 @@ impl Render for TopBar {
         let shown_name: SharedString = match &self.flash { Some(l) => l.clone(), None if name.is_empty() => "No project".to_string(), None => name }.into();
         // crundi / Project ▾ (.shl-where; the name is cut last).
         let place = div().relative().flex().flex_none().items_center().gap(T::SP_6).min_w(WHERE_MIN).overflow_hidden()
-            .child(div().flex_none().text_size(T::TX).font_weight(T::W_500).text_color(T::t1()).child("crundi"))
+            .child(w::brand_word())
             .child(div().flex_none().text_color(T::t3()).child("/"))
             .child(div().id("shl-proj").relative().flex().items_center().gap(T::SP_6).min_w_0().h(T::H_SM).px(T::SP_6).rounded(T::R_CTL).cursor_pointer()
                 .text_size(T::TX).font_weight(T::W_500).text_color(T::t1())
                 .when(self.menu_open, |d| d.bg(T::bg3())).when(!self.menu_open, |d| d.hover(|s| s.bg(T::bg2())))
-                .children(picon.map(w::project_icon))
+                .when(!name_raw.is_empty(), |d| d.child(w::project_pic(w::letters(&name_raw), picon.map(|i| ImageSource::from(i)), w::Pic::S16)))
                 .child(div().id("current-project").relative().min_w(NAME_MIN).truncate()
                     .when(self.flash.is_some(), |d| d.text_color(T::t2()).font_weight(FontWeight::NORMAL))
                     .child(shown_name.clone()).child(w::find::mark(shown_name))
@@ -316,37 +265,82 @@ impl Render for TopBar {
     }
 }
 
-/// When the usage was fetched, in the local time (the web's toLocaleString).
-fn local_time(secs_ago: f64) -> String {
-    let at = chrono::Local::now() - chrono::Duration::milliseconds((secs_ago * 1000.0) as i64);
-    at.format("%-m/%-d/%Y, %-I:%M:%S %p").to_string()
-}
+/// The meters (8.2, DS › Usage pacing): five hours and the week as one
+/// button that opens the usage history; the tooltip is the sentence. Drawn
+/// from `Usage::meters` (worked out when a sample came), never by a clock.
+/// It folds with the bar: step 2 drops the pace word and reset, step 3
+/// stacks the pair, step 6 turns a stale sample's "last known" into the
+/// dot. What each step gives back is measured on still copies of the other
+/// forms, drawn hidden beside it.
+pub struct MetersLeaf { stores: Stores, m: crate::usage::Meters, fold: crundi_core::fit::TopFold, open: bool, _subs: Vec<Subscription> }
 
-/// The usage badge (#usage-updated): "updated … ago"; a click opens Usage.
-/// A leaf of its own: its text changes each minute.
-pub struct UsagePill { stores: Stores, _sub: Subscription }
-
-impl UsagePill {
+impl MetersLeaf {
     pub(crate) fn new(stores: Stores, cx: &mut Context<Self>) -> Self {
-        let _sub = cx.observe(&stores.usage, |_, _, cx| cx.notify());
-        UsagePill { stores, _sub }
+        let fit = top_fit(cx);
+        let subs = vec![
+            cx.observe(&stores.usage, |this: &mut Self, u, cx| { let m = u.read(cx).meters.clone(); if m != this.m { this.m = m; cx.notify(); } }),
+            cx.observe(&fit, |this: &mut Self, f, cx| { let n = f.read(cx).fold(); if n != this.fold { this.fold = n; cx.notify(); } }),
+        ];
+        let m = stores.usage.read(cx).meters.clone();
+        MetersLeaf { stores, m, fold: Default::default(), open: false, _subs: subs }
     }
 }
 
-impl Render for UsagePill {
+/// A model without its pace word and reset (step 2).
+fn bare(p: &crundi_core::pace::Pace) -> crundi_core::pace::Pace { crundi_core::pace::Pace { word: String::new(), reset: String::new(), ..p.clone() } }
+
+/// The pair in one of its forms: 0 whole, 2 without the pace words, 3
+/// stacked with "last known" beside it when stale, 6 stacked with the dot.
+fn meters_form(id: &'static str, m: &crate::usage::Meters, form: u8, open: bool) -> AnyElement {
+    let (f, wk) = (m.five.as_ref().map(|x| if form >= 2 { bare(&x.model) } else { x.model.clone() }), m.week.as_ref().map(|x| if form >= 2 { bare(&x.model) } else { x.model.clone() }));
+    let compact = form >= 3;
+    let words_beside = form == 3 && m.stale;
+    let b = w::pace_meters(id, w::Meters { five: f.as_ref(), week: wk.as_ref(), stale: m.stale && !words_beside, unavailable: m.unavailable.is_some(), open, compact });
+    if words_beside {
+        div().flex().flex_none().items_center().gap(T::S_4).child(b).child(div().text_size(T::TX_META).text_color(T::t3()).whitespace_nowrap().child("last known")).into_any_element()
+    } else { b.into_any_element() }
+}
+
+impl Render for MetersLeaf {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        crundi_core::driver::rendered("usage-pill");
-        let now = crundi_core::time::now_secs();
-        let u = self.stores.usage.read(cx);
-        let age = u.usage.as_ref().filter(|(v, _)| crate::usage::rows(v, now).is_some()).map(|(v, at)| {
-            v.get("fetchedAt").and_then(|f| f.as_str()).and_then(crundi_core::time::parse_iso).map(|f| now - f).unwrap_or(at.elapsed().as_secs_f64())
-        });
+        crundi_core::driver::rendered("meters");
+        let collab = self.stores.projects.read(cx).collaborator();
+        let f = self.fold;
+        let form = if f.stale_words { 6 } else if f.stacked { 3 } else if f.pace_word { 2 } else { 0 };
         let stores = self.stores.clone();
-        let pill = age.map(|age| div().pl(T::S_2).child(w::tip(
-            w::status_pill("usage-updated", Some(IconName::ChartBar), crate::usage::ago(age), w::PillTone::Neutral)
-                .on_click(move |_, window, cx| { registry::run_action(&stores, "open-usage", window, cx); }),
-            format!("Claude usage updated {} · click for history chart", local_time(age)))));
-        w::layer(measured("pill", div().children(pill)))
+        let me = cx.entity().downgrade();
+        let shown = meters_form("usage-meters", &self.m, form, self.open);
+        // A collaborator's one "Access" meter is the server's to draw; the owner's opens the history.
+        let shown = div().id("meters-btn").relative().flex_none().child(shown).child(w::find::label_mark(self.m.label.clone()))
+            .tooltip(w::tooltip(self.m.title.clone()))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .when(!collab, |d| d.on_click(move |_, window, cx| {
+                let _ = me.update(cx, |t, cx| { t.open = true; cx.notify(); });
+                registry::run_action(&stores, "open-usage", window, cx);
+                let me = me.clone();
+                cx.defer(move |cx| { let _ = me.update(cx, |t, cx| { t.open = false; cx.notify(); }); });
+            }));
+        // What steps 2, 3 and 6 give back: the other forms, drawn hidden, measured.
+        let widths: Rc<Cell<[f32; 4]>> = Rc::default();
+        let probe_w = |k: usize, el: AnyElement, widths: Rc<Cell<[f32; 4]>>| div().flex().flex_none().child(el)
+            .child(canvas(move |b, _, _| { let mut a = widths.get(); a[k] = f32::from(b.size.width); widths.set(a); }, |_, _, _, _| {}).absolute().inset_0());
+        let (w2, w3) = (widths.clone(), widths.clone());
+        let hidden = div().absolute().top_0().left_0().invisible().flex().flex_col()
+            .child(probe_w(0, meters_form("m-f0", &self.m, 0, false), widths.clone()))
+            .child(probe_w(1, meters_form("m-f2", &self.m, 2, false), widths.clone()))
+            .child(probe_w(2, meters_form("m-f3", &self.m, 3, false), widths.clone()))
+            .child(probe_w(3, meters_form("m-f6", &self.m, 6, false), widths.clone()))
+            .child(canvas(move |_, _, cx| {
+                let a = w2.get();
+                let has = !a.iter().all(|x| *x == 0.);
+                if !has { return; }
+                fold_saves(2, px((a[0] - a[1]).max(0.)), cx);
+                fold_saves(3, px((a[1] - a[2]).max(0.)), cx);
+                fold_saves(6, px((a[2] - a[3]).max(0.)), cx);
+            }, |_, _, _, _| {}).size_0());
+        let _ = w3;
+        // (pl: the gap before it, part of the measured width.)
+        w::layer(measured("meters", div().relative().flex().items_center().pl(T::S_2).child(shown).child(hidden)))
     }
 }
 
@@ -467,18 +461,13 @@ impl Render for CruButton {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered("cru-mark");
         // The 36 square in a column as wide as the rail (.shl-mark: 8 either side).
-        let sq = || div().relative().flex().flex_none().items_center().justify_center().size(MARK_BOX).rounded(MARK_R).child(w::brand_head(MARK_HEAD));
-        if self.collab { return measured("cru", div().px(T::S_2).child(sq())); }
+        if self.collab { return measured("cru", div().px(T::S_2).child(w::mark_button("cru", false, false, false, true))); }
         let stores = self.stores.clone();
         let m = self.mark.read(cx).clone();
         let tip: SharedString = if m.unread > 0 { format!("Talk to Cru ({} unread)", m.unread).into() } else { "Talk to Cru".into() };
-        let cru = sq().id("cru").cursor_pointer()
-            // Cru open: bg3; floating from the mark: a 1 px ring in Cru's listening colour.
-            .when(m.live, |d| d.bg(T::bg3())).when(!m.live, |d| d.hover(|s| s.bg(T::bg2())))
-            .when(m.float, |d| d.border_1().border_color(T::cru_listen()))
+        let cru = w::mark_button("cru", m.live, m.float, m.unread > 0, false)
             // Where the mark is: Cru's screen opens under it (cru_anchor).
             .child(canvas(|b, _, cx| crate::set_cru_anchor(cx, b), |_, _, _, _| {}).absolute().inset_0())
-            .when(m.unread > 0, |d| d.child(w::layer(div().absolute().top(T::S_1).right(T::S_1).size(px(6.)).rounded_full().bg(T::cru_listen()).border_2().border_color(T::bg0()))))
             .child(w::find::label_mark(tip.clone()))
             .tooltip(w::tooltip(tip))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -520,15 +509,15 @@ impl Render for Approvals {
     }
 }
 
-/// Minimise, maximise, close (the web's #win-controls, .shl-win): 36 wide, `t2`.
+/// Minimise, maximise, close (the web's .shl-win): `win_row`, 36 wide, `t2`; Close hovers `bad`.
 pub struct WinButtons;
 impl Render for WinButtons {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let b = |id: &'static str, i: IconName, tip: &'static str| w::icon_button(id, i, tip).w(WIN_W).text_color(T::t2());
-        w::layer(measured("win", div().flex().items_center().gap(T::S_05).ml(T::S_1).pr(T::S_2)
-            .child(b("win-min", IconName::Minus, "Minimize").on_click(|_, window, _| window.minimize_window()))
-            .child(b("win-max", IconName::Square, "Maximize").on_click(|_, window, _| crate::winctl::toggle_maximize(window)))
-            .child(b("win-close", IconName::X, "Close").on_click(|_, window, cx| crate::close_window(window, cx)))))
+        use crundi_theme::Ico;
+        w::layer(measured("win", w::win_row().pr(T::S_2)
+            .child(w::win_button("win-min", Ico::Minus, "Minimize", false).on_click(|_, window, _| window.minimize_window()))
+            .child(w::win_button("win-max", Ico::Square, "Maximize", false).on_click(|_, window, _| crate::winctl::toggle_maximize(window)))
+            .child(w::win_button("win-close", Ico::X, "Close", true).on_click(|_, window, cx| crate::close_window(window, cx)))))
     }
 }
 

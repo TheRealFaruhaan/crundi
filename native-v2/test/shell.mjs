@@ -247,7 +247,7 @@ await sleep(2500);
 await sleep(800);
 const i0 = await state(); await sleep(2000); const i1 = await state();
 // (The shell's views; another area's screen is that area's suite's.)
-const SHELL_VIEWS = ['usage-rows', 'top-bar', 'usage-pill', 'top-right', 'conn-badge', 'reconn-line', 'sidebar', 'project-bar', 'sign-in'];
+const SHELL_VIEWS = ['top-bar', 'meters', 'top-right', 'conn-badge', 'reconn-line', 'sidebar', 'project-bar', 'sign-in'];
 const changed = SHELL_VIEWS.filter((k) => (i1.renders?.[k] ?? 0) !== (i0.renders?.[k] ?? 0));
 ok('idle: no view of the shell redraws', changed.length === 0, changed);
 

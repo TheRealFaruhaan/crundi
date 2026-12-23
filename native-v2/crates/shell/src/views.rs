@@ -5,12 +5,11 @@
 //! web's #topbar, #sidebar, .tab-bar; native-gpui's shell where it matches).
 //!
 //! The top bar is a body of the Shell (no view of its own), its leaves side
-//! by side (top.rs): UsageRows (the bars, behind the whole bar), TopBar (the
-//! mark, the project, a panel's chips), UsagePill ("updated … ago"),
-//! TopRight (Telegram, a collaborator's Push / Ask to merge), Cru,
-//! approvals, ConnBadge, WinButtons, and ReconnLine along its bottom edge.
-//! What ticks (the bars and the badge each minute) or moves (the badge's
-//! blink, the line's sweep) redraws only its own leaf (rules 3 and 6). The
+//! by side (top.rs): Cru's mark, TopBar (the project, the jump search, a
+//! panel's chips), TopRight (Telegram, a collaborator's Push / Ask to
+//! merge), approvals, the meters, ConnBadge, WinButtons, and ReconnLine
+//! along its bottom edge. What moves (the line's sweep) redraws only its
+//! own leaf (rules 3 and 6). The
 //! sidebar is rail.rs, the tabs tabs.rs.
 
 use crate::{conn, rail::Sidebar, registry, signin::SignIn, slots, tabs::ProjectBar, top::*, Stores};
@@ -46,7 +45,7 @@ impl BarPress {
 // ─── The Shell ───
 
 /// The top bar's leaves.
-struct Top { rows: Entity<UsageRows>, bar: Entity<TopBar>, pill: Entity<UsagePill>, right: Entity<TopRight>, cru: Entity<CruButton>, appr: Entity<Approvals>, conn: Entity<conn::ConnBadge>, win: Entity<WinButtons>, line: Entity<conn::ReconnLine> }
+struct Top { bar: Entity<TopBar>, meters: Entity<MetersLeaf>, right: Entity<TopRight>, cru: Entity<CruButton>, appr: Entity<Approvals>, conn: Entity<conn::ConnBadge>, win: Entity<WinButtons>, line: Entity<conn::ReconnLine> }
 
 pub struct Shell {
     stores: Stores,
@@ -69,6 +68,8 @@ pub struct Shell {
     top_overlays: Vec<AnyView>,
     /// The notices' layer (notices.rs, P1b's).
     notices: AnyView,
+    /// The jump list (Ctrl K), over the panels.
+    jump: Entity<crate::jump::JumpView>,
     root_focus: FocusHandle,
     /// Cru's push to talk is held (its shortcut, ptt.rs).
     ptt_held: bool,
@@ -96,17 +97,17 @@ impl ShellLayout {
         // empty (Telegram, things waiting) would never draw or measure itself.
         let g = |k| wd.get(k).copied().unwrap_or(px(0.)).max(px(1.));
         ShellLayout { signed_in: stores.session.read(cx).signed_in(), server_over: stores.session.read(cx).server_over, tab: n.tab.clone(), folded: n.folded, fold_from: n.fold_from, drawer_open: n.drawer_open, drawer_w: n.drawer_w,
-            tw: [g("pill"), g("right"), g("cru"), g("appr"), g("conn"), g("win")] }
+            tw: [g("meters"), g("right"), g("cru"), g("appr"), g("conn"), g("win")] }
     }
 }
 
 impl Shell {
     pub fn new(stores: Stores, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let c = conn::conn(cx);
+        let stores2 = stores.clone();
         let top = Top {
-            rows: cx.new(|cx| UsageRows::new(stores.clone(), cx)),
             bar: cx.new(|cx| TopBar::new(stores.clone(), cx)),
-            pill: cx.new(|cx| UsagePill::new(stores.clone(), cx)),
+            meters: cx.new(|cx| MetersLeaf::new(stores.clone(), cx)),
             right: cx.new(|cx| TopRight::new(stores.clone(), cx)),
             cru: cx.new(|cx| CruButton::new(stores.clone(), cx)),
             appr: cx.new(|cx| Approvals::new(stores.clone(), cx)),
@@ -142,7 +143,7 @@ impl Shell {
         subs.push(cx.observe_window_activation(window, |_, window, cx| crate::presence::set_focused(window.is_window_active(), cx)));
         crate::presence::set_focused(window.is_window_active(), cx);
         cx.set_global(ShellHandle(cx.entity().downgrade()));
-        Shell { stores, top, side, bar, sign_in, widths, tabs: HashMap::new(), missing: HashMap::new(), drawer: None, modal, ask, dragging: false, press: BarPress::default(), overlays: cx.try_global::<crate::Overlays>().map(|o| o.0.clone()).unwrap_or_default(), top_overlays: cx.try_global::<crate::TopOverlays>().map(|o| o.0.clone()).unwrap_or_default(), notices: crate::notices::layer(cx), root_focus: cx.focus_handle(), ptt_held: false, seen_focus: None, lay, _subs: subs }
+        Shell { stores, top, side, bar, sign_in, widths, tabs: HashMap::new(), missing: HashMap::new(), drawer: None, modal, ask, dragging: false, press: BarPress::default(), overlays: cx.try_global::<crate::Overlays>().map(|o| o.0.clone()).unwrap_or_default(), top_overlays: cx.try_global::<crate::TopOverlays>().map(|o| o.0.clone()).unwrap_or_default(), notices: crate::notices::layer(cx), jump: cx.new(|cx| crate::jump::JumpView::new(stores2.clone(), cx)), root_focus: cx.focus_handle(), ptt_held: false, seen_focus: None, lay, _subs: subs }
     }
 
     /// The browser drawer's view (Desktop registers it).
@@ -173,19 +174,18 @@ impl Shell {
         let s = || StyleRefinement::default();
         let [wp, wr, wm, wa, wc, ww] = self.lay.tw;
         let t = &self.top;
-        div().id("topbar").relative().flex().flex_none().w_full().h(T::TOPBAR_H)
+        div().id("topbar").relative().flex().flex_none().w_full().h(T::SHL_TOP).bg(T::bg0()).border_b_1().border_color(T::line())
             .on_mouse_down(MouseButton::Left, cx.listener(|this, e: &MouseDownEvent, _, _| this.press.0 = (e.click_count == 1).then_some(e.position)))
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, window, _| this.press.drag(e, window)))
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| this.press.0 = None))
             .on_click(|e, window, _| if e.click_count() == 2 { crate::winctl::toggle_maximize(window); })
-            .child(t.rows.clone().cached(s().absolute().inset_0()))
             // The mark, Cru's way in, at the bar's left (8.1).
             .child(t.cru.clone().cached(s().flex_none().h_full().w(wm)))
             .child(t.bar.clone().cached(s().flex_1().min_w_0().h_full()))
             // Push, Ask to merge, Telegram offline; things waiting; the meters' place; a line; the connection.
             .child(t.right.clone().cached(s().flex_none().h_full().w(wr)))
             .child(t.appr.clone().cached(s().flex_none().h_full().w(wa)))
-            .child(t.pill.clone().cached(s().flex_none().h_full().w(wp)))
+            .child(t.meters.clone().cached(s().flex_none().h_full().w(wp)))
             .child(div().flex_none().self_center().ml(T::S_2).w(px(1.)).h(T::S_4).bg(T::line()))
             .child(t.conn.clone().cached(s().flex_none().h_full().w(wc)))
             .child(t.win.clone().cached(s().flex_none().h_full().w(ww)))
@@ -246,11 +246,11 @@ impl Render for Shell {
         if easing { window.request_animation_frame(); }
         let body = self.body(&tab, window, cx);
         let project = div().flex().flex_col().flex_1().min_w_0().min_h_0()
-            .child(self.bar.clone().cached(StyleRefinement::default().w_full().h(T::TABBAR_H).flex_none()))
+            .child(self.bar.clone().cached(StyleRefinement::default().w_full().h(T::SHL_TABS).flex_none()))
             .child(div().flex().flex_col().flex_1().min_h_0().child(body));
         let drawer = self.drawer.clone().filter(|_| drawer_open);
         let left = drawer.as_ref().is_some_and(|d| d.left);
-        let split = w::divider("drawer-split", self.dragging)
+        let split = w::col_split("drawer-split", self.dragging)
             .tooltip(w::tooltip("Drag to resize; double-click to reset"))
             .on_mouse_down(MouseButton::Left, cx.listener(|this, e: &MouseDownEvent, _, cx| {
                 if e.click_count >= 2 { this.stores.nav.update(cx, |n, cx| { n.drawer_w = T::DRAWER_W; cx.notify(); }); this.dragging = false; } else { this.dragging = true; }
@@ -261,12 +261,17 @@ impl Render for Shell {
         // it. Its bars and page are its own cached leaves, kept when a page's
         // frame redraws the layout (vendor/gpui/PATCH.md (a)).
         let dview = drawer.map(|d| div().flex_none().w(drawer_w).h_full().min_h_0().child(d.view.cached(StyleRefinement::default().size_full())));
-        let main = div().flex().flex_1().min_h_0().child(self.side.clone().cached(StyleRefinement::default().w(sw).h_full().flex_none()));
+        // Under 1024 the names list lies over the workbench, the rail's 56 kept
+        // in the layout (F224): opening it lays the panels out not at all.
+        let over = !l.folded && window.viewport_size().width < T::RAIL_OVER_BELOW;
+        let main = if over { div().relative().flex().flex_1().min_h_0().child(div().flex_none().w(T::SHL_RAIL).h_full()) }
+            else { div().relative().flex().flex_1().min_h_0().child(self.side.clone().cached(StyleRefinement::default().w(sw).h_full().flex_none())) };
         let main = match dview {
             Some(v) if left => main.child(v).child(split).child(project),
             Some(v) => main.child(project).child(split).child(v),
             None => main.child(project),
         };
+        let main = if over { main.child(self.side.clone().cached(StyleRefinement::default().absolute().top_0().left_0().bottom_0().w(sw))) } else { main };
         let top = self.top_bar(cx);
         root
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, window, cx| {
@@ -274,7 +279,8 @@ impl Render for Shell {
                 if e.pressed_button != Some(MouseButton::Left) { this.dragging = false; cx.notify(); return; }
                 let total = window.viewport_size().width;
                 let left = this.drawer.as_ref().is_some_and(|d| d.left);
-                let side = this.stores.nav.read(cx).sidebar_width().0;
+                let nav = this.stores.nav.read(cx);
+                let side = if !nav.folded && total < T::RAIL_OVER_BELOW { T::SHL_RAIL } else { nav.sidebar_width().0 };
                 let wd = if left { e.position.x - side } else { total - e.position.x };
                 let wd = wd.clamp(T::DRAWER_MIN, (total - T::DRAWER_RESERVE).max(T::DRAWER_MIN));
                 this.stores.nav.update(cx, |n, cx| { n.drawer_w = wd; cx.notify(); });
@@ -291,6 +297,11 @@ impl Render for Shell {
                     if !this.ptt_held && !e.is_held { this.ptt_held = true; registry::run_action(&this.stores.clone(), "cru-ptt", window, cx); }
                 }
             }))
+            // Ctrl K: the jump list, from anywhere that let the key through
+            // (a page in the drawer, a terminal's own screen keep it), not over a dialog.
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                if crate::jump::is_ctrl_k(&e.keystroke) && crate::jump::keys_free(window, cx) { cx.stop_propagation(); crate::jump::toggle(&this.stores, cx); }
+            }))
             .capture_key_up(cx.listener(|this, e: &KeyUpEvent, window, cx| {
                 if this.ptt_held && crate::ptt::releases(&crate::ptt::get(), &e.keystroke.key) { this.ptt_held = false; registry::run_action(&this.stores.clone(), "cru-ptt-up", window, cx); }
             }))
@@ -298,6 +309,7 @@ impl Render for Shell {
             .child(main)
             .children(self.overlays.iter().map(|v| v.clone().cached(StyleRefinement::default().absolute().top_0().left_0().size_full())))
             .child(self.notices.clone().cached(StyleRefinement::default().absolute().top_0().left_0().size_full()))
+            .child(self.jump.clone().cached(StyleRefinement::default().absolute().top_0().left_0().size_full()))
             .child(self.modal.clone())
             .child(self.ask.clone())
             .children(self.top_overlays.iter().map(|v| v.clone().cached(StyleRefinement::default().absolute().top_0().left_0().size_full())))

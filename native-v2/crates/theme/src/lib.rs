@@ -365,6 +365,15 @@ impl T {
     pub const SHL_MENU_MIN: Pixels = px(240.);
     pub const SHL_MENU_MAX: Pixels = px(360.);
     pub const SHL_MENU_MAX_H: Pixels = px(560.);
+    /// The rail with its names (.shl-rail--wide): 240; under 1024 it lies
+    /// over the workbench. Its marks (.shl-mk): icons 13, 6 apart.
+    pub const SHL_RAIL_WIDE: Pixels = px(240.);
+    pub const RAIL_OVER_BELOW: Pixels = px(1024.);
+    pub const IC_MK: Pixels = px(13.);
+    pub const MK_GAP: Pixels = px(6.);
+    /// The tab strip (.shl-tabs): 12 in; the group's word 12 in after its edge, 6 before the tabs.
+    pub const SHL_TABS_PAD: Pixels = Self::S_3;
+    pub const TAB_IC: Pixels = px(15.);
     pub const MARK_UNREAD_IN: Pixels = px(4.);
 
     // ═══ The names of before: aliases of the system's values so every

@@ -100,8 +100,17 @@ pub fn open_switcher(stores: &Stores, place: w::Placement, closed: Option<std::r
     let open = p.open.clone();
     let (title, line) = p.list.iter().find(|x| x.alias == open).map(|x| (x.name.clone(), crundi_core::project::line(&x.name, &x.facts, false))).unwrap_or_else(|| ("Projects".into(), String::new()));
     let rows = switcher_rows(&list, &open, p.collaborator(), p.mode != "single", can_icon(cx));
+    // Each project with its picture at 16 and its dot at the end (shlSwitcher's iconHtml, valueHtml).
+    let mut items = menu_rows(&title, &line, &rows);
+    for m in items.iter_mut() {
+        let Some(a) = m.id.strip_prefix("pick:").map(str::to_string) else { continue };
+        let Some(pr) = p.list.iter().find(|x| x.alias == a) else { continue };
+        let mut r = std::mem::replace(m, w::MenuRow::title(String::new())).pic(w::letters(&pr.name), p.icon_of(&a).map(gpui::ImageSource::from));
+        if let Some(t) = crate::rail::tone(pr.dot) { r = r.dot(t); }
+        *m = r;
+    }
     let s = stores.clone();
-    w::open_menu(cx, place, menu_rows(&title, &line, &rows), w::MenuOpts { closed, ..opts("shl-proj") }, move |id, window, cx| act(&s, &open, &id, window, cx));
+    w::open_menu(cx, place, items, w::MenuOpts { closed, ..opts("shl-proj") }, move |id, window, cx| act(&s, &open, &id, window, cx));
 }
 
 /// Remove a project (removeProject), asked first: "Remove Atlas?", its files stay.

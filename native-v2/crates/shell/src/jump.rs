@@ -13,6 +13,7 @@
 
 use crate::{registry, Stores};
 use crundi_core::jump::{self, Go, Item, Row};
+use crundi_theme::T;
 use gpui::*;
 use serde_json::{json, Value};
 
@@ -263,6 +264,116 @@ pub fn go(stores: &Stores, it: &Item, window: &mut Window, cx: &mut App) {
 /// in the drawer and a terminal's own screen keep their keys before it comes
 /// here: they stop it).
 pub fn keys_free(window: &mut Window, cx: &mut App) -> bool { !crundi_widgets::dialog_open(window, cx) }
+
+// ─── The view (DS › Jump list: w::jump_dialog) ───
+
+/// The jump list on screen: an overlay that draws nothing while closed; open,
+/// the dialog 56 from the top, its field holding the keys (Up, Down, Enter,
+/// Esc), a press outside it closing it. The keys go back where they were.
+pub struct JumpView {
+    stores: Stores,
+    field: Option<Entity<gpui_component::input::InputState>>,
+    scroll: ScrollHandle,
+    shown: bool,
+    back: Option<FocusHandle>,
+    _subs: Vec<Subscription>,
+}
+
+impl JumpView {
+    pub fn new(stores: Stores, cx: &mut Context<Self>) -> Self {
+        let j = jump(cx);
+        let _subs = vec![cx.observe(&j, |_, _, cx| cx.notify())];
+        JumpView { stores, field: None, scroll: ScrollHandle::new(), shown: false, back: None, _subs }
+    }
+
+    fn field(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<gpui_component::input::InputState> {
+        if let Some(f) = &self.field { return f.clone(); }
+        use gpui_component::input::{InputEvent, InputState};
+        let f = cx.new(|cx| InputState::new(window, cx).placeholder("Jump to a panel, card or chat"));
+        self._subs.push(cx.subscribe_in(&f, window, |this, f, e: &InputEvent, window, cx| match e {
+            InputEvent::Change => { let q = f.read(cx).value().to_string(); jump(cx).update(cx, |j, cx| j.set_query(&q, cx)); }
+            InputEvent::PressEnter { .. } => this.choose(window, cx),
+            _ => {}
+        }));
+        self.field = Some(f.clone());
+        f
+    }
+
+    fn choose(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let j = jump(cx);
+        if let Some(it) = j.update(cx, |j, cx| j.choose(cx)) { go(&self.stores, &it, window, cx); }
+    }
+}
+
+/// An item's lead: a project's picture, else its group's icon.
+fn lead_of(stores: &Stores, it: &Item, cx: &App) -> crundi_widgets::Lead {
+    use crundi_widgets::Lead;
+    let tab_icon = |t: &str| registry::TABS.iter().find(|x| x.0 == t).map(|x| x.2.clone());
+    match &it.go {
+        Go::Project(a) => Lead::Pic { letters: crundi_widgets::letters(&it.title), image: stores.projects.read(cx).icon_of(a).map(ImageSource::from) },
+        Go::Chat(_) => Lead::Icon(crundi_theme::IconName::MessageSquare),
+        Go::Card(_) => Lead::Icon(crundi_theme::IconName::SquareKanban),
+        Go::Panel(_) => Lead::Icon(crundi_theme::IconName::LayoutGrid),
+        Go::Tab(t) => tab_icon(t).map(Lead::Icon).unwrap_or(Lead::None),
+    }
+}
+
+impl Render for JumpView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crundi_core::driver::rendered("jump");
+        let j = jump(cx).read(cx);
+        let open = j.open;
+        if !open {
+            if self.shown {
+                self.shown = false;
+                if let Some(b) = self.back.take() { window.focus(&b, cx); }
+            }
+            return div().into_any_element();
+        }
+        let (lines, active, query) = (j.lines.clone(), j.active, j.query.clone());
+        let field = self.field(window, cx);
+        if !self.shown {
+            self.shown = true;
+            self.back = window.focused(cx);
+            field.update(cx, |s, cx| s.set_value("", window, cx));
+            let fh = field.read(cx).focus_handle(cx);
+            window.focus(&fh, cx);
+        }
+        let rows: Vec<Row> = lines.iter().map(|l| match l { Line::Head(g) => Row::Head(g.as_str()), Line::Item(i) => Row::Item(i), Line::More { group, count } => Row::More { group: group.as_str(), count: *count } }).collect();
+        let stores = self.stores.clone();
+        let me = cx.entity().downgrade();
+        let pick: std::rc::Rc<dyn Fn(usize, &mut Window, &mut App)> = std::rc::Rc::new(move |i, window, cx| {
+            jump(cx).update(cx, |j, cx| j.set_active(i as isize, cx));
+            let _ = me.update(cx, |v, cx| v.choose(window, cx));
+        });
+        let list = crundi_widgets::jump_list(&rows, active, &query, |it| lead_of(&stores, it, cx), pick);
+        let close = |_: &ClickEvent, _: &mut Window, cx: &mut App| { jump(cx).update(cx, |j, cx| j.close(cx)); };
+        let f = crundi_widgets::jump_field(&field, close);
+        let dialog = crundi_widgets::jump_dialog(f, list, &self.scroll, window).id("jump-dialog").occlude()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .capture_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
+                let j = jump(cx);
+                match e.keystroke.key.as_str() {
+                    "up" => { j.update(cx, |j, cx| j.step(-1, cx)); }
+                    "down" => { j.update(cx, |j, cx| j.step(1, cx)); }
+                    "escape" => { j.update(cx, |j, cx| j.close(cx)); }
+                    _ => return,
+                }
+                // The keyboard's row in view.
+                let a = j.read(cx).active.max(0) as usize;
+                this.scroll.scroll_to_item(a);
+                cx.stop_propagation();
+            }));
+        div().id("jump-layer").absolute().inset_0().occlude()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| { jump(cx).update(cx, |j, cx| j.close(cx)); })
+            .child(div().absolute().top(T::JUMP_TOP).left_0().right_0().flex().justify_center().child(dialog))
+            .into_any_element()
+    }
+}
+
+/// Ctrl K from anywhere the shell hears it (bubbling: a drawer page and a
+/// terminal's own screen keep it before it comes here).
+pub fn is_ctrl_k(k: &Keystroke) -> bool { k.modifiers.control && !k.modifiers.alt && !k.modifiers.shift && !k.modifiers.platform && k.key == "k" }
 
 #[cfg(test)]
 mod tests {
