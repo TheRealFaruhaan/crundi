@@ -170,7 +170,7 @@ pub fn stores(cx: &App) -> Stores { cx.global::<StoresHandle>().0.clone() }
 /// with nobody to decide, the app quits (F113).
 pub fn close_window(window: &mut Window, cx: &mut App) {
     let s = stores(cx);
-    if !registry::run_action(&s, "window-close", window, cx) { cx.quit() }
+    if !registry::run_action(&s, "window-close", window, cx) { session::quit(cx) }
 }
 
 /// The API of the signed-in server (None when signed out).
@@ -279,6 +279,8 @@ pub fn init(cx: &mut App) -> Stores {
                 "server-screen-save" => session.update(cx, |s, cx| s.save_server_over(&a(0), cx)),
                 // The server screen's choice in the all-in-one (a press on its radio).
                 "server-mode" => { let si = views::shell(cx)?.read(cx).sign_in.clone(); si.update(cx, |v, cx| v.set_srv_remote(a(0) == "remote", cx)) }
+                // The pages before the app, as a person types and presses (signin.rs, test/around.mjs).
+                n if n.starts_with("ar-") => { let si = views::shell(cx)?.read(cx).sign_in.clone(); return Some(si.update(cx, |v, cx| v.driver(n, &args, window, cx))); }
                 // Local mode's screens: a press on their buttons and links (index.html).
                 n if n.starts_with("setup-") || n.starts_with("local-") => {
                     let si = views::shell(cx)?.read(cx).sign_in.clone();

@@ -406,10 +406,7 @@ fn lr_storage(s: &Sk) -> Value {
 /// An unauthenticated call to the server being restored, off the UI thread.
 fn open(cx: &mut App, method: &'static str, path: &'static str, body: Option<Value>, done: impl FnOnce(Result<Value, String>, &mut App) + 'static) {
     let base = get(cx, |s| s.b.lr_base.clone());
-    crundi_shell::run(cx, move || crundi_core::api::open_call(&base, method, path, body.as_ref()).map_err(|e| match e {
-        crundi_core::api::ApiError::Net(m) => format!("Could not reach the server: {m}"),
-        e => e.to_string(),
-    }), done);
+    crundi_shell::run(cx, move || crundi_core::api::open_call(&base, method, path, body.as_ref()).map_err(|e| crundi_core::reach::says(&e)), done);
 }
 
 pub fn lr_act(cx: &mut App, action: &str) {

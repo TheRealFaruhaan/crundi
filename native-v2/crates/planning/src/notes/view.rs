@@ -154,7 +154,7 @@ impl SideView {
 impl Render for SideView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered("notes-side");
-        let (items, msg, view, new_busy) = { let s = self.store.read(cx); let (i, m) = super::tab_list(s); let (_, v, _, b) = super::tab_state(s); (i, m, v, b) };
+        let (items, msg, view, new_busy, err) = { let s = self.store.read(cx); let (i, m) = super::tab_list(s); let (_, v, _, b) = super::tab_state(s); (i, m, v, b, super::tab_err(s)) };
         let trash = view == "trash";
         if trash != self.trash { self.trash = trash; self.list.reset(items.len()); self.items = Rc::new(items); }
         else if *self.items != items {
@@ -165,7 +165,10 @@ impl Render for SideView {
         }
         let rows = self.items.clone();
         let n = rows.len();
-        let body = if !msg.is_empty() && n == 0 {
+        let failed = (!err.0.is_empty()).then(|| div().flex_none().px(T::SP_10).pb(T::SP_8).child(list_failed("nt-side-nl", "", &err.0, err.1)));
+        let body = if !err.0.is_empty() && n == 0 {
+            div().flex_1().min_h_0().into_any_element()
+        } else if !msg.is_empty() && n == 0 {
             div().flex_1().min_h_0().px(T::SP_10).child(list_msg(msg)).into_any_element()
         } else {
             list(self.list.clone(), move |i, _, _| {
@@ -179,6 +182,7 @@ impl Render for SideView {
                 .child(new_page_button("nt-new-tab", new_busy, |cx| super::new_page("", cx)))
                 .child(w::input(&self.search))
                 .child(w::segmented("nt-view", &["Pages", "Trash"], if trash { 1 } else { 0 }, |i, _, cx| super::set_view(if *i == 1 { "trash" } else { "pages" }, cx))))
+            .children(failed)
             .child(body)
     }
 }
@@ -646,6 +650,14 @@ fn middle(text: impl Into<SharedString>) -> Div {
     div().size_full().flex().items_center().justify_center().px(T::SP_20).text_size(T::TEXT_13).text_color(T::text_muted()).child(div().text_center().child(text.into()))
 }
 
+/// A list that could not be read (the web's `notLoaded('the notes', …)`):
+/// why, and Retry. `again`: some of it is on screen.
+fn list_failed(id: &str, key: &str, why: &str, again: bool) -> AnyElement {
+    let k = key.to_string();
+    let err = if why == "Not supported by this server" { w::LoadError::Missing } else { w::LoadError::Said(crundi_core::reach::reason_of(why).into()) };
+    w::not_loaded(sid(format!("{id}-{key}")), "the notes", &err, Some(Rc::new(move |_: &mut Window, cx: &mut App| super::retry_list(&k, cx))), again)
+}
+
 fn list_msg(text: impl Into<SharedString>) -> Div {
     div().w_full().text_center().text_size(T::TEXT_12).text_color(T::text_muted()).child(text.into())
 }
@@ -670,7 +682,7 @@ impl PlaceView {
     /// The picker: its head (Notes, the line, + New page, the search) and
     /// the pages, one virtualised list that scrolls as one column.
     fn picker(&mut self, p: Rc<PlaceRow>, cx: &mut Context<Self>) -> AnyElement {
-        let mut sigs = vec![sig(&(p.new_busy, &p.list_msg))];
+        let mut sigs = vec![sig(&(p.new_busy, &p.list_msg, &p.list_err, p.list_again))];
         sigs.extend(p.items.iter().map(item_sig));
         splice_diff(&self.pick, &self.pick_sigs, &sigs);
         self.pick_sigs = sigs;
@@ -689,6 +701,7 @@ impl PlaceView {
                         .child(div().h(T::SP_12))
                         .child(w::input(&this.search_in))
                         .child(div().h(T::SP_8));
+                    if !p.list_err.is_empty() { head = head.child(list_failed("nt-pick-nl", &p.key, &p.list_err, p.list_again)); }
                     if !p.list_msg.is_empty() { head = head.child(list_msg(p.list_msg.clone())); }
                     return head.into_any_element();
                 }

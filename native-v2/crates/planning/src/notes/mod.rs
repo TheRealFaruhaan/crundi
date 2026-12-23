@@ -164,6 +164,8 @@ pub(crate) struct PlaceRow {
     pub blocks: Vec<BlockRow>, pub sel_count: usize,
     pub focus: (String, i32, i32, i32, i32), pub focus_gen: i32, pub focus_fmt: bool, pub cur_id: String, pub drop_y: Option<f32>,
     pub items: Vec<Item>, pub list_msg: String, pub new_busy: bool,
+    /// The list could not be read: why, and whether some of it is shown.
+    pub list_err: String, pub list_again: bool,
 }
 
 #[derive(Default)]
@@ -618,13 +620,13 @@ pub(crate) fn place_row(s: &S, key: &str) -> Option<PlaceRow> {
         let busy = busy_ids_in(s, &p.key, true);
         let now = now();
         let items: Vec<Item> = doc::filter(&p.pages, None, &p.search).iter().map(|v| item_of(v, busy.contains(&s_id(v)), false, now)).collect();
-        let list_msg = if !p.list_msg.is_empty() { p.list_msg.clone() } else if items.is_empty() && !p.key.is_empty() && p.mode == "picker" { if p.pages.is_empty() { "No pages yet in this project.".into() } else { "No page matches.".into() } } else { String::new() };
+        let list_msg = if !p.list_msg.is_empty() { String::new() } else if items.is_empty() && !p.key.is_empty() && p.mode == "picker" { if p.pages.is_empty() { "No pages yet in this project.".into() } else { "No page matches.".into() } } else { String::new() };
         Some(PlaceRow {
             key: p.key.clone(), mode: p.mode.clone(), msg: p.msg.clone(), page_id: p.ed.as_ref().map(|e| e.page_id.clone()).unwrap_or_default(),
             title: p.ed.as_ref().map(|e| e.title.clone()).unwrap_or_default(), title_gen: p.title_gen,
             save_state: save.0, save_text: save.1, save_tip: save.2,
             blocks, sel_count, focus: p.focus.clone(), focus_gen: p.focus_gen, focus_fmt: p.focus_fmt, cur_id: p.cur_id.clone(), drop_y: p.drop_y,
-            items, list_msg, new_busy: p.new_busy,
+            items, list_msg, new_busy: p.new_busy, list_err: p.list_msg.clone(), list_again: !p.pages.is_empty(),
         })
     }
 }
@@ -814,10 +816,34 @@ fn tab_reload(cx: &mut App) {
                     }
                 }
             }
-            Err(e) => if newest { with(cx, |s| s.tab.list_msg = e); render("", cx); },
+            Err(e) => if newest {
+                // Nothing read yet: the page's side does not say "Loading…"
+                // for ever beside the reason (the web's reload).
+                with(cx, |s| {
+                    s.tab.list_msg = e;
+                    if s.tab.current.is_none() { if let Some(i) = idx(s, "") { let p = &mut s.places[i]; if p.mode == "empty" { p.msg.clear(); } } }
+                });
+                render("", cx);
+            },
         }
     });
 }
+
+/// Retry on a list that could not be read: the tab's ("") or a pane's picker.
+pub(crate) fn retry_list(key: &str, cx: &mut App) {
+    if key.is_empty() { tab_reload(cx) } else { reload_picker(key, cx) }
+}
+
+/// What the list that could not be read says ("" when it was read), as
+/// view.rs's list_failed draws it.
+pub(crate) fn list_err_words(why: &str, again: bool) -> String {
+    if why.is_empty() { String::new() }
+    else if why == "Not supported by this server" { "This server does not support the notes".into() }
+    else { crundi_widgets::notice::not_loaded_words("the notes", &crundi_core::reach::reason_of(why), again) }
+}
+
+/// The tab's list could not be read: why, and whether some of it is shown.
+pub(crate) fn tab_err(s: &S) -> (String, bool) { (s.tab.list_msg.clone(), !s.tab.pages.is_empty()) }
 
 fn tab_empty(msg: &str, cx: &mut App) {
     flush("", cx);
@@ -838,7 +864,7 @@ pub(crate) fn tab_list(s: &S) -> (Vec<Item>, String) {
             let cur = !trash && s.tab.current.as_deref() == Some(id.as_str());
             item_of(v, busy.contains(&id) && !cur, cur, now)
         }).collect();
-        let msg = if !s.tab.list_msg.is_empty() { s.tab.list_msg.clone() } else if items.is_empty() {
+        let msg = if !s.tab.list_msg.is_empty() { String::new() } else if items.is_empty() {
             if trash { "The trash is empty.".into() } else if s.tab.pages.iter().any(|p| !p.get("deleted").and_then(|d| d.as_bool()).unwrap_or(false)) { "No page matches.".into() } else { "No pages yet. Start one with New page.".into() }
         } else { String::new() };
         (items, msg)
@@ -2549,6 +2575,8 @@ pub fn test_ui(_: &Stores, name: &str, args: &[String], _window: &mut Window, cx
         "notes-attach" => { attach(&a(0), cx); json!({ "ok": true }) }
         "notes-new" => { new_page(&a(0), cx); json!({ "ok": true }) }
         "notes-pick" => { pick(&a(0), &a(1), cx); json!({ "ok": true }) }
+        // Retry on a list that could not be read (the tab's: "").
+        "notes-retry" => { retry_list(&a(0), cx); json!({ "ok": true }) }
         "notes-pages" => { switch_to_picker(&a(0), cx); json!({ "ok": true }) }
         "notes-search" => { search(&a(0), &a(1), cx); json!({ "ok": true }) }
         "notes-view" => { set_view(&a(0), cx); json!({ "ok": true }) }
@@ -2608,7 +2636,7 @@ pub fn state(_: &Stores, _window: &mut Window, cx: &mut App) -> Value {
             "lang": doc::lang_name(&doc::norm_lang(&r.b.lang)), "wrap": r.b.wrap, "header": r.b.header, "sel": r.sel, "menuOpen": r.menu_open,
             "rows": r.b.rows, "level": r.b.level, "folded": r.b.folded, "kids": r.kids })).collect::<Vec<_>>(),
         "items": p.items.iter().map(|i| json!({ "id": i.id, "title": i.title, "meta": i.meta, "busy": i.busy, "preview": i.preview })).collect::<Vec<_>>(),
-        "listMsg": p.list_msg, "newBusy": p.new_busy,
+        "listMsg": p.list_msg, "newBusy": p.new_busy, "listErr": list_err_words(&p.list_err, p.list_again),
     })).collect();
     // Where things are (window px): each block's box and "+", the page's box.
     let places: Vec<Value> = places.into_iter().map(|mut v| {
@@ -2622,6 +2650,7 @@ pub fn state(_: &Stores, _window: &mut Window, cx: &mut App) -> Value {
         v
     }).collect();
     let (items, list_msg) = tab_list(s);
+    let tab_err_words = { let (e, again) = tab_err(s); list_err_words(&e, again) };
     let tab_page = s.places.iter().find(|p| p.key.is_empty()).and_then(|p| p.ed.as_ref().map(|e| {
         let l = s.lines.get(&e.at);
         json!({ "blocks": e.blocks.iter().map(|b| b.to_json()).collect::<Vec<_>>(), "dirty": e.dirty || l.is_some_and(|l| l.unsaved()), "version": l.map(|l| l.base()).unwrap_or(0) })
@@ -2634,7 +2663,7 @@ pub fn state(_: &Stores, _window: &mut Window, cx: &mut App) -> Value {
         "ready": s.ready, "scale": scale_of(s), "font": s.font, "hosted": s.head_hosted,
         "tab": { "project": s.tab_project, "view": s.tab.view, "open": s.tab.open, "current": s.tab.current,
             "items": items.iter().map(|i| json!({ "id": i.id, "title": i.title, "meta": i.meta, "busy": i.busy, "cur": i.cur, "preview": i.preview })).collect::<Vec<_>>(),
-            "listMsg": list_msg, "newBusy": s.tab.new_busy },
+            "listMsg": list_msg, "newBusy": s.tab.new_busy, "listErr": tab_err_words },
         "places": places,
         "tabPage": tab_page,
         // Pages with words the server does not have (typed and not handed over: "dirty").
