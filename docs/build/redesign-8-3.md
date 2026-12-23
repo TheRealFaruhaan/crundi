@@ -495,7 +495,7 @@ Everything else is still. No chart, list or number appears with a movement. `set
 
 `app/src/gallery.rs` gets a page `native-widgets`: all 46 component fixtures at 360, 560 and 960, and the four examples in each of their places, from the same JSON files as the web's page. That is what the pictures of 11.2 come from; it needs no server.
 
-### 9.12 What the host keeps, found in the reading of job I (24 Dec)
+### 9.13 What the host keeps, found in the reading of job I (24 Dec)
 
 - saves of one key go one after the other, and an older echo never replaces a newer value not yet answered (else a quick second tick on a checklist can be lost);
 - images and file downloads come from the widget's file address only, never this PC's own disk; no sign-in is sent to other addresses;
