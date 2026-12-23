@@ -5,6 +5,14 @@
 //! she floats, "browser" (D2); when the workbench would keep under 420 beside the columns she floats, "browser" with
 //! the drawer open and "narrow" with it closed (D3, the Director's ruling of 18 Dec); else she docks. The form asked
 //! for is the person's choice and is stored; this is only the form of the moment. Widths are logical pixels.
+//!
+//! The width stored is not cut to the window before the rule is asked: 560 stored in a window of 1000 floats, and would
+//! dock if it were cut to the 518 there is room for. So [`cru_form`] takes it as it was stored and gives the form and the
+//! width together, and [`clamp_width`] is for a drag of the splitter alone (webapp-html.js: cruFormNow, cruWidth,
+//! cruSplitInit).
+//!
+//! Left to the caller: while the PC lock is on, Cru floats, with no reason given, before this rule is asked (except on a
+//! phone); the web's cruFormNow does it.
 
 /// The docked column: 380 by default, its splitter 320 to 560, and the 6 of a splitter before it.
 pub const DOCK_W: f64 = 380.0;
@@ -70,7 +78,8 @@ impl Why {
     }
 }
 
-/// What the shell hands the rule. `cru` and `browser` are the columns' widths, None for the defaults.
+/// What the shell hands the rule. `cru` is the docked width just as it was stored, None when none is; `browser` the
+/// drawer's width as it is now, None for its default.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct FormIn {
     pub width: f64,
@@ -82,29 +91,46 @@ pub struct FormIn {
     pub browser: Option<f64>,
 }
 
-/// The form of the moment and why (`cruForm`).
-pub fn cru_form(o: &FormIn) -> (Form, Why) {
-    if o.phone {
-        return (Form::Phone, Why::None);
+impl FormIn {
+    /// What the window keeps for the workbench and Cru: the rail, the drawer with its splitter, and Cru's splitter off.
+    fn room(&self) -> f64 {
+        let drawer = if self.drawer_open { self.browser.filter(|b| *b > 0.0).unwrap_or(BROWSER_W) + SPLIT } else { 0.0 };
+        self.width - self.rail - drawer - SPLIT
     }
-    if !o.dock {
-        return (Form::Float, Why::None);
-    }
-    if o.drawer_open && o.width < BROWSER_FROM {
-        return (Form::Float, Why::Browser);
-    }
-    let cru = o.cru.filter(|c| *c > 0.0).unwrap_or(DOCK_W);
-    let br = o.browser.filter(|b| *b > 0.0).unwrap_or(BROWSER_W);
-    let left = o.width - o.rail - cru - if o.drawer_open { br + SPLIT } else { 0.0 } - SPLIT;
-    if left < AREA_MIN {
-        return (Form::Float, if o.drawer_open { Why::Browser } else { Why::Narrow });
-    }
-    (Form::Dock, Why::None)
 }
 
-/// The docked width kept in its range, and never so wide the workbench keeps under 420.
-pub fn clamp_width(w: f64, width: f64, rail: f64) -> f64 {
-    let most = DOCK_MAX.min(width - rail - SPLIT - AREA_MIN).max(DOCK_MIN);
+/// Cru as she is at the moment.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CruForm {
+    pub form: Form,
+    pub why: Why,
+    /// Her column's width while docked; while she is not, the one she would dock with.
+    pub width: f64,
+}
+
+/// The form of the moment, why, and the docked width (`cruForm`, with the page's cruWidth).
+pub fn cru_form(o: &FormIn) -> CruForm {
+    // A stored width is read as a whole number; one outside the splitter's range is no width of hers, and is not taken
+    // to the nearer end.
+    let width = o.cru.map(f64::trunc).filter(|c| (DOCK_MIN..=DOCK_MAX).contains(c)).unwrap_or(DOCK_W);
+    let (form, why) = if o.phone {
+        (Form::Phone, Why::None)
+    } else if !o.dock {
+        (Form::Float, Why::None)
+    } else if o.drawer_open && o.width < BROWSER_FROM {
+        (Form::Float, Why::Browser)
+    } else if o.room() - width < AREA_MIN {
+        (Form::Float, if o.drawer_open { Why::Browser } else { Why::Narrow })
+    } else {
+        (Form::Dock, Why::None)
+    };
+    CruForm { form, why, width }
+}
+
+/// The width the splitter gives when it is dragged (or moved by a key) to `w`: 320 to 560, and never so wide that the
+/// workbench keeps under 420 beside the rail, the drawer when it is open, and Cru. What it gives is what is stored.
+pub fn clamp_width(w: f64, o: &FormIn) -> f64 {
+    let most = DOCK_MAX.min(o.room() - AREA_MIN).max(DOCK_MIN);
     w.clamp(DOCK_MIN, most)
 }
 
@@ -131,8 +157,9 @@ mod tests {
                 browser: n("browser"),
             });
             let want = (c["out"]["form"].as_str().unwrap(), c["out"]["why"].as_str().unwrap_or(""));
-            if (got.0.key(), got.1.key()) != want {
-                wrong.push(format!("{}: want {want:?}, got {:?}", c["name"], (got.0.key(), got.1.key())));
+            let got = (got.form.key(), got.why.key());
+            if got != want {
+                wrong.push(format!("{}: want {want:?}, got {got:?}", c["name"]));
             }
         }
         assert!(cases.len() >= 10, "the fixture has its cases");
@@ -142,7 +169,10 @@ mod tests {
     /// The reason is the drawer whenever it is open and Cru cannot dock (the Director's ruling, 18 Dec).
     #[test]
     fn with_the_drawer_open_the_reason_is_the_browser() {
-        let at = |width: f64, drawer_open: bool| cru_form(&FormIn { width, dock: true, drawer_open, rail: 56.0, ..Default::default() });
+        let at = |width: f64, drawer_open: bool| {
+            let c = cru_form(&FormIn { width, dock: true, drawer_open, rail: 56.0, ..Default::default() });
+            (c.form, c.why)
+        };
         assert_eq!(at(1279.0, true), (Form::Float, Why::Browser));
         assert_eq!(at(1300.0, true), (Form::Float, Why::Browser));
         assert_eq!(at(1348.0, true), (Form::Dock, Why::None));
@@ -159,11 +189,46 @@ mod tests {
 
     #[test]
     fn the_docked_width_stays_in_its_range_and_leaves_the_workbench_420() {
-        assert_eq!(clamp_width(100.0, 1440.0, 56.0), 320.0);
-        assert_eq!(clamp_width(900.0, 1440.0, 56.0), 560.0);
-        assert_eq!(clamp_width(560.0, 1000.0, 56.0), 1000.0 - 56.0 - 6.0 - 420.0);
-        assert_eq!(clamp_width(380.0, 1440.0, 56.0), 380.0);
+        let at = |w: f64, width: f64| clamp_width(w, &FormIn { width, rail: 56.0, ..Default::default() });
+        assert_eq!(at(100.0, 1440.0), 320.0);
+        assert_eq!(at(900.0, 1440.0), 560.0);
+        assert_eq!(at(560.0, 1000.0), 1000.0 - 56.0 - 6.0 - 420.0);
+        assert_eq!(at(380.0, 1440.0), 380.0);
         // Too small a window for any dock still answers the least width, never under it.
-        assert_eq!(clamp_width(380.0, 700.0, 56.0), 320.0);
+        assert_eq!(at(380.0, 700.0), 320.0);
+    }
+
+    /// The page's own cruFormNow, cruWidth and splitter: the form asked with the width as it was stored, one out of its
+    /// range read as 380, and the drawer left its room in a drag.
+    #[test]
+    fn the_form_and_the_width_as_the_page_has_them() {
+        let f = json("port-repairs.json");
+        let cases = f["cru"].as_array().unwrap();
+        assert_eq!(cases.len(), 22);
+        let mut wrong = Vec::new();
+        for c in cases {
+            let (i, out) = (&c["in"], &c["out"]);
+            let o = FormIn {
+                width: i["width"].as_f64().unwrap(),
+                phone: i["phone"].as_bool().unwrap(),
+                dock: i["dock"].as_bool().unwrap(),
+                drawer_open: !i["drawer"].is_null(),
+                rail: i["rail"].as_f64().unwrap(),
+                cru: i["stored"].as_f64(),
+                browser: i["drawer"].as_f64(),
+            };
+            let got = cru_form(&o);
+            if (got.form.key(), got.why.key(), Some(got.width)) != (out["form"].as_str().unwrap(), out["why"].as_str().unwrap(), out["width"].as_f64()) {
+                wrong.push(format!("{i}: {got:?}, not {out}"));
+            }
+            for d in out["drag"].as_array().unwrap() {
+                let w = clamp_width(d[0].as_f64().unwrap(), &o);
+                if Some(w) != d[1].as_f64() {
+                    wrong.push(format!("{i}: dragged to {}: {w}, not {}", d[0], d[1]));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+        assert_eq!(cru_form(&FormIn { width: 1440.0, dock: true, cru: Some(f64::NAN), ..Default::default() }).width, DOCK_W);
     }
 }
