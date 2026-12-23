@@ -46,12 +46,12 @@ pub const MOVING: &[&str] = &["tree", "live"];
 
 /// What the parts with a state of their own keep.
 pub(super) struct Parts {
-    tree: Entity<w::Tree>, lit: Entity<w::Tree>, deep: Entity<w::Tree>,
+    tree: Entity<w::Tree>, lit: Entity<w::Tree>, deep: Entity<w::Tree>, stacks: Entity<w::Tree>, low: ScrollHandle,
     outs: [Entity<w::LogView>; 3], log: Entity<w::LogPane>,
     code: [Entity<w::EditorState>; 2], tints: Rc<Vec<w::CodeTint>>,
     diff: Vec<Rc<w::CodeLine>>, sides: [Vec<Rc<w::CodeLine>>; 2], areas: [w::CodeArea; 3], picked: Option<(usize, usize)>,
     zoom: Entity<w::ZoomView>, small: Entity<w::ZoomView>,
-    split: Pixels, folds: [bool; 2], open: Option<usize>, scroll: [ScrollHandle; 2], tiles: UniformListScrollHandle,
+    split: Pixels, folds: [bool; 2], open: Option<usize>, scroll: [ScrollHandle; 2], tiles: [UniformListScrollHandle; 2],
     figs: [Entity<w::Figure>; 2], step: usize, watch: Option<w::Watch>, asked: usize, since: i64,
     keep: [Entity<w::InputState>; 2], warm: bool,
 }
@@ -105,6 +105,16 @@ fn people_rows() -> Vec<w::TreeRow> {
     ]
 }
 
+/// Docker's stacks: a row's menu, and more rows than their place holds.
+fn stack_rows(said: Rc<dyn Fn(String, &mut Window, &mut App)>) -> Vec<w::TreeRow> {
+    let menu = |r: w::TreeRow| { let (said, n) = (said.clone(), r.name.clone()); r.menu(|_| vec![MenuRow::item("logs", "Logs").icon(IconName::FileText), MenuRow::item("restart", "Restart").icon(IconName::RefreshCw), MenuRow::item("stop", "Stop").icon(IconName::Square)], move |id, w, cx| said(format!("{id} {n}"), w, cx)) };
+    (0..4).flat_map(|i| {
+        let id = format!("s{i}");
+        let one = |k: &str, sub: &str| w::tree_row(format!("{id}{k}"), format!("{}-{k}-1", ["harbour", "fares", "docs", "mail"][i]), 1, TreeKind::Step).icon(Ico::Server).under(id.clone()).sub(mono(sub)).dot("ok");
+        vec![w::tree_row(id.clone(), ["harbour", "fares", "docs", "mail"][i], 0, TreeKind::Step).icon(Ico::Archive).says("2 running"), one("web", "node:22-alpine, 0.0.0.0:4310->4310/tcp, 0.0.0.0:4311->4311/tcp, up 3 days"), one("db", "postgres:17, 5432/tcp")]
+    }).map(menu).collect()
+}
+
 /// A change to a file: its lines, coloured as the highlighter colours them.
 fn change() -> (Vec<Rc<w::CodeLine>>, [Vec<Rc<w::CodeLine>>; 2]) {
     use w::{CodeKind::*, CodeLine as L};
@@ -135,9 +145,11 @@ fn change() -> (Vec<Rc<w::CodeLine>>, [Vec<Rc<w::CodeLine>>; 2]) {
 
 impl Parts {
     pub(super) fn new(window: &mut Window, cx: &mut Context<Gallery>) -> Self {
+        let low = ScrollHandle::new();
         let tree = |rows: Vec<w::TreeRow>, name: &'static str, cx: &mut Context<Gallery>| {
             let said = Gallery::said(cx);
-            cx.new(|cx| { let mut t = w::Tree::new(name, cx).on_pick(move |r, w, cx| said(format!("opened {}", r.name), w, cx)); t.set_rows(rows, cx); t })
+            let into = low.clone();
+            cx.new(|cx| { let mut t = w::Tree::new(name, cx).in_scroll(&into).on_pick(move |r, w, cx| said(format!("opened {}", r.name), w, cx)); t.set_rows(rows, cx); t })
         };
         let out = |cx: &mut Context<Gallery>| cx.new(|cx| { let mut l = w::LogView::output("Log", cx); log_text(&mut l, cx); l });
         let conflict = "function hold(seat, by) {\n<<<<<<< fares\n  const until = now() + 10 * MINUTE;\n=======\n  const until = now() + settings.holdMinutes * MINUTE; // what the owner of the bus chose for it, ten minutes unless they changed it\n>>>>>>> main\n  return { seat, by, until };\n}\n";
@@ -152,7 +164,7 @@ impl Parts {
             w::LogLine::timed(&format!("{h:02}:{m:02}:04"), match kind { w::LineKind::Bad => "seat 14C: hold expired twice", w::LineKind::Warn => "seat 14C: slow answer, 2.1 s", _ => "GET /seats/lower 200 9 ms" }, kind)
         }), cx)));
         Parts {
-            tree: tree(run_rows(), "Departments and branches", cx), lit: tree(run_rows(), "Departments and branches, with the keys", cx), deep: tree(people_rows(), "People", cx),
+            tree: tree(run_rows(), "Departments and branches", cx), lit: tree(run_rows(), "Departments and branches, with the keys", cx), deep: tree(people_rows(), "People", cx), stacks: tree(stack_rows(Gallery::said(cx)), "Stacks", cx), low,
             outs: [out(cx), out(cx), cx.new(|cx| w::LogView::output("Log", cx).with("\u{1b}[32mok\u{1b}[0m 14 tests\n\u{1b}[31mfailed\u{1b}[0m seats/hold.test.js\n"))], log,
             code: [
                 cx.new(|cx| w::code_text("hold.js", "// A seat is held for ten minutes, then it goes.\nexport function hold(seat, by) {\n  const until = now() + 10 * MINUTE;\n  if (seat.heldBy && seat.heldBy !== by) throw new Error('held');\n  return { ...seat, heldBy: by, until };\n}\n", false, window, cx)),
@@ -281,8 +293,12 @@ impl Gallery {
         let second = col400()
             .child(cap("Runs: live, over, failed; a quiet line; off")).child(run(6)).child(done(7, "Android parity").id("r6").sub("Merged into dev"))
             .child(w::lrow(("gp-lr", 8usize), "Native client").id("r5").dot("bad", false).sub("Stopped: a test failed three rounds").sub_tone("bad").rt(mono("9 Dec"), mono("58:02").text(" · ").mono("$7.95")))
-            .child(done(9, "Android parity").id("r6").sub("Merged into dev").quiet(true)).child(done(10, "Old triggers").id("r2").sub("Factory deleted").off(true))
-            .child(cap("A run with its change request's title as a note")).child(run(11).note("Kanban and Factory"));
+            .child(done(9, "Android parity").id("r6").sub("Merged into dev").quiet(true))
+            .child(w::lrow(("gp-lr", 12usize), "Seat importer").id("r4").dot("idle", false).sub("Stopped: a test failed three rounds").sub_tone("bad").quiet(true).rt(mono("2 Dec"), mono("12:30"))).child(done(10, "Old triggers").id("r2").sub("Factory deleted").off(true))
+            .child(cap("A run with its change request's title as a note")).child(run(11).note("Kanban and Factory"))
+            .child(cap("Figures with their lines at the right; a cut line says all of it under the pointer"))
+            .child(w::lrow(("gp-lr", 13usize), "Harbour web").dot("ok", false).sub(mono("npm run dev -- --host 127.0.0.1 --port 4310 --config apps/web/vite.config.js"))
+                .rt(w::figure(&w::Fig::new("3%", vec![2., 3., 2., 5., 3., 3.]).floor(100.), true).into_any_element(), w::figure(&w::Fig::new("142 MB", vec![120., 124., 131., 140., 142.]), true).into_any_element()));
         block(title, "16, the words, the rest; 12 apart, padding 6 8, at least 44, radius 8. Selected where its detail shows beside it: bg2 and a 2 px accent bar inside the left edge.", div().flex().items_start().gap(T::S_8).child(first).child(second)).into_any_element()
     }
 
@@ -335,7 +351,8 @@ impl Gallery {
     fn p_tree(&self, title: &str) -> AnyElement {
         block(title, "Rows at least 44 between hairlines, a 20 toggle column; 16 of indent a level with a guide. A department's name is the accent and the rows inside an open one sit on 4% of it; not started at 55%. Left and Right fold, Up and Down move.",
             div().flex().items_start().gap(T::S_8).child(col400().child(self.parts.tree.clone()))
-                .child(col400().child(cap("Press here, then use the arrows")).child(self.parts.lit.clone()).child(cap("A factory's people: four levels, a row that opens its person")).child(self.parts.deep.clone()))).into_any_element()
+                .child(col400().child(cap("Press here, then use the arrows")).child(self.parts.lit.clone()).child(cap("A factory's people: four levels, a row that opens its person")).child(self.parts.deep.clone())
+                    .child(cap("Each row with its menu, in a low place: the arrows bring their row into view")).child(place(px(200.)).relative().child(div().id("gp-low").size_full().overflow_y_scroll().track_scroll(&self.parts.low).child(self.parts.stacks.clone())).child(w::bar_over("gp-low-y", &self.parts.low))))).into_any_element()
     }
 
     fn p_card(&self, title: &str, cx: &Context<Self>) -> AnyElement {
@@ -474,18 +491,20 @@ impl Gallery {
         let said = Self::said(cx);
         let menu = move |i: usize| { let s = said.clone(); let n = name(i); w::row_menu(("gp-tm", i), n.clone(), |_| vec![MenuRow::item("open", "Open").icon(IconName::Eye), MenuRow::item("rename", "Rename").icon(IconName::Pencil), MenuRow::item("delete", "Delete").icon(IconName::Trash).danger().sep()], move |id, w, cx| s(format!("{id} {n}"), w, cx)) };
         let (said, m2) = (Self::said(cx), menu.clone());
-        let g = w::tile_grid("gp-tiles", 500, w::TileLook::media(), &self.parts.tiles, w::tile_h, move |i, _, ring, window, cx| {
-            let (_, icon, ext, size) = KIND[i % 5];
-            let (m, s) = (menu(i), said.clone());
-            let t = w::tile(("gp-t", i), name(i), mono(size)).face(icon, ext).ring(ring).more(m.button(window, cx)).on(w::act(move |w, cx| s(format!("opened {}", name(i)), w, cx)));
-            m.on(div().id(("gp-tw", i)), window, cx).child(t)
-        }).pad(T::S_4).name("Media");
-        let said = Self::said(cx);
-        let g = g.open(move |i, w, cx| said(format!("opened {}", name(i)), w, cx)).menu(move |i, window, cx| m2(i).open(w::Placement::At(window.mouse_position()), true, cx));
+        let grid = |key: &'static str, scroll: &UniformListScrollHandle| {
+            let (said, menu, m2, s2) = (said.clone(), menu.clone(), m2.clone(), said.clone());
+            w::tile_grid(key, 500, move |i| name(i).into(), w::TileLook::media(), scroll, w::tile_h, move |i, at, ring, window, cx| {
+                let (_, icon, ext, size) = KIND[i % 5];
+                let (m, s) = (menu(i), said.clone());
+                let t = w::tile((key, i), name(i), mono(size)).face(icon, ext).ring(ring).narrow(at.narrow).more(m.button(window, cx)).on(w::act(move |w, cx| s(format!("opened {}", name(i)), w, cx)));
+                m.on(div().id(("gp-tw", i)), window, cx).child(t)
+            }).pad(T::S_4).name("Media").open(move |i, w, cx| s2(format!("opened {}", name(i)), w, cx)).menu(move |i, at, _, cx| m2(i).open(w::Placement::Below(at), true, cx))
+        };
         let one = |k: usize, s: Show| div().w(px(160.)).child(w::tile(("gp-ts", k), "lower-deck.svg", mono("18 KB")).face(Ico::Image, "svg").show(s)).into_any_element();
         let _ = window;
-        block(title, "160 at least and as many as fit, 12 apart, 16 from row to row; only the rows on the screen are made (these are 500). The arrows go over them, Enter opens one.",
-            div().flex().flex_col().gap(T::S_3).child(row_of(vec![one(0, Show::Live), one(1, Show::Hover), one(2, Show::Focus)])).child(place(px(480.)).child(g))).into_any_element()
+        block(title, "160 at least and as many as fit, 12 apart, 16 from row to row; only the rows on the screen are made (these are 500). The arrows go over them, Enter opens one; they go on from the one last pressed. Under 560 three across, 8 apart.",
+            div().flex().flex_col().gap(T::S_3).child(row_of(vec![one(0, Show::Live), one(1, Show::Hover), one(2, Show::Focus)]))
+                .child(div().flex().items_start().gap(T::S_4).child(place(px(480.)).flex_1().min_w_0().child(grid("gp-tiles", &self.parts.tiles[0]))).child(place(px(480.)).w(W400).flex_none().child(grid("gp-tiles2", &self.parts.tiles[1]))))).into_any_element()
     }
 
     fn p_figure(&mut self, title: &str, cx: &mut Context<Self>) -> AnyElement {
@@ -526,6 +545,7 @@ impl Gallery {
             .children(self.parts.watch.as_ref().map(|w| w.mark()))
             .child(row_of(vec![div().flex().gap(T::S_2).child("Running").child(div().font_family(T::MONO_DS).text_color(T::t2()).child(w::elapsed("gp-el", since))).into_any_element()]))
             .child(div().w(W400).child(w::row2("gp-lr2", "Read the seat map").sub("Reading src/seats/map.js").dot("ok", false).since(since)))
+            .child(div().w(W400).child(w::lrow("gp-lr3", "Crundi redesign").id("r7").dot("ok", false).sub("Web shell out").rt(w::RtLine::since(since), mono("$18.40"))))
             .child(div().w(W400).child(w::stats([w::stat("Time", "").since(since).of("of 8:00")])))
             .child(format!("Asked {} times", self.parts.asked))).into_any_element()
     }

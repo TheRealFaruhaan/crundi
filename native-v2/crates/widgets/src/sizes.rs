@@ -117,6 +117,8 @@ pub const ZOOM_LINE: f32 = 40.;
 pub const ZOOM_MAX: f32 = 8.;
 /// media.css 21 (`.md-grid`): a tile's least; browsers.css 24 (`.br-grid`).
 pub const TILE_MIN: Pixels = px(160.);
+/// Media's grid under 560: this many across.
+pub const TILE_NARROW_COLS: usize = 3;
 pub const TILE_WIDE_MIN: Pixels = px(300.);
 pub const TILE_WIDE_MAX_W: Pixels = px(1320.);
 pub const TILE_WIDE_COLS: usize = 3;

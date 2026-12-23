@@ -98,6 +98,10 @@ pub(crate) fn tone(t: &str, or: Hsla) -> Hsla { match t { "ok" => T::ok(), "warn
 /// A colour at a share of itself (CSS `color-mix(in srgb, c N%, transparent)`).
 pub(crate) fn at(c: Hsla, share: f32) -> Hsla { Hsla { a: c.a * share, ..c } }
 
+/// A line that may be cut, with the whole of it as its tip (the web's
+/// `title`); over it the row's own tip gives way. `id`: one of its row's.
+pub(crate) fn whole_tip(line: Div, id: &'static str, t: SharedString) -> Stateful<Div> { crate::tip::inner(crate::tip(line.id(id), t)) }
+
 /// A line at the size, one line with an ellipsis.
 pub(crate) fn one_line(d: Div, size: Pixels) -> Div { d.min_w_0().truncate().text_size(size).line_height(relative(T::LH)) }
 

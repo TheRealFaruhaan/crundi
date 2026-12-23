@@ -118,7 +118,8 @@ pub mod chat_controls; pub use chat_controls::{agent_list_row, agent_row, call_a
 mod sizes;
 pub mod part; pub use part::{act, mono, words, Act, Show, Words};
 pub mod elapsed; pub use elapsed::elapsed;
-pub mod lrow; pub use lrow::{lrow, LRow};
+pub mod lrow; pub use lrow::{lrow, LRow, RtLine};
+pub mod bar_over; pub use bar_over::{bar_over, bar_over_list, BarOver};
 pub mod row2; pub use row2::{row2, Row2};
 pub mod sect; pub use sect::{sect, Sect};
 pub mod stat; pub use stat::{stat, stats, Stat};
@@ -146,7 +147,7 @@ pub mod zoom_view; pub use zoom_view::{Zoom, ZoomView};
 pub mod watch; pub use watch::{watch, Asked, Watch};
 pub mod figure; pub use figure::{figure, figure_line, Fig, Figure};
 pub mod row_menu; pub use row_menu::{cannot, is_menu_key, row_menu, RowMenu};
-pub mod tile_grid; pub use tile_grid::{tile, tile_grid, tile_h, Tile, TileGrid, TileLook};
+pub mod tile_grid; pub use tile_grid::{tile, tile_grid, tile_h, Tile, TileAt, TileGrid, TileLook};
 
 // ─── Buttons ───
 //
