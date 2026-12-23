@@ -36,6 +36,14 @@ pub enum Says {
     /// The changes not committed.
     Changes,
     Do(Do),
+    /// The cherry-pick of the commits chosen is under way or done: they are chosen no more.
+    Picked,
+    /// What is open is closed.
+    Close,
+    /// A file of a commit or a stash, for its diff.
+    File { of: super::diff::model::Of, file: super::diff::model::Changed },
+    /// A stash opened.
+    Stash(super::store::Stash),
 }
 impl EventEmitter<Says> for GraphView {}
 

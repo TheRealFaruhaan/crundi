@@ -42,15 +42,39 @@ pub const DETAIL: Pixels = px(720.);
 pub const BODY_MAX: Pixels = px(476.);
 /// `.gt-hash .ic`.
 pub const HASH_IC: Pixels = px(12.);
+/// `.gt-cd h2`.
+pub const TITLE: Pixels = px(15.);
+pub const TITLE_DOWN: Pixels = px(3.);
+/// `.gt-dhost`.
+pub const DIFF_MIN: Pixels = px(240.);
+/// `.gt-sub`: the bar with a way back.
+pub const SUB: Pixels = px(40.);
 /// `.gt-f`: a file's row.
 pub const FILE: Pixels = px(28.);
 
 // ── The popovers (`.gt-pop`, `.gt-bi`, `.gt-st`) ──
 pub const POP: Pixels = px(420.);
+/// `.ds-pop`'s padding, and a row's corner (`.gt-bi`).
+pub const POP_PAD: Pixels = px(6.);
 pub const POP_LIST: Pixels = px(420.);
+/// `.gt-bi__k`: the icon's column.
+pub const BRANCH_IC_W: Pixels = px(16.);
 pub const BRANCH_ROW: Pixels = px(32.);
 pub const STASH_ROW: Pixels = px(48.);
+/// `.gt-bi__v .ic`.
+pub const COUNT_IC: Pixels = px(11.);
+/// `.gt-loading`.
+pub const LOADING: Pixels = px(40.);
+/// `.ds-card__ric` and its icon.
+pub const REMOTE_IC_W: Pixels = px(18.);
+pub const REMOTE_IC: Pixels = px(15.);
 /// `.gt-rem .ds-card__row`.
 pub const REMOTE_ROW: Pixels = px(72.);
 /// `.gt-empty__s` (46ch of 12.5).
 pub const EMPTY_MAX: Pixels = px(322.);
+
+// ── The questions (ds.css) ──
+/// `.ds-opt`: an option tile.
+pub const TILE_H: Pixels = px(56.);
+/// The focus ring lies so far out (2 off, 2 wide).
+pub const RING: Pixels = px(4.);
