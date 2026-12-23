@@ -16,7 +16,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { execFileSync } from 'node:child_process';
 
-const CEF_VERSION = '156.0.26+g8ea0c73+chromium-156.0.8078.88';
+const CEF_VERSION = '156.0.31+ge603d97+chromium-156.0.8078.100';
 const CDN = process.env.CEF_DOWNLOAD_URL || 'https://cef-builds.spotifycdn.com';
 
 const arch = process.arch === 'arm64' ? 'arm64' : 'x64';
