@@ -701,21 +701,22 @@ One lock for three people; `check -p` and `test -p` of one's own crate are the e
 - If someone falls behind, a **whole** part moves: B1 names them. Never a file in the middle.
 - **Builds**: every handoff adds its lines to `redesign-8.md` 12.2.
 
-## 21. Where the documents and the web's code differ (B9)
+## 21. Where the documents and the web's code differed (B9)
 
-| Document | Code, and this delivery |
+Corrected on 23 Dec in `design-system.md` and `redesign-7c.md`, each read in the code first; those files now say what the web does. What was wrong, for whoever read them before:
+
+| Document said | The code, and now the document |
 | --- | --- |
-| DS › Services: Off acts at once | it asks when an address goes (`crundi-services.js` 432) |
-| DS › Services: the page's bar has Start or Stop and "…" | Restart too, when wide |
-| DS › Docker: "2 d ago"; Pull in "…"; a select "on the phone" | "3 days ago"; a button, in "…" under 900; a select under 700 |
-| DS › Workers: a job's log is higher; copies that need no confirming are listed | `ds-pre`'s height; they are counted |
+| DS › Services: Off acts at once; the page's bar has Start or Stop and "…"; another sentence for a bad name | Off asks when it removes a forward, and the way that is on is left alone; Restart too, when wide; the shared form's words |
+| DS › Docker: "2 d ago"; Pull always in "…"; a select "on the phone"; Restart not among what asks | "3 days ago"; Pull and Add forward are the view's button, in "…" under 900; a select under 700; Restart asks, a stack's Stop, Restart and Down too |
+| DS › Homepool: "a chat asked for access" in the log | "A chat in harbour asked for chat access" |
+| DS › Workers: a job's log up to 360; an expired code at 45%; copies that need no confirming are listed | `ds-pre`, 320; `--t3`; they are counted |
 | R7c 3.9: opening a PC scans; "As of …"; the largest first | the status only; "Measured …"; by project |
-| R7c 2.1: 18 events | 19, `factory` when the server sends it |
-| R7c 3.2: a select for the projects of the map | a menu with ticks |
-| DS › Mindmap: the window losing focus closes the box | it stays while the box has the focus in its page |
-| DS › Schedule: "Once, Thu 24 Dec 2026" | the year only when it is not this one, as "Decided in phase 7c" says |
-| DS › Settings: the kid card is under the top bar | on the PC in the rail (delivery 3) |
-| DS › Notes: "Offline, kept here" in `--bad` | so in a pane; the tab leaves it grey. **Here `--bad` in both**, told to Web shell |
+| R7c 2.1: 18 events. R7c 3.2: a select for the map's projects | 19, `factory` when the server sends it; a menu with ticks |
+| DS › Mindmap: the window losing focus closes the box | another window in front leaves it open |
+| DS › Schedule: "Once, Thu 24 Dec 2026" | the year only when it is not this one |
+
+Two rows are the PC client's own, noted as such in DS: the **kid mode card** is in the side bar (delivery 3), and Notes' **"Offline, kept here"** is `--bad` in the tab and in a pane. The web's tab has it grey and Android `--warn`: three clients, three colours, for the Director to bring together.
 
 ## 22. Checks
 
