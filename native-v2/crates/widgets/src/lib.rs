@@ -131,7 +131,7 @@ pub mod set_row; pub use set_row::{set_row, SetRow};
 pub mod sel_text; pub use sel_text::{sel_text, SelText};
 pub mod copy; pub use copy::{copy_button, copy_text};
 pub mod kv; pub use kv::{kv, kv_row, Kv};
-pub mod log_buf; pub use log_buf::{LineKind, LogBuf, LogLine};
+pub mod log_buf; pub use log_buf::{Gone, LineKind, LogBuf, LogLine};
 pub mod log_view; pub use log_view::{log_view, output_box, LogPane, LogView, OutputBox};
 pub mod tree; pub use tree::{tree_row, Tree, TreeKind, TreeRow, TreeState};
 pub mod view_page; pub use view_page::{leave_if, view_page, Dirty, PageWidth, ViewPage};
@@ -139,7 +139,7 @@ pub mod cols; pub use cols::{cols, cols_beside, Cols};
 pub mod drop_mark; pub use drop_mark::{drop_into, drop_mark, drop_rect, paint_drop, Drop};
 pub mod foot_band; pub use foot_band::{band_narrow, foot_band, FootBand};
 pub mod split_pane; pub use split_pane::{split_at, split_pane, SplitPane};
-pub mod code_view; pub use code_view::{code_ready, code_text, code_view, CodeTint, CodeView};
+pub mod code_view; pub use code_view::{code_text, code_view, CodeTint, CodeView};
 pub mod code_row; pub use code_row::{code_row, CodeCache, CodeKind, CodeLine, CodeLook, CodeRow};
 pub mod issues_pill; pub use issues_pill::{issue_words, issues_pill};
 pub mod zoom_view; pub use zoom_view::{Zoom, ZoomView};
@@ -190,8 +190,9 @@ pub fn danger(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Butto
 /// A danger button armed (its second press waiting) or back at rest.
 pub fn armed(b: Button, on: bool) -> Button { if on { look(b, Kind::Armed) } else { b } }
 
-/// Make the looks that need the theme (call once, after crundi_theme::init).
-pub fn init(cx: &mut App) { looks::init(cx); }
+/// Make the looks that need the theme, and every field's still caret (call
+/// once, after crundi_theme::init).
+pub fn init(cx: &mut App) { looks::init(cx); code_view::code_ready(cx); }
 
 /// The danger look on a button built elsewhere (an arm button).
 pub fn danger_look(b: Button, armed_now: bool) -> Button { look(b, if armed_now { Kind::Armed } else { Kind::Danger }) }

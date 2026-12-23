@@ -143,7 +143,6 @@ impl Parts {
         let (diff, sides) = change();
         let deck = Arc::new(Image::from_bytes(ImageFormat::Svg, DECK.as_bytes().to_vec())).to_image_data(cx.svg_renderer()).ok();
         let zoom = |bar: bool, cx: &mut Context<Gallery>| { let pic = deck.clone(); cx.new(|cx| { let mut z = w::ZoomView::new(cx); if !bar { z = z.no_bar(); } z.set(pic, "lower-deck.svg", cx); z.own_size(Some((1600., 1000.)), cx); z }) };
-        w::code_ready(cx);
         let field = |v: &str, window: &mut Window, cx: &mut Context<Gallery>| { let v = v.to_string(); cx.new(|cx| { let mut s = w::InputState::new(window, cx); s.set_value(v, window, cx); s }) };
         let log = cx.new(|cx| w::LogPane::new("Log", true, true, window, cx));
         log.update(cx, |p, cx| p.log.update(cx, |l, cx| l.push((0..400).map(|i| {

@@ -18,13 +18,15 @@
 //! Drag selects, twice a word, three times a line; ctrl-C or cmd-C copies.
 //! With the keys in it: ↑ ↓, Page Up and Down, Home and End.
 
-use crate::log_buf::{LineKind, LogBuf, LogLine};
+use crate::log_buf::{Gone, LineKind, LogBuf, LogLine};
 use crate::part::tone;
 use crate::sizes::*;
 use crundi_theme::{IconName, T};
 use gpui::{prelude::FluentBuilder as _, *};
 use std::{ops::Range, time::{Duration, Instant}};
 
+/// A row this often while a selection is held past an edge.
+const DRAG_TICK: Duration = Duration::from_millis(40);
 /// Four draws a second at most while lines pour in.
 const DRAW_EVERY: Duration = Duration::from_millis(250);
 
@@ -40,7 +42,14 @@ pub struct LogView {
     follow: bool,
     off: Point<Pixels>,
     sel: Option<(Place, Place)>,
+    /// The words `set` was last given, while nothing else was put in since:
+    /// what is shown differs from them (colour codes, tabs, the lines cut).
+    last: Option<String>,
     held: bool,
+    /// The pointer while it selects past an edge, and the ticks that go on
+    /// that way as long as it is held there.
+    past: Point<Pixels>,
+    _edge: Option<Task<()>>,
     focus: FocusHandle,
     /// Where it was drawn last.
     seen: Seen,
@@ -57,47 +66,59 @@ struct Seen { bounds: Bounds<Pixels>, ch: Pixels }
 impl LogView {
     /// A log that fills what it is put in.
     pub fn new(label: impl Into<SharedString>, cx: &mut Context<Self>) -> Self {
-        LogView { buf: LogBuf::new(), grows: false, label: label.into(), wrap: true, follow: true, off: point(px(0.), px(0.)), sel: None, held: false, focus: cx.focus_handle().tab_stop(true).tab_index(0),
+        LogView { buf: LogBuf::new(), grows: false, label: label.into(), wrap: true, follow: true, off: point(px(0.), px(0.)), sel: None, last: Some(String::new()), held: false, past: Point::default(), _edge: None, focus: cx.focus_handle().tab_stop(true).tab_index(0),
             seen: Seen::default(), drawn: None, waits: false, _tick: None, pad_r: T::S_3 }
     }
     /// An output: as high as its words, up to 320.
     pub fn output(label: impl Into<SharedString>, cx: &mut Context<Self>) -> Self { LogView { grows: true, pad_r: PRE_COPY_PAD, ..Self::new(label, cx) } }
     /// With these words in it from the start.
-    pub fn with(mut self, text: &str) -> Self { self.buf.append(text, LineKind::Plain); self }
+    pub fn with(mut self, text: &str) -> Self { self.buf.append(text, LineKind::Plain); self.last = Some(text.to_string()); self }
+    /// The most lines it keeps (4000).
+    pub fn max(mut self, n: usize) -> Self { self.buf.set_max(n); self }
 
     pub fn buf(&self) -> &LogBuf { &self.buf }
     pub fn focus_handle(&self) -> FocusHandle { self.focus.clone() }
     pub fn follows(&self) -> bool { self.follow }
     pub fn wraps(&self) -> bool { self.wrap }
 
-    /// The words alone, in place of what it had (the same words change nothing).
+    /// The words alone, in place of what it had. The same words again change
+    /// nothing, and more after the same ones is only added: what is selected
+    /// and where it is scrolled stay.
     pub fn set(&mut self, text: &str, cx: &mut Context<Self>) {
-        if self.buf.text(false) == text.strip_suffix('\n').unwrap_or(text) { return; }
-        self.buf.clear();
-        self.sel = None;
-        self.append(text, LineKind::Plain, cx);
+        let more = match &self.last {
+            Some(l) if l == text => return,
+            Some(l) => text.strip_prefix(l.as_str()),
+            None => None,
+        };
+        match more {
+            Some(more) => self.append(more, LineKind::Plain, cx),
+            None => { self.buf.clear(); self.sel = None; self.append(text, LineKind::Plain, cx); if text.is_empty() { self.came(cx); } }
+        }
+        self.last = Some(text.to_string());
     }
     /// A piece of output, as it comes.
     pub fn append(&mut self, text: &str, kind: LineKind, cx: &mut Context<Self>) {
         if text.is_empty() { return; }
+        self.last = None;
         let gone = self.buf.append(text, kind);
         self.gone(gone);
         self.came(cx);
     }
     /// Whole lines.
     pub fn push(&mut self, lines: impl IntoIterator<Item = LogLine>, cx: &mut Context<Self>) {
+        self.last = None;
         let gone = lines.into_iter().map(|l| self.buf.push(l)).sum();
         self.gone(gone);
         self.came(cx);
     }
-    pub fn clear(&mut self, cx: &mut Context<Self>) { self.buf.clear(); self.sel = None; self.off = point(px(0.), px(0.)); cx.notify(); }
-    /// Only the lines with these words, each marked.
+    pub fn clear(&mut self, cx: &mut Context<Self>) { self.buf.clear(); self.last = Some(String::new()); self.sel = None; self.off = point(px(0.), px(0.)); cx.notify(); }
+    /// Only the lines with these words, each marked. Whether it follows its
+    /// end stays the person's choice.
     pub fn set_find(&mut self, t: &str, cx: &mut Context<Self>) {
         let was = self.buf.find().to_string();
         self.buf.set_find(t);
         if self.buf.find() == was { return; }
         self.sel = None;
-        self.follow = true;
         cx.notify();
     }
     pub fn set_wrap(&mut self, on: bool, cx: &mut Context<Self>) { self.wrap = on; self.off.x = px(0.); self.sel = None; cx.notify(); }
@@ -105,11 +126,13 @@ impl LogView {
     /// Go to the end and stay there, or stay where it is.
     pub fn set_follow(&mut self, on: bool, cx: &mut Context<Self>) { self.follow = on; cx.notify(); }
 
-    /// Rows that went off the top: what is in view stays where it is.
-    fn gone(&mut self, rows: usize) {
-        if rows == 0 { return; }
-        self.sel = None;
-        if !self.follow { self.off.y = (self.off.y - LOG_ROW * rows as f32).max(px(0.)); }
+    /// What went off the top: what is in view stays where it is, and so does
+    /// what is selected, less what went (all of it gone: nothing is).
+    fn gone(&mut self, gone: Gone) {
+        if gone.lines == 0 { return; }
+        let up = |p: Place| if p.0 >= gone.lines { (p.0 - gone.lines, p.1) } else { (0, 0) };
+        self.sel = self.sel.filter(|(a, b)| a.0.max(b.0) >= gone.lines).map(|(a, b)| (up(a), up(b)));
+        if !self.follow { self.off.y = (self.off.y - LOG_ROW * gone.rows as f32).max(px(0.)); }
     }
 
     /// Something came: draw, but four times a second at most.
@@ -138,12 +161,44 @@ impl LogView {
     }
     /// Move to `to`; back at the end it follows again. True when it moved.
     fn go(&mut self, to: Point<Pixels>, cx: &mut Context<Self>) -> bool {
-        let (was, r) = (self.off, self.range());
+        let (was, follow, r) = (self.off, self.follow, self.range());
         self.off = point(to.x.clamp(px(0.), r.width), to.y.clamp(px(0.), r.height));
         self.follow = r.height - self.off.y <= END_SLACK;
-        if self.off == was { return false; }
-        cx.notify();
-        true
+        // Back to following without a move (End at the end): its button shows it.
+        if self.off != was || self.follow != follow { cx.notify(); }
+        self.off != was
+    }
+
+    /// The selection's end to the pointer; past an edge it scrolls on that way
+    /// for as long as it is held there, whether the pointer moves or not.
+    fn drag_to(&mut self, p: Point<Pixels>, cx: &mut Context<Self>) {
+        self.past = p;
+        self.reach(p, cx);
+        if self.edge(p).is_none() { self._edge = None; return; }
+        if self._edge.is_some() { return; }
+        self._edge = Some(cx.spawn(async move |me: WeakEntity<Self>, cx: &mut AsyncApp| {
+            loop {
+                let on = me.update(cx, |me, cx| {
+                    let by = me.edge(me.past).filter(|_| me.held)?;
+                    // At its end there is nothing more to reach: the next move starts it again.
+                    if !me.go_by(point(px(0.), by), cx) { return None; }
+                    me.reach(me.past, cx);
+                    Some(())
+                });
+                if !matches!(on, Ok(Some(()))) { break; }
+                cx.background_executor().timer(DRAG_TICK).await;
+            }
+            let _ = me.update(cx, |me, _| me._edge = None);
+        }));
+    }
+    fn reach(&mut self, p: Point<Pixels>, cx: &mut Context<Self>) {
+        let Some(p) = self.place(p) else { return };
+        if let Some(s) = self.sel.as_mut() && s.1 != p { s.1 = p; cx.notify(); }
+    }
+    /// A row up or down for a pointer above or below it.
+    fn edge(&self, p: Point<Pixels>) -> Option<Pixels> {
+        let b = self.seen.bounds;
+        if p.y < b.top() { Some(-LOG_ROW) } else if p.y > b.bottom() { Some(LOG_ROW) } else { None }
     }
     fn go_by(&mut self, d: Point<Pixels>, cx: &mut Context<Self>) -> bool { let to = self.off + d; self.go(to, cx) }
 
@@ -155,7 +210,7 @@ impl LogView {
         let (k, n) = self.buf.at_row(row)?;
         let (l, _) = self.buf.shown_at(k)?;
         let t = self.buf.drawn(l);
-        let seg = segment(&t, self.buf.cols(), n);
+        let seg = self.buf.segment(k, n, t.len());
         let col = ((p.x - b.origin.x - T::S_3 + self.off.x) / self.seen.ch).max(0.).round() as usize;
         let (mut c, mut i) = (0, seg.end);
         for (at, ch) in t[seg.clone()].char_indices() { if c >= col { i = seg.start + at; break; } c += crate::log_buf::columns(&t[seg.start + at..seg.start + at + ch.len_utf8()]); }
@@ -167,9 +222,9 @@ impl LogView {
     pub fn selected(&self) -> String {
         let Some((a, b)) = self.picked() else { return String::new() };
         (a.0..=b.0).filter_map(|k| {
-            let t = self.buf.drawn(self.buf.shown_at(k)?.0);
-            let (from, to) = (if k == a.0 { a.1 } else { 0 }, if k == b.0 { b.1 } else { t.len() });
-            t.get(from..to).map(str::to_string)
+            let l = self.buf.shown_at(k)?.0;
+            let all = self.buf.words_at(l) + l.text.len();
+            Some(self.buf.copied(l, if k == a.0 { a.1.min(all) } else { 0 }..if k == b.0 { b.1.min(all) } else { all }))
         }).collect::<Vec<_>>().join("\n")
     }
 
@@ -194,12 +249,6 @@ impl LogView {
     }
 }
 
-/// The bytes of a line's row `n`.
-fn segment(t: &str, cols: usize, n: usize) -> Range<usize> {
-    let w = crate::log_buf::wraps(t, cols);
-    let from = w.get(n).copied().unwrap_or(0) as usize;
-    from..w.get(n + 1).map(|&x| x as usize).unwrap_or(t.len())
-}
 
 fn kind_colour(k: LineKind) -> Hsla {
     match k { LineKind::Plain => T::t1(), LineKind::Quiet => T::t3(), LineKind::Ok => tone("ok", T::t1()), LineKind::Warn => tone("warn", T::t1()), LineKind::Bad => tone("bad", T::t1()), LineKind::Accent => T::accent() }
@@ -303,17 +352,10 @@ impl Element for Lines {
         let v = self.view.clone();
         window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
             if phase != DispatchPhase::Bubble || !v.read(cx).held || e.pressed_button != Some(MouseButton::Left) { return; }
-            v.update(cx, |v, cx| {
-                let Some(p) = v.place(e.position) else { return };
-                if let Some(s) = v.sel.as_mut() && s.1 != p { s.1 = p; cx.notify(); }
-                // Held past an edge: it goes on that way.
-                let b = v.seen.bounds;
-                let by = if e.position.y < b.top() { -LOG_ROW } else if e.position.y > b.bottom() { LOG_ROW } else { return };
-                v.go_by(point(px(0.), by), cx);
-            });
+            v.update(cx, |v, cx| v.drag_to(e.position, cx));
         });
         let v = self.view.clone();
-        window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| if phase == DispatchPhase::Capture && v.read(cx).held { v.update(cx, |v, _| v.held = false); });
+        window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| if phase == DispatchPhase::Capture && v.read(cx).held { v.update(cx, |v, _| { v.held = false; v._edge = None; }); });
     }
 }
 
@@ -336,19 +378,17 @@ impl LogView {
         while row < last {
             let Some((k, _)) = self.buf.at_row(row) else { break };
             let Some((l, from_row)) = self.buf.shown_at(k) else { break };
-            let (t, at_w) = (self.buf.drawn(l), if self.buf.time_of(l) > 0 { l.at.len() + 1 } else { 0 });
+            let (t, at_w) = (self.buf.drawn(l), self.buf.words_at(l));
             // A line's colours: its time `t3`, its own tone, its tints, the marks' `t1`.
             let base = kind_colour(l.kind);
             let mut cuts: Vec<(Range<usize>, Hsla)> = vec![];
             if at_w > 0 { cuts.push((0..at_w, T::t3())); }
             let hits: Vec<Range<usize>> = l.hits(find).into_iter().map(|r| r.start + at_w..r.end + at_w).collect();
             cuts.extend(l.tints.iter().map(|(r, k)| (r.start + at_w..r.end + at_w, kind_colour(*k))));
-            let starts = crate::log_buf::wraps(&t, self.buf.cols());
-            for (n, s) in starts.iter().enumerate() {
-                let r = from_row + n;
-                if r < row { continue; }
-                if r >= last { break; }
-                let seg = *s as usize..starts.get(n + 1).map(|&x| x as usize).unwrap_or(t.len());
+            let bold: Vec<Range<usize>> = l.bold.iter().map(|r| r.start + at_w..r.end + at_w).collect();
+            let many = self.buf.rows_of(k);
+            for r in row..last.min(from_row + many) {
+                let seg = self.buf.segment(k, r - from_row, t.len());
                 let y = b.origin.y + T::S_2 + LOG_ROW * r as f32 - self.off.y;
                 let cx_of = |i: usize| x0 + ch * crate::log_buf::columns(&t[seg.start..i]) as f32;
                 let clip = |r: &Range<usize>| { let (a, z) = (r.start.max(seg.start), r.end.min(seg.end)); (a < z).then_some(a..z) };
@@ -360,24 +400,27 @@ impl LogView {
                     else if t.is_empty() && k != z.0 { out.fills.push((Bounds { origin: point(x0, y), size: size(ch, LOG_ROW) }, px(0.), T::selection())); }
                 }
                 if !t[seg.clone()].trim().is_empty() {
-                    out.texts.push((point(x0, y), t[seg.clone()].to_string(), runs(&seg, base, &cuts, &hits)));
+                    out.texts.push((point(x0, y), t[seg.clone()].to_string(), runs(&seg, base, &cuts, &hits, &bold)));
                 }
             }
-            row = from_row + starts.len().max(1);
+            row = from_row + many;
         }
         out
     }
 }
 
-/// The runs of `seg`: `base`, over it the cuts, over them the marks (`t1`).
-fn runs(seg: &Range<usize>, base: Hsla, cuts: &[(Range<usize>, Hsla)], hits: &[Range<usize>]) -> Vec<TextRun> {
+/// The runs of `seg`: `base`, over it the cuts, over them the marks (`t1`);
+/// what is bold at 600.
+fn runs(seg: &Range<usize>, base: Hsla, cuts: &[(Range<usize>, Hsla)], hits: &[Range<usize>], bold: &[Range<usize>]) -> Vec<TextRun> {
     let mut edges: Vec<usize> = vec![seg.start, seg.end];
-    for r in cuts.iter().map(|c| &c.0).chain(hits) { edges.extend([r.start, r.end].into_iter().filter(|e| seg.contains(e))); }
+    for r in cuts.iter().map(|c| &c.0).chain(hits).chain(bold) { edges.extend([r.start, r.end].into_iter().filter(|e| seg.contains(e))); }
     edges.sort_unstable();
     edges.dedup();
     edges.windows(2).map(|w| {
         let color = if hits.iter().any(|h| h.contains(&w[0])) { T::t1() } else { cuts.iter().rev().find(|c| c.0.contains(&w[0])).map(|c| c.1).unwrap_or(base) };
-        TextRun { len: w[1] - w[0], font: crundi_theme::mono_font(), color, background_color: None, underline: None, strikethrough: None }
+        let mut font = crundi_theme::mono_font();
+        if bold.iter().any(|b| b.contains(&w[0])) { font.weight = T::W_600; }
+        TextRun { len: w[1] - w[0], font, color, background_color: None, underline: None, strikethrough: None }
     }).collect()
 }
 
@@ -430,7 +473,7 @@ impl LogPane {
     /// `times`: the lines have one, and a button shows them. `clears`: Clear empties what is shown.
     pub fn new(label: impl Into<SharedString>, times: bool, clears: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let label = label.into();
-        let log = cx.new(|cx| LogView::new(label, cx));
+        let log = cx.new(|cx| LogView::new(label, cx).max(LOG_MAX));
         let find = cx.new(|cx| crate::InputState::new(window, cx).placeholder("Filter lines"));
         let sub = cx.subscribe(&find, |me: &mut Self, _, e: &crate::InputEvent, cx| if matches!(e, crate::InputEvent::Change) {
             me._wait = Some(cx.spawn(async move |me: WeakEntity<Self>, cx: &mut AsyncApp| {
@@ -448,23 +491,31 @@ impl Render for LogPane {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (wrap, find) = (self.log.read(cx).wrap, self.find.clone());
         let l = self.log.clone();
-        div().size_full().min_h_0().flex().flex_col()
-            .child(div().flex().flex_none().items_center().gap(T::S_1).min_w_0().pt(T::S_2).pb(T::S_2).pl(T::S_4).pr(T::S_3).border_b_1().border_color(T::line())
-                // Esc takes the filter's words away before it closes anything.
-                .child(div().w(LOG_FILTER_W).min_w_0().mr(T::S_1).capture_key_down(cx.listener(|me, e: &KeyDownEvent, window, cx| {
+        // Esc takes the filter's words away before it closes anything.
+        let filter = div().min_w_0().mr(T::S_1).capture_key_down(cx.listener(|me, e: &KeyDownEvent, window, cx| {
                     if e.keystroke.key != "escape" || me.find.read(cx).value().is_empty() { return; }
                     cx.stop_propagation();
                     me.find.update(cx, |f, cx| f.set_value("", window, cx));
                     me._wait = None;
                     me.log.update(cx, |l, cx| l.set_find("", cx));
-                })).child(crate::input(&find).prefix(div().flex().flex_none().text_color(T::t3()).child(crate::icon(IconName::Funnel, T::IC))).cleanable(true)))
+                })).child(crate::input(&find).prefix(div().flex().flex_none().text_color(T::t3()).child(crate::icon(IconName::Funnel, T::IC))).cleanable(true));
+        let tools = div().flex().flex_none().items_center().gap(T::S_1)
                 .child(crate::icon_toggle("follow", IconName::ArrowDown, "Follow the end", self.follow).on_click(cx.listener(|me, _, _, cx| { let on = !me.follow; me.log.update(cx, |l, cx| l.set_follow(on, cx)); })))
                 .when_some(self.times, |d, on| d.child(crate::icon_toggle("times", IconName::Clock, "Times", on).on_click(cx.listener(move |me, _, _, cx| { me.times = Some(!on); me.log.update(cx, |l, cx| l.set_times(!on, cx)); cx.notify(); }))))
-                .child(crate::icon_toggle("wrap", IconName::CornerDownLeft, "Wrap long lines", wrap).on_click(cx.listener(move |me, _, _, cx| { me.log.update(cx, |l, cx| l.set_wrap(!wrap, cx)); cx.notify(); })))
-                .child(crate::bar_space())
-                .child(crate::icon_button("copy", IconName::Copy, "Copy the log").on_click(move |_, _, cx| { let t = l.read(cx).buf.text(true); crate::copy_text(t, "", cx); }))
-                .when(self.clears, |d| d.child(crate::icon_button("clear", IconName::X, "Clear").on_click(cx.listener(|me, _, _, cx| me.log.update(cx, |l, cx| l.clear(cx)))))))
-            .child(log_view(&self.log))
+                .child(crate::icon_toggle("wrap", IconName::CornerDownLeft, "Wrap long lines", wrap).on_click(cx.listener(move |me, _, _, cx| { me.log.update(cx, |l, cx| l.set_wrap(!wrap, cx)); cx.notify(); })));
+        let ends = div().flex().flex_none().items_center().gap(T::S_1)
+                .child(crate::icon_button("copy", IconName::Copy, "Copy the log").on_click(move |_, _, cx| { let t = l.read(cx).buf.text(false); crate::copy_text(t, "", cx); }))
+                .when(self.clears, |d| d.child(crate::icon_button("clear", IconName::X, "Clear").on_click(cx.listener(|me, _, _, cx| me.log.update(cx, |l, cx| l.clear(cx))))));
+        let log = log_view(&self.log);
+        // By its own width: a narrow bar is the filter's, but for the buttons.
+        div().size_full().min_h_0().child(container_query(move |s, _, _| {
+            let narrow = s.width < NARROW;
+            div().size_full().min_h_0().flex().flex_col()
+                .child(div().flex().flex_none().items_center().gap(T::S_1).min_w_0().pt(T::S_2).pb(T::S_2).pl(T::S_4).pr(T::S_3).border_b_1().border_color(T::line())
+                    .child(filter.map(|d| if narrow { d.flex_1() } else { d.w(LOG_FILTER_W) })).child(tools)
+                    .when(!narrow, |d| d.child(crate::bar_space())).child(ends))
+                .child(log)
+        }))
     }
 }
 
@@ -512,6 +563,99 @@ mod tests {
         assert!(*n.borrow() <= got + 1, "and none while no line comes");
     }
 
+    /// The draws of `v` while `f` runs, a second after each.
+    fn told(cx: &mut VisualTestContext, v: &Entity<LogView>, f: impl Fn(&mut LogView, &mut Context<LogView>)) -> usize {
+        let n = Rc::new(RefCell::new(0));
+        let k = n.clone();
+        let _s = cx.update(|_, cx| cx.observe(v, move |_, _| *k.borrow_mut() += 1));
+        for _ in 0..3 { v.update(cx, |v, cx| f(v, cx)); cx.executor().advance_clock(Duration::from_secs(1)); cx.run_until_parked(); }
+        let n = *n.borrow();
+        n
+    }
+
+    #[gpui::test]
+    fn the_same_output_again_is_the_same(cx: &mut TestAppContext) {
+        let (v, cx) = cx.add_window_view(|_, cx| LogView::output("Output", cx));
+        let long: String = (0..4500).map(|i| format!("line {i}\n")).collect();
+        for text in ["\u{1b}[32mok\u{1b}[0m 14 tests\n", "a\tb\r\nc\r\n", long.as_str()] {
+            v.update(cx, |v, cx| v.set(text, cx));
+            cx.executor().advance_clock(Duration::from_secs(1));
+            cx.run_until_parked();
+            v.update(cx, |v, _| v.sel = Some(((0, 0), (0, 2))));
+            assert_eq!(told(cx, &v, |v, cx| v.set(text, cx)), 0, "drawn again with nothing changed");
+            assert!(v.read_with(cx, |v, _| v.sel.is_some()), "the selection stays");
+        }
+        // More after the same is only added.
+        v.update(cx, |v, cx| { v.set("one\ntw", cx); v.sel = Some(((0, 0), (0, 3))); v.set("one\ntwo\nthree", cx); });
+        assert_eq!(v.read_with(cx, |v, _| (v.buf.text(false), v.selected())), ("one\ntwo\nthree".into(), "one".into()));
+        // Other words take its place, and so do the same ones after a clear.
+        v.update(cx, |v, cx| { v.set("two", cx); v.clear(cx); v.set("two", cx); });
+        assert_eq!(v.read_with(cx, |v, _| v.buf.text(false)), "two");
+        v.update(cx, |v, cx| v.set("", cx));
+        assert!(v.read_with(cx, |v, _| v.buf.is_empty()));
+    }
+
+    #[gpui::test]
+    fn the_selection_moves_with_its_lines(cx: &mut TestAppContext) {
+        let (v, cx) = cx.add_window_view(|_, cx| LogView::new("Log", cx).max(100));
+        v.update(cx, |v, cx| {
+            put(v, 100, cx);
+            v.sel = Some(((60, 5), (61, 7)));
+            assert_eq!(v.selected(), "60\nline 61");
+            put(v, 25, cx);
+            assert_eq!(v.selected(), "60\nline 61", "its lines are still there");
+            v.sel = Some(((25, 0), (2, 5)));
+            let was = v.selected();
+            put(v, 10, cx);
+            assert_eq!(v.selected(), was.split('\n').skip(8).collect::<Vec<_>>().join("\n"), "less what went");
+            v.sel = Some(((0, 0), (3, 2)));
+            put(v, 10, cx);
+            assert!(v.sel.is_none(), "all of it went");
+        });
+    }
+
+    #[gpui::test]
+    fn held_past_an_edge_it_goes_on(cx: &mut TestAppContext) {
+        let (v, cx) = cx.add_window_view(|_, cx| LogView::new("Log", cx));
+        v.update(cx, |v, cx| { v.set_follow(false, cx); put(v, 200, cx); });
+        cx.run_until_parked();
+        let b = v.read_with(cx, |v, _| v.seen.bounds);
+        cx.simulate_mouse_down(point(b.left() + T::S_3, b.top() + px(12.)), MouseButton::Left, Modifiers::default());
+        cx.simulate_mouse_move(point(b.left() + T::S_3, b.bottom() + px(9.)), MouseButton::Left, Modifiers::default());
+        let y = |cx: &mut VisualTestContext| v.read_with(cx, |v, _| f32::from(v.off.y));
+        let first = y(cx);
+        cx.executor().advance_clock(DRAG_TICK * 10);
+        cx.run_until_parked();
+        assert!(y(cx) >= first + 9. * 18., "the pointer rests and it goes on: {} {}", first, y(cx));
+        cx.simulate_mouse_up(point(b.left(), b.bottom() + px(9.)), MouseButton::Left, Modifiers::default());
+        let at = y(cx);
+        cx.executor().advance_clock(DRAG_TICK * 10);
+        cx.run_until_parked();
+        assert_eq!(y(cx), at);
+        assert!(v.read_with(cx, |v, _| v._edge.is_none()));
+    }
+
+    #[gpui::test]
+    fn follow_is_the_persons_choice_and_its_button_shows_it(cx: &mut TestAppContext) {
+        cx.update(|cx| { gpui_component::init(cx); crundi_theme::init(cx); crate::init(cx); });
+        let (p, cx) = cx.add_window_view(|window, cx| LogPane::new("Log", false, true, window, cx));
+        let v = p.read_with(cx, |p, _| p.log.clone());
+        v.update(cx, |v, cx| put(v, 300, cx));
+        cx.run_until_parked();
+        v.update(cx, |v, cx| { v.set_follow(false, cx); v.set_find("line 1", cx); });
+        cx.run_until_parked();
+        assert!(!p.read_with(cx, |p, _| p.follow), "a filter does not turn it on");
+        cx.update(|window, cx| { let f = v.read(cx).focus.clone(); window.focus(&f, cx); });
+        cx.simulate_keystrokes("end");
+        cx.run_until_parked();
+        v.update(cx, |v, cx| v.set_follow(false, cx));
+        cx.simulate_keystrokes("end");
+        cx.run_until_parked();
+        assert!(p.read_with(cx, |p, _| p.follow), "End at the end follows again, and the button knows");
+        // Copy the log is all of it, not what the filter leaves.
+        assert_eq!(v.read_with(cx, |v, _| v.buf.text(false).lines().count()), 300);
+    }
+
     #[gpui::test]
     fn what_is_selected_is_copied(cx: &mut TestAppContext) {
         let (v, cx) = cx.add_window_view(|_, cx| LogView::new("Log", cx).with("one two\n\nthree"));
@@ -523,7 +667,7 @@ mod tests {
 
     #[core::prelude::v1::test]
     fn a_rows_runs_cover_it() {
-        let r = runs(&(4..20), T::t1(), &[(0..6, T::t3()), (8..10, T::bad())], &[9..12]);
+        let r = runs(&(4..20), T::t1(), &[(0..6, T::t3()), (8..10, T::bad())], &[9..12], &[]);
         assert_eq!(r.iter().map(|r| r.len).collect::<Vec<_>>(), vec![2, 2, 1, 1, 2, 8]);
         assert_eq!(r.iter().map(|r| r.len).sum::<usize>(), 16);
         assert_eq!((r[0].color, r[2].color, r[3].color), (T::t3(), T::bad(), T::t1()));

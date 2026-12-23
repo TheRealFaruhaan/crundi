@@ -59,6 +59,8 @@ pub const CH_SANS: f32 = 0.62;
 /// (`max`), the least it is high, the room its Copy takes at the right.
 pub const END_SLACK: Pixels = px(24.);
 pub const PRE_MAX: usize = 4000;
+/// crundi-docker.js 225 (`MAX_LINES`): a log with its bar keeps more.
+pub const LOG_MAX: usize = 5000;
 pub const PRE_MIN_H: Pixels = px(36.);
 pub const PRE_COPY_PAD: Pixels = px(36.);
 /// `.ds-kv__r`: 32 at least.
@@ -92,6 +94,9 @@ pub const ZOOM_STEP: f32 = 1.5;
 pub const ZOOM_PAN: f32 = 40.;
 /// docker.css 112: the log's filter.
 pub const LOG_FILTER_W: Pixels = px(280.);
+/// `@container ds-view (max-width: 559px)`: under it a place is a narrow one
+/// (the log's filter takes the bar, a bar's search folds, media is three across).
+pub const NARROW: Pixels = px(560.);
 /// `.ds-pre__t`: a line of 12 at 1.5.
 pub const LOG_ROW: Pixels = px(18.);
 /// crundi-services.js 77 (`spark`): the line beside a figure's words, and in a
