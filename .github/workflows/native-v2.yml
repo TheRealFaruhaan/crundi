@@ -8,8 +8,15 @@ name: native-v2
 
 on:
   push:
+    # A cloud session's branch is built once it is joined, not at each of its pushes.
+    branches-ignore: ['claude/**']
     paths: ['native-v2/**', '.github/workflows/native-v2.yml']
   workflow_dispatch:
+
+# One run a branch: a newer push takes the place of one that still waits or builds.
+concurrency:
+  group: native-v2-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
