@@ -571,7 +571,7 @@ fn render_model(cx: &mut App) {
         });
         outs_of.insert(id, outs);
     }
-    let lanes = rules::lanes(&f);
+    let lanes = model::lanes(&f, rects.iter());
     let mut edges = vec![];
     for e in arr(&f, "edges") {
         let (src, tgt, id) = (s(e, "source"), s(e, "target"), s(e, "id"));

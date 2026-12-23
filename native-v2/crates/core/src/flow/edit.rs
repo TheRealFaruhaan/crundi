@@ -163,9 +163,10 @@ pub fn is_branch_edge(f: &Value, e: &Value) -> bool {
     edge_kind(e) == "flow" && branches_of(node(f, source(e))).iter().any(|b| b.id == source_handle(e))
 }
 
-/// The lane each connection back up the flow runs in, as the canvas draws it with every department open.
-pub fn lanes(f: &Value) -> HashMap<String, f64> {
-    super::model::canvas(f, &Default::default()).lines.into_iter().filter_map(|l| Some((l.id, l.lane_x?))).collect()
+/// The lane each connection back up the flow runs in, as the canvas draws it with every department open. `sizes`: the
+/// steps as they are drawn (a lane runs clear of them); of one not in it, the web's.
+pub fn lanes(f: &Value, sizes: HashMap<String, (f64, f64)>) -> HashMap<String, f64> {
+    super::model::canvas(f, &super::model::CanvasIn { sizes, ..Default::default() }).lines.into_iter().filter_map(|l| Some((l.id, l.lane_x?))).collect()
 }
 
 // ─── Connecting ───
@@ -372,9 +373,13 @@ mod tests {
 
     #[test]
     fn a_loop_has_its_lane() {
-        let l = lanes(&f());
+        let l = lanes(&f(), Default::default());
         assert!(l.contains_key("g") || l.contains_key("i"), "{l:?}");
         assert!(!l.contains_key("a") && !l.contains_key("e"), "down the flow: none: {l:?}");
+        // Wider steps: the lanes run clear of them.
+        let wide = tree::nodes(&f()).into_iter().map(|n| (node_id(n).to_string(), (400.0, 100.0))).collect();
+        let w = lanes(&f(), wide);
+        assert!(l.iter().all(|(id, x)| w[id] > *x), "{l:?} {w:?}");
     }
 
     #[test]

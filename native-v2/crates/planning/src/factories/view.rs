@@ -418,7 +418,7 @@ pub fn build(cx: &mut App) {
     let finished = if live { !run.get("outcome").map(|o| o.is_null()).unwrap_or(true) } else { truthy(&rec["state"]["outcome"]) };
     let prev = with(cx, |v| std::mem::replace(&mut v.counts, counts.clone()));
     let pulse: HashSet<String> = counts.iter().filter(|(k2, c)| **c > prev.get(*k2).copied().unwrap_or(0) && !prev.is_empty()).map(|(k2, _)| k2.clone()).collect();
-    let lanes = crundi_core::flow::edit::lanes(&f);
+    let lanes = model::lanes(&f, rects.iter().map(|r| (&r.0, &r.1)));
     let rect_of: HashMap<String, Rect> = rects.iter().cloned().collect();
     let mut out_edges: Vec<Edge> = vec![];
     for e in arr(&f, "edges") {

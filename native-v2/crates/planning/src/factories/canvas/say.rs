@@ -350,6 +350,26 @@ mod tests {
         ] { assert_eq!(wait_words(&w), want); }
     }
 
+    /// Phase 8, job L, 18: the server's own row is the card's line, and a quiet card is as wide as it needs.
+    #[test]
+    fn a_card_in_a_run_is_as_wide_as_the_servers_line() {
+        struct Six;
+        impl crate::factories::canvas::scene::Measure for Six { fn width(&mut self, t: &str, _: f32, _: bool, _: bool) -> f64 { 6.0 * t.chars().count() as f64 } }
+        let f = json!({ "roster": [{ "id": "a", "name": "Ada" }], "nodes": [{ "id": "w", "type": "employee", "employeeId": "a" }], "edges": [] });
+        let run = |sub: &str, dot: &str| json!({ "status": "running", "snapshot": f, "tokens": [], "view": { "tree": [{ "name": "Ada", "sub": sub, "state": { "dot": dot }, "target": { "nodeId": "w" } }] } });
+        let wide = |r: &Value| {
+            let live = of_run(&f, r, true, &Default::default(), chrono::FixedOffset::east_opt(0).unwrap());
+            let n = tree::node(&f, "w").unwrap();
+            let k = NodeKind::of(n);
+            (live.cards["w"].sub.clone(), crate::factories::canvas::scene::card_size(&say(&f, n, &k, &Default::default()), &k, live.cards.get("w"), &mut Six).0)
+        };
+        let (none, own) = wide(&run("", "parked"));
+        let (said, more) = wide(&run("Then Approved?, a no", "parked"));
+        assert_eq!((none.as_str(), said.as_str()), ("", "Then Approved?, a no"));
+        assert!(more > own, "{own} {more}");
+        assert_eq!(wide(&run("Editing", "live")).1, super::super::sizes::CARD_MAX_W as f64);
+    }
+
     #[test]
     fn a_card_says_its_person_and_its_loose_ends() {
         let f = json!({ "roster": [{ "id": "manager", "name": "Manager", "model": "opus" }, { "id": "a", "name": "Ada", "model": "sonnet", "effort": "high", "memory": "keep" }],

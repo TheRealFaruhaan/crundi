@@ -107,19 +107,21 @@ pub fn says(f: &Value, validation: &Value) -> HashMap<String, Rc<Say>> {
 pub fn small(k: &NodeKind) -> bool { matches!(k, NodeKind::Decision | NodeKind::Join | NodeKind::Start) }
 
 /// A card as wide and as high as the web's (.ff-node: max-content between its limits). While someone is there its
-/// words change with every step they take: it is as wide as it may be, so their words never move the drawing.
+/// words change with every step they take: it is as wide as it may be, so their words never move the drawing. Where
+/// nobody is, it is as wide as the line the run gives it ("Then Approved?, a no sends a new round").
 pub fn card_size(say: &Say, kind: &NodeKind, live: Option<&CardLive>, m: &mut dyn Measure) -> (f64, f64) {
     let (max, min_h) = match kind { NodeKind::Director => (z::DIR_MAX_W, z::DIR_MIN_H), NodeKind::Manager => (z::MGR_MAX_W, z::MGR_MIN_H), k if small(k) => (z::CARD_MAX_W, z::SMALL_MIN_H), _ => (z::CARD_MAX_W, z::CARD_MIN_H) };
     let small = small(kind);
+    let sub = live.map(|l| &l.sub).filter(|s| !s.is_empty()).unwrap_or(&say.sub);
     let mut h = z::TITLE.1 + 2.0 * if small { z::PAD_Y_SMALL } else { z::PAD_Y } + 2.0;
     if !say.kind.is_empty() { h += z::KIND.1; }
-    if !small && !say.sub.is_empty() { h += z::SUB.1; }
+    if !small && !sub.is_empty() { h += z::SUB.1; }
     let h = h.max(min_h) as f64;
     if live.is_some_and(|l| l.since.is_some() || matches!(l.dot, Dot::Ok | Dot::Warn)) && !small { return (max as f64, h); }
     let mut w = m.width(&say.title, z::TITLE.0, true, false);
     if live.is_some_and(|l| l.tick) { w += (z::TICK + z::TICK_GAP) as f64; }
     if !say.kind.is_empty() { w = w.max(m.width(say.kind, z::KIND.0, true, false)); }
-    if !small { w = w.max(m.width(&say.sub, z::SUB.0, false, false)); }
+    if !small { w = w.max(m.width(sub, z::SUB.0, false, false)); }
     let tag = live.filter(|l| !l.tag.is_empty()).map_or(&say.tag, |l| &l.tag);
     if !tag.is_empty() { w += z::GAP as f64 + m.width(tag, z::WORDS, true, true) + 2.0 * z::TAG_PAD.0 as f64 + 2.0; }
     let right = match live { None => z::PAD_X, Some(l) if l.since.is_some() => z::PAD_CLOCK, Some(_) => z::PAD_DOT };

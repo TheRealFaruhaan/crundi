@@ -512,6 +512,11 @@ pub fn arrow(tx: f32, ty: f32, note: bool) -> String {
     else { format!("M {tx:.1} {ty:.1} L {:.1} {:.1} L {:.1} {:.1} Z", tx - h, ty - l, tx + h, ty - l) }
 }
 
+/// The lanes of the connections back up the flow, clear of these cards (they are wider than the canvas's).
+pub fn lanes<'a>(f: &Value, rects: impl Iterator<Item = (&'a String, &'a Rect)>) -> HashMap<String, f64> {
+    crundi_core::flow::edit::lanes(f, rects.map(|(id, r)| (id.clone(), (r.w as f64, r.h as f64))).collect())
+}
+
 /// The label on an edge (FactoryEdge bits): "" for none.
 pub fn edge_label(e: &Value, used: Option<i64>) -> String {
     let note = s(e, "kind") == "note";
@@ -681,6 +686,17 @@ pub fn cr_summary(cr: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The old drawing's cards are wider than the canvas's: a loop's lane is right of them, never under one.
+    #[test]
+    fn a_loops_lane_is_clear_of_the_cards() {
+        let f = json!({ "nodes": [{ "id": "s", "type": "start", "position": { "x": 0, "y": 0 } }, { "id": "d", "type": "manager", "position": { "x": 0, "y": 120 } }, { "id": "w", "type": "employee", "position": { "x": 112, "y": 176 } }],
+            "edges": [{ "id": "a", "kind": "flow", "source": "d", "sourceHandle": "out", "target": "w" }, { "id": "b", "kind": "flow", "source": "w", "sourceHandle": "out", "target": "d", "maxRounds": 3 }] });
+        let r = Rect { x: 112.0, y: 176.0, w: NODE_W, h: node_h(1, false, 1) };
+        let cards = [("d".to_string(), Rect { x: 0.0, y: 120.0, ..r }), ("w".to_string(), r)];
+        let l = lanes(&f, cards.iter().map(|c| (&c.0, &c.1)));
+        assert!(l["b"] > (r.x + r.w) as f64 + 8.0, "{l:?}");
+    }
 
     #[test]
     fn chips_and_badge() {
