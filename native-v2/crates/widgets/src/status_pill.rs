@@ -12,33 +12,22 @@
 
 use crundi_theme::{IconName, T};
 use gpui::{prelude::FluentBuilder as _, *};
-use std::time::Duration;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PillTone { Connected, Reconnecting, Offline, Disconnected, Neutral }
 
-/// The 6 px dot.
-fn pill_dot(c: Hsla) -> Div { div().flex_none().size(T::SP_6).rounded(T::R_PILL).bg(c) }
-
-/// A status pill; `icon` before the text (the usage badge's chart).
+/// Retired: DS › Pill, mono, with its status dot (connected `ok`,
+/// reconnecting `warn` and live while it shows, offline `bad`, disconnected
+/// `bad` at 80%); the usage badge its icon, no dot, brighter on hover. The
+/// shell's `conn_dot` takes its place in round 3.
 pub fn status_pill(id: impl Into<ElementId>, icon: Option<IconName>, label: impl Into<SharedString>, tone: PillTone) -> Stateful<Div> {
-    let (fg, bg) = match tone {
-        PillTone::Connected => (T::green(), T::green_dim()),
-        PillTone::Reconnecting => (T::yellow(), T::yellow_dim()),
-        PillTone::Offline | PillTone::Disconnected => (T::red(), T::red_dim()),
-        PillTone::Neutral => (T::text_secondary(), T::bg_hover()),
-    };
-    let d = div().id(id).flex().flex_none().items_center().gap(T::SP_6).py(T::SP_2 + px(1.)).px(T::SP_10).rounded(T::R_PILL)
-        .whitespace_nowrap().bg(bg).text_color(fg).text_size(T::TEXT_12).font_family(T::MONO);
+    let d = crate::pill_box(id).gap(px(6.)).font_family(T::MONO_DS);
     let d = match tone {
-        PillTone::Connected => d.child(pill_dot(T::green())),
-        PillTone::Offline => d.child(pill_dot(T::red())),
-        PillTone::Disconnected => d.child(pill_dot(T::red()).opacity(0.8)),
-        PillTone::Reconnecting => d.child(pill_dot(T::yellow()).with_animation("pill-blink",
-            Animation::new(Duration::from_millis(1200)).repeat().with_max_fps(T::ANIM_FPS),
-            // 50%: 0.25, eased in and out.
-            |d, t| { let k = (1.0 - (std::f32::consts::TAU * t).cos()) / 2.0; d.opacity(1.0 - 0.75 * k) })),
-        PillTone::Neutral => d.cursor_pointer().hover(|d| d.text_color(T::text())),
+        PillTone::Connected => d.child(crate::status_dot("ok", false)),
+        PillTone::Offline => d.child(crate::status_dot("bad", false)),
+        PillTone::Disconnected => d.child(div().flex().opacity(0.8).child(crate::status_dot("bad", false))),
+        PillTone::Reconnecting => d.child(crate::status_dot("warn", true)),
+        PillTone::Neutral => d.cursor_pointer().hover(|d| d.text_color(T::t1())),
     };
-    d.when_some(icon, |d, i| d.child(crate::icon(i, T::ICON_SM))).child(label.into())
+    d.when_some(icon, |d, i| d.child(crate::icon(i, T::IC_ROW))).child(label.into())
 }

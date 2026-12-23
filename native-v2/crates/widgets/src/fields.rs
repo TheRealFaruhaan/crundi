@@ -13,8 +13,9 @@ use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
 use crundi_theme::T;
 use gpui::{prelude::FluentBuilder as _, *};
 use gpui_component::input::{InputEvent, InputState, NumberInput};
-use gpui_component::date_picker::{DatePicker, DatePickerState, DateTime};
-use gpui_component::time_field::{TimeField, TimeFieldState, TimePrecision};
+use gpui_component::date_picker::{DatePickerState, DateTime};
+use crundi_core::when::WhenKind;
+use gpui_component::time_field::{TimeFieldState, TimePrecision};
 use gpui_component::Sizable as _;
 
 pub use gpui_component::date_picker::DatePickerEvent;
@@ -72,9 +73,37 @@ pub fn datetime_state(window: &mut Window, cx: &mut App, value: &str) -> Entity<
     })
 }
 
-/// The date (or date-and-time) box: the value, a calendar under it on a click.
-pub fn date_input(state: &Entity<DatePickerState>) -> DatePicker {
-    DatePicker::new(state).with_size(gpui_component::Size::Size(T::INPUT_TEXT)).h(T::INPUT_H)
+/// The date box: DS's picker (when.rs) over the state, which keeps the
+/// value (`date_value`, `set_date`); as wide as its parent.
+pub fn date_input(state: &Entity<DatePickerState>) -> impl IntoElement { StateBox::Date(state.clone(), WhenKind::Date) }
+
+/// The date-and-time box (a `datetime_state`): the picker with its time.
+pub fn datetime_input(state: &Entity<DatePickerState>) -> impl IntoElement { StateBox::Date(state.clone(), WhenKind::DateTime) }
+
+/// A picker over a kit state that keeps its value.
+#[derive(IntoElement)]
+enum StateBox { Date(Entity<DatePickerState>, WhenKind), Time(Entity<TimeFieldState>) }
+
+impl RenderOnce for StateBox {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        match self {
+            StateBox::Date(st, kind) => {
+                let v = if kind == WhenKind::DateTime { datetime_value(&st, cx) } else { date_value(&st, cx) };
+                let id = ElementId::from(("date-input", st.entity_id()));
+                crate::when::when(id, kind, &v, crate::when::WhenOpts { optional: true, ..Default::default() }, move |v, window, cx| {
+                    if kind == WhenKind::DateTime {
+                        let t = NaiveDateTime::parse_from_str(&v, "%Y-%m-%dT%H:%M").ok();
+                        st.update(cx, |s, cx| match t { Some(t) => s.set_date_time(t, window, cx), None => s.set_date(gpui_component::calendar::Date::Single(None), window, cx) });
+                    } else { set_date(&st, &v, window, cx); }
+                }).full()
+            }
+            StateBox::Time(st) => {
+                let v = time_value(&st, cx);
+                let id = ElementId::from(("time-input", st.entity_id()));
+                crate::when::when(id, WhenKind::Time, &v, crate::when::WhenOpts::default(), move |v, window, cx| set_time(&st, &v, window, cx)).full()
+            }
+        }
+    }
 }
 
 /// A date box's value: "YYYY-MM-DD" ("" for none).
@@ -97,10 +126,8 @@ pub fn time_state(window: &mut Window, cx: &mut App, value: &str) -> Entity<Time
     })
 }
 
-/// The time box (hours and minutes, typed or stepped with ↑ / ↓).
-pub fn time_input(state: &Entity<TimeFieldState>) -> TimeField {
-    TimeField::new(state).with_size(gpui_component::Size::Size(T::INPUT_TEXT)).h(T::INPUT_H)
-}
+/// The time box: DS's picker (when.rs) for a time, over the state.
+pub fn time_input(state: &Entity<TimeFieldState>) -> impl IntoElement { StateBox::Time(state.clone()) }
 
 /// Put a date in a date box ("YYYY-MM-DD"; "" or a date that does not
 /// read empties it).
@@ -130,19 +157,15 @@ pub fn time_value(state: &Entity<TimeFieldState>, cx: &App) -> String { state.re
 /// `options`: (value, label); `on`: the value that is on; `off`: the whole
 /// row disabled (`.sm-segb[disabled]`).
 pub fn option_buttons(id: impl Into<SharedString>, options: &[(&str, &str)], on: &str, off: bool, pick: impl Fn(&str, &mut Window, &mut App) + 'static) -> Div {
+    // Retired: drawn as the segmented control's items, wrapping (seg.rs).
     let id: SharedString = id.into();
     let pick = std::rc::Rc::new(pick);
-    let mut d = div().flex().flex_wrap().gap(T::SP_6);
+    let mut d = div().flex().flex_wrap().gap(T::S_05).p(T::S_05).rounded(T::R_CTL).bg(T::bg0()).border_1().border_color(T::line())
+        .when(off, |d| d.opacity(T::O_OFF));
     for (i, (value, label)) in options.iter().enumerate() {
-        let is_on = *value == on;
         let v = value.to_string();
         let p = pick.clone();
-        d = d.child(div().id(ElementId::NamedInteger(id.clone(), i as u64)).px(T::SP_12).py(T::SP_6).rounded(T::R_CONTROL).border_1()
-            .text_size(T::TEXT_13)
-            .border_color(if is_on { T::accent() } else { T::border() })
-            .bg(if is_on { T::accent_dim() } else { T::bg_tertiary() })
-            .text_color(if is_on { T::accent_hover() } else { T::text_secondary() })
-            .when(off, |d| d.opacity(0.8))
+        d = d.child(crate::seg::look(div().id(ElementId::NamedInteger(id.clone(), i as u64)), *value == on)
             .when(!off, |d| d.cursor_pointer().on_click(move |_, window, cx| p(&v, window, cx)))
             .child(label.to_string()));
     }

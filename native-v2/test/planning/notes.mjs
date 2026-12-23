@@ -421,4 +421,47 @@ export async function run(T, t) {
     && !at(p, 'panel:notes:2').items.find((i) => i.id === ideas.id)?.busy);
   await T.ui('tab', 'notes');
   await T.until('back on the tab, the last page opens again', (p) => N(p).tab.open && tabPage(p).mode === 'editor' && tabPage(p).title === 'Fresh');
+
+  // ── Words are never lost (redesign-8-4b.md 6.1, H1 to H4, H14) ──
+  // (With the server away: crates/planning/src/notes/tests.rs, which has a server of its own to stop.)
+  const hard = ['a<strong> b</strong> c', 'run <code>a `b` c</code>', '<a href="https://x.io/a%20b" target="_blank" rel="noopener noreferrer">l</a>'];
+  const safe = (await api({ action: 'create', title: 'Safe', blocks: [{ type: 'p', text: 'typed here' }, ...hard.map((text) => ({ type: 'p', text }))] })).body.page;
+  await T.until('the page arrives', (p) => N(p).tab.items.some((i) => i.id === safe.id));
+  await T.act('notes-pick', '', safe.id);
+  await T.until('it opens', (p) => tabPage(p).mode === 'editor' && tabPage(p).title === 'Safe' && blocks(p).length === 4);
+  const other = await T.api.http('POST', '/api/projects', { alias: 'notes-other', name: 'Notes other', path: `${T.projDir}-notes-other`, create: true });
+  t.check('a second project', other.status < 300, other.body);
+  await T.until('it is in the list', (p) => JSON.stringify(p.projects ?? '').includes('notes-other'));
+  await T.act('notes-type', '', '0', 'typed, and gone at once');
+  await T.ui('select-project', 'notes-other');
+  await T.until('H1: the other project\'s Notes show', (p) => p.project === 'notes-other' && !blocks(p).some((b) => b.src.startsWith('typed')) && !N(p).unsaved.length);
+  srv = await page(safe.id);
+  t.check('H1: what was typed is in the project it was typed in', srv.blocks[0].text === 'typed, and gone at once' && srv.version === 2, srv);
+  t.check('H14: the blocks nobody touched are as they were', hard.every((h, i) => srv.blocks[i + 1].text === h), srv.blocks);
+  await T.ui('select-project', 'demo');
+  await T.ui('tab', 'notes');
+  await T.until('H1: back, the words are there', (p) => tabPage(p).title === 'Safe' && blocks(p)[0]?.src === 'typed, and gone at once');
+
+  // Changed by a second client while something is typed here.
+  await T.act('notes-type', '', '0', 'mine');
+  await api({ action: 'save', id: safe.id, title: 'Safe, theirs', blocks: srv.blocks, baseVersion: srv.version });
+  await T.until('H3: mine is a page of its own, and theirs is shown', (p) => tabPage(p).title === 'Safe, theirs' && N(p).tab.items.some((i) => i.title === 'Safe (your copy)'));
+  const copy = N(await T.props()).tab.items.find((i) => i.title === 'Safe (your copy)');
+  t.check('H3: the copy has what was typed', (await page(copy.id)).blocks[0].text === 'mine');
+
+  // Typed, and the page put in the trash at once.
+  await T.act('notes-type', '', '0', 'last words');
+  await T.act('notes-item-menu', safe.id);
+  await T.act('notes-menu-pick', 'trash');
+  await T.until('H4: the page is in the trash', (p) => !N(p).tab.items.some((i) => i.id === safe.id));
+  srv = await page(safe.id);
+  t.check('H4: with its last words', srv.deleted && srv.blocks[0].text === 'last words', srv);
+
+  // Quitting, as far as its question (B12).
+  await T.act('notes-pick', '', copy.id);
+  await T.until('the copy opens', (p) => tabPage(p).title === 'Safe (your copy)' && tabPage(p).mode === 'editor');
+  await T.act('notes-type', '', '0', 'typed before quitting');
+  await T.act('notes-before-quit');
+  await T.until('B12: saved, it quits without asking', (p) => p.toast === 'Quits now' && !p.dialog);
+  t.check('B12: the server has it', (await page(copy.id)).blocks[0].text === 'typed before quitting');
 }

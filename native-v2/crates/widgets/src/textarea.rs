@@ -5,15 +5,17 @@ use gpui::*;
 pub use gpui_component::input::{Editor, EditorState, Textarea, TextareaState};
 
 /// A multi-line box over a TextareaState (create it once and keep it in the view).
+/// DS › Text area: `bg2`, a `line_2` edge, radius 12, 12 in, 12.5/1.6.
 pub fn textarea(state: &Entity<TextareaState>) -> Textarea {
-    Textarea::new(state)
+    use crundi_theme::T;
+    Textarea::new(state).bg(T::bg2()).border_color(T::line_2()).rounded(T::R_CARD).p(T::S_3).text_size(T::TX_DESC).line_height(gpui::relative(1.6))
 }
 
 /// The composer's message box: grows from the control height to
 /// composer-max, then scrolls; `scale` is the pane's text scale.
 pub fn message_box(state: &Entity<TextareaState>, scale: f32) -> Textarea {
     use crundi_theme::T;
-    Textarea::new(state).bg(T::bg()).border_color(T::border()).rounded(T::R_CONTROL)
+    Textarea::new(state).bg(T::bg2()).border_color(T::line_2()).rounded(T::R_CARD)
         .text_size(T::TEXT_13 * scale).min_h(T::CONTROL).max_h(T::COMPOSER_MAX)
 }
 

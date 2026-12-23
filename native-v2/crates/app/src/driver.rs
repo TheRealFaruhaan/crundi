@@ -12,6 +12,11 @@ use gpui::*;
 use serde_json::{json, Map, Value};
 use std::sync::atomic::Ordering;
 
+/// The gallery's two driver entries, set by main.rs when it opens the
+/// gallery (debug builds; the floor's binary has none).
+pub struct Gallery { pub show: fn(&str, &mut Window, &mut App) -> bool, pub state: fn(&App) -> Value }
+pub static GALLERY: std::sync::OnceLock<Gallery> = std::sync::OnceLock::new();
+
 pub fn handle(r: Request, stores: &Stores, window: &mut Window, cx: &mut App) {
     static KEYS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     if !KEYS.swap(true, Ordering::Relaxed) { give_keys(window); }
@@ -57,6 +62,7 @@ fn state(stores: &Stores, window: &mut Window, cx: &mut App) -> Map<String, Valu
     m.insert("dialog".into(), crundi_widgets::ask_props(cx));
     m.insert("toast".into(), json!(crundi_widgets::toast_text(cx).to_string()));
     m.insert("renders".into(), crundi_core::driver::renders());
+    if let Some(g) = GALLERY.get() { m.insert("gallery".into(), (g.state)(cx)); }
     // The window as the system has it: active (mapped, in front, with the
     // keys: on Wayland, the compositor's "activated"), its bounds.
     let b = window.bounds();
@@ -102,6 +108,8 @@ fn ui(r: &Request, stores: &Stores, window: &mut Window, cx: &mut App) -> Value 
         },
         // The top bar's minute tick held ("off") or let go ("on"), F122.
         "usage-clock" => stores.usage.update(cx, |u, cx| u.hold(a(0) == "off", cx)),
+        // The gallery's section (debug builds, CRUNDI_GALLERY: gallery.rs).
+        "gallery" => if !GALLERY.get().is_some_and(|g| (g.show)(&a(0), window, cx)) { return json!({ "ok": false, "error": format!("no gallery section {}", a(0)) }) },
         "toast" => { let k = match a(0).as_str() { "error" => crundi_widgets::Toast::Error, "success" => crundi_widgets::Toast::Success, _ => crundi_widgets::Toast::Info }; crundi_widgets::toast(window, cx, a(1), k); }
         _ => {
             let (area, short) = match name.split_once(':') { Some((a, n)) => (Some(a.to_string()), n.to_string()), None => (None, name.clone()) };

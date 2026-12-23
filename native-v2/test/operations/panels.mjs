@@ -3,8 +3,12 @@
 // Panels (widgets) against the test server: made with the same MCP calls
 // Claude makes (widget_open, widget_set_data), then the tab, its bar and
 // panes, the frame and its bridge, a chip's popover, the workbench's
-// chooser and pane, an approval, an inline card, close and delete.
+// chooser and pane, an approval, an inline card, close and delete; then
+// the pages' lifetimes (93a92872): a global widget's one copy across
+// projects, the settings applied at once, the cap, the warm browser.
 import { readFileSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { relaunch } from '../desktop/drawer.mjs';
 
 export async function run(T, t) {
   const r = await T.act('ping');
@@ -144,4 +148,89 @@ export async function run(T, t) {
   await T.until('panels: Delete asks first', (p) => p.dialog && String(p.dialog.message || '').includes('Disk gauge'));
   await T.dialog(true);
   await T.until('panels: deleted', (p) => !mine(p).widgets.some((w) => w.id === GID));
+
+  if (web) await lifetimes(T, t, { mcp, mine, view, drawn, ID });
+}
+
+// ── Web pages' lifetimes (93a92872) ──
+async function lifetimes(T, t, { mcp, mine, view, drawn, ID }) {
+  const prefs = (p) => mine(p).prefs;
+  const clientJson = () => { try { return JSON.parse(readFileSync(join(T.configDir, 'client.json'), 'utf8')); } catch { return {}; } };
+
+  // A global widget: one copy per place, the same page in another project.
+  const GW = 'clock';
+  const made = await mcp('widget_open', { alias: 'demo', id: GW, title: 'Clock', slot: 'tab', html: '<div style="padding:12px">Clock</div>' });
+  t.check('lifetimes: a second widget', made.ok !== false, made);
+  await T.ui('tab', 'panels');
+  await T.until('lifetimes: listed', (p) => mine(p).widgets.some((w) => w.id === GW));
+  await T.act('panels-scope', GW, 'true');
+  await T.until('lifetimes: made global', (p) => mine(p).widgets.find((w) => w.id === GW)?.global === true);
+  await T.act('panels-select', GW);
+  const GK = `wg|tab|_global|${GW}`;
+  let p = await T.until('lifetimes: a global widget\'s copy is keyed _global, not the project', (p) => drawn(view(p, GK)), 30000);
+  const loads = p ? view(p, GK).loads : -1;
+  const other = await T.api.http('POST', '/api/projects', { alias: 'other', name: 'Other', path: `${T.projDir}-other`, create: true });
+  t.check('lifetimes: a second project', other.status < 300, other.body);
+  await T.ui('select-project', 'other');
+  await T.until('lifetimes: the other project open', (p) => p.project === 'other' && mine(p).project === 'other');
+  await T.ui('tab', 'panels');
+  await T.until('lifetimes: the global widget is listed there too', (p) => mine(p).loaded && mine(p).widgets.some((w) => w.id === GW));
+  await T.act('panels-select', GW);
+  p = await T.until('lifetimes: in the other project the same page, not loaded again', (p) => view(p, GK)?.painted && view(p, GK)?.loads === loads, 30000);
+  t.check('lifetimes: …and no second copy of it', p && !Object.keys(mine(p).views).some((k) => k.endsWith(`|${GW}`) && k !== GK), p && Object.keys(mine(p).views));
+  await T.ui('select-project', 'demo');
+  await T.until('lifetimes: back in demo', (p) => p.project === 'demo' && mine(p).project === 'demo');
+  await T.ui('tab', 'panels');
+
+  // The settings: the defaults, then a change applied at once and kept in client.json.
+  p = await T.props();
+  t.check('lifetimes: by default 10 minutes, 5 pages, no warm browser', prefs(p)?.minutes === 10 && prefs(p)?.pages === 5 && prefs(p)?.warm === false, prefs(p));
+  let r = await T.act('panels-prefs', '2', '3', '-');
+  t.check('lifetimes: 2 minutes and 3 pages, at once', r.prefs?.graceSecs === 120 && r.prefs?.cap === 3, r);
+  if (!process.env.CRUNDI_BROWSER_IDLE_SECS) t.check('lifetimes: …the browser\'s idle end never shorter', r.prefs?.hostIdleSecs >= 120, r);
+  let cj = clientJson();
+  t.check('lifetimes: …kept in client.json beside its other keys', cj.widgetPageMinutes === 2 && cj.widgetPages === 3 && cj.warmBrowser === false, cj);
+
+  // The cap: at 1, the page seen longest ago (the clock, now off screen) is freed; never the one on screen.
+  await T.act('panels-select', GW);
+  await T.until('lifetimes: the clock on screen', (p) => view(p, GK)?.painted, 30000);
+  await T.act('panels-select', ID);
+  const TK = `wg|tab|demo|${ID}`;
+  await T.until('lifetimes: the board on screen', (p) => view(p, TK)?.painted, 30000);
+  await T.act('panels-prefs', '-', '1', '-');
+  p = await T.until('lifetimes: past the cap the oldest off-screen page is freed, the one on screen kept', (p) => mine(p).live === 1 && view(p, TK)?.live && !view(p, GK)?.live, 15000);
+  if (!p) { const q = await T.props(); console.log('     live', JSON.stringify(Object.entries(mine(q).views).filter(([, v]) => v.live).map(([k]) => k))); }
+  await T.act('panels-select', GW);
+  await T.until('lifetimes: shown again, it loads again', (p) => view(p, GK)?.painted && view(p, GK)?.loads > loads, 30000);
+  r = await T.act('panels-prefs', '10', '5', '-');
+  t.check('lifetimes: back to 10 minutes and 5 pages', r.prefs?.minutes === 10 && r.prefs?.pages === 5, r);
+
+  // The rows, in Settings › Desktop App (drawn by the part, after today's rows).
+  await T.ui('tab', 'settings');
+  const r0 = ((await T.state()).renders || {})['widget-prefs'] || 0;
+  await T.act('settings-open', 'desktop');
+  await T.until('lifetimes: Settings › Desktop App shows the widget pages rows', (p) => (p.renders?.['widget-prefs'] || 0) > r0, 15000);
+  await T.snap('settings-widget-pages');
+  await T.act('settings-open', 'desktop', 'false');
+  await T.ui('tab', 'panels');
+
+  // The warm browser: kept in client.json; at the next start the browser is up with no page open.
+  r = await T.act('panels-prefs', '-', '-', 'true');
+  t.check('lifetimes: the warm browser on', r.prefs?.warm === true && r.prefs?.hostWarm === true && clientJson().warmBrowser === true, r);
+  for (const id of [ID, GW]) {
+    await T.act('panels-delete', id);
+    await T.until(`lifetimes: ${id}: Delete asks first`, (p) => !!p.dialog);
+    await T.dialog(true);
+    await T.until(`lifetimes: ${id} deleted`, (p) => !mine(p).widgets.some((w) => w.id === id));
+  }
+  await T.ui('tab', 'workbench');
+  const withNames = (s) => ({ ...s, currentTab: s.tab, currentProject: s.project });
+  await relaunch(T, t);
+  const u = T.until;
+  T.until = (what, test, ms) => u(what, (s) => test(withNames(s)), ms);
+  const BH = (p) => p.areas?.desktop?.browserHost || {};
+  p = await T.until('lifetimes: with the warm browser on, the browser starts by itself after the window is up', (p) => BH(p).state === 'up' && BH(p).warm === true, 30000);
+  t.check('lifetimes: …with no page open', p && Object.keys(mine(p).views || {}).length === 0, p && mine(p).views);
+  r = await T.act('panels-prefs', '-', '-', 'false');
+  t.check('lifetimes: the warm browser off again (as today: started for the first page, stopped when idle)', r.prefs?.warm === false && r.prefs?.hostWarm === false && clientJson().warmBrowser === false, r);
 }

@@ -15,9 +15,11 @@ pub fn tone_button(id: impl Into<ElementId>, icon: IconName, label: Option<Share
     let d = div().id(id).flex().flex_none().items_center().justify_center().gap(T::SP_4)
         .h(if icon_only { T::CONTROL_SM * scale } else { T::SP_24 * scale })
         .min_w(if icon_only { T::CONTROL * scale } else { T::CONTROL_SM * scale })
-        .px(T::SP_6).rounded(T::R_CONTROL).border_1().border_color(edge).bg(T::bg()).cursor_pointer().text_color(fg)
-        .text_size(T::TEXT_11 * scale)
-        .when(!keep_edge, |d| d.hover(|d| d.border_color(T::accent())))
+        // Retired: the small button's frame (radius 8, `bg2`, hover `bg3`), its words and edge in their tone.
+        .px(T::S_2).rounded(T::R_CTL).border_1().border_color(edge).bg(T::bg2()).cursor_pointer().text_color(fg)
+        .text_size(T::TX_META * scale)
+        .hover(|d| d.bg(T::bg3()))
+        .when(!keep_edge, |d| d.hover(|d| d.bg(T::bg3()).border_color(T::line_2())))
         .child(Icon::new(icon).size(T::ICON_MD * scale).text_color(fg))
         .when_some(label, |d, l| d.child(div().whitespace_nowrap().child(l)));
     tip(d, tooltip)

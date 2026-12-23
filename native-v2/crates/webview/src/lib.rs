@@ -36,7 +36,7 @@ pub use crundi_browser_link::{common, gpu, ipc, proc, shm};
 
 pub use engine::{Ann, Device, Hooks, DEVICES};
 pub use view::PageView;
-pub use client::{boot, idle_grace, retry as retry_host, set_keep_alive, test_delay_next_start, unload_grace, Boot};
+pub use client::{boot, idle_for, idle_grace, retry as retry_host, set_idle_floor, set_keep_alive, set_warm, test_delay_next_start, unload_grace, warm, Boot};
 
 use std::{cell::RefCell, time::{Duration, Instant}};
 

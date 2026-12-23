@@ -52,12 +52,11 @@ its own.
      and re-renders with any of it, so it must be cheap: no text, no
      lists, no parsing. The Shell is the window's root; **a tab's root is
      cached where the Shell draws it** (the Workbench included, F179): with
-     PATCH.md (a) a change in the Shell (the top bar, an overlay, Mini)
+     PATCH.md (a) a change in the Shell (the top bar, an overlay)
      replays the tab, and a change in the tab renders the Shell around its
      replayed leaves, never the other tabs' parts;
-   - what is drawn **over a pane from outside it** (Mini's layer over a
-     chat) is not a child of the Workbench: it is a Shell overlay
-     (`chat::mini::MiniPanes`) placed over the bounds the pane's body
+   - what is drawn **over a pane from outside it** is not a child of the
+     Workbench: it is a Shell overlay placed over the bounds the pane's body
      records, so its frames never render the Workbench (F179);
    - a part that is layout only and holds several leaves (a chat pane's
      log over its composer) is a **body**: elements placing its leaves

@@ -16,7 +16,7 @@
 //!   / `.sm-foot`: the head and the footer stay pinned, only the body scrolls.
 
 use crundi_theme::T;
-use gpui::*;
+use gpui::{prelude::FluentBuilder as _, *};
 use std::rc::Rc;
 
 thread_local! { static HELD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
@@ -47,8 +47,12 @@ fn frame(m: Modal, window: &Window, padded: bool, inner: AnyElement) -> impl Int
     let (close, key) = (m.on_close.clone(), m.on_key.clone());
     let card = div().id((m.id, 1usize)).track_focus(&m.focus).on_key_down(move |e, window, cx| if !keys_held() { key(e, window, cx) })
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .w(w).max_h(max_h(window)).flex().flex_col().overflow_hidden().bg(T::bg_secondary()).border_1().border_color(T::border()).rounded(T::R_CARD);
-    let card = if padded { card.p(T::SP_6) } else { card };
+        // DS › Dialog: `bg2`, a `line_2` edge, radius 12, the float shadow;
+        // padded 12 above, 8 at the sides, 16 below (the title and body take
+        // 12 more inside).
+        .w(w).max_h(max_h(window)).flex().flex_col().overflow_hidden().bg(T::bg2()).border_1().border_color(T::line_2()).rounded(T::R_PANEL)
+        .shadow(T::shadow_float());
+    let card = if padded { card.pt(T::S_3).px(T::S_2).pb(T::S_4) } else { card };
     deferred(anchored().position(point(px(0.), px(0.))).child(
         div().id((m.id, 0usize)).occlude().w(vp.width).h(vp.height).bg(T::scrim()).flex().items_center().justify_center()
             .on_mouse_down(MouseButton::Left, move |_, window, cx| close(window, cx))
@@ -84,7 +88,7 @@ fn dialog_parts(id: impl Into<ElementId>, scroll: Option<&ScrollHandle>, head: i
     let mut mid = div().id(id).flex_1().min_h_0().flex().flex_col().overflow_y_scroll();
     if let Some(s) = scroll { mid = mid.track_scroll(s); }
     let mut d = div().flex().flex_col().w_full().min_h_0().max_h_full()
-        .child(div().flex_none().border_b_1().border_color(T::border()).child(head))
+        .child(div().flex_none().child(head))
         .child(mid.child(body));
     if let Some(f) = foot { d = d.child(div().flex_none().child(f)); }
     d
@@ -93,14 +97,16 @@ fn dialog_parts(id: impl Into<ElementId>, scroll: Option<&ScrollHandle>, head: i
 /// A dialog's footer (the web's `.sm-foot`): its buttons on the right, a
 /// hairline above.
 pub fn modal_foot() -> Div {
-    div().flex().flex_none().justify_end().items_center().gap(T::SP_8).px(T::SP_16).py(T::SP_12).border_t_1().border_color(T::border())
+    // DS › Dialog's foot: right-aligned, 8 apart.
+    div().flex().flex_none().flex_wrap().justify_end().items_center().gap(T::S_2).px(T::S_4).pt(T::S_3).pb(T::S_4)
 }
 
 /// A dialog's head (the web's `.sm-head`: the title as written, its ×).
 pub fn modal_head(id: &'static str, title: impl Into<SharedString>, close_focused: bool, on_close: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Div {
-    div().flex().flex_none().items_center().justify_between().gap(T::SP_8).py(T::SP_12).px(T::SP_16)
-        .child(div().flex_1().min_w_0().text_size(T::TEXT_16).font_weight(T::W_BOLD).text_color(T::text()).child(title.into()))
-        .child(div().id(id).px(T::SP_4).rounded(T::R_CONTROL).cursor_pointer().text_color(T::text_muted()).border_1()
-            .border_color(if close_focused { T::accent() } else { transparent_black() })
-            .hover(|d| d.text_color(T::text())).child(crate::control::icon_of(crundi_theme::IconName::X, T::ICON_MD)).on_click(on_close))
+    // DS › Dialog's title (14/500) and its close, a 24 row icon button.
+    div().flex().flex_none().items_center().justify_between().gap(T::S_2).pt(T::S_4).pb(T::S_1).px(T::S_4)
+        .child(div().flex_1().min_w_0().text_size(T::TX_TITLE).font_weight(T::W_500).text_color(T::t1()).child(title.into()))
+        .child(div().id(id).relative().flex().flex_none().items_center().justify_center().size(T::ICON_BTN_ROW).rounded(T::R_CTL).cursor_pointer().text_color(T::t3())
+            .when(close_focused, |d| d.child(crate::looks::ring_box(T::R_CTL)))
+            .hover(|d| d.bg(T::bg3()).text_color(T::t1())).child(crate::control::icon_of(crundi_theme::IconName::X, T::IC_ROW)).on_click(on_close))
 }

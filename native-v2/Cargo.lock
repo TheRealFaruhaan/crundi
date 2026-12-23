@@ -1986,6 +1986,7 @@ dependencies = [
  "crundi-core",
  "crundi-shell",
  "crundi-theme",
+ "crundi-webview",
  "crundi-widgets",
  "crundi-workbench",
  "crundi-workspace",
@@ -2072,6 +2073,7 @@ name = "crundi-widgets"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "crundi-core",
  "crundi-theme",
  "gpui-component",
  "gpui-kit-assets",

@@ -12,6 +12,9 @@
 //! arrives (`derive`), never while drawing; the list draws only the rows on
 //! screen (`uniform_list`: every row is a control's height).
 
+pub mod doc;
+pub mod kept;
+
 use crate::{toast, wins};
 use crundi_theme::{IconName, T};
 use crundi_widgets as w;
@@ -24,7 +27,7 @@ fn truthy(v: &Value) -> bool { v.as_bool().unwrap_or(!v.is_null()) }
 fn err_of(v: &Value, fail: &str) -> String { let e = s(v, "error"); if e.is_empty() { fail.into() } else { e } }
 
 /// A path's last part, whichever way its slashes lean.
-pub fn base_name(p: &str) -> String { p.rsplit(['/', '\\']).next().unwrap_or("").to_string() }
+pub fn base_name(p: &str) -> String { crundi_core::files::base_name(p).to_string() }
 
 /// A file's mark in the list (fileIcon): its short text, or an icon; its
 /// colour's name (T::ws_ft), none for the muted default.
@@ -68,9 +71,7 @@ pub fn search_note(n: usize, truncated: bool, gitignore: bool) -> (String, Strin
 /// path (the server says the same, and refuses a name that is taken).
 pub fn new_file_name_error(name: &str) -> Option<&'static str> {
     if name.is_empty() { return Some("Enter a name"); }
-    if name.contains(['/', '\\']) { return Some("A name cannot contain / or \\"); }
-    if name == "." || name == ".." { return Some("That name is not allowed"); }
-    None
+    crundi_core::files::bad_name(name)
 }
 
 /// Where a row's New file goes: inside a folder; beside a file (a search
@@ -98,7 +99,7 @@ pub fn create_answer(r: Result<Value, crundi_core::api::ApiError>) -> Result<Str
 /// the server runs here; `clip`: how many are waiting to be pasted.
 pub fn row_menu_items(dir: bool, name: &str, fm: Option<&str>, clip: Option<usize>, inside: bool) -> Vec<w::MenuEntry> {
     let mut items = vec![w::MenuEntry::new("open", "Open").icon(if dir { IconName::Folder } else { IconName::File })];
-    if !dir && wins::is_source_preview(name) { items.push(w::MenuEntry::new("source", "Edit the source").icon(IconName::Pencil)); }
+    if !dir && crundi_core::files::is_source_picture(name) { items.push(w::MenuEntry::new("source", "Edit the source").icon(IconName::Pencil)); }
     items.push(w::MenuEntry::new("new-file", "New file").icon(IconName::Plus).sep());
     if let Some(fm) = fm {
         if !dir { items.push(w::MenuEntry::new("ext", "Open externally").icon(IconName::ExternalLink).sep()); }
@@ -701,6 +702,29 @@ pub fn ensure(window: &mut Window, cx: &mut App) -> Entity<FilesView> {
     cx.set_global(FilesHandle(v.clone()));
     v.update(cx, |f, cx| f.load(None, cx));
     v
+}
+
+/// The driver's actions ("workspace:files-<op>").
+pub fn act(op: &str, a: &[String], window: &mut Window, cx: &mut App) -> Option<Value> {
+    let s = |i: usize| a.get(i).cloned().unwrap_or_default();
+    let f = ensure(window, cx);
+    f.update(cx, |f, cx| match op {
+        "nav" => f.load(Some(s(0)), cx),
+        "up" => f.up(cx),
+        "refresh" => f.load(None, cx),
+        "search" => f.type_search(&s(0), window, cx),
+        "open" => f.open(&s(0), cx),
+        "menu" => f.menu(&s(0), point(px(0.), px(0.)), cx),
+        "paste" => f.paste_here(cx),
+        "upload" => f.upload(cx),
+        "download" => download(&s(0), cx),
+        "source" => wins::open_source(&crundi_shell::project(cx), &s(0), cx),
+        // A row dropped on a folder (from, to, the folder's name): the Move / Copy menu.
+        "drop-on" => f.drop_on_folder(&s(0), &s(1), &s(2), point(px(200.), px(200.)), cx),
+        "escape" => { f.search_escape(window, cx); }
+        _ => {}
+    });
+    Some(json!({ "ok": true }))
 }
 
 #[cfg(test)]

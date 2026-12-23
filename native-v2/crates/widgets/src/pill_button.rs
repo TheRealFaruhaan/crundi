@@ -11,10 +11,8 @@ use crundi_theme::T;
 use gpui::*;
 
 pub fn pill_button(id: impl Into<ElementId>, label: impl Into<SharedString>, tip: impl Into<SharedString>) -> Stateful<Div> {
-    let d = div().id(id).flex().flex_none().items_center().h(T::SP_24).px(T::SP_10).rounded(T::R_PILL).cursor_pointer()
-        .border_1().border_color(T::border()).bg(T::bg_tertiary()).text_color(T::text_secondary()).text_size(T::TEXT_12)
-        .hover(|d| d.border_color(T::accent()).bg(T::accent()).text_color(T::white()))
-        .child(label.into());
+    // DS › Pill (24, radius 6, 12 `t2` on `bg3`); pressable: hover `t1`.
+    let d = crate::pill(id, label).cursor_pointer().hover(|d| d.text_color(T::t1()));
     crate::tip(d, tip)
 }
 
@@ -28,26 +26,27 @@ pub fn scrim_button(id: impl Into<ElementId>, label: impl Into<SharedString>) ->
 /// A small bordered button in a colour of its own, no fill (the web's diff
 /// window Stage: a green edge and green bold text).
 pub fn tone_outline(id: impl Into<ElementId>, label: impl Into<SharedString>, color: Hsla) -> Stateful<Div> {
-    div().id(id).flex().flex_none().items_center().h(T::SP_16 + px(2.)).px(T::SP_8).rounded(T::SP_4).cursor_pointer()
-        .border_1().border_color(color).text_color(color).text_size(T::TEXT_10).font_weight(T::W_SEMIBOLD)
-        .hover(|d| d.bg(color.opacity(T::WS_ML_BTN_O)))
+    // DS › Tag's frame (radius 4, mono 11/500), its edge and words in `color`, pressable.
+    div().id(id).flex().flex_none().items_center().px(T::S_1).py(T::S_05).rounded(T::R_KEY).cursor_pointer()
+        .border_1().border_color(color).text_color(color).text_size(T::TX_SMALL).font_weight(T::W_500).font_family(T::MONO_DS)
+        .hover(|d| d.bg(T::bg3()))
         .child(label.into())
 }
 
 /// A quiet pill of words on a dark fill, no edge (crundi-voice.js .cv-more:
 /// "Earlier messages", 12 px secondary text, 4 px by 10 px). Added by Desktop.
 pub fn quiet_pill(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
-    div().id(id).flex().flex_none().items_center().px(T::SP_10).py(T::SP_4).rounded(T::R_BUBBLE).cursor_pointer()
-        .bg(T::bg_tertiary()).text_color(T::text_secondary()).text_size(T::TEXT_12)
-        .child(label.into())
+    // Retired: DS › Pill.
+    crate::pill(id, label).cursor_pointer().hover(|d| d.text_color(T::t1()))
 }
 
 /// A small bordered pill in a tone of its own (the chat head's PLAN pill:
 /// its edge and bold 10 px text in the plan's colour), no fill; hovered,
 /// bg-hover.
 pub fn tone_pill(id: impl Into<ElementId>, label: impl Into<SharedString>, fg: Hsla, edge: Hsla) -> Stateful<Div> {
-    div().id(id).flex().flex_none().items_center().px(T::SP_6).rounded(T::R_PILL).border_1().border_color(edge).cursor_pointer()
-        .text_size(T::TEXT_10).font_weight(T::W_BOLD).text_color(fg)
-        .hover(|d| d.bg(T::bg_hover()))
+    // Retired: DS › Plan pill's look (the pill, its state's dot in `edge`, the words in `fg`).
+    let _ = fg;
+    crate::pill_box(id).gap(px(6.)).cursor_pointer().hover(|d| d.text_color(T::t1()))
+        .child(div().flex_none().size(T::DOT_DS).rounded_full().bg(edge))
         .child(label.into())
 }

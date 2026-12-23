@@ -32,9 +32,9 @@ pub fn key(r_: &Row, z: f32) -> Key { Key { row: Row { x: 0., y: 0., h: 0., ..r_
 /// words would be cut (that idea is drawn as its div).
 #[allow(clippy::too_many_arguments)]
 fn chip(d: &mut Draw, mk: &mut Marks, x: Pixels, y: Pixels, kind: &str, text: &str, todo: i32, z: f32, window: &mut Window, cx: &App) -> Option<(Pixels, Pixels)> {
-    let fg = match kind { "link" => T::green(), "scope" => T::accent_hover(), "note" => T::text_secondary(), _ => T::text_muted() };
-    let bgc = match kind { "link" => T::green_dim(), "scope" => T::accent_dim(), _ => T::bg_tertiary() };
-    let icon = match kind { "link" | "missing" => Some(IconName::Link), "scope" => Some(IconName::Folder), "note" => Some(IconName::StickyNote), _ => None };
+    let fg = match kind { "link" => T::green(), "scope" => T::accent_hover(), "note" => T::text_secondary(), "unsaved" => T::red(), _ => T::text_muted() };
+    let bgc = match kind { "link" => T::green_dim(), "unsaved" => T::red_dim(), "scope" => T::accent_dim(), _ => T::bg_tertiary() };
+    let icon = match kind { "link" | "missing" => Some(IconName::Link), "scope" => Some(IconName::Folder), "note" => Some(IconName::StickyNote), "unsaved" => Some(IconName::RefreshCw), _ => None };
     let bw = if kind == "inherited" { px(1.) } else { px(0.) };
     let (padx, pady, gap, ic) = (r(T::SP_6 * z), r(px(1.) * z), r(T::SP_2 * z), r(T::ICON_SM * z));
     let t = Rc::new(Txt::shape(text, T::TEXT_11 * z, FontWeight::NORMAL, d.fade(fg), PHI, None, None, window, cx));
@@ -65,7 +65,8 @@ pub fn lay_idea(r_: &Row, z: f32, window: &mut Window, cx: &App) -> Option<Laid>
     if r_.lifted || r_.dim { d.opacity = Some(T::MINDMAP_O_FAINT); }
     let strong = r_.hit;
     let bw = if strong { px(2.) } else { px(1.) };
-    let border = if r_.pending { T::text_muted() } else if strong { T::accent() } else if r_.linked { T::green() } else if r_.root || r_.scoped { T::accent() } else { T::border() };
+    let sending = r_.pending && r_.unsaved.is_empty();
+    let border = if sending { T::text_muted() } else if strong { T::accent() } else if r_.linked { T::green() } else if r_.root || r_.scoped { T::accent() } else { T::border() };
     let w = r(T::MINDMAP_NODE * z);
     let (padx, pady, gap) = (r(T::SP_10 * z + px(1.)), r(T::SP_8 * z), r(T::SP_6 * z));
     let tw = (w - bw * 2. - padx * 2.).max(px(0.));
@@ -78,16 +79,19 @@ pub fn lay_idea(r_: &Row, z: f32, window: &mut Window, cx: &App) -> Option<Laid>
     mk.push((b(x0, y, tw, wh), SharedString::from(r_.text.clone()), false));
     d.text(words, point(x0, y));
     y += wh;
-    if !r_.chip.is_empty() || r_.notes > 0 {
+    if !r_.chip.is_empty() || r_.notes > 0 || !r_.unsaved.is_empty() {
         y += gap;
         let mut x = x0;
         let mut row_h = px(0.);
-        if !r_.chip.is_empty() {
+        if !r_.unsaved.is_empty() {
+            row_h = chip(&mut d, &mut mk, x, y, "unsaved", super::draw::UNSAVED, 0, z, window, cx)?.1;
+        }
+        if !r_.chip.is_empty() && r_.unsaved.is_empty() {
             let (cw, ch) = chip(&mut d, &mut mk, x, y, &r_.chip, &r_.chip_text, r_.todo, z, window, cx)?;
             x += cw + r(T::SP_4 * z);
             row_h = row_h.max(ch);
         }
-        if r_.notes > 0 {
+        if r_.notes > 0 && r_.unsaved.is_empty() {
             let t = format!("{} {}", r_.notes, if r_.notes == 1 { "note" } else { "notes" });
             let (_, ch) = chip(&mut d, &mut mk, x, y, "note", &t, 0, z, window, cx)?;
             row_h = row_h.max(ch);
@@ -107,7 +111,7 @@ pub fn lay_idea(r_: &Row, z: f32, window: &mut Window, cx: &App) -> Option<Laid>
         d.icon(if r_.collapsed { IconName::Plus } else { IconName::Minus }, b(fx + px(1.) + o, fy + px(1.) + o, ic, ic), T::text_secondary());
         d.border(b(fx, fy, fs, fs), fs / 2., px(1.), T::border());
     }
-    if r_.pending { d.dashed(b(px(0.), px(0.), w, h), radius, bw, border); } else { d.border(b(px(0.), px(0.), w, h), radius, bw, border); }
+    if sending { d.dashed(b(px(0.), px(0.), w, h), radius, bw, border); } else { d.border(b(px(0.), px(0.), w, h), radius, bw, border); }
     d.h = h;
     d.inner = h - bw * 2.;
     Some((Rc::new(d), Rc::new(mk)))

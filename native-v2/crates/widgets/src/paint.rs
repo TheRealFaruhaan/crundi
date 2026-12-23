@@ -19,7 +19,6 @@
 
 use crundi_theme::{IconName, T};
 use gpui::*;
-use gpui_component::ActiveTheme as _;
 use std::rc::Rc;
 
 /// A text shaped as GPUI's text element shapes it.
@@ -145,14 +144,12 @@ fn b(x: Pixels, y: Pixels, w: Pixels, h: Pixels) -> Bounds<Pixels> { Bounds { or
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Look { Default, Ghost, Primary }
 
-/// (background, text, border) of a look, from the theme's button colours.
-fn colors(look: Look, cx: &App) -> (Option<Background>, Hsla, Option<Hsla>) {
-    let th = cx.theme();
-    match look {
-        Look::Default => (Some(th.tokens.button.background), th.button_foreground, Some(th.input)),
-        Look::Ghost => (None, th.secondary_foreground, None),
-        Look::Primary => (Some(th.tokens.button_primary.background), th.button_primary_foreground, None),
-    }
+/// (background, text, border) of a look: the live buttons' (looks.rs).
+/// An icon-only ghost is the icon button (`t3`).
+fn colors(look: Look, icon_only: bool) -> (Option<Background>, Hsla, Option<Hsla>) {
+    let k = match look { Look::Default => crate::Kind::Default, Look::Primary => crate::Kind::Primary, Look::Ghost if icon_only => crate::Kind::Icon, Look::Ghost => crate::Kind::Ghost };
+    let (fill, fg, _, edge) = crate::looks::colours(k);
+    ((fill.a > 0.).then(|| fill.into()), fg, (edge.a > 0.).then_some(edge))
 }
 
 /// A button's label shaped as the button's (its size, weight, line height 1.25).
@@ -165,8 +162,9 @@ fn btn_label(t: &str, color: Hsla, window: &mut Window, cx: &App) -> Rc<Txt> {
 /// or `ICON_BTN`.
 #[allow(clippy::too_many_arguments)]
 pub fn button_at(d: &mut Draw, x: Pixels, y: Pixels, label: Option<&str>, icon: IconName, look: Look, window: &mut Window, cx: &App) -> Pixels {
-    let (bg, fg, border) = colors(look, cx);
-    let bw = if border.is_some() { px(1.) } else { px(0.) };
+    let (bg, fg, border) = colors(look, label.is_none());
+    // Every live button has a 1 px edge (transparent where the look has none).
+    let bw = px(1.);
     paint_button(d, x, y, label, icon, (bg, fg, border), bw, window, cx)
 }
 
@@ -220,57 +218,60 @@ fn paint_button(d: &mut Draw, x: Pixels, y: Pixels, label: Option<&str>, icon: I
 
 /// A button's width at rest (laid out without painting).
 pub fn button_w(label: Option<&str>, look: Look, window: &mut Window, cx: &App) -> Pixels {
-    width(label, if matches!(look, Look::Default) { px(1.) } else { px(0.) }, window, cx)
+    let _ = look;
+    width(label, px(1.), window, cx)
 }
 
 /// `w::check`'s box at rest at `at` (CHECK_BOX square), ticked when `on`.
 pub fn check_at(d: &mut Draw, at: Point<Pixels>, on: bool) -> Bounds<Pixels> {
-    let cb = b(at.x, at.y, T::CHECK_BOX, T::CHECK_BOX);
-    let (edge, fill) = if on { (T::accent(), T::accent()) } else { (T::text_muted(), T::bg()) };
-    d.bg(cb, T::R_CHIP, fill);
+    // DS › Check, as `w::check` draws it.
+    let cb = b(at.x, at.y, T::CHECKBOX, T::CHECKBOX);
+    let edge = if on { T::t1() } else { T::line_2() };
+    if on { d.bg(cb, T::R_KEY, T::t1()); }
     if on {
-        let s = T::CHECK_BOX - T::SP_2 * 2.;
-        let o = r((T::CHECK_BOX - px(2.) - s) / 2.);
-        d.icon(IconName::Check, b(at.x + px(1.) + o, at.y + px(1.) + o, s, s), T::white());
+        let s = T::IC_CHEV;
+        let o = r((T::CHECKBOX - px(2.) - s) / 2.);
+        d.icon(IconName::Check, b(at.x + px(1.) + o, at.y + px(1.) + o, s, s), T::bg0());
     }
-    d.border(cb, T::R_CHIP, px(1.), edge);
+    d.border(cb, T::R_KEY, px(1.), edge);
     cb
 }
 
 /// `w::count_badge` at rest at (x, y): returns its box.
 pub fn count_badge_at(d: &mut Draw, x: Pixels, y: Pixels, text: &str, window: &mut Window, cx: &App) -> Bounds<Pixels> {
-    let t = Rc::new(Txt::shape(text, T::TEXT_10, T::W_BOLD, d.fade(T::white()), PHI, None, None, window, cx));
-    let w = (t.w + T::SP_4 * 2.).max(T::SP_16);
-    let bb = b(x, y, w, T::SP_16);
-    d.bg(bb, T::R_PILL, T::accent());
+    // DS › Count badge, as `w::count_badge` draws it.
+    let t = Rc::new(Txt::shape_in(T::MONO_DS, text, T::TX_COUNT, T::W_500, d.fade(T::bg0()), PHI, None, None, window, cx));
+    let w = (t.w + T::S_1 * 2.).max(T::COUNT);
+    let bb = b(x, y, w, T::COUNT);
+    d.bg(bb, T::R_PILL, T::t1());
     let (tw, th) = (t.w, t.h);
-    d.text(t, point(x + r((w - tw) / 2.), y + r((T::SP_16 - th) / 2.)));
+    d.text(t, point(x + r((w - tw) / 2.), y + r((T::COUNT - th) / 2.)));
     bb
 }
 
 /// `w::icon_tag` at rest at (x, y) (its tone's colours): returns its box.
 #[allow(clippy::too_many_arguments)]
 pub fn icon_tag_at(d: &mut Draw, x: Pixels, y: Pixels, icon: IconName, text: &str, tone: &str, window: &mut Window, cx: &App) -> Bounds<Pixels> {
-    let (fg, bg) = crate::icon_tag::tone(tone);
-    let t = Rc::new(Txt::shape_in(T::MONO, text, T::TEXT_10, FontWeight::NORMAL, d.fade(fg), PHI, None, None, window, cx));
-    let h = t.h.max(T::ICON_SM);
-    let w = T::SP_8 * 2. + T::ICON_SM + T::SP_2 + t.w;
+    // DS › Tag with its icon, as `w::icon_tag` draws it.
+    let fg = crate::icon_tag::tone(tone);
+    let t = Rc::new(Txt::shape_in(T::MONO_DS, text, T::TX_SMALL, T::W_500, d.fade(fg), 1., None, None, window, cx));
+    let h = t.h.max(T::IC_CHEV) + T::S_05 * 2. + px(2.);
+    let w = px(1.) * 2. + T::S_1 * 2. + T::IC_CHEV + T::S_1 + t.w;
     let bb = b(x, y, w, h);
-    d.bg(bb, T::R_PILL, bg);
-    d.icon(icon, b(x + T::SP_8, y + r((h - T::ICON_SM) / 2.), T::ICON_SM, T::ICON_SM), fg);
+    d.icon(icon, b(x + px(1.) + T::S_1, y + r((h - T::IC_CHEV) / 2.), T::IC_CHEV, T::IC_CHEV), fg);
     let th = t.h;
-    d.text(t, point(x + T::SP_8 + T::ICON_SM + T::SP_2, y + r((h - th) / 2.)));
+    d.text(t, point(x + px(1.) + T::S_1 + T::IC_CHEV + T::S_1, y + r((h - th) / 2.)));
+    d.border(bb, T::R_KEY, px(1.), T::line_2());
     bb
 }
 
 /// A button at rest as a div (no focus, hover, tooltip or handlers: a row a
 /// scroll frame rebuilds, its live controls only under the pointer). The
 /// same box, colours, icon and label as the live control.
-pub fn lite_button(label: Option<SharedString>, icon: Option<IconName>, look: Look, cx: &App) -> AnyElement {
-    use gpui::prelude::FluentBuilder as _;
-    let (bg, fg, border) = colors(look, cx);
+pub fn lite_button(label: Option<SharedString>, icon: Option<IconName>, look: Look, _cx: &App) -> AnyElement {
+    let (bg, fg, border) = colors(look, label.is_none());
     let d = div().flex().flex_none().flex_shrink_0().items_center().justify_center().rounded(T::BTN_RADIUS).line_height(relative(1.25))
-        .bg(bg.unwrap_or(transparent_black().into())).text_color(fg).when_some(border, |d, b| d.border_1().border_color(b));
+        .bg(bg.unwrap_or(transparent_black().into())).text_color(fg).border_1().border_color(border.unwrap_or(transparent_black()));
     let content = div().flex().flex_row().size_full().min_w_0().overflow_hidden().whitespace_nowrap().items_center().justify_center().text_base().gap_2();
     match label {
         None => d.w(T::ICON_BTN).h(T::ICON_BTN).child(content.children(icon.map(|i| crate::icon_of(i, T::ICON_BTN_ICON)))).into_any_element(),

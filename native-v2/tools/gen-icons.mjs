@@ -61,6 +61,7 @@ function generate() {
   const names = Object.keys(all).sort();
   const map = JSON.parse(readFileSync(join(here, 'icon-map.json'), 'utf8'));
   delete map._note;
+  delete map._open;
   const cat = catalog();
   for (const [k, v] of Object.entries(map)) if (v !== null && !all[v]) throw new Error(`icon-map.json: ${k} -> ${v}, which is not a Crundi icon`);
   const svg = (n) => '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">' + all[n] + '</svg>';

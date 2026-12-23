@@ -97,7 +97,6 @@ crundi_shell::register(cx, Area::new("planning")
   theme's `syn_*` tokens), with no language label. Any area showing
   Claude's text in the web's way uses `core::webmd`, not a TextView.
 - **The shell's slots** (`crundi_shell::slots`): `register_top_item(cx, "approvals" | "chips", &entity, draw)` (the top bar's approvals button beside the connection badge; the panel chips after the spacer), `register_tab_badge(cx, tab, &entity, draw)` (a project-bar tab's badge: Secrets, Factories, Settings), `register_login_restore(cx, &entity, open, draw)` (the sign-in page's "Restore from a backup instead"; while open, `draw` gives the form the box shows in the setup form's place, titled "Restore from a backup", F158). Each slot redraws only its own piece when its entity notifies.
-- **Where things are, for Mini** (`crundi_shell::spots`, F101): a view that draws something Mini walks to calls `spots::begin(cx, group)` at the top of its render and puts `spots::spot(cx, group, name)` (a canvas, no layout) over it; `spots(cx).borrow().get(name)` gives its window bounds in handlers (a spot not drawn in its group's last render is gone). The shell's: `logo`, `usage:<wk|5h>[:fill]`, `approvals`, `tabbar`, `tab:<id>`, `tab-badge:<id>`, `sidebar:<input|->:<alias>`; the chat's: `composer|send|input|inrow|queue|sug|badge-cmd|badge-ag|pk-resume|pk-compact|pk-veil:<chat>`, and in the group `act:<chat>` the activity row `activity:<chat>` and its words `activity-w:<chat>` (F159). `spots::set_logo_away` empties the logo's head while Mini is out (the TopBar observes it); `spots::tabs` is the project bar's scroll (Mini hauls it).
 - **Pane heads** (`crundi_workbench::register_head(cx, prefix, KindHead)`): a kind's icon, its head buttons (`HeadButton::icon` / `text`, run through `on_action`), and per pane its tags and lock (`HeadExtra`: the chat tag, the plan pill, collaborator and factory tags, "Secrets for this chat"). The web's panel head is icon, title, the kind's buttons ("?" for the mind map), Refresh, pin, ×.
 - **The "+" menu** is the workbench's (`add-menu`); `add-pane <kind>` is its driver action.
 - **The drawer**: Desktop gives the shell its view
@@ -106,7 +105,7 @@ crundi_shell::register(cx, Area::new("planning")
   shows, its address field's focus included), beside the project area with
   the divider; `nav.set_drawer(open)`.
 - **The chat outside a workbench pane** (crundi_chat): `ChatPane::plain(store,
-  window, cx)` is a chat's log and box with no Mini and no spots (the
+  window, cx)` is a chat's log and box with no workbench pane round it (the
   factory panel's transcript, F169), placed with `body(cx)`;
   `log::media::reply_media(session, id, items, host, window, cx)` draws a
   session's stored media items as a chat's (Cru's replies, F149: `host` is
@@ -176,7 +175,7 @@ screen): `button`, `primary`, `danger`, `ghost`, `icon_button`,
 `menu_at` (the one ask layer, drawn once by the shell), `modal` /
 `modal_pinned` (the one modal layer, drawn once by the shell), `overlay_modal`,
 `overlay_dialog`, `dialog`, `modal_head`, `modal_foot`,
-`toast` (our own, the web's toast(): text only, no icon, the coloured left edge, under the top bar on the right, 3.5 s; one at a time), `divider`, `rule`, `tip` / `tooltip`, `send_button`,
+`toast` (DS › Toast: a `bg2` card, a check in `ok` or an alert in `bad` before a result, no coloured edge, under the top bar on the right, 3.5 s; one at a time), `divider`, `rule`, `tip` / `tooltip`, `send_button`,
 `stop_button`, `tone_button`, `square_button`, `suggest_row`,
 `queue_drawer`, `textarea` / `message_box`, `code_state` / `code_editor`,
 `spinner`, `shimmer`, `markdown`, `icon`, `brand_mark`, `cru_mark`,
@@ -191,6 +190,42 @@ button, its label inside: the composer's Enter switch), `status_line` /
 its head),
 `label_icon_button`, the chat's own controls (`chat_controls`: `log_jump`, `log_copy`, `call_mark`, `call_head`, `call_aside`, `call_card`, `agent_row`, `agent_list_row`, `dock_badge`, `pick_card`, `suggest_caption`, `suggest_bubble`, `id_link`, F159), `leaf_chip` / `leaf_act` (an empty pane's launch chips and actions), `launch_button` (the launcher's Empty Shell, UI Mode, Terminal and shields), `drag_ref` / `drag_ref_row` / `ref_target` / `ref_target_drag` / `edge_scroll` (dragging a reference, dropping one, scrolling at the edges while dragging), `layer` / `text_box` / `watch_focus` (paint layers: ARCHITECTURE.md),
 `number_input`, `date_input` (date, and date with time), `time_input`, `option_buttons` (the web's wrapping `.sm-seg`), `ReadOnly` / `readonly_box` (a URL or secret, selected whole on a click), `armed` (a danger button kept red), and `paint` (a row painted as one element: `Draw`, `Txt`, and the controls at rest: `button_at`, `check_at`, `count_badge_at`, `icon_tag_at`, `lite_button`).
+
+**Phase 8, round 2 (DS › Components; seen side by side with `/dev/style` in
+the gallery: `crundi-v2 --gallery` or `CRUNDI_GALLERY=1`, debug builds,
+`ui gallery <section>`, test/gallery.mjs).** Every button wears one look
+(`looks::look(b, Kind)`, `Kind::{Default, Primary, Ghost, Danger, Icon,
+IconOn, Open, Armed}`; `looks::div_look` for a box drawn as a `Div`). New:
+
+- `small_button(id, label, icon, kind)`: the 28 button, for toolbars and rows, so an old screen's bars do not swell.
+- `busy(id, words, kind, ctl)`: a button at work: off, our capped spinner and its words ("Saving…").
+- `disabled(b, off)`: off at 40%; the only way to turn a button off.
+- `row_icon_button(id, icon, tip)`: the 24 icon button in a row (a row's remove, its "…").
+- `icon_count(id, icon, n, tip, on)`: an icon button with a mono count (Secrets, 2).
+- `split_button(id, icon, tip, open, off, main, more, window, cx)`: two halves, the main action and a chevron that opens a menu under it (Send and Send later).
+- `search_field(state)`, `secret_field(state)` with `secret_state(state)`: the search box with its icon; a masked value with its eye.
+- `pill(id, label)`, `pill_box(id)`, `select_pill(id, icon, label, open)`: a 24 pill naming a thing; one that opens a menu (permission mode, model).
+- `plan_pill(id, state, label)`: a plan's pill with its dot (planning, proposed, executing).
+- `status_dot(tone, live)`: the 6 dot by tone (`ok`, `warn`, `bad`, `idle`, `parked`); `live` breathes, a working chat only.
+- `count(text)`: the Inbox's count badge. `tag(text, tone)` / `badge(text)`: the mono tag.
+- `ds_card(id, title, body, meta)`: the card on `bg2`, its body clamped to four lines. `row(id, icon, name, sub, value, on, small)`: the 32 row (28 small).
+- The one menu: `open_menu(cx, Placement::{Below(bounds), Beside(bounds), At(point)}, rows, MenuOpts { select, keyboard, opener, closed }, then(id))`, rows `MenuRow::item(id, label)` with `.icon .desc .value .key .on .danger .off .armed .sep`, `MenuRow::title / desc_line / group / note`; all its keys (arrows wrap, Home, End, Page, letters, Enter, Space, Esc, Tab) without moving the focus. `Anchor::of(id, window, cx)` + `.measure()` keeps a button's bounds to open it under. `menu_opener`, `menu_close`. `still_menu(id, rows, hi, ring)` draws the card in place, not open (a screen that shows a menu as it would open).
+- `form(window, cx, Form { title, intro, fields: [FormField::new(name, label, value).required().desc(..)], lose, more, ok, danger, cancel, wide }, submit(values, reply), gone(done))`: the dialog stays busy until `reply.done(window, cx)`, `reply.refused(reason, field, cx)` (under its field: the button stays off until its words change) or `reply.stale(title, intro, cx)` (asked again with "This changed since you were asked"). `Lose::file(mark, path, add, del)` and `Lose::commit(hash, subject)`: what is lost, 8 then "and N more". `leave(window, cx, words, then(go))`: "Leave this page?", Leave or Stay. `alert_line(text)`, `lose_list(rows, more)`.
+- `when(id, WhenKind::{Date, Time, DateTime}, value, WhenOpts { min, max, optional }, on_change(text))` with `.full()`: the date and time picker over `crundi_core::when` (held by scripts/fixtures/when.json); Esc keeps the old value. `date_input`, `time_input` and the new `datetime_input` draw it over their states.
+- `looks::ring(ground)`: the focus ring as a shadow, filled controls only; `looks::ring_box(radius)`: the same ring as an outline child, for any control.
+- `spinner(size)`: the DS ring (`.color()`, `.ring()`); `.icon(i)` keeps an old turning icon.
+
+Every answer and close of a dialog or menu runs in `cx.defer`, and an ask
+that replaces an open one tells the old one "cancelled" after the caller has
+returned (ask.rs tests). Retired, each now a thin call to its replacement
+(names and signatures kept): `success` = `primary`, `toggled` = `toggle`,
+`count_pill`, `chip`, `status_badge` (pill looks), `pill_button`,
+`quiet_pill`, `tone_pill`, `tone_outline`, `filter_chip`, `status_pill`
+(pill, tag and dot looks), `seg_tabs`, `segmented_icons`, `option_buttons`
+(the segmented look), `topbar_act` (the small button), `square_button`,
+`tone_button`, `send_button`, `arm_button`, `label_icon_button` (the one
+look), `menu_item` / `menu_panel` (the menu's item and card), `dropdown`,
+`dropdown_groups`, `pick_menu` (the one menu).
 
 - **Dialogs** (the web's): a press on the scrim closes a dialog, Esc does
   not (a dialog the web closes with Esc, such as Add project or a help sheet,

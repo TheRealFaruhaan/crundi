@@ -37,16 +37,35 @@ pub mod webmd;
 // Redesign phase 8: the pure rules the redesign's screens share with the web and Android, each held by the
 // fixture they pass (scripts/fixtures, read through `fixtures`).
 pub mod crop;
+pub mod cru_forms;
+pub mod cru_rings;
+pub mod day;
 pub mod days;
+pub mod files;
 #[cfg(test)]
 pub mod fixtures;
 pub mod fit;
+pub mod flow;
 pub mod folds;
 pub mod gauge;
+pub mod git_graph;
+pub mod git_lanes;
 pub mod homepool;
+pub mod hp_words;
 pub mod jump;
+pub mod nw_bind;
+pub mod nw_chart;
+pub mod nw_format;
+pub mod nw_graph;
+pub mod nw_layout;
+pub mod nw_names;
+pub mod nw_view;
 pub mod pace;
 pub mod parked;
+pub mod plain_text;
 pub mod project;
+pub mod sched_words;
 pub mod upload_error;
 pub mod usage_chart;
+pub mod when;
+pub mod workers;

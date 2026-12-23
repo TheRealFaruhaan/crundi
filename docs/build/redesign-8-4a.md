@@ -28,6 +28,8 @@ Numbered K, so they do not meet the numbers of deliveries 3 and 4b, written at t
 | **K6** | gpui-component 0.10 has a diff view of its own (`gpui_component::diff`) | Not used. It reads a patch as text; ours draws the server's parts (`parts=1`), with lines to choose, Stage on each change, and R7b's look. Delivery 2's `diff_view` stays for a chat's short diffs |
 | **K7** | The editor's columns are 208, canvas, 380. At the client's smallest window (800) the canvas keeps about 150, on the web too, which folds only on a phone | Under 900 of the tab's width the side panel lies over the canvas and closes with Esc. Small, and right for the web as well: if you agree, give the web the same rule, so the two stay alike. If not, the PC keeps three columns as the web does |
 
+**Ported on 24 Dec (e987cbfb):** `core/src/flow/{tree,model,route,words,tidy,live,replay}.rs`, `git_lanes.rs`, `git_graph.rs`. A moment's open questions and permissions come from `flow::replay::open_at` (K3). What the journal cannot say, and the replay therefore leaves out: the Director's own requests; whether a permission waited on the person or on a manager; a question asked before the first line the server sends. N5 builds on `flow/tree.rs`, N6 on the rest; neither is written again.
+
 ## 1. What is in it
 
 | Item | Where |
