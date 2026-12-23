@@ -1060,7 +1060,7 @@ mod gpui_tests {
     /// The project list as the shell has it: demo is named "Demo app".
     fn named(cx: &mut gpui::VisualTestContext) {
         cx.update(|_, cx| crundi_shell::stores(cx).projects.update(cx, |p, _| p.list = vec![crundi_shell::projects::Project {
-            alias: "demo".into(), name: "Demo app".into(), icon: String::new(), dot: "", heart: None, sched: false, factory: None,
+            alias: "demo".into(), name: "Demo app".into(), icon: String::new(), facts: Default::default(), dot: "", heart: None, sched: false, factory: None,
         }]));
     }
     fn sent(f: &testkit::Fake) -> Vec<String> { f.posts("/api/collaborators").iter().map(|b| b["action"].as_str().unwrap_or("").to_string()).collect() }

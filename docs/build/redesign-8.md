@@ -321,6 +321,12 @@ Web to match: W 5362 to 5760 (one header, "…", pin, full screen), 4270 to 4830
 
 The PC client tells the server that somebody is there (the web's `reportPresence`): new `shell/src/presence.rs`, no look, sent on the person's own input and never by a timer that runs while he is away.
 
+### 9.2 Added to N2 on 24 Dec
+
+- `redesign-8-windows.md` section 1.
+- `Workbench::full(&self) -> Option<&str>`, so Git's poll rests while another panel is full screen (`git/poll.rs` `on_screen` asks it).
+- The launcher redraws about 18 times a second while a terminal cannot start (seen by PC builder 1, node-pty missing): the busy look is still, or ends.
+
 ## 10. P1b: around the tabs
 
 | Screen | States | Web to match | DS |
