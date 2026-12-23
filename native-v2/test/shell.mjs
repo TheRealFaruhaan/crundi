@@ -136,6 +136,56 @@ s = await until('back: connected, a moment of green', (s) => s.conn?.badge === '
 await snap('topbar-back');
 await until('then no line', (s) => s.conn?.line === 'Off', 4000);
 void r1; void rr;
+// This device offline (P2a's signal): the drop says so and the line stands still, in red; the
+// network back, it is trying again; back, the dot's tooltip and popover name the server (W 2787, 2800).
+const host = new URL(SERVER).host;
+await ui('conn-offline', 'true'); await ui('conn-link', 'false');
+await until('offline: "Offline", "This device is offline.", the line still', (s) => s.conn?.word === 'Offline' && s.conn?.dotTip === 'This device is offline.' && s.conn?.line === 'Offline' && s.conn?.pop?.[0] === `Not connected to ${host}`, 4000);
+await ui('conn-offline', 'false');
+await until('the network back: reconnecting, the sweep again', (s) => s.conn?.word === 'Reconnecting' && s.conn?.line === 'On' && s.conn?.pop?.[0] === `Reconnecting to ${host}`, 3000);
+await ui('conn-link', 'true');
+await until('back: "Connected to <host>" in the tooltip and the popover', (s) => s.conn?.word === 'Connected' && s.conn?.dotTip === `Connected to ${host}` && s.conn?.pop?.[0] === `Connected to ${host}`, 3000);
+await until('then no line again', (s) => s.conn?.line === 'Off', 4000);
+
+// The meters' model (8.2): worked out when a sample comes, never by a clock.
+s = await state();
+ok('the meters before a good sample: "Usage unavailable"', /^Usage unavailable/.test(s.meters?.title || ''), s.meters);
+const at = (ms) => new Date(Date.now() + ms).toISOString();
+await ui('usage-sample', JSON.stringify({ ok: true, fetchedAt: new Date().toISOString(),
+  fiveHour: { utilization: 40, resetsAt: at(2.5 * 3600e3) }, week: { utilization: 70, resetsAt: at(3 * 86400e3) } }));
+s = await until('a sample: 10 under on the five hours, 13 ahead on the week, the reset', (s) => s.meters?.five?.word === '10 under' && s.meters?.week?.word === '13 ahead' && /^2d 23h|^3d 0h/.test(s.meters?.week?.reset || ''), 3000);
+ok('its label and sentence', s?.meters?.label === 'Usage: 5 hours 40%, 10 under pace, week 70%, 13 ahead of pace' && /Updated just now$/.test(s?.meters?.title || ''), s?.meters);
+await ui('usage-sample', JSON.stringify({ ok: false, error: 'status 429' }));
+s = await until('a failed refresh: last known, its reason', (s) => s.meters?.stale && /Last known: the live refresh failed, status 429/.test(s.meters.title), 3000);
+
+// Somebody is there (presence.rs): told on the socket with the open project.
+await until('presence: online, the open project sent', (s) => s.presence?.online && s.presence?.sent?.project === 'demo', 5000);
+
+// The rail's line, one rule (project::facts).
+s = await state();
+ok('the rail item\'s tooltip is its whole line', s.rail?.find((r) => r.alias === 'demo')?.line === 'Demo', s.rail);
+
+// The jump list's model (8.4): empty, a query, Enter goes and becomes recent.
+await ui('jump');
+s = await until('the jump list opens (its model; the view comes with the controls)', (s) => s.jump?.open && s.jump.query === '', 3000);
+await ui('jump-query', 'thi');
+s = await until('a query: the project and nothing else', (s) => s.jump?.lines?.some((l) => l.group === 'Projects' && l.title === 'Third'), 3000);
+await ui('jump-query', 'zzz');
+await until('nothing found says so', (s) => s.jump?.nothing === 'Nothing matches \u201czzz\u201d', 3000);
+await ui('jump-query', 'third');
+await ui('jump-enter');
+s = await until('Enter: Third open, the list closed, Third recent', (s) => s.projectName === 'Third' && !s.jump?.open && s.jump?.recent?.[0] === 'j:third', 3000);
+await ui('jump');
+s = await until('reopened empty: Recent first', (s) => s.jump?.open && s.jump.lines?.[0]?.head === 'Recent' && s.jump.lines?.[1]?.id === 'j:third', 3000);
+await ui('jump-query', 'sett');
+await ui('jump-step', '1'); await ui('jump-step', '-1');
+await ui('jump-enter');
+await until('a tab: Settings', (s) => s.tab === 'settings' && !s.jump?.open, 3000);
+await ui('tab', 'workbench');
+await ui('select-project', 'demo');
+await until('back on Demo', (s) => s.projectName === 'Demo');
+// (The switches above settle: the tabs' badges and the project's data arrive.)
+await sleep(2500);
 
 // Idle: nothing redraws.
 await sleep(800);

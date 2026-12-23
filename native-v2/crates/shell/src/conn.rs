@@ -6,8 +6,9 @@
 //! after 9 s more the tooltip says it is the network or the server. Back,
 //! the badge says "connected" (no tooltip) and the line is green for a
 //! moment (1.6 s, fading in its second half). Before the first connection
-//! it says "disconnected". (The web's "offline", this device having no
-//! network, has no signal on the desktop: the native client never shows it.)
+//! it says "disconnected". While it is shown and this device has no network
+//! (P2a's network signal, `Event::Network`), it says "This device is offline."
+//! and the line stands still in red (the web's reconnPaint, `is-off`).
 //!
 //! `Conn` is the state (the shell's store, driven by the session's
 //! `online`); `ConnBadge` and `ReconnLine` are cached leaves of their own
@@ -26,10 +27,10 @@ pub const SLOW_AFTER: Duration = Duration::from_millis(9000);
 pub const BACK_FOR: Duration = Duration::from_millis(1700);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum Badge { #[default] Disconnected, Connected, Reconnecting, Slow }
+pub enum Badge { #[default] Disconnected, Connected, Reconnecting, Slow, Offline }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum Line { #[default] Off, On, Back }
+pub enum Line { #[default] Off, On, Back, Offline }
 
 #[derive(Default)]
 pub struct Conn {
@@ -38,6 +39,8 @@ pub struct Conn {
     /// The link was up once this session (the web's appReady + a socket).
     up_once: bool,
     online: bool,
+    /// This device has no network (P2a's network signal).
+    device_offline: bool,
     /// Bumped on every change of the link: a pending timer of an older one does nothing.
     epoch: u64,
 }
@@ -73,9 +76,27 @@ impl Conn {
             }
         } else if self.up_once {
             self.after(SHOW_AFTER, cx, |c, cx| {
-                c.set(Badge::Reconnecting, Line::On, cx);
-                c.after(SLOW_AFTER, cx, |c, cx| c.set(Badge::Slow, Line::On, cx));
+                c.paint(false, cx);
+                c.after(SLOW_AFTER, cx, |c, cx| c.paint(true, cx));
             });
+        }
+    }
+
+    /// The drop shown (reconnPaint): offline first, else trying, else slow.
+    fn paint(&mut self, slow: bool, cx: &mut Context<Self>) {
+        if self.device_offline { self.set(Badge::Offline, Line::Offline, cx) }
+        else if slow { self.set(Badge::Slow, Line::On, cx) }
+        else { self.set(Badge::Reconnecting, Line::On, cx) }
+    }
+
+    /// This device's network went or came back: a drop that is shown says so.
+    pub fn set_offline(&mut self, offline: bool, cx: &mut Context<Self>) {
+        if self.device_offline == offline { return; }
+        self.device_offline = offline;
+        match self.badge {
+            Badge::Reconnecting | Badge::Offline => self.paint(false, cx),
+            Badge::Slow if offline => self.paint(true, cx),
+            _ => {}
         }
     }
 
@@ -87,6 +108,37 @@ impl Conn {
         self.set(Badge::Disconnected, Line::Off, cx);
     }
 
+    /// The dot's word and tone (the web's shlSetConn: "Connected", "Reconnecting", "Offline").
+    pub fn word(&self) -> (&'static str, &'static str) {
+        match self.badge {
+            Badge::Connected => ("Connected", "ok"),
+            Badge::Reconnecting | Badge::Slow => ("Reconnecting", "warn"),
+            Badge::Offline | Badge::Disconnected => ("Offline", "bad"),
+        }
+    }
+
+    /// The dot's tooltip: "Connected to <host>" when up, else what the line says.
+    pub fn tip(&self, host: &str) -> String {
+        match self.badge {
+            Badge::Connected => format!("Connected to {host}"),
+            Badge::Reconnecting => "Reconnecting".into(),
+            Badge::Slow => "Still trying. Crundi may be restarting, or the network may be down.".into(),
+            Badge::Offline => "This device is offline.".into(),
+            Badge::Disconnected => format!("Not connected to {host}"),
+        }
+    }
+
+    /// What the connection's popover says (shlConnRows): the server, then
+    /// Telegram's state where a bot is set up (not to a collaborator).
+    pub fn pop_rows(&self, host: &str, tg: Option<&(bool, bool, String)>, collab: bool) -> Vec<String> {
+        let (word, _) = self.word();
+        let mut rows = vec![format!("{}{host}", match word { "Connected" => "Connected to ", "Reconnecting" => "Reconnecting to ", _ => "Not connected to " })];
+        if let Some((configured, connected, name)) = tg.filter(|_| !collab) {
+            if *configured { rows.push(if *connected { format!("Telegram: @{}", if name.is_empty() { "bot" } else { name }) } else { "Telegram: offline".into() }); }
+        }
+        rows
+    }
+
     /// The badge's text, tone and tooltip.
     pub fn badge_look(&self) -> (&'static str, w::PillTone, &'static str) {
         match self.badge {
@@ -94,6 +146,7 @@ impl Conn {
             Badge::Connected => ("connected", w::PillTone::Connected, ""),
             Badge::Reconnecting => ("reconnecting", w::PillTone::Reconnecting, "Reconnecting"),
             Badge::Slow => ("reconnecting", w::PillTone::Reconnecting, "Still trying. Crundi may be restarting, or the network may be down."),
+            Badge::Offline => ("offline", w::PillTone::Disconnected, "This device is offline."),
         }
     }
 }
@@ -156,6 +209,8 @@ impl Render for ReconnLine {
                 .with_animation("reconn-sweep", Animation::new(Duration::from_millis(1400)).repeat().with_max_fps(T::ANIM_FPS).with_easing(ease_in_out),
                     |d, t| d.left(relative(-0.4 + 1.4 * t)))).into_any_element(),
             // reconnBack: opaque for half of 1.6 s, then fading out.
+            // This device is offline: still, in red (is-off).
+            Line::Offline => root.child(div().absolute().inset_0().bg(T::red())).into_any_element(),
             Line::Back => root.child(div().absolute().inset_0().bg(T::green())
                 .with_animation("reconn-back", Animation::new(Duration::from_millis(1600)).with_max_fps(T::ANIM_FPS),
                     |d, t| d.opacity(if t < 0.5 { 1.0 } else { 2.0 * (1.0 - t) }))).into_any_element(),
@@ -190,6 +245,28 @@ mod tests {
         assert_eq!(c.read_with(cx, |c, _| (c.badge, c.line)), (Badge::Connected, Line::Back));
         cx.executor().advance_clock(BACK_FOR * 2);
         assert_eq!(c.read_with(cx, |c, _| c.line), Line::Off);
+    }
+
+    #[gpui::test]
+    fn this_device_offline_is_said_and_the_line_stands_still(cx: &mut TestAppContext) {
+        let c = cx.new(|_| Conn::default());
+        c.update(cx, |c, cx| c.link(true, cx));
+        assert_eq!(c.read_with(cx, |c, _| (c.word(), c.tip("crundi.example"))), (("Connected", "ok"), "Connected to crundi.example".to_string()));
+        // Offline while connected changes nothing yet; the drop then says offline, not reconnecting.
+        c.update(cx, |c, cx| { c.set_offline(true, cx); c.link(false, cx); });
+        assert_eq!(c.read_with(cx, |c, _| c.badge), Badge::Connected);
+        cx.executor().advance_clock(SHOW_AFTER * 2);
+        assert_eq!(c.read_with(cx, |c, _| (c.badge, c.line, c.word().0)), (Badge::Offline, Line::Offline, "Offline"));
+        assert_eq!(c.read_with(cx, |c, _| c.tip("h")), "This device is offline.");
+        cx.executor().advance_clock(SLOW_AFTER);
+        assert_eq!(c.read_with(cx, |c, _| c.badge), Badge::Offline);
+        // The network back: still trying, the sweep again.
+        c.update(cx, |c, cx| c.set_offline(false, cx));
+        assert_eq!(c.read_with(cx, |c, _| (c.badge, c.line)), (Badge::Reconnecting, Line::On));
+        assert_eq!(c.read_with(cx, |c, _| c.pop_rows("h", Some(&(true, false, String::new())), false)), vec!["Reconnecting to h".to_string(), "Telegram: offline".into()]);
+        assert_eq!(c.read_with(cx, |c, _| c.pop_rows("h", Some(&(true, true, "bot1".into())), true)), vec!["Reconnecting to h".to_string()]);
+        c.update(cx, |c, cx| c.link(true, cx));
+        assert_eq!(c.read_with(cx, |c, _| c.pop_rows("h", Some(&(true, true, "bot1".into())), false)), vec!["Connected to h".to_string(), "Telegram: @bot1".into()]);
     }
 
     #[gpui::test]

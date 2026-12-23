@@ -9,6 +9,13 @@ use gpui::{prelude::FluentBuilder as _, *};
 /// its "widgets" is the Panels tab).
 pub const COLLAB_HIDDEN_TABS: &[&str] = &["git", "secrets", "schedule", "docker", "homepool", "info", "settings", "panels", "factories"];
 
+/// The tabs the bar has now, in its order (with no project only the global
+/// ones; Docker where installed; fewer for a collaborator): the bar, its fold
+/// into More and the jump list's Tabs read the same list.
+pub fn available(project_open: bool, docker: Option<bool>, collab: bool) -> Vec<&'static str> {
+    TABS.iter().map(|t| t.0).filter(|id| crate::nav::tab_shown(id, project_open, docker) && !(collab && COLLAB_HIDDEN_TABS.contains(id))).collect()
+}
+
 /// A tab's tooltip (its title in the web's .tab-bar).
 pub fn tab_title(id: &str, label: &'static str) -> &'static str {
     match id {

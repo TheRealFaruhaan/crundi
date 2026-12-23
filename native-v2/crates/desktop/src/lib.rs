@@ -105,6 +105,8 @@ static WAKE: std::sync::OnceLock<futures::channel::mpsc::UnboundedSender<()>> = 
 pub fn init(cx: &mut App) {
     // What a crash left switched off on the desktop (the kid lock's) comes back.
     kidlock::restore_left_over();
+    // The kid screen and the PC lock: nobody is there (the shell's presence report).
+    crundi_shell::presence::register_away(cx, |_| cru_kid::on() || pclock::on());
     // Electron's settings taken over (once) before anything reads its own;
     // the edition, local mode and its server; the worker.
     local::init(cx);

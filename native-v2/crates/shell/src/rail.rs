@@ -86,7 +86,7 @@ impl Sidebar {
 }
 
 /// "a/b" → "a%2Fb": a project's alias in a path.
-fn enc(s: &str) -> String {
+pub(crate) fn enc(s: &str) -> String {
     s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
 
@@ -159,7 +159,7 @@ impl Render for Sidebar {
             list = list.child(div().id(("project", i)).relative().cursor_pointer().when(is_dragged, |d| d.opacity(0.4)).child(row)
                 // Where it was drawn: the drag's targets.
                 .child(canvas(move |b, _, _| rows.borrow_mut().push((a2.clone(), b)), |_, _, _, _| {}).absolute().inset_0())
-                .tooltip(w::tooltip(pr.name.clone()))
+                .tooltip(w::tooltip(pr.line()))
                 .on_mouse_down(MouseButton::Left, cx.listener({ let alias = pr.alias.clone(); move |this, e: &MouseDownEvent, _, _| {
                     this.drag = Some(Drag { alias: alias.clone(), from: e.position.y, active: false, target: None });
                 } }))

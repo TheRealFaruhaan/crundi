@@ -135,6 +135,9 @@ impl Shell {
             let to = window.focus_lost_restore_target(cx).unwrap_or_else(|| this.root_focus.clone());
             window.focus(&to, cx);
         }));
+        // Somebody is there: the window's focus (presence.rs).
+        subs.push(cx.observe_window_activation(window, |_, window, cx| crate::presence::set_focused(window.is_window_active(), cx)));
+        crate::presence::set_focused(window.is_window_active(), cx);
         cx.set_global(ShellHandle(cx.entity().downgrade()));
         Shell { stores, top, side, bar, sign_in, widths, tabs: HashMap::new(), missing: HashMap::new(), drawer: None, modal, ask, dragging: false, press: BarPress::default(), overlays: cx.try_global::<crate::Overlays>().map(|o| o.0.clone()).unwrap_or_default(), top_overlays: cx.try_global::<crate::TopOverlays>().map(|o| o.0.clone()).unwrap_or_default(), notices: crate::notices::layer(cx), root_focus: cx.focus_handle(), ptt_held: false, seen_focus: None, lay, _subs: subs }
     }
@@ -213,7 +216,12 @@ impl Render for Shell {
             .child(div().absolute().size_0().track_focus(&self.root_focus))
             // Every move of the pointer, for the tips: one pressed stays away
             // until the pointer has left its element (w::tip, F213).
-            .child(canvas(|_, _, _| {}, |_, _, window, _| window.on_mouse_event(|_: &MouseMoveEvent, phase, _, _| if phase == DispatchPhase::Capture { w::tip::pointer_moved(); })).absolute().size_0());
+            .child(canvas(|_, _, _| {}, |_, _, window, _| {
+                window.on_mouse_event(|_: &MouseMoveEvent, phase, _, cx| if phase == DispatchPhase::Capture { w::tip::pointer_moved(); crate::presence::note_input(cx); });
+                // Somebody is there (presence.rs): a press or the wheel, noted as a time.
+                window.on_mouse_event(|_: &MouseDownEvent, phase, _, cx| if phase == DispatchPhase::Capture { crate::presence::note_input(cx); });
+                window.on_mouse_event(|_: &ScrollEvent, phase, _, cx| if phase == DispatchPhase::Capture { crate::presence::note_input(cx); });
+            }).absolute().size_0());
         let l = self.lay.clone();
         if !l.signed_in || l.server_over {
             return root.child(self.sign_in.clone().cached(StyleRefinement::default().size_full()))
@@ -265,6 +273,7 @@ impl Render for Shell {
             // opens listening (or stops talking); let go, what was heard goes (Desktop's actions).
             // Settings may be waiting for the next key to become the shortcut.
             .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                crate::presence::note_input(cx);
                 if crate::ptt::capture(cx, &e.keystroke) { cx.stop_propagation(); return; }
                 if crate::ptt::matches(&crate::ptt::get(), &e.keystroke) {
                     cx.stop_propagation();
@@ -299,16 +308,34 @@ pub fn driver_state(stores: &Stores, cx: &App) -> Value {
     let s = stores.session.read(cx);
     let u = stores.usage.read(cx);
     json!({
-        "conn": c.map(|c| { let (label, _, tip) = c.badge_look(); json!({ "badge": label, "tip": tip, "line": format!("{:?}", c.line) }) }),
+        "conn": c.map(|c| { let (label, _, tip) = c.badge_look(); let host = s.api.as_ref().map(|a| host_of(a.base())).unwrap_or_default();
+            json!({ "badge": label, "tip": tip, "line": format!("{:?}", c.line), "word": c.word().0, "tone": c.word().1, "dotTip": c.tip(&host), "pop": c.pop_rows(&host, u.tg.as_ref(), p.collaborator()) }) }),
+        // The meters' model (8.2): the pair, its sentence and label.
+        "meters": meters_props(&u.meters),
+        "presence": crate::presence::props(cx),
+        "jump": crate::jump::props(cx),
         "tgBadge": tg_badge(&u.tg).map(|t| t.0),
         "projectName": if p.open.is_empty() { "No project".to_string() } else { p.open_name() },
         "role": p.role, "mode": p.mode,
         "rows": p.list.iter().map(|x| json!({ "alias": x.alias, "heart": x.heart.map(|h| json!([h.0, h.1])), "heartTip": x.heart_tip(), "sched": x.sched, "factory": x.factory_tip() })).collect::<Vec<_>>(),
+        // The rail's items as project::facts says them: the dot and the whole line (its tooltip).
+        "rail": p.list.iter().map(|x| json!({ "alias": x.alias, "dot": x.dot, "line": x.line() })).collect::<Vec<_>>(),
         "signin": { "setupRequired": s.setup_required, "enrol": s.enrol.is_some(), "enrolSecret": s.enrol.as_ref().map(|e| e.0.clone()), "collab": s.collab, "bootSlow": s.boot_slow, "serverOver": s.server_over, "serverNote": s.server_note,
             "rects": crate::signin::rects(),
             "prompt": crate::signin::prompt(s.setup_required, s.offer_telegram, s.offer_google, s.offer_github, s.offer_password) },
         "localScreen": local_props(cx),
     })
+}
+
+fn meters_props(m: &crate::usage::Meters) -> Value {
+    let side = |x: &Option<crate::usage::Meter>| x.as_ref().map(|x| json!({ "label": x.label, "used": x.model.used, "word": x.model.word, "reset": x.model.reset, "ahead": x.model.ahead, "known": x.model.known }));
+    json!({ "five": side(&m.five), "week": side(&m.week), "unavailable": m.unavailable, "stale": m.stale, "title": m.title, "label": m.label })
+}
+
+/// "crundi.example:4000" from "https://crundi.example:4000/" (the web's location.host).
+pub(crate) fn host_of(base: &str) -> String {
+    let rest = base.split_once("://").map(|(_, r)| r).unwrap_or(base);
+    rest.split('/').next().unwrap_or("").to_string()
 }
 
 /// Local mode's screens, for the driver: what the window shows of it.

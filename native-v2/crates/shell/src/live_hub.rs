@@ -33,6 +33,8 @@ fn route(stores: &Stores, batch: Vec<Event>, cx: &mut App) {
             Event::SignedOut => { stores.session.update(cx, |s, cx| s.sign_out("Your sign-in ended. Sign in again.", cx)); return; }
             Event::Connected(on) => { let on = *on; stores.session.update(cx, |s, cx| s.set_online(on, cx)); }
             Event::Usage(u) => { let u = u.clone(); stores.usage.update(cx, |s, cx| s.set_usage(u, cx)); }
+            // This device's network (P2a's signal): the connection's words.
+            Event::Network { offline } => { let off = *offline; crate::conn::conn(cx).update(cx, |c, cx| c.set_offline(off, cx)); }
             // Only the last state of the batch matters (each is the whole state).
             Event::State(v) => state = Some(v),
             _ => {}

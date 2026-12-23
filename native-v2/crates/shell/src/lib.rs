@@ -7,11 +7,15 @@
 
 pub mod conn;
 pub mod lifecycle;
+// The jump list's data (Ctrl K).
+pub mod jump;
 pub mod live_hub;
 // Local mode (the all-in-one's own server): its state, client.json, its screens.
 pub mod local;
 pub mod local_ui;
 pub mod nav;
+// Somebody is there (the web's reportPresence).
+pub mod presence;
 pub mod projects;
 // The projects sidebar (the rail).
 mod rail;
@@ -22,7 +26,7 @@ pub mod session;
 mod signin;
 pub mod slots;
 // The tabs (the project bar).
-mod tabs;
+pub(crate) mod tabs;
 // The top bar's leaves.
 mod top;
 pub mod usage;
@@ -214,6 +218,8 @@ pub fn init(cx: &mut App) -> Stores {
                 cx.set_global(Hub(Some(hub)));
             }
             for a in registry::list(cx) { if let Some(f) = &a.on_signed_in { f(&s, cx); } }
+            // This device's network as it is now (then P2a's signal, live_hub).
+            if let Some(off) = s.session.read(cx).live().map(|l| l.offline()) { conn::conn(cx).update(cx, |c, cx| c.set_offline(off, cx)); }
             load_projects(&s, cx);
             // The project mode: in "single" a project cannot be removed (it is a folder).
             call(cx, |api| api.get("/api/projects/config"), {
@@ -244,7 +250,7 @@ pub fn init(cx: &mut App) -> Stores {
     }).detach();
     // The connection badge and line follow the live link.
     let c = conn::conn(cx);
-    cx.observe(&stores.session, move |s, cx| { let on = s.read(cx).online; c.update(cx, |c, cx| c.link(on, cx)); }).detach();
+    cx.observe(&stores.session, move |s, cx| { let on = s.read(cx).online; c.update(cx, |c, cx| c.link(on, cx)); presence::set_online(on, cx); }).detach();
     // The driver's look at the shell's own parts, and its sign-in actions.
     register(cx, Area::new("shell")
         .state(|stores, _, cx| views::driver_state(stores, cx))
@@ -284,6 +290,16 @@ pub fn init(cx: &mut App) -> Stores {
                     }
                 }
                 "conn-link" => { let c = conn::conn(cx); c.update(cx, |c, cx| c.link(a(0) == "true", cx)) }
+                // This device's network, as P2a's signal would say it.
+                // A usage sample, as the server's `usage` event brings it.
+                "usage-sample" => { let v: Value = serde_json::from_str(&a(0)).unwrap_or(Value::Null); stores.usage.update(cx, |u, cx| u.set_usage(v, cx)) }
+                "conn-offline" => { let c = conn::conn(cx); c.update(cx, |c, cx| c.set_offline(a(0) == "true", cx)) }
+                // The jump list's model (its view draws it): open or close, type, Up/Down, Enter.
+                "jump" => jump::toggle(stores, cx),
+                "jump-query" => { let j = jump::jump(cx); j.update(cx, |j, cx| j.set_query(&a(0), cx)) }
+                "jump-step" => { let d = a(0).parse().unwrap_or(1); let j = jump::jump(cx); j.update(cx, |j, cx| j.step(d, cx)) }
+                "jump-enter" => { let j = jump::jump(cx); if let Some(it) = j.update(cx, |j, cx| j.choose(cx)) { jump::go(stores, &it, window, cx); } }
+                "jump-close" => { let j = jump::jump(cx); j.update(cx, |j, cx| j.close(cx)) }
                 "remove-project" => {
                     let n = stores.projects.read(cx).list.iter().find(|p| p.alias == a(0)).map(|p| p.name.clone()).unwrap_or_else(|| a(0));
                     rail::remove_project(stores, a(0), n, window, cx)
@@ -302,6 +318,7 @@ pub fn init(cx: &mut App) -> Stores {
     let s = stores.clone();
     cx.subscribe(&stores.projects, move |_, e: &ProjectPicked, cx| {
         let (alias, s) = (e.0.clone(), s.clone());
+        presence::set_project(&alias, cx);
         cx.defer(move |cx| for a in registry::list(cx) { if let Some(f) = &a.on_project { f(&s, &alias, cx); } });
     }).detach();
     stores
