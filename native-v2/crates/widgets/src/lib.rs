@@ -105,6 +105,29 @@ pub mod head_tag; pub use head_tag::{head_label_button, head_tag, state_badge, H
 pub mod title_input; pub use title_input::title_input;
 pub mod chat_controls; pub use chat_controls::{agent_list_row, agent_row, call_aside, call_card, call_head, call_mark, dock_badge, id_link, log_copy, log_jump, pick_card, suggest_bubble, suggest_caption};
 
+// The page parts (docs/build/redesign-8.md 6.3, redesign-8-4a.md 4, redesign-8-4b.md 4).
+mod sizes;
+pub mod part; pub use part::{act, ico, mono, words, Act, Show, Words};
+pub mod elapsed; pub use elapsed::elapsed;
+pub mod lrow; pub use lrow::{lrow, LRow};
+pub mod row2; pub use row2::{row2, Row2};
+pub mod sect; pub use sect::{sect, Sect};
+pub mod stat; pub use stat::{stat, stats, Stat};
+pub mod notice; pub use notice::{failed, not_loaded, notice, LoadError, Notice, Tone};
+pub mod empty_state; pub use empty_state::{empty_state, EmptyState};
+pub mod crumbs; pub use crumbs::{bar_meta, bar_space, crumb, crumb_here, crumbs, page_bar, Crumb};
+pub mod meter_line; pub use meter_line::{meter_line, meter_steps};
+pub mod list_card; pub use list_card::{card_row, list_card, CardRow, ListCard};
+pub mod set_row; pub use set_row::{set_row, SetRow};
+pub mod sel_text; pub use sel_text::{sel_text, SelText};
+pub mod copy; pub use copy::{copy_button, copy_text};
+pub mod kv; pub use kv::{kv, kv_row, Kv};
+pub mod log_buf; pub use log_buf::{LineKind, LogBuf, LogLine};
+pub mod log_view; pub use log_view::{log_view, output_box, LogPane, LogView, OutputBox};
+pub mod tree; pub use tree::{tree_row, Tree, TreeKind, TreeRow, TreeState};
+pub mod view_page; pub use view_page::{leave_if, view_page, Dirty, PageWidth, ViewPage};
+pub mod cols; pub use cols::{cols, cols_beside, Cols};
+
 // ─── Buttons ───
 //
 // DS › Components, Button, Small button, Icon button: every button wears
