@@ -92,13 +92,17 @@ fn a_token_count_never_reaches_the_canvas(cx: &mut TestAppContext) {
     run["usage"] = json!({ "turns": 3, "costUsd": 0.75, "chats": 1 });
     next(run.clone(), &[], cx);
     assert_eq!(told.take(cx), ["facts", "figures"]);
-    // Someone hands off: the canvas is news then, and the connection stays
-    // marked through the next count.
+    // Someone hands off: the canvas is news then, and once more when the
+    // mark on the connection just taken goes, with the next change.
     run["history"].as_array_mut().unwrap().push(json!({ "type": "handoff", "nodeId": "w", "by": "e1", "summary": "Built" }));
+    run["tokens"][0]["nodeId"] = json!("m");
     next(run.clone(), &[event(2)], cx);
     let t = told.take(cx);
     assert!(t.contains(&"canvas") && t.contains(&"timeline"), "{t:?}");
     run["usage"]["turns"] = json!(4);
+    next(run.clone(), &[], cx);
+    assert_eq!(told.take(cx), ["canvas", "facts", "figures"]);
+    run["usage"]["turns"] = json!(5);
     next(run, &[], cx);
     assert_eq!(told.take(cx), ["facts", "figures"]);
 }

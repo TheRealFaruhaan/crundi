@@ -1666,7 +1666,7 @@ fn top_view(ed: &Top, _: &mut parts::P, _: &mut Window, _: &mut Context<parts::P
     let show_status = !phone || ed.save == "conflict" || ed.save == "error";
     let status = div().id("e-status").text_size(T::TEXT_11).text_color(save_c).child(format!("{}{}", ed.save_label, if ed.draft { " · draft" } else { "" }));
     let status = w::tip(status, if ed.draft { "Saved as a draft: fix the problems to run it" } else { "" });
-    let top = div().flex().flex_none().items_center().gap(T::SP_6).px(T::SP_8).h(T::CONTROL + T::SP_10).bg(T::bg_secondary()).border_b_1().border_color(T::border())
+    let top = div().w_full().flex().flex_none().items_center().gap(T::SP_6).px(T::SP_8).h(T::CONTROL + T::SP_10).bg(T::bg_secondary()).border_b_1().border_color(T::border())
         .child(w::icon_button("e-back", IconName::ArrowLeft, "Back").on_click(a0("e-back")))
         // .ff-name: the factory's settings.
         .child(w::ghost("e-name", if ed.name.is_empty() { "Untitled factory".to_string() } else { ed.name.clone() }).tooltip("Factory settings").on_click(a0("e-settings")))

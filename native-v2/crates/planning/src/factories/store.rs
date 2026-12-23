@@ -84,7 +84,8 @@ impl<T: PartialEq + 'static> Leaf<T> {
     /// Placed over all the room its parent gives.
     pub fn full(this: &Entity<Self>) -> AnyElement { this.clone().cached(StyleRefinement::default().size_full()).into_any_element() }
 
-    /// Placed at a fixed height, as wide as its parent.
+    /// Placed at a fixed height, as wide as its parent. (Its root says
+    /// `w_full`: a view's root is not stretched to the room it is given.)
     pub fn row(this: &Entity<Self>, h: Pixels) -> AnyElement { this.clone().cached(StyleRefinement::default().w_full().h(h).flex_none()).into_any_element() }
 
     /// Placed as wide as its parent and as high as what it shows.

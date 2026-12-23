@@ -414,11 +414,7 @@ pub fn build(cx: &mut App) {
     let counts = edge_counts(&f, &seq, &active_ids);
     let finished = if live { !run.get("outcome").map(|o| o.is_null()).unwrap_or(true) } else { truthy(&rec["state"]["outcome"]) };
     let prev = with(cx, |v| std::mem::replace(&mut v.counts, counts.clone()));
-    // The connections just taken stay marked until another one is (a change
-    // elsewhere, a token count, is no news to the canvas).
-    let pulse: HashSet<String> = if prev == counts { with(cx, |v| v.pulse.clone()) } else {
-        counts.iter().filter(|(k2, c)| **c > prev.get(*k2).copied().unwrap_or(0) && !prev.is_empty()).map(|(k2, _)| k2.clone()).collect()
-    };
+    let pulse: HashSet<String> = counts.iter().filter(|(k2, c)| **c > prev.get(*k2).copied().unwrap_or(0) && !prev.is_empty()).map(|(k2, _)| k2.clone()).collect();
     let lanes = model::lanes(&f);
     let rect_of: HashMap<String, Rect> = rects.iter().cloned().collect();
     let mut out_edges: Vec<Edge> = vec![];
@@ -1320,7 +1316,7 @@ fn timeline_pane(l: &Shared<Vec<Tl>>, _: &mut parts::P, _: &mut Window, _: &mut 
 /// The replay bar (.ff-replay): step back, the track, step forward, where.
 fn replay(u: &Replay, _: &mut parts::P, _: &mut Window, _: &mut Context<parts::P>) -> AnyElement {
     let (nn, total) = (u.at, u.events);
-    div().flex().flex_none().items_center().gap(T::SP_8).px(T::SP_8).h(T::CONTROL + T::SP_8).bg(T::bg_secondary()).border_t_1().border_color(T::border())
+    div().w_full().flex().flex_none().items_center().gap(T::SP_8).px(T::SP_8).h(T::CONTROL + T::SP_8).bg(T::bg_secondary()).border_t_1().border_color(T::border())
         .child(w::disabled(w::icon_button("v-back1", IconName::Undo2, "Step back"), nn <= 1).on_click(a("v-at", (nn - 1).max(1).to_string(), String::new())))
         .child(w::slider("v-track", 1.0, total.max(1) as f32, 1.0, nn.max(1) as f32, false, |v, _, cx| fact("v-at", &(v.round() as i32).to_string(), "", cx)))
         .child(w::disabled(w::icon_button("v-fwd1", IconName::Redo2, "Step forward"), u.live).on_click(a("v-at", (nn + 1).to_string(), String::new())))
