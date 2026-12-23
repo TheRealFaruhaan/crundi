@@ -655,7 +655,7 @@ fn middle(text: impl Into<SharedString>) -> Div {
 fn list_failed(id: &str, key: &str, why: &str, again: bool) -> AnyElement {
     let k = key.to_string();
     let err = if why == "Not supported by this server" { w::LoadError::Missing } else { w::LoadError::Said(crundi_core::reach::reason_of(why).into()) };
-    w::not_loaded(sid(format!("{id}-{key}")), "the notes", &err, Some(Rc::new(move |_: &mut Window, cx: &mut App| super::retry_list(&k, cx))), again)
+    w::not_loaded(sid(format!("{id}-{key}")), "the notes", &err, Some(Rc::new(move |_: &mut Window, cx: &mut App| super::retry_list(&k, cx)))).name("notes").again(again).into_any_element()
 }
 
 fn list_msg(text: impl Into<SharedString>) -> Div {
