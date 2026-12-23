@@ -11,6 +11,13 @@ Sources: the change request; card `1d6f7686f1e40b21` with its 15 todos; the 17 P
 
 ### 0.1 For the owner
 
+**Owner, 23 Dec: yes to all**, and on GPU frames:
+
+- **O1**: measure only where a fix depends on it (Cru's slow wake, the browser's lag, before and after). No comparison with Electron, no time budgets in tests.
+- **O2**: five deliveries, in the order of section 1.
+- **O3**: the Director pushes **only the run's branch**, so CI builds and tests all three systems. Never `dev`, a tag or a release.
+- **O4, GPU frames (32b245c3): on Linux, Windows and macOS**, each falling back to today's path when the import fails. Linux is tested on the PC. Windows is tested to work, not for speed, in the VM on the PC (ssh and browser); the VM takes the PC's memory, so it is booted for the test and shut down after, with no build or test run beside it: `tools/pc-win.sh <command>` does all of that. macOS needs no test: it must build in CI.
+
 | # | Question | Recommendation |
 | --- | --- | --- |
 | **O1** | Four cards ask for measuring (GPU frames: probes, a comparison with Electron; Cru's wake: a budget test; cached projects: memory and switch times; Windows first start: times). Your rule for the redesign is no performance testing | Keep your rule. Build the improvements, check in review that nothing is redrawn while idle and that work is done once, and you judge speed in the try. Tick the measuring todos as "by the owner's rule". Tests that ask whether something *works* (the picture arrives, the CPU path takes over) stay |
@@ -362,7 +369,7 @@ Headless with GPUI's `TestAppContext`, or pure; run on the PC with `tools/pc-bui
 | Tests on the PC and CI on three systems | 11.1; CI by O3 |
 | UAT green, then the owner's try | On his PC, from the delivery's build |
 
-Windows: the spinners (69a19e4d) are checked by CI's Windows job, and run-or-not in the VM when no build runs.
+Windows: the spinners (69a19e4d) and the delivery's other Windows items are checked by CI's Windows job and, on CI's Windows build, in the VM through `tools/pc-win.sh` (0.1, O4): one visit for everything, late in the delivery.
 
 ## 12. Build order and builds
 
