@@ -105,6 +105,40 @@ pub mod head_tag; pub use head_tag::{head_label_button, head_tag, state_badge, H
 pub mod title_input; pub use title_input::title_input;
 pub mod chat_controls; pub use chat_controls::{agent_list_row, agent_row, call_aside, call_card, call_head, call_mark, dock_badge, id_link, log_copy, log_jump, pick_card, suggest_bubble, suggest_caption};
 
+// The page parts (docs/build/redesign-8.md 6.3, redesign-8-4a.md 4, redesign-8-4b.md 4).
+mod sizes;
+pub mod part; pub use part::{act, ico, mono, words, Act, Show, Words};
+pub mod elapsed; pub use elapsed::elapsed;
+pub mod lrow; pub use lrow::{lrow, LRow};
+pub mod row2; pub use row2::{row2, Row2};
+pub mod sect; pub use sect::{sect, Sect};
+pub mod stat; pub use stat::{stat, stats, Stat};
+pub mod notice; pub use notice::{failed, not_loaded, notice, LoadError, Notice, Tone};
+pub mod empty_state; pub use empty_state::{empty_state, EmptyState};
+pub mod crumbs; pub use crumbs::{bar_meta, bar_space, crumb, crumb_here, crumbs, page_bar, Crumb};
+pub mod meter_line; pub use meter_line::{meter_line, meter_steps};
+pub mod list_card; pub use list_card::{card_row, list_card, CardLine, CardRow, ListCard};
+pub mod set_row; pub use set_row::{set_row, SetRow};
+pub mod sel_text; pub use sel_text::{sel_text, SelText};
+pub mod copy; pub use copy::{copy_button, copy_text};
+pub mod kv; pub use kv::{kv, kv_row, Kv};
+pub mod log_buf; pub use log_buf::{LineKind, LogBuf, LogLine};
+pub mod log_view; pub use log_view::{log_view, output_box, LogPane, LogView, OutputBox};
+pub mod tree; pub use tree::{tree_row, Tree, TreeKind, TreeRow, TreeState};
+pub mod view_page; pub use view_page::{leave_if, view_page, Dirty, PageWidth, ViewPage};
+pub mod cols; pub use cols::{cols, cols_beside, Cols};
+pub mod drop_mark; pub use drop_mark::{drop_into, drop_mark, drop_rect, paint_drop, Drop};
+pub mod foot_band; pub use foot_band::{band_narrow, foot_band, FootBand};
+pub mod split_pane; pub use split_pane::{split_at, split_pane, SplitPane};
+pub mod code_view; pub use code_view::{code_ready, code_text, code_view, CodeTint, CodeView};
+pub mod code_row; pub use code_row::{code_row, CodeCache, CodeKind, CodeLine, CodeLook, CodeRow};
+pub mod issues_pill; pub use issues_pill::{issue_words, issues_pill};
+pub mod zoom_view; pub use zoom_view::{Zoom, ZoomView};
+pub mod watch; pub use watch::{watch, Asked, Watch};
+pub mod figure; pub use figure::{figure, figure_line, Fig, Figure};
+pub mod row_menu; pub use row_menu::{cannot, is_menu_key, row_menu, RowMenu};
+pub mod tile_grid; pub use tile_grid::{tile, tile_grid, tile_h, Tile, TileGrid, TileLook};
+
 // ─── Buttons ───
 //
 // DS › Components, Button, Small button, Icon button: every button wears
