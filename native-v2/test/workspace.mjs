@@ -140,6 +140,29 @@ if (win) {
   t.check('the file on disk changed', readFileSync(join(P, 'src/lib.rs'), 'utf8').includes('a + b + 0'));
   await T.until('then Save is off again', (s) => !W(s).wins.find((w) => w.id === win.id)?.dirty);
 
+  // Changed on disk while it is edited: the window says so, a save asks
+  // before writing over it, Read it again takes the disk's (asked first).
+  const savedText = readFileSync(join(P, 'src/lib.rs'), 'utf8');
+  await act('win-edit', String(win.id), 'mine, typed here\n');
+  await T.until('typed: Save is on', (s) => W(s).wins.find((w) => w.id === win.id)?.dirty);
+  writeFileSync(join(P, 'src/lib.rs'), 'theirs, written on disk\n');
+  await act('win-recheck', String(win.id));
+  await T.until('the window says it changed on disk', (s) => W(s).wins.find((w) => w.id === win.id)?.changed);
+  await snap('editor-changed-on-disk');
+  await act('win-save', String(win.id), '');
+  await T.until('a save asks before writing over it', (s) => s.dialog?.title === 'Save over a newer lib.rs?' && s.dialog.danger && s.dialog.ok === 'Save over it');
+  await T.ui('dialog-answer', 'false');
+  await t.sleep(500);
+  t.check('Cancel: the disk keeps its own', readFileSync(join(P, 'src/lib.rs'), 'utf8') === 'theirs, written on disk\n');
+  t.check('…and the window its words', W(await T.state()).wins.find((w) => w.id === win.id)?.dirty);
+  await act('win-read-again', String(win.id));
+  await T.until('Read it again asks first', (s) => s.dialog?.title === 'Discard your changes?' && s.dialog.danger);
+  await T.ui('dialog-answer', 'true');
+  await T.until('the disk\'s text in the window, nothing to save', (s) => { const w = W(s).wins.find((x) => x.id === win.id); return w && !w.dirty && !w.changed && w.lines === 2; });
+  writeFileSync(join(P, 'src/lib.rs'), savedText);
+  await act('win-recheck', String(win.id));
+  await T.until('put back as it was', (s) => { const w = W(s).wins.find((x) => x.id === win.id); return w && !w.dirty && w.lines === 4; });
+
   // The windows: dragged by the header (with the pointer, as a person
   // does), the Arrange bar shows while dragging and a moment after; snap
   // to the left half, resize by the corner, expand, arrange.
