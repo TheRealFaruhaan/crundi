@@ -57,7 +57,7 @@ fn letter(status: &str) -> (&'static str, Hsla, &'static str) {
     }
 }
 /// A path's last part and its folder.
-fn parts(p: &str) -> (&str, &str) { p.trim_end_matches('/').rsplit_once('/').map_or((p, ""), |(d, n)| (n, d)) }
+fn parts(p: &str) -> (&str, &str) { let p = p.trim_end_matches('/'); p.rsplit_once('/').map_or((p, ""), |(d, n)| (n, d)) }
 /// What stands after a file's name: where it is, and what it was called.
 fn place(f: &Changed) -> String {
     let dir = parts(&f.file).1;
@@ -464,4 +464,18 @@ pub fn driver(a: &[String], window: &mut Window, cx: &mut App) -> Value {
         "repos": st.list.iter().flat_map(|l| &l.repos).map(|r| json!({ "repo": r.repo, "branch": r.head.branch, "files": r.counts.files, "stashes": r.stashes })).collect::<Vec<_>>(),
         "ops": st.ops.iter().map(|o| json!([o.act, o.state, o.said])).collect::<Vec<_>>(),
         "refs": st.refs(&repo).and_then(|r| r.held.as_ref()).map(|r| json!({ "branches": r.branches.iter().map(|b| b.name.clone()).collect::<Vec<_>>(), "tags": r.tags.len() })) })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core::prelude::v1::test;
+
+    #[test]
+    fn what_a_file_says() {
+        let f = |file: &str, from: Option<&str>| Changed::read(&json!({ "file": file, "from": from, "status": "renamed" }));
+        assert_eq!((place(&f("src/a.js", None)), place(&f("a.js", None))), ("src".into(), String::new()));
+        assert_eq!((place(&f("docs/new.md", Some("docs/old.md"))), place(&f("new.md", Some("old.md")))), ("was old.md, docs".into(), "was old.md".into()));
+        assert_eq!((letter("added").0, letter("renamed").0, letter("what").0, parts("lib/").0), ("A", "R", "M", "lib"));
+    }
 }

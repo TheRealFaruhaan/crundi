@@ -642,15 +642,18 @@ pub fn open(q: Question, submit: Submit, change: Option<Change>, cx: &mut App) {
     crate::with_window(cx, move |window, cx| {
         let width = if q.wide { T::FORM_W_WIDE } else if q.form { T::FORM_W } else { T::ASK_W };
         let back = window.focused(cx);
+        let q_first = q.fields.first().filter(|_| q.form).map(|f| f.name);
         let sheet = cx.new(|cx| Sheet::new(q, submit, change, window, cx));
         let first = sheet.read(cx).first(cx);
-        let layer = sheet.downgrade();
+        let (layer, s2) = (sheet.downgrade(), sheet.clone());
         LAST.with(|l| *l.borrow_mut() = layer.clone());
         w::modal(window, cx, width, sheet.into(), move |window, cx| {
             let _ = layer.update(cx, |s, _| s.gone = true);
             if let Some(b) = &back { window.focus(b, cx); }
         });
         window.focus(&first, cx);
+        // What a first field holds is chosen: a letter takes its place.
+        if let Some(Input::Text(e)) = q_first.and_then(|n| s2.read(cx).boxes.get(n)) { e.clone().update(cx, |e, cx| e.select_all(window, cx)); }
     });
 }
 /// For the driver: the question that is open, or Null.
@@ -853,5 +856,151 @@ impl Render for Sheet {
             .child(div().flex().flex_col().gap(T::S_3).px(T::S_3).py(T::S_1).when(!self.alert.is_empty(), |d| d.child(w::alert_line(self.alert.clone()))).children(top).children(says).children(fields))
             .child(foot);
         div().id("git-ask").w_full().on_key_down(cx.listener(|s, e: &KeyDownEvent, _, cx| if e.keystroke.key == "escape" { cx.stop_propagation(); s.close(cx); })).child(body).focus_trap("git-ask-trap", &self.focus)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use super::super::store::tests::filled;
+    use crate::git::diff::web::{fixture, run as web};
+    use core::prelude::v1::test;
+
+    fn text(q: &Question) -> Vec<String> {
+        q.says.iter().map(|s| match s { Say::Words(w) => w.to_string(), Say::Lose(l, more) => format!("{} rows, {} {}, {more} more", l.len(), l[0].mark, l[0].name) }).collect()
+    }
+
+    /// The server's own words, in its order: what it does, the commits, the files, the note.
+    #[test]
+    fn a_preview_as_a_question() {
+        let p = &fixture("preview-reset")["preview"];
+        let q = asked(p);
+        assert_eq!((q.title.as_ref(), q.ok.as_ref(), q.danger, q.icon.is_some()), ("Reset dev to 02d568f?", "Reset and discard", true, true));
+        assert_eq!(text(&q), ["2 commits leave dev and your changes to 7 files are lost", "2 rows, ad5ed50 Ignore the helper, 0 more", "7 rows, R docs/new name.md, 0 more", "1 of these commits is on no other branch"]);
+        let m = json!({ "body": "3 commits come into dev", "note": "This will conflict", "commits": [{ "hash": "0123456789", "subject": "One" }], "moreCommits": 2, "conflicts": [{ "file": "a.js", "status": "conflicted" }] });
+        let q = Question { says: merge_says(&m), ..Default::default() };
+        assert_eq!(text(&q), ["3 commits come into dev", "1 rows, 0123456 One, 2 more", "This will conflict", "1 rows, ! a.js, 0 more"]);
+    }
+
+    /// Which names git takes, as the web's own check has it.
+    #[test]
+    fn names_as_the_web_checks_them() {
+        let names = ["fix/login", "a b", "a~1", "a^", "a:b", "a?", "a*", "a[b", "a\\b", "-a", "a..b", "a.lock", "a/", "a.locked", "é", " a ", "a-", "/a", "", "a\u{a0}b"];
+        let path = json!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../app/vendor/crundi-git.js"));
+        let js = format!(r#"input.map(eval('(' + /var NAME_CHECK = (function[\s\S]*?\}});/.exec(require('fs').readFileSync({path}, 'utf8'))[1] + ')'))"#);
+        let mine: Vec<Value> = names.iter().map(|n| json!(bad_name(n))).collect();
+        if let Some(w) = web(&js, &json!(names)) { assert_eq!(json!(mine), w); }
+        assert_eq!((bad_name("fix/login"), bad_name("a b").is_empty()), ("", false));
+    }
+
+    #[test]
+    fn what_is_said_and_in_which_order() {
+        assert_eq!(merge_message("feature/x", "main", false), "Merge branch 'feature/x'");
+        assert_eq!(merge_message("origin/x", "dev", true), "Merge remote-tracking branch 'origin/x' into dev");
+        assert_eq!(merge_message("0123abc", "dev", false), "Merge commit '0123abc' into dev");
+        let row = |h: &str| Rc::new(GraphRow { hash: h.into(), ..Default::default() });
+        let graph = [row("new"), row("mid"), row("old")];
+        assert_eq!(oldest_first(vec![graph[0].clone(), graph[2].clone(), graph[1].clone()], &graph), ["old", "mid", "new"]);
+        let two = GraphRow { short: "abc".into(), parents: vec!["1111111aa".into(), "2222222bb".into()], ..Default::default() };
+        let Is::Tiles(t) = side_of(&two, "Revert").fields.remove(0).is else { panic!() };
+        assert_eq!((t[0].2.as_str(), t[1].2.as_str()), ("First parent 1111111: what the merge brought in is taken out", "Second parent 2222222: what the other side lacked is taken out"));
+    }
+
+    struct Win(AnyView);
+    impl Render for Win { fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement { div().size_full().child(self.0.clone()).child(w::modal_layer(cx)).child(w::ask_layer(cx)).child(super::super::branches::layer(cx)) } }
+    fn window<'a>(cx: &'a mut TestAppContext) -> (At, &'a mut VisualTestContext) {
+        cx.update(|cx| { gpui_component::init(cx); crundi_theme::init(cx); w::init(cx); crundi_shell::init(cx); });
+        let store = cx.update(|cx| cx.new(|_| filled(json!([]), |_| {})));
+        let (_, cx) = cx.add_window_view(|_, cx| { let v = cx.new(|_| gpui::Empty); Win(v.into()) });
+        cx.simulate_resize(size(px(1000.), px(700.)));
+        cx.update(|window, _| window.activate_window());
+        cx.run_until_parked();
+        (At { store, repo: String::new(), place: Default::default(), pass: Rc::new(|_, _, _| {}), failed: None }, cx)
+    }
+    fn sheet(cx: &mut VisualTestContext) -> Value { cx.run_until_parked(); cx.update(|_, cx| props(cx)) }
+
+    /// A form starts in its field, holds its yes until the words do, and Esc closes it alone.
+    #[gpui::test]
+    fn a_form_by_the_keys(cx: &mut TestAppContext) {
+        let (at, cx) = window(cx);
+        let got: Rc<RefCell<Vec<Vals>>> = Rc::default();
+        let g = got.clone();
+        let q = || Question { title: "Rename dev".into(), ok: "Rename".into(), fields: vec![Field::text("to", "New name", "dev", "").name_of_git().not("dev"), Field::check("also", "Also", true, "")], form: true, ..Default::default() };
+        let a2 = at.clone();
+        cx.update(|_, cx| form(&a2, q(), move |_, v, _| g.borrow_mut().push(v.clone()), cx));
+        assert_eq!((sheet(cx)["waits"].as_bool(), got.borrow().len()), (Some(true), 0));
+        cx.simulate_keystrokes("enter");
+        assert!(got.borrow().is_empty(), "that is its name now");
+        cx.simulate_input("x");
+        assert_eq!(sheet(cx)["vals"]["to"], "x");
+        cx.simulate_keystrokes("enter");
+        assert!(sheet(cx).is_null());
+        assert_eq!((got.borrow()[0].get("to"), got.borrow()[0].on("also")), ("x".into(), true));
+        cx.update(|_, cx| form(&at, q(), |_, _, _| panic!("closed, not answered"), cx));
+        assert!(!sheet(cx).is_null());
+        cx.simulate_keystrokes("escape");
+        assert!(sheet(cx).is_null());
+    }
+
+    /// A question starts on Cancel; another in its place says that it changed, keeps the choice, and goes back to Cancel.
+    #[gpui::test]
+    fn a_question_that_changed(cx: &mut TestAppContext) {
+        let (_, cx) = window(cx);
+        let got: Rc<RefCell<Vec<(Answer, Hand)>>> = Rc::default();
+        let (g, seen) = (got.clone(), Rc::new(RefCell::new(vec![])));
+        let s2 = seen.clone();
+        let q = Question { top: vec![reset_modes("dev", "02d568f")], ..asked(&fixture("preview-reset")["preview"]) };
+        let change: Change = Rc::new(move |n, v, _, _| s2.borrow_mut().push((n, v.get(n))));
+        let q2 = q.clone();
+        cx.update(|_, cx| open(q2, Rc::new(move |a, _, h, _| g.borrow_mut().push((a, h))), Some(change.clone()), cx));
+        assert_eq!(sheet(cx)["vals"]["mode"], "mixed");
+        // (A button is pressed when the key comes up.)
+        cx.simulate_keystrokes("enter");
+        cx.simulate_event(KeyUpEvent { keystroke: Keystroke::parse("enter").unwrap() });
+        assert!(sheet(cx).is_null() && got.borrow().is_empty(), "Enter is Cancel: nothing is lost by it");
+
+        let g = got.clone();
+        cx.update(|_, cx| open(q, Rc::new(move |a, _, h, _| g.borrow_mut().push((a, h))), Some(change), cx));
+        sheet(cx);
+        let s = LAST.with(|l| l.borrow().upgrade()).unwrap();
+        cx.update(|window, cx| { let f = s.read(cx).foci["mode"].clone(); window.focus(&f, cx) });
+        cx.simulate_keystrokes("right");
+        assert_eq!((sheet(cx)["vals"]["mode"].as_str(), seen.borrow().as_slice()), (Some("hard"), [("mode", "hard".to_string())].as_slice()));
+        s.update(cx, |s, cx| { s.answer(Answer::Yes, cx); s.answer(Answer::Yes, cx) });
+        assert_eq!((sheet(cx)["busy"].as_bool(), got.borrow().len()), (Some(true), 1), "once");
+        cx.simulate_keystrokes("escape");
+        assert!(!sheet(cx).is_null(), "not while it works");
+        let h = got.borrow()[0].1.clone();
+        cx.update(|_, cx| h.draw(asked(&fixture("do-stale")["preview"]), true, cx));
+        let now = sheet(cx);
+        assert_eq!((now["title"].as_str(), now["alert"].as_str(), now["busy"].as_bool(), now["vals"]["mode"].as_str()), (Some("Discard your changes to 2 files?"), Some(w::form::STALE), Some(false), Some("hard")));
+        cx.update(|window, cx| assert!(s.read(cx).no.is_focused(window)));
+        cx.update(|_, cx| h.close(cx));
+        assert!(sheet(cx).is_null());
+        cx.update(|_, cx| h.refuse("late".into(), cx));
+        assert!(sheet(cx).is_null());
+    }
+
+    /// The branches: what a word finds, a new one first, the keys over them, one in another folder not taken.
+    #[gpui::test]
+    fn the_branches_by_the_keys(cx: &mut TestAppContext) {
+        let (at, cx) = window(cx);
+        let refs = at.store.read_with(cx, |s, _| s.refs("").unwrap().held.clone().unwrap());
+        cx.update(|window, cx| {
+            // (No server here: nothing is asked again.)
+            let v = cx.new(|cx| super::super::branches::Branches::new(at, window, cx));
+            let f = v.read(cx).focus(cx);
+            super::super::branches::pop(Bounds::default(), v.into(), &f, window, cx);
+        });
+        cx.run_until_parked();
+        assert!(cx.update(|_, cx| super::super::branches::pop_open(cx)));
+        cx.simulate_input("nothing like it");
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        assert!(cx.update(|_, cx| super::super::branches::pop_open(cx)), "a name git does not take: it stays");
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+        assert!(!cx.update(|_, cx| super::super::branches::pop_open(cx)));
+        assert!(refs.branches.len() > 1);
     }
 }

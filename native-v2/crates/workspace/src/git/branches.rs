@@ -129,12 +129,13 @@ pub fn open(at: &At, window: &mut Window, cx: &mut App) {
     let place = at.place;
     { let r = at.repo.clone(); GitStore::run(&at.store, cx, |s| s.read_refs(&r)); }
     let v = cx.new(|cx| Branches::new(at, window, cx));
-    let f = v.read(cx).find.focus_handle(cx);
+    let f = v.read(cx).focus(cx);
     pop(place, v.into(), &f, window, cx);
 }
 
 impl Branches {
-    fn new(at: At, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub(super) fn focus(&self, cx: &App) -> FocusHandle { self.find.focus_handle(cx) }
+    pub(super) fn new(at: At, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let find = cx.new(|cx| w::InputState::new(window, cx).placeholder("Find a branch, or name a new one"));
         let subs = vec![
             cx.subscribe(&at.store, |v: &mut Branches, _, n: &News, cx| if n.repo == v.at.repo && matches!(n.kind, Kind::Refs | Kind::Repos) { v.derive(cx); cx.notify(); }),
@@ -374,5 +375,29 @@ impl Render for Remotes {
                 .child(w::button("git-remotes-done", "Done").track_focus(&self.focus).on_click(|_, window, cx| window.defer(cx, |window, cx| w::close_dialog(window, cx))))
                 .when(some, |d| d.child(w::disabled(w::icon_label_button("git-remotes-all", IconName::RefreshCw, fetch_all(self.refs.remotes.len())), off.is_some()).on_click(fetch(String::new(), true)))))
             .focus_trap("git-remotes-trap", &self.trap)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::git::diff::web::fixture;
+    use core::prelude::v1::test;
+
+    #[test]
+    fn what_a_word_finds() {
+        let r = Refs::read(&fixture("refs"));
+        let say = |t: &str| rows(&r, t).into_iter().map(|r| match r { Row::Create(n) => format!("+{n}"), Row::CreateAt(_) => "+at".into(), Row::Group(g) => g, Row::Branch(b) => format!("{}{}", b.name, if b.current || b.worktree.is_none() { "" } else { " (away)" }), Row::Remote(_, b) => b.name }).collect::<Vec<_>>();
+        let all = say("");
+        assert_eq!(all.iter().filter(|r| r.starts_with('+')).count(), 0);
+        assert!(all.iter().any(|r| r == "fix/login (away)"), "{all:?}");
+        let i = all.iter().position(|r| r == "On origin only");
+        // Those with a branch of this folder's own are not said twice.
+        if let Some(i) = i { assert!(all[i + 1..].iter().all(|r| r.starts_with("origin/"))); }
+        assert_eq!(say(" fix/login ").iter().filter(|r| r.starts_with('+')).count(), 0, "it is there: no new one");
+        let some = say("LOGIN");
+        assert_eq!((some[0].as_str(), some[1].as_str(), some[2].as_str()), ("+LOGIN", "+at", "fix/login (away)"));
+        assert!(!rows(&r, "").iter().find(|r| matches!(r, Row::Branch(b) if b.name == "fix/login")).unwrap().takes());
+        assert_eq!((fetch_all(1), fetch_all(2), fetch_all(3)), ("Fetch and prune", "Fetch both and prune", "Fetch all and prune"));
     }
 }
