@@ -19,7 +19,8 @@ const OUT = fileURLToPath(new URL('../../screens/redesign-8/1/', import.meta.url
 // (key, the block's id on /dev/style): gallery.rs SECTIONS.
 const BLOCKS = [['button', 'c-button'], ['ib', 'c-ib'], ['split', 'c-split'], ['pill', 'c-pill'], ['seg', 'c-seg'], ['field', 'c-field'], ['kbd', 'c-kbd'],
   ['switch', 'c-switch'], ['check', 'p-check'], ['menu', 'c-menu'], ['select', 'p-select'], ['card', 'c-card'], ['row', 'c-row'], ['tag', 'p-tag'],
-  ['dot', 'c-dot'], ['count', 'c-count'], ['ask', 'p-ask'], ['form', 'p-form'], ['toast', 'c-toast'], ['when', 'pg-when']];
+  ['dot', 'c-dot'], ['count', 'c-count'], ['ask', 'p-ask'], ['form', 'p-form'], ['toast', 'c-toast'], ['when', 'pg-when'],
+  ['meters', 'c-meters'], ['panel', 'c-panel'], ['rail', 'c-rail'], ['jump', 'c-jump'], ['crop', 'c-crop'], ['conn', 'c-conn'], ['mark', 'c-crumark']];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const profile = mkdtempSync(join(tmpdir(), 'crundi-style-shots-'));

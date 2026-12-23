@@ -49,6 +49,11 @@ pub struct Session {
     /// `pending` until Continue.
     pub enrol: Option<(String, String)>,
     pending: Option<SignedIn>,
+    /// The person's sign-out has been through `before_leaving`.
+    leave_ok: bool,
+    /// Who is signed in: "owner", "collab:<name>" or "unknown:<n>" (the
+    /// server could not say: nobody else). "" signed out.
+    pub who: String,
     /// The collaborator's way in is shown instead of the owner's ("I was
     /// invited to a project").
     pub collab: bool,
@@ -124,8 +129,9 @@ impl Session {
             let _ = this.update(cx, |s, cx| if s.step == Step::Boot && !s.boot_slow { s.boot_slow = true; cx.notify(); });
         }).detach();
         self.busy(true, "", cx);
-        let (base, token, username) = (saved.server.clone(), saved.refresh_token.clone(), saved.username.clone());
-        Self::run(cx, move || api::refresh(&base, &token).map(|tokens| SignedIn { base, tokens, username }), |s, r, cx| match r {
+        // (The saved name and who it is hold for the saved login alone.)
+        let (base, token, username, who) = (saved.server.clone(), saved.refresh_token.clone(), saved.username.clone(), saved.who.clone());
+        Self::run(cx, move || api::refresh(&base, &token).map(|tokens| SignedIn { base, tokens, username, who }), |s, r, cx| match r {
             Ok(si) => { s.busy(false, "", cx); s.start_session(si, cx); }
             Err(_) => {
                 store::update(|s| s.refresh_token.clear());
@@ -206,7 +212,7 @@ impl Session {
         Self::run(cx, move || {
             let v = api::open_call(&base, "POST", "/api/auth/local", Some(&serde_json::json!({ "key": key })))?;
             let tokens = api::Tokens::from_answer(&v).ok_or(ApiError::Status(0, "The server sent no session".into()))?;
-            Ok(SignedIn { base, tokens, username: String::new() })
+            Ok(SignedIn { base, tokens, username: String::new(), who: "owner".into() })
         }, |s, r, cx| s.finish_sign_in(r, cx));
     }
 
@@ -253,7 +259,7 @@ impl Session {
         Self::run(cx, move || {
             let v = api::open_call(&base, "POST", "/api/auth/collab", Some(&body)).map_err(|e| web_error(e, "Sign-in failed"))?;
             let tokens = api::Tokens::from_answer(&v).ok_or_else(|| "Sign-in failed".to_string())?;
-            Ok(SignedIn { base, tokens, username: String::new() })
+            Ok(SignedIn { base, tokens, username: String::new(), who: collab_who(&v) })
         }, |s, r: Result<SignedIn, String>, cx| match r {
             Ok(si) => { s.busy(false, "", cx); s.start_session(si, cx); }
             Err(e) => { s.failed_logins += 1; s.busy(false, &e, cx) }
@@ -271,7 +277,7 @@ impl Session {
             let v = api::open_call(&base, "POST", "/api/auth/setup", Some(&body)).map_err(|e| web_error(e, "Could not set that"))?;
             if v.get("ok").and_then(|o| o.as_bool()) == Some(false) { let e = st(&v, "error"); return Err(if e.is_empty() { "Could not set that".to_string() } else { e }); }
             let tokens = api::Tokens::from_answer(&v).ok_or_else(|| "Could not set that".to_string())?;
-            Ok((SignedIn { base, tokens, username: String::new() }, st(&v, "totpSecret"), st(&v, "uri")))
+            Ok((SignedIn { base, tokens, username: String::new(), who: "owner".into() }, st(&v, "totpSecret"), st(&v, "uri")))
         }, |s, r: Result<(SignedIn, String, String), String>, cx| match r {
             Ok((si, secret, uri)) => { s.pending = Some(si); s.enrol = Some((secret, uri)); s.setup_required = false; s.busy(false, "", cx); }
             Err(e) => s.busy(false, &e, cx),
@@ -311,7 +317,7 @@ impl Session {
                     std::thread::sleep(std::time::Duration::from_secs(2));
                     match api::oauth_poll(&base, &poll_id) {
                         Ok(v) => match st(&v, "status").as_str() {
-                            "done" => return api::Tokens::from_answer(&v).map(|t| SignedIn { base: base.clone(), tokens: t, username: String::new() }).ok_or(ApiError::Status(0, "The server sent no session".into())),
+                            "done" => return api::Tokens::from_answer(&v).map(|t| SignedIn { base: base.clone(), tokens: t, username: String::new(), who: String::new() }).ok_or(ApiError::Status(0, "The server sent no session".into())),
                             "failed" | "expired" => return Err(ApiError::Status(0, format!("Sign-in {}", st(&v, "status")))),
                             _ => {}
                         },
@@ -345,7 +351,7 @@ impl Session {
                         Ok(v) => match st(&v, "status").as_str() {
                             "approved" => {
                                 let tokens = v.pointer("/sessions/page").and_then(api::Tokens::from_answer).ok_or(ApiError::Status(0, "The server sent no session".into()))?;
-                                return Ok(SignedIn { base: base.clone(), tokens, username: st(&v, "username") });
+                                return Ok(SignedIn { base: base.clone(), tokens, username: st(&v, "username"), who: String::new() });
                             }
                             "denied" => return Err(ApiError::Status(0, "The sign-in was denied in the browser.".into())),
                             "expired" => return Err(ApiError::Status(0, "The sign-in request expired. Try again.".into())),
@@ -391,15 +397,29 @@ impl Session {
     }
 
     fn start_session(&mut self, si: SignedIn, cx: &mut Context<Self>) {
-        let SignedIn { base, tokens, username } = si;
+        // A way in that does not say who: the server is asked first.
+        if si.who.is_empty() {
+            let (base, access) = (si.base.clone(), si.tokens.access.clone());
+            self.busy(true, "", cx);
+            return Self::run(cx, move || api::who_of(&base, &access), move |s, who, cx| {
+                s.busy(false, "", cx);
+                // Still not known: someone of his own (nobody else's words are his).
+                let who = if who.is_empty() { format!("unknown:{}", unique()) } else { who };
+                s.start_session(SignedIn { who, ..si }, cx);
+            });
+        }
+        let SignedIn { base, tokens, username, who } = si;
         let saved = store::load();
-        let username = if username.is_empty() && saved.server == base { saved.username.clone() } else { username };
+        let username = name_for(username, &saved, &base, &who);
+        let keep = if who.starts_with("unknown:") { String::new() } else { who.clone() };
         store::update(|s| {
             if s.server != base { s.project.clear(); s.layouts.clear(); }
             s.server = base.clone();
             s.refresh_token = tokens.refresh.clone();
             s.username = username.clone();
+            s.who = keep.clone();
         });
+        self.who = who;
         let api = Api::new(&base, tokens, |t| store::update(|s| s.refresh_token = t.refresh.clone()));
         // The live link's one channel to the UI thread (the hub takes what is
         // waiting once per frame).
@@ -415,9 +435,19 @@ impl Session {
         cx.notify();
     }
 
-    /// Sign out (why: "" for the person's own choice, which also tells the server).
+    /// Sign out (why: "" for the person's own choice, which also tells the
+    /// server). His own choice sends what is typed first and asks if some
+    /// of it is still not kept (B12); a sign-in that ended by itself (a why)
+    /// is not held up.
     pub fn sign_out(&mut self, why: &str, cx: &mut Context<Self>) {
         if self.api.is_none() { return; }
+        if why.is_empty() && !std::mem::take(&mut self.leave_ok) {
+            let me = cx.entity().downgrade();
+            cx.defer(move |cx| before_leaving(cx, "Sign out without saving?", "Sign out", move |cx| {
+                let _ = me.update(cx, |s, cx| { s.leave_ok = true; s.sign_out("", cx); });
+            }));
+            return;
+        }
         let (api, live) = (self.api.take(), self.live.take());
         if let Some(l) = live { l.stop(); }
         self.events = None;
@@ -425,6 +455,7 @@ impl Session {
             std::thread::spawn(move || { let _ = api.post("/api/auth/logout", &serde_json::json!({})); });
         }
         store::update(|s| s.refresh_token.clear());
+        self.who.clear();
         self.online = false;
         self.signin_error = why.to_string();
         self.step = Step::Login;
@@ -445,6 +476,155 @@ impl Session {
     /// The live link is up or down (the connection badge).
     pub fn set_online(&mut self, on: bool, cx: &mut Context<Self>) {
         if self.online != on { self.online = on; cx.notify(); }
+    }
+}
+
+// ─── Leaving: quitting and signing out wait for what is typed (B12) ───
+//
+// One place every way of quitting goes through (the tray's Quit, the
+// window's × with no tray, an update that restarts the client) and the
+// person's own sign-out: each area that holds words the server may not
+// have yet adds a keeper; leaving sends through every keeper, waits until
+// they settle or 2 s, and asks once if something is still not kept.
+// A shutdown of the PC does not come here and does not wait.
+
+/// How long leaving waits for the server.
+pub const LEAVE_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// An area's words that the server (or the disk) may not have yet.
+#[derive(Clone)]
+pub struct Keeper {
+    /// Send what is not kept; call `done` once it is kept or cannot be.
+    /// False: nothing to send (done is never called).
+    pub send: std::rc::Rc<dyn Fn(&mut App, std::rc::Rc<dyn Fn(&mut App)>) -> bool>,
+    /// What would be lost now, as the question's sentence ("Plan is not on
+    /// the server yet."); None when nothing would be.
+    pub left: std::rc::Rc<dyn Fn(&mut App) -> Option<String>>,
+}
+
+#[derive(Default)]
+struct Leaving {
+    keepers: Vec<Keeper>,
+    /// A leave is under way (a second one while it waits or asks is dropped).
+    busy: bool,
+    /// The person let go of what was left ("Quit" pressed): the areas'
+    /// last sends on the way out stand down.
+    let_go: bool,
+    /// Shows the window to ask in (the tray's Quit with the window hidden
+    /// or closed to the tray).
+    opener: Option<std::rc::Rc<dyn Fn(&mut App)>>,
+}
+impl Global for Leaving {}
+
+fn leaving(cx: &mut App) -> &mut Leaving {
+    if !cx.has_global::<Leaving>() { cx.set_global(Leaving::default()); }
+    cx.global_mut::<Leaving>()
+}
+
+/// An area's keeper (at start).
+pub fn add_keeper(cx: &mut App, k: Keeper) { leaving(cx).keepers.push(k); }
+
+/// The desktop's way to show the window (or open it again) when the
+/// question needs it.
+pub fn set_window_opener(cx: &mut App, f: impl Fn(&mut App) + 'static) { leaving(cx).opener = Some(std::rc::Rc::new(f)); }
+
+/// The person chose to quit without what was left: the areas' own last
+/// sends on the way out (on_app_quit) skip it.
+pub fn let_go(cx: &App) -> bool { cx.try_global::<Leaving>().is_some_and(|l| l.let_go) }
+
+/// What would be lost now, every keeper's sentence in turn (None: nothing).
+pub fn left_words(cx: &mut App) -> Option<String> {
+    let ks = leaving(cx).keepers.clone();
+    let words: Vec<String> = ks.iter().filter_map(|k| (k.left)(cx)).collect();
+    if words.is_empty() { None } else { Some(words.join(" ")) }
+}
+
+/// Before leaving: send, wait 2 s at most, then ask once ("<title>", what
+/// is left, `ok` and Stay) if something is still not kept. `then` leaves;
+/// with nothing left it runs at once.
+pub fn before_leaving(cx: &mut App, title: &str, ok: &str, then: impl Fn(&mut App) + 'static) {
+    if std::mem::replace(&mut leaving(cx).busy, true) { return; }
+    let then: std::rc::Rc<dyn Fn(&mut App)> = std::rc::Rc::new(then);
+    let (title, ok) = (title.to_string(), ok.to_string());
+    let asked = std::rc::Rc::new(std::cell::Cell::new(false));
+    let ask: std::rc::Rc<dyn Fn(&mut App)> = std::rc::Rc::new({
+        let asked = asked.clone();
+        move |cx| {
+            if asked.replace(true) { return; }
+            leaving(cx).busy = false;
+            let Some(words) = left_words(cx) else { then(cx); return };
+            // (Hidden to the tray or closed to it: shown first, to be asked in.)
+            if let Some(f) = leaving(cx).opener.clone() { f(cx); }
+            let (then, title, ok) = (then.clone(), title.clone(), ok.clone());
+            cx.defer(move |cx| {
+                let Some(h) = cx.active_window().or_else(|| cx.windows().first().copied()) else { return };
+                let _ = cx.update_window(h, |_, window, cx| {
+                    crundi_widgets::ask_buttons(window, cx, &title, &words, &[&ok, "Stay"], 0, 1, move |i, _, cx| {
+                        if i != 0 { return; }
+                        let then = then.clone();
+                        // (An answer runs after the dialog's own update.)
+                        cx.defer(move |cx| then(cx));
+                    });
+                });
+            });
+        }
+    });
+    let ks = leaving(cx).keepers.clone();
+    // (One for the loop itself, so an answer at once does not ask before
+    // the other keepers have sent.)
+    let left = std::rc::Rc::new(std::cell::Cell::new(1usize));
+    let one_less: std::rc::Rc<dyn Fn(&mut App)> = std::rc::Rc::new({
+        let (left, ask) = (left.clone(), ask.clone());
+        move |cx| { left.set(left.get().saturating_sub(1)); if left.get() == 0 { ask(cx); } }
+    });
+    for k in &ks {
+        left.set(left.get() + 1);
+        let once = std::rc::Rc::new(std::cell::Cell::new(false));
+        let o = one_less.clone();
+        let done: std::rc::Rc<dyn Fn(&mut App)> = std::rc::Rc::new(move |cx| if !once.replace(true) { o(cx) });
+        if !(k.send)(cx, done) { left.set(left.get() - 1); }
+    }
+    one_less(cx);
+    if asked.get() { return; }
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        cx.background_executor().timer(LEAVE_WAIT).await;
+        let _ = cx.update(|cx| ask(cx));
+    }).detach();
+}
+
+/// Quit the client, every way of quitting: what is typed goes first (B12).
+pub fn quit(cx: &mut App) { quit_then(cx, |cx| cx.quit()); }
+
+/// `quit` with its last step given (the tests' instead of cx.quit()).
+pub fn quit_then(cx: &mut App, then: impl Fn(&mut App) + 'static) {
+    before_leaving(cx, "Quit without saving?", "Quit", move |cx| { leaving(cx).let_go = true; then(cx) });
+}
+
+/// Who a collaborator's sign-in is: the server's own name for him (the
+/// answer's collaborator.name; "" without: the server is asked).
+fn collab_who(v: &Value) -> String {
+    v.pointer("/collaborator/name").and_then(|n| n.as_str()).filter(|n| !n.is_empty()).map(|n| format!("collab:{n}")).unwrap_or_default()
+}
+
+/// The name to show: the saved one only for the same person on the same
+/// server (another person, or one not known, is not given it).
+fn name_for(username: String, saved: &store::Saved, base: &str, who: &str) -> String {
+    if username.is_empty() && saved.server == base && saved.who == who && !who.starts_with("unknown:") { saved.username.clone() } else { username }
+}
+
+/// Different every call in this run (an unknown person's own key).
+fn unique() -> String {
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    format!("{t:x}.{}", N.fetch_add(1, Ordering::Relaxed))
+}
+
+impl Session {
+    /// The key of the person signed in, for what is kept for him (Notes'
+    /// lines, Files' texts, the mind map's ideas): the server and who he is.
+    /// "" signed out.
+    pub fn person(&self) -> String {
+        match &self.api { Some(a) if !self.who.is_empty() => format!("{}\n{}", a.base(), self.who), _ => String::new() }
     }
 }
 
@@ -469,3 +649,125 @@ fn web_error(e: ApiError, fallback: &str) -> String {
 }
 
 fn st(v: &Value, k: &str) -> String { v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string() }
+
+#[cfg(test)]
+mod tests {
+    use super::{add_keeper, api, collab_who, let_go, name_for, quit_then, store, Api, Keeper, Session, LEAVE_WAIT};
+    use gpui::{App, AppContext as _, TestAppContext};
+    use serde_json::Value;
+    use std::{cell::Cell, rc::Rc};
+
+    #[test]
+    fn who_signed_in() {
+        assert_eq!(collab_who(&serde_json::json!({ "collaborator": { "name": "Ann" } })), "collab:Ann");
+        assert_eq!(collab_who(&serde_json::json!({ "ok": true })), "");
+        let saved = store::Saved { server: "https://a".into(), username: "farhan".into(), who: "owner".into(), ..Default::default() };
+        assert_eq!(name_for(String::new(), &saved, "https://a", "owner"), "farhan");
+        assert_eq!(name_for(String::new(), &saved, "https://a", "collab:Ann"), "", "another person");
+        assert_eq!(name_for(String::new(), &saved, "https://b", "owner"), "", "another server");
+        assert_eq!(name_for("sam".into(), &saved, "https://a", "owner"), "sam");
+        let old = store::Saved { who: String::new(), ..saved.clone() };
+        assert_eq!(name_for(String::new(), &old, "https://a", "unknown:1"), "");
+    }
+
+    struct Fake { sent: Rc<Cell<u32>>, answer: Rc<Cell<bool>>, left: Rc<Cell<bool>> }
+
+    /// A keeper that holds one sentence while `left`; answers its send at
+    /// once when `answer`, else never.
+    fn fake(cx: &mut App) -> Fake {
+        let f = Fake { sent: Rc::default(), answer: Rc::default(), left: Rc::default() };
+        let (sent, answer, left, left2) = (f.sent.clone(), f.answer.clone(), f.left.clone(), f.left.clone());
+        add_keeper(cx, Keeper {
+            send: Rc::new(move |cx, done| {
+                if !left.get() { return false; }
+                sent.set(sent.get() + 1);
+                if answer.get() { left.set(false); done(cx); }
+                true
+            }),
+            left: Rc::new(move |_| left2.get().then(|| "Plan is not on the server yet.".to_string())),
+        });
+        f
+    }
+
+    fn open(cx: &mut TestAppContext) -> Fake {
+        cx.update(|cx| { gpui_component::init(cx); crundi_theme::init(cx); crundi_widgets::init(cx); });
+        cx.add_empty_window();
+        cx.update(fake)
+    }
+
+    fn dialog(cx: &mut TestAppContext) -> Value { cx.update(|cx| crundi_widgets::ask_props(cx)) }
+
+    fn press(cx: &mut TestAppContext, label: &str) {
+        let label = label.to_string();
+        cx.update(|cx| { let h = cx.windows()[0]; let _ = cx.update_window(h, |_, w, cx| assert!(crundi_widgets::ask_pick(&label, w, cx))); });
+        cx.run_until_parked();
+    }
+
+    /// B12: nothing left: at once; sent and kept: at once; never answered:
+    /// asked after 2 s, once; Stay stays, Quit goes and lets go.
+    #[gpui::test]
+    fn leaving_sends_waits_and_asks_once(cx: &mut TestAppContext) {
+        let f = open(cx);
+        assert!(!cx.update(|cx| let_go(cx)));
+        let went = Rc::new(Cell::new(0));
+        let go = |cx: &mut TestAppContext| { let w = went.clone(); cx.update(|cx| quit_then(cx, move |_| w.set(w.get() + 1))); cx.run_until_parked(); };
+        go(cx);
+        assert_eq!((went.get(), f.sent.get()), (1, 0), "nothing to keep");
+        f.left.set(true); f.answer.set(true);
+        go(cx);
+        assert_eq!((went.get(), f.sent.get()), (2, 1), "sent, then gone");
+        f.left.set(true); f.answer.set(false);
+        go(cx);
+        assert!(dialog(cx).is_null(), "it waits first");
+        go(cx);
+        assert_eq!(f.sent.get(), 2, "a second quit while it waits is the same one");
+        cx.executor().advance_clock(LEAVE_WAIT);
+        cx.run_until_parked();
+        let d = dialog(cx);
+        assert_eq!((d["title"].as_str(), d["message"].as_str()), (Some("Quit without saving?"), Some("Plan is not on the server yet.")), "{d}");
+        assert_eq!(d["buttons"], serde_json::json!(["Quit", "Stay"]));
+        assert_eq!(d["cancel"], "Stay");
+        press(cx, "Stay");
+        assert_eq!(went.get(), 2);
+        go(cx);
+        cx.executor().advance_clock(LEAVE_WAIT);
+        cx.run_until_parked();
+        press(cx, "Quit");
+        assert_eq!(went.get(), 3);
+        assert!(cx.update(|cx| let_go(cx)), "the areas' last sends stand down");
+    }
+
+    /// 1b: his own sign-out waits and asks; a sign-in that ended does not.
+    #[gpui::test]
+    fn his_own_sign_out_asks_first(cx: &mut TestAppContext) {
+        let dir = std::env::temp_dir().join(format!("crundi-session-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        unsafe { std::env::set_var("CRUNDI_CONFIG_DIR", &dir) };
+        let f = open(cx);
+        // (No server: the logout call and the methods fail quietly off the UI thread.)
+        let api = || Api::new("http://127.0.0.1:9", api::Tokens { access: "a".into(), refresh: "r".into(), expires_at: std::time::Instant::now() + std::time::Duration::from_secs(999) }, |_| {});
+        let s = cx.update(|cx| cx.new(|_| Session { api: Some(api()), who: "owner".into(), hold: true, ..Default::default() }));
+        f.left.set(true);
+        cx.update(|cx| s.update(cx, |s, cx| s.sign_out("", cx)));
+        cx.run_until_parked();
+        cx.executor().advance_clock(LEAVE_WAIT);
+        cx.run_until_parked();
+        assert!(cx.update(|cx| s.read(cx).signed_in()), "still in while it asks");
+        let d = dialog(cx);
+        assert_eq!((d["title"].as_str(), d["buttons"].clone()), (Some("Sign out without saving?"), serde_json::json!(["Sign out", "Stay"])), "{d}");
+        press(cx, "Stay");
+        assert!(cx.update(|cx| s.read(cx).signed_in()));
+        cx.update(|cx| s.update(cx, |s, cx| s.sign_out("", cx)));
+        cx.run_until_parked();
+        cx.executor().advance_clock(LEAVE_WAIT);
+        cx.run_until_parked();
+        press(cx, "Sign out");
+        assert!(!cx.update(|cx| s.read(cx).signed_in()));
+        assert_eq!(cx.update(|cx| s.read(cx).person()), "");
+        // A sign-in that ended by itself goes at once.
+        cx.update(|cx| s.update(cx, |s, _| { s.api = Some(api()); s.who = "owner".into(); }));
+        cx.update(|cx| s.update(cx, |s, cx| s.sign_out("Your sign-in ended. Sign in again.", cx)));
+        assert!(!cx.update(|cx| s.read(cx).signed_in()));
+        assert!(dialog(cx).is_null());
+    }
+}

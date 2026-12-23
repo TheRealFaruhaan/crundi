@@ -255,9 +255,27 @@ pub fn snapshot(window: &mut Window, path: &str) -> Value {
         _ => return json!({ "ok": false, "error": "snapshots need X11 (Xvfb)" }),
     };
     let cmd = format!("xwd -silent -id {id} | convert xwd:- png:{path}");
-    match std::process::Command::new("sh").arg("-c").arg(&cmd).status() {
-        Ok(s) if s.success() => json!({ "ok": true, "path": path }),
-        Ok(s) => json!({ "ok": false, "error": format!("xwd/convert failed: {s}") }),
-        Err(e) => json!({ "ok": false, "error": e.to_string() }),
+    let xwd = match std::process::Command::new("sh").arg("-c").arg(&cmd).stderr(std::process::Stdio::null()).status() {
+        Ok(s) if s.success() => return json!({ "ok": true, "path": path }),
+        Ok(s) => format!("xwd/convert failed: {s}"),
+        Err(e) => e.to_string(),
+    };
+    // Where xwd or ImageMagick is missing (the owner's PC): the whole
+    // virtual display grabbed by ffmpeg (no pointer drawn), cut to the
+    // window's place and size in device pixels, kept inside the display (a
+    // window reaching past its edge would make a sized grab fail).
+    let (b, k) = (window.bounds(), window.scale_factor());
+    let at = |v: Pixels| (f32::from(v) * k).round().max(0.) as i64;
+    let (x, y) = (at(b.origin.x), at(b.origin.y));
+    let display = std::env::var("DISPLAY").unwrap_or_else(|_| ":0".into());
+    let grab = std::process::Command::new("ffmpeg")
+        .args(["-loglevel", "error", "-y", "-f", "x11grab", "-draw_mouse", "0", "-i"]).arg(&display)
+        .arg("-vf").arg(format!("crop=min(iw-{x}\\,{w}):min(ih-{y}\\,{h}):{x}:{y}", w = at(b.size.width), h = at(b.size.height)))
+        .args(["-frames:v", "1"]).arg(path)
+        .output();
+    match grab {
+        Ok(o) if o.status.success() => json!({ "ok": true, "path": path, "by": "ffmpeg" }),
+        Ok(o) => json!({ "ok": false, "error": format!("{xwd}; ffmpeg failed: {}: {}", o.status, String::from_utf8_lossy(&o.stderr).trim()) }),
+        Err(e) => json!({ "ok": false, "error": format!("{xwd}; no ffmpeg: {e}") }),
     }
 }

@@ -5,6 +5,40 @@
 // checks: a long page draws only the blocks on screen, and the idle tab
 // draws no frames.
 
+import { spawn } from 'node:child_process';
+import { readFileSync, writeFileSync, readlinkSync, openSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { totpNow } from '../../../src/auth-password.js';
+
+// The test server stopped by its PID and started again with its data, its
+// folder and its environment (as test/reconnect.mjs), the test's own API
+// signed in again after.
+async function stopServer(t) {
+  const dir = `/tmp/crundi-devtest-${new URL(process.env.CRUNDI_TEST_SERVER).port}`;
+  const pid = Number(readFileSync(join(dir, 'server.pid'), 'utf8'));
+  const argv = readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').filter(Boolean);
+  const cwd = readlinkSync(`/proc/${pid}/cwd`);
+  const env = Object.fromEntries(readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').filter(Boolean).map((l) => { const i = l.indexOf('='); return [l.slice(0, i), l.slice(i + 1)]; }));
+  process.kill(pid);
+  for (let i = 0; i < 40 && existsSync(`/proc/${pid}`); i++) await t.sleep(250);
+  t.check('the server stopped (by its PID)', !existsSync(`/proc/${pid}`));
+  return { dir, argv, cwd, env };
+}
+async function startServer(T, t, { dir, argv, cwd, env }) {
+  const out = openSync(join(dir, 'server.log'), 'a');
+  const again = spawn(argv[0], argv.slice(1), { cwd, env, detached: true, stdio: ['ignore', out, out] });
+  again.unref();
+  writeFileSync(join(dir, 'server.pid'), String(again.pid));
+  let up = false;
+  for (let i = 0; i < 120 && !up; i++) { try { up = (await fetch(`${process.env.CRUNDI_TEST_SERVER}/api/auth/methods`)).status < 500; } catch { /* not yet */ } if (!up) await t.sleep(250); }
+  t.check('the server is back, with its data', up);
+  for (let i = 0; i < 2; i++) {
+    const r = await T.api.http('POST', '/api/auth/password', { password: T.password, code: totpNow(T.secret) });
+    if (r.body?.token) { T.api.setToken(r.body.token); break; }
+    await t.sleep(31000 - (Date.now() % 30000));
+  }
+}
+
 const N = (p) => (p.areas?.planning ?? p.planningArea)?.notes;
 const at = (p, key) => N(p)?.places?.find((x) => x.key === key);
 const tabPage = (p) => at(p, '');
@@ -464,4 +498,26 @@ export async function run(T, t) {
   await T.act('notes-before-quit');
   await T.until('B12: saved, it quits without asking', (p) => p.toast === 'Quits now' && !p.dialog);
   t.check('B12: the server has it', (await page(copy.id)).blocks[0].text === 'typed before quitting');
+
+  // The same with the server stopped: typed, the project switched at once,
+  // then quitting asks, once, and Stay stays (H1, B12).
+  const was = await stopServer(t);
+  await T.act('notes-type', '', '0', 'typed with the server away');
+  await T.ui('select-project', 'notes-other');
+  await T.until('H1, offline: the other project shows', (p) => p.project === 'notes-other' && !blocks(p).some((b) => b.src.startsWith('typed with')));
+  await T.act('notes-before-quit');
+  await T.until('B12, offline: asked once, after 2 s at most', (p) => p.dialog?.title === 'Quit without saving?'
+    && p.dialog.message === 'Safe (your copy) is not on the server yet.' && JSON.stringify(p.dialog.buttons) === '["Quit","Stay"]' && p.dialog.cancel === 'Stay', 8000);
+  await snap('notes-quit-offline');
+  await T.ui('dialog-answer', 'false');
+  await t.sleep(2500);
+  let st = await T.props();
+  t.check('B12: Stay: nothing quits, and nothing asks again', !st.dialog && st.toast !== 'Quits now', { dialog: st.dialog, toast: st.toast });
+  await startServer(T, t, was);
+  let got = '';
+  for (let i = 0; i < 120 && got !== 'typed with the server away'; i++) { got = (await page(copy.id))?.blocks?.[0]?.text; if (got !== 'typed with the server away') await t.sleep(500); }
+  t.check('H1, offline: once the server is back the words reach the project they were typed in', got === 'typed with the server away', got);
+  await T.ui('select-project', 'demo');
+  await T.ui('tab', 'notes');
+  await T.until('back, the page shows them', (p) => tabPage(p).title === 'Safe (your copy)' && blocks(p)[0]?.src === 'typed with the server away');
 }

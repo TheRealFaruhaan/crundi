@@ -78,6 +78,30 @@ export async function run(T, t) {
   await T.act('homepool-key-fill', '0', 'scraper-test', 'server', 'false', '100', '4', '2030-01-02 03:04', '0', '');
   await T.act('homepool-dlg-ok');
   await T.until('homepool: saved', (p) => hp(p).dlg === '' && /cap 100 MB\/day/.test(hp(p).keys[0].meta) && /expires/.test(hp(p).keys[0].meta) && hp(p).keys[0].nets.join(',') === 'Server');
+  p = await T.props();
+  t.check('homepool: changed, it is still its own key (the same one, no second)', hp(p).keys.length === 1 && hp(p).keys[0].id === key, hp(p).keys);
+
+  // A second key with OK pressed twice: one key, and its secret shown (A3).
+  await T.act('homepool-act', 'key-add', '');
+  await T.until('homepool: the access dialog again', (p) => hp(p).dlg === 'key' && hp(p).dlgTitle === 'Give access');
+  await T.act('homepool-key-fill', '0', 'second-test', 'server', 'true', '0', '4', '', '0', '');
+  await Promise.all([T.act('homepool-dlg-ok'), T.act('homepool-dlg-ok')]);
+  p = await T.until('homepool: the second key\'s secret', (p) => hp(p).dlg === 'show' && hp(p).dlgTitle === 'Access "second-test"', 15000);
+  await T.act('homepool-dlg-close');
+  p = await T.until('homepool: two keys, not three', (p) => hp(p).dlg === '' && hp(p).keys.length === 2);
+  if (p) t.check('homepool: one second-test', hp(p).keys.filter((k) => k.name === 'second-test').length === 1, hp(p).keys);
+  const second = hp(p).keys.find((k) => k.name === 'second-test');
+  // The first changed again: the second stays as it was.
+  await T.act('homepool-act', 'key-edit', key);
+  await T.until('homepool: the first key\'s dialog', (p) => hp(p).dlg === 'key' && hp(p).kName === 'scraper-test');
+  await T.act('homepool-key-fill', '0', 'scraper-test', 'server', 'false', '200', '4', '2030-01-02 03:04', '0', '');
+  await T.act('homepool-dlg-ok');
+  p = await T.until('homepool: the first saved', (p) => hp(p).dlg === '' && /cap 200 MB\/day/.test(hp(p).keys.find((k) => k.id === key)?.meta || ''));
+  if (p) t.check('homepool: the second key is its own', JSON.stringify(hp(p).keys.find((k) => k.id === second.id)) === JSON.stringify(second), [hp(p).keys, second]);
+  await T.act('homepool-act', 'key-remove', second.id);
+  await T.until('homepool: Revoke the second asks', (p) => p.dialog?.title === 'Revoke "second-test"?');
+  await T.dialog(true);
+  await T.until('homepool: one key left', (p) => hp(p).keys.length === 1);
 
   // Requests (none: a chat asks through its MCP tool) and the activity log.
   await T.act('homepool-tab', 'requests');

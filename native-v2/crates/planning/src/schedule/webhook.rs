@@ -82,13 +82,15 @@ pub(super) fn rotate(s: &mut Sched, window: &mut Window, cx: &mut Context<Sched>
     let which = if ss(&d["webhook"], "auth") == "signature" { "secret" } else { "key" };
     let msg = if which == "secret" { "Calls signed with the old secret stop working. Make a new one?" } else { "The old URL stops working. Make a new key?" };
     let me = cx.entity().downgrade();
+    // The opening it is for: a key for another one goes to the list only.
+    let no = s.draft_no;
     w::ask_confirm(window, cx, w::Ask { title: msg.into(), ok: "OK".into(), ..Default::default() }, move |ok, _, cx| {
         if !ok { return; }
         let body = json!({ "action": "rotateHook", "id": id, "which": which });
         // (Deferred: the answer may come from inside this screen's own update.)
         let me = me.clone();
-        cx.defer(move |cx| { let _ = me.update(cx, |s, cx| s.post(body, cx, |res, s, window, cx| {
-            if !truthy(&res["ok"]) { return; }
+        cx.defer(move |cx| { let _ = me.update(cx, |s, cx| s.post(body, cx, move |res, s, window, cx| {
+            if !truthy(&res["ok"]) || s.draft_no != no { return; }
             s.capture(cx);
             if let Some(d) = s.draft.as_mut() {
                 d["webhook"]["key"] = res["schedule"]["webhook"]["key"].clone();

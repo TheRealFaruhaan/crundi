@@ -213,6 +213,16 @@ export async function run(T, t) {
     await T.act('docker-fwd-create');
     await T.until('docker: an orphaned forward', (p) => dk(p).orphans === 1 && dk(p).groups.some((g) => g.title.startsWith('NOTHING BEHIND IT')), 20000);
     await T.snap('docker-forwards');
+    // Public asks first; Cancel makes nothing.
+    await T.act('docker-fwd-add', 'any');
+    await T.until('docker: the any-port form again', (p) => dk(p).form === 'any');
+    await T.act('docker-fwd-fill', `pub${tag}`, String((await T.mine()).docker.formModes.length - 1), 'true', 'false', '1');
+    await T.act('docker-fwd-create');
+    await T.until('docker: Public asks first', (p) => p.dialog?.title === `Publish pub${tag}?` && p.dialog.danger && p.dialog.ok === 'Publish');
+    await T.dialog(false);
+    await t.sleep(1000);
+    const fw = (await T.api.http('GET', '/api/forwards')).body;
+    t.check('docker: Cancel publishes nothing', !JSON.stringify(fw ?? '').includes(`pub${tag}`), fw);
     await T.act('docker-rm-orphans');
     await T.until('docker: Remove orphaned removes it', (p) => dk(p).orphans === 0, 20000);
     await T.act('docker-rm-fwd', `dk${tag}`);

@@ -117,7 +117,7 @@ impl V {
     pub(crate) fn stop_timers(&mut self) { self.ticking = Default::default(); }
     pub(crate) fn project(&self) -> String { self.run.as_ref().map(|r| s(r, "project")).unwrap_or_default() }
     /// Its run still moves (nothing known of it yet: it may).
-    fn moving(&self) -> bool { self.run.as_ref().is_none_or(model::is_active) }
+    fn moving(&self) -> bool { self.run.as_ref().is_none_or(super::going) }
 }
 
 pub(crate) fn blank() -> V { V { z: 1.0, tab: "run".into(), ..Default::default() } }
@@ -203,8 +203,11 @@ pub fn reset(cx: &mut App) { let gn = with(cx, |v| v.gn + 1); store::show_run(V 
 pub fn run_id(cx: &mut App) -> String { with(cx, |v| v.id.clone()) }
 pub fn is_panel(cx: &mut App) -> bool { with(cx, |v| v.open && v.panel) }
 
-/// Whether the graph is on show where it lives (its tab, or the panel on the workbench).
-pub fn showing(cx: &mut App) -> bool {
+/// The graph is on show, in a window the person has in front.
+pub fn showing(cx: &mut App) -> bool { super::in_front(cx) && placed(cx) }
+
+/// Whether the graph is placed where it lives (its tab, or the panel on the workbench).
+pub fn placed(cx: &mut App) -> bool {
     let (open, panel) = with(cx, |v| (v.open, v.panel));
     if !open { return false; }
     if panel { super::panel_visible(cx) } else { super::tab_visible(cx) && fwith(cx, |s| s.tab.sub == "viewer") }
@@ -842,9 +845,12 @@ pub fn act(a: &str, x: &str, y: &str, cx: &mut App) {
     }
 }
 
+/// A usage limit as typed (empty, or no number: 0; the server keeps it in its range).
+fn percent(v: &str) -> i64 { v.trim().parse().unwrap_or(0) }
+
 pub fn edit(cx: &mut App, form: &str, k: &str, v: &str) {
     match form {
-        "limits" => { let n2: i64 = v.trim().parse().unwrap_or(0); with(cx, |x| { if !x.limits.is_object() { x.limits = json!({}); } x.limits[k] = json!(n2); }); }
+        "limits" => { with(cx, |x| { if !x.limits.is_object() { x.limits = json!({}); } x.limits[k] = json!(percent(v)); }); build(cx); }
         "viewer" if k == "note" => with(cx, |x| x.note = v.to_string()),
         "viewer" if k == "ask-note" => with(cx, |x| x.ask_note = v.to_string()),
         _ => {}
@@ -1203,6 +1209,7 @@ fn facts_view(u: &Facts, p: &mut parts::P, window: &mut Window, cx: &mut Context
         if u.limits_open {
             let f = |key: &str, label: &str, val: &str, p: &mut parts::P, window: &mut Window, cx: &mut App| {
                 let k = key.to_string();
+                parts::tidy(p, &format!("limits|{key}"), |v| percent(v).to_string());
                 parts::field(label, "", "", parts::line(p, &format!("limits|{key}"), val, "", false, false, parts::Commit::Change, window, cx, move |v, cx| super::edit_field("limits", &k, &v, cx)))
             };
             d = d.child(div().flex().flex_col().gap(T::SP_8)
@@ -1355,6 +1362,7 @@ pub(crate) mod test {
     pub fn asked(cx: &mut App) -> Ask { with(cx, |v| ask(v)) }
     pub fn answer(x: Option<Value>, cx: &mut App) -> bool { let a = asked(cx); answered(&a, x, cx) }
     pub fn answer_to(a: &Ask, x: Option<Value>, cx: &mut App) -> bool { answered(a, x, cx) }
+    pub fn limits(cx: &mut App) -> Value { with(cx, |v| v.limits.clone()) }
     pub fn run(cx: &mut App) -> Value { with(cx, |v| v.run.clone()).unwrap_or_default() }
     pub fn events(cx: &mut App) -> usize { with(cx, |v| v.events.len()) }
     pub fn ticking(cx: &mut App) -> [bool; 3] { with(cx, |v| [0, 1, 2].map(|i| v.ticking[i].is_some())) }

@@ -14,7 +14,7 @@ pub fn segmented_icons(id: &'static str, options: &[&[IconName]], on: usize, pic
         let fg = if i == on { T::t1() } else { T::t2() };
         let mut o = crate::seg::item((id, i), i == on, pick.clone(), i, options.len()).px(T::S_2);
         for ic in icons.iter() { o = o.child(Icon::new(*ic).size(T::IC_ROW).text_color(fg)); }
-        d = d.child(o);
+        d = d.child(crate::seg::keys(o, id, i, options.len(), i == on, pick.clone()));
     }
     d
 }

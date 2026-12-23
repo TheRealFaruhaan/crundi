@@ -253,7 +253,7 @@ pub fn init(cx: &mut App) {
         })
         .on_project(|stores, alias, cx| {
             if let Some(l) = wins::layer(cx) { l.update(cx, |l, cx| l.reopen(alias, cx)); }
-            if let Some(g) = git::view(cx) { g.update(cx, |g, cx| { g.clear(cx); g.load(cx); }); }
+            git::project_switched(cx);
             if let Some(f) = files::view(cx) { f.update(cx, |f, cx| { f.clear(cx); f.load(None, cx); }); }
             if let Some(m) = media::view(cx) { m.update(cx, |m, cx| m.load(cx)); }
             terms::clear(cx);

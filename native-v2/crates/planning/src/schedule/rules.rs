@@ -154,8 +154,17 @@ pub fn statuses(board: &Value) -> Vec<String> {
         .unwrap_or_else(|| STATUS_LABELS.iter().map(|(k, _)| k.to_string()).collect())
 }
 
-/// saveSchedule's checks, in the web's order: the toast to show, or Ok.
-pub fn validate(d: &Value) -> Result<(), &'static str> {
+/// A one-time run's moment is gone (the web's past(): a minute's grace).
+pub fn past(w: &Value, now: chrono::NaiveDateTime) -> bool {
+    if s(w, "mode") != "once" { return false; }
+    let (date, time) = (norm_date(&s(w, "date")), norm_time(&s(w, "time")));
+    let Ok(at) = chrono::NaiveDateTime::parse_from_str(&format!("{date} {time}"), "%Y-%m-%d %H:%M") else { return false };
+    at < now - chrono::Duration::seconds(60)
+}
+
+/// saveSchedule's checks (the web's check()), in its order: the toast to
+/// show, or Ok. `now`: the local time.
+pub fn validate(d: &Value, now: chrono::NaiveDateTime) -> Result<(), &'static str> {
     let a = &d["action"];
     let w = &d["when"];
     if s(d, "name").trim().is_empty() { return Err("Give the schedule a name"); }
@@ -165,11 +174,20 @@ pub fn validate(d: &Value) -> Result<(), &'static str> {
     if hook && kind != "chat" && kind != "service" { return Err("A webhook can run a background chat or a service action"); }
     if !hook && s(w, "time").is_empty() { return Err("Set a time"); }
     if s(w, "mode") == "once" && s(w, "date").is_empty() { return Err("Pick a date for the one-time run"); }
+    // Off, it can be kept as it is: it is not waiting for that time.
+    if d["enabled"].as_bool().unwrap_or(false) && past(w, now) { return Err("That is past: pick a later time"); }
     if s(w, "mode") == "recurring" && w.get("days").and_then(|x| x.as_array()).map(|x| x.is_empty()).unwrap_or(true) { return Err("Pick at least one day"); }
-    if kind == "agent" && s(a, "prompt").trim().is_empty() { return Err("Agent needs a prompt"); }
+    if kind == "agent" && s(a, "prompt").trim().is_empty() { return Err("The agent needs a prompt"); }
     if kind == "chat" && s(a, "prompt").trim().is_empty() { return Err("The chat needs a prompt"); }
     if kind == "command" && s(a, "command").trim().is_empty() { return Err("Enter a command"); }
     if kind == "service" && s(a, "serviceKey").is_empty() { return Err("Pick a service"); }
+    for c in d["conditions"].as_array().into_iter().flatten() {
+        match s(c, "type").as_str() {
+            "kanban" => if s(c, "taskId").is_empty() { return Err("Pick a card"); },
+            // (The web's number box holds a number or nothing.)
+            _ => if c["value"].as_str().is_some_and(|v| v.trim().parse::<f64>().is_err()) { return Err("Give a number"); },
+        }
+    }
     Ok(())
 }
 
@@ -240,8 +258,40 @@ pub fn local_tz() -> String {
 #[cfg(test)]
 mod tests {
     // Names, not a glob: a glob would pull gpui's `test` macro over std's.
-    use super::{action_summary, cond_summary, default_schedule, effective_when, hook_url, label, norm_date, norm_time, or_gone, statuses, still_there, validate, when_summary, GONE};
+    use super::{action_summary, cond_summary, default_schedule, effective_when, hook_url, label, norm_date, norm_time, or_gone, statuses, still_there, when_summary, GONE};
     use serde_json::{json, Value};
+
+    fn at(t: &str) -> chrono::NaiveDateTime { chrono::NaiveDateTime::parse_from_str(t, "%Y-%m-%d %H:%M").unwrap() }
+    fn validate(d: &Value) -> Result<(), &'static str> { super::validate(d, at("2026-12-24 10:00")) }
+
+    // A6: what can never come true is not saved (the web's check()).
+    #[test]
+    fn what_can_never_be_met_is_refused() {
+        let mut d = default_schedule("demo");
+        d["name"] = json!("Once");
+        d["action"]["prompt"] = json!("Go");
+        d["when"] = json!({ "mode": "once", "time": "09:00", "date": "2026-12-24", "days": [] });
+        assert_eq!(validate(&d), Err("That is past: pick a later time"));
+        d["when"]["time"] = json!("09:59");
+        assert_eq!(validate(&d), Ok(()), "a minute's grace");
+        d["when"]["time"] = json!("09:58");
+        assert_eq!(validate(&d), Err("That is past: pick a later time"));
+        d["enabled"] = json!(false);
+        assert_eq!(validate(&d), Ok(()), "off, it is not waiting for that time");
+        d["enabled"] = json!(true);
+        d["when"]["date"] = json!("2026-12-25");
+        assert_eq!(validate(&d), Ok(()));
+        d["conditions"] = json!([{ "type": "kanban", "taskId": "", "todoId": "", "status": "todo" }]);
+        assert_eq!(validate(&d), Err("Pick a card"));
+        d["conditions"] = json!([{ "type": "usage", "metric": "5h", "op": "below", "value": "" }]);
+        assert_eq!(validate(&d), Err("Give a number"));
+        d["conditions"][0]["value"] = json!("abc");
+        assert_eq!(validate(&d), Err("Give a number"));
+        d["conditions"][0]["value"] = json!(40);
+        assert_eq!(validate(&d), Ok(()));
+        d["conditions"] = json!([{ "type": "terminals", "op": "below", "value": "2.5" }]);
+        assert_eq!(validate(&d), Ok(()));
+    }
 
     #[test]
     fn when_lines() {
@@ -307,7 +357,7 @@ mod tests {
         let mut d = default_schedule("demo");
         assert_eq!(validate(&d), Err("Give the schedule a name"));
         d["name"] = json!("Nightly");
-        assert_eq!(validate(&d), Err("Agent needs a prompt"));
+        assert_eq!(validate(&d), Err("The agent needs a prompt"));
         d["project"] = json!("");
         assert_eq!(validate(&d), Err("Pick a project"));
         d["project"] = json!("demo");

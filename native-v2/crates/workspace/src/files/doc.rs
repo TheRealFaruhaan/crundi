@@ -49,9 +49,10 @@ pub fn disk_of(r: Result<Value, ApiError>) -> Result<Disk, Fault> {
             if str_of(&v, "code") == "too-large" || e.to_lowercase().contains("too large") { return Ok(Disk::TooLarge { rev: str_of(&v, "rev") }); }
             Err(Fault::Said(if e.is_empty() { "The server gave no answer".into() } else { e }))
         }
-        // The file is not there. (A project that is not there says so, and says nothing of the file.)
-        Err(ApiError::Status(404, m)) if m != "Project not found" => Ok(Disk::Gone),
-        Err(ApiError::Status(404, m)) => Err(Fault::Said(m)),
+        // The file is not there: the server's own words for it, only. (Any other 404, a project that is not there or
+        // a proxy's page, says nothing of the file.)
+        Err(ApiError::Status(404, m)) if m == "File not found" => Ok(Disk::Gone),
+        Err(ApiError::Status(404, m)) => Err(Fault::Said(if m.is_empty() { "The server did not find it".into() } else { m })),
         Err(e) => Err(fault(e)),
     }
 }
@@ -120,11 +121,12 @@ pub fn save(srv: &dyn Server, s: &Save) -> Step {
     let guarded = srv.guarded() && known.is_some();
     let mut base = known;
     if !guarded {
+        // Not known to compare by itself (an older server, or a handshake that failed): looked at first; the rev
+        // goes with the write all the same whenever one is known, so a server that has the guard still checks.
         match look() {
-            Ok(now) => if may_write(s, &now).is_none() { return Step::Ask(now) },
+            Ok(now) => match may_write(s, &now) { Some(b) => base = Some(b).filter(|b| !b.is_empty()), None => return Step::Ask(now) },
             Err(f) => return Step::Failed(f),
         }
-        base = None;
     }
     // Written again and again by somebody else: a few turns, then the person is told.
     for _ in 0..4 {
@@ -176,6 +178,24 @@ pub struct Doc {
     pub failed: String,
     /// Moves on when the text on disk is taken in or written: an answer asked for before then is late.
     pub turn: u64,
+    /// It can be read here but never saved (1e; the web's notUtf8 and ro): why, as the band says it.
+    pub lock: Option<Lock>,
+}
+
+/// Why a file is read only here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lock {
+    /// The server's read put U+FFFD for bytes that are not UTF-8: saving would write that over them.
+    NotUtf8,
+    /// Outside the project: the owner may look above it, nothing is written there (the web's F12).
+    Outside,
+}
+
+impl Lock {
+    /// The band's words (the web's drawBands).
+    pub fn words(self) -> &'static str {
+        match self { Lock::NotUtf8 => "It is not in UTF-8, so it can be read here but not changed", Lock::Outside => "Outside this project: read and download only" }
+    }
 }
 
 impl Doc {
@@ -183,6 +203,15 @@ impl Doc {
 
     /// The text to put in the editor.
     pub fn text(&self) -> &str { &self.saved }
+
+    /// Read only here, and why. Not UTF-8 is the content's own and wins.
+    pub fn locked(&self) -> Option<Lock> { if self.disk.contains('\u{fffd}') { Some(Lock::NotUtf8) } else { self.lock } }
+
+    /// Outside the project (its root; "" not known: then nothing is).
+    pub fn outside(&mut self, root: &str, file: &str) {
+        let out = !root.is_empty() && crundi_core::files::is_absolute(file) && !crundi_core::files::under(root, file);
+        self.lock = out.then_some(Lock::Outside);
+    }
 
     /// What is on disk now is the text, with nothing typed.
     pub fn take(&mut self, content: String, rev: String) {
@@ -198,6 +227,9 @@ impl Doc {
 
     /// The editor's text changed. True when "not saved" went on or off.
     pub fn typed(&mut self, text: &str) -> bool {
+        // A paste may bring "\r\n" in (X11, Windows): the editor's lines end in "\n" all the same.
+        let lf = to_lf(text);
+        let text = lf.as_str();
         let dirty = text != self.saved;
         if self.ends.each.is_some() || self.saved_ends.each.is_some() {
             self.ends = if dirty { self.ends.over(&self.last, text) } else { self.saved_ends.clone() };
@@ -207,14 +239,15 @@ impl Doc {
     }
 
     /// Save is there to press: something to save, or a file to put back.
-    pub fn can_save(&self) -> bool { !self.saving && (self.dirty || self.gone) }
+    pub fn can_save(&self) -> bool { !self.saving && self.locked().is_none() && (self.dirty || self.gone) }
 
     /// Start a save of `text`; None when there is nothing to do or one is on its way.
     pub fn start(&mut self, text: &str) -> Option<Save> {
         if !self.can_save() { return None; }
         self.saving = true;
         self.failed.clear();
-        Some(Save { text: text.to_string(), ends: self.ends.clone(), content: self.ends.put(text), disk: self.disk.clone(), rev: self.rev.clone(), gone: self.gone, agreed: None })
+        let text = to_lf(text);
+        Some(Save { content: self.ends.put(&text), text, ends: self.ends.clone(), disk: self.disk.clone(), rev: self.rev.clone(), gone: self.gone, agreed: None })
     }
 
     /// It is on disk. `now`: the editor's text, which may have moved on meanwhile.
@@ -262,8 +295,9 @@ mod tests {
     use std::cell::RefCell;
 
     /// A server: the file on it, whether it has the guard, and what is written there just before each write.
-    struct Fake { disk: RefCell<Option<String>>, guard: bool, between: RefCell<Vec<Option<&'static str>>>, down: bool, asked: RefCell<Vec<String>> }
-    fn fake(disk: Option<&str>, guard: bool) -> Fake { Fake { disk: RefCell::new(disk.map(String::from)), guard, between: RefCell::default(), down: false, asked: RefCell::default() } }
+    /// `unsaid`: it has the guard, but the handshake that says so failed.
+    struct Fake { disk: RefCell<Option<String>>, guard: bool, unsaid: bool, between: RefCell<Vec<Option<&'static str>>>, down: bool, asked: RefCell<Vec<String>> }
+    fn fake(disk: Option<&str>, guard: bool) -> Fake { Fake { disk: RefCell::new(disk.map(String::from)), guard, unsaid: false, between: RefCell::default(), down: false, asked: RefCell::default() } }
     impl Fake {
         fn rev(&self, s: &str) -> String { if self.guard { format!("r{s}") } else { String::new() } }
         fn now(&self) -> Option<String> { self.disk.borrow().clone() }
@@ -271,7 +305,7 @@ mod tests {
         fn opened(&self) -> Doc { let t = self.now().unwrap(); let r = self.rev(&t); Doc::new(t, r) }
     }
     impl Server for Fake {
-        fn guarded(&self) -> bool { self.guard }
+        fn guarded(&self) -> bool { self.guard && !self.unsaid }
         fn read(&self) -> Result<Disk, Fault> {
             self.asked.borrow_mut().push("read".into());
             if self.down { return Err(Fault::Said("no answer".into())); }
@@ -426,12 +460,60 @@ mod tests {
         assert_eq!(disk_of(Ok(json!({ "ok": true, "content": "a", "rev": "x" }))), Ok(Disk::Is { content: "a".into(), rev: "x".into() }));
         assert_eq!(disk_of(Ok(json!({ "ok": false, "error": "File too large (>1MB)" }))), Ok(Disk::TooLarge { rev: "".into() }));
         assert_eq!(disk_of(Err(ApiError::Status(404, "File not found".into()))), Ok(Disk::Gone));
+        // Review 8: only the server's own words mean the file went.
+        assert_eq!(disk_of(Err(ApiError::Status(404, "Not found".into()))), Err(Fault::Said("Not found".into())));
+        assert!(matches!(disk_of(Err(ApiError::Status(404, String::new()))), Err(Fault::Said(_))));
         assert_eq!(disk_of(Err(ApiError::Status(404, "Project not found".into()))), Err(Fault::Said("Project not found".into())));
         assert_eq!(disk_of(Err(ApiError::SignedOut)), Err(Fault::SignedOut));
         assert!(matches!(disk_of(Err(ApiError::Net("x".into()))), Err(Fault::Said(_))), "no answer is not a file that went");
         assert_eq!(wrote_of(Err(ApiError::Status(409, "x".into()))), Ok(Wrote::Stale));
         assert_eq!(wrote_of(Err(ApiError::Status(403, "Invalid path".into()))), Err(Fault::Said("It is outside this project".into())));
         assert_eq!(wrote_of(Ok(json!({ "ok": false, "error": "EACCES" }))), Err(Fault::Said("EACCES".into())));
+    }
+
+    /// Review 7: the handshake failed, the server has the guard: the rev goes with the write, and a file written
+    /// between the look and the write is not written over.
+    #[test]
+    fn the_rev_goes_with_the_write_whenever_it_is_known() {
+        let mut f = fake(Some("one"), true);
+        f.unsaid = true;
+        let mut d = f.opened();
+        d.typed("mine");
+        f.between.borrow_mut().push(Some("theirs"));
+        assert!(matches!(save(&f, &d.start("mine").unwrap()), Step::Ask(Disk::Is { .. })));
+        assert_eq!(f.now().as_deref(), Some("theirs"));
+        assert_eq!(f.asked.borrow()[..2], ["read".to_string(), "write rone".to_string()]);
+    }
+
+    /// Review 2: a paste that brought "\r\n" in: the same text is not "not saved", and the file keeps its own ends.
+    #[test]
+    fn a_pasted_crlf() {
+        for (file, typed, out) in [("x\ny\n", "x\na\r\nb\ny\n", "x\na\nb\ny\n"), ("x\r\ny\r\n", "x\na\r\nb\ny\n", "x\r\na\r\nb\r\ny\r\n"), ("x\r\ny\nz\r\n", "x\na\r\nb\ny\nz\n", "x\r\na\r\nb\r\ny\nz\r\n")] {
+            let mut d = Doc::new(file.into(), "r".into());
+            assert!(!d.typed(file) && !d.dirty, "{file:?}: the file's own text is no change");
+            d.typed(typed);
+            assert_eq!(d.start(typed).unwrap().content, out, "{file:?}");
+        }
+    }
+
+    /// 1e: not UTF-8, or outside the project: read, never saved.
+    #[test]
+    fn a_file_read_only_here_is_never_saved() {
+        let mut d = Doc::new("caf\u{fffd}\n".into(), "r".into());
+        d.typed("café\n");
+        assert_eq!((d.locked(), d.can_save(), d.start("café\n").is_none()), (Some(Lock::NotUtf8), false, true));
+        assert_eq!(Lock::NotUtf8.words(), "It is not in UTF-8, so it can be read here but not changed");
+        let mut d = Doc::new("a\n".into(), "r".into());
+        d.outside("/home/p/site", "/home/p/notes.md");
+        d.typed("b\n");
+        assert_eq!((d.locked(), d.start("b\n").is_none()), (Some(Lock::Outside), true));
+        assert_eq!(Lock::Outside.words(), "Outside this project: read and download only");
+        for (root, file) in [("/home/p/site", "/home/p/site/a.md"), ("/home/p/site", "a.md"), ("", "/x/a.md"), ("C:\\p", "C:\\p\\a.md")] {
+            let mut d = Doc::new("a".into(), "r".into());
+            d.outside(root, file);
+            d.typed("b");
+            assert!(d.locked().is_none() && d.start("b").is_some(), "{root} {file}");
+        }
     }
 
     #[test]

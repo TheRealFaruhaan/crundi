@@ -131,25 +131,58 @@ fn big(size: Pixels, robot: bool) -> Arc<Image> {
 fn robot(size: Pixels) -> Img { img(big(size, true)).size(size).flex_none() }
 fn word(h: Pixels) -> Img { img(big(h, false)).h(h).w(h * WORD_RATIO).flex_none() }
 
+/// The sizes the web draws them at (around.css): start-up Mini 88 and the
+/// name 24 high, 16 apart (.ar-boot); sign-in Mini 72 and the name 24, 12
+/// apart (.ar-in__mark), the name 20 alone when compact.
+const BOOT_MINI: Pixels = px(88.);
+const BOOT_WORD: Pixels = px(24.);
+const IN_MINI: Pixels = px(72.);
+const IN_WORD: Pixels = px(24.);
+const IN_WORD_COMPACT: Pixels = px(20.);
+
 /// Start decoding the sign-in page's and the start-up screen's pictures (a
 /// cached view showing them first would not hear when they are ready).
 pub fn warm_marks(window: &mut Window, cx: &mut App) {
-    for (s, r) in [(T::SP_48 + T::SP_48 + T::SP_16, true), (T::SP_40 + T::SP_4, false), (T::SP_48 + T::SP_48 + T::SP_8, true), (T::SP_24 + T::SP_6, false)] {
+    for (s, r) in [(IN_MINI, true), (IN_WORD, false), (BOOT_MINI, true), (BOOT_WORD, false), (IN_WORD_COMPACT, false)] {
         let _ = big(s, r).get_render_image(window, cx);
     }
 }
 
-/// The sign-in page's head (#login-screen): Mini 112 (its -18 margin under
-/// the page's 32 gap), the name 44 high.
-pub fn sign_in_mark() -> Div {
-    div().flex().flex_col().items_center().gap(T::SP_12 + T::SP_2)
-        .child(robot(T::SP_48 + T::SP_48 + T::SP_16))
-        .child(word(T::SP_40 + T::SP_4))
+/// The sign-in page's head (.ar-in__mark): Mini 72, the name 24 high, 12
+/// apart.
+pub fn sign_in_mark() -> Div { sign_in_mark_with(false) }
+
+/// The same; `compact` (a short window, .ar-in.is-compact): the name alone,
+/// 20 high.
+pub fn sign_in_mark_with(compact: bool) -> Div {
+    let d = div().flex().flex_col().flex_none().items_center().gap(T::S_3);
+    if compact { d.child(word(IN_WORD_COMPACT)) } else { d.child(robot(IN_MINI)).child(word(IN_WORD)) }
 }
 
-/// The start-up screen's mark (#boot): Mini 104, the name 30 high, 22 apart.
+/// The start-up screen's mark (.ar-boot): Mini 88, the name 24 high, 16
+/// apart.
 pub fn boot_mark() -> Div {
-    div().flex().flex_col().items_center().gap(T::SP_20 + T::SP_2)
-        .child(robot(T::SP_48 + T::SP_48 + T::SP_8))
-        .child(word(T::SP_24 + T::SP_6))
+    div().flex().flex_col().items_center().gap(T::S_4).child(robot(BOOT_MINI)).child(word(BOOT_WORD))
+}
+
+/// The top bar's name after the mark (.shl-word): "crundi", 13/500 `t1`.
+pub fn brand_word() -> Div {
+    div().flex_none().text_size(T::TX).font_weight(T::W_500).line_height(relative(1.)).text_color(T::t1()).child("crundi")
+}
+
+/// Cru's button, top left (.shl-mark): the head 26 in a 36 square, radius
+/// 10. Hover `bg2`; open `bg3`; floating adds an inset 1 px `cru_listen`
+/// ring; unheard reports: a 6 `cru_listen` dot 4 in from the top right,
+/// ringed 2 in `bg0`. The caller adds the click, the tooltip ("Talk to Cru",
+/// "Talk to Cru, 3 unheard") and `looks::key_focus`. `logo`: a
+/// collaborator's, the logo alone (no press, no hover).
+pub fn mark_button(id: impl Into<ElementId>, open: bool, float: bool, unheard: bool, logo: bool) -> Stateful<Div> {
+    use gpui::prelude::FluentBuilder as _;
+    div().id(id).relative().flex().flex_none().items_center().justify_center().size(T::MARK_BTN).rounded(T::RAIL_R)
+        .when(!logo, |d| d.cursor_pointer())
+        .map(|d| if open { d.bg(T::bg3()) } else if logo { d } else { d.hover(|s| s.bg(T::bg2())) })
+        .child(brand_head(T::MARK_HEAD))
+        .when(open && float, |d| d.child(div().absolute().inset_0().rounded(T::RAIL_R).border_1().border_color(T::cru_listen())))
+        .when(unheard, |d| d.child(div().absolute().top(T::MARK_UNREAD_IN - T::S_05).right(T::MARK_UNREAD_IN - T::S_05).p(T::S_05).rounded_full().bg(T::bg0())
+            .child(div().size(T::DOT_DS).rounded_full().bg(T::cru_listen()))))
 }

@@ -194,10 +194,10 @@ pub fn put_list(have: &mut Option<Shared<Vec<Value>>>, v: Vec<Value>) -> bool {
 impl Lists {
     /// A project's lists (empty before the first answer).
     pub fn of(&self, project: &str) -> OfProject { self.projects.get(project).cloned().unwrap_or_default() }
-    /// A project's answer. True: something in it is new.
-    pub fn put_project(&mut self, project: &str, runs: Vec<Value>, triggers: Vec<Value>) -> bool {
+    /// A project's answer (no triggers: they were not asked for). True: something in it is new.
+    pub fn put_project(&mut self, project: &str, runs: Vec<Value>, triggers: Option<Vec<Value>>) -> bool {
         let p = self.projects.entry(project.to_string()).or_default();
-        let (a, b) = (p.runs.put(runs), p.triggers.put(triggers));
+        let (a, b) = (p.runs.put(runs), triggers.is_some_and(|t| p.triggers.put(t)));
         a || b
     }
     pub fn factory(&self, id: &str) -> Option<&Value> { self.factories.as_ref()?.iter().find(|f| model::s(f, "id") == id) }

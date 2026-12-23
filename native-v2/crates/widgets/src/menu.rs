@@ -64,6 +64,18 @@ pub struct MenuRow {
     pub armed: bool,
     /// A separator before it.
     pub sep: bool,
+    /// A project's picture before the words (the shell's project menu), 16.
+    pub pic: Option<MenuPic>,
+    /// A status dot at the end ("ok", "warn", "bad", "parked", "idle"): the
+    /// project menu's state of each project.
+    pub dot: Option<&'static str>,
+}
+
+/// A menu row's project picture: its letters, or its image over them.
+#[derive(Clone)]
+pub struct MenuPic { pub letters: SharedString, pub image: Option<ImageSource> }
+impl std::fmt::Debug for MenuPic {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.debug_struct("MenuPic").field("letters", &self.letters).field("image", &self.image.is_some()).finish() }
 }
 
 impl MenuRow {
@@ -81,6 +93,8 @@ impl MenuRow {
     pub fn off(mut self, off: bool) -> Self { self.off = off; self }
     pub fn armed(mut self, a: bool) -> Self { self.armed = a; self }
     pub fn sep(mut self) -> Self { self.sep = true; self }
+    pub fn pic(mut self, letters: impl Into<SharedString>, image: Option<ImageSource>) -> Self { self.pic = Some(MenuPic { letters: letters.into(), image }); self }
+    pub fn dot(mut self, tone: &'static str) -> Self { self.dot = Some(tone); self }
     fn reachable(&self) -> bool { self.kind == RowKind::Item }
 }
 
@@ -258,11 +272,13 @@ fn item(i: usize, r: &MenuRow, ticks: bool, hi: bool, ring: bool, live: bool) ->
         .when(ticks, |d| d.child(div().flex_none().w(px(16.)).h(px(19.5)).flex().items_center().text_color(T::t1())
             .when(r.on, |d| d.child(crate::icon(IconName::Check, px(16.))))))
         .when_some(r.icon.clone(), |d, ic| d.child(div().flex_none().mt(T::S_05).text_color(icon_fg).child(crate::icon(ic, px(16.)))))
+        .when_some(r.pic.clone(), |d, p| d.child(div().flex_none().mt(T::S_05).child(crate::project_pic(p.letters, p.image, crate::Pic::S16))))
         .child(div().flex_1().min_w_0().flex().flex_col()
             .child(div().font_weight(T::W_500).child(r.label.clone()))
             .when(!r.desc.is_empty(), |d| d.child(div().mt(T::S_05).text_size(T::TX_META).line_height(relative(1.45)).text_color(if off { T::t3() } else { T::t2() }).child(r.desc.clone()))))
         .when(!r.value.is_empty(), |d| d.child(div().flex_none().ml_auto().text_size(T::TX_META).line_height(px(19.5)).text_color(T::t3()).whitespace_nowrap().child(r.value.clone())))
         .when(!r.key.is_empty(), |d| d.child(div().flex_none().ml_auto().mt(px(1.)).child(crate::kbd(r.key.clone()))))
+        .when_some(r.dot, |d, tone| d.child(div().flex_none().ml_auto().h(px(19.5)).flex().items_center().child(crate::status_dot(tone, false))))
         .when(live, |d| d.on_hover(move |over, _, cx| if *over { crate::ask::menu_hover(i, cx); }))
         // A plain closure: menu_pick updates the layer, so a listener on it
         // would lease it twice (F227).

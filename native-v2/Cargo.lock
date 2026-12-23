@@ -1845,6 +1845,7 @@ dependencies = [
  "crundi-chat",
  "crundi-core",
  "crundi-desktop",
+ "crundi-native-widgets",
  "crundi-operations",
  "crundi-planning",
  "crundi-shell",
@@ -1981,6 +1982,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "crundi-native-widgets"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "crundi-core",
+ "crundi-theme",
+ "crundi-widgets",
+ "gpui-component",
+ "gpui-pre",
+ "image",
+ "log",
+ "lyon",
+ "regex",
+ "roxmltree 0.21.2",
+ "serde_json",
+]
+
+[[package]]
 name = "crundi-operations"
 version = "0.1.0"
 dependencies = [
@@ -1988,6 +2007,7 @@ dependencies = [
  "chrono",
  "crundi-core",
  "crundi-shell",
+ "crundi-testkit",
  "crundi-theme",
  "crundi-webview",
  "crundi-widgets",
@@ -2011,6 +2031,7 @@ dependencies = [
  "crundi-chat",
  "crundi-core",
  "crundi-shell",
+ "crundi-testkit",
  "crundi-theme",
  "crundi-widgets",
  "crundi-workbench",
@@ -2040,6 +2061,19 @@ dependencies = [
  "serde",
  "serde_json",
  "windows-sys 0.59.0",
+]
+
+[[package]]
+name = "crundi-testkit"
+version = "0.1.0"
+dependencies = [
+ "crundi-core",
+ "crundi-shell",
+ "crundi-theme",
+ "crundi-widgets",
+ "gpui-component",
+ "gpui-pre",
+ "serde_json",
 ]
 
 [[package]]
@@ -2113,6 +2147,7 @@ dependencies = [
  "log",
  "rfd",
  "serde_json",
+ "unicode-width",
 ]
 
 [[package]]

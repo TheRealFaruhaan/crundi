@@ -131,12 +131,22 @@ pub use crate::util::prefs;
 // ─── Text fields, one per key ───
 
 type OnText = Rc<dyn Fn(String, &mut App)>;
+/// What the model makes of a box's text (a number in its range, a list's items).
+type Tidy = Rc<dyn Fn(&str) -> String>;
 /// A paste the field's caller takes first (true: taken; false: the box's own).
 pub type OnPaste = Rc<dyn Fn(&ClipboardItem, &mut Window, &mut App) -> bool>;
 
+#[derive(Clone)]
 enum Box_ { Line(Entity<w::InputState>), Area(Entity<w::TextareaState>) }
+impl Box_ {
+    fn text(&self, cx: &App) -> String { match self { Box_::Line(e) => e.read(cx).value().to_string(), Box_::Area(e) => e.read(cx).value().to_string() } }
+    fn focused(&self, window: &Window, cx: &App) -> bool { match self { Box_::Line(e) => e.read(cx).focus_handle(cx).is_focused(window), Box_::Area(e) => e.read(cx).focus_handle(cx).is_focused(window) } }
+    fn set(&self, v: String, window: &mut Window, cx: &mut App) { match self { Box_::Line(e) => e.update(cx, |s, cx| s.set_value(v, window, cx)), Box_::Area(e) => e.update(cx, |s, cx| s.set_value(v, window, cx)) } }
+    fn focus(&self, window: &mut Window, cx: &mut App) { match self { Box_::Line(e) => e.update(cx, |s, cx| s.focus(window, cx)), Box_::Area(e) => e.update(cx, |s, cx| s.focus(window, cx)) } }
+}
 
-struct FieldState { b: Box_, synced: String, _sub: Subscription }
+/// `synced`: the text the box and the model last agreed on. `seen`: the model's value when last drawn.
+struct FieldState { b: Box_, synced: String, seen: String, _sub: Subscription }
 
 /// What drawing keeps between two draws, for every screen: the text fields,
 /// the sizes the probes saw, the canvases' pointer and focus, the dialogs'
@@ -147,6 +157,7 @@ struct FieldState { b: Box_, synced: String, _sub: Subscription }
 pub struct P {
     fields: HashMap<String, FieldState>,
     on: HashMap<String, OnText>,
+    tidy: HashMap<String, Tidy>,
     sizes: HashMap<&'static str, Bounds<Pixels>>,
     drag: HashMap<&'static str, Drag>,
     focus: HashMap<&'static str, FocusHandle>,
@@ -209,16 +220,17 @@ pub fn line(p: &mut P, key: &str, value: &str, placeholder: &str, mono: bool, ma
             let ph = placeholder.to_string();
             let e = cx.new(|cx| { let mut s = w::InputState::new(window, cx).placeholder(ph).masked(masked); s.set_value(value.to_string(), window, cx); s });
             let k = key.to_string();
-            let sub = window.subscribe(&e, cx, move |st, ev: &w::InputEvent, _w, cx| {
+            let sub = window.subscribe(&e, cx, move |st, ev: &w::InputEvent, window, cx| {
                 let v = st.read(cx).value().to_string();
                 match ev {
                     w::InputEvent::Change if commit == Commit::Change => fire(&k, v, cx),
+                    w::InputEvent::Blur if commit == Commit::Change => tidy_up(&k, window, cx),
                     w::InputEvent::PressEnter { .. } | w::InputEvent::Blur if commit == Commit::Leave => fire(&k, v, cx),
                     w::InputEvent::PressEnter { .. } => { let on = pwith(cx, |p| p.on.get(&format!("{k}#enter")).cloned()); if let Some(on) = on { on(v, cx); super::publish(cx); } }
                     _ => {}
                 }
             });
-            p.fields.insert(key.to_string(), FieldState { b: Box_::Line(e.clone()), synced: value.to_string(), _sub: sub });
+            p.fields.insert(key.to_string(), FieldState { b: Box_::Line(e.clone()), synced: value.to_string(), seen: value.to_string(), _sub: sub });
             e
         }
     };
@@ -243,10 +255,14 @@ pub fn area(p: &mut P, key: &str, value: &str, placeholder: &str, rows: usize, m
             let rows = rows.max(1);
             let e = cx.new(|cx| { let mut s = w::TextareaState::new(window, cx).auto_grow(rows, rows.max(12)).placeholder(ph); s.set_value(value.to_string(), window, cx); s });
             let k = key.to_string();
-            let sub = window.subscribe(&e, cx, move |st, ev: &w::InputEvent, _w, cx| {
-                if let w::InputEvent::Change = ev { let v = st.read(cx).value().to_string(); fire(&k, v, cx); }
+            let sub = window.subscribe(&e, cx, move |st, ev: &w::InputEvent, window, cx| {
+                match ev {
+                    w::InputEvent::Change => { let v = st.read(cx).value().to_string(); fire(&k, v, cx); }
+                    w::InputEvent::Blur => tidy_up(&k, window, cx),
+                    _ => {}
+                }
             });
-            p.fields.insert(key.to_string(), FieldState { b: Box_::Area(e.clone()), synced: value.to_string(), _sub: sub });
+            p.fields.insert(key.to_string(), FieldState { b: Box_::Area(e.clone()), synced: value.to_string(), seen: value.to_string(), _sub: sub });
             e
         }
     };
@@ -280,7 +296,7 @@ pub fn skill_area(p: &mut P, key: &str, value: &str, placeholder: &str, rows: us
                 w::InputEvent::Blur => { let k = k.clone(); after(cx, 150, move |cx| close_slash(&k, cx)); }
                 _ => {}
             });
-            p.fields.insert(key.to_string(), FieldState { b: Box_::Area(e.clone()), synced: value.to_string(), _sub: sub });
+            p.fields.insert(key.to_string(), FieldState { b: Box_::Area(e.clone()), synced: value.to_string(), seen: value.to_string(), _sub: sub });
             e
         }
     };
@@ -334,7 +350,7 @@ fn look(key: &str, cx: &mut App) {
             Some((start, items)) => Some(Slash { key: key.to_string(), start, items, at: 0 }),
             None => if was.as_ref().is_some_and(|m| m.key != key) { was.clone() } else { None },
         };
-        was.map(|m| (m.key, m.start, m.items.len())) != p.slash.as_ref().map(|m| (m.key.clone(), m.start, m.items.len()))
+        was != p.slash
     });
     if changed { super::publish(cx); }
 }
@@ -384,36 +400,45 @@ pub fn slash_type(key: &str, text: &str, window: &mut Window, cx: &mut App) -> b
     true
 }
 
+/// The model keeps `f` of the text typed in the field `key`, not the text
+/// itself. While the box has the keys its own words stand ("8" on the way to
+/// "80", a new line in a list); they become the model's when it is left.
+pub fn tidy(p: &mut P, key: &str, f: impl Fn(&str) -> String + 'static) { p.tidy.insert(key.to_string(), Rc::new(f)); }
+
+/// The box is left: it shows what the model made of its text.
+fn tidy_up(key: &str, window: &mut Window, cx: &mut App) {
+    let Some((b, f)) = pwith(cx, |p| Some((p.fields.get(key)?.b.clone(), p.tidy.get(key)?.clone()))) else { return };
+    let (was, v) = { let t = b.text(cx); let v = f(&t); (t, v) };
+    if was == v { return; }
+    pwith(cx, |p| if let Some(x) = p.fields.get_mut(key) { x.synced = v.clone(); });
+    b.set(v, window, cx);
+}
+
 /// The model's value changed from elsewhere (a reload, undo, another step selected): show it.
 fn sync(p: &mut P, key: &str, value: &str, window: &mut Window, cx: &mut App) {
-    let job = (|| {
-        let x = p.fields.get_mut(key)?;
-        if x.synced == value { return None; }
-        x.synced = value.to_string();
-        Some(match &x.b { Box_::Line(e) => Box_::Line(e.clone()), Box_::Area(e) => Box_::Area(e.clone()) })
-    })();
-    let v = value.to_string();
-    match job {
-        Some(Box_::Line(e)) => e.update(cx, |s, cx| s.set_value(v, window, cx)),
-        Some(Box_::Area(e)) => e.update(cx, |s, cx| s.set_value(v, window, cx)),
-        None => {}
-    }
+    let Some(x) = p.fields.get_mut(key) else { return };
+    let news = x.seen != value;
+    if news { x.seen = value.to_string(); }
+    if x.synced == value { return; }
+    // (What the model made of these very words, which are still being typed;
+    // or it has not heard of the last of them yet, and is as it was.)
+    if p.tidy.get(key).is_some_and(|f| x.b.focused(window, cx) && (!news || f(&x.b.text(cx)) == value)) { return; }
+    x.synced = value.to_string();
+    x.b.set(value.to_string(), window, cx);
 }
 
 /// Focus the field `key` (a dialog's first box).
-pub fn focus(p: &mut P, key: &str, window: &mut Window, cx: &mut App) {
-    let e = p.fields.get(key).map(|x| match &x.b { Box_::Line(e) => Box_::Line(e.clone()), Box_::Area(e) => Box_::Area(e.clone()) });
-    match e { Some(Box_::Line(e)) => e.update(cx, |s, cx| s.focus(window, cx)), Some(Box_::Area(e)) => e.update(cx, |s, cx| s.focus(window, cx)), None => {} }
-}
+pub fn focus(p: &mut P, key: &str, window: &mut Window, cx: &mut App) { if let Some(x) = p.fields.get(key) { x.b.focus(window, cx); } }
 
 /// Give the field `key` the keys, from outside a render (the driver).
-pub fn focus_key(key: &str, window: &mut Window, cx: &mut App) {
-    let e = pwith(cx, |p| p.fields.get(key).map(|x| match &x.b { Box_::Line(e) => Box_::Line(e.clone()), Box_::Area(e) => Box_::Area(e.clone()) }));
-    match e { Some(Box_::Line(e)) => e.update(cx, |s, cx| s.focus(window, cx)), Some(Box_::Area(e)) => e.update(cx, |s, cx| s.focus(window, cx)), None => {} }
-}
+pub fn focus_key(key: &str, window: &mut Window, cx: &mut App) { if let Some(b) = pwith(cx, |p| p.fields.get(key).map(|x| x.b.clone())) { b.focus(window, cx); } }
 
 /// Forget the fields under a prefix (a dialog closed: the next one starts fresh).
 pub fn forget(p: &mut P, prefix: &str) { p.fields.retain(|k, _| !k.starts_with(prefix)); }
+
+/// What the box `key` shows now.
+#[cfg(test)]
+pub fn shown(key: &str, cx: &mut App) -> String { let b = pwith(cx, |p| p.fields[key].b.clone()); b.text(cx) }
 
 // ─── A size probe ───
 
@@ -561,6 +586,8 @@ enum Drag { #[default] None, Pan(Point<Pixels>, bool), Node(String, Point<Pixels
 
 fn drag(cx: &mut App, which: &'static str) -> Drag { pwith(cx, |p| p.drag.get(which).cloned().unwrap_or_default()) }
 fn set_drag(cx: &mut App, which: &'static str, x: Drag) { pwith(cx, |p| { p.drag.insert(which, x); }); }
+/// The pointer lets go of what it holds on this canvas ("v" the graph, "e" the editor's).
+pub fn end_drag(cx: &mut App, which: &'static str) { set_drag(cx, which, Drag::None); }
 
 fn origin(cx: &mut App, which: &'static str) -> Point<Pixels> { bounds_in(cx, if which == "v" { "cv-v" } else { "cv-e" }).map(|b| b.origin).unwrap_or_default() }
 fn local(cx: &mut App, which: &'static str, p: Point<Pixels>) -> (f32, f32) { let o = origin(cx, which); (f32::from(p.x - o.x), f32::from(p.y - o.y)) }

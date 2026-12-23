@@ -8,34 +8,22 @@
 // question, a form refused, then stale, then done, a toast of each kind,
 // the date picker open.
 //
-//   tools/stub-server.sh 4830
-//   CRUNDI_TEST_SERVER=http://localhost:4830 CRUNDI_TEST_PORT=4831 \
-//     tools/pc-run.sh dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1000x24" node test/gallery.mjs
+//   tools/stub-server.sh 4560
+//   CRUNDI_TEST_SERVER=http://localhost:4560 CRUNDI_TEST_PORT=4561 \
+//     tools/pc-run.sh dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1700x24" node test/gallery.mjs
 import * as t from './lib.mjs';
-import { execFileSync } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 const { sleep, check } = t;
 process.env.CRUNDI_GALLERY = '1';
 const T = await t.begin('gallery');
 const AREA = 'redesign-8/1';
-await T.d.send({ cmd: 'resize', w: 1440, h: 900 });
+await T.d.send({ cmd: 'resize', w: 1440, h: 1600 });
 await sleep(600);
 
-// The driver's snapshot needs xwd and ImageMagick; where they are missing
-// (the owner's PC) the window is grabbed off the virtual display by ffmpeg.
-const DIR = fileURLToPath(new URL(`../screens/${AREA}/`, import.meta.url));
-mkdirSync(DIR, { recursive: true });
-const snap = async (file, opts) => {
-  if (!process.env.GALLERY_GRAB) { const r = await T.snap(AREA, file, opts); if (r?.ok) return; process.env.GALLERY_GRAB = '1'; }
-  else if (!opts?.keepToast) { await T.ui('toasts-clear'); await sleep(350); }
-  const win = (await T.state()).window || { x: 0, y: 0, w: 1440, h: 900 };
-  try {
-    execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'x11grab', '-draw_mouse', '0', '-video_size', `${win.w}x${win.h}`, '-i', `${process.env.DISPLAY}+${win.x},${win.y}`, '-frames:v', '1', `${DIR}${file}.png`]);
-  } catch (e) { console.log(`(no picture ${file}: ${e.message})`); }
-};
+// The driver's snapshot (xwd and ImageMagick, or ffmpeg where they are missing).
+const snap = async (file, opts) => { const r = await T.snap(AREA, file, opts); if (!r?.ok) console.log(`(no picture ${file}: ${JSON.stringify(r)})`); };
 
-const SECTIONS = ['button', 'ib', 'split', 'pill', 'seg', 'field', 'kbd', 'switch', 'check', 'menu', 'select', 'card', 'row', 'tag', 'dot', 'count', 'ask', 'form', 'toast', 'when'];
+const SECTIONS = ['button', 'ib', 'split', 'pill', 'seg', 'field', 'kbd', 'switch', 'check', 'menu', 'select', 'card', 'row', 'tag', 'dot', 'count', 'ask', 'form', 'toast', 'when',
+  'meters', 'panel', 'rail', 'jump', 'crop', 'conn', 'mark'];
 for (const key of SECTIONS) {
   const r = await T.ui('gallery', key);
   check(`the gallery shows ${key}`, r?.ok, r);
@@ -63,6 +51,10 @@ const last = async () => (await T.state()).gallery?.last;
 await T.ui('gallery', 'dot'); await sleep(500);
 await T.ui('gallery', 'card'); await T.settle(800, 6000);
 { const m = T.frames.mark(); await sleep(1200); check('the live dot stops when its section goes', T.frames.since(m).frames === 0, T.frames.since(m)); }
+await T.ui('gallery', 'conn'); await sleep(500);
+{ const m = T.frames.mark(); await sleep(600); check('the reconnect line sweeps while it is shown', T.frames.since(m).frames > 0, T.frames.since(m)); }
+await T.ui('gallery', 'card'); await T.settle(800, 6000);
+{ const m = T.frames.mark(); await sleep(1200); check('the sweep stops when its section goes', T.frames.since(m).frames === 0, T.frames.since(m)); }
 
 // The live example under a grid: 8 under its caption, its first control
 // at the caption's left (gallery.rs live()); `dx`, `h` the control's.
@@ -71,6 +63,36 @@ const under = async (caption, dx, h) => {
   if (!c?.ok) { check(`"${caption}" is on screen`, false, c); return null; }
   return { x: c.x + dx, y: c.y + c.h + 8 + h / 2 };
 };
+
+// The segmented control's keys: a press chooses; Right moves the focus
+// (never the choice), Enter chooses where it is; Right wraps round.
+await T.ui('gallery', 'seg'); await sleep(400);
+{
+  const p = await under('Live', 30, 30);
+  if (p) {
+    await T.mouse('click', p.x, p.y); await sleep(300);
+    check('a press chooses Board', (await T.state()).gallery.seg[0] === 0, (await T.state()).gallery);
+    await T.key('Right'); await sleep(200);
+    check('Right moves the focus, not the choice', (await T.state()).gallery.seg[0] === 0, (await T.state()).gallery);
+    await snap('gallery-seg-focus-native');
+    await T.key('Return'); await sleep(300);
+    check('Enter chooses List', (await T.state()).gallery.seg[0] === 1, (await T.state()).gallery);
+    await T.key('Right'); await T.key('Space'); await sleep(300);
+    check('Right wraps to Board and Space chooses it', (await T.state()).gallery.seg[0] === 0, (await T.state()).gallery);
+  }
+}
+
+// The meters and the connection dot open their popovers (here: say so).
+await T.ui('gallery', 'meters'); await sleep(400);
+{
+  const p = await under('Live: one button for both meters; its title is the two sentences', 60, 28);
+  if (p) { await T.mouse('click', p.x, p.y); await sleep(300); check('the meters open', await last() === 'meters', await last()); await snap('gallery-meters-open-native'); }
+}
+await T.ui('gallery', 'conn'); await sleep(400);
+{
+  const p = await under('Live', 20, 28);
+  if (p) { await T.mouse('click', p.x, p.y); await sleep(300); check('the connection dot opens', await last() === 'conn', await last()); }
+}
 
 // Menus: the permission mode menu from the live pill, keys move and pick.
 await T.ui('gallery', 'pill'); await sleep(400);

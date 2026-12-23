@@ -26,8 +26,19 @@ const SAVED_FOR: Duration = Duration::from_millis(1500);
 
 /// The texts kept over a restart: whose, where, and those whose project was
 /// not opened yet.
-pub(super) struct Keep { pub who: String, pub at: PathBuf, pub waiting: Vec<Kept>, due: bool, turn: u64 }
-impl Default for Keep { fn default() -> Self { Keep { who: String::new(), at: kept::file(), waiting: vec![], due: false, turn: 0 } } }
+/// `unread`: the kept file could not be read at sign-in, so nothing is written over it until it can be (review 6).
+/// `lost`: the names of the files whose text the last keeping could not keep (1d: the question at quit says so).
+pub(super) struct Keep { pub who: String, pub at: PathBuf, pub waiting: Vec<Kept>, due: bool, turn: u64, unread: bool, pub lost: Vec<String> }
+impl Default for Keep { fn default() -> Self { Keep { who: String::new(), at: kept::file(), waiting: vec![], due: false, turn: 0, unread: false, lost: vec![] } } }
+
+/// What the question at quit says of texts that could not be kept (1d, B12's way of saying it).
+pub fn lost_words(names: &[String]) -> Option<String> {
+    match names {
+        [] => None,
+        [one] => Some(format!("{one} is not kept: its changes would be lost.")),
+        [one, rest @ ..] => Some(format!("{one} and {} are not kept: their changes would be lost.", if rest.len() == 1 { "1 more file".to_string() } else { format!("{} more files", rest.len()) })),
+    }
+}
 
 /// The text typed before a restart, over what is on disk now. The doc, and
 /// the text to put in its editor (None: it is what the file holds by now).
@@ -62,7 +73,8 @@ impl FileWin {
 impl WinLayer {
     /// The window a file is being edited in.
     pub(super) fn editing(&self, project: &str, file: &str) -> Option<u32> {
-        self.wins.iter().find(|w| w.kind == "edit" && w.project == project && w.file == file).map(|w| w.id)
+        // (One file by any of its spellings: review 5.)
+        self.wins.iter().find(|w| w.kind == "edit" && w.project == project && crundi_core::files::same(&w.file, file)).map(|w| w.id)
     }
 
     /// The text changed (a key, the driver). Redraws only when "not saved" goes on or off.
@@ -70,10 +82,12 @@ impl WinLayer {
         let Some(wn) = self.find(id) else { return };
         if wn.text.is_none() { return; }
         let t = wn.value(cx);
+        // Typed on after a save: its "Saved ✓" goes (review 15).
+        let word = wn.save_label != "Save" && { wn.save_label = "Save".into(); true };
         let Some(d) = &mut wn.doc else { return };
         let turned = d.typed(&t);
         if d.dirty || turned { self.keep_soon(cx); }
-        if turned { cx.notify(); }
+        if turned || word { cx.notify(); }
     }
 
     // ─── Saving ───
@@ -109,15 +123,17 @@ impl WinLayer {
         match r {
             Step::Saved { rev } => {
                 d.wrote(&s, rev, &now);
-                let more = d.dirty;
-                wn.save_label = "Saved ✓".into();
+                let (more, turn) = (d.dirty, d.turn);
+                // (Typed on meanwhile: still "Save".)
+                wn.save_label = if more { "Save".into() } else { "Saved ✓".into() };
                 toast(cx, "Saved".into(), w::Toast::Success);
                 self.keep_soon(cx);
                 // Closing: what was typed while it saved is saved too.
                 if self.find(id).is_some_and(|w| w.close_after) { if more { self.save(id, cx) } else { return self.close(id, cx); } }
                 cx.spawn(async move |this: WeakEntity<WinLayer>, cx: &mut AsyncApp| {
                     cx.background_executor().timer(SAVED_FOR).await;
-                    let _ = this.update(cx, |l, cx| if let Some(wn) = l.find(id) { wn.save_label = "Save".into(); cx.notify(); });
+                    // Only its own word: a later save's is that one's to take away.
+                    let _ = this.update(cx, |l, cx| if let Some(wn) = l.find(id).filter(|w| w.doc.as_ref().is_some_and(|d| d.turn == turn) && w.save_label != "Save") { wn.save_label = "Save".into(); cx.notify(); });
                 }).detach();
             }
             Step::Ask(disk) => {
@@ -208,8 +224,11 @@ impl WinLayer {
             if !me.read_with(cx, |l, _| l.wins.iter().any(|w| w.id == id && w.doc.as_ref().is_some_and(|d| d.turn == turn))).unwrap_or(false) { return; }
             st.update(cx, |st, cx| {
                 let (at, caret) = (st.scroll_offset(), st.cursor_position());
+                // The caret back where it was, only in an editor that had the keys: putting it there gives them
+                // (review 1), and the next words meant for the chat would go into the file.
+                let had = st.focus_handle(cx).is_focused(window);
                 st.set_value(text, window, cx);
-                st.set_cursor_position(caret, window, cx);
+                if had { st.set_cursor_position(caret, window, cx); }
                 st.set_scroll_offset(at, cx);
             });
         });
@@ -225,7 +244,7 @@ impl WinLayer {
             l.look(id, cx, move |l, now, cx| match now {
                 Ok(Disk::Is { content, rev }) => l.take_in(id, content, rev, cx),
                 Ok(Disk::Gone) => { if let Some(d) = l.find(id).and_then(|w| w.doc.as_mut()) { (d.gone, d.changed) = (true, false); } cx.notify(); }
-                Ok(Disk::TooLarge { .. }) => toast(cx, "It is larger than 1 MB, so it cannot be opened here".into(), w::Toast::Error),
+                Ok(Disk::TooLarge { .. }) => toast(cx, "It is larger than 1 MB.".into(), w::Toast::Error),
                 Err(Fault::Said(e)) => toast(cx, format!("Error: {e}"), w::Toast::Error),
                 Err(Fault::SignedOut) => {}
             });
@@ -250,7 +269,7 @@ impl WinLayer {
         let mut out = vec![];
         if d.gone {
             out.push(band(IconName::CircleAlert, T::yellow(), format!("{} is no longer on disk", wn.name()), vec![
-                w::disabled(w::button(("win-put-back", k), "Save to put it back"), d.saving).on_click(cx.listener(move |l, _, _, cx| l.save(id, cx))).into_any_element(),
+                w::disabled(w::button(("win-put-back", k), "Save to put it back"), !d.can_save()).on_click(cx.listener(move |l, _, _, cx| l.save(id, cx))).into_any_element(),
                 w::button(("win-gone-x", k), "Close").on_click(cx.listener(move |l, _, _, cx| l.ask_close(id, cx))).into_any_element(),
             ]));
         } else if d.changed {
@@ -264,6 +283,8 @@ impl WinLayer {
                 w::disabled(w::button(("win-again", k), "Try again"), !d.can_save()).on_click(cx.listener(move |l, _, _, cx| l.save(id, cx))).into_any_element(),
             ]));
         }
+        // Read only here (1e): said, nothing to press.
+        if let Some(lock) = d.locked() { out.push(band(IconName::CircleAlert, T::text_muted(), lock.words().into(), vec![])); }
         out
     }
 
@@ -271,8 +292,10 @@ impl WinLayer {
 
     /// What is to be kept now: the texts not saved, and those not open again yet.
     fn unsaved(&self, cx: &App) -> Vec<Kept> {
-        let open = self.wins.iter().filter(|w| w.dirty() && w.text.is_some()).filter_map(|w| {
-            let d = w.doc.as_ref()?;
+        let open = self.wins.iter().filter_map(|w| {
+            // A kept text on its way into its editor is still kept (review 9).
+            if w.text.is_none() { return w.pending.clone(); }
+            let d = w.doc.as_ref().filter(|_| w.dirty())?;
             Some(Kept { project: w.project.clone(), path: w.file.clone(), source: w.source, disk: d.disk.clone(), rev: d.rev.clone(), text: w.value(cx) })
         });
         self.keep.waiting.iter().cloned().chain(open).collect()
@@ -286,27 +309,60 @@ impl WinLayer {
             cx.background_executor().timer(KEEP_EVERY).await;
             let _ = this.update(cx, |l, cx| {
                 if !std::mem::take(&mut l.keep.due) { return; }
+                if !l.read_kept() { return; }
                 let list = l.unsaved(cx);
                 l.keep.turn += 1;
                 let (at, who, turn) = (l.keep.at.clone(), l.keep.who.clone(), l.keep.turn);
-                crundi_shell::run(cx, move || kept::save(&at, &who, &list, turn), |r, _| if let Err(e) = r { log::warn!("files: unsaved text not kept: {e}") });
+                let names: Vec<String> = list.iter().map(|k| base_name(&k.path)).collect();
+                let me = cx.entity().downgrade();
+                crundi_shell::run(cx, move || kept::save(&at, &who, &list, turn), move |r, cx| {
+                    if let Err(e) = &r { log::warn!("files: unsaved text not kept: {e}") }
+                    let _ = me.update(cx, |l, _| l.keep.lost = if r.is_ok() { vec![] } else { names });
+                });
             });
         }).detach();
     }
 
     /// At once: the app closes, or the person signs out.
-    pub fn keep_now(&mut self, cx: &mut Context<Self>) {
-        if self.keep.who.is_empty() { return; }
+    /// True when it is kept; else `keep.lost` names what is not.
+    pub fn keep_now(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.keep.who.is_empty() { return true; }
         self.keep.due = false;
-        self.keep.turn += 1;
-        if let Err(e) = kept::save(&self.keep.at, &self.keep.who, &self.unsaved(cx), self.keep.turn) { log::warn!("files: unsaved text not kept: {e}"); }
+        let list = self.unsaved(cx);
+        self.keep.lost.clear();
+        let r = if self.read_kept() {
+            self.keep.turn += 1;
+            kept::save(&self.keep.at, &self.keep.who, &list, self.keep.turn)
+        } else { Err(std::io::Error::other("the kept file could not be read")) };
+        if let Err(e) = r {
+            log::warn!("files: unsaved text not kept: {e}");
+            // (Nothing to keep, nothing lost.)
+            self.keep.lost = list.iter().map(|k| base_name(&k.path)).collect();
+        }
+        self.keep.lost.is_empty()
+    }
+
+    /// The kept file read, if it could not be at sign-in: false while it still cannot be (nothing is written then).
+    fn read_kept(&mut self) -> bool {
+        if !self.keep.unread { return true; }
+        match self.load_kept() {
+            Ok(list) => { self.keep.unread = false; self.keep.waiting.extend(list); true }
+            Err(_) => false,
+        }
+    }
+
+    /// His texts, and an older client's for this server when he is its owner (review 4).
+    fn load_kept(&self) -> std::io::Result<Vec<Kept>> {
+        let legacy = self.keep.who.split_once('\n').filter(|(_, who)| *who == "owner").map(|(base, _)| base.to_string());
+        kept::load_for(&self.keep.at, &self.keep.who, legacy.as_deref())
     }
 
     /// Somebody signed in. The same person: the windows are as they were. Another, or another server: theirs are kept
     /// for them and close here.
     pub fn signed_in(&mut self, cx: &mut Context<Self>) {
-        let Some(api) = crundi_shell::api(cx) else { return };
-        let who = kept::owner(api.base(), &crundi_shell::stores(cx).session.read(cx).username);
+        // Whose: the server and who really signed in (review 4: never the last saved name).
+        let who = crundi_shell::stores(cx).session.read(cx).person();
+        if who.is_empty() { return; }
         self.belongs_to(who, cx);
     }
 
@@ -318,13 +374,18 @@ impl WinLayer {
             (self.arrange, self.grab, self.zone) = (false, None, None);
             cx.notify();
         }
-        self.keep.waiting = kept::load(&self.keep.at, &who);
         self.keep.who = who;
+        self.keep.lost.clear();
+        match self.load_kept() {
+            Ok(list) => (self.keep.waiting, self.keep.unread) = (list, false),
+            Err(e) => { log::warn!("files: the kept texts could not be read: {e}"); (self.keep.waiting, self.keep.unread) = (vec![], true); }
+        }
     }
 
     /// The text kept for a file, for the window that opens it.
-    pub(super) fn take_kept(&mut self, project: &str, file: &str) -> Option<Kept> {
-        let i = self.keep.waiting.iter().position(|k| k.project == project && k.path == file)?;
+    /// (`root`: the project's folder, for a text kept under a path from it.)
+    pub(super) fn take_kept(&mut self, project: &str, file: &str, root: &str) -> Option<Kept> {
+        let i = self.keep.waiting.iter().position(|k| k.project == project && crundi_core::files::same(&super::full_path(root, &k.path), file))?;
         Some(self.keep.waiting.remove(i))
     }
 
@@ -338,7 +399,7 @@ impl WinLayer {
             let mut names = vec![];
             for (k, now) in found {
                 // Opened by hand meanwhile: it came with its text.
-                let Some(k) = me.update(cx, |l, _| l.take_kept(&k.project, &k.path)).ok().flatten() else { continue };
+                let Some(k) = me.update(cx, |l, _| l.take_kept(&k.project, &k.path, "")).ok().flatten() else { continue };
                 if back(k.clone(), now, cx) { names.push(base_name(&k.path)); }
             }
             // The kept list as it is now, without a file that holds its text already.
@@ -506,20 +567,160 @@ mod tests {
         assert!(l.read_with(cx, |l, _| l.wins[0].doc.as_ref().unwrap().changed));
     }
 
+    fn doc_of(l: &Entity<WinLayer>, id: u32, cx: &mut VisualTestContext) -> Doc { l.read_with(cx, |l, _| l.wins.iter().find(|w| w.id == id).unwrap().doc.clone().unwrap()) }
+    fn word(l: &Entity<WinLayer>, id: u32, cx: &mut VisualTestContext) -> String { l.read_with(cx, |l, _| l.wins.iter().find(|w| w.id == id).unwrap().word()) }
+    fn project_at(root: &str, cx: &mut VisualTestContext) {
+        cx.update(|_, cx| crundi_shell::stores(cx).projects.update(cx, |p, cx| p.set_projects(vec![serde_json::json!({ "alias": "p", "path": root })], cx)));
+    }
+
+    /// Review 1: a file taken in again (changed on disk, nothing typed) leaves the keys where they were.
+    #[gpui::test]
+    fn taking_in_leaves_the_keys_where_they_are(cx: &mut TestAppContext) {
+        let (l, _, cx) = start("keys", cx);
+        let id = edit("a.md", "one\n", None, &l, cx);
+        let st = l.read_with(cx, |l, _| l.wins[0].text.clone().unwrap());
+        assert!(cx.update(|window, cx| st.read(cx).focus_handle(cx).is_focused(window)), "opened: it has them");
+        cx.update(|window, cx| window.blur(cx));
+        let t = doc_of(&l, id, cx).turn;
+        cx.update(|_, cx| l.update(cx, |l, cx| l.seen(id, Disk::Is { content: "two\n".into(), rev: "r2".into() }, t, cx)));
+        cx.run_until_parked();
+        assert_eq!(text(&l, id, cx).as_deref(), Some("two\n"));
+        assert!(!cx.update(|window, cx| st.read(cx).focus_handle(cx).is_focused(window)), "the keys did not jump into the file");
+    }
+
+    /// Review 5: a file is one window by its path from the project's folder, or the whole one.
+    #[gpui::test]
+    fn one_file_one_window(cx: &mut TestAppContext) {
+        let (l, _, cx) = start("one", cx);
+        project_at("/home/p/site", cx);
+        edit("docs/a.md", "one\n", None, &l, cx);
+        assert_eq!(l.read_with(cx, |l, _| l.wins[0].file.clone()), "/home/p/site/docs/a.md");
+        assert!(l.read_with(cx, |l, _| l.editing("p", "/home/p/site/docs/a.md").is_some() && l.editing("p", "\\home\\p\\site\\docs\\a.md").is_some()));
+        assert_eq!(full_path_of("/home/p/site", "/x/b.md"), "/x/b.md");
+    }
+    fn full_path_of(root: &str, f: &str) -> String { super::super::full_path(root, f) }
+
+    /// Review 9: a kept text on its way into its editor is still kept. Review 10: one that is what the file holds is
+    /// not said to come back.
+    #[gpui::test]
+    fn a_kept_text_is_kept_until_its_editor_has_it(cx: &mut TestAppContext) {
+        let (l, _, cx) = start("pending", cx);
+        let k = Kept { project: "p".into(), path: "a.md".into(), source: false, disk: "one\n".into(), rev: "r1".into(), text: "mine\n".into() };
+        let (back, kept) = cx.update(|_, cx| {
+            let back = show_editor("p", "a.md", false, Doc::new("one\n".into(), "r1".into()), Some(k.clone()), false, cx);
+            (back, l.read(cx).unsaved(cx))
+        });
+        assert!(back);
+        assert_eq!(kept, [k.clone()], "before the editor is made");
+        cx.run_until_parked();
+        assert_eq!(l.read_with(cx, |l, cx| l.unsaved(cx)).len(), 1, "and after, from the editor");
+        assert!(!cx.update(|_, cx| show_editor("p", "b.md", false, Doc::new("mine\n".into(), "r".into()), Some(Kept { path: "b.md".into(), ..k.clone() }), false, cx)), "what the file holds by now");
+    }
+
+    /// Review 15: typing takes "Saved ✓" away; a first save's timer leaves the second's word alone.
+    #[gpui::test]
+    fn saved_is_said_only_while_it_is_so(cx: &mut TestAppContext) {
+        let (l, _, cx) = start("word", cx);
+        let id = edit("a.md", "one\n", Some("two\n"), &l, cx);
+        let s = begin(&l, id, cx);
+        came(&l, id, &s, Step::Saved { rev: "r2".into() }, cx);
+        assert_eq!(word(&l, id, cx), "Saved ✓");
+        cx.update(|window, cx| l.update(cx, |l, cx| l.set_text(id, "three\n", window, cx)));
+        assert_eq!(word(&l, id, cx), "Save", "typed on");
+        cx.executor().advance_clock(Duration::from_millis(1000));
+        let s = begin(&l, id, cx);
+        came(&l, id, &s, Step::Saved { rev: "r3".into() }, cx);
+        cx.executor().advance_clock(Duration::from_millis(600));
+        cx.run_until_parked();
+        assert_eq!(word(&l, id, cx), "Saved ✓", "the first save's timer is not the second's");
+        cx.executor().advance_clock(Duration::from_millis(1000));
+        cx.run_until_parked();
+        assert_eq!(word(&l, id, cx), "Save");
+    }
+
+    /// Review 18 and 1f: deleted, a window with text not saved says so and the others close; moved, they follow.
+    #[gpui::test]
+    fn a_delete_and_a_move_in_files(cx: &mut TestAppContext) {
+        let (l, _, cx) = start("moved", cx);
+        project_at("/p", cx);
+        let a = edit("/p/d/a.md", "one\n", Some("mine\n"), &l, cx);
+        let b = edit("/p/d/b.md", "one\n", None, &l, cx);
+        let c = edit("/p/c.md", "one\n", None, &l, cx);
+        assert_eq!(cx.update(|_, cx| super::super::unsaved_under("p", &["/p/d".into()], cx)), ["a.md"]);
+        cx.update(|_, cx| super::super::follow("p", "/p/d", "/p/e", cx));
+        assert_eq!(l.read_with(cx, |l, _| l.wins.iter().map(|w| w.file.clone()).collect::<Vec<_>>()), ["/p/e/a.md", "/p/e/b.md", "/p/c.md"]);
+        cx.update(|_, cx| super::super::deleted("p", &["/p/e".into()], cx));
+        assert_eq!((text(&l, a, cx).as_deref(), text(&l, b, cx), text(&l, c, cx).is_some()), (Some("mine\n"), None, true));
+        assert!(doc_of(&l, a, cx).gone);
+    }
+
+    /// 1e: a file read only here: its editor takes no typing, Save is never there, the band says why.
+    #[gpui::test]
+    fn a_file_read_only_here(cx: &mut TestAppContext) {
+        let (l, _, cx) = start("ro", cx);
+        let id = edit("a.md", "caf\u{fffd}\n", None, &l, cx);
+        let st = l.read_with(cx, |l, _| l.wins[0].text.clone().unwrap());
+        assert!(!cx.update(|_, cx| st.read(cx).is_editable()));
+        assert_eq!((doc_of(&l, id, cx).locked(), doc_of(&l, id, cx).can_save()), (Some(doc::Lock::NotUtf8), false));
+        project_at("/p", cx);
+        let out = edit("/elsewhere/b.md", "b\n", None, &l, cx);
+        assert_eq!(doc_of(&l, out, cx).locked(), Some(doc::Lock::Outside));
+    }
+
+    /// 1d: what could not be kept is named for the question at quit; what was kept, nothing.
+    #[gpui::test]
+    fn what_is_not_kept_is_said(cx: &mut TestAppContext) {
+        let (l, at, cx) = start("lost", cx);
+        edit("a.md", "one\n", Some("mine\n"), &l, cx);
+        assert!(l.update(cx, |l, cx| l.keep_now(cx)));
+        assert_eq!(lost_words(&l.read_with(cx, |l, _| l.keep.lost.clone())), None);
+        // The kept file's place is a folder now: it cannot be written.
+        let _ = std::fs::remove_file(&at);
+        std::fs::create_dir_all(&at).unwrap();
+        assert!(!l.update(cx, |l, cx| l.keep_now(cx)));
+        assert_eq!(lost_words(&l.read_with(cx, |l, _| l.keep.lost.clone())).as_deref(), Some("a.md is not kept: its changes would be lost."));
+        assert_eq!(lost_words(&["a".into(), "b".into(), "c".into()]).as_deref(), Some("a and 2 more files are not kept: their changes would be lost."));
+        let _ = std::fs::remove_dir_all(at.parent().unwrap());
+    }
+
+    /// Review 4: whose the texts are is the session's person (the server and who signed in), never a saved name.
+    #[gpui::test]
+    fn the_texts_are_the_persons(cx: &mut TestAppContext) {
+        let (l, _, cx) = start("person", cx);
+        let api = crundi_core::api::Api::new("http://127.0.0.1:1", crundi_core::api::Tokens { access: String::new(), refresh: String::new(), expires_at: std::time::Instant::now() + Duration::from_secs(3600) }, |_| {});
+        cx.update(|_, cx| crundi_shell::stores(cx).session.update(cx, |s, _| { s.api = Some(api); s.who = "collab:Ann".into(); s.username = "farhan".into(); }));
+        l.update(cx, |l, cx| l.signed_in(cx));
+        assert_eq!(l.read_with(cx, |l, _| l.keep.who.clone()), "http://127.0.0.1:1\ncollab:Ann");
+    }
+
+    /// Review 20: Esc with a menu open over a window closes the menu, not the window.
+    #[gpui::test]
+    fn esc_with_a_menu_open_closes_the_menu(cx: &mut TestAppContext) {
+        let (l, _, cx) = start("menu", cx);
+        let api = crundi_core::api::Api::new("http://127.0.0.1:1", crundi_core::api::Tokens { access: String::new(), refresh: String::new(), expires_at: std::time::Instant::now() + Duration::from_secs(3600) }, |_| {});
+        cx.update(|_, cx| crundi_shell::stores(cx).session.update(cx, |s, _| s.api = Some(api)));
+        let id = edit("a.md", "one\n", None, &l, cx);
+        cx.update(|_, cx| w::menu_at(cx, point(px(10.), px(10.)), vec![w::MenuEntry::new("x", "X")], |_, _, _| {}));
+        cx.run_until_parked();
+        cx.simulate_keystrokes("escape");
+        assert!(cx.update(|_, cx| w::menu_props(cx).is_null()), "the menu closed");
+        assert_eq!(text(&l, id, cx).as_deref(), Some("one\n"), "the window stays");
+    }
+
     #[gpui::test]
     fn text_is_kept_and_comes_back(cx: &mut TestAppContext) {
         let (l, at, cx) = start("kept", cx);
         let id = edit("a.md", "one\r\n", Some("mine\n"), &l, cx);
-        assert!(kept::load(&at, "me").is_empty(), "not at every key");
+        assert!(kept::load(&at, "me").unwrap().is_empty(), "not at every key");
         l.update(cx, |l, cx| l.keep_now(cx));
-        let k = kept::load(&at, "me");
+        let k = kept::load(&at, "me").unwrap();
         assert_eq!((k.len(), k[0].text.as_str(), k[0].disk.as_str()), (1, "mine\n", "one\r\n"));
 
         // Somebody else signs in: not shown the text, which is still kept.
         l.update(cx, |l, cx| l.belongs_to("other".into(), cx));
         assert_eq!(text(&l, id, cx), None);
         l.update(cx, |l, cx| l.belongs_to("me".into(), cx));
-        let k = l.update(cx, |l, _| l.take_kept("p", "a.md")).expect("kept");
+        let k = l.update(cx, |l, _| l.take_kept("p", "a.md", "")).expect("kept");
 
         // Over the same file it is only not saved; over another one that is said too.
         for (disk, changed) in [("one\r\n", false), ("theirs\r\n", true)] {

@@ -12,6 +12,15 @@
 
 mod poll;
 pub mod diff;
+pub mod acts;
+pub mod asks;
+pub mod branches;
+pub mod commit_view;
+pub mod graph;
+pub mod menus;
+pub mod sizes;
+pub mod stashes;
+pub mod store;
 
 use crate::diffview;
 use crundi_core::api::ApiError;
@@ -373,6 +382,12 @@ impl Render for GitView {
 }
 
 /// Make the view (once the window exists); it asks from now on while it is on screen.
+/// Another project: what is on show is cleared always, and asked for only while Git is on a screen (review 16: shown
+/// later, it asks then).
+pub fn project_switched(cx: &mut App) {
+    if let Some(g) = view(cx) { g.update(cx, |g, cx| { g.clear(cx); if g.shown() { g.load(cx); } }); }
+}
+
 pub fn ensure(window: &mut Window, cx: &mut App) -> Entity<GitView> {
     if let Some(v) = view(cx) { return v; }
     let v = cx.new(|cx| GitView::new(window, cx));
@@ -384,6 +399,7 @@ pub fn ensure(window: &mut Window, cx: &mut App) -> Entity<GitView> {
 /// The driver's actions ("workspace:git-<op>").
 pub fn act(op: &str, a: &[String], window: &mut Window, cx: &mut App) -> Option<Value> {
     let s = |i: usize| a.get(i).cloned().unwrap_or_default();
+    if op == "show" { return Some(commit_view::driver(a, window, cx)); }
     let g = ensure(window, cx);
     g.update(cx, |g, cx| match op {
         "refresh" => g.load(cx),

@@ -22,6 +22,8 @@ mod idea_el;
 mod save;
 #[cfg(test)]
 pub(crate) mod testkit;
+#[cfg(test)]
+mod review_tests;
 
 use crate::util::{after, enc, in_window, truthy};
 use crundi_core::live::Event;
@@ -140,6 +142,18 @@ pub struct M {
     kept: HashMap<String, Kept>,
     /// How many times each idea's words were sent (a late answer to older ones says nothing).
     sent: HashMap<String, u64>,
+    /// An idea's words on their way, one save at a time per idea (B8): the
+    /// newest words typed meanwhile wait here (None: nothing waits).
+    text_busy: HashMap<String, Option<String>>,
+    /// The new idea being sent now (its temporary id).
+    flying: Option<String>,
+    /// Who is signed in (the server, the person), as Notes keys its lines.
+    me: String,
+    /// What each person typed that the server did not take before his
+    /// sign-in ended (B7): sent when he is signed in again.
+    held: HashMap<String, Held>,
+    /// Held words came back with a sign-in: sent once the map has loaded.
+    send_held: bool,
     busy: bool,
     load_gen: u64,
     relayout: bool,
@@ -190,6 +204,8 @@ pub struct M {
     d_editing: bool,
     /// Its Save is on its way.
     d_saving: bool,
+    /// The editor's words as it opened (to tell whether anything was typed).
+    d_was: (String, Vec<String>),
     /// Bumped as it opens (a late answer is about the one before).
     d_gen: u64,
     d_title: String,
@@ -238,6 +254,11 @@ impl M {
     /// The pan's entity (made with the store).
     pub(crate) fn pan(&self) -> Entity<Pan> { self.pan.clone().expect("the map's pan") }
 }
+
+/// One person's words the server did not take when his sign-in ended: the
+/// new ideas, and the words over ideas it has.
+#[derive(Clone, Debug, Default)]
+struct Held { ideas: Vec<Node>, kept: HashMap<String, Kept> }
 
 /// The store's handle (handlers only; a view holds the handle).
 struct Handle(Entity<M>);
@@ -423,10 +444,45 @@ pub fn on_project(_: &Stores, _alias: &str, cx: &mut App) {
     if with(cx, |s| s.loaded) { in_window(cx, render); }
 }
 
-pub fn on_signed_in(_: &Stores, cx: &mut App) { if visible(cx) { load(cx); } }
+/// Why the words of a sign-in that ended are not on the server yet.
+const SIGNED_OUT: &str = "the sign-in ended before it was saved";
+
+/// Who is signed in, as Notes keys its lines: the server and who really
+/// signed in (Session::person, A1).
+fn owner(cx: &App) -> Option<String> {
+    crundi_shell::api(cx)?;
+    Some(crundi_shell::stores(cx).session.read(cx).person()).filter(|p| !p.is_empty())
+}
+
+/// Signed in: what this person typed before a sign-in that ended comes
+/// back, and is sent once the map has loaded (B7).
+pub fn on_signed_in(_: &Stores, cx: &mut App) {
+    let me = owner(cx).unwrap_or_default();
+    let back = with(cx, |s| { s.me = me.clone(); s.held.remove(&me) });
+    if let Some(h) = back {
+        with(cx, |s| { s.nodes = h.ideas; s.kept = h.kept; s.send_held = true; });
+        load(cx);
+        return;
+    }
+    if visible(cx) { load(cx); }
+}
 
 pub fn on_signed_out(_: &Stores, cx: &mut App) {
     with(cx, |s| {
+        // What the server has not taken stays with the person who typed it:
+        // the new ideas (the one on its way too) and the words over ideas it
+        // has (refused, or still on their way).
+        if !s.me.is_empty() {
+            let mut ideas: Vec<Node> = s.nodes.iter().filter(|n| n.pending).cloned().collect();
+            for n in &mut ideas { if n.unsaved.is_empty() { n.unsaved = SIGNED_OUT.into(); } }
+            let mut kept = std::mem::take(&mut s.kept);
+            for (id, newest) in std::mem::take(&mut s.text_busy) {
+                let text = newest.or_else(|| s.nodes.iter().find(|n| n.id == id).map(|n| n.text.clone()));
+                if let Some(text) = text { kept.insert(id, Kept { text, why: SIGNED_OUT.into() }); }
+            }
+            if !ideas.is_empty() || !kept.is_empty() { let me = std::mem::take(&mut s.me); s.held.insert(me, Held { ideas, kept }); }
+        }
+        s.me.clear(); s.text_busy.clear(); s.flying = None; s.send_held = false;
         s.nodes.clear(); s.loaded = false; s.draft = None; s.edit = None; s.sel.clear(); s.anchor.clear(); s.drop = None; s.target = None;
         s.queue.clear(); s.kept.clear(); s.sent.clear(); s.saving = 0; s.busy = false; s.detail = None; s.heights.clear(); s.zoom_init = false; s.pics.clear();
         s.state = "loading".into(); s.d_open = false; s.l_open = false; s.h_shown = false; s.load_gen = 0;
@@ -446,30 +502,63 @@ pub fn reload(cx: &mut App) { if with(cx, |s| s.load_gen > 0 || s.loaded) { load
 
 fn load_from(path: &str, cx: &mut App) {
     if with(cx, |s| { if s.saving > 0 { s.reload_wanted = true; true } else { false } }) { return; }
+    if with(cx, |s| s.me.is_empty()) { if let Some(me) = owner(cx) { with(cx, |s| s.me = me); } }
     let g_ = with(cx, |s| { s.load_gen += 1; s.load_gen });
     let path = path.to_string();
     crundi_shell::call(cx, move |api| api.get(&path), move |r, cx| {
         if with(cx, |s| s.load_gen != g_) { return; }
         if with(cx, |s| { if s.saving > 0 { s.reload_wanted = true; true } else { false } }) { return; }
         match r {
-            // Words not saved are on no server: the map they are on stays.
-            r if with(cx, |s| s.loaded && s.nodes.iter().any(|n| !n.unsaved.is_empty())) && !r.as_ref().is_ok_and(|v| truthy(&v["ok"])) => {}
+            // A map that is there stays (an idea being typed, words not
+            // saved, which are on no server): only a first load says it failed.
+            r if with(cx, |s| s.loaded) && !r.as_ref().is_ok_and(|v| truthy(&v["ok"])) => {
+                log::warn!("mindmap: the map was not loaded again: {}", match &r { Err(e) => e.clone(), Ok(v) => s_of(v, "error") });
+            }
             Err(e) => {
                 with(cx, |s| { s.loaded = false; s.error = format!("Failed to load mindmap: {e}"); s.state = "error".into(); });
                 redraw(cx);
             }
             Ok(v) => {
                 let nodes = if truthy(&v["ok"]) { tree::parse(&v) } else { vec![] };
-                with(cx, |s| {
+                let typed = edit_text(cx);
+                let rescue = with(cx, |s| {
+                    let was = s.edit.as_ref().and_then(|e| s.nodes.iter().find(|n| n.id == *e)).map(|n| n.text.clone());
                     s.nodes = save::over(nodes, &s.nodes, &mut s.kept);
                     s.loaded = true;
-                    if let Some(e) = s.edit.clone() { if !s.nodes.iter().any(|n| n.id == e) { s.edit = None; } }
+                    let mut rescue = None;
+                    if let Some(e) = s.edit.clone() {
+                        if !s.nodes.iter().any(|n| n.id == e) {
+                            s.edit = None;
+                            // Deleted elsewhere while its words were being
+                            // changed: the new words stay, a new idea at the top.
+                            if was.is_some_and(|w| w.trim() != typed.trim()) && !typed.trim().is_empty() { rescue = Some(typed.clone()); }
+                        }
+                    }
                     if s.edit.is_none() { s.edit_on = false; }
+                    rescue
                 });
-                in_window(cx, |window, cx| { render(window, cx); refresh_detail(cx); });
+                in_window(cx, move |window, cx| {
+                    if let Some(t) = rescue {
+                        start_draft(None, None, window, cx);
+                        let e = with(cx, |s| s.ui.as_ref().map(|u| u.draft.clone()));
+                        set_area(e, &t, window, cx);
+                    }
+                    render(window, cx);
+                    refresh_detail(cx);
+                });
+                // Words held over a sign-in that ended: sent now.
+                if with(cx, |s| std::mem::take(&mut s.send_held)) { in_window(cx, send_kept); }
             }
         }
     });
+}
+
+/// Everything not on the server sent again: the refused new ideas, and the
+/// words refused for ideas it has.
+fn send_kept(window: &mut Window, cx: &mut App) {
+    let words: Vec<(String, String)> = with(cx, |s| s.kept.iter().map(|(id, k)| (id.clone(), k.text.clone())).collect());
+    resend(window, cx);
+    for (id, text) in words { save_text(&id, &text, window, cx); }
 }
 
 /// POST /api/mindmap: its answer, or why it was refused.
@@ -574,12 +663,15 @@ fn render(window: &mut Window, cx: &mut App) {
         });
     }
     let d = dims();
+    let typed = !draft_text(cx).trim().is_empty();
     let (closed, open_now) = with(cx, |s| {
         let mut collapsed = std::mem::take(&mut s.collapsed);
         let mut lay = tree::layout(&s.nodes, &mut collapsed, &s.hidden, s.draft.as_ref(), s.drop.as_ref(), &s.heights, &d);
         if lay.draft_lost {
-            s.draft = None;
-            lay = tree::layout(&s.nodes, &mut collapsed, &s.hidden, None, s.drop.as_ref(), &s.heights, &d);
+            // The idea it went under was deleted elsewhere: what is typed
+            // stays, in a box at the top (H10); an empty box just goes.
+            s.draft = typed.then(|| tree::Draft { parent: None, after: None });
+            lay = tree::layout(&s.nodes, &mut collapsed, &s.hidden, s.draft.as_ref(), s.drop.as_ref(), &s.heights, &d);
         }
         s.collapsed = collapsed;
         let q = s.search.trim().to_lowercase();
@@ -759,7 +851,7 @@ fn delete_key(window: &mut Window, cx: &mut App) {
     if with(cx, |s| s.del_armed != id) {
         disarm_now(cx);
         let under = gone.len() - 1;
-        let msg = format!("Press Delete again to delete{}", if under > 0 { format!(" it and the {under}{} under it", if under == 1 { " idea" } else { " ideas" }) } else { String::new() });
+        let msg = format!("Press Delete again to delete {}", if under > 0 { format!("it and the {under}{} under it", if under == 1 { " idea" } else { " ideas" }) } else { "it".to_string() });
         let g_ = with(cx, |s| { s.del_armed = id.clone(); s.del_gen += 1; s.ring_msg = msg; s.ring_warn = true; s.del_gen });
         after(cx, 3000, move |_, cx| { if with(cx, |s| s.del_gen == g_) { disarm_now(cx); redraw(cx); } });
         redraw(cx);
@@ -772,12 +864,48 @@ fn delete_key(window: &mut Window, cx: &mut App) {
         let n2 = st("down");
         if !n2.is_empty() { n2 } else { let u = st("up"); if !u.is_empty() { u } else { n.parent.clone().unwrap_or_default() } }
     });
-    with(cx, |s| { s.nodes.retain(|x| !gone.contains(&x.id)); s.sel = if gone.contains(&next) { String::new() } else { next.clone() }; });
+    // What goes is kept until the answer: refused, the ideas under it that
+    // are on no server come back where they were (A9).
+    let removed: Vec<(usize, Node)> = with(cx, |s| {
+        let r = s.nodes.iter().enumerate().filter(|(_, x)| gone.contains(&x.id)).map(|(i, x)| (i, x.clone())).collect();
+        s.nodes.retain(|x| !gone.contains(&x.id));
+        s.sel = if gone.contains(&next) { String::new() } else { next.clone() };
+        r
+    });
     render(window, cx);
     let sel = with(cx, |s| s.sel.clone());
     select(&sel, true, window, cx);
     // (One that was not saved is on no server.)
-    if !n.pending { post(json!({ "action": "deleteNode", "id": id }), cx, |_, _, cx| load(cx)); }
+    if n.pending { return; }
+    post(json!({ "action": "deleteNode", "id": id }), cx, move |d, window, cx| {
+        if !truthy(&d["ok"]) { put_back(removed, window, cx); }
+        load(cx);
+    });
+}
+
+/// A deletion that was refused: the new ideas that went with it are back
+/// where they were (the server's own come back with the load). One still in
+/// the queue is sent in its turn; one that missed its turn while it was
+/// away is sent again.
+fn put_back(removed: Vec<(usize, Node)>, window: &mut Window, cx: &mut App) {
+    let again = with(cx, |s| {
+        let mut again = false;
+        for (i, n) in removed.into_iter().filter(|(_, n)| n.pending) {
+            if s.nodes.iter().any(|x| x.id == n.id) { continue; }
+            let waiting = n.unsaved.is_empty() && !s.queue.contains(&n.id) && s.flying.as_deref() != Some(n.id.as_str());
+            if waiting { s.saving += 1; s.queue.push_back(n.id.clone()); again = true; }
+            let at = i.min(s.nodes.len());
+            s.nodes.insert(at, n);
+        }
+        again
+    });
+    render(window, cx);
+    if again { pump(window, cx); }
+}
+
+/// The delete question's words (the web's askDelete).
+fn delete_words(under: usize) -> String {
+    if under == 0 { "Delete this idea?".into() } else { format!("Delete this idea and the {under} {} under it?", if under == 1 { "idea" } else { "ideas" }) }
 }
 
 /// A new idea being sent: nothing can be done to it until the answer. (One
@@ -969,11 +1097,24 @@ fn pump(window: &mut Window, cx: &mut App) {
         if skipped && with(cx, |s| s.saving == 0) { all_sent(cx); }
         return;
     };
-    with(cx, |s| s.busy = true);
+    with(cx, |s| { s.busy = true; s.flying = Some(tmp.clone()); });
     let mut body = json!({ "action": "addNode", "text": text });
     if let Some(p) = &parent { body["parentId"] = json!(p); }
     ask(body, cx, move |d, window, cx| {
         let made = d.and_then(|d| { let id = s_of(&d["node"], "id"); if id.is_empty() { Err("the server did not say why".to_string()) } else { Ok(id) } });
+        // Taken after the sign-in it was sent with ended: it is not held for
+        // the next one (what hangs under it goes under its new id).
+        let signed_out_since = with(cx, |s| s.flying.take().as_deref() != Some(tmp.as_str()));
+        if signed_out_since {
+            if let Ok(id) = &made {
+                with(cx, |s| for h in s.held.values_mut() {
+                    if !h.ideas.iter().any(|n| n.id == tmp) { continue; }
+                    h.ideas.retain(|n| n.id != tmp);
+                    for n in h.ideas.iter_mut() { if n.parent.as_deref() == Some(tmp.as_str()) { n.parent = Some(id.clone()); } }
+                });
+            }
+            return;
+        }
         let new_id = match made {
             Ok(id) => id,
             Err(why) => {
@@ -1039,19 +1180,44 @@ fn retry(id: &str, window: &mut Window, cx: &mut App) {
 }
 
 /// An idea's words, saved. Refused, they stay on the map as "Not saved", and
-/// a load lays them over what the server has.
+/// a load lays them over what the server has. One save at a time per idea:
+/// words typed while one is on its way wait for its answer, the newest only (B8).
 fn save_text(id: &str, text: &str, window: &mut Window, cx: &mut App) {
     let (id, text) = (id.to_string(), text.to_string());
-    let turn = with(cx, |s| {
+    let waits = with(cx, |s| {
         refuse(s, &id, "");
         if let Some(n) = s.nodes.iter_mut().find(|n| n.id == id) { n.text = text.clone(); }
         if let Some(k) = s.kept.get_mut(&id) { k.text = text.clone(); }
-        let t = s.sent.entry(id.clone()).or_default();
-        *t += 1;
-        *t
+        *s.sent.entry(id.clone()).or_default() += 1;
+        match s.text_busy.get_mut(&id) {
+            Some(w) => { *w = Some(text.clone()); true }
+            None => { s.text_busy.insert(id.clone(), None); false }
+        }
     });
     render(window, cx);
+    if !waits { send_text(id, text, cx); }
+}
+
+/// What became of words sent for an idea.
+enum Answered { Old, Next(String), This }
+
+fn send_text(id: String, text: String, cx: &mut App) {
+    let turn = with(cx, |s| s.sent.get(&id).copied().unwrap_or(0));
     ask(json!({ "action": "updateNode", "id": id, "text": text }), cx, move |r, window, cx| {
+        let what = with(cx, |s| match s.text_busy.get_mut(&id) {
+            // The sign-in it was sent with has ended (the words are held).
+            None => Answered::Old,
+            Some(w) => match w.take() { Some(next) => Answered::Next(next), None => { s.text_busy.remove(&id); Answered::This } },
+        });
+        match what {
+            Answered::Old => {
+                if r.is_ok() { with(cx, |s| for h in s.held.values_mut() { if h.kept.get(&id).is_some_and(|k| k.text == text) { h.kept.remove(&id); } }); }
+                return;
+            }
+            // Newer words waited: they go now (this answer is about older ones).
+            Answered::Next(next) => { send_text(id, next, cx); return; }
+            Answered::This => {}
+        }
         if with(cx, |s| s.sent.get(&id) != Some(&turn)) { return; }
         match r {
             Ok(_) => { with(cx, |s| s.kept.remove(&id)); }
@@ -1437,6 +1603,11 @@ fn open_media(id: &str, window: &mut Window, cx: &mut App) {
     crate::media::lightbox(it, Some(back), cx);
 }
 
+/// The details' words take the keys again (after a question).
+fn refocus_detail(window: &mut Window, cx: &mut App) {
+    if let Some(e) = with(cx, |s| s.ui.as_ref().filter(|_| s.d_editing).map(|u| u.d_text.clone())) { e.update(cx, |st, cx| st.focus(window, cx)); }
+}
+
 fn close_detail(window: &mut Window, cx: &mut App) {
     let was = with(cx, |s| { let w = s.d_open; s.detail = None; s.d_open = false; s.d_editing = false; w });
     // The modal layer closes (and its on_close finds the dialog closed).
@@ -1466,10 +1637,38 @@ fn d_note_del(i: usize, _window: &mut Window, cx: &mut App) {
     redraw(cx);
 }
 
+/// The editor's words as they would be saved (the web's read()).
+fn d_words(text: &str, notes: &[String]) -> (String, Vec<String>) {
+    (text.trim().to_string(), notes.iter().map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect())
+}
+
+/// Something was typed in the idea's editor that is not saved.
+fn d_edited(cx: &mut App) -> bool {
+    let Some((text, notes, was)) = with(cx, |s| (s.d_open && s.d_editing).then(|| (s.ui.as_ref().map(|u| u.d_text.clone()), s.d_notes.clone(), s.d_was.clone()))) else { return false };
+    let text = text.map(|e| e.read(cx).value().to_string()).unwrap_or_default();
+    d_words(&text, &notes) != was
+}
+
 fn d_act(a: &str, window: &mut Window, cx: &mut App) {
     let Some(id) = with(cx, |s| s.detail.clone()) else { return };
     match a {
         "close" => close_detail(window, cx),
+        // Esc, or a press on the scrim (the dialog is closed by then): what
+        // was typed in the editor is not thrown away without asking (A8).
+        "esc" | "dismiss" => {
+            if !d_edited(cx) { close_detail(window, cx); return; }
+            if a == "dismiss" { draw::open_dialog(draw::Dlg::Detail, window, cx); }
+            w::ask_buttons(window, cx, "Leave this page?", "What you changed here is not saved.", &["Leave", "Stay"], 0, 1, |i, _, cx| {
+                // Stay: the keys go back to the words (a second Esc asks again).
+                if i == 0 { cx.defer(|cx| in_window(cx, close_detail)); } else { cx.defer(|cx| in_window(cx, refocus_detail)); }
+            });
+        }
+        // The editor's Cancel: back to the idea as it is.
+        "cancel" => {
+            let f = with(cx, |s| { s.d_editing = false; s.ui.as_ref().map(|u| u.d_focus.clone()) });
+            if let Some(f) = f { f.focus(window, cx); }
+            redraw(cx);
+        }
         "edit" => {
             let n = with(cx, |s| s.nodes.iter().find(|n| n.id == id).cloned()).unwrap_or_default();
             let boxes: Vec<(Entity<w::TextareaState>, Subscription)> = n.notes.iter().map(|t| note_box(t, window, cx)).collect();
@@ -1482,6 +1681,7 @@ fn d_act(a: &str, window: &mut Window, cx: &mut App) {
             });
             with(cx, |s| if let Some(u) = s.ui.as_mut() { u.subs.extend(boxes.into_iter().map(|b| b.1)); });
             set_area(e.clone(), &n.text, window, cx);
+            with(cx, |s| s.d_was = d_words(&n.text, &n.notes));
             if let Some(e) = e { e.update(cx, |st, cx| st.focus(window, cx)); }
             redraw(cx);
         }
@@ -1505,6 +1705,8 @@ fn d_act(a: &str, window: &mut Window, cx: &mut App) {
                         with(cx, |s| {
                             s.kept.remove(&id);
                             *s.sent.entry(id.clone()).or_default() += 1;
+                            // (Words that waited to follow an older save are older than these.)
+                            if let Some(w) = s.text_busy.get_mut(&id) { *w = None; }
                             if let Some(n) = s.nodes.iter_mut().find(|n| n.id == id) { n.text = text; n.notes = notes; n.unsaved.clear(); }
                         });
                         if here { close_detail(window, cx); }
@@ -1524,7 +1726,8 @@ fn d_act(a: &str, window: &mut Window, cx: &mut App) {
         "media" => node_media(&id, window, cx),
         "delete" => {
             close_detail(window, cx);
-            w::confirm(window, cx, w::Confirm { title: "".into(), message: "Delete this idea and all its sub-ideas?".into(), ok: "Delete".into(), danger: true }, move |_, cx| {
+            let under = with(cx, |s| tree::subtree(&s.nodes, &id).len().saturating_sub(1));
+            w::confirm(window, cx, w::Confirm { title: "Delete idea".into(), message: delete_words(under).into(), ok: "Delete".into(), danger: true }, move |_, cx| {
                 let gone = id.clone();
                 post(json!({ "action": "deleteNode", "id": id }), cx, move |d, _, cx| {
                     // What was under it and not saved goes with it.
