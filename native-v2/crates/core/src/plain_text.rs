@@ -6,10 +6,16 @@
 //! line where it was, a list's indent and numbers ("•" for every bullet), code as it stands, a table's row as
 //! "a | b". A link is its text, then its address in brackets (once when they are the same). The web's regular
 //! expressions are written out by hand, each taking what the web's takes; JavaScript's \s is `space`.
+//!
+//! Marks inside marks are looked for [`DEEPEST`] deep, which no person writes; what is further in is given as it stands,
+//! its marks too. Each level is a call of its own, and a message of thousands would end the client.
 
 use std::ops::Range;
 
 const BS: char = '\\';
+
+/// How many marks one inside the other are taken away.
+const DEEPEST: usize = 100;
 
 /// JavaScript's \s, and what its trim takes off.
 fn space(c: char) -> bool {
@@ -198,6 +204,14 @@ fn spaced(code: &[char]) -> bool {
 
 /// The marks inside a line (or a paragraph's lines) taken away.
 fn inline(s: &[char]) -> String {
+    inside(s, 0)
+}
+
+/// The same for what is inside `depth` marks.
+fn inside(s: &[char], depth: usize) -> String {
+    if depth > DEEPEST {
+        return text(s);
+    }
     let mut out = String::new();
     let mut i = 0;
     while i < s.len() {
@@ -221,7 +235,7 @@ fn inline(s: &[char]) -> String {
         }
         let start = if c == '!' && next == Some('[') { Some(i + 1) } else if c == '[' { Some(i) } else { None };
         if let Some((words, url, end)) = start.and_then(|a| link_at(s, a)) {
-            let t = inline(&s[words]);
+            let t = inside(&s[words], depth + 1);
             let t = t.trim_matches(space);
             if t.is_empty() {
                 out += &url;
@@ -258,7 +272,7 @@ fn inline(s: &[char]) -> String {
             // __init__ is a name, not a bold word.
             let name = |e: usize| word(at(s, e + 2)) || s[i + 2..e].iter().all(|&x| x.is_ascii_alphanumeric() || x == '_');
             if let Some(e) = e.filter(|&e| !(c == '_' && name(e))) {
-                out += &inline(&s[i + 2..e]);
+                out += &inside(&s[i + 2..e], depth + 1);
                 i = e + 2;
             } else {
                 out.push(c);
@@ -272,7 +286,7 @@ fn inline(s: &[char]) -> String {
             && !is_space(next)
             && let Some(e) = close_at(s, c, false, i + 1)
         {
-            out += &inline(&s[i + 1..e]);
+            out += &inside(&s[i + 1..e], depth + 1);
             i = e + 1;
             continue;
         }
@@ -536,5 +550,26 @@ mod tests {
         }
         assert!(plains.len() >= 26 && wholes.len() >= 7, "{} and {} cases", plains.len(), wholes.len());
         assert!(wrong.is_empty(), "{} of {} cases wrong:\n{}", wrong.len(), plains.len() + wholes.len(), wrong.join("\n"));
+    }
+
+    /// Links in links: as deep as the web goes at any depth a message has, and at 100,000 an answer, not a stack that
+    /// ran out (which ends the client: no test can catch it, this one would end the run).
+    #[test]
+    fn marks_nested_without_end() {
+        let f = json("port-repairs.json");
+        let s = |c: &serde_json::Value, k: &str| c[k].as_str().unwrap().to_string();
+        for c in f["deep"].as_array().unwrap() {
+            assert_eq!(plain(&s(c, "markdown")), s(c, "text"), "{} deep", c["depth"]);
+        }
+        let n = 100_000;
+        let got = plain(&format!("{}*a*{}", "[".repeat(n), "](u)".repeat(n)));
+        // The outer ones are taken away, what is in them stays as it was written.
+        let left = n - DEEPEST - 1;
+        assert_eq!(got.chars().take_while(|c| *c == '[').count(), left);
+        assert!(got.contains("[*a*](u)") && got.ends_with(") (u) (u)"));
+        // Emphasis in a table's cell and in a list, both with marks that never close.
+        for deep in ["[*".repeat(n / 100), "**[_".repeat(n / 100)] {
+            assert!(plain(&format!("- {deep}a")).starts_with('\u{2022}'));
+        }
     }
 }

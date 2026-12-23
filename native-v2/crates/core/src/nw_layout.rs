@@ -5,6 +5,10 @@
 //! a row child's width, stackBelow, a split's sidebar, the gaps, and when tabs become a segmented control.
 //!
 //! Widths are the component's own container's, in px (the web's CSS px, Android's dp), never the window's.
+//!
+//! Left to the caller (the web does it, nothing here does):
+//! - a grid's `min` is held to 80 to 480 (140 with none) before it is given to [`grid_columns`];
+//! - a grid's hidden children are not in the `count` given to [`grid_columns`], nor among the cells of [`grid_place`].
 
 use serde_json::Value;
 
@@ -90,6 +94,11 @@ fn round(x: f64) -> f64 {
 /// How many columns a grid this wide has (gridColumns): its `columns` for the class (1 to 6), else auto-fit
 /// floor((width + gap) / (min + gap)), at least 1, at most `count` children. Columns given per class with none for
 /// narrow auto-fit when narrow (the web's B.grid and Android, owner 20 Dec).
+///
+/// Not as the web shows it when no `columns` are given and children have spans (row 6 of redesign-8-3-ports.md): the
+/// web's CSS makes as many columns as fit, however few the children, so two of `span: 2` stand side by side at 800.
+/// Here, as in the web's own gridColumns and on Android, there are no more columns than children, so the two stack,
+/// each the whole row ([`grid_span`]). It stays so: the web is put right later.
 pub fn grid_columns(width: f64, columns: Option<&Value>, min: f64, gap: Option<&Value>, count: Option<usize>) -> usize {
     let cls = width_class(width);
     let no_narrow = cls == WidthClass::Narrow && columns.is_some_and(|c| c.is_object() && c.get("narrow").is_none());
@@ -165,6 +174,10 @@ pub fn sidebar_width(v: Option<&Value>, cls: WidthClass) -> f64 {
 
 /// The columns a grid child takes among `columns`: "full" the row, else its `span` (1 to 6, default 1), at most
 /// the row (the web's decorate, Android's NGrid).
+///
+/// Not as the web shows it when the span is more than the class's columns (row 5 of redesign-8-3-ports.md): there
+/// `span: 2` in the one column of a narrow grid makes a second column, and the items are a few px wide. This is the
+/// right one, as on Android: the web is put right later.
 pub fn grid_span(v: Option<&Value>, cls: WidthClass, columns: usize) -> usize {
     let columns = columns.max(1);
     match resolve(v, cls) {
@@ -220,7 +233,10 @@ pub fn grid_place(columns: usize, cells: &[(usize, usize)]) -> (Vec<(usize, usiz
 /// A row child's width (the web's decorate, `width`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum RowWidth {
-    /// Its own width (flex 0 1 auto).
+    /// No `width` for the class: a card, a section, a layout, a chart, a table and a field take a share of the room
+    /// left, as `Share(1)`; anything else keeps its own width (widget-native.css, `.wv-row > .wv-card` and its line).
+    Unset,
+    /// "auto", as it is written: its own width, whatever it is (flex 0 1 auto).
     Auto,
     /// A share of the room left: "fill" and "1fr" are 1, "2fr" to "6fr" their number (flex n 1 0).
     Share(u8),
@@ -228,7 +244,8 @@ pub enum RowWidth {
     Px(f64),
 }
 
-/// A row child's `width` for the class: a number is a width (24 to 960), "auto", "fill", "1fr" to "6fr", else auto.
+/// A row child's `width` for the class: a number is a width (24 to 960), "auto", "fill", "1fr" to "6fr", another word
+/// auto; none, or null, is [`RowWidth::Unset`].
 pub fn row_width(v: Option<&Value>, cls: WidthClass) -> RowWidth {
     match resolve(v, cls) {
         Some(Value::Number(n)) => RowWidth::Px(n.as_f64().unwrap_or(24.0).clamp(24.0, 960.0)),
@@ -241,7 +258,8 @@ pub fn row_width(v: Option<&Value>, cls: WidthClass) -> RowWidth {
             "6fr" => RowWidth::Share(6),
             _ => RowWidth::Auto,
         },
-        _ => RowWidth::Auto,
+        None | Some(Value::Null) => RowWidth::Unset,
+        Some(_) => RowWidth::Auto,
     }
 }
 
@@ -345,6 +363,48 @@ mod tests {
         assert_eq!(row_width(Some(&json!({"narrow": 12, "wide": "3fr"})), WidthClass::Medium), RowWidth::Share(3));
         assert_eq!(row_width(Some(&json!("wide")), n), RowWidth::Auto);
         assert_eq!(min_width(Some(&json!(2000)), n), Some(960.0));
+    }
+
+    /// The web's classes for each width of a row's child, in each class.
+    #[test]
+    fn a_row_childs_width_as_the_webs_classes() {
+        let f = json("port-repairs.json");
+        let cases = f["rowWidths"].as_array().unwrap();
+        assert_eq!(cases.len(), 10);
+        for c in cases {
+            let names: Vec<&str> = c["classes"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+            for cls in CLASSES {
+                let k = &cls.key()[..1];
+                let has = |p: String| names.iter().find_map(|n| n.strip_prefix(p.as_str()));
+                let want = match has(format!("wv-w-{k}")) {
+                    None => RowWidth::Unset,
+                    Some("auto") => RowWidth::Auto,
+                    Some("px") => RowWidth::Px(has(format!("--wv-w-{k}: ")).unwrap().trim_end_matches("px").parse().unwrap()),
+                    Some("fill") => RowWidth::Share(1),
+                    Some(n) => RowWidth::Share(n.trim_end_matches("fr").parse().unwrap()),
+                };
+                assert_eq!(row_width(c["props"].get("width"), cls), want, "{} {}", c["props"], cls.key());
+            }
+        }
+    }
+
+    /// Row 5 of redesign-8-3-ports.md: a span never makes a column. On purpose not as the web, which is put right later.
+    #[test]
+    fn a_span_is_held_to_the_columns_there_are() {
+        let columns = json!({"wide": 4, "medium": 2, "narrow": 1});
+        let cls = width_class(400.0);
+        let n = grid_columns(400.0, Some(&columns), GRID_MIN, None, Some(3));
+        assert_eq!((n, grid_span(Some(&json!(2)), cls, n)), (1, 1));
+        assert_eq!(grid_place(n, &[(1, 1), (1, 1), (1, 1)]).0, vec![(0, 0), (1, 0), (2, 0)]);
+    }
+
+    /// Row 6 of the same: with no `columns`, two of `span: 2` stack. On purpose not as the web, which is put right later.
+    #[test]
+    fn spans_without_columns_stack() {
+        let n = grid_columns(800.0, None, GRID_MIN, None, Some(2));
+        let span = grid_span(Some(&json!(2)), width_class(800.0), n);
+        assert_eq!((n, span), (2, 2));
+        assert_eq!(grid_place(n, &[(span, 1), (span, 1)]).0, vec![(0, 0), (1, 0)]);
     }
 
     #[test]

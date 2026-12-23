@@ -48,8 +48,9 @@ pub fn chip_face(host: Rc<dyn Host>, cx: &mut App) -> Entity<ChipFace> {
 impl ChipFace {
     /// A source has another value (or fails, or works again).
     pub fn data_changed(&mut self, name: &str, cx: &mut Context<Self>) {
-        if !self.doc.sources.iter().any(|s| s == name) { return; }
-        self.world.data[name] = source(&*self.host, name);
+        let v = source(&*self.host, name);
+        if self.world.data.get(name) == Some(&v) { return; }
+        self.world.data[name] = v;
         self.work_out(cx);
     }
     /// A key was saved.

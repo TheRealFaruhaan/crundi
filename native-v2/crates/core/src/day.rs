@@ -5,6 +5,9 @@
 //! ("20 Dec, 14:02"), the year only when it is not now's ("20 Dec 2025, 14:02"). The time zone and now are arguments.
 //! At 0 is 1 Jan 1970, not nothing, as on the web. An ISO time without an offset is read as UTC (`time::parse_iso`),
 //! where the web would read it as local: the server always sends one.
+//!
+//! Left to the caller: a day alone (no time) is given as local noon in ms; as text it would be read as UTC, which is a
+//! day off from UTC+12 on.
 
 use chrono::{Datelike, TimeZone, Timelike};
 use serde_json::Value;

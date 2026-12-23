@@ -3,6 +3,14 @@
 //! xLabelIndices), held by scripts/fixtures/native-widgets/chart-ticks.json, every case; the label fit of drawChart
 //! (Android's labelsFit); colourOf as a swatch index or name; chartModel's fold of the ninth and later series (and
 //! a pie's eighth and later slices) into "Other"; drawHBars' sums and row height; and the scatter's `pick`.
+//!
+//! Left to the caller (drawChart, drawPie and legendOf do it, nothing here does):
+//! - what [`nice_ticks`] is given: with `stacked`, the sums of each point's values, those from 0 up and those under it
+//!   apart; then each reference line's value; then `yMin` and `yMax` in place of the ends, before the call and again
+//!   on the answer's `lo` and `hi`;
+//! - an axis whose ends come back the same (see [`nice_ticks`]): the range is 1 before anything is divided by it;
+//! - a drawn pie takes only the slices above 0, and its whole is their sum; its legend has all of them, and a share
+//!   there is of the sum of all.
 
 use serde_json::Value;
 
@@ -24,15 +32,31 @@ pub struct Ticks {
     pub ticks: Vec<f64>,
 }
 
-/// JavaScript's Number(x.toPrecision(12)), with -0 made 0: the step's and the ticks' float noise gone.
+/// JavaScript's Number(x.toPrecision(12)), with -0 made 0: the step's and the ticks' float noise gone. A number exactly
+/// between two of 12 digits goes away from zero, where Rust's own digits go to the even one.
 fn tidy(x: f64) -> f64 {
-    let r: f64 = format!("{x:.11e}").parse().unwrap_or(x);
+    // Exactly between: 13 digits, the last a 5, and nothing after them (no double has more than 767).
+    let half = |x: f64| {
+        let d = format!("{x:.12e}");
+        d.split_once('e').is_some_and(|(m, _)| m.ends_with('5')) && {
+            let all = format!("{x:.766e}");
+            let (m, _) = all.split_once('e').unwrap_or((&all, ""));
+            m.trim_end_matches('0').trim_start_matches('-').len() == 14
+        }
+    };
+    // The next number out is past the half, and so near it that the 12 digits are the ones wanted.
+    let out = if !half(x) { x } else if x > 0.0 { x.next_up() } else { x.next_down() };
+    let r: f64 = format!("{out:.11e}").parse().unwrap_or(x);
     if r == 0.0 { 0.0 } else { r }
 }
 
 /// The axis over [lo, hi] in 3 to 5 nice steps (niceTicks): the smallest step of 1, 2, 2.5 or 5 × 10ⁿ that covers
 /// the range in at most 5. `zero` (bars and areas with no yMin) takes in 0 first; an empty range is lo ± 10%
 /// (0 gives 0 to 1).
+///
+/// Two values that differ only in their last digits (0.3 and 0.1 + 0.2) give `lo` and `hi` the same, their ticks being
+/// the same at 12 digits: take 1 for the range before dividing by it, as the web does (`sc.hi - sc.lo || 1`). (The web
+/// itself never comes back from such a pair: a fault of its own.)
 pub fn nice_ticks(lo: f64, hi: f64, zero: bool) -> Ticks {
     let (mut lo, mut hi) = if lo.is_finite() && hi.is_finite() { (lo, hi) } else { (0.0, if zero { 1.0 } else { 0.0 }) };
     if lo > hi {
@@ -55,10 +79,15 @@ pub fn nice_ticks(lo: f64, hi: f64, zero: bool) -> Ticks {
             }
         }
     }
-    let mut e = ((hi - lo) / 5.0).log10().floor() as i32;
+    // 5e-324 is the smallest number there is: a range under it has no step of its own.
+    let mut e = (((hi - lo) / 5.0).log10().floor() as i32).max(-324);
     while e < 400 {
         for m in NICE {
-            let step = tidy(m * 10f64.powi(e));
+            // Read and not worked out: 10 to the -309 or less by `powi` is 1 over infinity, a step of 0.
+            let step = tidy(format!("{m}e{e}").parse().unwrap_or(0.0));
+            if step == 0.0 {
+                continue;
+            }
             let a = (lo / step + 1e-9).floor();
             let b = (hi / step - 1e-9).ceil();
             if b - a > 5.0 {
@@ -266,6 +295,36 @@ mod tests {
         assert_eq!(nice_ticks(47.0, 3.0, true).ticks, vec![0.0, 10.0, 20.0, 30.0, 40.0, 50.0]);
         assert_eq!(x_label_indexes(0, 9.0, false), Vec::<usize>::new());
         assert_eq!(x_label_indexes(7, 0.0, false), vec![0, 6]);
+    }
+
+    /// Ticks exactly between two at 12 digits, and ranges close to the smallest number: as the web's, to the digit.
+    #[test]
+    fn ticks_of_large_and_of_tiny_ranges() {
+        let f = json("port-repairs.json");
+        let cases = f["ticks"].as_array().unwrap();
+        assert_eq!(cases.len(), 7);
+        for c in cases {
+            let n = |v: &Value| v.as_f64().unwrap();
+            let e = &c["expect"];
+            let want = Ticks { lo: n(&e["lo"]), hi: n(&e["hi"]), step: n(&e["step"]), ticks: e["ticks"].as_array().unwrap().iter().map(n).collect() };
+            assert_eq!(nice_ticks(n(&c["lo"]), n(&c["hi"]), false), want, "{} to {}", c["lo"], c["hi"]);
+        }
+        assert_eq!((tidy(100000000002.5), tidy(-100000000002.5), tidy(2.5), tidy(-0.0)), (100000000003.0, -100000000003.0, 2.5, 0.0));
+        // Not halves, though their 13 digits end in 5: just under one, just over one.
+        assert_eq!((tidy(100000000002.5f64.next_down()), tidy(100000000001.5f64.next_up())), (100000000002.0, 100000000002.0));
+    }
+
+    /// Every range has an end to its search, a step that is not 0, and ticks that are numbers.
+    #[test]
+    fn no_range_is_without_a_step() {
+        for (lo, hi) in [(0.0, 5e-324), (0.0, 2e-323), (-5e-324, 5e-324), (5e-324, 1e-323), (2.0, 2.0f64.next_up()), (1e300, 1e300f64.next_up())] {
+            let t = nice_ticks(lo, hi, false);
+            assert!(t.step > 0.0 && t.lo <= lo && t.hi >= hi || t.lo == t.hi, "{lo} to {hi}: {t:?}");
+            assert!((1..=6).contains(&t.ticks.len()) && t.ticks.iter().all(|x| x.is_finite()), "{lo} to {hi}: {t:?}");
+        }
+        // 0.3 and 0.1 + 0.2: the ends are one number, which the caller looks out for.
+        let t = nice_ticks(0.3, 0.1 + 0.2, false);
+        assert_eq!((t.lo, t.hi), (0.3, 0.3));
     }
 
     #[test]

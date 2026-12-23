@@ -8,6 +8,8 @@
 //! colour lives here: an arc carries its kind (track `--bg3`, fill `--t2`) and the over stretch its `over_mix`, the
 //! theme's mix from "just ahead" to `bad`. Pure: `now` is the sample's arrival, so the rings are worked out on new
 //! usage only and are always still.
+//!
+//! Left to the caller: an arc under 0.05 degrees is not drawn.
 
 use crate::pace::{self, Age, Pace, PaceIn};
 
