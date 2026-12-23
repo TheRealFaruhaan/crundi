@@ -67,7 +67,7 @@ impl RenderOnce for LRow {
         let row = div().id(key).relative().w_full().flex().items_center().gap(T::S_3).min_h(T::LROW_H).py(ROW_PY).px(T::S_2).rounded(T::R_CTL)
             .text_color(fg).text_size(T::TX).line_height(relative(T::LH))
             .when(sel, |d| d.bg(T::bg2()).aria_selected(true));
-        let row = pressed(row, Feel { hover: T::bg2(), press: T::bg3(), show }, on).when(live, |d| d.aria_label(name.clone()));
+        let row = pressed(row, Feel { hover: T::bg2(), press: T::bg3(), show, lit: None }, on).when(live, |d| d.aria_label(name.clone()));
         crate::tip(row, tip)
             .child(crate::find::mark(name.clone()))
             .child(div().flex_none().w(LROW_LEAD).flex().items_center().justify_center().text_color(T::t3())

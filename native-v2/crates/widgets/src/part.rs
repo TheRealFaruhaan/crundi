@@ -3,7 +3,6 @@
 //! hover, press and focus looks, and those looks held still for the gallery
 //! (`Show`, the web's `is-hover`, `is-focus` and `is-active`).
 
-use crate::looks;
 use crundi_theme::{Ico, T};
 use gpui::*;
 use std::rc::Rc;
@@ -65,24 +64,36 @@ pub(crate) fn ring_in() -> Vec<BoxShadow> {
 }
 
 /// How a part answers the pointer and the keys.
-pub(crate) struct Feel { pub hover: Hsla, pub press: Hsla, pub show: Show }
+/// `lit`: its words' colour under the pointer, where that changes.
+pub(crate) struct Feel { pub hover: Hsla, pub press: Hsla, pub show: Show, pub lit: Option<Hsla> }
 
 /// `d` as something to press: the pointer's and the keys' looks (the ring
 /// inside), Tab, Enter and Space; with no `on` it is only drawn (held in its
 /// `show`).
 pub(crate) fn pressed(d: Stateful<Div>, feel: Feel, on: Option<Act>) -> Stateful<Div> {
-    let Feel { hover, press, show } = feel;
+    let Feel { hover, press, show, lit } = feel;
     let d = match show { Show::Hover => d.bg(hover), Show::Press => d.bg(press), Show::Focus => d.shadow(ring_in()), Show::Live => d };
     let Some(on) = on else { return d };
     d.cursor_pointer().tab_index(0).role(Role::Button)
-        .hover(move |s| s.bg(hover)).active(move |s| s.bg(press)).focus_visible(|s| s.shadow(ring_in()))
+        .hover(move |s| match lit { Some(c) => s.bg(hover).text_color(c), None => s.bg(hover) }).active(move |s| s.bg(press)).focus_visible(|s| s.shadow(ring_in()))
         .on_click(move |_, w, cx| on(w, cx))
 }
 
 /// The ring 2 px out from a control with no fill (`outline-offset: 2px`),
 /// over its `ground`: a shadow under the whole box shows through one with no
 /// fill, so the focused box takes its ground's colour.
-pub(crate) fn ring_on(s: StyleRefinement, ground: Hsla) -> StyleRefinement { s.bg(ground).shadow(looks::ring(ground)) }
+pub(crate) fn ring_on(s: StyleRefinement, ground: Hsla) -> StyleRefinement { s.bg(ground).shadow(ring_out(ground)) }
+
+/// The two shadows of that ring, the accent first: GPUI draws a later shadow
+/// over an earlier one, so the ground's 2 px gap comes last.
+pub(crate) fn ring_out(ground: Hsla) -> Vec<BoxShadow> {
+    let s = |color: Hsla, spread: Pixels| BoxShadow { color, offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: spread, inset: false };
+    vec![s(T::accent(), T::S_1), s(ground, T::S_05)]
+}
+
+/// The 24 button of a row with its icon whole (the shared one leaves the
+/// kit's padding, which squeezes an icon wider than 8).
+pub(crate) fn row_ib(key: impl Into<ElementId>, icon: crundi_theme::IconName, tip: impl Into<SharedString>) -> gpui_component::button::Button { crate::row_icon_button(key, icon, tip).px_0() }
 
 /// The colour a tone's words, icon or line takes ("ok", "warn", "bad"), or `or`.
 pub(crate) fn tone(t: &str, or: Hsla) -> Hsla { match t { "ok" => T::ok(), "warn" => T::warn(), "bad" => T::bad(), _ => or } }

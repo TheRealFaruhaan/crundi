@@ -3,7 +3,7 @@
 //! in mono and its word, the problems in `bad`, the warnings in `warn`. One
 //! group when the other is 0, nothing at all when both are.
 
-use crate::part::{ico, ring_on, Act, Show};
+use crate::part::{ico, ring_on, ring_out, Act, Show};
 use crundi_theme::{Ico, T};
 use gpui::{prelude::FluentBuilder as _, *};
 
@@ -21,7 +21,7 @@ pub fn issues_pill(key: impl Into<ElementId>, bad: usize, warn: usize, show: Sho
     let ground = T::bg0();
     Some(div().id(key).flex().flex_none().items_center().gap(T::S_2).h(T::H_SM).px(T::S_2).border_1().border_color(T::line_2()).rounded(T::R_CTL)
         .text_size(T::TX_META).line_height(relative(1.)).whitespace_nowrap()
-        .map(|d| match show { Show::Hover | Show::Press => d.bg(T::bg3()), Show::Focus => d.bg(ground).shadow(crate::looks::ring(ground)), Show::Live => d })
+        .map(|d| match show { Show::Hover | Show::Press => d.bg(T::bg3()), Show::Focus => d.bg(ground).shadow(ring_out(ground)), Show::Live => d })
         .aria_label(name.clone())
         .children(group(Ico::AlertCircle, bad, "problem", T::bad()))
         .children(group(Ico::AlertTriangle, warn, "warning", T::warn()))

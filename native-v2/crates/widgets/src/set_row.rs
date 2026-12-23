@@ -9,18 +9,18 @@
 //! press or Enter opens them.
 
 use crate::part::{ico, one_line, pressed, Act, Feel, Show};
-use crate::sizes::*;
+use crate::{list_card::{CardLine, Ends}, sizes::*};
 use crundi_theme::{Ico, T};
 use gpui::{prelude::FluentBuilder as _, *};
 
 pub fn set_row(key: impl Into<ElementId>, label: impl Into<SharedString>) -> SetRow {
-    SetRow { key: key.into(), label: label.into(), desc: "".into(), clip: false, error: "".into(), note: "".into(), value: None, control: None, field: false, stack: false, off: false, show: Show::Live, go: None, press: None, tip: "".into() }
+    SetRow { key: key.into(), label: label.into(), desc: "".into(), clip: false, error: "".into(), note: "".into(), value: None, control: None, field: false, stack: false, off: false, show: Show::Live, go: None, press: None, tip: "".into(), ends: Ends::default() }
 }
 
 #[derive(IntoElement)]
 pub struct SetRow {
     key: ElementId, label: SharedString, desc: SharedString, clip: bool, error: SharedString, note: SharedString, value: Option<SharedString>, control: Option<AnyElement>, field: bool, stack: bool, off: bool,
-    show: Show, go: Option<Act>, press: Option<Act>, tip: SharedString,
+    show: Show, go: Option<Act>, press: Option<Act>, tip: SharedString, ends: Ends,
 }
 
 impl SetRow {
@@ -48,9 +48,11 @@ impl SetRow {
     pub fn press(mut self, f: impl Fn(&mut Window, &mut App) + 'static) -> Self { self.press = Some(crate::part::act(f)); self }
 }
 
+impl CardLine for SetRow { fn line(mut self, ends: Ends) -> AnyElement { self.ends = ends; self.into_any_element() } }
+
 impl RenderOnce for SetRow {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        let SetRow { key, label, desc, clip, error, note, value, control, field, stack, off, show, go, press, tip } = self;
+        let SetRow { key, label, desc, clip, error, note, value, control, field, stack, off, show, go, press, tip, ends } = self;
         let opens = go.is_some();
         let noted = !note.is_empty() && !stack;
         let about = |d: Div| d.text_size(T::TX_DESC).line_height(relative(T::LH)).text_color(T::t2());
@@ -67,7 +69,7 @@ impl RenderOnce for SetRow {
         let words = div().flex_1().min_w_0().flex().flex_col().gap(T::S_05).when(off && !opens, |d| d.opacity(T::O_OFF)).child(name);
         let row = div().id(key).relative().w_full().flex().flex_col().justify_center().flex_grow_1().flex_shrink_0().min_h(T::H_ROW - px(1.)).px(T::S_3).py(if stack { T::S_3 } else { T::S_2 }).text_size(T::TX).line_height(relative(T::LH)).text_color(T::t1())
             .when(off && opens, |d| d.opacity(T::O_OFF));
-        let row = pressed(row, Feel { hover: T::bg3(), press: T::bg3(), show }, go.filter(|_| !off)).when(opens, |d| d.aria_label(label));
+        let row = pressed(ends.round(row), Feel { hover: T::bg3(), press: T::bg3(), show, lit: None }, go.filter(|_| !off)).when(opens, |d| d.aria_label(label));
         let row = crate::tip(row, tip);
         if stack { return row.gap(T::S_2).child(words.children(desc_el).children(error)).when(has_side, |d| d.child(side)); }
         if noted { return row.gap(T::S_05).child(div().flex().items_center().gap(T::S_4).child(words).child(side)).children(desc_el).children(error); }

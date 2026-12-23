@@ -38,7 +38,7 @@ impl RenderOnce for Row2 {
         let Row2 { key, name, sub, dot, time, since, act, show, on } = self;
         let open = on.is_some();
         let main = div().id("main").flex().flex_1().items_center().gap(T::S_2).min_w_0().h_full().px(T::S_2).rounded(T::R_ITEM);
-        let main = pressed(main, Feel { hover: T::bg3(), press: T::bg3(), show }, on).when(open, |d| d.aria_label(name.clone()));
+        let main = pressed(main, Feel { hover: T::bg3(), press: T::bg3(), show, lit: None }, on).when(open, |d| d.aria_label(name.clone()));
         div().id(key).flex().flex_none().items_center().gap(T::S_1).w_full().h(T::H_ROW).pr(T::S_1).text_size(T::TX).line_height(relative(T::LH)).text_color(T::t1())
             .child(main.relative()
                 .child(crate::find::mark(name.clone()))

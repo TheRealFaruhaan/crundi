@@ -18,7 +18,9 @@ use gpui::*;
 use gpui_component::Disableable as _;
 use std::rc::Rc;
 
-/// (key, the web's block title, its id on /dev/style).
+mod parts;
+
+/// (key, the web's block title, its id on /dev/style); the page parts' follow (`parts::SECTIONS`).
 pub const SECTIONS: &[(&str, &str, &str)] = &[
     ("button", "Button", "c-button"),
     ("ib", "Icon button", "c-ib"),
@@ -46,6 +48,11 @@ pub const SECTIONS: &[(&str, &str, &str)] = &[
 /// other one draws no frame while nothing changes.
 pub const MOVING: &[&str] = &["button", "dot", "count"];
 
+/// Every section: the controls', then the page parts'.
+fn sections() -> impl Iterator<Item = &'static (&'static str, &'static str, &'static str)> { SECTIONS.iter().chain(parts::SECTIONS) }
+fn section(i: usize) -> &'static (&'static str, &'static str, &'static str) { sections().nth(i).unwrap_or(&SECTIONS[0]) }
+fn moving(key: &str) -> bool { MOVING.contains(&key) || parts::MOVING.contains(&key) }
+
 struct Handle(WeakEntity<Gallery>);
 impl Global for Handle {}
 
@@ -67,6 +74,7 @@ pub struct Gallery {
     split_open: bool,
     pill_open: bool,
     last: SharedString,
+    parts: parts::Parts,
 }
 
 /// The gallery window's root view.
@@ -79,7 +87,7 @@ pub fn open(window: &mut Window, cx: &mut App) -> Entity<Gallery> {
 /// The driver's `ui gallery <key>`: that section (false: no gallery, or no such section).
 pub fn show(key: &str, window: &mut Window, cx: &mut App) -> bool {
     let Some(g) = cx.try_global::<Handle>().and_then(|h| h.0.upgrade()) else { return false };
-    let Some(i) = SECTIONS.iter().position(|s| s.0 == key) else { return false };
+    let Some(i) = sections().position(|s| s.0 == key) else { return false };
     g.update(cx, |g, cx| { g.section = i; cx.notify(); });
     window.blur(cx);
     true
@@ -89,7 +97,7 @@ pub fn show(key: &str, window: &mut Window, cx: &mut App) -> bool {
 /// answer a control gave, the open menu.
 pub fn state(cx: &App) -> serde_json::Value {
     match cx.try_global::<Handle>().and_then(|h| h.0.upgrade()) {
-        Some(g) => { let g = g.read(cx); serde_json::json!({ "section": SECTIONS[g.section].0, "moving": MOVING.contains(&SECTIONS[g.section].0), "last": g.last.to_string(), "when": g.when.to_vec(), "menu": w::menu_props(cx) }) }
+        Some(g) => { let g = g.read(cx); serde_json::json!({ "section": section(g.section).0, "moving": moving(section(g.section).0), "parts": g.parts.state(cx), "last": g.last.to_string(), "when": g.when.to_vec(), "menu": w::menu_props(cx) }) }
         None => serde_json::Value::Null,
     }
 }
@@ -106,11 +114,12 @@ impl Gallery {
         let search = field("", "Jump to", window, cx);
         let secret = cx.new(|cx| { let mut s = w::secret_state(w::InputState::new(window, cx).placeholder("Its value")); s.set_value("ghp_4e6b90d7c1", window, cx); s });
         let area = cx.new(|cx| { let mut s = w::TextareaState::new(window, cx).auto_grow(3, 6).placeholder("What should change?"); s.set_value("Keep the hold for ten minutes, then let the seat go.", window, cx); s });
+        let parts = parts::Parts::new(window, cx);
         Gallery {
             section: 0, name, filled, bad, search, secret, area,
             sw: [true, false], chk: true, seg: [0, 1], pick: 0,
             when: ["2026-12-15".into(), "09:30".into(), "2026-12-15T22:00".into(), String::new()],
-            split_open: false, pill_open: false, last: SharedString::default(),
+            split_open: false, pill_open: false, last: SharedString::default(), parts,
         }
     }
 
@@ -168,11 +177,11 @@ impl Render for Gallery {
         let nav = div().id("gallery-nav").flex_none().w(T::S_8 * 7.).h_full().flex().flex_col().gap(T::S_05).p(T::S_3)
             .border_r_1().border_color(T::line()).overflow_y_scroll()
             .child(div().px(T::S_2).pb(T::S_2).text_size(T::TX_META).font_weight(T::W_500).text_color(T::t3()).child("Components"))
-            .children(SECTIONS.iter().enumerate().map(|(i, (_, title, _))| {
+            .children(sections().enumerate().map(|(i, (_, title, _))| {
                 w::row(("gallery-sec", i), None, *title, "", "", i == self.section, true)
                     .cursor_pointer().on_click(cx.listener(move |g, _: &ClickEvent, _, cx| { g.section = i; cx.notify(); }))
             }));
-        let (key, title, _) = SECTIONS[self.section];
+        let (key, title, _) = *section(self.section);
         let body = self.section_body(key, title, window, cx);
         div().size_full().flex().bg(T::bg0()).text_color(T::t1()).font_family(T::SANS).text_size(T::TX)
             .child(nav)
@@ -231,7 +240,7 @@ impl Gallery {
                     w::button("g-t3", "Not deleted").on_click(|_, wn, cx| w::toast(wn, cx, "Not deleted. hold.js: Permission denied", w::Toast::Error)).into_any_element(),
                 ])).into_any_element(),
             "when" => self.whens(title, cx),
-            _ => div().into_any_element(),
+            _ => self.part_body(key, title, window, cx),
         }
     }
 

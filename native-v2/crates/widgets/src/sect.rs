@@ -33,7 +33,7 @@ impl RenderOnce for Sect {
         let tg = div().id("fold").relative().flex().flex_1().items_center().gap(GAP_6).min_w_0().h_full().rounded(T::R_CTL)
             .when_some(open, |d, o| d.px(T::S_1).aria_expanded(o));
         let none = transparent_black();
-        let tg = pressed(tg, Feel { hover: none, press: T::bg2(), show }, on).when(open.is_some(), |d| d.aria_label(title.clone()).hover(|s| s.text_color(T::t1())));
+        let tg = pressed(tg, Feel { hover: none, press: T::bg2(), show, lit: Some(T::t1()) }, on).when(open.is_some(), |d| d.aria_label(title.clone()));
         div().id(key).flex().flex_none().items_center().gap(T::S_2).min_w_0().w_full().h(T::H_CTL).mb(T::S_2)
             .text_size(T::TX_META).line_height(relative(T::LH)).text_color(if lit { T::t1() } else { T::t2() })
             .child(tg.child(crate::find::mark(title.clone()))

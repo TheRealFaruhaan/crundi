@@ -10,7 +10,7 @@
 
 use crate::part::{ico, tone, Act};
 use crate::sizes::*;
-use crate::{row_icon_button, small_button, Kind};
+use crate::{small_button, Kind};
 use crundi_theme::{Ico, IconName, T};
 use gpui::{prelude::FluentBuilder as _, *};
 
@@ -58,7 +58,7 @@ impl RenderOnce for Notice {
             .child(div().flex_none().flex().text_color(ic_fg).child(ico(icon.unwrap_or(ic), T::IC)))
             .child(div().flex_1().min_w_0().text_size(T::TX_DESC).line_height(relative(1.45)).text_color(fg).when(brief, |d| d.line_clamp(2).text_ellipsis()).child(text))
             .when_some(act, |d, (label, icon, f)| d.child(if busy { crate::busy("act", label, Kind::Default, crate::Ctl::Small) } else { small_button("act", label, icon, Kind::Default).on_click(move |_, w, cx| f(w, cx)) }))
-            .when_some(close, |d, f| d.child(row_icon_button("close", IconName::X, "Dismiss").text_color(T::t2()).on_click(move |_, w, cx| f(w, cx))))
+            .when_some(close, |d, f| d.child(crate::part::row_ib("close", IconName::X, "Dismiss").text_color(T::t2()).on_click(move |_, w, cx| f(w, cx))))
     }
 }
 

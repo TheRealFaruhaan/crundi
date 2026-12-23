@@ -17,5 +17,5 @@ pub fn copy_text(text: impl Into<String>, said: &str, cx: &mut App) {
 
 /// The 24 copy button: `what` as in "Copy the address"; `text` is read when it is pressed.
 pub fn copy_button(key: impl Into<ElementId>, what: impl Into<SharedString>, text: impl Fn(&App) -> String + 'static) -> Button {
-    crate::row_icon_button(key, IconName::Copy, what).on_click(move |_, _, cx| { let t = text(cx); copy_text(t, "", cx); })
+    crate::part::row_ib(key, IconName::Copy, what).on_click(move |_, _, cx| { let t = text(cx); copy_text(t, "", cx); })
 }

@@ -16,10 +16,17 @@ pub struct CodeTint { pub lines: Range<usize>, pub color: Hsla }
 /// The editor's top padding (gpui-component's `input_py` at its small size).
 const PAD_TOP: Pixels = px(2.);
 
-/// The carets of every field stand still instead of blinking (4a, section 4):
-/// a steady caret starts no timer, so a focused field at rest draws nothing.
-/// Said once, after the theme.
-pub fn still_carets(cx: &mut App) { gpui_component::Theme::global_mut(cx).cursor_blink = CursorBlink::steady(); }
+/// The kit's part of how code looks, for every field (4a, section 4); said
+/// once, after the theme. The carets stand still instead of blinking: a
+/// steady one starts no timer, so a focused field at rest draws nothing. The
+/// numbers stand on the text's own ground.
+pub fn code_ready(cx: &mut App) {
+    let t = gpui_component::Theme::global_mut(cx);
+    t.cursor_blink = CursorBlink::steady();
+    let mut look = (*t.highlight_theme).clone();
+    look.style.editor_gutter_background = Some(T::bg0());
+    t.highlight_theme = std::sync::Arc::new(look);
+}
 
 /// The state for `file`'s text: its language by its name, line numbers, and
 /// long lines broken or not.
@@ -99,7 +106,7 @@ mod tests {
 
     #[gpui::test]
     fn the_rows_are_20_and_stand_where_the_tints_are(cx: &mut TestAppContext) {
-        cx.update(|cx| { gpui_component::init(cx); still_carets(cx); });
+        cx.update(|cx| { gpui_component::init(cx); code_ready(cx); });
         let (v, cx) = cx.add_window_view(|window, cx| One(cx.new(|cx| code_text("a.txt", format!("one\n{}\nthree\n", "word ".repeat(30)), true, window, cx))));
         cx.run_until_parked();
         v.read_with(cx, |v, cx| {

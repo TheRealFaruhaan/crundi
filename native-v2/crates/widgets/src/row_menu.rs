@@ -54,7 +54,7 @@ impl RowMenu {
         let (me, a) = (self.clone(), anchor.clone());
         // The kit's button takes no name of its own: the group says whose it is.
         div().id(ElementId::from((self.key.clone(), "group"))).role(Role::Group).aria_label(self.name.clone()).relative().flex_none().child(anchor.measure())
-            .child(crate::row_icon_button(ElementId::from((self.key.clone(), "button")), IconName::Ellipsis, self.tip.clone())
+            .child(crate::part::row_ib(ElementId::from((self.key.clone(), "button")), IconName::Ellipsis, self.tip.clone())
                 .on_click(move |e, _, cx| { cx.stop_propagation(); me.open(Placement::Below(a.bounds()), e.is_keyboard(), cx) }))
     }
 

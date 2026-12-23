@@ -39,12 +39,12 @@ pub enum PageWidth { #[default] Column, Form, Wide }
 
 /// `view_page("notes").bar(…).section(…).section(…)`.
 pub fn view_page(key: impl Into<ElementId>) -> ViewPage {
-    ViewPage { key: key.into(), bar: None, notice: None, width: PageWidth::Column, sections: vec![], body: None, foot: vec![], scroll: None, unsaved: false, back: None }
+    ViewPage { key: key.into(), bar: None, notice: None, width: PageWidth::Column, sections: vec![], body: None, foot: vec![], scroll: None, unsaved: false, back: None, alone: false }
 }
 
 #[derive(IntoElement)]
 pub struct ViewPage {
-    key: ElementId, bar: Option<AnyElement>, notice: Option<AnyElement>, width: PageWidth, sections: Vec<AnyElement>, body: Option<AnyElement>, foot: Vec<AnyElement>, scroll: Option<ScrollHandle>, unsaved: bool, back: Option<Act>,
+    key: ElementId, bar: Option<AnyElement>, notice: Option<AnyElement>, width: PageWidth, sections: Vec<AnyElement>, body: Option<AnyElement>, foot: Vec<AnyElement>, scroll: Option<ScrollHandle>, unsaved: bool, back: Option<Act>, alone: bool,
 }
 
 impl ViewPage {
@@ -65,11 +65,20 @@ impl ViewPage {
     pub fn dirty(mut self, on: bool) -> Self { self.unsaved = on; self }
     /// What Esc does, once nothing inside took it (it asks first when `dirty`).
     pub fn back(mut self, f: impl Fn(&mut Window, &mut App) + 'static) -> Self { self.back = Some(crate::part::act(f)); self }
+    /// It took the place of what opened it (a detail over its list): the keys
+    /// come to it as it opens, so Esc goes back and Tab starts at its Back.
+    pub fn alone(mut self, on: bool) -> Self { self.alone = on; self }
 }
 
 impl RenderOnce for ViewPage {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        let ViewPage { key, bar, notice, width, sections, body, foot, scroll, unsaved, back } = self;
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let ViewPage { key, bar, notice, width, sections, body, foot, scroll, unsaved, back, alone } = self;
+        let focus = alone.then(|| window.use_keyed_state(ElementId::from((key.clone(), "keys")), cx, |window, cx| {
+            let f = cx.focus_handle();
+            let to = f.clone();
+            window.defer(cx, move |window, cx| to.focus(window, cx));
+            f
+        }).read(cx).clone());
         let page = body.unwrap_or_else(|| {
             let col = div().flex().flex_col().gap(T::S_6).w_full().min_w_0().min_h_full().mx_auto()
                 .map(|d| match width { PageWidth::Column => d.max_w(T::PAGE_COL), PageWidth::Form => d.max_w(T::PAGE_COL_FORM), PageWidth::Wide => d })
@@ -77,6 +86,7 @@ impl RenderOnce for ViewPage {
             div().id("page").flex().flex_col().flex_1().min_w_0().min_h_0().overflow_y_scroll().when_some(scroll, |d, h| d.track_scroll(&h)).p(T::S_4).child(col.flex_none()).into_any_element()
         });
         div().id(key).relative().size_full().min_w_0().min_h_0().flex().flex_col().bg(T::bg0()).text_color(T::t1())
+            .when_some(focus, |d, f| d.track_focus(&f))
             // Esc, once nothing inside has taken it (a menu, a dialog, a field with words).
             .when_some(back, |d, go| d.on_key_down(move |e: &KeyDownEvent, w, cx| {
                 if e.keystroke.key != "escape" || e.keystroke.modifiers.modified() { return; }

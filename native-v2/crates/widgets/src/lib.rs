@@ -117,7 +117,7 @@ pub mod notice; pub use notice::{failed, not_loaded, notice, LoadError, Notice, 
 pub mod empty_state; pub use empty_state::{empty_state, EmptyState};
 pub mod crumbs; pub use crumbs::{bar_meta, bar_space, crumb, crumb_here, crumbs, page_bar, Crumb};
 pub mod meter_line; pub use meter_line::{meter_line, meter_steps};
-pub mod list_card; pub use list_card::{card_row, list_card, CardRow, ListCard};
+pub mod list_card; pub use list_card::{card_row, list_card, CardLine, CardRow, ListCard};
 pub mod set_row; pub use set_row::{set_row, SetRow};
 pub mod sel_text; pub use sel_text::{sel_text, SelText};
 pub mod copy; pub use copy::{copy_button, copy_text};
@@ -130,7 +130,7 @@ pub mod cols; pub use cols::{cols, cols_beside, Cols};
 pub mod drop_mark; pub use drop_mark::{drop_into, drop_mark, drop_rect, paint_drop, Drop};
 pub mod foot_band; pub use foot_band::{band_narrow, foot_band, FootBand};
 pub mod split_pane; pub use split_pane::{split_at, split_pane, SplitPane};
-pub mod code_view; pub use code_view::{code_text, code_view, still_carets, CodeTint, CodeView};
+pub mod code_view; pub use code_view::{code_ready, code_text, code_view, CodeTint, CodeView};
 pub mod code_row; pub use code_row::{code_row, CodeCache, CodeKind, CodeLine, CodeLook, CodeRow};
 pub mod issues_pill; pub use issues_pill::{issue_words, issues_pill};
 pub mod zoom_view; pub use zoom_view::{Zoom, ZoomView};

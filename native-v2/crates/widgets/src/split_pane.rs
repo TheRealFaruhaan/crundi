@@ -93,19 +93,21 @@ fn handle(w: Pixels, total: Pixels, min: Pixels, first: Pixels, name: SharedStri
             to_key(want, window, cx);
         })
         // While it is taken the whole window's moves are its own, also over a
-        // page or an editor under the pointer.
-        .when_some(drag, |d, (x0, w0)| d.child(canvas(|_, _, _| (), move |_, _, window, _| {
-            window.set_window_cursor_style(CursorStyle::ResizeLeftRight);
+        // page or an editor under the pointer; from the press on, whether a
+        // frame was drawn since or not.
+        .child(canvas(|_, _, _| (), move |_, _, window, _| {
+            if drag.is_some() { window.set_window_cursor_style(CursorStyle::ResizeLeftRight); }
             let (moved, up) = (moved.clone(), t_move.clone());
             window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
                 if phase != DispatchPhase::Capture { return; }
+                let Some((x0, w0)) = up.read(cx).0 else { return };
                 cx.stop_propagation();
                 if e.pressed_button != Some(MouseButton::Left) { up.update(cx, |t, cx| { t.0 = None; cx.notify(); }); return; }
                 let n = split_at(w0 + (e.position.x - x0), total, min);
                 if n != w { moved(n, window, cx); }
             });
-            window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| if phase == DispatchPhase::Capture { t_move.update(cx, |t, cx| { t.0 = None; cx.notify(); }); });
-        }).absolute().size_0()))
+            window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| if phase == DispatchPhase::Capture && t_move.read(cx).0.is_some() { t_move.update(cx, |t, cx| { t.0 = None; cx.notify(); }); });
+        }).absolute().size_0())
 }
 
 #[cfg(test)]

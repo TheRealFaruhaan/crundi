@@ -14,7 +14,7 @@ use std::{cell::{Cell, RefCell}, collections::HashMap, ops::Range, rc::Rc};
 /// What a line is: as it was, added, removed, nothing on this side (the
 /// hatched filler of two panes), or a remark ("No newline at the end").
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum CodeKind { #[default] Same, Add, Del, None, Note }
+pub enum CodeKind { #[default] Same, Add, Del, Gap, Note }
 
 /// A line: its numbers (one in a pane of two, two in one pane; `None` leaves
 /// the column empty), its text, the syntax's colours and the changed words
@@ -190,7 +190,7 @@ impl Element for CodeRow {
     fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, b: Bounds<Pixels>, _: &mut (), (laid, hit): &mut Self::PrepaintState, window: &mut Window, cx: &mut App) {
         let tone = match self.line.kind { CodeKind::Add => Some(T::ok()), CodeKind::Del => Some(T::bad()), _ => None };
         if let Some(c) = tone { window.paint_quad(fill(b, at(c, CODE_LINE))); }
-        if self.line.kind == CodeKind::None { window.paint_quad(fill(b, pattern_slash(at(T::line(), 0.5), 1., 5.))); }
+        if self.line.kind == CodeKind::Gap { window.paint_quad(fill(b, pattern_slash(at(T::line(), 0.5), 1., 5.))); }
 
         // The numbers, their fill first: picked, or under the pointer.
         let (n, no_w) = (self.line.numbers.len() as f32, self.look.number_w());

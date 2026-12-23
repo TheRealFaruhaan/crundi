@@ -254,7 +254,8 @@ impl Render for RowView {
             .when(acts, |d| d.cursor_pointer().hover(|s| s.bg(T::bg2())).active(|s| s.bg(T::bg3())))
             .on_click(move |_, window, cx| { let _ = tree.update(cx, |t, cx| if let Some(i) = t.shown.iter().position(|s| t.rows[s.at].id == id) { t.act(i, window, cx); }); })
             .child(crate::find::mark(r.name.clone()))
-            .children((0..level).map(|l| div().absolute().top_0().bottom_0().left(TREE_GUIDE + TREE_INDENT * l as f32).w(px(1.)).bg(T::line_2())))
+            // One guide a row, its own level's, as the web's `::before`.
+            .children(level.checked_sub(1).map(|l| div().absolute().top_0().bottom_0().left(TREE_GUIDE + TREE_INDENT * l as f32).w(px(1.)).bg(T::line_2())))
             .child(div().flex_none().size(TREE_TOGGLE).flex().items_center().justify_center().text_color(T::t3())
                 .when(s.kids, |d| d.child(ico(if s.open { Ico::ChevronDown } else { Ico::ChevronRight }, TREE_CHEV))))
             .child(div().flex_1().min_w_0().flex().flex_col()

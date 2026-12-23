@@ -208,7 +208,7 @@ fn kind_colour(k: LineKind) -> Hsla {
 impl Render for LogView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div().id("log").role(Role::Log).aria_label(self.label.clone()).track_focus(&self.focus).relative().w_full().map(|d| if self.grows { d } else { d.h_full() })
-            .rounded(T::R_CTL).bg(T::bg0()).cursor_text().focus_visible(|s| s.shadow(crate::looks::ring(T::bg0())))
+            .rounded(T::R_CTL).bg(T::bg0()).cursor_text().focus_visible(|s| s.shadow(crate::part::ring_out(T::bg0())))
             .on_key_down(cx.listener(Self::key))
             .child(Lines { view: cx.entity(), grows: self.grows })
     }

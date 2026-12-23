@@ -56,14 +56,14 @@ impl Zoom {
 
 /// The view: made once for the place, told its picture with `set`.
 pub struct ZoomView {
-    pic: Option<Arc<RenderImage>>, name: SharedString, z: Zoom, bar: bool, pad: Pixels, focus: FocusHandle,
+    pic: Option<Arc<RenderImage>>, own: Option<(f32, f32)>, name: SharedString, z: Zoom, bar: bool, pad: Pixels, focus: FocusHandle,
     /// The box as last drawn, and the drag: where it was taken against the picture.
     area: Rc<Cell<Bounds<Pixels>>>, taken: Option<(f32, f32)>,
 }
 
 impl ZoomView {
     pub fn new(cx: &mut Context<Self>) -> Self {
-        ZoomView { pic: None, name: "".into(), z: Zoom::default(), bar: true, pad: T::S_6, focus: cx.focus_handle(), area: Default::default(), taken: None }
+        ZoomView { pic: None, own: None, name: "".into(), z: Zoom::default(), bar: true, pad: T::S_6, focus: cx.focus_handle(), area: Default::default(), taken: None }
     }
     /// Its buttons are drawn elsewhere (`out`, `percent`, `into`).
     pub fn no_bar(mut self) -> Self { self.bar = false; self }
@@ -79,11 +79,14 @@ impl ZoomView {
         self.pic = pic;
         cx.notify();
     }
+    /// Its own size where that is not its pixels': a vector picture is drawn
+    /// at more than it says.
+    pub fn own_size(&mut self, size: Option<(f32, f32)>, cx: &mut Context<Self>) { if self.own != size { self.own = size; self.z = Zoom::default(); cx.notify(); } }
     pub fn zoom(&self) -> Zoom { self.z }
     /// The keys come to it.
     pub fn focus(&self, window: &mut Window, cx: &mut App) { self.focus.focus(window, cx) }
 
-    fn own(&self) -> (f32, f32) { self.pic.as_ref().map_or((0., 0.), |p| { let s = p.size(0); (i32::from(s.width) as f32, i32::from(s.height) as f32) }) }
+    fn own(&self) -> (f32, f32) { if let (Some(own), true) = (self.own, self.pic.is_some()) { return own; } self.pic.as_ref().map_or((0., 0.), |p| { let s = p.size(0); (i32::from(s.width) as f32, i32::from(s.height) as f32) }) }
     fn room(&self) -> (f32, f32) { let s = self.area.get().size; ((f32::from(s.width - self.pad * 2.)).max(1.), (f32::from(s.height - self.pad * 2.)).max(1.)) }
     fn put(&mut self, z: Zoom, cx: &mut Context<Self>) { if z != self.z { self.z = z; cx.notify(); } }
     fn at(&self, p: Point<Pixels>) -> (f32, f32) { let c = self.area.get().center(); (f32::from(p.x - c.x), f32::from(p.y - c.y)) }
@@ -126,7 +129,7 @@ impl Render for ZoomView {
         let me = cx.weak_entity();
         let first = area.clone();
         let taken = self.taken.is_some();
-        let drag = taken.then(|| cx.weak_entity());
+        let drag = cx.weak_entity();
         let name = if self.name.is_empty() { SharedString::from("Picture") } else { self.name.clone() };
         div().id("zoom").relative().flex_1().size_full().min_w_0().min_h_0().overflow_hidden()
             .track_focus(&self.focus).tab_index(0).role(Role::Image).aria_label(name)
@@ -142,17 +145,17 @@ impl Render for ZoomView {
                     let at = Bounds::new(point(b.center().x + px(z.x) - w / 2., b.center().y + px(z.y) - h / 2.), size(w, h));
                     window.with_content_mask(Some(ContentMask { bounds: b }), |window| { let _ = window.paint_image(at, at, Corners::default(), pic.clone(), 0, false); });
                 }
-                let Some(me) = drag else { return };
-                window.set_window_cursor_style(CursorStyle::ClosedHand);
-                let up = me.clone();
-                window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| if phase == DispatchPhase::Capture {
+                if taken { window.set_window_cursor_style(CursorStyle::ClosedHand); }
+                // From the press on, whether a frame was drawn since or not.
+                let (me, up) = (drag.clone(), drag);
+                window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| if phase == DispatchPhase::Capture && me.upgrade().is_some_and(|v| v.read(cx).taken.is_some()) {
                     cx.stop_propagation();
                     let _ = me.update(cx, |v, cx| match (v.taken, e.pressed_button) {
                         (Some(t), Some(MouseButton::Left)) => { let p = v.at(e.position); if v.z.k > 1. { let z = Zoom { x: p.0 - t.0, y: p.1 - t.1, ..v.z }.held(v.own(), v.room()); v.put(z, cx); } }
                         _ => { v.taken = None; cx.notify(); }
                     });
                 });
-                window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| if phase == DispatchPhase::Capture { let _ = up.update(cx, |v, cx| { v.taken = None; cx.notify(); }); });
+                window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| if phase == DispatchPhase::Capture { let _ = up.update(cx, |v, cx| if v.taken.take().is_some() { cx.notify(); }); });
             }).absolute().inset_0())
             .on_scroll(cx.listener(|v, e: &ScrollEvent, _, cx| {
                 cx.stop_propagation();
