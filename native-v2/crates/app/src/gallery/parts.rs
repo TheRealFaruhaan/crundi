@@ -287,10 +287,10 @@ impl Gallery {
     }
 
     fn p_row2(&self, title: &str, cx: &Context<Self>) -> AnyElement {
-        let at = |e: w::Row2| div().w(T::S_8 * 8.).child(e).into_any_element();
+        let at = |e: w::Row2| div().w(T::S_8 * 7.).child(e).into_any_element();
         let x = |k: usize| w::row_icon_button(("gp-r2x", k), IconName::X, "Dismiss").px_0();
         let r = |k: usize, s: Show| w::row2(("gp-r2", k), "Read the seat map").sub("Reading src/seats/map.js").dot("ok", false).time("1:06").show(s).act(x(k));
-        block(title, "One button opens it, its own Dismiss sits beside it. 48 high; only the open part hovers.", grid(&["Rest", "Hover", "Focus", "Pressed"], T::S_8 * 8., vec![
+        block(title, "One button opens it, its own Dismiss sits beside it. 48 high; only the open part hovers.", grid(&["Rest", "Hover", "Focus", "Pressed"], T::S_8 * 7., vec![
             ("Running", vec![at(r(0, Show::Live).on(Self::part_said(cx, "opened"))), at(r(1, Show::Hover)), at(r(2, Show::Focus)), at(r(3, Show::Press))]),
             ("Finished", vec![at(w::row2("gp-r2f", "Check the fares").sub("Finished").dot("idle", false).time("4:12").act(x(4)))]),
             ("Failed", vec![at(w::row2("gp-r2b", "Run the tests").sub("Stopped: exit 1").dot("bad", false).time("0:38").act(x(5)))]),
