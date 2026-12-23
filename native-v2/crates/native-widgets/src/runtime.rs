@@ -126,7 +126,6 @@ impl Native {
 
     /// A source has another value (or fails, or works again).
     pub fn data_changed(&mut self, name: &str, cx: &mut Context<Self>) {
-        if !self.doc.sources.iter().any(|s| s == name) { return; }
         let v = source(&*self.host, name);
         if self.world.data.get(name) == Some(&v) { return; }
         Rc::make_mut(&mut self.world).data[name] = v;

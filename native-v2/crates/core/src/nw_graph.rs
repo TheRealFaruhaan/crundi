@@ -5,6 +5,8 @@
 //! Longest-path layers (back edges, found by a depth-first walk in input order, left out), one barycentre pass down
 //! and one up, ties by input order; layers 48 apart, nodes 16 apart, each layer centred on the widest. Integer
 //! positions; an edge's points may be halves.
+//!
+//! Left to the caller: only the first 60 nodes and 120 edges are given to it, taken before repeated ids go.
 
 use serde_json::Value;
 
