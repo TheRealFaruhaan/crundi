@@ -533,6 +533,35 @@ pub fn props(cx: &App) -> Vec<Value> {
     }) }).collect() }).unwrap_or_default()
 }
 
+/// The driver's actions on the windows ("workspace:win-<op>", "workspace:diff-<op>").
+pub fn act(name: &str, a: &[String], window: &mut Window, cx: &mut App) -> Option<Value> {
+    let s = |i: usize| a.get(i).cloned().unwrap_or_default();
+    let id: u32 = s(0).parse().unwrap_or(0);
+    match name {
+        "diff-step" => { let d: i32 = s(1).parse().unwrap_or(0); crate::diffview::find(cx, id)?.update(cx, |w, cx| w.step(d, cx)); }
+        "diff-stage" => { let c: usize = s(1).parse().unwrap_or(0); crate::diffview::find(cx, id)?.update(cx, |w, cx| w.stage(c, cx)); }
+        "win-close" => { let l = layer(cx)?; if !l.read(cx).has(id) { return None; } l.update(cx, |l, cx| l.close(id, cx)); }
+        "win-edit" => { let t = s(1); layer(cx)?.update(cx, |l, cx| l.set_text(id, &t, window, cx)); }
+        "win-save" => { let t = s(1); layer(cx)?.update(cx, |l, cx| { if !t.is_empty() { l.set_text(id, &t, window, cx); } l.save(id, cx) }); }
+        "win-expand" => { layer(cx)?.update(cx, |l, cx| l.expand(id, cx)); }
+        "win-front" => { layer(cx)?.update(cx, |l, cx| l.front(id, cx)); }
+        "win-arrange" => { let m = s(0); layer(cx)?.update(cx, |l, cx| l.arrange(&m, cx)); }
+        // A resize by a handle (e, s or c): from (x0, y0) to (x1, y1).
+        "win-resize" => {
+            let n = |i: usize| s(i).parse::<f32>().unwrap_or(0.);
+            let d = s(1).chars().next().unwrap_or('c');
+            layer(cx)?.update(cx, |l, cx| { l.size(id, d, 0, n(2), n(3), cx); l.size(id, d, 1, n(4), n(5), cx); l.size(id, d, 2, n(4), n(5), cx); });
+        }
+        // A drag by the title bar: from (x0, y0) to (x1, y1), dropped there.
+        "win-drag" => {
+            let n = |i: usize| s(i).parse::<f32>().unwrap_or(0.);
+            layer(cx)?.update(cx, |l, cx| { l.drag(id, 0, n(1), n(2), cx); l.drag(id, 1, n(3), n(4), cx); l.drag(id, 2, n(3), n(4), cx); });
+        }
+        _ => return None,
+    }
+    Some(json!({ "ok": true }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::{arrange_rects, ext_of, is_source_preview, resized, snap_rect, zone_at, Rect};

@@ -7,11 +7,11 @@
 //!
 //!   terms.rs     3.2 the Claude terminal panes (term:<id>): state, screen, cursor, input bar
 //!   vt.rs        their terminal emulator (native-gpui's, unchanged)
-//!   git.rs       3.3 Git: status, staging, discard, commit, pull, push
+//!   git/         3.3 Git: status, staging, discard, commit, pull, push
 //!   diff.rs      the line diff, its chunks and patches (native-gpui's, unchanged)
 //!   diffview.rs  the diff (a file window) with staging per chunk
 //!   frames.rs    pages shown live (a PDF, a video, audio): the Desktop area's browser hook
-//!   files.rs     3.4 Files: browse, search, the row menu, upload, download
+//!   files/       3.4 Files: browse, search, the row menu, upload, download
 //!   wins.rs      the floating file windows: the editor, the viewer, the diff; the Arrange bar
 //!   media.rs     3.5 Media: the library, its cards and the lightbox
 
@@ -258,43 +258,8 @@ fn test_ui(stores: &crundi_shell::Stores, name: &str, a: &[String], window: &mut
         _ => {}
     }
     if name.starts_with("term-") { return terms::act(name, a, window, cx); }
-    if let Some(op) = name.strip_prefix("git-") {
-        let g = git::ensure(window, cx);
-        g.update(cx, |g, cx| match op {
-            "refresh" => g.load(cx),
-            "stage" => g.stage(&s(0), cx),
-            "unstage" => g.unstage(&s(0), cx),
-            "stage-all" => g.stage_all(cx),
-            "unstage-all" => g.unstage_all(cx),
-            "discard" => g.discard(&s(0), window, cx),
-            "diff" => g.diff(&s(0), s(1) == "1" || s(1) == "true", cx),
-            "commit" => g.commit(&s(0), window, cx),
-            "push" => g.push(cx),
-            "pull" => g.pull(cx),
-            _ => {}
-        });
-        return ok;
-    }
-    if let Some(op) = name.strip_prefix("files-") {
-        let f = files::ensure(window, cx);
-        f.update(cx, |f, cx| match op {
-            "nav" => f.load(Some(s(0)), cx),
-            "up" => f.up(cx),
-            "refresh" => f.load(None, cx),
-            "search" => f.type_search(&s(0), window, cx),
-            "open" => f.open(&s(0), cx),
-            "menu" => f.menu(&s(0), point(px(0.), px(0.)), cx),
-            "paste" => f.paste_here(cx),
-            "upload" => f.upload(cx),
-            "download" => files::download(&s(0), cx),
-            "source" => wins::open_source(&crundi_shell::project(cx), &s(0), cx),
-            // A row dropped on a folder (from, to, the folder's name): the Move / Copy menu.
-            "drop-on" => f.drop_on_folder(&s(0), &s(1), &s(2), point(px(200.), px(200.)), cx),
-            "escape" => { f.search_escape(window, cx); }
-            _ => {}
-        });
-        return ok;
-    }
+    if let Some(op) = name.strip_prefix("git-") { return git::act(op, a, window, cx); }
+    if let Some(op) = name.strip_prefix("files-") { return files::act(op, a, window, cx); }
     if let Some(op) = name.strip_prefix("media-") {
         let m = media::ensure(window, cx);
         m.update(cx, |m, cx| match op {
@@ -313,30 +278,7 @@ fn test_ui(stores: &crundi_shell::Stores, name: &str, a: &[String], window: &mut
         return ok;
     }
     let _ = stores;
-    let id: u32 = s(0).parse().unwrap_or(0);
-    match name {
-        "diff-step" => { let d: i32 = s(1).parse().unwrap_or(0); diffview::find(cx, id)?.update(cx, |w, cx| w.step(d, cx)); }
-        "diff-stage" => { let c: usize = s(1).parse().unwrap_or(0); diffview::find(cx, id)?.update(cx, |w, cx| w.stage(c, cx)); }
-        "win-close" => { let l = wins::layer(cx)?; if !l.read(cx).has(id) { return None; } l.update(cx, |l, cx| l.close(id, cx)); }
-        "win-edit" => { let t = s(1); wins::layer(cx)?.update(cx, |l, cx| l.set_text(id, &t, window, cx)); }
-        "win-save" => { let t = s(1); wins::layer(cx)?.update(cx, |l, cx| { if !t.is_empty() { l.set_text(id, &t, window, cx); } l.save(id, cx) }); }
-        "win-expand" => { wins::layer(cx)?.update(cx, |l, cx| l.expand(id, cx)); }
-        "win-front" => { wins::layer(cx)?.update(cx, |l, cx| l.front(id, cx)); }
-        "win-arrange" => { let m = s(0); wins::layer(cx)?.update(cx, |l, cx| l.arrange(&m, cx)); }
-        // A resize by a handle (e, s or c): from (x0, y0) to (x1, y1).
-        "win-resize" => {
-            let n = |i: usize| s(i).parse::<f32>().unwrap_or(0.);
-            let d = s(1).chars().next().unwrap_or('c');
-            wins::layer(cx)?.update(cx, |l, cx| { l.size(id, d, 0, n(2), n(3), cx); l.size(id, d, 1, n(4), n(5), cx); l.size(id, d, 2, n(4), n(5), cx); });
-        }
-        // A drag by the title bar: from (x0, y0) to (x1, y1), dropped there.
-        "win-drag" => {
-            let n = |i: usize| s(i).parse::<f32>().unwrap_or(0.);
-            wins::layer(cx)?.update(cx, |l, cx| { l.drag(id, 0, n(1), n(2), cx); l.drag(id, 1, n(3), n(4), cx); l.drag(id, 2, n(3), n(4), cx); });
-        }
-        _ => return None,
-    }
-    ok
+    wins::act(name, a, window, cx)
 }
 
 /// The area's part of the driver's state ("workspace").

@@ -367,6 +367,26 @@ pub fn ensure(window: &mut Window, cx: &mut App) -> Entity<GitView> {
     v
 }
 
+/// The driver's actions ("workspace:git-<op>").
+pub fn act(op: &str, a: &[String], window: &mut Window, cx: &mut App) -> Option<Value> {
+    let s = |i: usize| a.get(i).cloned().unwrap_or_default();
+    let g = ensure(window, cx);
+    g.update(cx, |g, cx| match op {
+        "refresh" => g.load(cx),
+        "stage" => g.stage(&s(0), cx),
+        "unstage" => g.unstage(&s(0), cx),
+        "stage-all" => g.stage_all(cx),
+        "unstage-all" => g.unstage_all(cx),
+        "discard" => g.discard(&s(0), window, cx),
+        "diff" => g.diff(&s(0), s(1) == "1" || s(1) == "true", cx),
+        "commit" => g.commit(&s(0), window, cx),
+        "push" => g.push(cx),
+        "pull" => g.pull(cx),
+        _ => {}
+    });
+    Some(json!({ "ok": true }))
+}
+
 #[cfg(test)]
 mod tests {
     // Not `super::*`: that brings gpui's `test` attribute in over the std one.
