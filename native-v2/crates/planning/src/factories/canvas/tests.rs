@@ -37,8 +37,8 @@ impl<'a> Bench<'a> {
         b
     }
     fn draw(&mut self) { self.cx.run_until_parked(); self.cx.update(|w, cx| w.draw(cx).clear(cx)); self.cx.run_until_parked(); }
-    /// Drawn, and every wait of a pan or a glide over.
-    fn still(&mut self) { for _ in 0..3 { self.draw(); } self.cx.executor().advance_clock(Duration::from_millis(600)); self.draw(); self.draw(); }
+    /// Drawn, and every wait of a pan or a glide over. (What is a fast pan is asked of the real clock, which a fast PC may not have moved on.)
+    fn still(&mut self) { for _ in 0..3 { self.draw(); } self.cx.executor().advance_clock(Duration::from_millis(600)); std::thread::sleep(Duration::from_millis(30)); self.draw(); self.draw(); }
     /// What `f` made the views do.
     fn drew(&mut self, f: impl FnOnce(&mut Self)) -> (HashMap<String, i64>, Made) {
         self.draw();
