@@ -25,6 +25,7 @@
 //! panel's hide falls due, so the pump sleeps until then and no longer.
 //! `later` runs a call on that thread after a while.
 
+pub mod clip;
 mod client;
 pub mod engine;
 pub mod frames;

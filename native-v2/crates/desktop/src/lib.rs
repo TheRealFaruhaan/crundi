@@ -213,6 +213,9 @@ pub fn init(cx: &mut App) {
                 w::menu_at(cx, point(px(n(0)), px(n(1))), vec![w::MenuEntry::new("left-open", "Left open")], |id, _, _| TEST_MENU_PICK.with(|p| *p.borrow_mut() = id));
                 return Some(json!({ "ok": true }));
             }
+            // The clipboard and the page's presses (389cbd68, f1731062): the
+            // suite's own display's clipboard (Xvfb), never a person's.
+            if let Some(r) = test_input(name, args, window, cx) { return Some(r); }
             // A message box's button, by its label (the updater's prompts).
             if name == "dialog-pick" { return Some(json!({ "ok": w::ask_pick(&args.first().cloned().unwrap_or_default(), window, cx) })); }
             let r = test_ui(name, args);
@@ -523,6 +526,45 @@ fn cru_available() -> bool { cru::available() }
 // ─── The test driver ───
 
 /// The driver's "desktop:<name>" actions (the Slint client's names).
+/// A 2x2 PNG (the suite's image to paste).
+const TEST_PNG: &[u8] = &[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x02, 0x08, 0x02, 0x00, 0x00, 0x00, 0xfd, 0xd4, 0x9a, 0x73, 0x00, 0x00, 0x00, 0x10, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0xf8, 0xcf, 0xc0, 0x00, 0x44, 0x0c, 0x10, 0x0a, 0x00, 0x1f, 0xee, 0x03, 0xfd, 0x8b, 0x5f, 0x14, 0xd4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82];
+
+/// The driver's clipboard and page presses: `clipboard-set <text>`,
+/// `clipboard-set-image`, `clipboard-get`, `primary-set <text>`,
+/// `page-button <x> <y> <left|middle|right> [click|down|up|move] [shift]`
+/// (page px of the drawer's page, as real pointer events there), `net-retry <tab>`.
+fn test_input(name: &str, args: &[String], window: &mut Window, cx: &mut App) -> Option<Value> {
+    let a = |i: usize| args.get(i).cloned().unwrap_or_default();
+    match name {
+        "clipboard-set" => { cx.write_to_clipboard(ClipboardItem::new_string(a(0))); Some(json!({ "ok": true })) }
+        "clipboard-set-image" => { cx.write_to_clipboard(ClipboardItem::new_image(&gpui::Image::from_bytes(gpui::ImageFormat::Png, TEST_PNG.to_vec()))); Some(json!({ "ok": true })) }
+        "clipboard-get" => {
+            let c = cx.read_from_clipboard();
+            let image = c.as_ref().and_then(|c| c.entries().iter().find_map(|e| if let ClipboardEntry::Image(i) = e { Some(json!({ "type": i.format.mime_type(), "bytes": i.bytes.len() })) } else { None }));
+            Some(json!({ "ok": true, "text": c.and_then(|c| c.text()), "image": image }))
+        }
+        "primary-set" => { cx.write_to_primary(ClipboardItem::new_string(a(0))); Some(json!({ "ok": true })) }
+        "page-button" => {
+            let page = views(cx)?.drawer.read(cx).page().clone();
+            let at = page.read(cx).window_point(a(0).parse().unwrap_or(0.), a(1).parse().unwrap_or(0.));
+            let button = match a(2).as_str() { "middle" => MouseButton::Middle, "right" => MouseButton::Right, _ => MouseButton::Left };
+            let modifiers = Modifiers { shift: args.iter().any(|x| x == "shift"), ..Default::default() };
+            let kind = a(3);
+            window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: (kind == "up").then_some(button), modifiers }), cx);
+            if kind != "up" && kind != "move" { window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent { button, position: at, modifiers, click_count: 1, first_mouse: false }), cx); }
+            if kind != "down" && kind != "move" { window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button, position: at, modifiers, click_count: 1 }), cx); }
+            pump(window, cx);
+            Some(json!({ "ok": true, "at": [f32::from(at.x), f32::from(at.y)] }))
+        }
+        "net-retry" => {
+            let i = drawer::find(&a(0)).and_then(|(_, t)| t.panel)?;
+            web::engine::retry_network(i);
+            Some(json!({ "ok": true }))
+        }
+        _ => None,
+    }
+}
+
 fn test_ui(name: &str, args: &[String]) -> Option<Value> {
     let a = |i: usize| args.get(i).cloned().unwrap_or_default();
     let ok = || Some(json!({ "ok": true }));
@@ -707,6 +749,8 @@ fn props() -> Value {
         "inbox": inbox::props(), "cru": cru::props(), "cruScreen": cru_screen::props(), "kid": cru_kid::props(), "lock": pclock::props(), "windowLocked": ctx::window_locked(), "hideHow": ctx::hide_how_name(), "wake": wake::status(), "homepool": homepool::status(), "hp": hpdrawer::props(), "tray": tray::props(), "updater": updater::props(), "globalKeys": hotkeys::props(), "downloads": downloads::props(), "logFile": crundi_shell::lifecycle::log_path().to_string_lossy(), "local": local::props(), "passwords": passwords::props(), "notifications": notify::props(), "hidden": hidden,
         "host": { "features": host::features(), "activeSent": host::active_sent(), "kind": host::CLIENT_KIND },
         "browserHost": web::host_props(),
+        // The networks' proxies (port, requests taken): a Server tab really goes out through its own.
+        "networks": web::net::props(),
     })
 }
 

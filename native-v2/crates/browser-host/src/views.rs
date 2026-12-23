@@ -20,6 +20,8 @@ use std::{cell::{Cell, RefCell}, collections::HashMap, sync::Mutex};
 struct HView {
     browser: Option<Browser>,
     frame: bool,
+    /// Its network ("" for a frame).
+    network: String,
     w: i32,
     h: i32,
     dpr: f32,
@@ -80,6 +82,11 @@ pub fn send_stats() {
 
 /// The app's network proxies' sign-ins, by port (CEF asks on its IO thread).
 static PROXIES: Mutex<Vec<(u16, String, String)>> = Mutex::new(Vec::new());
+
+/// Networks whose proxy could not be set, with what the tab says: every
+/// request on their profile is cancelled (CEF's IO thread asks), so a page
+/// never goes out on this PC's own network instead (aeefa9cb).
+static BLOCKED: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
 
 fn with<R>(f: impl FnOnce(&mut HashMap<u64, HView>) -> R) -> R { VIEWS.with(|v| f(&mut v.borrow_mut())) }
 fn host_of(id: u64) -> Option<BrowserHost> { with(|v| v.get(&id).and_then(|x| x.browser.as_ref()).and_then(|b| b.host())) }
@@ -161,6 +168,11 @@ pub fn handle(c: Cmd) -> bool {
         }
         Cmd::ClearCookies { site } => clear_cookies(site.as_deref()),
         Cmd::DownloadTo { dl, path, .. } => download_to(dl, &path),
+        Cmd::Edit { id, op } => if let Some(b) = browser_of(id) {
+            if let Some(f) = b.focused_frame().or_else(|| b.main_frame()) {
+                match op.as_str() { "selectAll" => f.select_all(), "undo" => f.undo(), "redo" => f.redo(), "delete" => f.del(), _ => {} }
+            }
+        },
     }
     true
 }
@@ -174,11 +186,11 @@ fn open(id: u64, url: &str, frame: bool, network: &str, proxy: Option<Proxy>, or
         WAITING.with(|p| p.borrow_mut().entry(network.to_string()).or_default().push(PendingOpen { id, url: url.to_string(), network: network.to_string(), proxy, origin: origin.to_string(), w, h, dpr }));
         return;
     }
-    with(|v| v.insert(id, HView { browser: None, frame, w: w.max(1), h: h.max(1), dpr: dpr.max(0.5), seg: None, epoch: 0, busy: false, dirty: false, full: true, seg_wh: (0, 0), hidden: false, _obs: None }));
+    with(|v| v.insert(id, HView { browser: None, frame, network: if frame { String::new() } else { network.to_string() }, w: w.max(1), h: h.max(1), dpr: dpr.max(0.5), seg: None, epoch: 0, busy: false, dirty: false, full: true, seg_wh: (0, 0), hidden: false, _obs: None }));
     let referrer = if frame && !origin.is_empty() { origin.to_string() } else { String::new() };
     let mut client = ViewClient::new(
         ViewRender::new(id), ViewLife::new(id), ViewLoad::new(id), ViewDisplay::new(id),
-        ViewDialogs::new(frame), ViewMenu::new(frame), ViewRequests::new(id, frame, ViewResource::new(url.to_string(), referrer)),
+        ViewDialogs::new(frame), ViewMenu::new(id, frame), ViewRequests::new(id, frame, ViewResource::new(url.to_string(), referrer)),
         ViewDownloads::new(id),
     );
     let mut window_info = WindowInfo::default().set_as_windowless(Default::default());
@@ -216,7 +228,8 @@ fn ready(network: &str, proxy: Option<&Proxy>) -> bool {
         match have {
             // Initialised: the proxy again if it changed.
             Some(had) => {
-                if had.as_ref() != proxy { if let Some(p) = proxy { set_proxy(network, &ctx, p); } CTX_PROXY.with(|c| c.borrow_mut().insert(network.to_string(), proxy.cloned())); }
+                // (A blocked profile tries again: it may take now.)
+                if had.as_ref() != proxy || blocked(network).is_some() { set_proxy(network, &ctx, proxy); CTX_PROXY.with(|c| c.borrow_mut().insert(network.to_string(), proxy.cloned())); }
                 true
             }
             None => false,
@@ -234,7 +247,7 @@ fn make_context(network: &str, proxy: Option<&Proxy>) {
         let path = crate::common::cef_root().join(crate::common::profile_dir(network));
         RequestContextSettings { cache_path: CefString::from(path.to_string_lossy().as_ref()), persist_session_cookies: 1, ..Default::default() }
     };
-    let mut init = ContextInit::new(network.to_string(), proxy.cloned());
+    let mut init = ContextInit::new(network.to_string(), proxy.cloned(), ViewBlock::new(network.to_string()));
     match request_context_create_context(Some(&settings), Some(&mut init)) {
         Some(ctx) => { CONTEXTS.with(|c| c.borrow_mut().insert(network.to_string(), ctx)); }
         None => {
@@ -253,11 +266,24 @@ wrap_request_context_handler! {
     pub struct ContextInit {
         network: String,
         proxy: Option<Proxy>,
+        block: ResourceRequestHandler,
     }
     impl RequestContextHandler {
+        // A blocked profile's requests (its proxy did not take): cancelled,
+        // the drawer's and its service workers' alike (CEF's IO thread; a
+        // drawer view's own request handler gives none, so this one is asked).
+        fn resource_request_handler(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, _request: Option<&mut Request>, _is_navigation: ::std::os::raw::c_int, _is_download: ::std::os::raw::c_int, _request_initiator: Option<&CefString>, _disable_default_handling: Option<&mut ::std::os::raw::c_int>) -> Option<ResourceRequestHandler> {
+            blocked(&self.network).map(|_| self.block.clone())
+        }
         // CEF has made the profile: its proxy, then the browsers that waited (V4).
         fn on_request_context_initialized(&self, request_context: Option<&mut RequestContext>) {
-            if let (Some(ctx), Some(p)) = (request_context, self.proxy.as_ref()) { set_proxy(&self.network, ctx, p); }
+            if let Some(ctx) = request_context {
+                if self.proxy.is_some() { set_proxy(&self.network, ctx, self.proxy.as_ref()); }
+            } else if self.proxy.is_some() {
+                let mut b = BLOCKED.lock().unwrap();
+                b.retain(|b| b.0 != self.network);
+                b.push((self.network.clone(), crate::common::network_failed(&self.network, "CEF gave no profile")));
+            }
             CTX_PROXY.with(|c| c.borrow_mut().insert(self.network.clone(), self.proxy.clone()));
             for o in WAITING.with(|p| p.borrow_mut().remove(&self.network)).unwrap_or_default() {
                 open(o.id, &o.url, false, &o.network, o.proxy, &o.origin, o.w, o.h, o.dpr);
@@ -267,27 +293,98 @@ wrap_request_context_handler! {
 }
 
 /// A network's profile goes out through the app's proxy (net.rs), which
-/// asks for the sign-in the app gave (auth_credentials below).
-fn set_proxy(network: &str, ctx: &RequestContext, p: &Proxy) {
+/// asks for the sign-in the app gave (auth_credentials below); `None`: no
+/// proxy any more (the server is this PC). The preference is read back: a
+/// profile whose proxy did not take is blocked (`BLOCKED`), never left to
+/// go out on this PC's own network.
+fn set_proxy(network: &str, ctx: &RequestContext, p: Option<&Proxy>) {
+    match apply_proxy(ctx, p) {
+        Ok(()) => BLOCKED.lock().unwrap().retain(|b| b.0 != network),
+        Err(why) => {
+            eprintln!("[browser host] the {network} network's proxy was not set: {why}");
+            let mut b = BLOCKED.lock().unwrap();
+            b.retain(|b| b.0 != network);
+            b.push((network.to_string(), crate::common::network_failed(network, &why)));
+        }
+    }
+}
+
+fn apply_proxy(ctx: &RequestContext, p: Option<&Proxy>) -> Result<(), String> {
+    let s = |x: &str| CefString::from(x);
+    let name = s("proxy");
+    // The suites' refused proxy (only with the test driver on): while the
+    // named file exists, a proxy is refused as CEF would refuse it.
+    if std::env::var_os("CRUNDI_TEST_PORT").is_some() && std::env::var_os("CRUNDI_TEST_PROXY_FAIL").is_some_and(|f| std::path::Path::new(&f).exists()) {
+        return Err("refused for the test".into());
+    }
+    if ctx.can_set_preference(Some(&name)) == 0 { return Err("this profile's proxy preference cannot be changed".into()); }
+    let Some(p) = p else {
+        // Back to going out directly (the server is this PC: its network is ours).
+        let mut err = out_string();
+        return if ctx.set_preference(Some(&name), None, Some(&mut err)) == 0 { Err(reason(&err)) } else { Ok(()) };
+    };
     {
         let mut ps = PROXIES.lock().unwrap();
         ps.retain(|x| x.0 != p.port);
         ps.push((p.port, p.user.clone(), p.pass.clone()));
     }
-    let Some(dict) = dictionary_value_create() else { return };
-    let s = |x: &str| CefString::from(x);
-    dict.set_string(Some(&s("mode")), Some(&s("fixed_servers")));
-    dict.set_string(Some(&s("server")), Some(&s(&format!("http://127.0.0.1:{}", p.port))));
-    dict.set_string(Some(&s("bypass_list")), Some(&s("<-loopback>")));
-    let Some(v) = value_create() else { return };
-    let mut d = dict;
-    v.set_dictionary(Some(&mut d));
-    let mut v = v;
-    let mut err = CefString::default();
-    if ctx.set_preference(Some(&s("proxy")), Some(&mut v), Some(&mut err)) == 0 {
-        eprintln!("[browser host] the {network} network's proxy was not set: {err}");
+    let want = crate::common::proxy_pref(p.port);
+    let mut v = to_value(&want).ok_or("the proxy setting could not be made")?;
+    let mut err = out_string();
+    if ctx.set_preference(Some(&name), Some(&mut v), Some(&mut err)) == 0 { return Err(reason(&err)); }
+    // What the profile holds now: ours, or it did not take.
+    let have = ctx.preference(Some(&name)).and_then(|v| v.dictionary()).map(|d| CefString::from(&d.string(Some(&s("server")))).to_string()).unwrap_or_default();
+    if have != want["server"].as_str().unwrap_or_default() { return Err(format!("the profile kept another proxy ({})", if have.is_empty() { "none" } else { &have })); }
+    // WebRTC would still find this PC's own address (an IP check page asks
+    // it): only through the proxy. Not fatal: pages still go out through it.
+    let rtc = s("webrtc.ip_handling_policy");
+    if ctx.can_set_preference(Some(&rtc)) != 0 {
+        if let Some(v) = value_create() {
+            v.set_string(Some(&s("disable_non_proxied_udp")));
+            let mut v = v;
+            let mut err = out_string();
+            if ctx.set_preference(Some(&rtc), Some(&mut v), Some(&mut err)) == 0 { eprintln!("[browser host] WebRTC not kept to the proxy: {}", reason(&err)); }
+        }
     }
+    Ok(())
 }
+
+/// A string CEF writes into (an out-parameter, `CefString&`). CEF's C side
+/// refuses a null one and returns at once (so set_preference "failed" with
+/// no reason and never tried: the Server network's proxy was never set), and
+/// `CefString::default()` is null: this one holds a space until CEF writes.
+fn out_string() -> CefString { CefString::from(" ") }
+
+/// The reason CEF wrote (none: it did not say).
+fn reason(err: &CefString) -> String {
+    let r = err.to_string();
+    if r.trim().is_empty() { "CEF refused it without a reason".into() } else { r.trim().to_string() }
+}
+
+/// A JSON value as CEF's (objects, strings, numbers, booleans).
+fn to_value(j: &Value) -> Option<cef::Value> {
+    let v = value_create()?;
+    let s = |x: &str| CefString::from(x);
+    match j {
+        Value::Object(m) => {
+            let d = dictionary_value_create()?;
+            for (k, x) in m {
+                let mut xv = to_value(x)?;
+                d.set_value(Some(&s(k)), Some(&mut xv));
+            }
+            let mut d = d;
+            v.set_dictionary(Some(&mut d));
+        }
+        Value::String(x) => { v.set_string(Some(&s(x))); }
+        Value::Bool(b) => { v.set_bool(*b as i32); }
+        Value::Number(n) => { match n.as_i64() { Some(i) if i32::try_from(i).is_ok() => { v.set_int(i as i32); } _ => { v.set_double(n.as_f64().unwrap_or(0.0)); } } }
+        _ => { v.set_null(); }
+    }
+    Some(v)
+}
+
+/// Is `network`'s profile blocked (its proxy did not take)? Its reason.
+fn blocked(network: &str) -> Option<String> { BLOCKED.lock().unwrap().iter().find(|b| b.0 == network).map(|b| b.1.clone()) }
 
 /// Cookies in every profile made so far, and CEF's global one.
 fn clear_cookies(site: Option<&str>) {
@@ -512,6 +609,12 @@ wrap_load_handler! {
         }
         fn on_loading_state_change(&self, _browser: Option<&mut Browser>, is_loading: ::std::os::raw::c_int, back: ::std::os::raw::c_int, fwd: ::std::os::raw::c_int) {
             emit(&Ev::Loading { id: self.id, loading: is_loading != 0, back: back != 0, fwd: fwd != 0 });
+            // A page on a blocked network was not loaded: the tab says why
+            // (after Loading, which clears a tab's error).
+            if is_loading == 0 {
+                let net = with(|v| v.get(&self.id).map(|x| x.network.clone())).unwrap_or_default();
+                if let Some(why) = blocked(&net) { emit(&Ev::LoadError { id: self.id, code: 0, text: why }); }
+            }
         }
         fn on_load_end(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, http_status_code: ::std::os::raw::c_int) {
             if frame.map(|f| f.is_main() == 0).unwrap_or(false) { return; }
@@ -549,15 +652,17 @@ wrap_dev_tools_message_observer! {
         id: u64,
     }
     impl DevToolsMessageObserver {
-        fn on_dev_tools_event(&self, _browser: Option<&mut Browser>, method: Option<&CefString>, params: Option<&[u8]>) {
-            let m = method.map(|m| m.to_string()).unwrap_or_default();
-            if !m.starts_with("Network.") { return; }
-            let v: Value = params.and_then(|r| serde_json::from_slice(r).ok()).unwrap_or(Value::Null);
-            emit(&Ev::Net { id: self.id, method: m, params: v });
-        }
-        fn on_dev_tools_method_result(&self, _browser: Option<&mut Browser>, message_id: ::std::os::raw::c_int, success: ::std::os::raw::c_int, result: Option<&[u8]>) {
-            let v: Value = result.and_then(|r| serde_json::from_slice(r).ok()).unwrap_or(Value::Null);
-            emit(&Ev::CdpResult { id: self.id, call: message_id, ok: success != 0, result: v });
+        // The whole message, read here, and 1 so CEF calls neither
+        // on_dev_tools_method_result nor on_dev_tools_event: its split can
+        // pass a result size it never set, and cef-rs's slice of it aborted
+        // the host (aeefa9cb, after a proxied profile's first page).
+        fn on_dev_tools_message(&self, _browser: Option<&mut Browser>, message: Option<&[u8]>) -> ::std::os::raw::c_int {
+            match crate::common::devtools_message(message.unwrap_or_default()) {
+                crate::common::Devtools::Result { call, ok, result } => emit(&Ev::CdpResult { id: self.id, call, ok, result }),
+                crate::common::Devtools::Event { method, params } if method.starts_with("Network.") => emit(&Ev::Net { id: self.id, method, params }),
+                _ => {}
+            }
+            1
         }
     }
 }
@@ -584,12 +689,22 @@ wrap_jsdialog_handler! {
 
 wrap_context_menu_handler! {
     pub struct ViewMenu {
+        id: u64,
         frame: bool,
     }
     impl ContextMenuHandler {
         // A frame: no menu on a right click (Electron shows none in a frame).
-        fn on_before_context_menu(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, _params: Option<&mut ContextMenuParams>, model: Option<&mut MenuModel>) {
-            if self.frame { if let Some(m) = model { m.clear(); } }
+        // A drawer page: the app draws the menu (Cut, Copy, Paste as the
+        // page allows: 389cbd68), so CEF shows none of its own.
+        fn on_before_context_menu(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, params: Option<&mut ContextMenuParams>, model: Option<&mut MenuModel>) {
+            if !self.frame {
+                if let Some(p) = params {
+                    let image = if *p.media_type().as_ref() as i32 == 1 { CefString::from(&p.source_url()).to_string() } else { String::new() };
+                    emit(&Ev::Menu { id: self.id, x: p.xcoord(), y: p.ycoord(), edit: p.edit_state_flags().as_ref().0,
+                        editable: p.is_editable() != 0, link: CefString::from(&p.link_url()).to_string(), image, selection: CefString::from(&p.selection_text()).to_string() });
+                }
+            }
+            if let Some(m) = model { m.clear(); }
         }
     }
 }
@@ -614,6 +729,22 @@ wrap_resource_request_handler! {
                 }
             }
             ReturnValue::CONTINUE
+        }
+    }
+}
+
+// A blocked network's requests (its proxy did not take): every one
+// cancelled but a page made here (data:, about:), so nothing goes out on
+// this PC's network in the Server's place. Asked again per request: a
+// profile whose proxy takes later is let through.
+wrap_resource_request_handler! {
+    pub struct ViewBlock {
+        network: String,
+    }
+    impl ResourceRequestHandler {
+        fn on_before_resource_load(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, request: Option<&mut Request>, _callback: Option<&mut Callback>) -> ReturnValue {
+            let url = request.map(|r| CefString::from(&r.url()).to_string()).unwrap_or_default();
+            if blocked(&self.network).is_some() && !crate::common::local_page(&url) { ReturnValue::CANCEL } else { ReturnValue::CONTINUE }
         }
     }
 }

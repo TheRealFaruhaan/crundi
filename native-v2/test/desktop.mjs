@@ -2,7 +2,8 @@
 // The desktop area (AREAS.md) end to end against a fresh test server, ported
 // from native-gpui/test/desktop.mjs: the browser drawer (tabs per project,
 // the address bar, devices, networks, annotations sent to a chat, history
-// and clearing, saved passwords), the native host's browser protocol on
+// and clearing, saved passwords), a page's input (copy and paste, touch,
+// wheel) and its networks really applied, the native host's browser protocol on
 // drawer tabs and hidden browsers, the Browsers tab, the Inbox,
 // notifications, the tray, the homepool node, Cru (its
 // screen, live screen, kid mode, "Hey Cru"), the unload rule and the
@@ -28,7 +29,7 @@ import { join } from 'node:path';
 
 // In this order: the drawer first (it opens the browser host), the host
 // process last (it kills the app).
-const PARTS = ['drawer', 'host', 'passwords', 'browsers', 'inbox', 'tray', 'lock', 'node', 'cru', 'cruscreen', 'kid', 'wake', 'unload', 'hostproc'];
+const PARTS = ['drawer', 'host', 'input', 'networks', 'passwords', 'browsers', 'inbox', 'tray', 'lock', 'node', 'cru', 'cruscreen', 'kid', 'wake', 'unload', 'hostproc'];
 const ONLY = (process.env.ONLY || '').split(',').filter(Boolean);
 
 const bus = process.env.DBUS_SESSION_BUS_ADDRESS || '';

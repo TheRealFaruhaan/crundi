@@ -107,6 +107,9 @@ impl BrowserDrawer {
     pub fn set_shell(&mut self, shell: WeakEntity<crundi_shell::Shell>) { self.shell = Some(shell); }
 
     /// The address field takes the keys (the test driver: a drawer holding the focus as it closes).
+    /// The page's view (the driver's presses on it).
+    pub fn page(&self) -> &Entity<PageView> { &self.page }
+
     pub fn focus_address(&self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         self.addr.update(cx, |a, cx| a.address.update(cx, |s, cx| s.focus(window, cx)));
         self.addr_focus.is_focused(window)

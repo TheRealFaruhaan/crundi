@@ -31,6 +31,13 @@ mod cef_app {
                 let gpu = crate::gpu::mode() != crate::gpu::Mode::Off;
                 let switches: &[&str] = if gpu { &["enable-begin-frame-scheduling"] } else { &["disable-gpu", "disable-gpu-compositing", "enable-begin-frame-scheduling"] };
                 for s in switches { cl.append_switch(Some(&CefString::from(*s))); }
+                // Sign-ins to CEF's GetAuthCredentials (views.rs: the Server
+                // and homepool proxies answer there). Without it CEF 156
+                // hands them to Chrome's own prompt, which a windowless view
+                // never shows: the proxy's sign-in failed
+                // (ERR_INVALID_AUTH_CREDENTIALS) and no Server tab loaded
+                // (aeefa9cb).
+                cl.append_switch(Some(&CefString::from("disable-chrome-login-prompt")));
                 // Under the test driver no keyring: cookies' key in the
                 // profile itself. A suite's private session bus has no
                 // secret service, and the first page that needs cookies
@@ -44,8 +51,21 @@ mod cef_app {
     }
 }
 
+/// A panic in the host (a CEF callback aborts on one): its words and where,
+/// on stderr and in host-panic.log beside the profiles, before the abort
+/// (the app's log may lose the host's last lines).
+fn panic_hook() {
+    std::panic::set_hook(Box::new(|info| {
+        let bt = std::backtrace::Backtrace::force_capture();
+        let text = format!("[browser host] panic: {info}\n{bt}\n");
+        eprintln!("{text}");
+        let _ = std::fs::write(common::cef_root().join("host-panic.log"), text);
+    }));
+}
+
 fn main() {
     let host = std::env::args().any(|a| a == proc::FLAG);
+    if host { panic_hook(); }
     let helper = std::env::args().any(|a| a.starts_with("--type="));
     #[cfg(target_os = "macos")]
     {

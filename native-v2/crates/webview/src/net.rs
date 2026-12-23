@@ -53,6 +53,9 @@ struct Proxy {
     port: u16,
     next: u32,
     streams: HashMap<u32, mpsc::Sender<Ev>>,
+    /// Signed-in requests it took (the driver's state: a tab on this network
+    /// really went out through it, aeefa9cb).
+    taken: u64,
 }
 
 static PROXIES: Mutex<Vec<Proxy>> = Mutex::new(Vec::new());
@@ -106,7 +109,7 @@ pub fn proxy_port(network: &str) -> Option<u16> {
     let base = {
         let mut ps = PROXIES.lock().unwrap();
         let base = if prefix.is_empty() { 0 } else { (1..255).find(|b| !ps.iter().any(|p| p.base == *b)).unwrap_or(254) };
-        ps.push(Proxy { base, prefix: prefix.clone(), heading, port, next: 1, streams: HashMap::new() });
+        ps.push(Proxy { base, prefix: prefix.clone(), heading, port, next: 1, streams: HashMap::new(), taken: 0 });
         base
     };
     thread::spawn(move || {
@@ -145,6 +148,7 @@ fn conn(base: u32, mut sock: TcpStream) {
         let _ = sock.write_all(page(407, "Proxy Authentication Required", "Sign-in needed.", "Proxy-Authenticate: Basic realm=\"Crundi server network\"\r\n", &heading, "").as_bytes());
         return;
     }
+    if let Some(p) = PROXIES.lock().unwrap().iter_mut().find(|p| p.base == base) { p.taken += 1; }
     if !connected() {
         let _ = sock.write_all(page(502, "Bad Gateway", "This tab goes out through the server, and the desktop app is not connected to the server right now.", "", &heading, "").as_bytes());
         return;
@@ -248,12 +252,28 @@ pub fn dropped() {
     for s in all { let _ = s.send(Ev::Error("Not connected to the server".into())); }
 }
 
+/// Each network's proxy so far: its port and the signed-in requests it took
+/// (the driver's state).
+pub fn props() -> serde_json::Value {
+    let ps = PROXIES.lock().unwrap();
+    serde_json::Value::Object(ps.iter().map(|p| {
+        let n = match p.prefix.strip_prefix("hp|") { Some(h) => format!("hp:{}", h.trim_end_matches('|')), None => "server".into() };
+        (n, serde_json::json!({ "port": p.port, "taken": p.taken }))
+    }).collect())
+}
+
+/// Does a view on `network` go out through a proxy? Not this PC's network,
+/// a hidden browser's, or the server's when the server is this PC.
+pub fn needs_proxy(network: &str) -> bool {
+    if network == "client" || network.is_empty() || network.starts_with("mem:") { return false; }
+    !LOCAL.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// The proxy a view on `network` goes out through, with its sign-in, for
 /// the browser host (none for this PC's network, a hidden browser's, or
 /// when the server is this PC: its localhost is ours).
 pub fn proxy_for(network: &str) -> Option<crate::ipc::Proxy> {
-    if network == "client" || network.is_empty() || network.starts_with("mem:") { return None; }
-    if LOCAL.load(std::sync::atomic::Ordering::Relaxed) { return None; }
+    if !needs_proxy(network) { return None; }
     let port = proxy_port(network)?;
     Some(crate::ipc::Proxy { port, user: USER.to_string(), pass: pass() })
 }
@@ -269,6 +289,22 @@ mod tests {
         assert_eq!((t, id >> 24, id & 0xffffff, p), (OPEN, 1, 5, &b"hp|home|example.com:443"[..]));
         assert!(parse(&[1, 0, 0]).is_none());
         assert!(page(407, "Proxy Authentication Required", "Sign-in needed.", "", "Server network", "").starts_with("HTTP/1.1 407"));
+    }
+
+    /// Which networks go out through a proxy (aeefa9cb): never this PC's or a
+    /// hidden browser's; the Server's and a homepool's do, unless the server
+    /// is this PC. And one without its proxy is never opened directly.
+    #[test]
+    fn networks_that_need_a_proxy() {
+        set_local(false);
+        for n in ["client", "", "mem:abc"] { assert!(!needs_proxy(n), "{n}"); assert!(proxy_for(n).is_none(), "{n}"); }
+        for n in ["server", "hp:home"] {
+            assert!(needs_proxy(n), "{n}");
+            let p = proxy_for(n).expect("a proxy");
+            assert_eq!((p.user.as_str(), p.port), (USER, proxy_port(n).unwrap()), "{n}");
+        }
+        assert!(props()["server"]["port"].as_u64().is_some());
+        assert!(props()["hp:home"]["port"].as_u64().is_some());
     }
 
     /// The proxy end to end, with the server's side played here: a CONNECT
