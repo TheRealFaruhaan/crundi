@@ -309,6 +309,8 @@ pub fn ask_answer(ok: bool, value: Option<String>, window: &mut Window, cx: &mut
         return true;
     }
     let Some(p) = l.update(cx, |l, cx| { cx.notify(); l.pending.take() }) else { return false };
+    // Much is typed in it: "Leave this page?" before it goes (form.rs, `Dirty`).
+    if !ok && crate::form::dirty(p.x.fields.iter().map(|f| (&f.0, &f.1)), cx).asks() { leave_form(p, window, cx); return true; }
     let r = if !ok { None } else if let Some(i) = &p.input {
         // The driver's value as given (an empty one too, as the Slint client's
         // dialog_answer); a press on OK or Enter: what the box holds.
@@ -316,6 +318,20 @@ pub fn ask_answer(ok: bool, value: Option<String>, window: &mut Window, cx: &mut
     } else { Some(String::new()) };
     window.defer(cx, move |w, cx| (p.then)(r, w, cx));
     true
+}
+
+/// The question in the form's place; Stay puts the form back as it was, with
+/// the keys where they were. Another dialog that opened meanwhile has the
+/// place: the form then hears "cancelled", as any that is replaced.
+fn leave_form(p: Pending, window: &mut Window, cx: &mut App) {
+    let (kept, keys) = (Rc::new(std::cell::RefCell::new(Some(p))), window.focused(cx));
+    leave(window, cx, None, move |yes, window, cx| {
+        let Some(p) = kept.borrow_mut().take() else { return };
+        let l = layer(cx);
+        if yes || l.read(cx).pending.is_some() { return (p.then)(None, window, cx); }
+        l.update(cx, |l, cx| { l.pending = Some(p); cx.notify(); });
+        if let (Some(k), false) = (&keys, crate::overlay::keys_held()) { k.focus(window, cx); }
+    });
 }
 
 /// For the driver: the open dialog (the Slint client's names), or Null.
@@ -577,6 +593,49 @@ mod tests {
         });
         vcx.run_until_parked();
         assert_eq!(got.borrow().len(), 2);
+    }
+
+    #[gpui::test]
+    fn a_form_with_much_typed_asks_before_it_goes(cx: &mut gpui::TestAppContext) {
+        let vcx = setup(cx);
+        let gone: Rc<RefCell<Vec<bool>>> = Rc::default();
+        let open = |n: usize, vcx: &mut gpui::VisualTestContext| vcx.update(|window, cx| {
+            let g = gone.clone();
+            let f = crate::form::Form { title: "New schedule".into(), fields: (0..n).map(|i| crate::form::FormField::new(&format!("f{i}"), "Field", "")).collect(), ..Default::default() };
+            form(window, cx, f, |_, _, _, _| {}, move |ok, _, _| g.borrow_mut().push(ok));
+        });
+        let fill = |n: usize, vcx: &mut gpui::VisualTestContext| vcx.update(|window, cx| {
+            let st: Vec<_> = layer(cx).read(cx).pending.as_ref().unwrap().x.fields.iter().take(n).map(|f| f.1.clone()).collect();
+            for s in st { s.update(cx, |s, cx| s.set_value("words", window, cx)); }
+        });
+        let title = |vcx: &mut gpui::VisualTestContext| { vcx.run_until_parked(); vcx.update(|_, cx| ask_props(cx)["title"].as_str().map(str::to_string)) };
+        // Two of four: it goes at once.
+        open(4, vcx);
+        fill(2, vcx);
+        vcx.simulate_keystrokes("escape");
+        assert_eq!((title(vcx), gone.take()), (None, vec![false]));
+        // Three: asked, and Esc on the question is Stay. The words and the keys are as they were.
+        open(4, vcx);
+        fill(3, vcx);
+        vcx.simulate_keystrokes("escape");
+        assert_eq!(title(vcx).as_deref(), Some("Leave this page?"));
+        vcx.simulate_keystrokes("escape");
+        assert_eq!((title(vcx).as_deref(), gone.borrow().len()), (Some("New schedule"), 0));
+        vcx.update(|window, cx| {
+            assert_eq!(ask_props(cx)["fields"][2]["value"], "words");
+            let first = layer(cx).read(cx).pending.as_ref().unwrap().x.fields[0].1.clone();
+            assert!(gpui::Focusable::focus_handle(first.read(cx), cx).is_focused(window));
+            // Cancel again, and Leave.
+            assert!(ask_answer(false, None, window, cx));
+        });
+        assert_eq!(title(vcx).as_deref(), Some("Leave this page?"));
+        vcx.update(|window, cx| assert!(ask_answer(true, None, window, cx)));
+        assert_eq!((title(vcx), gone.take()), (None, vec![false]));
+        // One of five is enough.
+        open(5, vcx);
+        fill(1, vcx);
+        vcx.simulate_keystrokes("escape");
+        assert_eq!(title(vcx).as_deref(), Some("Leave this page?"));
     }
 
     #[gpui::test]

@@ -9,16 +9,20 @@
 //! One Tab stop. ↑ ↓ move, Home and End go to the ends, → opens or goes in, ←
 //! folds or goes out, Enter and Space open and fold a row with children and
 //! pick one without. What the person folded wins over a row's own `open`; the
-//! caller keeps it (`on_fold`, `set_folds`).
+//! caller keeps it (`on_fold`, `set_folds`). The row the keys go to comes into
+//! view (`in_scroll`: what the tree stands in). A row may have a menu
+//! (`TreeRow::menu`): its "…", a right click, Shift F10 and the Menu key.
 //!
 //! Each row is a small view of its own, kept while nothing it shows changes:
 //! a dot that breathes or a time that counts draws its row alone.
 
-use crate::part::{at, ico, one_line, ring_in, tone, Words};
+use crate::part::{at, ico, one_line, ring_in, tone, whole_tip, words_in, Words};
+use crate::menu::{MenuRow, Placement};
+use crate::row_menu::is_menu_key;
 use crate::sizes::*;
 use crundi_theme::{Ico, T};
 use gpui::{prelude::FluentBuilder as _, *};
-use std::{collections::HashMap, rc::Rc};
+use std::{cell::Cell, collections::HashMap, rc::Rc};
 
 /// What a row is: its icon and its colours.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -39,6 +43,16 @@ pub struct TreeState {
     pub tag: SharedString,
     pub tick: bool,
 }
+
+type MenuRows = Rc<dyn Fn(&mut App) -> Vec<MenuRow>>;
+type MenuThen = Rc<dyn Fn(String, &mut Window, &mut App)>;
+
+/// A row's menu. Two are the same for what is drawn (the "…" is there or
+/// not); what they do is always the last one given.
+#[derive(Clone)]
+pub struct TreeMenu { rows: MenuRows, then: MenuThen }
+impl PartialEq for TreeMenu { fn eq(&self, _: &Self) -> bool { true } }
+impl std::fmt::Debug for TreeMenu { fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result { f.write_str("TreeMenu") } }
 
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct TreeRow {
@@ -61,6 +75,7 @@ pub struct TreeRow {
     pub idle: bool,
     /// A press picks it (a row with no children).
     pub target: bool,
+    pub menu: Option<TreeMenu>,
 }
 
 /// `tree_row("b1", "Tests", 2, TreeKind::Branch).under("d1")`.
@@ -82,6 +97,8 @@ impl TreeRow {
     pub fn says(mut self, t: impl Into<SharedString>) -> Self { self.state.text = t.into(); self }
     pub fn tag(mut self, t: impl Into<SharedString>) -> Self { self.state.tag = t.into(); self }
     pub fn tick(mut self) -> Self { self.state.tick = true; self }
+    /// Its menu: `rows` is asked when it opens, `then` gets the id of what was picked.
+    pub fn menu(mut self, rows: impl Fn(&mut App) -> Vec<MenuRow> + 'static, then: impl Fn(String, &mut Window, &mut App) + 'static) -> Self { self.menu = Some(TreeMenu { rows: Rc::new(rows), then: Rc::new(then) }); self }
     fn faint(&self) -> bool { let s = &self.state; self.idle || (s.dot == "idle" && s.since.is_none() && !s.tick && s.text.is_empty()) }
 }
 
@@ -144,20 +161,32 @@ pub struct Tree {
     focus: FocusHandle,
     on_fold: Option<OnFold>,
     on_pick: Option<OnPick>,
+    /// What it stands in, and where the tree was drawn last.
+    scroll: Option<ScrollHandle>,
+    seen: Rc<Cell<Bounds<Pixels>>>,
 }
 
 impl Tree {
     /// `label`: its accessible name.
     pub fn new(label: impl Into<SharedString>, cx: &mut Context<Self>) -> Self {
-        Tree { label: label.into(), rows: vec![], folds: HashMap::new(), shown: vec![], views: HashMap::new(), on: "".into(), focus: cx.focus_handle().tab_stop(true).tab_index(0), on_fold: None, on_pick: None }
+        Tree { label: label.into(), rows: vec![], folds: HashMap::new(), shown: vec![], views: HashMap::new(), on: "".into(), focus: cx.focus_handle().tab_stop(true).tab_index(0), on_fold: None, on_pick: None, scroll: None, seen: Default::default() }
     }
     /// The person folded or opened a row (keep it, per run).
     pub fn on_fold(mut self, f: impl Fn(&SharedString, bool, &mut Window, &mut App) + 'static) -> Self { self.on_fold = Some(Rc::new(f)); self }
     /// A row with no children was picked.
     pub fn on_pick(mut self, f: impl Fn(&TreeRow, &mut Window, &mut App) + 'static) -> Self { self.on_pick = Some(Rc::new(f)); self }
 
+    /// The scroller it stands in: the keys bring their row into its box.
+    pub fn in_scroll(mut self, h: &ScrollHandle) -> Self { self.scroll = Some(h.clone()); self }
+
     /// The rows, parents before their children. Only those that changed are drawn again.
-    pub fn set_rows(&mut self, rows: Vec<TreeRow>, cx: &mut Context<Self>) { if self.rows != rows { self.rows = rows; self.lay(cx); } }
+    pub fn set_rows(&mut self, rows: Vec<TreeRow>, cx: &mut Context<Self>) {
+        let same = self.rows == rows;
+        self.rows = rows;
+        if !same { return self.lay(cx); }
+        // Nothing to draw, but what the menus do may be of a newer state.
+        for r in &self.rows { if let (Some(m), Some(v)) = (&r.menu, self.views.get(&r.id)) { let m = m.clone(); v.update(cx, |v, _| v.row.menu = Some(m)); } }
+    }
     pub fn set_folds(&mut self, folds: HashMap<SharedString, bool>, cx: &mut Context<Self>) { if self.folds != folds { self.folds = folds; self.lay(cx); } }
     pub fn focus_handle(&self) -> FocusHandle { self.focus.clone() }
     /// The rows shown now, by id (for a test, a driver).
@@ -171,7 +200,8 @@ impl Tree {
             let row = &self.rows[s.at];
             let v = match self.views.remove(&row.id) {
                 Some(v) => {
-                    if v.read(cx).row != *row || v.read(cx).s != (Shown { at: 0, ..*s }) { v.update(cx, |v, cx| { v.row = row.clone(); v.s = Shown { at: 0, ..*s }; cx.notify(); }); }
+                    let other = v.read(cx).row != *row || v.read(cx).s != (Shown { at: 0, ..*s });
+                    v.update(cx, |v, cx| { v.row = row.clone(); if other { v.s = Shown { at: 0, ..*s }; cx.notify(); } });
                     v
                 }
                 None => cx.new(|_| RowView { row: row.clone(), s: Shown { at: 0, ..*s }, tree: me.clone(), focus: self.focus.clone(), on: false }),
@@ -188,6 +218,21 @@ impl Tree {
         for (id, v) in &self.views { let on = *id == self.on; if v.read(cx).on != on { v.update(cx, |v, cx| { v.on = on; cx.notify(); }); } }
     }
     fn go(&mut self, id: SharedString, cx: &mut Context<Self>) { if self.on != id { self.on = id; self.mark(cx); cx.notify(); } }
+
+    fn row_h(&self, i: usize) -> Pixels { if self.rows[self.shown[i].at].sub.is_empty() { T::LROW_H } else { TREE_ROW2 } }
+    /// The row at `i` on the window, by where the tree was drawn last.
+    fn row_box(&self, i: usize) -> Bounds<Pixels> {
+        let b = self.seen.get();
+        // The hairline over the first row.
+        let top = b.top() + px(1.) + (0..i).fold(px(0.), |y, i| y + self.row_h(i));
+        Bounds::new(point(b.left(), top), size(b.size.width, self.row_h(i)))
+    }
+    /// Bring it into the scroller's box.
+    fn show_row(&self, i: usize, cx: &mut Context<Self>) {
+        let (Some(h), true) = (&self.scroll, self.seen.get().size.height > px(0.)) else { return };
+        let b = self.row_box(i);
+        if crate::bar_over::into_view(h, b.top(), b.bottom()) { cx.notify(); }
+    }
 
     fn fold(&mut self, i: usize, open: bool, window: &mut Window, cx: &mut Context<Self>) {
         let id = self.rows[self.shown[i].at].id.clone();
@@ -208,9 +253,19 @@ impl Tree {
         let m = &e.keystroke.modifiers;
         if m.control || m.alt || m.platform { return; }
         let at = self.shown.iter().position(|s| self.rows[s.at].id == self.on).unwrap_or(0);
+        if is_menu_key(&e.keystroke) {
+            let Some(v) = self.shown.get(at).and_then(|s| self.views.get(&self.rows[s.at].id)).filter(|v| v.read(cx).row.menu.is_some()).cloned() else { return };
+            cx.stop_propagation();
+            if e.is_held { return; }
+            self.show_row(at, cx);
+            // Once the tree is let go: the menu asks its rows.
+            let b = self.row_box(at);
+            window.defer(cx, move |_, cx| RowView::row_menu(v.downgrade(), &v.read(cx).row).open(Placement::Below(b), true, cx));
+            return;
+        }
         match key_does(&self.rows, &self.shown, at, &e.keystroke.key) {
             KeyDo::Pass => return,
-            KeyDo::To(i) => { let id = self.rows[self.shown[i].at].id.clone(); self.go(id, cx); }
+            KeyDo::To(i) => { let id = self.rows[self.shown[i].at].id.clone(); self.go(id, cx); self.show_row(i, cx); }
             KeyDo::Fold(i, open) => self.fold(i, open, window, cx),
             KeyDo::Act(i) => self.act(i, window, cx),
         }
@@ -220,8 +275,11 @@ impl Tree {
 
 impl Render for Tree {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let seen = self.seen.clone();
         div().id("tree").role(Role::Tree).aria_label(self.label.clone()).track_focus(&self.focus).on_key_down(cx.listener(Self::key))
-            .w_full().min_w_0().flex().flex_col().border_t_1().border_color(T::line())
+            .relative().w_full().min_w_0().flex().flex_col().border_t_1().border_color(T::line())
+            // From the outer edge, over the hairline.
+            .child(canvas(move |b, _, _| seen.set(Bounds::from_corners(b.origin - point(px(0.), px(1.)), b.bottom_right())), |_, _, _, _| {}).absolute().inset_0())
             .children(self.shown.iter().filter_map(|s| {
                 let r = &self.rows[s.at];
                 let v = self.views.get(&r.id)?;
@@ -232,8 +290,19 @@ impl Render for Tree {
 
 struct RowView { row: TreeRow, s: Shown, tree: WeakEntity<Tree>, focus: FocusHandle, on: bool }
 
+impl RowView {
+    /// Its menu, which always does what the row was given last.
+    fn row_menu(me: WeakEntity<Self>, r: &TreeRow) -> crate::RowMenu {
+        let (a, b) = (me.clone(), me);
+        let of = |v: &WeakEntity<Self>, cx: &App| v.upgrade().and_then(|v| v.read(cx).row.menu.clone());
+        crate::row_menu(ElementId::Name(format!("tree-menu-{}", r.id).into()), &r.name, move |cx| of(&a, cx).map(|m| (m.rows)(cx)).unwrap_or_default(), move |id, window, cx| if let Some(m) = of(&b, cx) { (m.then)(id, window, cx) })
+    }
+}
+
 impl Render for RowView {
-    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let menu = self.row.menu.is_some().then(|| Self::row_menu(cx.weak_entity(), &self.row));
+        let more = menu.as_ref().map(|m| m.button(window, cx).into_any_element());
         let (r, s) = (&self.row, self.s);
         let ring = self.on && self.focus.is_focused(window) && window.last_input_was_keyboard();
         let level = r.level.min(4);
@@ -263,13 +332,15 @@ impl Render for RowView {
                     .child(div().flex_none().flex().text_color(icon_fg).child(ico(r.icon.unwrap_or(r.kind.icon()), T::IC)))
                     .child(div().min_w_0().truncate().child(r.name.clone()))
                     .when(!r.k.is_empty(), |d| d.child(div().flex_none().text_size(T::TX_DESC).font_weight(T::W_400).text_color(T::t3()).child(r.k.el(None)))))
-                .when(!r.sub.is_empty(), |d| d.child(one_line(div(), T::TX_META).text_color(tone(r.sub_tone, T::t2())).child(r.sub.el(None)))))
+                .when(!r.sub.is_empty(), |d| d.child(words_in(whole_tip(one_line(div(), T::TX_META), "sub", r.sub.plain()).text_color(tone(r.sub_tone, T::t2())), &r.sub))))
             .child(div().flex_none().flex().items_center().gap(T::S_2).text_size(T::TX_DESC).text_color(T::t3()).whitespace_nowrap()
                 .children(dot)
                 .when_some(st.since, |d, ms| d.child(div().font_family(T::MONO_DS).text_color(if warn { T::warn() } else { T::t2() }).child(crate::elapsed("since", ms))))
                 .when(!says.is_empty(), |d| d.child(says))
                 .when(!st.tag.is_empty(), |d| d.child(crate::pill::ds_tag(st.tag.clone(), "")))
-                .when(st.tick, |d| d.child(ico(Ico::Check, T::IC_CHEV))))
+                .when(st.tick, |d| d.child(ico(Ico::Check, T::IC_CHEV)))
+                .children(more))
+            .when_some(menu, |d, m| d.on_mouse_down(MouseButton::Right, move |e, _, cx| { cx.stop_propagation(); m.open(Placement::At(e.position), false, cx) }))
     }
 }
 
@@ -349,5 +420,47 @@ mod tests {
         cx.simulate_keystrokes("down left right down down enter");
         assert_eq!(*said.borrow(), vec!["d1 false", "d1 true", "pick s1"]);
         assert_eq!(cx.update(|_, cx| t.read(cx).ids().len()), 5);
+    }
+
+    /// A long tree in a low box that scrolls.
+    struct Low { tree: Entity<Tree>, scroll: ScrollHandle }
+    impl Render for Low {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement { div().id("low").w(px(300.)).h(px(200.)).overflow_y_scroll().track_scroll(&self.scroll).child(self.tree.clone()) }
+    }
+
+    #[gpui::test]
+    fn the_keys_bring_their_row_into_view(cx: &mut TestAppContext) {
+        let (v, cx) = cx.add_window_view(|_, cx| {
+            let scroll = ScrollHandle::new();
+            let tree = cx.new(|cx| { let mut t = Tree::new("Run", cx).in_scroll(&scroll); t.set_rows((0..30).map(|i| tree_row(format!("r{i}"), format!("Row {i}"), 0, TreeKind::Step).sub(if i % 2 == 0 { "waits" } else { "" })).collect(), cx); t });
+            Low { tree, scroll }
+        });
+        cx.update(|window, cx| { let f = v.read(cx).tree.read(cx).focus.clone(); window.focus(&f, cx); });
+        let at = |cx: &mut VisualTestContext| v.read_with(cx, |v, cx| {
+            let t = v.tree.read(cx);
+            let i = t.shown.iter().position(|s| t.rows[s.at].id == t.on).unwrap();
+            (i, t.row_box(i), v.scroll.bounds())
+        });
+        for (keys, row) in [("down down down down down down", 6), ("end", 29), ("up", 28), ("home", 0)] {
+            cx.simulate_keystrokes(keys);
+            cx.run_until_parked();
+            let (i, b, all) = at(cx);
+            assert_eq!(i, row);
+            assert!(b.top() >= all.top() && b.bottom() <= all.bottom() + px(0.1), "after {keys} row {i} is at {b:?} of {all:?}");
+        }
+    }
+
+    #[gpui::test]
+    fn a_rows_menu_opens_by_the_keys_and_does_what_was_given_last(cx: &mut TestAppContext) {
+        cx.update(|cx| { gpui_component::init(cx); crundi_theme::init(cx); crate::init(cx); });
+        let said = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+        let with = |word: &'static str| { let said = said.clone(); vec![tree_row("web", "web", 0, TreeKind::Step).menu(move |_| vec![MenuRow::item("stop", word)], move |id, _, _| said.borrow_mut().push(format!("{id} {word}")))] };
+        let (t, cx) = cx.add_window_view(|_, cx| { let mut t = Tree::new("Stacks", cx); t.set_rows(with("Stop"), cx); t });
+        t.update(cx, |t, cx| t.set_rows(with("Stop now"), cx));
+        cx.update(|window, cx| { let f = t.read(cx).focus.clone(); window.focus(&f, cx); });
+        cx.simulate_keystrokes("shift-f10");
+        cx.update(|window, cx| { assert!(crate::menu_props(cx).to_string().contains("Stop now"), "{}", crate::menu_props(cx)); crate::menu_pick("stop", window, cx); });
+        cx.run_until_parked();
+        assert_eq!(*said.borrow(), vec!["stop Stop now"]);
     }
 }

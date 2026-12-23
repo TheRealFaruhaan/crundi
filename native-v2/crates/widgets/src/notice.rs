@@ -95,12 +95,33 @@ pub fn not_loaded_words(what: &str, why: &str, again: bool) -> String {
 }
 
 /// A list or a page that did not load (`CrundiDS.notLoaded`): `what` as in
-/// "the notes", why, and Retry. `again`: something of it is on screen
-/// already, so the words are "Could not refresh …" and the line goes over it.
-pub fn not_loaded(key: impl Into<ElementId>, what: &str, err: &LoadError, retry: Option<Act>, again: bool) -> AnyElement {
-    match err {
-        LoadError::Missing => crate::empty_state(format!("This server does not support {what}")).body("Update the server to use it.").into_any_element(),
-        LoadError::Said(why) => failed(key, not_loaded_words(what, why, again), retry).into_any_element(),
+/// "the notes", why, and Retry.
+pub fn not_loaded(key: impl Into<ElementId>, what: impl Into<SharedString>, err: &LoadError, retry: Option<Act>) -> NotLoaded {
+    NotLoaded { key: key.into(), what: what.into(), name: "".into(), icon: None, err: err.clone(), retry, again: false }
+}
+
+#[derive(IntoElement)]
+pub struct NotLoaded { key: ElementId, what: SharedString, name: SharedString, icon: Option<Ico>, err: LoadError, retry: Option<Act>, again: bool }
+
+impl NotLoaded {
+    /// What a server too old for it does not support, where that is other
+    /// words than `what`: "notes", "this chat's plan".
+    pub fn name(mut self, n: impl Into<SharedString>) -> Self { self.name = n.into(); self }
+    /// The screen's own icon, over those words.
+    pub fn icon(mut self, i: Ico) -> Self { self.icon = Some(i); self }
+    /// Something of it is on screen already: the words are "Could not refresh
+    /// …" and the line goes over it.
+    pub fn again(mut self, on: bool) -> Self { self.again = on; self }
+    /// The words of a server that does not have it.
+    fn missing(&self) -> String { format!("This server does not support {}", if self.name.is_empty() { &self.what } else { &self.name }) }
+}
+
+impl RenderOnce for NotLoaded {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        match &self.err {
+            LoadError::Missing => { let e = crate::empty_state(self.missing()).body("Update the server to use it."); match self.icon { Some(i) => e.icon(i), None => e }.into_any_element() }
+            LoadError::Said(why) => failed(self.key, not_loaded_words(&self.what, why, self.again), self.retry).into_any_element(),
+        }
     }
 }
 
@@ -131,5 +152,7 @@ mod tests {
         assert_eq!(LoadError::of(502, ""), LoadError::Said("The server gave no proper answer (502)".into()));
         assert_eq!(not_loaded_words("the notes", " It is asleep ", false), "Could not load the notes: It is asleep");
         assert_eq!(not_loaded_words("the notes", "", true), "Could not refresh the notes");
+        let n = |name: &'static str| not_loaded("k", "the notes", &LoadError::Missing, None).name(name).missing();
+        assert_eq!((n("notes"), n("")), ("This server does not support notes".into(), "This server does not support the notes".into()));
     }
 }

@@ -17,8 +17,11 @@ pub fn kv_row(k: impl Into<SharedString>, v: impl Into<SharedString>) -> Kv { Kv
 impl Kv {
     /// Words, not a figure: not in mono.
     pub fn words(mut self) -> Self { self.words = true; self }
-    /// It opens this address in the person's browser.
-    pub fn href(mut self, url: impl Into<SharedString>) -> Self { self.href = url.into(); self }
+    /// It opens this address in the person's browser: http or https; anything
+    /// else is only words to read.
+    pub fn href(mut self, url: impl Into<SharedString>) -> Self { let url = url.into(); if web_address(&url) { self.href = url; } self }
+    /// What its Copy copies: nothing to copy, no button.
+    fn copies(&self) -> Option<SharedString> { self.copy.as_ref().map(|c| if c.is_empty() { &self.v } else { c }).filter(|c| !c.trim().is_empty()).cloned() }
     /// Copy at its end.
     pub fn copy(mut self) -> Self { self.copy = Some("".into()); self }
     /// Copy, of something else than what is shown (all of a shortened id).
@@ -26,11 +29,18 @@ impl Kv {
     pub fn tip(mut self, t: impl Into<SharedString>) -> Self { self.tip = t.into(); self }
 }
 
+/// An address of the web, and no other scheme (a file, a script, a program's own).
+fn web_address(url: &str) -> bool {
+    let low = url.trim_start().get(..8).unwrap_or(url).to_ascii_lowercase();
+    low.starts_with("http://") || low.starts_with("https://")
+}
+
 /// The rows (in a `list_card`).
 pub fn kv(key: impl Into<ElementId>, rows: impl IntoIterator<Item = Kv>) -> Stateful<Div> {
     let mut d = div().id(key).flex().flex_col().min_w_0().text_size(T::TX_DESC).line_height(relative(T::LH));
     for (i, r) in rows.into_iter().enumerate() {
-        let Kv { k, v, words, href, copy, tip } = r;
+        let copy = r.copies();
+        let Kv { k, v, words, href, tip, .. } = r;
         let value = if href.is_empty() {
             let t = crate::sel_text(("v", i), v.clone());
             if words { t } else { t.mono() }.into_any_element()
@@ -45,7 +55,22 @@ pub fn kv(key: impl Into<ElementId>, rows: impl IntoIterator<Item = Kv>) -> Stat
             .child(div().flex_none().w(T::KV_KEY_W).text_color(T::t2()).child(k))
             .child(div().flex_1().min_w_0().child(value))
             // Its box stands in the row's padding, so it makes no row higher.
-            .when_some(copy, |d, c| { let c = if c.is_empty() { v } else { c }; d.child(div().flex_none().mt(-T::S_05).mr(-T::S_1).mb(px(-3.)).child(crate::copy_button(("copy", i), name, move |_| c.to_string()))) }));
+            .when_some(copy, |d, c| d.child(div().flex_none().mt(-T::S_05).mr(-T::S_1).mb(px(-3.)).child(crate::copy_button(("copy", i), name, move |_| c.to_string()))) ));
     }
     d
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[core::prelude::v1::test]
+    fn nothing_to_copy_and_only_web_addresses_open() {
+        assert_eq!(kv_row("Port", "4310").copy().copies().as_deref(), Some("4310"));
+        assert_eq!(kv_row("Id", "3f9a").copy_of("3f9a77").copies().as_deref(), Some("3f9a77"));
+        assert_eq!((kv_row("Port", "").copy().copies(), kv_row("Port", "4310").copies()), (None, None));
+        let opens = |u: &str| !kv_row("a", "b").href(u.to_string()).href.is_empty();
+        assert!(opens("http://a") && opens("HTTPS://a.example"));
+        assert!(!opens("file:///etc/passwd") && !opens("javascript:alert(1)") && !opens("httpx://a") && !opens("é") && !opens(""));
+    }
 }
