@@ -15,7 +15,7 @@
 //!
 //! It asks for nothing itself: what it wants done it says (`Says`).
 
-use super::{acts::{self, plural, Do, Has, Now, What}, menus, sizes as S, store::{Fail, GitStore, Graph, Kind, News}};
+use super::{acts::{self, plural, Do, Has, Now, What}, branches, menus, sizes as S, store::{Fail, GitStore, Graph, Kind, News}};
 use crundi_core::git_graph::{self as lanes, DotKind, Form, Geometry, GraphRow, MarkKind, MarkMenu, RefMark, Shapes, Stroke, WorkLine, WorkPlan};
 use crundi_theme::{Ico, IconName, T};
 use crundi_widgets::{self as w, paint::Txt};
@@ -110,7 +110,7 @@ impl GraphView {
         ];
         let mut v = GraphView {
             store, repo: repo.into(), shown: Default::default(), open: String::new(), key: None, picks: vec![], has: Has { pick: true, ..Default::default() }, wide, search, typing: None,
-            list: UniformListScrollHandle::new(), focus: cx.focus_handle(), laid: Default::default(), paths: Default::default(), _subs: subs,
+            list: UniformListScrollHandle::new(), focus: branches::stop(cx), laid: Default::default(), paths: Default::default(), _subs: subs,
         };
         v.derive(cx);
         v.see(cx);
@@ -245,6 +245,18 @@ impl GraphView {
         cx.notify();
     }
 
+    /// A box of a row, in the window's own places.
+    fn in_window(&self, i: usize, b: Bounds<Pixels>) -> Bounds<Pixels> {
+        let l = self.list.0.borrow().base_handle.clone();
+        Bounds { origin: l.bounds().origin + point(px(0.), l.offset().y + self.row_h() * i as f32) + b.origin, size: b.size }
+    }
+    /// A row's menu under its words, as its key opens it.
+    pub fn menu_at(&mut self, k: usize, keyboard: bool, cx: &mut Context<Self>) {
+        let at = self.in_window(k, Bounds { origin: point(self.lanes_w() + T::S_2, px(0.)), size: size(px(0.), self.row_h()) });
+        let me = cx.entity();
+        cx.defer(move |cx| Self::row_menu(&me, k, w::Placement::Below(at), keyboard, cx));
+    }
+
     fn row_menu(this: &Entity<Self>, i: usize, place: w::Placement, keyboard: bool, cx: &mut App) {
         let v = this.read(cx);
         let Some(r) = v.shown.at(i).cloned() else { return };
@@ -289,11 +301,7 @@ impl GraphView {
             "menu" | "f10" if e.keystroke.key == "menu" || m.shift => {
                 let Some(k) = k else { return };
                 cx.stop_propagation();
-                let b = self.list.0.borrow().base_handle.clone();
-                let top = b.bounds().origin.y + b.offset().y + h * k as f32;
-                let at = Bounds { origin: point(b.bounds().origin.x + self.lanes_w() + T::S_2, top), size: size(px(0.), h) };
-                let me = cx.entity();
-                cx.defer(move |cx| Self::row_menu(&me, k, w::Placement::Below(at), true, cx));
+                self.menu_at(k, true, cx);
                 return;
             }
             "escape" if !self.picks.is_empty() => { cx.stop_propagation(); return self.clear_picks(cx); }
@@ -331,7 +339,7 @@ impl GraphView {
         let marks = marks.into_iter().enumerate().filter(|(_, (b, _))| b.size.width > px(0.)).map(|(k, (b, _))| {
             let (m, me, m2, me2) = (r.refs[k].clone(), me.clone(), r.refs[k].clone(), me.clone());
             let el = div().id(("git-mark", k)).absolute().left(b.origin.x).top(b.origin.y).w(b.size.width).h(b.size.height)
-                .on_click(move |e, _, cx| { cx.stop_propagation(); let (m, me, at) = (m.clone(), me.clone(), e.position()); cx.defer(move |cx| Self::mark_menu(&me, i, &m, w::Placement::At(at), cx)); })
+                .on_click(move |_, _, cx| { cx.stop_propagation(); let (m, me) = (m.clone(), me.clone()); cx.defer(move |cx| { let at = me.read(cx).in_window(i, b); Self::mark_menu(&me, i, &m, w::Placement::Below(at), cx) }); })
                 .on_mouse_down(MouseButton::Right, move |e, _, cx| { cx.stop_propagation(); let (m, me, at) = (m2.clone(), me2.clone(), e.position); cx.defer(move |cx| Self::mark_menu(&me, i, &m, w::Placement::At(at), cx)); });
             w::tip(w::inner(el), mark_tip(&r.refs[k]))
         }).collect::<Vec<_>>();
@@ -346,7 +354,7 @@ impl GraphView {
             let go = w::small_button("git-picks-go", if k > 1 { format!("Cherry-pick {k} commits") } else { "Cherry-pick".into() }, None, w::Kind::Primary);
             return Some(note(Ico::GitCherryPick, false, format!("{} chosen. Ctrl-click adds or takes out one more", plural(k, "commit")))
                 .child(w::disabled(go, off).when(off, |b| b.tooltip(n.why(What::Write))).on_click(cx.listener(|v, _, _, cx| { let p = v.picks.clone(); cx.emit(Says::Do(Do::CherryPick(p))) })))
-                .child(w::row_icon_button("git-picks-x", IconName::X, "Clear").on_click(cx.listener(|v, _, _, cx| v.clear_picks(cx)))).into_any_element());
+                .child(branches::row_ib("git-picks-x", IconName::X, "Clear").on_click(cx.listener(|v, _, _, cx| v.clear_picks(cx)))).into_any_element());
         }
         if n.repo.head.detached {
             let head = n.repo.head.clone();
@@ -377,7 +385,7 @@ impl GraphView {
             .child(div().when(self.wide, |d| d.w(S::SEARCH)).when(!self.wide, |d| d.flex_1()).min_w_0().child(
                 w::search_field(&self.search).h(T::INPUT_H_SM).suffix(div().when_some(count, |d, c| d.text_size(T::TX_META).font_family(T::MONO_DS).text_color(T::t3()).child(c)))))
             .child(div().relative().flex_none().max_w(S::SEARCH).child(filter).child(anchor.measure()))
-            .when(!refs.is_empty() && q.is_empty(), |d| d.child(w::row_icon_button("git-filter-x", IconName::X, "Show every branch").on_click(cx.listener(|v, _, _, cx| v.ask(cx, |s, r| s.filter_graph(r, None))))))
+            .when(!refs.is_empty() && q.is_empty(), |d| d.child(branches::row_ib("git-filter-x", IconName::X, "Show every branch").on_click(cx.listener(|v, _, _, cx| v.ask(cx, |s, r| s.filter_graph(r, None))))))
             .child(div().flex_1())
             .when(self.wide, |d| d.child(w::small_button("git-compare", "Compare", Some(IconName::GitCompare), w::Kind::Ghost).tooltip("Compare two branches, tags or commits").on_click(cx.listener(|v, _, _, cx| {
                 let from = v.now(cx).on().to_string();

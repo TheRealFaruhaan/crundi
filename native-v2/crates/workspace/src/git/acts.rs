@@ -201,6 +201,11 @@ pub fn ago_at(t: i64, now: i64) -> String {
         _ => day::date_text(&here, t * 1000, now * 1000, day::DateOpts { clock: false, ..Default::default() }),
     }
 }
+/// The day of a date ("22 Dec", "22 Dec 2024"), without its clock.
+pub fn day(date: &str) -> String {
+    let (Some(t), Some(here)) = (crundi_core::time::parse_iso(date), crundi_core::sched::parse_at("1/1/2020, 12:00 PM").map(|d| d.timezone())) else { return String::new() };
+    day::date_text(&here, t as i64 * 1000, now() * 1000, day::DateOpts { clock: false, ..Default::default() })
+}
 /// A time in full ("22 Dec, 14:02"), for a tooltip.
 pub fn long_time(date: &str) -> String {
     let (Some(t), Some(here)) = (crundi_core::time::parse_iso(date), crundi_core::sched::parse_at("1/1/2020, 12:00 PM").map(|d| d.timezone())) else { return String::new() };

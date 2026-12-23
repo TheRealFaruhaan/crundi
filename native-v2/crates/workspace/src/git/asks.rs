@@ -20,7 +20,7 @@ use super::{
     store::{Ask, Fail, GitStore, Kind, News, Refs},
 };
 use crundi_core::git_graph::GraphRow;
-use crundi_theme::{IconName, T};
+use crundi_theme::{Ico, T};
 use crundi_widgets as w;
 use gpui::{prelude::FluentBuilder as _, *};
 use gpui_component::FocusTrapElement as _;
@@ -236,7 +236,7 @@ pub fn go(d: Do, at: &At, window: &mut Window, cx: &mut App) {
         Do::CheckoutHash { hash, name } => { let l = if name.is_empty() { hash.chars().take(7).collect() } else { name }; checkout(at, json!({ "hash": hash }), &l, cx) }
         Do::NewBranch { at: from, label } => new_branch(at, &from, &label, cx),
         Do::Rename(name) => {
-            let q = Question { title: format!("Rename {name}").into(), ok: "Rename".into(), icon: Some(IconName::Pencil), fields: vec![Field::text("to", "New name", &name, "").name_of_git().not(&name)], form: true, ..Default::default() };
+            let q = Question { title: format!("Rename {name}").into(), ok: "Rename".into(), icon: Some(Ico::Pencil), fields: vec![Field::text("to", "New name", &name, "").name_of_git().mono().not(&name)], form: true, ..Default::default() };
             form(at, q, move |at, v, cx| run(at, "branch-rename", json!({ "name": name, "to": v.get("to") }), cx), cx);
         }
         Do::Upstream { branch, now } => upstream(at, branch, now, cx),
@@ -358,7 +358,7 @@ fn side_of(c: &GraphRow, verb: &'static str) -> Question {
     let revert = verb == "Revert";
     let at = |i: usize| c.parents.get(i).map(|p| p.chars().take(7).collect::<String>()).unwrap_or_default();
     Question {
-        title: format!("{verb} {}?", c.short).into(), ok: verb.into(), icon: Some(if revert { IconName::Undo2 } else { IconName::Copy }), form: true,
+        title: format!("{verb} {}?", c.short).into(), ok: verb.into(), icon: Some(if revert { Ico::Undo } else { Ico::GitCherryPick }), form: true,
         fields: vec![Field::tiles("parent", &format!("A merge commit has two sides. {}", if revert { "Keep:" } else { "Copy its changes against:" }), "1", [
             ("1", "The branch it was merged into".into(), format!("First parent {}: {}", at(0), if revert { "what the merge brought in is taken out" } else { "copies what the merge brought in" })),
             ("2", "The branch that was merged".into(), format!("Second parent {}: {}", at(1), if revert { "what the other side lacked is taken out" } else { "copies what the other side lacked" })),
@@ -398,10 +398,10 @@ pub fn with_refs(at: &At, fresh: bool, act: &'static str, cx: &mut App, f: impl 
 fn new_tag(at: &At, from: String, label: String, cx: &mut App) {
     with_refs(at, false, "tag-create", cx, move |at, _, cx| {
         let remote = at.now(cx).remote().unwrap_or("").to_string();
-        let mut fields = vec![Field::text("name", "Name", "", "v1.0.0").name_of_git(), Field::area("message", "Message, if it should have one", "", "With a message it is an annotated tag")];
+        let mut fields = vec![Field::text("name", "Name", "", "v1.0.0").name_of_git().mono(), Field::area("message", "Message, if it should have one", "", "With a message it is an annotated tag")];
         if !remote.is_empty() { fields.push(Field::check("push", &format!("Push it to {remote}"), false, "")); }
         let short = if !label.is_empty() { label } else if from.is_empty() { "HEAD".into() } else { from.chars().take(7).collect() };
-        let q = Question { title: format!("New tag at {short}").into(), ok: "Create".into(), icon: Some(IconName::Flag), fields, form: true, ..Default::default() };
+        let q = Question { title: format!("New tag at {short}").into(), ok: "Create".into(), icon: Some(Ico::Tag), fields, form: true, ..Default::default() };
         form(at, q, move |at, v, cx| run(at, "tag-create", json!({ "name": v.get("name"), "at": Some(&from).filter(|f| !f.is_empty()), "message": v.get("message"), "push": v.on("push") }), cx), cx);
     });
 }
@@ -415,7 +415,7 @@ fn upstream(at: &At, branch: String, now: String, cx: &mut App) {
         // (One that is not there cannot be shown as chosen: the first stands then, as in the web's list.)
         let on = if opts.iter().any(|o| o.0 == on) { on } else { opts[0].0.clone() };
         opts.push((String::new(), "None".into()));
-        let q = Question { title: format!("Upstream of {branch}").into(), ok: "Save".into(), fields: vec![Field::select("upstream", "It follows", &on, opts, "Pull takes from it and Push sends to it; ahead and behind count against it")], form: true, ..Default::default() };
+        let q = Question { title: format!("Upstream of {branch}").into(), ok: "Save".into(), icon: Some(Ico::Cloud), fields: vec![Field::select("upstream", "It follows", &on, opts, "Pull takes from it and Push sends to it; ahead and behind count against it")], form: true, ..Default::default() };
         form(at, q, move |at, v, cx| {
             let to = v.get("upstream");
             // (null is said: it follows nothing from now on.)
@@ -439,7 +439,7 @@ fn push_to(at: &At, cx: &mut App) {
             Field::check("tags", "With the tags", false, ""),
             Field::check("force", "Force", false, "Their commits that you do not have are lost: you are asked first"),
         ]);
-        let q = Question { title: if many { "Push to…".into() } else { format!("Push to {remote}").into() }, ok: "Push".into(), icon: Some(IconName::ArrowUp), fields, form: true, ..Default::default() };
+        let q = Question { title: if many { "Push to…".into() } else { format!("Push to {remote}").into() }, ok: "Push".into(), icon: Some(Ico::ArrowUp), fields, form: true, ..Default::default() };
         form(at, q, |at, v, cx| {
             let r = v.get("remote");
             run(at, "push", json!({ "remote": Some(&r).filter(|r| !r.is_empty()), "branch": v.get("branch"), "setUpstream": v.on("setUpstream"), "tags": v.on("tags"), "force": v.on("force") }), cx)
@@ -486,7 +486,7 @@ fn merge(at: &At, from: &str, label: &str, into: Option<String>, cx: &mut App) {
             ]);
             let word = |k: &str, or: String| p[k].as_str().filter(|s| !s.is_empty()).map_or(or, str::to_string);
             let q = Question {
-                title: word("title", format!("Merge {name} into {b}")).into(), says: merge_says(&p), ok: word("confirm", "Merge".into()).into(), icon: Some(IconName::GitMerge),
+                title: word("title", format!("Merge {name} into {b}")).into(), says: merge_says(&p), ok: word("confirm", "Merge".into()).into(), icon: Some(Ico::GitMerge),
                 fields, form: true, wide: true, held: nothing(&p), ..Default::default()
             };
             // Another branch chosen: what comes in and what conflicts are read again for it.
@@ -528,7 +528,9 @@ fn merge(at: &At, from: &str, label: &str, into: Option<String>, cx: &mut App) {
 fn asked(p: &Value) -> Question {
     let t = |k: &str| p[k].as_str().unwrap_or("").to_string();
     let act = t("act");
-    let icon = if act.ends_with("delete") || act == "stash-drop" { Some(IconName::Trash) } else if matches!(act.as_str(), "reset" | "discard") { Some(IconName::RotateCcw) } else if act == "push" { Some(IconName::ArrowUp) } else { None };
+    // (Only what loses something has one.)
+    let danger = p["danger"].as_bool().unwrap_or(false);
+    let icon = if !danger { None } else if act.ends_with("delete") || act == "stash-drop" { Some(Ico::Trash) } else if matches!(act.as_str(), "reset" | "discard") { Some(Ico::RotateCcw) } else if act == "push" { Some(Ico::ArrowUp) } else { None };
     let conflicts = p["conflicts"].as_array().map_or(0, Vec::len);
     let says = [
         words(t("body")), commits(&p["commits"], num(&p["moreCommits"])), files(&p["files"], num(&p["moreFiles"])),
@@ -536,7 +538,7 @@ fn asked(p: &Value) -> Question {
         words(t("note")),
     ];
     let ok = t("confirm");
-    Question { title: t("title").into(), says: says.into_iter().flatten().collect(), ok: if ok.is_empty() { "OK".into() } else { ok.into() }, icon, danger: p["danger"].as_bool().unwrap_or(false), ..Default::default() }
+    Question { title: t("title").into(), says: says.into_iter().flatten().collect(), ok: if ok.is_empty() { "OK".into() } else { ok.into() }, icon, danger, ..Default::default() }
 }
 /// A merge's: the server's note heads the files that will conflict; without files it stands alone.
 fn merge_says(p: &Value) -> Vec<Say> {
@@ -549,7 +551,8 @@ fn num(v: &Value) -> usize { v.as_u64().unwrap_or(0) as usize }
 fn words(s: String) -> Option<Say> { (!s.is_empty()).then(|| Say::Words(s.into())) }
 fn commits(v: &Value, more: usize) -> Option<Say> {
     let l = v.as_array().filter(|l| !l.is_empty())?;
-    Some(Say::Lose(l.iter().map(|c| w::Lose::commit(c["short"].as_str().filter(|s| !s.is_empty()).or(c["hash"].as_str()).unwrap_or(""), c["subject"].as_str().unwrap_or("").to_string())).collect(), more))
+    let t = |c: &Value, k: &str| c[k].as_str().unwrap_or("").to_string();
+    Some(Say::Commits(l.iter().map(|c| Commit { short: if t(c, "short").is_empty() { t(c, "hash").chars().take(7).collect() } else { t(c, "short") }.into(), subject: t(c, "subject").into(), when: super::acts::day(&t(c, "date")).into() }).collect(), more))
 }
 fn files(v: &Value, more: usize) -> Option<Say> {
     let l = v.as_array().filter(|l| !l.is_empty())?;
@@ -567,12 +570,25 @@ pub fn bad_name(v: &str) -> &'static str {
 
 // ─── The dialog ───
 
+/// The commits a question is about, as `w::lose_list` draws its files: eight, then "and N more".
+fn commit_list(l: &[Commit], more: usize) -> Div {
+    let left = l.len().saturating_sub(8) + more;
+    let small = |t: SharedString, c: Hsla| div().flex_none().text_size(T::TX_META).text_color(c).child(t);
+    div().flex().flex_col().py(T::S_1).rounded(T::R_CTL).border_1().border_color(T::line()).bg(T::bg0())
+        .children(l.iter().take(8).map(|c| div().flex().items_center().gap(T::S_2).min_h(T::H_SM).px(T::S_3).text_size(T::TX).line_height(relative(1.5)).text_color(T::t1())
+            .child(small(c.short.clone(), T::t2()).font_family(T::MONO_DS)).child(div().flex_1().min_w_0().truncate().child(c.subject.clone())).child(small(c.when.clone(), T::t3()))))
+        .when(left > 0, |d| d.child(div().py(T::S_1).px(T::S_3).text_size(T::TX_META).line_height(relative(1.5)).text_color(T::t2()).child(format!("and {left} more"))))
+}
+
 /// What a question says over its fields.
 #[derive(Clone)]
-pub enum Say { Words(SharedString), Lose(Vec<w::Lose>, usize) }
+pub enum Say { Words(SharedString), Lose(Vec<w::Lose>, usize), Commits(Vec<Commit>, usize) }
+/// A commit of such a list. (The shared list's rows have no place for its day.)
+#[derive(Clone, Default)]
+pub struct Commit { short: SharedString, subject: SharedString, when: SharedString }
 
 #[derive(Clone, Debug, PartialEq)]
-enum Is { Text { hint: SharedString, git: bool, not: String }, Area, Check, Select(Vec<(String, String)>), Tiles(Vec<(String, String, String)>) }
+enum Is { Text { hint: SharedString, git: bool, mono: bool, not: String }, Area, Check, Select(Vec<(String, String)>), Tiles(Vec<(String, String, String)>) }
 /// A field: what is in it is a word ("1" and "" of a check).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Field { name: &'static str, label: SharedString, desc: SharedString, value: String, is: Is }
@@ -580,9 +596,10 @@ pub struct Field { name: &'static str, label: SharedString, desc: SharedString, 
 impl Field {
     fn of(name: &'static str, label: &str, value: &str, desc: &str, is: Is) -> Field { Field { name, label: label.to_string().into(), desc: desc.to_string().into(), value: value.into(), is } }
     /// It must have words.
-    pub fn text(name: &'static str, label: &str, value: &str, hint: &str) -> Field { Self::of(name, label, value, "", Is::Text { hint: hint.to_string().into(), git: false, not: String::new() }) }
+    pub fn text(name: &'static str, label: &str, value: &str, hint: &str) -> Field { Self::of(name, label, value, "", Is::Text { hint: hint.to_string().into(), git: false, mono: false, not: String::new() }) }
     /// A name git must take.
     pub fn name_of_git(mut self) -> Field { if let Is::Text { git, .. } = &mut self.is { *git = true; } self }
+    fn mono(mut self) -> Field { if let Is::Text { mono, .. } = &mut self.is { *mono = true; } self }
     /// Another than it has now.
     fn not(mut self, now: &str) -> Field { if let Is::Text { not, .. } = &mut self.is { *not = now.into(); } self }
     pub fn area(name: &'static str, label: &str, value: &str, desc: &str) -> Field { Self::of(name, label, value, desc, Is::Area) }
@@ -608,7 +625,7 @@ pub struct Question {
     pub fields: Vec<Field>,
     /// "" : there is nothing to do but to close it.
     pub ok: SharedString,
-    pub icon: Option<IconName>,
+    pub icon: Option<Ico>,
     pub danger: bool,
     /// Another answer beside the yes, and whether it is a danger.
     pub alt: Option<(SharedString, bool)>,
@@ -637,6 +654,10 @@ type Submit = Rc<dyn Fn(Answer, &Vals, Hand, &mut App)>;
 /// A field changed (`&'static str` its name).
 type Change = Rc<dyn Fn(&'static str, &Vals, Hand, &mut App)>;
 
+/// A dialog's own padded box, which scrolls as a whole. (The shared layer's clips at its padding, and with it the
+/// ring of a button in the last row.)
+pub fn card(id: &'static str) -> Stateful<Div> { div().id(id).w_full().min_h_0().max_h_full().overflow_y_scroll().pt(T::S_3).px(T::S_2).pb(T::S_4) }
+
 /// Open it, over the window.
 pub fn open(q: Question, submit: Submit, change: Option<Change>, cx: &mut App) {
     crate::with_window(cx, move |window, cx| {
@@ -647,7 +668,7 @@ pub fn open(q: Question, submit: Submit, change: Option<Change>, cx: &mut App) {
         let first = sheet.read(cx).first(cx);
         let (layer, s2) = (sheet.downgrade(), sheet.clone());
         LAST.with(|l| *l.borrow_mut() = layer.clone());
-        w::modal(window, cx, width, sheet.into(), move |window, cx| {
+        w::modal_pinned(window, cx, width, sheet.into(), move |window, cx| {
             let _ = layer.update(cx, |s, _| s.gone = true);
             if let Some(b) = &back { window.focus(b, cx); }
         });
@@ -734,17 +755,19 @@ impl Sheet {
                     boxes.insert(f.name, Input::Text(e));
                 }
                 Is::Area => { let e = cx.new(|cx| w::TextareaState::new(window, cx).auto_grow(3, 8).default_value(v)); boxes.insert(f.name, Input::Area(e)); }
-                _ => { foci.insert(f.name, cx.focus_handle()); }
+                _ => { foci.insert(f.name, super::branches::stop(cx)); }
             }
         }
         let alert = if q.stale { w::form::STALE.into() } else { "".into() };
-        Sheet { q, boxes, foci, alert, busy: None, gone: false, submit, change, focus: cx.focus_handle(), no: cx.focus_handle(), _subs: subs }
+        Sheet { q, boxes, foci, alert, busy: None, gone: false, submit, change, focus: cx.focus_handle(), no: super::branches::stop(cx), _subs: subs }
     }
 
-    /// Where the keys start: a form's first field, a question's Cancel.
+    /// Where the keys start: a form's first field to write in, a question's Cancel.
     fn first(&self, cx: &App) -> FocusHandle {
-        let Some(f) = self.q.fields.first().filter(|_| self.q.form) else { return self.no.clone() };
-        match self.boxes.get(f.name) { Some(Input::Text(e)) => e.focus_handle(cx), Some(Input::Area(e)) => e.focus_handle(cx), None => self.foci.get(f.name).cloned().unwrap_or_else(|| self.no.clone()) }
+        if !self.q.form { return self.no.clone(); }
+        // (A field to write in before one to choose from.)
+        let Some(f) = self.q.fields.iter().find(|f| self.boxes.contains_key(f.name)).or(self.q.fields.first()) else { return self.no.clone() };
+        match self.boxes.get(f.name) { Some(Input::Text(e)) => e.focus_handle(cx), Some(Input::Area(e)) => e.focus_handle(cx), None => self.foci.get(f.name).cloned().unwrap_or_else(|| self.focus.clone()) }
     }
 
     fn value(&self, f: &Field, cx: &App) -> String { match self.boxes.get(f.name) { Some(Input::Text(e)) => e.read(cx).value().to_string(), Some(Input::Area(e)) => e.read(cx).value().to_string(), None => f.value.clone() } }
@@ -777,14 +800,14 @@ impl Sheet {
         let lined = |d: Div| if f.label.is_empty() { d } else { d.child(div().mb(T::S_2).text_size(T::TX_META).line_height(relative(1.5)).text_color(T::t2()).child(f.label.clone())) };
         let id = |i: usize| ElementId::from((SharedString::from(format!("git-ask-{name}")), i));
         match &f.is {
-            Is::Text { .. } => {
+            Is::Text { mono, .. } => {
                 let Some(Input::Text(e)) = self.boxes.get(name) else { return div().into_any_element() };
                 let why = f.wrong(&e.read(cx).value()).unwrap_or("");
-                lined(div().flex().flex_col()).child(w::input(e).when(!why.is_empty(), |i| i.border_color(T::bad()))).when(!why.is_empty(), |d| d.child(small(why.into(), T::bad()).mt(T::S_2))).into_any_element()
+                lined(div().flex().flex_col()).child(w::input(e).when(*mono, |i| i.font_family(T::MONO_DS)).when(!why.is_empty(), |i| i.border_color(T::bad()))).when(!why.is_empty(), |d| d.child(small(why.into(), T::bad()).mt(T::S_2))).into_any_element()
             }
             Is::Area => {
                 let Some(Input::Area(e)) = self.boxes.get(name) else { return div().into_any_element() };
-                lined(div().flex().flex_col()).child(w::textarea(e)).when(!f.desc.is_empty(), |d| d.child(small(f.desc.clone(), T::t3()).mt(T::S_2))).into_any_element()
+                lined(div().flex().flex_col()).child(w::textarea(e).px(S::AREA_PX).py(S::AREA_PY)).when(!f.desc.is_empty(), |d| d.child(small(f.desc.clone(), T::t3()).mt(T::S_2))).into_any_element()
             }
             Is::Check => {
                 let on = f.value == "1";
@@ -799,14 +822,25 @@ impl Sheet {
             Is::Select(opts) => {
                 let on = opts.iter().position(|o| o.0 == f.value).unwrap_or(0);
                 let (me, vals) = (cx.weak_entity(), opts.iter().map(|o| o.0.clone()).collect::<Vec<_>>());
-                lined(div().flex().flex_col()).child(w::dropdown_of(id(0), opts.iter().map(|o| o.1.clone().into()).collect(), on, self.busy.is_some(), true, move |i, _, cx| { let v = vals[i].clone(); let _ = me.update(cx, |s, cx| s.put(name, v, cx)); }))
-                    .when(!f.desc.is_empty(), |d| d.child(small(f.desc.clone(), T::t3()).mt(T::S_2))).into_any_element()
+                // (Tab does not stop at the shared one: here it does, and the arrows choose.)
+                let keys: Vec<String> = opts.iter().map(|o| o.0.clone()).collect();
+                let list = w::dropdown_of(id(0), opts.iter().map(|o| o.1.clone().into()).collect(), on, self.busy.is_some(), true, move |i, _, cx| { let v = vals[i].clone(); let _ = me.update(cx, |s, cx| s.put(name, v, cx)); });
+                let list = div().id(id(100)).relative().when_some(self.foci.get(name), |d, h| d.track_focus(h))
+                    .on_key_down(cx.listener(move |s, e: &KeyDownEvent, _, cx| {
+                        let to = match e.keystroke.key.as_str() { "down" => (on + 1).min(keys.len() - 1), "up" => on.saturating_sub(1), "home" => 0, "end" => keys.len() - 1, "enter" if s.q.form => { cx.stop_propagation(); return s.answer(Answer::Yes, cx) } _ => return };
+                        cx.stop_propagation();
+                        s.put(name, keys[to].clone(), cx);
+                    }))
+                    .when(ring, |d| d.child(div().absolute().top(-S::RING).left(-S::RING).right(-S::RING).bottom(-S::RING).rounded(T::R_CTL + S::RING).border_2().border_color(T::accent())))
+                    .child(list);
+                lined(div().flex().flex_col()).child(list).into_any_element()
             }
             Is::Tiles(opts) => {
                 let on = opts.iter().position(|o| o.0 == f.value).unwrap_or(0);
                 let vals: Rc<Vec<String>> = Rc::new(opts.iter().map(|o| o.0.clone()).collect());
                 let keys = vals.clone();
-                let row = div().id(id(100)).flex().gap(T::S_2).when_some(self.foci.get(name), |d, h| d.track_focus(h).tab_index(0))
+                // In a row where there is room for one, under each other in a question's narrow box.
+                let row = div().id(id(100)).flex().when(!self.q.form, |d| d.flex_col()).gap(T::S_2).when_some(self.foci.get(name), |d, h| d.track_focus(h).tab_index(0))
                     .on_key_down(cx.listener(move |s, e: &KeyDownEvent, _, cx| {
                         let d = match e.keystroke.key.as_str() { "right" | "down" => 1, "left" | "up" => keys.len() - 1, "enter" if s.q.form => { cx.stop_propagation(); return s.answer(Answer::Yes, cx) } _ => return };
                         cx.stop_propagation();
@@ -814,7 +848,7 @@ impl Sheet {
                     }))
                     .children(opts.iter().enumerate().map(|(i, (_, title, desc))| {
                         let v = vals[i].clone();
-                        div().id(id(i)).relative().flex_1().min_w_0().flex().flex_col().justify_center().gap(T::S_05).min_h(S::TILE_H).py(T::S_2).px(T::S_3).rounded(T::R_CTL).border_1().cursor_pointer()
+                        div().id(id(i)).relative().when(self.q.form, |d| d.flex_1()).min_w_0().flex().flex_col().justify_center().gap(T::S_05).min_h(S::TILE_H).py(T::S_2).px(T::S_3).rounded(T::R_CTL).border_1().cursor_pointer()
                             .border_color(if i == on { T::accent() } else { T::line_2() }).bg(if i == on { T::bg3() } else { T::bg2() }).hover(|d| d.bg(T::bg3()))
                             .when(ring && i == on, |d| d.child(div().absolute().top(-S::RING).left(-S::RING).right(-S::RING).bottom(-S::RING).rounded(T::R_CTL + S::RING).border_2().border_color(T::accent())))
                             .on_click(cx.listener(move |s, _, _, cx| s.put(name, v.clone(), cx)))
@@ -829,7 +863,7 @@ impl Sheet {
     /// For the driver.
     pub fn props(&self, cx: &App) -> Value {
         json!({ "title": self.q.title.to_string(), "ok": self.q.ok.to_string(), "alert": self.alert.to_string(), "busy": self.busy.is_some(), "waits": self.waits(cx), "vals": self.vals(cx).0.into_iter().collect::<HashMap<_, _>>(),
-            "says": self.q.says.iter().map(|s| match s { Say::Words(t) => json!(t.to_string()), Say::Lose(l, more) => json!({ "rows": l.iter().map(|l| format!("{} {}", l.mark, l.name)).collect::<Vec<_>>(), "more": more }) }).collect::<Vec<_>>() })
+            "says": self.q.says.iter().map(|s| match s { Say::Words(t) => json!(t.to_string()), Say::Lose(l, more) => json!({ "rows": l.iter().map(|l| format!("{} {}", l.mark, l.name)).collect::<Vec<_>>(), "more": more }), Say::Commits(l, more) => json!({ "rows": l.iter().map(|l| format!("{} {}", l.short, l.subject)).collect::<Vec<_>>(), "more": more }) }).collect::<Vec<_>>() })
     }
 }
 
@@ -840,11 +874,15 @@ impl Render for Sheet {
         let fields: Vec<_> = self.q.fields.clone().iter().map(|f| self.field(f, window, cx)).collect();
         let (q, busy) = (&self.q, self.busy);
         let words = |t: SharedString| div().text_size(T::TX_DESC).line_height(relative(T::LH_DESC)).text_color(T::t2()).child(t);
-        let says = q.says.iter().map(|s| match s { Say::Words(t) => words(t.clone()).into_any_element(), Say::Lose(l, more) => w::lose_list(l, *more).into_any_element() });
+        // (Over a form's fields its list keeps 12 more under it.)
+        let form = q.form;
+        let intro = move |d: Div| d.when(form, |d| d.mb(T::S_3));
+        let says = q.says.iter().map(|s| match s { Say::Words(t) => words(t.clone()).into_any_element(), Say::Lose(l, more) => intro(w::lose_list(l, *more)).into_any_element(), Say::Commits(l, more) => intro(commit_list(l, *more)).into_any_element() });
         let waits = self.waits(cx);
-        let button = |id: &'static str, a: Answer, label: SharedString, icon: Option<IconName>, kind: w::Kind| {
+        let button = |id: &'static str, a: Answer, label: SharedString, icon: Option<Ico>, kind: w::Kind| {
             if busy == Some(a) { return w::busy(id, label, kind, w::Ctl::Normal); }
-            let b = match (kind, icon) { (w::Kind::Danger, _) => w::danger(id, label), (w::Kind::Primary, Some(i)) => w::primary_icon(id, i, label), (w::Kind::Primary, None) => w::primary(id, label), _ => w::button(id, label) };
+            let b = match kind { w::Kind::Danger => w::danger(id, label), w::Kind::Primary => w::primary(id, label), _ => w::button(id, label) };
+            let b = match icon { Some(i) => b.icon(gpui_component::Icon::new(i)), None => b };
             w::disabled(b, waits || busy.is_some()).on_click(cx.listener(move |s, _, _, cx| s.answer(a, cx)))
         };
         let foot = div().flex().flex_wrap().justify_end().items_center().gap(T::S_2).pt(T::S_3).px(T::S_3)
@@ -855,7 +893,7 @@ impl Render for Sheet {
             .child(div().px(T::S_3).py(T::S_1).text_size(T::TX_TITLE).font_weight(T::W_500).text_color(T::t1()).child(q.title.clone()))
             .child(div().flex().flex_col().gap(T::S_3).px(T::S_3).py(T::S_1).when(!self.alert.is_empty(), |d| d.child(w::alert_line(self.alert.clone()))).children(top).children(says).children(fields))
             .child(foot);
-        div().id("git-ask").w_full().on_key_down(cx.listener(|s, e: &KeyDownEvent, _, cx| if e.keystroke.key == "escape" { cx.stop_propagation(); s.close(cx); })).child(body).focus_trap("git-ask-trap", &self.focus)
+        card("git-ask").on_key_down(cx.listener(|s, e: &KeyDownEvent, _, cx| if e.keystroke.key == "escape" { cx.stop_propagation(); s.close(cx); })).child(body).focus_trap("git-ask-trap", &self.focus)
     }
 }
 
@@ -867,7 +905,7 @@ mod tests {
     use core::prelude::v1::test;
 
     fn text(q: &Question) -> Vec<String> {
-        q.says.iter().map(|s| match s { Say::Words(w) => w.to_string(), Say::Lose(l, more) => format!("{} rows, {} {}, {more} more", l.len(), l[0].mark, l[0].name) }).collect()
+        q.says.iter().map(|s| match s { Say::Words(w) => w.to_string(), Say::Lose(l, more) => format!("{} rows, {} {}, {more} more", l.len(), l[0].mark, l[0].name), Say::Commits(l, more) => format!("{} rows, {} {}, {more} more", l.len(), l[0].short, l[0].subject) }).collect()
     }
 
     /// The server's own words, in its order: what it does, the commits, the files, the note.

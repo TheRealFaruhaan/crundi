@@ -28,7 +28,7 @@ pub fn open(at: &At, window: &mut Window, cx: &mut App) {
             cx.subscribe(&at.store, |v: &mut Stashes, _, n: &News, cx| if n.repo == v.at.repo && matches!(n.kind, Kind::Stashes | Kind::Repos | Kind::Ops) || n.repo.is_empty() && n.kind == Kind::Repos { cx.notify() }),
             cx.subscribe(&name, |v: &mut Stashes, _, e: &w::InputEvent, cx| if matches!(e, w::InputEvent::PressEnter { .. }) { v.save(cx) }),
         ];
-        Stashes { at, name, untracked: true, focus: cx.focus_handle(), _subs: subs }
+        Stashes { at, name, untracked: true, focus: super::branches::stop(cx), _subs: subs }
     });
     let f = v.read(cx).name.focus_handle(cx);
     pop(place, v.into(), &f, window, cx);
@@ -72,7 +72,7 @@ impl Stashes {
                 .child(div().truncate().text_size(T::TX_META).line_height(relative(1.45)).text_color(T::t2()).child(about(s))))
             .child(button("git-stash-apply", "Apply", "").on_click(cx.listener(move |v, _, _, cx| v.act(Do::StashApply(a.clone()), cx))))
             .child(button("git-stash-pop", "Pop", "Apply it, then remove it from the list").on_click(cx.listener(move |v, _, _, cx| v.act(Do::StashPop(p.clone()), cx))))
-            .child(w::disabled(w::row_icon_button(("git-stash-drop", i), IconName::Trash, "Drop…"), off.is_some()).on_click(cx.listener(move |v, _, _, cx| v.act(Do::StashDrop(d.clone()), cx))))
+            .child(w::disabled(super::branches::row_ib(("git-stash-drop", i), IconName::Trash, "Drop…"), off.is_some()).on_click(cx.listener(move |v, _, _, cx| v.act(Do::StashDrop(d.clone()), cx))))
             .into_any_element()
     }
 
