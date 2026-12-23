@@ -230,7 +230,7 @@ pub fn init(cx: &mut App) -> Stores {
         session: cx.new(|_| Session::default()),
         projects: cx.new(|_| Projects::default()),
         usage: cx.new(|_| Usage::default()),
-        nav: cx.new(|_| Nav::default()),
+        nav: cx.new(|_| Nav { folded: !nav::kept_names(), ..Nav::default() }),
     };
     cx.set_global(StoresHandle(stores.clone()));
     let s = stores.clone();
@@ -319,11 +319,14 @@ pub fn init(cx: &mut App) -> Stores {
                 }
                 "conn-link" => { let c = conn::conn(cx); c.update(cx, |c, cx| c.link(a(0) == "true", cx)) }
                 // This device's network, as P2a's signal would say it.
+                // Usage asked again, as a sign-in asks it (the shots' scenes).
+                "usage-refresh" => { let s = stores.clone(); call(cx, |api| api.get("/api/usage/latest").or_else(|_| api.get("/api/usage")), move |r, cx| if let Ok(u) = r { s.usage.update(cx, |x, cx| x.set_usage(u, cx)); }); }
                 // A usage sample, as the server's `usage` event brings it.
                 "usage-sample" => { let v: Value = serde_json::from_str(&a(0)).unwrap_or(Value::Null); stores.usage.update(cx, |u, cx| u.set_usage(v, cx)) }
-                "conn-pop" => conn::open_pop(crundi_widgets::Placement::At(point(px(1200.), T_TOP)), cx),
+                "conn-pop" => conn::open_pop_at_badge(point(px(1200.), T_TOP), cx),
                 "conn-offline" => { let c = conn::conn(cx); c.update(cx, |c, cx| c.set_offline(a(0) == "true", cx)) }
                 // The jump list's model (its view draws it): open or close, type, Up/Down, Enter.
+                "rail-names" => stores.nav.update(cx, |n, cx| n.set_names(a(0) == "true", cx)),
                 "jump" => jump::toggle(stores, cx),
                 "jump-query" => { let j = jump::jump(cx); j.update(cx, |j, cx| j.set_query(&a(0), cx)) }
                 "jump-step" => { let d = a(0).parse().unwrap_or(1); let j = jump::jump(cx); j.update(cx, |j, cx| j.step(d, cx)) }

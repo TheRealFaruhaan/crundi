@@ -190,6 +190,15 @@ fn dot_of(b: Badge) -> w::Conn {
 /// The connection's popover under `at` (its rows say, they do nothing).
 pub fn open_pop(place: w::Placement, cx: &mut App) { open_pop_then(place, None, cx); }
 
+thread_local! { static BADGE_AT: std::cell::Cell<Option<Bounds<Pixels>>> = const { std::cell::Cell::new(None) }; }
+
+/// The popover under the dot where it was last drawn (the test driver's
+/// press on it); at `or` before it was drawn.
+pub fn open_pop_at_badge(or: Point<Pixels>, cx: &mut App) {
+    let place = BADGE_AT.with(|a| a.get()).map(w::Placement::BelowEnd).unwrap_or(w::Placement::At(or));
+    open_pop(place, cx);
+}
+
 /// The same, telling `closed` when it closes (the dot draws itself open meanwhile).
 fn open_pop_then(place: w::Placement, closed: Option<std::rc::Rc<dyn Fn(&mut Window, &mut App)>>, cx: &mut App) {
     let s = crate::stores(cx);
@@ -219,20 +228,21 @@ impl Render for ConnBadge {
             .child(canvas(move |b, _, _| { let mut a = ws.get(); a[k] = f32::from(b.size.width); ws.set(a); }, |_, _, _, _| {}).absolute().inset_0());
         let ws: std::rc::Rc<std::cell::Cell<[f32; 2]>> = Default::default();
         let w2 = ws.clone();
-        let hidden = div().absolute().top_0().left_0().invisible().flex().flex_col()
+        // (items_start: a column stretches its children to the widest, and every copy would measure the same.)
+        let hidden = div().absolute().top_0().left_0().invisible().flex().flex_col().items_start()
             .child(probe(true, 0, ws.clone())).child(probe(false, 1, ws.clone()))
             .child(canvas(move |_, _, cx| { let a = w2.get(); if a[0] > 0. { crate::fold_saves(4, px((a[0] - a[1]).max(0.)), cx); } }, |_, _, _, _| {}).size_0());
         // (pl: the top bar's gap before it, part of the measured width.)
         measured("conn", div().relative().pl(T::S_2).child(w::conn_dot("conn-pop", dot, self.word, self.open)
             .tooltip(w::tooltip(tip))
-            .child(canvas(move |b, _, _| at.set(Some(b)), |_, _, _, _| {}).absolute().inset_0())
+            .child(canvas(move |b, _, _| { at.set(Some(b)); BADGE_AT.with(|a| a.set(Some(b))); }, |_, _, _, _| {}).absolute().inset_0())
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(move |_, _, cx| {
                 let Some(b) = at2.get() else { return };
                 let _ = me.update(cx, |t, cx| { t.open = true; cx.notify(); });
                 let me2 = me.clone();
                 let closed: std::rc::Rc<dyn Fn(&mut Window, &mut App)> = std::rc::Rc::new(move |_, cx| { let _ = me2.update(cx, |t, cx| if t.open { t.open = false; cx.notify(); }); });
-                open_pop_then(w::Placement::Below(b), Some(closed), cx);
+                open_pop_then(w::Placement::BelowEnd(b), Some(closed), cx);
             })).child(hidden))
     }
 }

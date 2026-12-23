@@ -337,6 +337,8 @@ pub fn driver_state(stores: &Stores, cx: &App) -> Value {
         "meters": meters_props(&u.meters),
         "presence": crate::presence::props(cx),
         "jump": crate::jump::props(cx),
+        "railNames": !stores.nav.read(cx).folded,
+        "railRows": crate::rail::rows_props(),
         "tabsFold": crate::tabs::fold_props(),
         // The top bar's fold by fit (8.1): its step, what it needs and has.
         "topFit": cx.try_global::<crate::top::TopFitH>().map(|h| h.0.read(cx).props()),

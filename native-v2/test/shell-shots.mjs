@@ -11,7 +11,8 @@
 //     tools/pc-run.sh dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1000x24" node test/shell-shots.mjs http://127.0.0.1:4792 [name …]
 //   tools/pc-run.sh node test/tools/shots-server.mjs down 4790
 //
-// The jump list's three are left out until its view is drawn (N's jump_list).
+// On the Workbench tab (SHOTS_TAB for another). The jump list opens on Ctrl K
+// and its words are typed, as a person's.
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, createWriteStream } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -59,8 +60,16 @@ async function picture(file) {
   console.log(`ok    ${file}.png (${w.w}x${w.h})`);
 }
 
+/** Ctrl K, then the words, key by key. */
+async function jump(words) {
+  await d.send({ cmd: 'key', text: 'k', mods: ['ctrl'] });
+  await until('the jump list open', (s) => s.jump?.open, 3000);
+  for (const c of words) await d.send({ cmd: 'key', text: c, mods: [] });
+  if (words) await until(`"${words}" in the jump list`, (s) => s.jump?.query === words, 3000);
+}
+
 await d.send({ cmd: 'resize', w: 1440, h: 900 });
-// SHOTS_TAB: the body under the frame (round 2's tone_button panics in a chat's composer: until it is mended, a tab with no chat).
+// SHOTS_TAB: the body under the frame (the Workbench, as the web's).
 const TAB = process.env.SHOTS_TAB || 'workbench';
 await ui('tab', TAB);
 await ui('check-server', FRONT);
@@ -78,18 +87,22 @@ const STATES = [
   ['top-ahead', 'base', null, true],
   ['top-stale', 'stale', null, true],
   ['top-unavailable', 'no-usage', null, true],
-  ['top-telegram-off', 'telegram-off', () => until('Telegram offline', (s) => s.tgBadge === 'Telegram offline'), true],
   ['top-waiting', 'waiting', null, true],
   ['top-chips', 'chips', null, true],
   ['conn-reconnecting', 'down', () => until('reconnecting', (s) => s.conn?.line === 'On', 20000), false],
   ['conn-back', 'down', async () => { await until('reconnecting', (s) => s.conn?.line === 'On', 20000); await scene('base'); await until('back', (s) => s.conn?.line === 'Back', 20000); }, false],
   ['conn-offline', 'down', async () => { await until('reconnecting', (s) => s.conn?.line === 'On', 20000); await ui('conn-offline', 'true'); await until('offline', (s) => s.conn?.word === 'Offline'); }, false, () => ui('conn-offline', 'false')],
   ['conn-popover', 'base', () => ui('conn-pop'), false, () => d.send({ cmd: 'key', text: 'Escape', mods: [] })],
-  ['rail', 'base', () => press('Collapse panel'), false, () => press('Expand panel')],
-  ['rail-names', 'base', null, true],
+  ['rail', 'base', () => ui('rail-names', 'false'), false],
+  ['rail-names', 'base', () => ui('rail-names', 'true'), true, () => ui('rail-names', 'false')],
   ['project-menu-rail', 'base', () => ui('project-menu', 'atlas'), false, () => d.send({ cmd: 'key', text: 'Escape', mods: [] })],
   ['project-switcher', 'base', () => press('Switch project'), false, () => d.send({ cmd: 'key', text: 'Escape', mods: [] })],
   ['tabs-more', 'base', () => ui('tab-more'), true, () => d.send({ cmd: 'key', text: 'Escape', mods: [] })],
+  ['jump-empty', 'base', () => jump(''), false, () => d.send({ cmd: 'key', text: 'Escape', mods: [] })],
+  ['jump-results', 'base', () => jump('an'), false, () => d.send({ cmd: 'key', text: 'Escape', mods: [] })],
+  ['jump-none', 'base', () => jump('foo'), false, () => d.send({ cmd: 'key', text: 'Escape', mods: [] })],
+  // (Last: the client asks the bot's state again only on a sign-in, so it would stay in the pictures after it.)
+  ['top-telegram-off', 'telegram-off', () => until('Telegram offline', (s) => s.tgBadge === 'Telegram offline'), true],
 ];
 
 for (const [name, sc, how, small, undo] of STATES) {
@@ -97,6 +110,11 @@ for (const [name, sc, how, small, undo] of STATES) {
   for (const size of small ? [[1440, 900], [1024, 700]] : [[1440, 900]]) {
     await d.send({ cmd: 'resize', w: size[0], h: size[1] });
     await scene(sc);
+    // The panels and the usage as the scene has them (the web page is loaded afresh for each state).
+    await ui('panels-refresh');
+    await ui('usage-refresh');
+    // (The clock held keeps the meters still; let it go once, for the answer.)
+    await sleep(500); await ui('usage-clock', 'on'); await ui('usage-clock', 'off');
     await sleep(1800);
     if (how) await how();
     await sleep(600);

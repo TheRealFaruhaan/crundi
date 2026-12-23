@@ -128,7 +128,7 @@ impl ProjectBar {
             }
         }
         let nav = self.stores.nav.clone();
-        w::open_menu(cx, w::Placement::Below(at), rows, w::MenuOpts { opener: Some("tab-more".into()), ..Default::default() }, move |id, _, cx| nav.update(cx, |n, cx| n.show_tab(&id, cx)));
+        w::open_menu(cx, w::Placement::BelowEnd(at), rows, w::MenuOpts { opener: Some("tab-more".into()), ..Default::default() }, move |id, _, cx| nav.update(cx, |n, cx| n.show_tab(&id, cx)));
     }
 }
 

@@ -19,7 +19,7 @@ use serde_json::{json, Value};
 
 /// A Kanban column's word (the web's KANBAN_STATUS_LABELS).
 pub fn column_word(status: &str) -> String {
-    match status { "backlog" => "Backlog", "todo" => "To Do", "in-progress" => "In Progress", "done" => "Done", s => s }.to_string()
+    match status { "backlog" => "Backlog", "todo" => "To do", "in_progress" | "in-progress" => "In progress", "done" => "Done", s => s }.to_string()
 }
 
 /// A shown line, owned (the view draws these).
@@ -414,7 +414,7 @@ mod tests {
         j.update(cx, |j, cx| j.set_query("a", cx));
         j.update(cx, |j, cx| j.step(2, cx));
         let before = j.read_with(cx, |j, _| j.active_line().cloned());
-        j.update(cx, |j, cx| j.set_cards("atlas", vec![jump::card("k1", "Add a login page", "To Do")], cx));
+        j.update(cx, |j, cx| j.set_cards("atlas", vec![jump::card("k1", "Add a login page", "To do")], cx));
         j.read_with(cx, |j, _| { assert_eq!(j.active_line().cloned(), before); assert!(j.lines().iter().any(|l| matches!(l, Line::Item(i) if i.group == jump::CARDS))); });
         // Cards for another project are dropped.
         j.update(cx, |j, cx| j.set_cards("web", vec![jump::card("k2", "Other", "Done")], cx));
@@ -430,6 +430,6 @@ mod tests {
         // Reopened empty: Recent first, then the panels.
         j.update(cx, |j, cx| j.show(items(), cx));
         j.read_with(cx, |j, _| { assert_eq!(j.lines()[0], Line::Head("Recent".into())); assert!(matches!(&j.lines()[1], Line::Item(i) if i.id == "t:settings")); });
-        assert_eq!(column_word("in-progress"), "In Progress");
+        assert_eq!((column_word("in_progress").as_str(), column_word("todo").as_str()), ("In progress", "To do"));
     }
 }

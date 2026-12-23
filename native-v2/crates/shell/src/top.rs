@@ -211,8 +211,8 @@ impl Render for TopBar {
         let anchor = w::Anchor::of("shl-proj", window, cx);
         let a2 = anchor.clone();
         let shown_name: SharedString = match &self.flash { Some(l) => l.clone(), None if name.is_empty() => "No project".to_string(), None => name }.into();
-        // crundi / Project ▾ (.shl-where; the name is cut last).
-        let place = div().relative().flex().flex_none().items_center().gap(T::SP_6).min_w(WHERE_MIN).overflow_hidden()
+        // crundi / Project ▾ (.shl-where, flex 0 1 auto: it gives way down to 152, the name cut with its ellipsis).
+        let place = div().relative().flex().flex_shrink(1.).items_center().gap(T::SP_6).min_w(WHERE_MIN).overflow_hidden()
             .child(w::brand_word())
             .child(div().flex_none().text_color(T::t3()).child("/"))
             .child(div().id("shl-proj").relative().flex().items_center().gap(T::SP_6).min_w_0().h(T::H_SM).px(T::SP_6).rounded(T::R_CTL).cursor_pointer()
@@ -325,7 +325,8 @@ impl Render for MetersLeaf {
         let probe_w = |k: usize, el: AnyElement, widths: Rc<Cell<[f32; 4]>>| div().flex().flex_none().child(el)
             .child(canvas(move |b, _, _| { let mut a = widths.get(); a[k] = f32::from(b.size.width); widths.set(a); }, |_, _, _, _| {}).absolute().inset_0());
         let (w2, w3) = (widths.clone(), widths.clone());
-        let hidden = div().absolute().top_0().left_0().invisible().flex().flex_col()
+        // (items_start: a column stretches its children to the widest, and every copy would measure the same.)
+        let hidden = div().absolute().top_0().left_0().invisible().flex().flex_col().items_start()
             .child(probe_w(0, meters_form("m-f0", &self.m, 0, false), widths.clone()))
             .child(probe_w(1, meters_form("m-f2", &self.m, 2, false), widths.clone()))
             .child(probe_w(2, meters_form("m-f3", &self.m, 3, false), widths.clone()))

@@ -72,8 +72,29 @@ impl Nav {
         let from = self.sidebar_width().0;
         self.folded = !self.folded;
         self.fold_from = Some((from, Instant::now()));
+        keep_names(!self.folded);
         cx.notify();
     }
+
+    /// The names list shown or not (the test driver's, and the toggle's end).
+    pub fn set_names(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.folded == on { self.toggle_fold(cx); }
+    }
+}
+
+/// The names list as last left: client.json's "railNames" (the web's
+/// crundi_rail_names), none kept being the rail alone, as on the web.
+pub fn kept_names() -> bool { crate::local::client_raw()["railNames"].as_bool().unwrap_or(false) }
+
+fn keep_names(on: bool) {
+    let mut v = crate::local::client_raw();
+    v["railNames"] = serde_json::json!(on);
+    let p = crundi_core::store::config_dir().join("client.json");
+    if let Some(d) = p.parent() { let _ = std::fs::create_dir_all(d); }
+    let _ = std::fs::write(&p, serde_json::to_string_pretty(&v).unwrap_or_default());
+}
+
+impl Nav {
 
     /// The sidebar's width now, and whether it is still easing.
     pub fn sidebar_width(&self) -> (Pixels, bool) { sidebar_width(self.folded, self.fold_from) }

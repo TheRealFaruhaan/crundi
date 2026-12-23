@@ -52,7 +52,9 @@ impl Sidebar {
         let icons = icons_of(stores.projects.read(cx));
         let ib = inbox.read(cx).clone();
         let folded = Some(stores.nav.read(cx).folded);
-        Sidebar { stores, folded, ib, seen, icons, rows: Rc::default(), drag: None, drag_end: None, _subs: subs }
+        let rows: Rc<RefCell<Vec<(String, Bounds<Pixels>)>>> = Rc::default();
+        ROWS.with(|r| *r.borrow_mut() = Some(rows.clone()));
+        Sidebar { stores, folded, ib, seen, icons, rows, drag: None, drag_end: None, _subs: subs }
     }
 
     /// Where the dragged project would land among the others (projectReorderTarget).
@@ -88,6 +90,14 @@ impl Sidebar {
 /// "a/b" → "a%2Fb": a project's alias in a path.
 pub(crate) fn enc(s: &str) -> String {
     s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+}
+
+thread_local! { static ROWS: RefCell<Option<Rc<RefCell<Vec<(String, Bounds<Pixels>)>>>>> = const { RefCell::new(None) }; }
+
+/// Where each project's row was last drawn, for the test driver (its drag).
+pub fn rows_props() -> serde_json::Value {
+    ROWS.with(|r| r.borrow().as_ref().map(|rows| rows.borrow().iter().map(|(a, b)| serde_json::json!({ "alias": a, "x": f32::from(b.origin.x), "y": f32::from(b.origin.y), "w": f32::from(b.size.width), "h": f32::from(b.size.height) })).collect::<Vec<_>>()))
+        .map(serde_json::Value::from).unwrap_or(serde_json::Value::Null)
 }
 
 /// A project's dot tone on the rail (DS: needs input and waiting `warn`,
