@@ -624,7 +624,7 @@ fn inspector(cx: &mut App, f: &Value, validation: &Value) -> Insp {
             d.issues = issue_rows(by_edge.get(&id).map(|v| v.as_slice()).unwrap_or(&[]));
             d.note_label = s(e, "noteLabel");
             let mr = n(e, "maxRounds") as i64;
-            d.rounds = if mr > 0 { mr.to_string() } else { String::new() };
+            d.rounds = number_text("rounds", mr.max(0));
             d.require_note = b(e, "requireNote");
             return d;
         }
@@ -665,7 +665,7 @@ fn inspector(cx: &mut App, f: &Value, validation: &Value) -> Insp {
     d.max_handoffs = (n(&settings["caps"], "maxHandoffs") as i64).to_string();
     d.max_minutes = (n(&settings["caps"], "maxMinutes") as i64).to_string();
     let tick = n(settings, "tickMinutes") as i64;
-    d.tick = if tick > 0 { tick.to_string() } else { String::new() };
+    d.tick = number_text("tick", tick.max(0));
     d.tick_hint = if tick > 0 { format!("A wake-up every {tick} minutes, only while the Manager is idle; skipped otherwise. Each one is a short Manager turn.") } else { "Blank: the Manager chooses at the start of each run (5 minutes to 24 hours). A wake-up only while it is idle, so it can check on things.".into() };
     let lim = &settings["limits"];
     d.l5h = (n(lim, "pauseAt5h") as i64).to_string(); d.lweek = (n(lim, "pauseAtWeek") as i64).to_string();
@@ -907,7 +907,33 @@ pub fn act(a: &str, x: &str, y: &str, cx: &mut App) {
 // ─── The fields ───
 
 fn clamp_num(v: &str, lo: i64, hi: i64) -> i64 { let t = v.trim(); if t.is_empty() { 0 } else { t.parse::<f64>().map(|x| (x.round() as i64).clamp(lo, hi)).unwrap_or(lo) } }
-fn list_of(v: &str, sep: char) -> Value { json!(v.split(sep).map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect::<Vec<_>>()) }
+/// A number box's value: empty, what it is without one; else inside its range.
+fn number(k: &str, v: &str) -> Option<i64> {
+    let (lo, hi, none) = match k {
+        "minutes" => (1, 10080, 1), "every" => (15, 3600, 60), "timeout" => (1, 10080, 60), "rounds" => (0, 100, 0),
+        "max-handoffs" => (1, 10000, 1), "max-minutes" => (1, 10080, 1), "l5h" | "lweek" => (50, 100, 100), "lpar" => (0, 20, 0), "lone" => (0, 100, 0),
+        "tick" => (0, 1440, 0),
+        _ => return None,
+    };
+    let x = if v.trim().is_empty() { none } else { clamp_num(v, lo, hi) };
+    Some(if k == "tick" && x > 0 { x.max(5) } else { x })
+}
+/// A number as its box shows it (none: empty, where 0 is none).
+fn number_text(k: &str, x: i64) -> String { if x == 0 && (k == "rounds" || k == "tick") { String::new() } else { x.to_string() } }
+/// A list box's items.
+fn items(k: &str, v: &str) -> Option<Vec<String>> {
+    let (sep, slash) = match k { "rules" => ('\n', false), "pinned" => (',', true), "allow" | "deny" => (',', false), _ => return None };
+    Some(v.split(sep).map(|x| { let x = x.trim(); if slash { x.trim_start_matches('/') } else { x }.to_string() }).filter(|x| !x.is_empty()).collect())
+}
+/// Whether the model keeps something else than the text of the box `k`, and what.
+fn tidied(k: &str) -> Option<impl Fn(&str) -> String + 'static> {
+    if number(k, "").is_none() && items(k, "").is_none() { return None; }
+    let k = k.to_string();
+    Some(move |v: &str| match number(&k, v) {
+        Some(x) => number_text(&k, x),
+        None => items(&k, v).unwrap_or_default().join(if k == "rules" { "\n" } else { ", " }),
+    })
+}
 fn set_in(f: &mut Value, path: &[&str], v: Value) { let mut cur = f; for p in &path[..path.len() - 1] { if !cur[*p].is_object() { cur[*p] = json!({}); } cur = &mut cur[*p]; } cur[path[path.len() - 1]] = v; }
 
 /// A field of the pane changed (Inspector.jsx's set()).
@@ -983,9 +1009,8 @@ fn set_person(f: &mut Value, pid: &str, k: &str, v: &str) {
             if !r["tools"]["deny"].is_array() { set_in(r, &["tools", "deny"], json!([])); }
             for t in EDIT_TOOLS { model::toggle(&mut r["tools"]["deny"], t, v != "1"); }
         }
-        "pinned" => r["skills"] = json!(v.split(',').map(|x| x.trim().trim_start_matches('/').to_string()).filter(|x| !x.is_empty()).collect::<Vec<_>>()),
-        "allow" => set_in(r, &["tools", "allow"], list_of(v, ',')),
-        "deny" => set_in(r, &["tools", "deny"], list_of(v, ',')),
+        "pinned" => r["skills"] = json!(items(k, v)),
+        "allow" | "deny" => set_in(r, &["tools", k], json!(items(k, v))),
         x if x.starts_with("p-preset:") => {
             let key = &x["p-preset:".len()..];
             if everyone.iter().any(|e| e == key) { return; }
@@ -1030,12 +1055,10 @@ fn set_node(f: &mut Value, id: &str, k: &str, v: &str) {
             if two(kk) != two(&old) { let edges: Vec<Value> = arr(f, "edges").iter().filter(|e| s(e, "source") != id || s(e, "kind") == "note").cloned().collect(); f["edges"] = Value::Array(edges); }
             if let Some(nd) = node_mut(f, id) { nd["wait"]["kind"] = json!(kk); }
         }
-        "minutes" => { let x = clamp_num(v, 1, 10080); if let Some(nd) = node_mut(f, id) { nd["wait"]["minutes"] = json!(if x == 0 { 1 } else { x }); } }
+        "minutes" | "every" | "timeout" => { if let Some(nd) = node_mut(f, id) { nd["wait"][k] = json!(number(k, v)); } }
         "wat" => { if let Some(nd) = node_mut(f, id) { nd["wait"]["at"] = json!(v); } }
         "command" => { if let Some(nd) = node_mut(f, id) { nd["wait"]["command"] = json!(v); } }
-        "every" => { let x = clamp_num(v, 15, 3600); if let Some(nd) = node_mut(f, id) { nd["wait"]["every"] = json!(if x == 0 { 60 } else { x }); } }
         "what" => { if let Some(nd) = node_mut(f, id) { nd["wait"]["what"] = json!(v); } }
-        "timeout" => { let x = clamp_num(v, 1, 10080); if let Some(nd) = node_mut(f, id) { nd["wait"]["timeout"] = json!(if x == 0 { 60 } else { x }); } }
         "fork" => { let i: usize = v.parse().unwrap_or(0); if let Some(nd) = node_mut(f, id) { nd["join"]["forkId"] = json!(if i == 0 { String::new() } else { forks.get(i - 1).cloned().unwrap_or_default() }); } }
         x => {
             let (list_key, field) = if x.starts_with("options") { ("decision", "options") } else if x.starts_with("replies") { ("ask", "replies") } else { return };
@@ -1055,7 +1078,7 @@ fn set_node(f: &mut Value, id: &str, k: &str, v: &str) {
 /// A field of a connection.
 fn set_edge(f: &mut Value, id: &str, k: &str, v: &str) {
     let Some(e) = f["edges"].as_array_mut().and_then(|a| a.iter_mut().find(|e| s(e, "id") == id)) else { return };
-    match k { "note-label" => e["noteLabel"] = json!(v), "rounds" => e["maxRounds"] = json!(clamp_num(v, 0, 100)), "require-note" => e["requireNote"] = json!(v == "1"), _ => {} }
+    match k { "note-label" => e["noteLabel"] = json!(v), "rounds" => e["maxRounds"] = json!(number(k, v)), "require-note" => e["requireNote"] = json!(v == "1"), _ => {} }
 }
 
 /// A field of the factory itself.
@@ -1066,20 +1089,20 @@ fn set_setting(f: &mut Value, k: &str, v: &str) {
     match k {
         "mmode" => st["managerMode"] = json!(if v == "1" { "bypass" } else { "normal" }),
         "tmode" => st["teamMode"] = json!(if v == "1" { "bypass" } else { "ask" }),
-        "rules" => st["rules"] = list_of(v, '\n'),
+        "rules" => st["rules"] = json!(items(k, v)),
         "manager-rules" => st["managerRules"] = json!(v == "1"),
         "gatekeeper" => set_in(st, &["gatekeeper", "enabled"], json!(v == "1")),
         "gk" => set_in(st, &["gatekeeper", "model"], json!(v)),
         "merge" => st["mergeMode"] = json!(if v == "1" { "auto" } else { "ask" }),
         "auto-recover" => st["autoRecover"] = json!(v == "1"),
         "setup" => st["setupCommand"] = json!(v),
-        "max-handoffs" => { let x = clamp_num(v, 1, 10000); set_in(st, &["caps", "maxHandoffs"], json!(if x == 0 { 1 } else { x })); }
-        "max-minutes" => { let x = clamp_num(v, 1, 10080); set_in(st, &["caps", "maxMinutes"], json!(if x == 0 { 1 } else { x })); }
-        "tick" => { let x = clamp_num(v, 0, 1440); st["tickMinutes"] = json!(if x > 0 { x.clamp(5, 1440) } else { 0 }); }
-        "l5h" => { let x = clamp_num(v, 50, 100); set_in(st, &["limits", "pauseAt5h"], json!(if x == 0 { 100 } else { x })); }
-        "lweek" => { let x = clamp_num(v, 50, 100); set_in(st, &["limits", "pauseAtWeek"], json!(if x == 0 { 100 } else { x })); }
-        "lpar" => set_in(st, &["limits", "maxParallel"], json!(clamp_num(v, 0, 20))),
-        "lone" => set_in(st, &["limits", "oneAtATimeAbove"], json!(clamp_num(v, 0, 100))),
+        "tick" => st["tickMinutes"] = json!(number(k, v)),
+        "max-handoffs" => set_in(st, &["caps", "maxHandoffs"], json!(number(k, v))),
+        "max-minutes" => set_in(st, &["caps", "maxMinutes"], json!(number(k, v))),
+        "l5h" => set_in(st, &["limits", "pauseAt5h"], json!(number(k, v))),
+        "lweek" => set_in(st, &["limits", "pauseAtWeek"], json!(number(k, v))),
+        "lpar" => set_in(st, &["limits", "maxParallel"], json!(number(k, v))),
+        "lone" => set_in(st, &["limits", "oneAtATimeAbove"], json!(number(k, v))),
         x if x.starts_with("preset:") => model::toggle(&mut st["presets"], &x["preset:".len()..], v == "1"),
         x if x.starts_with("secret:") => model::toggle(&mut st["secrets"], &x["secret:".len()..], v == "1"),
         x if x.starts_with("cr-") => {
@@ -1170,10 +1193,12 @@ impl Draw<'_> {
 }
 fn line(k: &str, v: &str, ph: &str, mono: bool, fx: &mut Draw, window: &mut Window, cx: &mut Context<parts::P>) -> AnyElement {
     let k2 = k.to_string();
+    if let Some(f) = tidied(k) { parts::tidy(fx.p, &format!("ed|{k}"), f); }
     parts::line(fx.p, &format!("ed|{k}"), v, ph, mono, false, parts::Commit::Change, window, cx, move |t, cx| set(&k2, &t, cx))
 }
 fn area(k: &str, v: &str, ph: &str, rows: usize, mono: bool, fx: &mut Draw, window: &mut Window, cx: &mut Context<parts::P>) -> AnyElement {
     let k2 = k.to_string();
+    if let Some(f) = tidied(k) { parts::tidy(fx.p, &format!("ed|{k}"), f); }
     parts::area(fx.p, &format!("ed|{k}"), v, ph, rows, mono, window, cx, move |t, cx| set(&k2, &t, cx))
 }
 /// A SkillText: "/" offers the machine's skills; the skills it names under it.
@@ -1999,8 +2024,13 @@ mod tests {
 /// A factory open with no server (redraw_tests.rs).
 #[cfg(test)]
 pub(crate) mod test {
-    use super::{render_model, store, Value, E};
+    use super::{render_model, store, with, Value, E};
     use gpui::App;
+    pub fn factory(cx: &mut App) -> Value { with(cx, |e| e.f.clone()) }
+    /// The skills "/" offers.
+    pub fn skills(names: &[&str], cx: &mut App) { with(cx, |e| e.known.put(names.iter().map(|x| (x.to_string(), String::new())).collect())); crate::factories::publish(cx); }
+    /// The names the "/" list on the pane was last told to show.
+    pub fn slash(cx: &mut App) -> Vec<String> { store::handles(cx).edit.read(cx).parts.sel.read(cx).get().slash.iter().flat_map(|m| m.items.iter().map(|x| x.0.clone())).collect() }
     pub fn open(f: Value, cx: &mut App) {
         store::show_edit(E { open: true, id: "f1".into(), f, z: 1.0, tab: "edit".into(), save: "saved".into(), state: "ok".into(), gn: 1, ..Default::default() }, cx);
         render_model(cx);

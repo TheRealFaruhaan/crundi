@@ -849,9 +849,12 @@ pub fn act(a: &str, x: &str, y: &str, cx: &mut App) {
     }
 }
 
+/// A usage limit as typed (empty, or no number: 0; the server keeps it in its range).
+fn percent(v: &str) -> i64 { v.trim().parse().unwrap_or(0) }
+
 pub fn edit(cx: &mut App, form: &str, k: &str, v: &str) {
     match form {
-        "limits" => { let n2: i64 = v.trim().parse().unwrap_or(0); with(cx, |x| { if !x.limits.is_object() { x.limits = json!({}); } x.limits[k] = json!(n2); }); }
+        "limits" => { with(cx, |x| { if !x.limits.is_object() { x.limits = json!({}); } x.limits[k] = json!(percent(v)); }); build(cx); }
         "viewer" if k == "note" => with(cx, |x| x.note = v.to_string()),
         "viewer" if k == "ask-note" => with(cx, |x| x.ask_note = v.to_string()),
         _ => {}
@@ -1210,6 +1213,7 @@ fn facts_view(u: &Facts, p: &mut parts::P, window: &mut Window, cx: &mut Context
         if u.limits_open {
             let f = |key: &str, label: &str, val: &str, p: &mut parts::P, window: &mut Window, cx: &mut App| {
                 let k = key.to_string();
+                parts::tidy(p, &format!("limits|{key}"), |v| percent(v).to_string());
                 parts::field(label, "", "", parts::line(p, &format!("limits|{key}"), val, "", false, false, parts::Commit::Change, window, cx, move |v, cx| super::edit_field("limits", &k, &v, cx)))
             };
             d = d.child(div().flex().flex_col().gap(T::SP_8)
@@ -1362,6 +1366,7 @@ pub(crate) mod test {
     pub fn asked(cx: &mut App) -> Ask { with(cx, |v| ask(v)) }
     pub fn answer(x: Option<Value>, cx: &mut App) -> bool { let a = asked(cx); answered(&a, x, cx) }
     pub fn answer_to(a: &Ask, x: Option<Value>, cx: &mut App) -> bool { answered(a, x, cx) }
+    pub fn limits(cx: &mut App) -> Value { with(cx, |v| v.limits.clone()) }
     pub fn run(cx: &mut App) -> Value { with(cx, |v| v.run.clone()).unwrap_or_default() }
     pub fn events(cx: &mut App) -> usize { with(cx, |v| v.events.len()) }
     pub fn ticking(cx: &mut App) -> [bool; 3] { with(cx, |v| [0, 1, 2].map(|i| v.ticking[i].is_some())) }

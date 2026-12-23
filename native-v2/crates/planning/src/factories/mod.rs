@@ -35,6 +35,8 @@ mod journal;
 mod redraw_tests;
 #[cfg(test)]
 mod save_tests;
+#[cfg(test)]
+mod typing_tests;
 
 use crundi_core::live::Event;
 use crundi_shell::Stores;

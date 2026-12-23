@@ -36,7 +36,7 @@ pub(super) fn factory() -> Value {
 }
 
 /// A run going, started a minute and a bit ago.
-fn a_run() -> Value {
+pub(super) fn a_run() -> Value {
     let at = chrono::DateTime::from_timestamp_millis(model::now_ms() as i64 - 65_000).unwrap().to_rfc3339();
     json!({ "id": "r1", "project": "demo", "status": "running", "task": "Do it", "createdAt": at, "handoffs": 1, "snapshot": factory(),
         "history": [{ "type": "handoff", "nodeId": "m", "by": "manager", "summary": "Go" }],
@@ -44,7 +44,7 @@ fn a_run() -> Value {
         "employees": { "e1": { "chatId": "c1", "activity": { "text": "Reading", "state": "working" } } },
         "usage": { "turns": 2, "costUsd": 0.5, "chats": 1 }, "view": { "tree": [{ "id": "m" }], "figures": { "elapsedMs": 1000 } } })
 }
-fn answer(run: Value, events: &[Value], from: usize) -> Option<Value> {
+pub(super) fn answer(run: Value, events: &[Value], from: usize) -> Option<Value> {
     Some(json!({ "e": { "ok": true, "from": from, "total": from + events.len(), "events": events }, "r": { "ok": true, "run": run } }))
 }
 fn event(i: usize) -> Value { json!({ "type": "start", "at": "2026-01-01T10:00:00.000Z", "n": i }) }
