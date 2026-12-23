@@ -381,14 +381,16 @@ pub fn input(state: &Entity<InputState>) -> Input {
     // radius 8 (the kit's theme gives the fill, edge, ring and placeholder
     // from the tokens). The height through Styled: the kit's own `h` is for
     // a box of many lines, and a one-line box ignored it (it came out 26).
-    Styled::h(Input::new(state), T::INPUT_H).px(T::INPUT_PAD_X).text_size(T::INPUT_TEXT).rounded(T::R_CTL)
+    // The ground is `bg2`, opaque: the kit's own is a see-through tint of the
+    // edge colour, darker on a page and lighter in a dialog than the web's.
+    Styled::h(Input::new(state), T::INPUT_H).px(T::INPUT_PAD_X).text_size(T::INPUT_TEXT).rounded(T::R_CTL).bg(T::bg2())
 }
 
 /// DS › Text field at its own size (`.ds-field`): 40 high, 12 in, 13; the
 /// box a view's search or a jump stands in. Its icon (`prefix`), its tool or
 /// keycap (`suffix`) go on as on any Input.
 pub fn field(state: &Entity<InputState>) -> Input {
-    Styled::h(Input::new(state), T::H_FIELD).px(T::S_3).text_size(T::TX).rounded(T::R_CTL)
+    Styled::h(Input::new(state), T::H_FIELD).px(T::S_3).text_size(T::TX).rounded(T::R_CTL).bg(T::bg2())
 }
 
 /// Invalid (DS › Text field; ds.css `.ds-field.is-invalid`, `.ds-area.is-invalid`):

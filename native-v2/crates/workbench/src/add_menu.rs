@@ -61,11 +61,16 @@ pub fn toggle(window: &mut Window, cx: &mut App) {
 /// Open (under the "+") or close.
 pub fn set_open(open: bool, window: &mut Window, cx: &mut App) {
     let Some(m) = menu(cx) else { return };
-    // The "+" is in the project bar under the top bar, centred in it; the
-    // press was on it, so its left edge is half a button left of the pointer.
+    // 4 under the "+" (the shell's "Add to workbench", found where it was
+    // last drawn), its left edge with the button's; else under the pointer,
+    // the project bar under the top bar.
     let vw = window.viewport_size().width;
-    let x = (window.mouse_position().x - T::ICON_BTN / 2.).min(vw - T::MENU_MIN_W - T::SP_6).max(T::SP_6);
-    let y = T::TOPBAR_H + (T::TABBAR_H + T::ICON_BTN) / 2. + T::SP_4;
+    let (cx0, cy0) = match w::find::find("Add to workbench", window) {
+        Some(b) => (b.center().x, b.center().y),
+        None => (window.mouse_position().x, T::TOPBAR_H + T::TABBAR_H / 2.),
+    };
+    let x = (cx0 - T::ICON_BTN / 2.).min(vw - T::MENU_MIN_W - T::SP_6).max(T::SP_6);
+    let y = cy0 + T::ICON_BTN / 2. + T::SP_4;
     m.update(cx, |m, cx| {
         if m.open == open { return; }
         m.open = open;

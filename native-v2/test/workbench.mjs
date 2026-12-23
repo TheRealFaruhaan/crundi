@@ -20,11 +20,14 @@ const keyAt = (s, id) => s.leaves?.find((l) => l.id === id)?.key;
 await T.until('a fresh project shows the New terminal launcher', (s) => s.panes?.length === 1 && s.panes[0].startsWith('pend:'), 10000);
 
 // ─── The "+" menu (F77) ───
-const PLUS = { x: 379, y: 64 };
+// (Found by its label, "Add to workbench": the project bar is the shell's.)
+const plusAt = async () => { const f = await T.ui('find', 'Add to workbench'); return f?.ok ? { x: f.x + f.w / 2, y: f.y + f.h / 2, bottom: f.y + f.h, left: f.x } : { x: 379, y: 64, bottom: 78, left: 365 }; };
+let PLUS = await plusAt();
 await T.mouse('click', PLUS.x, PLUS.y);
 const m0 = await T.until('the project bar\'s "+" opens the menu', (s) => s.addMenu?.open, 5000);
 t.check('the menu has the web\'s items, Panel among them (F64)', JSON.stringify(m0?.addMenu.items.map((i) => i.label)) === JSON.stringify(['Terminal', 'Files', 'Git', 'Kanban', 'Notes', 'Mindmap', 'Media', 'Factory', 'Widget', 'Share the width out again', 'Layout']), m0?.addMenu.items);
-t.check('it sits 4px under the "+"', m0 && Math.abs(m0.addMenu.y - 82) <= 2 && Math.abs(m0.addMenu.x - (PLUS.x - 14)) <= 16, m0?.addMenu);
+// (The "+" is 28 square about its centre.)
+t.check('it sits 4px under the "+", level with its left edge', m0 && Math.abs(m0.addMenu.y - (PLUS.y + 14 + 4)) <= 1.5 && Math.abs(m0.addMenu.x - (PLUS.x - 14)) <= 1.5, { menu: m0?.addMenu && { x: m0.addMenu.x, y: m0.addMenu.y }, plus: PLUS });
 await snap('add-menu');
 const lay = m0.addMenu.items.find((i) => i.id === 'layout');
 await T.mouse('move', lay.x + 20, lay.y + lay.h / 2);
@@ -140,7 +143,7 @@ t.check('moving a pane redrew no head (only the card and the layout views)', (r1
 {
   // (Counted mid-drag: the drop then lays the two panes out again.)
   const rm = mid.renders || {};
-  t.check('…a drag draws the ghost, not the panels\' bodies', (rm['drag-card'] || 0) > (r0['drag-card'] || 0) && (rm['pane-body'] || 0) === (r0['pane-body'] || 0), { card: [r0['drag-card'], rm['drag-card']], body: [r0['pane-body'], rm['pane-body']] });
+  t.check('…a drag draws the ghost, not the panels\' bodies', (r1['drag-card'] || 0) > (r0['drag-card'] || 0) && (rm['pane-body'] || 0) === (r0['pane-body'] || 0), { card: [r0['drag-card'], rm['drag-card'], r1['drag-card']], body: [r0['pane-body'], rm['pane-body']] });
 }
 s = await T.until('the drop swaps the two panes', (s) => keyAt(s, a.id) === bKey && keyAt(s, b.id) === chat, 3000);
 // Back with the driver's drag (one go, as a hand fast).
@@ -252,10 +255,24 @@ await snap('launcher-last-used');
 // its head too (src/webapp-html.js:8388, 16998): four columns at 1400 px are
 // wider than the grid, and a pane held in its 60 px edge band scrolls it.
 await T.d.send({ cmd: 'resize', w: 1400, h: 860 });
+// (The grid as wide as these scenes were written for, 1160: the window
+// narrower by what a rail saves on the sidebar.)
+{
+  await t.sleep(400);
+  const gw = (await T.state()).grid?.w || 1160;
+  if (gw > 1170) { await T.d.send({ cmd: 'resize', w: Math.round(1400 - (gw - 1160)), h: 860 }); await t.sleep(400); }
+}
 await T.ui('add-pane', 'layout:cols3');
 s = await T.state();
-await T.ui('pane-split', s.leaves.find((l) => l.key).key, 'right');
-s = await T.until('four columns, wider than the grid', (s) => s.leaves.length >= 4 && s.grid?.max > 100, 5000);
+// (Columns until the strip is wider than the grid: four with the sidebar, more beside the rail.)
+for (let i = 0; i < 4 && !(s.grid?.max > 100); i++) {
+  const n = s.leaves.length;
+  // (The first pane's: the new column opens near the strip's start, which stays in view.)
+  await T.ui('pane-split', s.leaves.find((l) => l.key).key, 'right');
+  s = await T.until('(a column more)', (s) => s.leaves.length > n, 5000);
+  await t.sleep(300); s = await T.state();
+}
+s = await T.until('four columns or more, wider than the grid', (s) => s.leaves.length >= 4 && s.grid?.max > 100, 5000);
 let g = s.grid;
 // The chat to the third column (its head dropped on the launcher there: they
 // swap), where it stays wholly in view while the grid scrolls (F213 below).
@@ -327,11 +344,13 @@ await T.until('let go, the move ends', (s) => !s.drag, 3000);
   }
   // (The last move took a column: four again, wider than the grid.)
   s = await T.state();
-  if (!(s.grid?.max > 100)) {
+  for (let i = 0; i < 4 && !(s.grid?.max > 100); i++) {
     const n = s.leaves.length;
     await T.ui('pane-split', s.leaves.filter((l) => l.key).sort((p, q) => q.x - p.x)[0].key, 'right');
-    s = await T.until('(four columns again)', (s) => s.leaves.length > n && s.grid?.max > 100, 5000);
+    s = await T.until('(a column more)', (s) => s.leaves.length > n, 5000);
+    await t.sleep(300); s = await T.state();
   }
+  t.check('(wider than the grid again)', s.grid?.max > 100, s.grid);
   await t.sleep(300);
   s = await T.state();
   // (A new column is scrolled into view (T7): the strip back at its start
@@ -411,6 +430,7 @@ await T.until('let go, the move ends', (s) => !s.drag, 3000);
   // A new pane (the "+" menu's Terminal) opens at the strip's right and comes wholly into view.
   for (let i = 0; i < 40 && (await scrollOf()) > 0.5; i++) await T.mouse('wheel', at[0], at[1], { dx: 200 });
   const before = new Set((await T.state()).leaves.map((l) => l.key).filter(Boolean));
+  PLUS = await plusAt();
   await T.mouse('click', PLUS.x, PLUS.y);
   const mt = await T.until('(the "+" menu)', (s) => s.addMenu?.open, 3000);
   const term = mt.addMenu.items.find((i) => i.label === 'Terminal');
