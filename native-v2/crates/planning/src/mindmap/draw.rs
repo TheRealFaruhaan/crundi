@@ -64,11 +64,11 @@ fn measure(id: String, z: f32) -> impl IntoElement {
 }
 
 /// A meta chip (.mm-chip): link (green), missing (muted), scope (accent),
-/// inherited (muted, dashed), note (secondary). The web's emoji are flat icons.
+/// inherited (muted, dashed), note (secondary), unsaved (red). The web's emoji are flat icons.
 fn meta_chip(id: String, kind: &str, text: &str, todo: i32, tip: &str, z: f32, live: bool) -> AnyElement {
-    let fg = match kind { "link" => T::green(), "scope" => T::accent_hover(), "note" => T::text_secondary(), _ => T::text_muted() };
-    let bg = match kind { "link" => T::green_dim(), "scope" => T::accent_dim(), _ => T::bg_tertiary() };
-    let icon = match kind { "link" | "missing" => Some(IconName::Link), "scope" => Some(IconName::Folder), "note" => Some(IconName::StickyNote), _ => None };
+    let fg = match kind { "link" => T::green(), "scope" => T::accent_hover(), "note" => T::text_secondary(), "unsaved" => T::red(), _ => T::text_muted() };
+    let bg = match kind { "link" => T::green_dim(), "unsaved" => T::red_dim(), "scope" => T::accent_dim(), _ => T::bg_tertiary() };
+    let icon = match kind { "link" | "missing" => Some(IconName::Link), "scope" => Some(IconName::Folder), "note" => Some(IconName::StickyNote), "unsaved" => Some(IconName::RefreshCw), _ => None };
     let d = div().flex().flex_none().items_center().gap(T::SP_2 * z).px(T::SP_6 * z).py(px(1.) * z).rounded(T::R_FIELD * z)
         .bg(bg).text_color(fg).text_size(T::TEXT_11 * z).max_w(T::MINDMAP_NODE * z - T::SP_24 * z)
         .when(kind == "inherited", |d| d.border_1().border_dashed().border_color(T::text_muted()))
@@ -97,9 +97,18 @@ fn card(r: &Row, mode: Mode, z: f32, edit: Option<&Entity<w::TextareaState>>, ho
             .child(words.child(r.text.clone())).into_any_element(),
         Mode::Editing => keys_first(div()).children(edit.map(|e| w::textarea(e).appearance(false).text_size(T::TEXT_13 * z).font_weight(T::W_SEMIBOLD))).into_any_element(),
     };
-    let chips = (!r.chip.is_empty() || r.notes > 0).then(|| div().flex().gap(T::SP_4 * z)
-        .when(!r.chip.is_empty(), |d| d.child(meta_chip(format!("mm-chip-{tag}-{}", r.id), &r.chip, &r.chip_text, r.todo, &r.chip_tip, z, hot || on)))
-        .when(r.notes > 0, |d| d.child(meta_chip(format!("mm-note-{tag}-{}", r.id), "note", &format!("{} {}", r.notes, if r.notes == 1 { "note" } else { "notes" }), 0, "", z, hot || on))));
+    // "Not saved": a press on it tries again (at rest through the map's hit
+    // test). It takes the other chips' place, which would not all fit. // 4a: the shared tag.
+    let unsaved = || {
+        let tag = meta_chip(format!("mm-unsaved-{tag}-{}", r.id), "unsaved", UNSAVED, 0, &format!("Not saved: {}. Press to try again.", r.unsaved), z, hot || on);
+        let id = r.id.clone();
+        div().when(mode == Mode::Open, |d| d.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_mouse_up(MouseButton::Left, move |_, window, cx| { cx.stop_propagation(); super::act("retry", &id, window, cx); })).child(tag)
+    };
+    let chips = (!r.chip.is_empty() || r.notes > 0 || !r.unsaved.is_empty()).then(|| div().flex().gap(T::SP_4 * z)
+        .when(!r.unsaved.is_empty(), |d| d.child(unsaved()))
+        .when(!r.chip.is_empty() && r.unsaved.is_empty(), |d| d.child(meta_chip(format!("mm-chip-{tag}-{}", r.id), &r.chip, &r.chip_text, r.todo, &r.chip_tip, z, hot || on)))
+        .when(r.notes > 0 && r.unsaved.is_empty(), |d| d.child(meta_chip(format!("mm-note-{tag}-{}", r.id), "note", &format!("{} {}", r.notes, if r.notes == 1 { "note" } else { "notes" }), 0, "", z, hot || on))));
     let id = r.id.clone();
     let mut d = div().id(SharedString::from(format!("mm-{tag}-{}", r.id))).absolute().left(px(r.x * z)).top(px(top)).w(T::MINDMAP_NODE * z)
         .flex().flex_col().gap(T::SP_6 * z).px(T::SP_10 * z + px(1.)).py(T::SP_8 * z).rounded(T::R_BUBBLE * z)
@@ -107,7 +116,7 @@ fn card(r: &Row, mode: Mode, z: f32, edit: Option<&Entity<w::TextareaState>>, ho
         .when(strong, |d| d.border_2()).when(!strong, |d| d.border_1()).border_color(border)
         // Hovered: the map knows (an idea at rest has no handlers of its own).
         .when(!strong && !r.linked && !r.root && !r.scoped && hot, |d| d.border_color(T::accent()))
-        .when(r.pending, |d| d.border_dashed().border_color(T::text_muted()))
+        .when(r.pending && r.unsaved.is_empty(), |d| d.border_dashed().border_color(T::text_muted()))
         .when(r.lifted || r.dim, |d| d.opacity(T::MINDMAP_O_FAINT))
         .when(r.flash || r.target, |d| d.shadow(glow())).when(on && !(r.flash || r.target), |d| d.shadow(lift()))
         // A root opened up keeps its tint over the card it covers.
@@ -631,7 +640,7 @@ fn margin_now(fast: bool, vw: f32, vh: f32) -> (f32, f32) { if fast { (0., 0.) }
 /// What the pointer is on: an idea, its fold button, an "add idea" box (its
 /// row, its idea).
 #[derive(Clone, PartialEq, Debug)]
-enum Hot { Node(String), Fold(String), Ghost(String, String) }
+enum Hot { Node(String), Fold(String), Ghost(String, String), Retry(String) }
 
 impl MapView {
     /// What is under a window point (the map's own hit test: the ideas at
@@ -654,7 +663,7 @@ impl MapView {
     /// cut opens up over itself (as its hover did).
     fn set_hot(&mut self, h: Option<Hot>, window: &mut Window, cx: &mut Context<Self>) {
         if h == self.hot { return; }
-        let idea = |h: &Option<Hot>| match h { Some(Hot::Node(i)) | Some(Hot::Fold(i)) => Some(i.clone()), _ => None };
+        let idea = |h: &Option<Hot>| match h { Some(Hot::Node(i)) | Some(Hot::Fold(i)) | Some(Hot::Retry(i)) => Some(i.clone()), _ => None };
         let (was, now) = (idea(&self.hot), idea(&h));
         self.hot = h;
         cx.notify();
@@ -669,6 +678,10 @@ impl MapView {
         if let Some(r) = now.and_then(|n| rows.iter().find(|r| r.id == n)) { let c = clamped(&r.text, z, window); super::hover(r, true, c, cx); }
     }
 }
+
+/// The tag of an idea whose words are not saved, and about how wide it is (unscaled: its hit test).
+pub(super) const UNSAVED: &str = "Not saved";
+const UNSAVED_W: f32 = 76.;
 
 /// What is under a window point, by the map's store and pan (the map's
 /// own hit test: the ideas at rest have no handlers). The last drawn is on top.
@@ -685,7 +698,12 @@ fn hit_in(s: &M, p: &Pan, at: Point<Pixels>) -> Option<Hot> {
                     let (fx, fs, cy) = (r.x + nw - f32::from(T::SP_10), f32::from(T::SP_16 + T::SP_2), top + r.h / 2.);
                     if ux >= fx && ux <= fx + fs && uy >= cy - fs / 2. && uy <= cy + fs / 2. { return Some(Hot::Fold(r.id.clone())); }
                 }
-                if ux >= r.x && ux <= r.x + nw && uy >= top && uy <= top + r.h { return Some(Hot::Node(r.id.clone())); }
+                if ux >= r.x && ux <= r.x + nw && uy >= top && uy <= top + r.h {
+                    // "Not saved" is the first of its chips, along the bottom.
+                    let (tx, ty) = (r.x + f32::from(T::SP_10), top + r.h - f32::from(T::SP_8 + T::SP_16));
+                    if !r.unsaved.is_empty() && uy >= ty && ux >= tx && ux <= tx + UNSAVED_W { return Some(Hot::Retry(r.id.clone())); }
+                    return Some(Hot::Node(r.id.clone()));
+                }
             }
             "ghost" if !r.hidden => {
                 let (top, h) = (r.y - r.h / 2., r.h.max(f32::from(T::SP_40)));
@@ -706,7 +724,7 @@ pub(super) fn hit_name(x: f32, y: f32, cx: &App) -> String {
 }
 
 fn hot_name(h: &Option<Hot>) -> String {
-    match h { Some(Hot::Node(i)) => format!("node:{i}"), Some(Hot::Fold(i)) => format!("fold:{i}"), Some(Hot::Ghost(g, _)) => format!("ghost:{g}"), None => "none".into() }
+    match h { Some(Hot::Node(i)) => format!("node:{i}"), Some(Hot::Fold(i)) => format!("fold:{i}"), Some(Hot::Ghost(g, _)) => format!("ghost:{g}"), Some(Hot::Retry(i)) => format!("retry:{i}"), None => "none".into() }
 }
 
 /// The links as paths at the map's origin, for one zoom, by their end points.
@@ -794,7 +812,7 @@ impl MapContent {
             match r.kind {
                 "node" => {
                     drawn.push(r.id.clone());
-                    let (h, f) = match &self.hot { Some(Hot::Node(i)) if *i == r.id => (true, false), Some(Hot::Fold(i)) if *i == r.id => (true, true), _ => (false, false) };
+                    let (h, f) = match &self.hot { Some(Hot::Node(i)) | Some(Hot::Retry(i)) if *i == r.id => (true, false), Some(Hot::Fold(i)) if *i == r.id => (true, true), _ => (false, false) };
                     if !h && !s.all_div {
                         let k = super::idea_el::key(r, z);
                         let cached = self.ideas.borrow().get(&r.id).filter(|(kk, _)| *kk == k).map(|(_, d)| d.clone());
@@ -919,6 +937,7 @@ impl Render for MapView {
                 match h {
                     Some(Hot::Node(id)) => super::node_up(&id, e.click_count, window, cx),
                     Some(Hot::Fold(id)) if pressed == Some(Hot::Fold(id.clone())) => { super::act("toggle", &id, window, cx); super::pointer_up(window, cx) }
+                    Some(Hot::Retry(id)) if pressed == Some(Hot::Retry(id.clone())) => { super::act("retry", &id, window, cx); super::pointer_up(window, cx) }
                     Some(Hot::Ghost(g, parent)) if pressed == Some(Hot::Ghost(g.clone(), parent.clone())) => { super::act("ghost", &parent, window, cx); super::pointer_up(window, cx) }
                     _ => super::pointer_up(window, cx),
                 }

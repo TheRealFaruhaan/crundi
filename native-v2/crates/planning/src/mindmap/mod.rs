@@ -19,6 +19,9 @@ pub(crate) mod tree;
 pub(crate) mod help;
 mod draw;
 mod idea_el;
+mod save;
+#[cfg(test)]
+pub(crate) mod testkit;
 
 use crate::util::{after, enc, in_window, truthy};
 use crundi_core::live::Event;
@@ -27,9 +30,8 @@ use crundi_widgets as w;
 use gpui::*;
 use serde_json::{json, Value};
 use std::{collections::{HashMap, HashSet, VecDeque}, sync::Arc, time::{Duration, Instant}};
+use save::{Kept, Turn};
 use tree::{Draft, DropAt, Kind, Layout, Node, Target};
-
-struct Save { tmp: String, text: String, parent: Option<String> }
 
 /// A box on the canvas as drawn (the Slint client's PlanningMmNode): `kind`
 /// "node", "ghost" (the "add idea" under `parent`), "draft" or "drop"; `x`
@@ -47,6 +49,8 @@ pub(crate) struct Row {
     linked: bool,
     scoped: bool,
     pending: bool,
+    /// Why its words are not saved ("" for none): the "Not saved" tag's title.
+    unsaved: String,
     chip: String,
     chip_text: String,
     chip_tip: String,
@@ -130,8 +134,12 @@ pub struct M {
     saving: usize,
     reload_wanted: bool,
     tmp_seq: u64,
-    real_id: HashMap<String, String>,
-    queue: VecDeque<Save>,
+    /// The new ideas (their temporary ids) waiting for their turn.
+    queue: VecDeque<String>,
+    /// Words the server refused for the ideas it has, by id.
+    kept: HashMap<String, Kept>,
+    /// How many times each idea's words were sent (a late answer to older ones says nothing).
+    sent: HashMap<String, u64>,
     busy: bool,
     load_gen: u64,
     relayout: bool,
@@ -180,6 +188,10 @@ pub struct M {
     detail: Option<String>,
     d_open: bool,
     d_editing: bool,
+    /// Its Save is on its way.
+    d_saving: bool,
+    /// Bumped as it opens (a late answer is about the one before).
+    d_gen: u64,
     d_title: String,
     d_link_kind: String,
     d_link_main: String,
@@ -416,7 +428,7 @@ pub fn on_signed_in(_: &Stores, cx: &mut App) { if visible(cx) { load(cx); } }
 pub fn on_signed_out(_: &Stores, cx: &mut App) {
     with(cx, |s| {
         s.nodes.clear(); s.loaded = false; s.draft = None; s.edit = None; s.sel.clear(); s.anchor.clear(); s.drop = None; s.target = None;
-        s.queue.clear(); s.saving = 0; s.busy = false; s.detail = None; s.heights.clear(); s.zoom_init = false; s.pics.clear();
+        s.queue.clear(); s.kept.clear(); s.sent.clear(); s.saving = 0; s.busy = false; s.detail = None; s.heights.clear(); s.zoom_init = false; s.pics.clear();
         s.state = "loading".into(); s.d_open = false; s.l_open = false; s.h_shown = false; s.load_gen = 0;
         s.draft_on = false; s.edit_on = false; s.hover = None; s.ring_on = false; s.drag_id.clear(); s.rows.clear(); s.press = None;
     });
@@ -440,6 +452,8 @@ fn load_from(path: &str, cx: &mut App) {
         if with(cx, |s| s.load_gen != g_) { return; }
         if with(cx, |s| { if s.saving > 0 { s.reload_wanted = true; true } else { false } }) { return; }
         match r {
+            // Words not saved are on no server: the map they are on stays.
+            r if with(cx, |s| s.loaded && s.nodes.iter().any(|n| !n.unsaved.is_empty())) && !r.as_ref().is_ok_and(|v| truthy(&v["ok"])) => {}
             Err(e) => {
                 with(cx, |s| { s.loaded = false; s.error = format!("Failed to load mindmap: {e}"); s.state = "error".into(); });
                 redraw(cx);
@@ -447,7 +461,7 @@ fn load_from(path: &str, cx: &mut App) {
             Ok(v) => {
                 let nodes = if truthy(&v["ok"]) { tree::parse(&v) } else { vec![] };
                 with(cx, |s| {
-                    s.nodes = nodes;
+                    s.nodes = save::over(nodes, &s.nodes, &mut s.kept);
                     s.loaded = true;
                     if let Some(e) = s.edit.clone() { if !s.nodes.iter().any(|n| n.id == e) { s.edit = None; } }
                     if s.edit.is_none() { s.edit_on = false; }
@@ -457,6 +471,16 @@ fn load_from(path: &str, cx: &mut App) {
         }
     });
 }
+
+/// POST /api/mindmap: its answer, or why it was refused.
+fn ask(payload: Value, cx: &mut App, then: impl FnOnce(Result<Value, String>, &mut Window, &mut App) + 'static) {
+    crundi_shell::call(cx, move |api| api.post("/api/mindmap", &payload), move |r, cx| {
+        let r = r.and_then(|v| if truthy(&v["ok"]) { Ok(v) } else { let e = s_of(&v, "error"); Err(if e.is_empty() { "the server did not say why".into() } else { e }) });
+        in_window(cx, move |window, cx| then(r, window, cx));
+    });
+}
+
+fn not_saved(why: &str, window: &mut Window, cx: &mut App) { toast_error(window, cx, &format!("Could not save the idea: {why}")); }
 
 /// POST /api/mindmap; a refusal says so in a toast (mindmapPost).
 fn post(payload: Value, cx: &mut App, then: impl FnOnce(Value, &mut Window, &mut App) + 'static) {
@@ -517,6 +541,7 @@ fn row_of(p: &tree::Placed, s: &M, q: &str, names: &HashMap<String, String>) -> 
         r.linked = n.linked;
         r.scoped = !n.linked && !n.project.is_empty();
         r.pending = n.pending;
+        r.unsaved = n.unsaved.clone();
         r.chip = c; r.chip_text = ct; r.chip_tip = tip; r.todo = todo;
         r.notes = n.notes.len();
         if !q.is_empty() { let hit = tree::matches(n, q); r.hit = hit; r.dim = !hit; }
@@ -534,7 +559,7 @@ fn render(window: &mut Window, cx: &mut App) {
     // words; the drawn ones correct it as they paint: `measured`).
     let todo: Vec<(String, String, u8, u64)> = with(cx, |s| s.nodes.iter().filter_map(|n| {
         let inherited = !n.linked && n.project.is_empty() && !n.eff.is_empty();
-        let chips = if inherited { 2 } else if n.linked || !n.project.is_empty() || !n.notes.is_empty() { 1 } else { 0 };
+        let chips = if inherited { 2 } else if n.linked || !n.project.is_empty() || !n.notes.is_empty() || !n.unsaved.is_empty() { 1 } else { 0 };
         let sig = { use std::hash::{Hash, Hasher}; let mut h = std::collections::hash_map::DefaultHasher::new(); n.text.hash(&mut h); chips.hash(&mut h); h.finish() };
         (s.est_sig.get(&n.id) != Some(&sig)).then(|| (n.id.clone(), n.text.clone(), chips, sig))
     }).collect());
@@ -640,6 +665,7 @@ fn act(a: &str, id: &str, window: &mut Window, cx: &mut App) {
         "media" => media_modal(window, cx),
         "help" => open_help(window, cx),
         "toggle" => { with(cx, |s| if !s.collapsed.remove(id) { s.collapsed.insert(id.to_string()); }); render(window, cx); }
+        "retry" => retry(id, window, cx),
         "ghost" => start_draft(Some(id.to_string()), None, window, cx),
         "chip" => { with(cx, |s| if !s.hidden.remove(id) { s.hidden.insert(id.to_string()); }); render(window, cx); }
         "chip-all" => { with(cx, |s| s.hidden.clear()); render(window, cx); }
@@ -728,7 +754,7 @@ fn disarm_now(cx: &mut App) { with(cx, |s| { disarm(s); s.ring_warn = false; s.r
 fn delete_key(window: &mut Window, cx: &mut App) {
     let id = with(cx, |s| s.sel.clone());
     let Some(n) = with(cx, |s| s.nodes.iter().find(|x| x.id == id).cloned()) else { return };
-    if n.pending || with(cx, |s| s.lay.get(&id).is_none()) { return; }
+    if on_its_way(&n) || with(cx, |s| s.lay.get(&id).is_none()) { return; }
     let gone = with(cx, |s| tree::subtree(&s.nodes, &id));
     if with(cx, |s| s.del_armed != id) {
         disarm_now(cx);
@@ -750,8 +776,13 @@ fn delete_key(window: &mut Window, cx: &mut App) {
     render(window, cx);
     let sel = with(cx, |s| s.sel.clone());
     select(&sel, true, window, cx);
-    post(json!({ "action": "deleteNode", "id": id }), cx, |_, _, cx| load(cx));
+    // (One that was not saved is on no server.)
+    if !n.pending { post(json!({ "action": "deleteNode", "id": id }), cx, |_, _, cx| load(cx)); }
 }
+
+/// A new idea being sent: nothing can be done to it until the answer. (One
+/// that was refused can be changed or deleted, and nothing else.)
+fn on_its_way(n: &Node) -> bool { n.pending && n.unsaved.is_empty() }
 
 /// A key as the map reads it: GPUI's name (and the driver's raw characters).
 pub(crate) struct Key<'a> { pub key: &'a str, pub ctrl: bool, pub shift: bool, pub alt: bool }
@@ -804,7 +835,8 @@ fn map_key(k: &Key, window: &mut Window, cx: &mut App) -> bool {
     if k.ctrl && !k.alt && (k.plus() || k.minus()) { zoom_step(k.plus(), window, cx); return true; }
     if edit || draft || sel.is_empty() || k.alt { return false; }
     let Some(n) = with(cx, |s| s.nodes.iter().find(|x| x.id == sel).cloned()) else { return false };
-    if n.pending || with(cx, |s| s.lay.get(&sel).is_none()) { return false; }
+    if on_its_way(&n) || with(cx, |s| s.lay.get(&sel).is_none()) { return false; }
+    if n.pending && !(k.ret() && !k.shift && !k.ctrl) { return false; }
     if k.ret() && k.ctrl { start_draft(n.parent.clone(), Some(n.id.clone()), window, cx); return true; }
     if k.ctrl { return false; }
     if k.ret() && !k.shift { start_edit(&n.id, window, cx); return true; }
@@ -908,45 +940,57 @@ fn draft_commit(mode: &str, window: &mut Window, cx: &mut App) {
             _ => Draft { parent: dr.parent.clone(), after: Some(tmp.clone()) },
         });
         s.saving += 1;
-        s.queue.push_back(Save { tmp, text, parent: dr.parent.clone() });
+        s.queue.push_back(tmp);
         s.ui.as_ref().map(|u| u.draft.clone())
     });
     set_area(e, "", window, cx);
     render(window, cx);
     focus_draft(window, cx);
-    pump(cx);
+    pump(window, cx);
 }
 
-/// Send the next idea in the queue, one at a time.
-fn pump(cx: &mut App) {
+/// Send the next idea in the queue, one at a time. One that is not taken stays
+/// on the map as "Not saved", with whatever was hung under it.
+fn pump(window: &mut Window, cx: &mut App) {
     if with(cx, |s| s.busy) { return; }
-    let Some(sv) = with(cx, |s| { let x = s.queue.pop_front(); if x.is_some() { s.busy = true; } x }) else { return };
-    let parent = with(cx, |s| sv.parent.as_ref().map(|i| s.real_id.get(i).cloned().unwrap_or_else(|| i.clone())));
-    let mut body = json!({ "action": "addNode", "text": sv.text });
-    if let Some(p) = &parent { body["parentId"] = json!(p); }
-    post(body, cx, move |d, window, cx| {
-        let new_id = if truthy(&d["ok"]) { s_of(&d["node"], "id") } else { String::new() };
-        if new_id.is_empty() {
-            // Not saved (the toast said why): off the map, with anything hung under it.
-            with(cx, |s| {
-                let gone = tree::subtree(&s.nodes, &sv.tmp);
-                s.nodes.retain(|n| !gone.contains(&n.id));
-                s.queue.retain(|q| !gone.contains(&q.tmp));
-                if let Some(dr) = &s.draft { if dr.parent.as_ref().is_some_and(|p| gone.contains(p)) || dr.after.as_ref().is_some_and(|a| gone.contains(a)) { s.draft = None; } }
-            });
-            saved_one(window, cx);
-            return;
+    let mut skipped = false;
+    let next = loop {
+        let Some(tmp) = with(cx, |s| s.queue.pop_front()) else { break None };
+        match with(cx, |s| save::turn(&s.nodes, &tmp)) {
+            Turn::Send { text, parent } => break Some((tmp, text, parent)),
+            Turn::Above => with(cx, |s| refuse(s, &tmp, save::ABOVE)),
+            Turn::Gone => {}
         }
+        with(cx, |s| s.saving = s.saving.saturating_sub(1));
+        skipped = true;
+    };
+    if skipped { render(window, cx); }
+    let Some((tmp, text, parent)) = next else {
+        if skipped && with(cx, |s| s.saving == 0) { all_sent(cx); }
+        return;
+    };
+    with(cx, |s| s.busy = true);
+    let mut body = json!({ "action": "addNode", "text": text });
+    if let Some(p) = &parent { body["parentId"] = json!(p); }
+    ask(body, cx, move |d, window, cx| {
+        let made = d.and_then(|d| { let id = s_of(&d["node"], "id"); if id.is_empty() { Err("the server did not say why".to_string()) } else { Ok(id) } });
+        let new_id = match made {
+            Ok(id) => id,
+            Err(why) => {
+                with(cx, |s| refuse(s, &tmp, &why));
+                not_saved(&why, window, cx);
+                saved_one(window, cx);
+                return;
+            }
+        };
         // A new idea is added at the end of its level: if it belongs earlier, move it there.
         let (at, last) = with(cx, |s| {
-            let sibs: Vec<&Node> = s.nodes.iter().filter(|n| n.parent == sv.parent).collect();
-            (sibs.iter().position(|n| n.id == sv.tmp), sibs.len())
+            let i = s.nodes.iter().filter(|n| n.parent == parent).position(|n| n.id == tmp).unwrap_or(usize::MAX);
+            save::place(&s.nodes, &tmp, parent.as_deref(), i)
         });
-        let tmp = sv.tmp.clone();
         let nid = new_id.clone();
         let finish = move |window: &mut Window, cx: &mut App| {
             with(cx, |s| {
-                s.real_id.insert(tmp.clone(), nid.clone());
                 for n in s.nodes.iter_mut() {
                     if n.id == tmp { n.id = nid.clone(); n.pending = false; }
                     if n.parent.as_deref() == Some(tmp.as_str()) { n.parent = Some(nid.clone()); }
@@ -955,28 +999,74 @@ fn pump(cx: &mut App) {
                     if dr.parent.as_deref() == Some(tmp.as_str()) { dr.parent = Some(nid.clone()); }
                     if dr.after.as_deref() == Some(tmp.as_str()) { dr.after = Some(nid.clone()); }
                 }
-                for q in s.queue.iter_mut() { if q.parent.as_deref() == Some(tmp.as_str()) { q.parent = Some(nid.clone()); } }
                 if s.sel == tmp { s.sel = nid.clone(); }
                 if s.anchor == tmp { s.anchor = nid.clone(); }
                 if let Some(h) = s.heights.remove(&tmp) { s.heights.insert(nid.clone(), h); }
             });
             saved_one(window, cx);
         };
-        match at {
-            Some(i) if i + 1 < last => {
-                let mut mv = json!({ "action": "moveNode", "id": new_id, "index": i });
-                mv["parentId"] = parent.map(Value::String).unwrap_or(Value::Null);
-                post(mv, cx, move |_, window, cx| finish(window, cx));
-            }
-            _ => finish(window, cx),
-        }
+        if at < last { post(json!({ "action": "moveNode", "id": new_id, "parentId": parent, "index": at }), cx, move |_, window, cx| finish(window, cx)); }
+        else { finish(window, cx); }
     });
 }
 
 fn saved_one(window: &mut Window, cx: &mut App) {
     let done = with(cx, |s| { s.busy = false; s.saving = s.saving.saturating_sub(1); s.saving == 0 });
     render(window, cx);
-    if done { with(cx, |s| s.reload_wanted = false); load(cx); } else { pump(cx); }
+    if done { all_sent(cx); } else { pump(window, cx); }
+}
+
+/// Nothing is on its way: the server's own copy of the map.
+fn all_sent(cx: &mut App) { with(cx, |s| s.reload_wanted = false); load(cx); }
+
+fn refuse(s: &mut M, id: &str, why: &str) { if let Some(n) = s.nodes.iter_mut().find(|n| n.id == id) { n.unsaved = why.to_string(); } }
+
+/// Every new idea that was refused, sent again in order.
+fn resend(window: &mut Window, cx: &mut App) {
+    with(cx, |s| for id in save::again(&s.nodes) {
+        refuse(s, &id, "");
+        s.saving += 1;
+        s.queue.push_back(id);
+    });
+    render(window, cx);
+    pump(window, cx);
+}
+
+/// A press on "Not saved": its words once more.
+fn retry(id: &str, window: &mut Window, cx: &mut App) {
+    let Some(n) = with(cx, |s| s.nodes.iter().find(|n| n.id == id).cloned()).filter(|n| !n.unsaved.is_empty()) else { return };
+    if n.pending { resend(window, cx); } else { save_text(id, &n.text, window, cx); }
+}
+
+/// An idea's words, saved. Refused, they stay on the map as "Not saved", and
+/// a load lays them over what the server has.
+fn save_text(id: &str, text: &str, window: &mut Window, cx: &mut App) {
+    let (id, text) = (id.to_string(), text.to_string());
+    let turn = with(cx, |s| {
+        refuse(s, &id, "");
+        if let Some(n) = s.nodes.iter_mut().find(|n| n.id == id) { n.text = text.clone(); }
+        if let Some(k) = s.kept.get_mut(&id) { k.text = text.clone(); }
+        let t = s.sent.entry(id.clone()).or_default();
+        *t += 1;
+        *t
+    });
+    render(window, cx);
+    ask(json!({ "action": "updateNode", "id": id, "text": text }), cx, move |r, window, cx| {
+        if with(cx, |s| s.sent.get(&id) != Some(&turn)) { return; }
+        match r {
+            Ok(_) => { with(cx, |s| s.kept.remove(&id)); }
+            Err(why) => {
+                with(cx, |s| if let Some(n) = s.nodes.iter_mut().find(|n| n.id == id) {
+                    n.text = text.clone();
+                    n.unsaved = why.clone();
+                    s.kept.insert(id.clone(), Kept { text, why: why.clone() });
+                });
+                render(window, cx);
+                not_saved(&why, window, cx);
+            }
+        }
+        load(cx);
+    });
 }
 
 // ─── Editing an idea in place ───
@@ -984,7 +1074,7 @@ fn saved_one(window: &mut Window, cx: &mut App) {
 fn start_edit(id: &str, window: &mut Window, cx: &mut App) {
     if with(cx, |s| s.edit.is_some()) { finish_edit(true, window, cx); }
     let Some(n) = with(cx, |s| s.nodes.iter().find(|x| x.id == id).cloned()) else { return };
-    if n.pending { return; }
+    if on_its_way(&n) { return; }
     let e = with(cx, |s| {
         s.draft = None; s.sel = id.to_string(); s.anchor = id.to_string(); s.edit = Some(id.to_string()); s.edit_gen += 1; s.hover = None;
         s.ui.as_ref().map(|u| u.edit.clone())
@@ -996,17 +1086,22 @@ fn start_edit(id: &str, window: &mut Window, cx: &mut App) {
     redraw(cx);
 }
 
-/// Save (or not) the idea being edited; Escape puts the old words back.
+/// Save (or not) the idea being edited; Escape puts the old words back (the
+/// server's, where the ones before were not saved).
 fn finish_edit(save: bool, window: &mut Window, cx: &mut App) {
     let Some(id) = with(cx, |s| s.edit.take()) else { return };
     let text = edit_text(cx).trim().to_string();
     with(cx, |s| { s.edit_on = false; s.edit_node = None; });
     focus_canvas(window, cx);
-    let cur = with(cx, |s| s.nodes.iter().find(|n| n.id == id).map(|n| n.text.clone()));
-    if !save || cur.is_none() || text.is_empty() || cur.as_deref() == Some(text.as_str()) { render(window, cx); return; }
-    with(cx, |s| if let Some(n) = s.nodes.iter_mut().find(|n| n.id == id) { n.text = text.clone(); });
-    render(window, cx);
-    post(json!({ "action": "updateNode", "id": id, "text": text }), cx, |_, _, cx| load(cx));
+    let Some(n) = with(cx, |s| s.nodes.iter().find(|n| n.id == id).cloned()) else { render(window, cx); return };
+    if !save || text.is_empty() || (n.text == text && n.unsaved.is_empty()) {
+        if !save && with(cx, |s| s.kept.remove(&id)).is_some() { load(cx); }
+        render(window, cx);
+        return;
+    }
+    if !n.pending { save_text(&id, &text, window, cx); return; }
+    with(cx, |s| if let Some(n) = s.nodes.iter_mut().find(|n| n.id == id) { n.text = text; });
+    resend(window, cx);
 }
 
 fn edit_key(k: &Key, window: &mut Window, cx: &mut App) -> bool {
@@ -1071,6 +1166,8 @@ fn node_click(id: &str, clicks: usize, window: &mut Window, cx: &mut App) {
     let g_ = with(cx, |s| { s.click_gen += 1; s.click_gen });
     if clicks >= 2 {
         if with(cx, |s| s.edit.is_some()) { finish_edit(true, window, cx); }
+        // (One not saved yet has no details: its words are all there is.)
+        if with(cx, |s| s.nodes.iter().any(|n| n.id == id && n.pending)) { start_edit(id, window, cx); return; }
         if with(cx, |s| !s.d_open) { open_detail(id, window, cx); }
         return;
     }
@@ -1185,6 +1282,11 @@ fn drag_move(x: f32, y: f32, cx: &mut App) {
     if id.is_empty() { return; }
     let nw = dims().node;
     let t = with(cx, |s| tree::drop_target(&s.nodes, &s.lay, nw, &id, x, y));
+    // Under an idea that is not saved there is nowhere for the server to put it.
+    let t = match &t {
+        Target::Child(p) | Target::Sib(Some(p), _) if with(cx, |s| s.nodes.iter().any(|n| n.id == *p && n.pending)) => Target::Back,
+        _ => t,
+    };
     let (target, show) = match t {
         Target::Stay => return,
         Target::Back => (None, None),
@@ -1222,12 +1324,13 @@ fn drag_end(commit: bool, window: &mut Window, cx: &mut App) {
     let Some(t) = t.filter(|_| commit && !id.is_empty()) else { render(window, cx); return };
     // Put it there at once, then tell the server and take its word.
     let (parent, index) = match &t { Target::Root => (None, None), Target::Child(p) => (Some(p.clone()), None), Target::Sib(p, i) => (p.clone(), Some(*i)), _ => { render(window, cx); return; } };
+    let place = with(cx, |s| index.map(|i| save::place(&s.nodes, &id, parent.as_deref(), i).0));
     with(cx, |s| {
         if tree::apply_move(&mut s.nodes, &id, parent.as_deref(), index) { if let Some(p) = &parent { s.collapsed.remove(p); } }
     });
     render(window, cx);
     let mut body = json!({ "action": "moveNode", "id": id, "parentId": parent });
-    if let Some(i) = index { body["index"] = json!(i); }
+    if let Some(i) = place { body["index"] = json!(i); }
     post(body, cx, |_, _, cx| load(cx));
 }
 
@@ -1252,7 +1355,7 @@ fn node_media(id: &str, window: &mut Window, cx: &mut App) {
 fn open_detail(id: &str, window: &mut Window, cx: &mut App) {
     if with(cx, |s| !s.nodes.iter().any(|n| n.id == id)) { return; }
     let f = with(cx, |s| {
-        s.detail = Some(id.to_string()); s.d_media.clear(); s.d_thumbs.clear(); s.d_editing = false; s.d_open = true; s.hover = None;
+        s.detail = Some(id.to_string()); s.d_media.clear(); s.d_thumbs.clear(); s.d_editing = false; s.d_saving = false; s.d_gen += 1; s.d_open = true; s.hover = None;
         s.ui.as_ref().map(|u| u.d_focus.clone())
     });
     draw::open_dialog(draw::Dlg::Detail, window, cx);
@@ -1392,7 +1495,24 @@ fn d_act(a: &str, window: &mut Window, cx: &mut App) {
             let text = with(cx, |s| s.ui.as_ref().map(|u| u.d_text.clone())).map(|e| e.read(cx).value().to_string()).unwrap_or_default().trim().to_string();
             if text.is_empty() { toast_error(window, cx, "Idea text is required"); return; }
             let notes: Vec<String> = with(cx, |s| s.d_notes.iter().map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect());
-            post(json!({ "action": "updateNode", "id": id, "text": text, "notes": notes }), cx, |_, window, cx| { close_detail(window, cx); load(cx); });
+            // It closes once the server has it; refused, everything typed is still here.
+            let Some(now) = with(cx, |s| (!std::mem::replace(&mut s.d_saving, true)).then_some(s.d_gen)) else { return };
+            ask(json!({ "action": "updateNode", "id": id, "text": text, "notes": notes }), cx, move |r, window, cx| {
+                let here = with(cx, |s| { let here = s.d_open && s.d_gen == now; if here { s.d_saving = false; } here });
+                match r {
+                    Err(why) => not_saved(&why, window, cx),
+                    Ok(_) => {
+                        with(cx, |s| {
+                            s.kept.remove(&id);
+                            *s.sent.entry(id.clone()).or_default() += 1;
+                            if let Some(n) = s.nodes.iter_mut().find(|n| n.id == id) { n.text = text; n.notes = notes; n.unsaved.clear(); }
+                        });
+                        if here { close_detail(window, cx); }
+                        render(window, cx);
+                        load(cx);
+                    }
+                }
+            });
         }
         "child" => { close_detail(window, cx); start_draft(Some(id), None, window, cx); }
         "link" => {
@@ -1405,7 +1525,12 @@ fn d_act(a: &str, window: &mut Window, cx: &mut App) {
         "delete" => {
             close_detail(window, cx);
             w::confirm(window, cx, w::Confirm { title: "".into(), message: "Delete this idea and all its sub-ideas?".into(), ok: "Delete".into(), danger: true }, move |_, cx| {
-                post(json!({ "action": "deleteNode", "id": id }), cx, |_, _, cx| load(cx));
+                let gone = id.clone();
+                post(json!({ "action": "deleteNode", "id": id }), cx, move |d, _, cx| {
+                    // What was under it and not saved goes with it.
+                    if truthy(&d["ok"]) { with(cx, |s| { let g = tree::subtree(&s.nodes, &gone); s.nodes.retain(|n| !g.contains(&n.id)); }); }
+                    load(cx);
+                });
             });
         }
         _ => {}
@@ -1570,7 +1695,7 @@ pub fn flash_node(id: &str, open: bool, window: &mut Window, cx: &mut App) {
 fn row_json(r: &Row) -> Value {
     // Key by key (one json! of all of them reaches the macro's recursion limit).
     let pairs: Vec<(&str, Value)> = vec![("id", json!(r.id)), ("kind", json!(r.kind)), ("parent", json!(r.parent)), ("x", json!(r.x)), ("y", json!(r.y)), ("h", json!(r.h)),
-        ("text", json!(r.text)), ("root", json!(r.root)), ("linked", json!(r.linked)), ("scoped", json!(r.scoped)), ("pending", json!(r.pending)),
+        ("text", json!(r.text)), ("root", json!(r.root)), ("linked", json!(r.linked)), ("scoped", json!(r.scoped)), ("pending", json!(r.pending)), ("unsaved", json!(r.unsaved)),
         ("chip", json!(r.chip)), ("chipText", json!(r.chip_text)), ("todo", json!(r.todo)), ("notes", json!(r.notes)), ("kids", json!(r.kids)), ("collapsed", json!(r.collapsed)),
         ("hit", json!(r.hit)), ("dim", json!(r.dim)), ("hidden", json!(r.hidden)), ("lifted", json!(r.lifted)), ("target", json!(r.target)), ("flash", json!(r.flash))];
     Value::Object(pairs.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
@@ -1670,4 +1795,149 @@ pub fn state(_: &Stores, _window: &mut Window, cx: &mut App) -> Value {
     put("drags", json!(s.drags));
     put("lastPress", s.last_press.borrow().as_ref().map(|(x, y, h)| json!({ "x": x, "y": y, "hit": h })).unwrap_or(Value::Null));
     Value::Object(m)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{d_act, draft_commit, end_draft, ensure, finish_edit, init, load, open_detail, set_area, start_draft, start_edit, state, testkit, with};
+    use gpui::{App, TestAppContext, VisualTestContext, Window};
+    use serde_json::{json, Value};
+    use std::sync::{atomic::{AtomicBool, Ordering}, Arc, Mutex};
+
+    /// A mind map's server with one idea (Trip); while `no` is set it refuses every change.
+    fn server() -> (testkit::Fake, Arc<AtomicBool>) {
+        let no = Arc::new(AtomicBool::new(true));
+        let (stop, nodes) = (no.clone(), Mutex::new(vec![json!({ "id": "trip", "text": "Trip", "parentId": null, "notes": [] })]));
+        let f = testkit::Fake::start(move |path, body| {
+            let mut nodes = nodes.lock().unwrap();
+            if path != "/api/mindmap" { return json!({ "ok": true }); }
+            if body.is_null() { return json!({ "ok": true, "mindmap": { "nodes": *nodes } }); }
+            if stop.load(Ordering::SeqCst) { return json!({ "ok": false, "error": "The disk is full" }); }
+            match body["action"].as_str() {
+                Some("addNode") => {
+                    let up = body["parentId"].as_str();
+                    if up.is_some_and(|u| !nodes.iter().any(|n| n["id"] == u)) { return json!({ "ok": false, "error": "Parent node not found" }); }
+                    let n = json!({ "id": format!("n{}", nodes.len()), "text": body["text"], "parentId": up, "notes": [] });
+                    nodes.push(n.clone());
+                    json!({ "ok": true, "node": n })
+                }
+                Some("updateNode") => {
+                    if let Some(n) = nodes.iter_mut().find(|n| n["id"] == body["id"]) { n["text"] = body["text"].clone(); if !body["notes"].is_null() { n["notes"] = body["notes"].clone(); } }
+                    json!({ "ok": true })
+                }
+                _ => json!({ "ok": true }),
+            }
+        });
+        (f, no)
+    }
+    fn open<'a>(cx: &'a mut TestAppContext, f: &testkit::Fake) -> &'a mut VisualTestContext {
+        let cx = testkit::window(cx, f);
+        cx.update(|window, cx| { init(cx); ensure(window, cx); load(cx); });
+        cx.run_until_parked();
+        cx
+    }
+    fn at(cx: &mut VisualTestContext, f: impl FnOnce(&mut Window, &mut App)) { cx.update(f); cx.run_until_parked(); }
+    fn st(cx: &mut VisualTestContext) -> Value { cx.update(|window, cx| { let s = crundi_shell::stores(cx); state(&s, window, cx) }) }
+    /// The ideas on the map: their words, their parent's words, and why they are not saved.
+    fn ideas(cx: &mut VisualTestContext) -> Vec<(String, String, String)> {
+        let nodes: Vec<Value> = st(cx)["nodes"].as_array().unwrap().iter().filter(|n| n["kind"] == "node").cloned().collect();
+        let words = |id: &Value| nodes.iter().find(|n| n["id"] == *id).and_then(|n| n["text"].as_str()).unwrap_or("").to_string();
+        nodes.iter().map(|n| (words(&n["id"]), words(&n["parent"]), n["unsaved"].as_str().unwrap_or("").to_string())).collect()
+    }
+    fn is(a: &str, b: &str, c: &str) -> (String, String, String) { (a.into(), b.into(), c.into()) }
+    fn write(area: fn(&super::Ui) -> &gpui::Entity<super::w::TextareaState>, text: &str, window: &mut Window, cx: &mut App) {
+        let e = with(cx, |s| s.ui.as_ref().map(|u| area(u).clone()));
+        set_area(e, text, window, cx);
+    }
+
+    // H10
+    #[gpui::test]
+    fn a_refused_idea_stays_with_everything_under_it(cx: &mut TestAppContext) {
+        let (f, no) = server();
+        let cx = open(cx, &f);
+        at(cx, |window, cx| {
+            start_draft(Some("trip".into()), None, window, cx);
+            write(|u| &u.draft, "Flights", window, cx);
+            draft_commit("nested", window, cx);
+            write(|u| &u.draft, "Window seat", window, cx);
+            draft_commit("next", window, cx);
+            end_draft(window, cx);
+        });
+        let kept = [is("Trip", "", ""), is("Flights", "Trip", "The disk is full"), is("Window seat", "Flights", "the idea above it is not saved")];
+        let sorted = |mut v: Vec<(String, String, String)>| { v.sort(); v };
+        assert_eq!(sorted(ideas(cx)), sorted(kept.to_vec()));
+        // A load does not take them away.
+        at(cx, |_, cx| load(cx));
+        assert_eq!(sorted(ideas(cx)), sorted(kept.to_vec()));
+        assert_eq!(st(cx)["saving"], 0);
+        // Written again, all of them are sent, the parent first.
+        no.store(false, Ordering::SeqCst);
+        let id = with_id("Flights", cx);
+        at(cx, |window, cx| { start_edit(&id, window, cx); write(|u| &u.edit, "Flights, both ways", window, cx); finish_edit(true, window, cx); });
+        assert_eq!(sorted(ideas(cx)), sorted(vec![is("Trip", "", ""), is("Flights, both ways", "Trip", ""), is("Window seat", "Flights, both ways", "")]));
+    }
+    fn with_id(text: &str, cx: &mut VisualTestContext) -> String { cx.update(|_, cx| with(cx, |s| s.nodes.iter().find(|n| n.text == text).map(|n| n.id.clone()))).unwrap_or_default() }
+
+    // H10
+    #[gpui::test]
+    fn a_refused_edit_is_kept(cx: &mut TestAppContext) {
+        let (f, no) = server();
+        let cx = open(cx, &f);
+        at(cx, |window, cx| { start_edit("trip", window, cx); write(|u| &u.edit, "Trip to Rome", window, cx); finish_edit(true, window, cx); });
+        assert_eq!(ideas(cx), [is("Trip to Rome", "", "The disk is full")]);
+        at(cx, |_, cx| load(cx));
+        assert_eq!(ideas(cx), [is("Trip to Rome", "", "The disk is full")], "a load does not take it away");
+        // The same words again are a second try, not nothing.
+        no.store(false, Ordering::SeqCst);
+        at(cx, |window, cx| { start_edit("trip", window, cx); finish_edit(true, window, cx); });
+        assert_eq!(ideas(cx), [is("Trip to Rome", "", "")]);
+        // Thrown away, the idea reads as the server has it.
+        no.store(true, Ordering::SeqCst);
+        at(cx, |window, cx| { start_edit("trip", window, cx); write(|u| &u.edit, "Trip to Oslo", window, cx); finish_edit(true, window, cx); });
+        at(cx, |window, cx| { start_edit("trip", window, cx); finish_edit(false, window, cx); });
+        assert_eq!(ideas(cx), [is("Trip to Rome", "", "")]);
+    }
+
+    // H10
+    #[gpui::test]
+    fn details_close_only_when_the_save_was_accepted(cx: &mut TestAppContext) {
+        let (f, no) = server();
+        let cx = open(cx, &f);
+        at(cx, |window, cx| {
+            open_detail("trip", window, cx);
+            d_act("edit", window, cx);
+            write(|u| &u.d_text, "A long trip", window, cx);
+            d_act("save", window, cx);
+        });
+        let d = st(cx)["detail"].clone();
+        assert_eq!((&d["editing"], &d["text"]), (&json!(true), &json!("A long trip")), "refused, it is as it was");
+        no.store(false, Ordering::SeqCst);
+        at(cx, |window, cx| d_act("save", window, cx));
+        assert!(st(cx)["detail"].is_null());
+        assert_eq!(ideas(cx), [is("A long trip", "", "")]);
+    }
+
+    // H10: the tag is drawn, and a press on it tries again.
+    #[gpui::test]
+    fn a_press_on_not_saved_tries_again(cx: &mut TestAppContext) {
+        let (f, no) = server();
+        let cx = open(cx, &f);
+        let view = cx.update(|window, cx| { let s = crundi_shell::stores(cx); super::tab(&s, window, cx) });
+        testkit::show(cx, view);
+        at(cx, |window, cx| { start_edit("trip", window, cx); write(|u| &u.edit, "Trip to Rome", window, cx); finish_edit(true, window, cx); });
+        let map = st(cx);
+        assert_eq!(map["drawn"], json!(["trip"]));
+        let b = map["nodes"][0]["box"].clone();
+        let n = |k: &str| b[k].as_f64().unwrap() as f32;
+        let tag = gpui::point(gpui::px(n("x") + 30.), gpui::px(n("y") + n("h") - 14.));
+        assert_eq!(cx.update(|_, cx| super::draw::hit_name(f32::from(tag.x), f32::from(tag.y), cx)), "retry:trip");
+        cx.simulate_click(tag, gpui::Modifiers::default());
+        cx.run_until_parked();
+        assert_eq!(ideas(cx), [is("Trip to Rome", "", "The disk is full")], "refused again");
+        no.store(false, Ordering::SeqCst);
+        cx.simulate_click(tag, gpui::Modifiers::default());
+        cx.run_until_parked();
+        assert_eq!(ideas(cx), [is("Trip to Rome", "", "")]);
+        assert_eq!(f.posts("/api/mindmap").len(), 3);
+    }
 }

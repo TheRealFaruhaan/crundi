@@ -263,6 +263,30 @@ pub fn expiry_text(amount: &str, hours_unit: bool, now: f64, ends: &dyn Fn(f64, 
     format!("Ends {}. You can extend or revoke it at any time.", ends(now + hours as f64 * 3600000.0, hours < 48))
 }
 
+/// What pressing Merge says, from the server's preview.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Merge {
+    Nothing(String),
+    Ask { title: String, message: String },
+    Conflicts { title: String, message: String },
+}
+pub fn merge_words(name: &str, project: &str, p: &Value) -> Merge {
+    let (commits, target) = (n(p, "commits") as i64, s(p, "target"));
+    if flag(p, "clean") && commits == 0 { return Merge::Nothing(format!("{name} has no new commits to merge")); }
+    let branch = { let b = s(p, "branch"); if b.is_empty() { "their branch".to_string() } else { b } };
+    let title = format!("Merge {name} into {target}?");
+    let what = format!("{commits} {} from {branch} in {project}.", if commits == 1 { "commit" } else { "commits" });
+    if flag(p, "clean") { return Merge::Ask { title, message: what }; }
+    let files = strs(p, "conflicts");
+    let more = files.len().saturating_sub(CONFLICTS);
+    let mut list = files.into_iter().take(CONFLICTS).collect::<Vec<_>>().join("\n");
+    if more > 0 { list += &format!("\nand {more} more"); }
+    let gap = if list.is_empty() { "" } else { "\n\nConflicts:\n" };
+    Merge::Conflicts { title, message: format!("{what}{gap}{list}\n\nIt cannot be merged yet. Ask them to rebase onto {target} and settle these first.") }
+}
+/// Conflicting files named in the question; the rest are counted.
+const CONFLICTS: usize = 12;
+
 /// "6h", "3d" or "7" (days) → hours (collab-extend's prompt).
 pub fn parse_extend(raw: &str) -> Option<f64> {
     let t = raw.trim();
@@ -301,7 +325,7 @@ pub fn git_words(p: &Value) -> (String, String, String, String) {
 
 #[cfg(test)]
 mod tests {
-    use super::{expiry_text, fmt_bytes, fmt_dur, fmt_pct, fmt_tok, git_words, invite_block, level, maint_rows, parse_extend, parse_tok, people_of, spark, sys_rows, time_left, SysRow};
+    use super::{expiry_text, fmt_bytes, fmt_dur, fmt_pct, fmt_tok, git_words, invite_block, level, maint_rows, merge_words, parse_extend, parse_tok, people_of, spark, sys_rows, time_left, Merge, SysRow};
     use serde_json::json;
 
     #[::core::prelude::v1::test]
@@ -320,6 +344,15 @@ mod tests {
         assert_eq!(parse_tok("1,500"), Some(1500.0));
         assert_eq!(parse_tok("x"), None);
         assert_eq!((level(10.0), level(60.0), level(85.0)), (0, 1, 2));
+    }
+
+    #[::core::prelude::v1::test]
+    fn merging() {
+        let p = |clean: bool, commits: i64, files: usize| json!({ "clean": clean, "commits": commits, "target": "main", "branch": "b", "conflicts": (0..files).map(|i| format!("f{i}")).collect::<Vec<_>>() });
+        assert_eq!(merge_words("Ali", "demo", &p(true, 0, 0)), Merge::Nothing("Ali has no new commits to merge".into()));
+        assert_eq!(merge_words("Ali", "demo", &p(true, 1, 0)), Merge::Ask { title: "Merge Ali into main?".into(), message: "1 commit from b in demo.".into() });
+        let Merge::Conflicts { message, .. } = merge_words("Ali", "demo", &p(false, 2, 14)) else { panic!("it conflicts") };
+        assert!(message.contains("\nf11\nand 2 more") && !message.contains("f12"), "{message}");
     }
 
     #[::core::prelude::v1::test]

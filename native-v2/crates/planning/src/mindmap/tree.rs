@@ -28,6 +28,8 @@ pub struct Node {
     pub info: Value,
     /// Typed and shown, not saved yet (a temporary id).
     pub pending: bool,
+    /// Why its words are not saved ("" when they are, or are on their way).
+    pub unsaved: String,
 }
 
 fn s(v: &Value, k: &str) -> String { v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string() }
@@ -45,6 +47,7 @@ pub fn parse(v: &Value) -> Vec<Node> {
         linked: n.get("linkedTask").map(|l| !l.is_null()).unwrap_or(false),
         info: n.get("linkedTaskInfo").cloned().unwrap_or(Value::Null),
         pending: false,
+        unsaved: String::new(),
     }).collect()
 }
 
