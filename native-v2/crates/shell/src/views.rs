@@ -314,6 +314,9 @@ pub fn driver_state(stores: &Stores, cx: &App) -> Value {
         "meters": meters_props(&u.meters),
         "presence": crate::presence::props(cx),
         "jump": crate::jump::props(cx),
+        "tabsFold": crate::tabs::fold_props(),
+        // An open context menu (the project's, the switcher, More).
+        "shellMenu": w::menu_props(cx),
         "tgBadge": tg_badge(&u.tg).map(|t| t.0),
         "projectName": if p.open.is_empty() { "No project".to_string() } else { p.open_name() },
         "role": p.role, "mode": p.mode,

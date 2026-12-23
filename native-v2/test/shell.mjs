@@ -184,6 +184,26 @@ await until('a tab: Settings', (s) => s.tab === 'settings' && !s.jump?.open, 300
 await ui('tab', 'workbench');
 await ui('select-project', 'demo');
 await until('back on Demo', (s) => s.projectName === 'Demo');
+
+// The project menu (8.3): a right-click on a rail item, beside it; the switcher (Project ▾).
+await ui('project-menu', 'third');
+await until('the rail item\'s menu: Open, Icon…, Remove project…', (s) => JSON.stringify(s.shellMenu?.items?.map((i) => i.id)) === '["open","icon","remove"]' && s.shellMenu.items[2].danger, 3000);
+await ui('menu-pick', 'open');
+await until('its Open: Third', (s) => s.projectName === 'Third' && !s.shellMenu, 3000);
+await ui('switcher');
+await until('the switcher: every project, then Icon…, Remove project…, Add project', (s) => JSON.stringify(s.shellMenu?.items?.map((i) => i.id)) === '["pick:demo","pick:other","pick:third","icon","remove","add"]', 3000);
+await ui('menu-pick', 'pick:demo');
+await until('a pick: Demo', (s) => s.projectName === 'Demo' && !s.shellMenu, 3000);
+
+// The tabs fold into More when they do not fit (8.5): never the open tab; measured after the first layout.
+await ui('tab', 'settings');
+s = await until('the bar has a width and folds', (s) => s.tabsFold?.room > 0, 5000);
+await d.send({ cmd: 'resize', w: 1024, h: 700 });
+s = await until('at 1024: More holds the machine\'s tabs first, not Settings (the open one)', (s) => s.tabsFold?.more && s.tabsFold.folded.includes('secrets') && !s.tabsFold.folded.includes('settings'), 5000);
+await snap('tabs-more');
+await d.send({ cmd: 'resize', w: 1440, h: 900 });
+await until('back at 1440: fewer folded', (s) => s.tabsFold && !s.tabsFold.folded.includes('git'), 5000);
+await ui('tab', 'workbench');
 // (The switches above settle: the tabs' badges and the project's data arrive.)
 await sleep(2500);
 
@@ -196,7 +216,7 @@ const changed = SHELL_VIEWS.filter((k) => (i1.renders?.[k] ?? 0) !== (i0.renders
 ok('idle: no view of the shell redraws', changed.length === 0, changed);
 
 // ─── The sidebar ───
-// Hover a row: its remove button shows.
+// Hover a row (its remove button went: Remove is in its menu).
 await mouse('move', 120, 150);
 await sleep(300);
 await snap('sidebar-hover');
@@ -208,7 +228,7 @@ const list = (order.body?.projects || order.body || []).map((p) => p.alias);
 ok('the server keeps the order', list[0] === 'third', list);
 // Remove "other": asked first, then gone, with the web's toast.
 await ui('remove-project', 'other');
-s = await until('the confirm asks', (s) => s.dialog && JSON.stringify(s.dialog).includes('Remove \\"Other\\" from Crundi?'), 3000);
+s = await until('the confirm asks: "Remove Other?", its files stay', (s) => s.dialog && JSON.stringify(s.dialog).includes('Remove Other?') && JSON.stringify(s.dialog).includes('Its files stay where they are'), 3000);
 await snap('sidebar-remove-confirm');
 await ui('dialog-answer', 'true');
 s = await until('removed', (s) => !s.projects?.includes('other'), 8000);

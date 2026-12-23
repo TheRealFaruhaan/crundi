@@ -16,6 +16,8 @@ pub mod local_ui;
 pub mod nav;
 // Somebody is there (the web's reportPresence).
 pub mod presence;
+// The project menu and the switcher.
+pub mod project_menu;
 pub mod projects;
 // The projects sidebar (the rail).
 mod rail;
@@ -231,6 +233,8 @@ pub fn init(cx: &mut App) -> Stores {
                 move |r, cx| if let Ok(u) = r { s.usage.update(cx, |x, cx| x.set_usage(u, cx)); }
             });
             load_status(s.clone(), cx);
+            // What the server can do (Icon… in the project's menu).
+            project_menu::load_caps(cx);
             // The Docker tab only where Docker is installed (the web's
             // checkDockerPresence: one call per sign-in; shown until it answers).
             call(cx, |api| api.get("/api/docker/status"), {
@@ -300,10 +304,10 @@ pub fn init(cx: &mut App) -> Stores {
                 "jump-step" => { let d = a(0).parse().unwrap_or(1); let j = jump::jump(cx); j.update(cx, |j, cx| j.step(d, cx)) }
                 "jump-enter" => { let j = jump::jump(cx); if let Some(it) = j.update(cx, |j, cx| j.choose(cx)) { jump::go(stores, &it, window, cx); } }
                 "jump-close" => { let j = jump::jump(cx); j.update(cx, |j, cx| j.close(cx)) }
-                "remove-project" => {
-                    let n = stores.projects.read(cx).list.iter().find(|p| p.alias == a(0)).map(|p| p.name.clone()).unwrap_or_else(|| a(0));
-                    rail::remove_project(stores, a(0), n, window, cx)
-                }
+                "remove-project" => project_menu::remove(stores, &a(0), window, cx),
+                // The project's menu as a right-click on its rail item opens it, and the switcher (Project ▾).
+                "project-menu" => project_menu::open_for(stores, &a(0), point(px(240.), px(120.)), cx),
+                "switcher" => project_menu::open_switcher(stores, point(px(80.), T_TOP), cx),
                 _ => return None,
             }
             Some(serde_json::json!({ "ok": true }))
@@ -323,6 +327,9 @@ pub fn init(cx: &mut App) -> Stores {
     }).detach();
     stores
 }
+
+/// Under the top bar (the switcher opens there).
+const T_TOP: Pixels = crundi_theme::T::TOPBAR_H;
 
 /// The live hub's task (dropped on sign-out: the hub stops).
 struct Hub(#[allow(dead_code)] Option<Task<()>>);

@@ -62,7 +62,7 @@ impl Render for UsageRows {
 
 /// The mark and the project ("/ No project" when none is open), then a
 /// panel's chips at the right (the "chips" top item, Operations').
-pub struct TopBar { shown: (String, Option<Arc<Image>>), chips: Vec<Slot>, _subs: Vec<Subscription> }
+pub struct TopBar { stores: Stores, shown: (String, Option<Arc<Image>>), chips: Vec<Slot>, _subs: Vec<Subscription> }
 
 impl TopBar {
     pub(crate) fn new(stores: Stores, cx: &mut Context<Self>) -> Self {
@@ -76,7 +76,7 @@ impl TopBar {
         let chips: Vec<Slot> = slots::top_items(cx).into_iter().filter(|s| s.name == "chips").collect();
         subs.extend(slots::observe_slots(&chips, cx));
         let shown = of(stores.projects.read(cx));
-        TopBar { shown, chips, _subs: subs }
+        TopBar { stores, shown, chips, _subs: subs }
     }
 }
 
@@ -89,7 +89,10 @@ impl Render for TopBar {
             .child(div().relative().flex_none().child(w::brand_mark_with(T::BRAND_HEAD, true)))
             .child(div().text_color(T::text_muted()).child("/"))
             .children(picon.map(w::project_icon))
-            .child(div().id("current-project").min_w_0().truncate().text_color(T::text_secondary()).child(if name.is_empty() { "No project".to_string() } else { name }))
+            // Project ▾: the switcher, under it (project_menu.rs).
+            .child(div().id("current-project").min_w_0().truncate().cursor_pointer().text_color(T::text_secondary()).hover(|s| s.text_color(T::text())).child(if name.is_empty() { "No project".to_string() } else { name })
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(cx.listener(|this, e: &ClickEvent, _, cx| { let at = point(e.position().x, T::TOPBAR_H); crate::project_menu::open_switcher(&this.stores, at, cx); })))
             .child(div().flex_1())
             .children(chips))
     }

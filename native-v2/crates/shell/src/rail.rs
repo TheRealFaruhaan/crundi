@@ -13,8 +13,8 @@ struct Drag { alias: String, from: Pixels, active: bool, target: Option<usize> }
 
 /// The projects sidebar: the header (PROJECTS and the fold button) the top
 /// bar's height; rows 32 high, 2 apart, each with its marks (scheduled
-/// tasks, a factory, the services heartbeat) and, in multi mode, its remove
-/// button on hover; dragged, a row moves (a line shows where); folded, a
+/// tasks, a factory, the services heartbeat); a right-click opens its menu
+/// (project_menu.rs: Open, Icon…, Remove project…); dragged, a row moves (a line shows where); folded, a
 /// rail of avatars with their marks under them; + Add project and Inbox at the foot.
 pub struct Sidebar {
     stores: Stores,
@@ -90,36 +90,11 @@ pub(crate) fn enc(s: &str) -> String {
     s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
 
-/// Remove a project (removeProject): asked first; the files stay.
-pub fn remove_project(stores: &Stores, alias: String, name: String, window: &mut Window, cx: &mut App) {
-    let s = stores.clone();
-    w::ask_confirm(window, cx, w::Ask {
-        title: format!("Remove \"{name}\" from Crundi?").into(),
-        message: "This only removes the project reference and its services — your files on disk are kept.".into(),
-        danger: true, ..Default::default()
-    }, move |ok, _, cx| {
-        if !ok { return; }
-        let (s, alias, name) = (s.clone(), alias.clone(), name.clone());
-        let path = format!("/api/projects/{}", enc(&alias));
-        crate::call(cx, move |api| api.delete(&path), move |r, cx| match r {
-            Ok(v) if v.get("ok").and_then(|o| o.as_bool()) != Some(false) => {
-                s.projects.update(cx, |p, cx| p.removed(&alias, cx));
-                crate::load_projects(&s, cx);
-                let n = v.get("servicesRemoved").and_then(|n| n.as_u64()).unwrap_or(0);
-                crate::toast(cx, format!("Removed \"{name}\"{}", if n > 0 { format!(" and {n} service(s)") } else { String::new() }), w::Toast::Success);
-            }
-            Ok(v) => crate::toast(cx, format!("Failed to remove project: {}", v.get("error").and_then(|e| e.as_str()).unwrap_or("Unknown error")), w::Toast::Error),
-            Err(e) => crate::toast(cx, format!("Failed to remove project: {e}"), w::Toast::Error),
-        });
-    });
-}
-
 impl Render for Sidebar {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered("sidebar");
         let folded = self.folded.unwrap_or(false);
-        let (list_, open, mode, _) = self.seen.clone();
-        let can_remove = mode != "single";
+        let (list_, open, _, _) = self.seen.clone();
         let dragging = self.drag.as_ref().filter(|d| d.active).map(|d| (d.alias.clone(), d.target));
         self.rows.borrow_mut().clear();
         let mut list = div().id("projects").flex().flex_col().flex_1().pt(T::SP_4).pb(T::SP_4).px(if folded { T::SP_6 } else { T::SP_8 }).gap(T::SP_2).overflow_y_scroll();
@@ -142,14 +117,9 @@ impl Render for Sidebar {
                     .children(sched).children(fx).children(heart)
                     .into_any_element()
             } else {
-                let group: SharedString = format!("prow{i}").into();
-                let (alias, name, stores) = (pr.alias.clone(), pr.name.clone(), self.stores.clone());
-                let rm = can_remove.then(|| w::tip(w::remove_mark(("remove", i)).opacity(0.).group_hover(group.clone(), |s| s.opacity(1.))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(move |_, window, cx| { cx.stop_propagation(); remove_project(&stores, alias.clone(), name.clone(), window, cx); }),
-                    "Remove project (keeps files)"));
-                w::sidebar_item(pr.name.clone(), pr.dot, on, icon).group(group)
-                    .children(sched).children(fx).children(heart).children(rm)
+                // (The hover × went: Remove is in the project's menu, a right-click.)
+                w::sidebar_item(pr.name.clone(), pr.dot, on, icon)
+                    .children(sched).children(fx).children(heart)
                     .into_any_element()
             };
             let alias = pr.alias.clone();
@@ -162,6 +132,11 @@ impl Render for Sidebar {
                 .tooltip(w::tooltip(pr.line()))
                 .on_mouse_down(MouseButton::Left, cx.listener({ let alias = pr.alias.clone(); move |this, e: &MouseDownEvent, _, _| {
                     this.drag = Some(Drag { alias: alias.clone(), from: e.position.y, active: false, target: None });
+                } }))
+                // The project's menu, beside the item (8.3).
+                .on_mouse_down(MouseButton::Right, cx.listener({ let alias = pr.alias.clone(); move |this, e: &MouseDownEvent, _, cx| {
+                    let at = this.rows.borrow().iter().find(|(a, _)| *a == alias).map(|(_, b)| point(b.right(), b.top())).unwrap_or(e.position);
+                    crate::project_menu::open_for(&this.stores, &alias, at, cx);
                 } }))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     // The click that trails a drag is not a pick.
