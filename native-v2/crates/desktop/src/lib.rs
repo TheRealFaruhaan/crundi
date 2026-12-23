@@ -379,7 +379,8 @@ pub fn pump(window: &mut Window, cx: &mut App) {
     local::pump(cx);
     if local::worker::take_changed() { crundi_operations::settings_part_changed(cx); }
     web::pump();
-    web::frames::drop_old(window);
+    // The pages' new frames into their textures (webview page.rs).
+    web::page::take(window, cx);
     hosts::pump(window, cx);
     host::pump();
     passwords::pump();

@@ -3,7 +3,7 @@ use anyhow::{Context as _, Result};
 use etagere::{BucketedAtlasAllocator, size2};
 use gpui::{
     AtlasBackend, AtlasKey, AtlasState, AtlasTextureId, AtlasTextureKind, AtlasTextureList,
-    AtlasTile, Bounds, DevicePixels, PlatformAtlas, Point, Size,
+    AtlasTile, Bounds, DevicePixels, PageFormat, PageTile, PlatformAtlas, Point, Size,
 };
 use parking_lot::Mutex;
 use std::{borrow::Cow, ops, sync::Arc};
@@ -123,6 +123,131 @@ impl PlatformAtlas for WgpuAtlas {
     fn remove(&self, key: &AtlasKey) {
         self.0.lock().remove(key);
     }
+
+    // crundi patch (h): page textures (gpui's page_texture.rs). A texture of its own in the
+    // polychrome list, so the renderer draws it as any image; written in place by
+    // `Queue::write_texture`, whose staging copy is the only one.
+    fn new_page_texture(&self, size: Size<DevicePixels>) -> Result<Option<PageTile>> {
+        self.0.lock().backend.push_page_texture(size).map(Some)
+    }
+
+    fn write_page_texture(
+        &self,
+        page: &PageTile,
+        rect: Bounds<DevicePixels>,
+        stride: usize,
+        bytes: &[u8],
+        format: PageFormat,
+    ) -> Result<bool> {
+        let lock = self.0.lock();
+        let b = &lock.backend;
+        let Some(texture) = b.page(page) else { return Ok(false) };
+        let (x, y) = (rect.origin.x.0 as usize, rect.origin.y.0 as usize);
+        let (w, h) = (rect.size.width.0 as usize, rect.size.height.0 as usize);
+        let at = wgpu::TexelCopyTextureInfo {
+            texture: &texture.texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d {
+                x: (page.tile.bounds.origin.x.0 as usize + x) as u32,
+                y: (page.tile.bounds.origin.y.0 as usize + y) as u32,
+                z: 0,
+            },
+            aspect: wgpu::TextureAspect::All,
+        };
+        let extent = wgpu::Extent3d { width: w as u32, height: h as u32, depth_or_array_layers: 1 };
+        let start = y * stride + x * 4;
+        if is_rgba(texture.format) == (format == PageFormat::Rgba) {
+            b.queue.write_texture(
+                at,
+                &bytes[start..],
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(stride as u32), rows_per_image: None },
+                extent,
+            );
+        } else {
+            // The other byte order: swapped row by row into one buffer of the rectangle.
+            let mut data = Vec::with_capacity(w * h * 4);
+            for r in 0..h {
+                let row = &bytes[start + r * stride..start + r * stride + w * 4];
+                for px in row.chunks_exact(4) {
+                    data.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
+                }
+            }
+            b.queue.write_texture(
+                at,
+                &data,
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w as u32 * 4), rows_per_image: None },
+                extent,
+            );
+        }
+        Ok(true)
+    }
+
+    fn drop_page_texture(&self, page: &PageTile) {
+        let mut lock = self.0.lock();
+        if lock.backend.page(page).is_some() {
+            AtlasBackend::remove(&mut lock.backend, page.tile);
+        }
+    }
+
+    fn page_texture_live(&self, page: &PageTile) -> bool {
+        self.0.lock().backend.page(page).is_some()
+    }
+
+    fn read_page_texture(&self, page: &PageTile) -> Result<Option<Vec<u8>>> {
+        let lock = self.0.lock();
+        let b = &lock.backend;
+        let Some(texture) = b.page(page) else { return Ok(None) };
+        let (w, h) = (page.tile.bounds.size.width.0 as u32, page.tile.bounds.size.height.0 as u32);
+        let padded = (w * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let buffer = b.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("page texture readback"),
+            size: padded as u64 * h as u64,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = b.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("page texture readback") });
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: &texture.texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d { x: page.tile.bounds.origin.x.0 as u32, y: page.tile.bounds.origin.y.0 as u32, z: 0 },
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(padded), rows_per_image: None },
+            },
+            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        );
+        let rgba = is_rgba(texture.format);
+        b.queue.submit([encoder.finish()]);
+        let slice = buffer.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |r| { let _ = tx.send(r); });
+        b.device
+            .poll(wgpu::PollType::Wait { submission_index: None, timeout: Some(std::time::Duration::from_secs(5)) })
+            .map_err(|e| anyhow::anyhow!("waiting for the readback: {e}"))?;
+        rx.recv()?.map_err(|e| anyhow::anyhow!("mapping the readback: {e}"))?;
+        let mut out = Vec::with_capacity((w * h * 4) as usize);
+        {
+            let data = slice.get_mapped_range().map_err(|e| anyhow::anyhow!("reading the readback: {e:?}"))?;
+            for r in 0..h as usize {
+                let row = &data[r * padded as usize..r * padded as usize + w as usize * 4];
+                if rgba {
+                    for px in row.chunks_exact(4) { out.extend_from_slice(&[px[2], px[1], px[0], px[3]]); }
+                } else {
+                    out.extend_from_slice(row);
+                }
+            }
+        }
+        buffer.unmap();
+        Ok(Some(out))
+    }
+}
+
+/// crundi patch (h): an RGBA texture (else BGRA).
+fn is_rgba(format: wgpu::TextureFormat) -> bool {
+    matches!(format, wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Rgba8UnormSrgb)
 }
 
 impl AtlasBackend for WgpuAtlasTextures {
@@ -252,6 +377,54 @@ impl WgpuAtlasTextures {
                 .and_then(|t| t.as_mut())
                 .expect("texture must exist")
         }
+    }
+
+    // crundi patch (h): a page texture, of exactly its size and filled by one tile, so no
+    // image is ever placed in it; readable for `read_page_texture`.
+    fn push_page_texture(&mut self, size: Size<DevicePixels>) -> Result<PageTile> {
+        anyhow::ensure!(
+            size.width.0 > 0 && size.height.0 > 0 && size.width.0 as u32 <= self.max_texture_size && size.height.0 as u32 <= self.max_texture_size,
+            "a page texture of {}x{} does not fit this device",
+            size.width.0,
+            size.height.0
+        );
+        let format = self.color_texture_format;
+        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("page"),
+            size: wgpu::Extent3d { width: size.width.0 as u32, height: size.height.0 as u32, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let kind = AtlasTextureKind::Polychrome;
+        let generation = self.next_texture_generation;
+        self.next_texture_generation = self.next_texture_generation.wrapping_add(1);
+        let list = &mut self.storage[kind];
+        let index = list.free_list.pop();
+        let mut atlas_texture = WgpuAtlasTexture {
+            id: AtlasTextureId { index: index.unwrap_or(list.textures.len()) as u32, kind },
+            generation,
+            allocator: BucketedAtlasAllocator::new(device_size_to_etagere(size)),
+            format,
+            texture,
+            view,
+            live_atlas_keys: 0,
+        };
+        let tile = atlas_texture.allocate(size).context("allocating a page texture's tile")?;
+        match index {
+            Some(ix) => list.textures[ix] = Some(atlas_texture),
+            None => list.textures.push(Some(atlas_texture)),
+        }
+        Ok(PageTile { tile, generation })
+    }
+
+    /// crundi patch (h): the page texture `page` names, if it is still the one made for it.
+    fn page(&self, page: &PageTile) -> Option<&WgpuAtlasTexture> {
+        self.storage.get(page.tile.texture_id).filter(|t| t.generation == page.generation)
     }
 
     fn upload_texture(&mut self, id: AtlasTextureId, bounds: Bounds<DevicePixels>, bytes: &[u8]) {

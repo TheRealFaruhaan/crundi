@@ -11,7 +11,6 @@ use crate::cru_screen::{self, FRAME};
 use crundi_theme::T;
 use crundi_webview::frames;
 use gpui::{prelude::FluentBuilder as _, *};
-use std::sync::Arc;
 
 pub struct CruFrame {
     focus: FocusHandle,
@@ -19,18 +18,16 @@ pub struct CruFrame {
     size: (f32, f32),
     target: String,
     look: Option<frames::Look>,
-    image: Option<Arc<RenderImage>>,
 }
 
 impl CruFrame {
-    pub fn new(cx: &mut Context<Self>) -> Self { CruFrame { focus: cx.focus_handle(), origin: Point::default(), size: (0., 0.), target: String::new(), look: None, image: None } }
+    pub fn new(cx: &mut Context<Self>) -> Self { CruFrame { focus: cx.focus_handle(), origin: Point::default(), size: (0., 0.), target: String::new(), look: None } }
 
     /// The page moved (painted, loaded, crashed) or another page: draw again.
     pub fn pump(&mut self, cx: &mut Context<Self>) {
         let target = cru_screen::with(|s| s.target.clone());
         let look = frames::look(FRAME);
         if target != self.target || look != self.look {
-            if look.map(|l| l.frames) != self.look.map(|l| l.frames) || target != self.target { self.image = frames::image(FRAME); }
             if target != self.target { self.size = (0., 0.); }
             self.target = target;
             self.look = look;
@@ -42,8 +39,9 @@ impl CruFrame {
 }
 
 impl Render for CruFrame {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered("cru-frame");
+        let picture = self.look.and_then(|_| frames::texture(FRAME, window));
         let me = cx.entity();
         let target = self.target.clone();
         let look = self.look;
@@ -51,7 +49,7 @@ impl Render for CruFrame {
         div().id("cru-frame").relative().size_full().overflow_hidden().rounded(T::R_FIELD).bg(T::white())
             .track_focus(&self.focus)
             .cursor(frames::cursor_of(look.map(|l| l.cursor).unwrap_or(0)))
-            .when_some(self.image.clone(), |d, i| d.child(gpui::img(ImageSource::Render(i)).absolute().inset_0().size_full()))
+            .when_some(picture, |d, t| d.child(gpui::page_picture(Some(t)).absolute().inset_0().size_full()))
             .child(canvas(move |bounds, window, cx| {
                 let scale = window.scale_factor();
                 let (w, h) = (f32::from(bounds.size.width), f32::from(bounds.size.height));

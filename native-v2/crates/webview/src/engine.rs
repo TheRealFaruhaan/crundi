@@ -87,8 +87,6 @@ pub struct Panel {
     pub device: usize,
     /// A size set by the server (browserResize), instead of a named device.
     pub custom: Option<(i32, i32)>,
-    /// The newest frame (BGRA, device px), as the image a view draws.
-    pub frame: Option<std::sync::Arc<gpui::RenderImage>>,
     /// Frames so far (a view picks up a new one when this moves).
     pub frames: u64,
     pub title: String,
@@ -321,9 +319,10 @@ pub(crate) fn on_event(i: usize, id: u64, ev: crate::ipc::Ev) {
 }
 
 /// A frame for panel [i] from its view [id].
-pub(crate) fn on_frame(i: usize, id: u64, img: std::sync::Arc<gpui::RenderImage>) {
+/// (Its picture is in the view's page texture, page.rs.)
+pub(crate) fn on_frame(i: usize, id: u64) {
     if view_of(i) != Some(id) { return; }
-    with(|st| { let p = &mut st.panels[i]; p.frame = Some(img); p.frames += 1; });
+    with(|st| st.panels[i].frames += 1);
     sync(i);
 }
 
@@ -402,7 +401,7 @@ pub(crate) fn host_gone(i: usize) {
     let had = with(|st| {
         let Some(p) = st.panels.get_mut(i) else { return false };
         if p.closed { return false; }
-        p.browser = None; p.crashed = true; p.frame = None; p.hidden_sent = None; p.loading = false; p.can_back = false; p.can_fwd = false;
+        p.browser = None; p.crashed = true; p.hidden_sent = None; p.loading = false; p.can_back = false; p.can_fwd = false;
         p.hover = None; p.hover_busy = false; p.mouse_held = None; p.sent = (0, 0, 0.0); p.last_ua.clear();
         true
     });
@@ -438,7 +437,7 @@ pub fn reload(i: usize) {
 pub fn retry_network(i: usize) {
     let Some((url, network, sized)) = with(|st| st.panels.get(i).filter(|p| !p.closed).map(|p| (p.url.clone(), p.network.clone(), p.device != 0 || p.custom.is_some()))) else { return };
     if let Some(id) = with(|st| st.panels[i].browser.take()) { client::close_view(id); }
-    with(|st| { let p = &mut st.panels[i]; p.load_error = None; p.net_failed = false; p.frames = 0; p.frame = None; p.crashed = false; });
+    with(|st| { let p = &mut st.panels[i]; p.load_error = None; p.net_failed = false; p.frames = 0; p.crashed = false; });
     let url = if url.is_empty() { "about:blank".to_string() } else { url };
     create_on(i, &url, &network);
     if sized { crate::later(std::time::Duration::from_millis(300), move || apply_device(i)); }
@@ -498,7 +497,7 @@ pub fn close_panel(i: usize) {
     let b = with(|st| {
         let p = st.panels.get_mut(i)?;
         if p.closed { return None; }
-        p.closed = true; p.tab = None; p.key = None; p.ann.clear(); p.frame = None; p.title.clear(); p.url.clear(); p.crashed = false;
+        p.closed = true; p.tab = None; p.key = None; p.ann.clear(); p.title.clear(); p.url.clear(); p.crashed = false;
         let w: Vec<_> = std::mem::take(&mut p.load_waiters);
         let c: Vec<_> = std::mem::take(&mut p.cdp_waiters).into_values().collect();
         Some((p.browser.take(), w, c))
@@ -897,11 +896,12 @@ pub fn navigate(i: usize, url: &str, done: Box<dyn FnOnce()>) {
     }
 }
 
-/// The panel's current frame as a PNG (what the person sees, at device pixels), base64.
-pub fn screenshot(i: usize) -> Option<String> {
-    let f = with(|st| st.panels.get(i).and_then(|p| p.frame.clone()))?;
-    let sz = f.size(0);
-    png_base64(f.as_bytes(0)?, sz.width.0 as u32, sz.height.0 as u32)
+/// The panel's current picture as a PNG (what the person sees, at device
+/// pixels), base64: its page texture read back (page.rs `read`), so it
+/// comes at the next frame's take. None: no picture.
+pub fn screenshot(i: usize, done: Box<dyn FnOnce(Option<String>)>) {
+    let Some(id) = view_of(i) else { return done(None) };
+    crate::page::read(id, Box::new(move |px| done(px.and_then(|(b, w, h)| png_base64(&b, w, h)))));
 }
 
 /// The whole screen the window is on, as a base64 PNG (X11's xwd: Xvfb in

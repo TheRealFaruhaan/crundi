@@ -6,10 +6,13 @@
 //! with its `Shm` event as SCM_RIGHTS). On Windows the host's stdin carries
 //! the commands and its stdout the events (anonymous pipes).
 //!
-//! A message: [u32 LE length][JSON]. Pixels never go through the link: the
-//! host writes a view's frame into the view's shared-memory segment
-//! (shm.rs) and sends `Paint`; the app copies it out and answers `Ack`, and
-//! only then may the host write the next one.
+//! A message: [u32 LE length][JSON]. Pixels never go through the link: a
+//! view's shared-memory segment (shm.rs) has two halves, each a whole frame.
+//! The host writes the parts a free half is behind by into it and sends
+//! `Paint` with those rectangles; the app copies them straight into the
+//! page's texture and answers `Release`, and only then is that half the
+//! host's again. Meanwhile the host writes the other one
+//! (docs/build/redesign-8-gpu.md section 4).
 
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::Value;
@@ -57,8 +60,12 @@ pub enum Cmd {
     Js { id: u64, code: String },
     /// DevTools for the view, in a window of its own (or closed when open).
     DevTools { id: u64 },
-    /// The app has taken the view's last frame out of its segment.
-    Ack { id: u64 },
+    /// The app has taken a frame out of half `slot` of the view's `epoch`th
+    /// segment: the host may write that half again.
+    Release { id: u64, epoch: u32, slot: u32 },
+    /// One whole frame, please (the page's texture was made again: another
+    /// window, a lost device).
+    Repaint { id: u64 },
     /// Cookies in every profile (one site and its subdomains, or all).
     ClearCookies { site: Option<String> },
     /// Where a download the host told of (`Ev::Download`) is saved: the
@@ -80,11 +87,15 @@ pub enum Ev {
     Ready { pid: u32 },
     /// CEF did not start: the host leaves.
     Failed { why: String },
-    /// The view's frames are now in a new segment of `cap` bytes: on Linux
-    /// its memfd came with this message; elsewhere `name` opens it.
-    Shm { id: u64, cap: usize, name: String },
-    /// A frame is in the segment: BGRA, `w` x `h` device px.
-    Paint { id: u64, w: u32, h: u32 },
+    /// The view's frames are now in a new segment of `cap` bytes, its
+    /// `epoch`th: on Linux its memfd came with this message; elsewhere
+    /// `name` opens it.
+    Shm { id: u64, cap: usize, name: String, #[serde(default)] epoch: u32 },
+    /// A frame is in half `half` of the view's `epoch`th segment: BGRA, `w` x
+    /// `h` device px, rows of 4 x `w` bytes, the half at `half` x 4 x `w` x
+    /// `h` (`frame_at`). `rects` (x, y, width, height) changed since that half
+    /// was last written: the app copies those (all of it into a new texture).
+    Paint { id: u64, #[serde(default)] epoch: u32, #[serde(default)] half: u32, w: u32, h: u32, #[serde(default)] rects: Vec<[u32; 4]> },
     Loading { id: u64, loading: bool, back: bool, fwd: bool },
     /// A main-frame load failed (not ERR_ABORTED).
     LoadError { id: u64, code: i32, text: String },
@@ -121,6 +132,36 @@ pub enum Ev {
     /// views not sent, bytes copied into segments, GPU frames read back,
     /// and the GPU path's mode and last error.
     Stats { sent: u64, unchanged: u64, hidden: u64, copied: u64, gpu: u64, mode: String, error: String },
+}
+
+/// Most rectangles a `Paint` carries; more are sent as their union.
+pub const MAX_RECTS: usize = 8;
+
+/// The largest side of a frame either side accepts.
+pub const MAX_SIDE: u32 = 16384;
+
+/// Where half `half` of a `w` x `h` frame starts in its segment, and its length.
+pub fn frame_at(w: u32, h: u32, half: u32) -> (usize, usize) {
+    let n = w as usize * h as usize * 4;
+    (half as usize * n, n)
+}
+
+/// What the app checks of a `Paint` before it reads the segment (the host
+/// runs web pages' browser process, so it is trusted less than the app):
+/// sizes 1 to MAX_SIDE, one of two halves, inside the segment's `cap` bytes,
+/// at most MAX_RECTS rectangles, each non-empty and inside the frame.
+pub fn check_paint(cap: usize, half: u32, w: u32, h: u32, rects: &[[u32; 4]]) -> Result<(), String> {
+    if w == 0 || h == 0 || w > MAX_SIDE || h > MAX_SIDE { return Err(format!("a frame of {w}x{h}")); }
+    if half > 1 { return Err(format!("half {half}")); }
+    let (at, n) = frame_at(w, h, half);
+    if at + n > cap { return Err(format!("half {half} of {w}x{h} is past the segment's {cap} bytes")); }
+    if rects.is_empty() || rects.len() > MAX_RECTS { return Err(format!("{} rectangles", rects.len())); }
+    for &[x, y, rw, rh] in rects {
+        if rw == 0 || rh == 0 || x.checked_add(rw).is_none_or(|r| r > w) || y.checked_add(rh).is_none_or(|b| b > h) {
+            return Err(format!("the rectangle {x},{y} {rw}x{rh} is outside {w}x{h}"));
+        }
+    }
+    Ok(())
 }
 
 /// Most a message may be (a CDP answer with a PDF or a screenshot in it).
@@ -275,16 +316,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_paint_is_checked_before_it_is_read() {
+        let cap = 2 * 100 * 50 * 4;
+        assert!(check_paint(cap, 0, 100, 50, &[[0, 0, 100, 50]]).is_ok());
+        assert!(check_paint(cap, 1, 100, 50, &[[10, 10, 5, 5], [90, 40, 10, 10]]).is_ok());
+        assert_eq!(frame_at(100, 50, 1), (100 * 50 * 4, 100 * 50 * 4));
+        // Sizes, halves, the segment's end.
+        assert!(check_paint(cap, 0, 0, 50, &[[0, 0, 1, 1]]).is_err());
+        assert!(check_paint(usize::MAX, 0, MAX_SIDE + 1, 1, &[[0, 0, 1, 1]]).is_err());
+        assert!(check_paint(cap, 2, 100, 50, &[[0, 0, 1, 1]]).is_err());
+        assert!(check_paint(cap - 1, 1, 100, 50, &[[0, 0, 1, 1]]).is_err());
+        // Rectangles: none, too many, empty, outside, overflowing.
+        assert!(check_paint(cap, 0, 100, 50, &[]).is_err());
+        assert!(check_paint(cap, 0, 100, 50, &[[0, 0, 1, 1]; MAX_RECTS + 1]).is_err());
+        assert!(check_paint(cap, 0, 100, 50, &[[0, 0, 0, 5]]).is_err());
+        assert!(check_paint(cap, 0, 100, 50, &[[95, 0, 6, 5]]).is_err());
+        assert!(check_paint(cap, 0, 100, 50, &[[0, 49, 5, 2]]).is_err());
+        assert!(check_paint(cap, 0, 100, 50, &[[u32::MAX, 0, 2, 2]]).is_err());
+    }
+
+    #[test]
     fn messages_round_trip_in_pieces() {
         let a = encode(&Cmd::Navigate { id: 7, url: "https://example.com/".into() });
-        let b = encode(&Ev::Paint { id: 7, w: 10, h: 20 });
+        let b = encode(&Ev::Paint { id: 7, epoch: 2, half: 1, w: 10, h: 20, rects: vec![[0, 0, 10, 20]] });
         let mut d = Decoder::default();
         d.push(&a[..3]);
         assert!(d.next::<Cmd>().is_none());
         d.push(&a[3..]);
         match d.next::<Cmd>() { Some(Ok(Cmd::Navigate { id: 7, url })) => assert_eq!(url, "https://example.com/"), x => panic!("{x:?}") }
         d.push(&b);
-        match d.next::<Ev>() { Some(Ok(Ev::Paint { id: 7, w: 10, h: 20 })) => {} x => panic!("{x:?}") }
+        match d.next::<Ev>() { Some(Ok(Ev::Paint { id: 7, epoch: 2, half: 1, w: 10, h: 20, rects })) => assert_eq!(rects, vec![[0, 0, 10, 20]]), x => panic!("{x:?}") }
         assert!(d.next::<Ev>().is_none());
     }
 
@@ -300,7 +361,7 @@ mod tests {
         let mut seg = seg;
         seg.bytes_mut()[..3].copy_from_slice(b"abc");
         tx(&encode(&Ev::Title { id: 1, title: "first".into() }), None).unwrap();
-        tx(&encode(&Ev::Shm { id: 1, cap: 4096, name: String::new() }), fd).unwrap();
+        tx(&encode(&Ev::Shm { id: 1, cap: 4096, name: String::new(), epoch: 1 }), fd).unwrap();
         let mut fds = VecDeque::new();
         let mut d = Decoder::default();
         let mut buf = vec![0u8; 65536];

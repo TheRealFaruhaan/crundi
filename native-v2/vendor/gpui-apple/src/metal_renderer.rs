@@ -854,6 +854,8 @@ impl MetalRenderer {
         let command_buffer = command_queue
             .commandBuffer()
             .context("creating command buffer")?;
+        // crundi patch (h): page textures' writes, before the render pass reads them.
+        self.sprite_atlas.encode_page_writes(&command_buffer);
         let alpha = if self.opaque { 1. } else { 0. };
 
         let mut command_encoder = new_command_encoder_for_texture(

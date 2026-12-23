@@ -15,15 +15,14 @@
 //! - Its PID is in the config folder while it runs; a crashed run's host is
 //!   reaped at the next start (proc.rs `reap_stale`).
 //!
-//! Threads: the reader maps each view's frame segment, copies a painted
-//! frame straight out of it into a new GPUI image (the one copy on the
-//! app's side: the image owns its pixels, GPUI uploads them from there),
-//! answers `Ack` at once, and queues the image and every other event; the
-//! app's pump (main thread) hands them to their views.
+//! Threads: the reader maps each view's frame segment (two halves), checks
+//! each `Paint` and hands it to page.rs, whose UI-thread part writes the
+//! changed rectangles straight from the segment into the view's page
+//! texture and gives the half back (`Release`); every other event is
+//! queued, and the app's pump (main thread) hands them to their views.
 
 use crate::ipc::{self, Cmd, Ev, Fd};
 use crate::shm::Segment;
-use gpui::RenderImage;
 use serde_json::{json, Value};
 use std::{
     cell::{Cell, RefCell},
@@ -42,7 +41,7 @@ pub enum Owner { Panel(usize), Frame(String) }
 pub enum State { Off, Starting, Up, Stopping }
 
 /// What the reader hands the main thread, with the link's generation.
-enum In { Ev(u32, Ev), Frame(u32, u64, Arc<RenderImage>), Gone(u32), Started(u32, Child), NotStarted(u32, String) }
+enum In { Ev(u32, Ev), Gone(u32), Started(u32, Child), NotStarted(u32, String) }
 
 static INBOX: Mutex<Vec<In>> = Mutex::new(Vec::new());
 /// Frames the app took from the host (every view, every host this run).
@@ -50,14 +49,6 @@ static FRAMES: AtomicU64 = AtomicU64::new(0);
 /// GPU textures the host handed over and the app opened (gpu.rs `Mode::Texture`), and the last error.
 static TEXTURES: AtomicU64 = AtomicU64::new(0);
 static TEXTURE_ERROR: Mutex<String> = Mutex::new(String::new());
-
-/// A frame of `w` x `h` BGRA from a segment: the image that owns it.
-pub(crate) fn image_from(bytes: &[u8], w: u32, h: u32) -> Option<Arc<RenderImage>> {
-    let n = (w as usize) * (h as usize) * 4;
-    if bytes.len() < n || n == 0 { return None; }
-    let buf = image::RgbaImage::from_raw(w, h, bytes[..n].to_vec())?;
-    Some(Arc::new(RenderImage::new([image::Frame::new(buf)])))
-}
 
 struct Client {
     state: State,
@@ -189,6 +180,22 @@ pub fn send_running(cmd: Cmd) {
 /// Close a view (its segment goes on both sides).
 pub fn close_view(id: u64) {
     if with(|c| c.owners.remove(&id).is_some()) { send(Cmd::Close { id }); }
+    crate::page::forget(id);
+}
+
+/// The link now (frames from an older one are dropped).
+pub(crate) fn link() -> u32 { with(|c| c.epoch) }
+
+/// The host holds view `id` for the app.
+pub(crate) fn has(id: u64) -> bool { with(|c| c.owners.contains_key(&id)) }
+
+/// View `id`'s picture changed (page.rs): its owner hears.
+pub(crate) fn painted(id: u64) {
+    match owner(id) {
+        Some(Owner::Panel(i)) => crate::engine::on_frame(i, id),
+        Some(Owner::Frame(k)) => crate::frames::on_frame(&k, id),
+        None => {}
+    }
 }
 
 
@@ -255,12 +262,14 @@ fn spawn() -> bool {
 }
 
 /// The link's reading half (its own thread): events in order, frames
-/// copied out of their segments and answered.
+/// checked and handed to page.rs (a frame that does not fit its segment is
+/// given back unread).
 fn reader(epoch: u32, recv: &mut ipc::RecvFn, out: mpsc::Sender<Vec<u8>>) {
     let mut d = ipc::Decoder::default();
     let mut buf = vec![0u8; 64 * 1024];
     let mut fds: VecDeque<Fd> = VecDeque::new();
-    let mut maps: HashMap<u64, Segment> = HashMap::new();
+    // Each view's segment, with its epoch (the host's count of segments for it).
+    let mut maps: HashMap<u64, (u32, Arc<Segment>)> = HashMap::new();
     #[cfg(windows)]
     let mut textures = crate::gpu::AppTextures::default();
     let push = |m: In| { INBOX.lock().unwrap().push(m); crate::wake(); };
@@ -270,21 +279,34 @@ fn reader(epoch: u32, recv: &mut ipc::RecvFn, out: mpsc::Sender<Vec<u8>>) {
         while let Some(m) = d.next::<Ev>() {
             let ev = match m { Ok(e) => e, Err(e) => { eprintln!("[browser] a bad message from the host: {e}"); break 'read; } };
             match ev {
-                Ev::Shm { id, cap, name } => {
+                Ev::Shm { id, cap, name, epoch: seg_epoch } => {
                     #[cfg(target_os = "linux")]
                     let fd = fds.pop_front();
                     #[cfg(not(target_os = "linux"))]
                     let fd: Option<Fd> = None;
                     match Segment::open(cap, fd, &name) {
-                        Ok(s) => { maps.insert(id, s); }
+                        Ok(s) => { maps.insert(id, (seg_epoch, Arc::new(s))); }
                         Err(e) => { eprintln!("[browser] view {id}: its frame segment did not open: {e}"); maps.remove(&id); }
                     }
                 }
-                Ev::Paint { id, w, h } => {
-                    let img = maps.get(&id).and_then(|s| image_from(s.bytes(), w, h));
-                    if crate::measure::on() { if let Some(s) = maps.get(&id) { crate::measure::frame(s.bytes(), w, h); } }
-                    let _ = out.send(ipc::encode(&Cmd::Ack { id }));
-                    if let Some(img) = img { FRAMES.fetch_add(1, Ordering::Relaxed); push(In::Frame(epoch, id, img)); }
+                Ev::Paint { id, epoch: seg_epoch, half, w, h, rects } => {
+                    let seg = maps.get(&id).filter(|(e, _)| *e == seg_epoch).map(|(_, s)| s.clone());
+                    let checked = match &seg {
+                        Some(s) => ipc::check_paint(s.cap(), half, w, h, &rects),
+                        None => Err("no segment for it".to_string()),
+                    };
+                    match (seg, checked) {
+                        (Some(seg), Ok(())) => {
+                            FRAMES.fetch_add(1, Ordering::Relaxed);
+                            if crate::measure::on() { let (at, len) = ipc::frame_at(w, h, half); crate::measure::frame(&seg.bytes()[at..at + len], w, h); }
+                            crate::page::arrived(crate::page::Frame { link: epoch, id, epoch: seg_epoch, half, w, h, rects, seg });
+                        }
+                        (_, Err(e)) => {
+                            eprintln!("[browser] view {id}: a frame that does not fit: {e}");
+                            let _ = out.send(ipc::encode(&Cmd::Release { id, epoch: seg_epoch, slot: half }));
+                        }
+                        (None, Ok(())) => {}
+                    }
                 }
                 #[allow(unused_variables)]
                 Ev::Texture { id, handle, w, h } => {
@@ -313,12 +335,11 @@ fn owner(id: u64) -> Option<Owner> { with(|c| c.owners.get(&id).cloned()) }
 /// What waits in the inbox, by kind (the test driver's "why a pump ran").
 pub fn waiting() -> Vec<String> {
     INBOX.lock().unwrap().iter().map(|m| match m {
-        In::Frame(_, id, _) => format!("frame:{id}"),
         In::Gone(_) => "gone".to_string(),
         In::Started(..) => "started".to_string(),
         In::NotStarted(..) => "not-started".to_string(),
         In::Ev(_, e) => { let d = format!("{e:?}"); let name: String = d.chars().take_while(|c| c.is_alphanumeric()).collect(); match ev_id(e) { Some(id) => format!("{name}:{id}"), None => name } }
-    }).collect()
+    }).chain((crate::page::waiting() > 0).then(|| "frame".to_string())).collect()
 }
 
 pub fn pump() {
@@ -328,7 +349,7 @@ pub fn pump() {
         match m {
             // A host started for a link given up meanwhile: it goes at once.
             In::Started(g, mut ch) if g != cur => { crate::proc::kill_tree(ch.id()); std::thread::spawn(move || { let _ = ch.wait(); }); }
-            In::Ev(g, _) | In::Frame(g, ..) | In::Gone(g) | In::NotStarted(g, _) if g != cur => {}
+            In::Ev(g, _) | In::Gone(g) | In::NotStarted(g, _) if g != cur => {}
             In::Started(_, ch) => {
                 let pid = ch.id();
                 let dir = with(|c| { c.child = Some(ch); c.pid = pid; c.config_dir.clone() });
@@ -340,11 +361,6 @@ pub fn pump() {
                 with(|c| { c.available = false; c.last_error = e; });
                 gone();
             }
-            In::Frame(_, id, img) => match owner(id) {
-                Some(Owner::Panel(i)) => crate::engine::on_frame(i, id, img),
-                Some(Owner::Frame(k)) => crate::frames::on_frame(&k, id, img),
-                None => {}
-            },
             In::Ev(_, Ev::Stats { sent, unchanged, hidden, copied, gpu, mode, error }) => {
                 if !error.is_empty() && with(|c| c.stats.get("error").and_then(|e| e.as_str()) != Some(error.as_str())) { eprintln!("[browser] frames: {error}"); }
                 with(|c| c.stats = json!({ "sent": sent, "unchanged": unchanged, "hidden": hidden, "copied": copied, "gpu": gpu, "mode": mode, "error": error }));
@@ -394,6 +410,7 @@ fn gone() {
         c.owners.clear();
         (was, owners)
     });
+    crate::page::forget_all();
     reap_child();
     drop_pid();
     if was == State::Stopping { eprintln!("[browser] browser host stopped"); return; }

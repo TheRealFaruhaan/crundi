@@ -2,7 +2,8 @@ use etagere::BucketedAtlasAllocator;
 use parking_lot::Mutex;
 use windows::Win32::Graphics::{
     Direct3D11::{
-        D3D11_BIND_SHADER_RESOURCE, D3D11_BOX, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT,
+        D3D11_BIND_SHADER_RESOURCE, D3D11_BOX, D3D11_CPU_ACCESS_READ, D3D11_MAP_READ,
+        D3D11_MAPPED_SUBRESOURCE, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11_USAGE_STAGING,
         ID3D11Device, ID3D11DeviceContext, ID3D11ShaderResourceView, ID3D11Texture2D,
     },
     Dxgi::Common::*,
@@ -10,7 +11,7 @@ use windows::Win32::Graphics::{
 
 use gpui::{
     AtlasBackend, AtlasKey, AtlasState, AtlasTextureId, AtlasTextureKind, AtlasTextureList,
-    AtlasTile, Bounds, DevicePixels, PlatformAtlas, Point, Size,
+    AtlasTile, Bounds, DevicePixels, PageFormat, PageTile, PlatformAtlas, Point, Size,
 };
 
 pub(crate) struct DirectXAtlas(Mutex<AtlasState<DirectXAtlasTextures>>);
@@ -21,6 +22,10 @@ struct DirectXAtlasTextures {
     monochrome_textures: AtlasTextureList<DirectXAtlasTexture>,
     polychrome_textures: AtlasTextureList<DirectXAtlasTexture>,
     subpixel_textures: AtlasTextureList<DirectXAtlasTexture>,
+    // crundi patch (h): each live page texture's generation, by its polychrome index
+    // (emptied with the textures on a lost device), and the next one.
+    page_generations: std::collections::HashMap<u32, u64>,
+    next_page_generation: u64,
 }
 
 struct DirectXAtlasTexture {
@@ -40,6 +45,8 @@ impl DirectXAtlas {
             monochrome_textures: Default::default(),
             polychrome_textures: Default::default(),
             subpixel_textures: Default::default(),
+            page_generations: Default::default(),
+            next_page_generation: 0,
         })))
     }
 
@@ -68,6 +75,7 @@ impl DirectXAtlas {
             textures.monochrome_textures = AtlasTextureList::default();
             textures.polychrome_textures = AtlasTextureList::default();
             textures.subpixel_textures = AtlasTextureList::default();
+            textures.page_generations.clear();
         });
     }
 }
@@ -85,6 +93,104 @@ impl PlatformAtlas for DirectXAtlas {
 
     fn remove(&self, key: &AtlasKey) {
         self.0.lock().remove(key);
+    }
+
+    // crundi patch (h): page textures (gpui's page_texture.rs). A BGRA texture of its own in
+    // the polychrome list, drawn as any image; written in place by `UpdateSubresource`. All
+    // of it on the UI thread, which owns the immediate context, as the renderer does.
+    fn new_page_texture(&self, size: Size<DevicePixels>) -> anyhow::Result<Option<PageTile>> {
+        self.0.lock().backend.push_page_texture(size).map(Some)
+    }
+
+    fn write_page_texture(
+        &self,
+        page: &PageTile,
+        rect: Bounds<DevicePixels>,
+        stride: usize,
+        bytes: &[u8],
+        format: PageFormat,
+    ) -> anyhow::Result<bool> {
+        let lock = self.0.lock();
+        let b = &lock.backend;
+        let Some(texture) = b.page(page) else { return Ok(false) };
+        let (x, y) = (rect.origin.x.0 as usize, rect.origin.y.0 as usize);
+        let (w, h) = (rect.size.width.0 as usize, rect.size.height.0 as usize);
+        let (ox, oy) = (page.tile.bounds.origin.x.0 as u32, page.tile.bounds.origin.y.0 as u32);
+        let dst = D3D11_BOX {
+            left: ox + x as u32,
+            top: oy + y as u32,
+            front: 0,
+            right: ox + (x + w) as u32,
+            bottom: oy + (y + h) as u32,
+            back: 1,
+        };
+        let start = y * stride + x * 4;
+        // The texture is BGRA: RGBA frames are swapped into one buffer of the rectangle.
+        let swapped;
+        let (src, pitch) = if format == PageFormat::Rgba {
+            let mut data = Vec::with_capacity(w * h * 4);
+            for r in 0..h {
+                for px in bytes[start + r * stride..start + r * stride + w * 4].chunks_exact(4) {
+                    data.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
+                }
+            }
+            swapped = data;
+            (&swapped[..], w * 4)
+        } else {
+            (&bytes[start..], stride)
+        };
+        unsafe {
+            b.device_context.UpdateSubresource(&texture.texture, 0, Some(&dst), src.as_ptr() as _, pitch as u32, 0);
+        }
+        Ok(true)
+    }
+
+    fn drop_page_texture(&self, page: &PageTile) {
+        let mut lock = self.0.lock();
+        if lock.backend.page(page).is_some() {
+            lock.backend.page_generations.remove(&page.tile.texture_id.index);
+            AtlasBackend::remove(&mut lock.backend, page.tile);
+        }
+    }
+
+    fn page_texture_live(&self, page: &PageTile) -> bool {
+        self.0.lock().backend.page(page).is_some()
+    }
+
+    fn read_page_texture(&self, page: &PageTile) -> anyhow::Result<Option<Vec<u8>>> {
+        let lock = self.0.lock();
+        let b = &lock.backend;
+        let Some(texture) = b.page(page) else { return Ok(None) };
+        let (w, h) = (page.tile.bounds.size.width.0 as u32, page.tile.bounds.size.height.0 as u32);
+        let desc = D3D11_TEXTURE2D_DESC {
+            Width: w,
+            Height: h,
+            MipLevels: 1,
+            ArraySize: 1,
+            Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            Usage: D3D11_USAGE_STAGING,
+            BindFlags: 0,
+            CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
+            MiscFlags: 0,
+        };
+        let mut staging: Option<ID3D11Texture2D> = None;
+        unsafe { b.device.CreateTexture2D(&desc, None, Some(&mut staging))?; }
+        let staging = staging.ok_or_else(|| anyhow::anyhow!("no staging texture"))?;
+        let mut out = Vec::with_capacity((w * h * 4) as usize);
+        unsafe {
+            // The page texture is the whole of its own texture (one tile at 0,0).
+            b.device_context.CopyResource(&staging, &texture.texture);
+            let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+            b.device_context.Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))?;
+            let base = mapped.pData as *const u8;
+            for r in 0..h as usize {
+                let row = std::slice::from_raw_parts(base.add(r * mapped.RowPitch as usize), w as usize * 4);
+                out.extend_from_slice(row);
+            }
+            b.device_context.Unmap(&staging, 0);
+        }
+        Ok(Some(out))
     }
 }
 
@@ -248,6 +354,62 @@ impl DirectXAtlasTextures {
             texture_list.textures.push(Some(atlas_texture));
             texture_list.textures.last_mut().unwrap().as_mut()
         }
+    }
+
+    // crundi patch (h): a page texture, of exactly its size and filled by one tile, so no
+    // image is ever placed in it.
+    fn push_page_texture(&mut self, size: Size<DevicePixels>) -> anyhow::Result<PageTile> {
+        anyhow::ensure!(
+            size.width.0 > 0 && size.height.0 > 0 && size.width.0 <= 16384 && size.height.0 <= 16384,
+            "a page texture of {}x{} does not fit",
+            size.width.0,
+            size.height.0
+        );
+        let desc = D3D11_TEXTURE2D_DESC {
+            Width: size.width.0 as u32,
+            Height: size.height.0 as u32,
+            MipLevels: 1,
+            ArraySize: 1,
+            Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            Usage: D3D11_USAGE_DEFAULT,
+            BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
+            CPUAccessFlags: 0,
+            MiscFlags: 0,
+        };
+        let mut texture: Option<ID3D11Texture2D> = None;
+        unsafe { self.device.CreateTexture2D(&desc, None, Some(&mut texture))?; }
+        let texture = texture.ok_or_else(|| anyhow::anyhow!("no page texture"))?;
+        let view = unsafe {
+            let mut view = None;
+            self.device.CreateShaderResourceView(&texture, None, Some(&mut view))?;
+            [view]
+        };
+        let kind = AtlasTextureKind::Polychrome;
+        let list = &mut self.polychrome_textures;
+        let index = list.free_list.pop();
+        let mut atlas_texture = DirectXAtlasTexture {
+            id: AtlasTextureId { index: index.unwrap_or(list.textures.len()) as u32, kind },
+            bytes_per_pixel: 4,
+            allocator: etagere::BucketedAtlasAllocator::new(device_size_to_etagere(size)),
+            texture,
+            view,
+            live_atlas_keys: 0,
+        };
+        let tile = atlas_texture.allocate(size).ok_or_else(|| anyhow::anyhow!("allocating a page texture's tile"))?;
+        match index {
+            Some(ix) => list.textures[ix] = Some(atlas_texture),
+            None => list.textures.push(Some(atlas_texture)),
+        }
+        let generation = self.next_page_generation;
+        self.next_page_generation += 1;
+        self.page_generations.insert(tile.texture_id.index, generation);
+        Ok(PageTile { tile, generation })
+    }
+
+    /// crundi patch (h): the page texture `page` names, if it is still the one made for it.
+    fn page(&self, page: &PageTile) -> Option<&DirectXAtlasTexture> {
+        (self.page_generations.get(&page.tile.texture_id.index) == Some(&page.generation)).then(|| self.texture(page.tile.texture_id)).flatten()
     }
 
     fn texture(&self, id: AtlasTextureId) -> Option<&DirectXAtlasTexture> {

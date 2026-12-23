@@ -14,7 +14,7 @@ mod host;
 mod mac;
 mod views;
 
-pub(crate) use crundi_browser_link::{common, gpu, ipc, proc, shm};
+pub(crate) use crundi_browser_link::{common, gpu, halves, ipc, proc, shm};
 
 mod cef_app {
     use cef::*;

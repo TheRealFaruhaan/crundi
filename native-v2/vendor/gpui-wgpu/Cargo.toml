@@ -48,6 +48,12 @@ name = "gpui_wgpu"
 path = "src/gpui_wgpu.rs"
 doctest = false
 
+# crundi patch (h): the page texture's test (PATCH.md). The published crate's
+# own unit tests need Zed's fonts and dev-dependencies, so it is a test of its own.
+[[test]]
+name = "page_texture"
+path = "tests/page_texture.rs"
+
 [dependencies.anyhow]
 version = "1.0.86"
 

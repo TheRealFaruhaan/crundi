@@ -2,12 +2,13 @@ use anyhow::{Context as _, Result, ensure};
 use etagere::BucketedAtlasAllocator;
 use gpui::{
     AtlasBackend, AtlasKey, AtlasState, AtlasTextureId, AtlasTextureKind, AtlasTextureList,
-    AtlasTile, Bounds, DevicePixels, PlatformAtlas, Point, Size,
+    AtlasTile, Bounds, DevicePixels, PageFormat, PageTile, PlatformAtlas, Point, Size,
 };
 use objc2::{rc::Retained, runtime::ProtocolObject};
 use objc2_metal::{
-    MTLDevice, MTLOrigin, MTLPixelFormat, MTLRegion, MTLSize, MTLStorageMode, MTLTexture,
-    MTLTextureDescriptor, MTLTextureUsage,
+    MTLBlitCommandEncoder, MTLBuffer, MTLCommandBuffer, MTLCommandEncoder, MTLCommandQueue,
+    MTLDevice, MTLOrigin, MTLPixelFormat, MTLRegion, MTLResourceOptions, MTLSize, MTLStorageMode,
+    MTLTexture, MTLTextureDescriptor, MTLTextureUsage,
 };
 use parking_lot::Mutex;
 use std::{borrow::Cow, ptr::NonNull};
@@ -24,7 +25,43 @@ impl MetalAtlas {
             supports_shared_storage,
             monochrome_textures: AtlasTextureList::default(),
             polychrome_textures: AtlasTextureList::default(),
+            page_writes: Vec::new(),
+            page_generations: Default::default(),
+            next_page_generation: 0,
+            readback_queue: None,
         })))
+    }
+
+    /// crundi patch (h): the page textures' waiting writes, as blits at the start of the
+    /// frame's command buffer (before its render pass), so a texture the GPU may still be
+    /// reading is never changed under it (no `replaceRegion` for pages).
+    pub(crate) fn encode_page_writes(&self, command_buffer: &ProtocolObject<dyn MTLCommandBuffer>) {
+        let writes = std::mem::take(&mut self.0.lock().backend.page_writes);
+        if writes.is_empty() {
+            return;
+        }
+        let Some(blit) = command_buffer.blitCommandEncoder() else {
+            log::error!("no blit encoder for {} page writes", writes.len());
+            return;
+        };
+        for w in &writes {
+            // SAFETY: the buffer holds `bytes_per_row` x height bytes (made for this write);
+            // both stay alive with the command buffer, which retains them.
+            unsafe {
+                blit.copyFromBuffer_sourceOffset_sourceBytesPerRow_sourceBytesPerImage_sourceSize_toTexture_destinationSlice_destinationLevel_destinationOrigin(
+                    &w.buffer,
+                    0,
+                    w.bytes_per_row,
+                    w.bytes_per_row * w.size.height,
+                    w.size,
+                    &w.texture,
+                    0,
+                    0,
+                    w.origin,
+                );
+            }
+        }
+        blit.endEncoding();
     }
 
     /// Returns the GPU texture backing `id`, or `None` once every tile in it
@@ -44,6 +81,21 @@ struct MetalAtlasTextures {
     supports_shared_storage: bool,
     monochrome_textures: AtlasTextureList<MetalAtlasTexture>,
     polychrome_textures: AtlasTextureList<MetalAtlasTexture>,
+    // crundi patch (h): page textures' writes not yet encoded, each live page texture's
+    // generation by its polychrome index, the next one, and a queue for readbacks.
+    page_writes: Vec<PageWrite>,
+    page_generations: std::collections::HashMap<u32, u64>,
+    next_page_generation: u64,
+    readback_queue: Option<Retained<ProtocolObject<dyn MTLCommandQueue>>>,
+}
+
+/// crundi patch (h): one rectangle for a page texture, in a shared buffer of its own.
+struct PageWrite {
+    buffer: Retained<ProtocolObject<dyn MTLBuffer>>,
+    texture: Retained<ProtocolObject<dyn MTLTexture>>,
+    origin: MTLOrigin,
+    size: MTLSize,
+    bytes_per_row: usize,
 }
 
 impl PlatformAtlas for MetalAtlas {
@@ -57,6 +109,121 @@ impl PlatformAtlas for MetalAtlas {
 
     fn remove(&self, key: &AtlasKey) {
         self.0.lock().remove(key);
+    }
+
+    // crundi patch (h): page textures (gpui's page_texture.rs). A BGRA texture of its own in
+    // the polychrome list, drawn as any image; written through a shared buffer and a blit.
+    fn new_page_texture(&self, size: Size<DevicePixels>) -> Result<Option<PageTile>> {
+        self.0.lock().backend.push_page_texture(size).map(Some)
+    }
+
+    fn write_page_texture(
+        &self,
+        page: &PageTile,
+        rect: Bounds<DevicePixels>,
+        stride: usize,
+        bytes: &[u8],
+        format: PageFormat,
+    ) -> Result<bool> {
+        let mut lock = self.0.lock();
+        let b = &mut lock.backend;
+        let Some(texture) = b.page(page).map(|t| t.metal_texture.clone()) else { return Ok(false) };
+        let (x, y) = (rect.origin.x.0 as usize, rect.origin.y.0 as usize);
+        let (w, h) = (rect.size.width.0 as usize, rect.size.height.0 as usize);
+        let start = y * stride + x * 4;
+        let mut data = Vec::with_capacity(w * h * 4);
+        for r in 0..h {
+            let row = &bytes[start + r * stride..start + r * stride + w * 4];
+            if format == PageFormat::Rgba {
+                for px in row.chunks_exact(4) {
+                    data.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
+                }
+            } else {
+                data.extend_from_slice(row);
+            }
+        }
+        // SAFETY: `data` is w x h x 4 bytes and is copied into the new buffer here.
+        let buffer = unsafe {
+            b.device.newBufferWithBytes_length_options(
+                NonNull::from(&data[..]).cast(),
+                data.len(),
+                MTLResourceOptions::StorageModeShared,
+            )
+        }
+        .context("a buffer for a page write")?;
+        b.page_writes.push(PageWrite {
+            buffer,
+            texture,
+            origin: MTLOrigin {
+                x: page.tile.bounds.origin.x.0 as usize + x,
+                y: page.tile.bounds.origin.y.0 as usize + y,
+                z: 0,
+            },
+            size: MTLSize { width: w, height: h, depth: 1 },
+            bytes_per_row: w * 4,
+        });
+        Ok(true)
+    }
+
+    fn drop_page_texture(&self, page: &PageTile) {
+        let mut lock = self.0.lock();
+        if lock.backend.page(page).is_some() {
+            let b = &mut lock.backend;
+            b.page_generations.remove(&page.tile.texture_id.index);
+            if let Some(t) = b.texture(page.tile.texture_id).map(|t| t.metal_texture.clone()) {
+                b.page_writes.retain(|w| !std::ptr::eq(&*w.texture, &*t));
+            }
+            AtlasBackend::remove(&mut lock.backend, page.tile);
+        }
+    }
+
+    fn page_texture_live(&self, page: &PageTile) -> bool {
+        self.0.lock().backend.page(page).is_some()
+    }
+
+    fn read_page_texture(&self, page: &PageTile) -> Result<Option<Vec<u8>>> {
+        let mut lock = self.0.lock();
+        let b = &mut lock.backend;
+        let Some(texture) = b.page(page).map(|t| t.metal_texture.clone()) else { return Ok(None) };
+        if b.readback_queue.is_none() {
+            b.readback_queue = b.device.newCommandQueue();
+        }
+        let queue = b.readback_queue.clone().context("a queue for a page readback")?;
+        let (w, h) = (page.tile.bounds.size.width.0 as usize, page.tile.bounds.size.height.0 as usize);
+        let buffer = b
+            .device
+            .newBufferWithLength_options(w * h * 4, MTLResourceOptions::StorageModeShared)
+            .context("a buffer for a page readback")?;
+        let command_buffer = queue.commandBuffer().context("a command buffer for a page readback")?;
+        // Writes not drawn yet go first, so the picture read is the newest.
+        let writes = std::mem::take(&mut b.page_writes);
+        drop(lock);
+        let blit = command_buffer.blitCommandEncoder().context("a blit encoder for a page readback")?;
+        // SAFETY: the buffer holds w x h x 4 bytes; everything stays alive until the wait below.
+        unsafe {
+            for wr in &writes {
+                blit.copyFromBuffer_sourceOffset_sourceBytesPerRow_sourceBytesPerImage_sourceSize_toTexture_destinationSlice_destinationLevel_destinationOrigin(
+                    &wr.buffer, 0, wr.bytes_per_row, wr.bytes_per_row * wr.size.height, wr.size, &wr.texture, 0, 0, wr.origin,
+                );
+            }
+            blit.copyFromTexture_sourceSlice_sourceLevel_sourceOrigin_sourceSize_toBuffer_destinationOffset_destinationBytesPerRow_destinationBytesPerImage(
+                &texture,
+                0,
+                0,
+                MTLOrigin { x: page.tile.bounds.origin.x.0 as usize, y: page.tile.bounds.origin.y.0 as usize, z: 0 },
+                MTLSize { width: w, height: h, depth: 1 },
+                &buffer,
+                0,
+                w * 4,
+                w * h * 4,
+            );
+        }
+        blit.endEncoding();
+        command_buffer.commit();
+        command_buffer.waitUntilCompleted();
+        // SAFETY: a shared buffer of w x h x 4 bytes, the GPU done with it.
+        let out = unsafe { std::slice::from_raw_parts(buffer.contents().as_ptr() as *const u8, w * h * 4).to_vec() };
+        Ok(Some(out))
     }
 }
 
@@ -202,6 +369,51 @@ impl MetalAtlasTextures {
         };
 
         Ok(texture_list.textures[index].insert(atlas_texture))
+    }
+
+    // crundi patch (h): a page texture, of exactly its size and filled by one tile, so no
+    // image is ever placed in it. Private: only blits write it.
+    fn push_page_texture(&mut self, size: Size<DevicePixels>) -> Result<PageTile> {
+        ensure!(
+            size.width.0 > 0 && size.height.0 > 0 && size.width.0 <= 16384 && size.height.0 <= 16384,
+            "a page texture of {}x{} does not fit",
+            size.width.0,
+            size.height.0
+        );
+        let descriptor = MTLTextureDescriptor::new();
+        // SAFETY: both dimensions checked above.
+        unsafe {
+            descriptor.setWidth(size.width.0 as usize);
+            descriptor.setHeight(size.height.0 as usize);
+        }
+        descriptor.setPixelFormat(MTLPixelFormat::BGRA8Unorm);
+        descriptor.setUsage(MTLTextureUsage::ShaderRead);
+        descriptor.setStorageMode(MTLStorageMode::Private);
+        let metal_texture = self.device.newTextureWithDescriptor(&descriptor).context("allocating a page texture")?;
+        let kind = AtlasTextureKind::Polychrome;
+        let list = &mut self.polychrome_textures;
+        let index = list.free_list.pop().unwrap_or_else(|| {
+            list.textures.push(None);
+            list.textures.len() - 1
+        });
+        let texture = list.textures[index].insert(MetalAtlasTexture {
+            id: AtlasTextureId { index: index as u32, kind },
+            allocator: etagere::BucketedAtlasAllocator::new(size_to_etagere(size)),
+            metal_texture,
+            live_atlas_keys: 0,
+        });
+        let tile = texture.allocate(size).context("allocating a page texture's tile")?;
+        let generation = self.next_page_generation;
+        self.next_page_generation += 1;
+        self.page_generations.insert(index as u32, generation);
+        Ok(PageTile { tile, generation })
+    }
+
+    /// crundi patch (h): the page texture `page` names, if it is still the one made for it.
+    fn page(&self, page: &PageTile) -> Option<&MetalAtlasTexture> {
+        (self.page_generations.get(&page.tile.texture_id.index) == Some(&page.generation))
+            .then(|| self.texture(page.tile.texture_id))
+            .flatten()
     }
 
     fn texture(&self, id: AtlasTextureId) -> Option<&MetalAtlasTexture> {

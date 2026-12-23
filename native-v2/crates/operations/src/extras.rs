@@ -669,14 +669,14 @@ impl Render for WhatsNew {
             let report = canvas(|b, window, cx| wn_page_seen(b, window.scale_factor(), cx), |_, _, _, _| {}).absolute().inset_0().size_full();
             let no_page = web.is_none() || s(&step, "page").is_empty();
             let failed = no_page || page.as_ref().is_some_and(|k| web.as_ref().is_some_and(|h| h.frame_failed(k)));
-            let image = page.as_ref().filter(|k| !failed && web.as_ref().is_some_and(|h| h.frame_painted(k))).and_then(|k| web.as_ref().and_then(|h| h.frame_image(k)));
+            let picture = page.as_ref().filter(|k| !failed && web.as_ref().is_some_and(|h| h.frame_painted(k))).and_then(|k| web.as_ref().and_then(|h| h.frame_texture(k, window)));
             let crashed = page.as_ref().is_some_and(|k| web.as_ref().is_some_and(|h| h.frame_crashed(k)));
             let inner: AnyElement = if let (Some(k), Some(h)) = (page.as_ref().filter(|_| crashed), web.as_ref()) {
                 h.crash_overlay(k)
             } else if failed {
                 w::empty(s(&step, "title")).size_full().into_any_element()
-            } else if let Some(img) = image {
-                gpui::img(ImageSource::Render(img)).absolute().inset_0().size_full().into_any_element()
+            } else if let Some(t) = picture {
+                gpui::page_picture(Some(t)).absolute().inset_0().size_full().into_any_element()
             } else {
                 div().size_full().flex().items_center().justify_center().child(w::spinner(T::SPINNER)).into_any_element()
             };

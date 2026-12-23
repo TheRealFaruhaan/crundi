@@ -8,3 +8,7 @@ Cargo.lock then gets the registry source and checksum back.
 Trimmed from the published crate: `Cargo.lock`, `Cargo.toml.orig` and
 `.cargo-ok`, and `benches/` with its `[[bench]]` table. Everything else is byte for byte the published crate,
 except what `vendor/gpui/PATCH.md` lists under (h).
+
+## (h) The page texture
+
+Marked `crundi patch (h)`, in `src/wgpu_atlas.rs`: the `PlatformAtlas` page methods, `WgpuAtlasTextures::push_page_texture` and `page`, and `is_rgba`. What it is: `vendor/gpui/PATCH.md` (h).
