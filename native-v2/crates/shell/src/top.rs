@@ -85,8 +85,8 @@ impl Render for TopBar {
         crundi_core::driver::rendered("top-bar");
         let (name, picon) = self.shown.clone();
         let chips: Vec<AnyElement> = self.chips.iter().filter_map(|s| (s.draw)(window, cx)).collect();
-        w::layer(div().flex().size_full().min_w_0().items_center().gap(T::SP_12).pl(T::SP_16).overflow_hidden()
-            .child(div().relative().flex_none().child(w::brand_mark_with(T::BRAND_HEAD, true)))
+        // (The mark is Cru's leaf, just before this one.)
+        w::layer(div().flex().size_full().min_w_0().items_center().gap(T::SP_12).pl(T::SP_8).overflow_hidden()
             .child(div().text_color(T::text_muted()).child("/"))
             .children(picon.map(w::project_icon))
             // Project ▾: the switcher, under it (project_menu.rs).
@@ -191,17 +191,18 @@ impl TopRight {
     }
 }
 
-/// Telegram's badge (updateTgBadge): shown where a bot is set up.
+/// Telegram's pill (Q8, redesign-8.md 8.1): only while a bot is set up and
+/// not connected; a connected bot is said in the connection's popover.
 pub fn tg_badge(tg: &Option<(bool, bool, String)>) -> Option<(String, bool)> {
-    let (configured, connected, n) = tg.clone()?;
-    if !configured && !connected { return None; }
-    Some((if connected { format!("tg: @{}", if n.is_empty() { "bot" } else { &n }) } else { "tg: offline".to_string() }, connected))
+    let (configured, connected, _) = tg.clone()?;
+    (configured && !connected).then(|| ("Telegram offline".to_string(), false))
 }
 
 impl Render for TopRight {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered("top-right");
-        let tg = tg_badge(&self.tg).map(|(label, on)| w::tip(w::status_pill("tg-badge", None, label, if on { w::PillTone::Connected } else { w::PillTone::Disconnected }), "Telegram bot"));
+        // (A collaborator has no reason to see the owner's bot.)
+        let tg = tg_badge(&self.tg).filter(|_| !self.collab).map(|(label, on)| w::tip(w::status_pill("tg-badge", None, label, if on { w::PillTone::Connected } else { w::PillTone::Disconnected }), "Telegram: offline"));
         let collab = self.collab;
         let push = collab.then(|| w::tip(w::topbar_act("collab-push", IconName::Upload, "Push", self.pushing)
             .when(!self.pushing, |d| d.on_click(cx.listener(|this, _, _, cx| this.push(cx)))), "Push your branch so the owner can see it"));
@@ -214,33 +215,38 @@ impl Render for TopRight {
     }
 }
 
-/// Cru's mark (crundi-voice.js attach()), a leaf of the top bar: the bars
-/// breathe while Cru is live (24 fps, redrawing this alone); a red dot for
-/// unread reports. A click toggles Cru; resting on it opens Cru (on a wide
-/// window, after a moment), and it closes again when the pointer leaves
-/// unless Cru is busy (Desktop's actions).
-pub struct CruButton { stores: Stores, mark: Entity<crate::CruMark>, cru_hover: u64, _sub: Subscription }
+/// The mark at the bar's left (8.1; W 541, 2711): it opens Cru, the web's
+/// "Talk to Cru" (today's Cru button at the right went; its hover-open is
+/// kept here, phase 5 O6). Hover and press tint it; unread reports put a sky
+/// dot on it, their count in the tooltip. A collaborator's mark is the logo
+/// and does nothing. A leaf of its own: Cru's changes redraw it alone.
+pub struct CruButton { stores: Stores, mark: Entity<crate::CruMark>, collab: bool, cru_hover: u64, _subs: Vec<Subscription> }
 
 impl CruButton {
     pub(crate) fn new(stores: Stores, cx: &mut Context<Self>) -> Self {
         let mark = crate::cru_mark(cx);
-        let _sub = cx.observe(&mark, |_, _, cx| cx.notify());
-        CruButton { stores, mark, cru_hover: 0, _sub }
+        let subs = vec![
+            cx.observe(&mark, |_, _, cx| cx.notify()),
+            cx.observe(&stores.projects, |this: &mut Self, p, cx| { let c = p.read(cx).collaborator(); if c != this.collab { this.collab = c; cx.notify(); } }),
+        ];
+        CruButton { stores, mark, collab: false, cru_hover: 0, _subs: subs }
     }
 }
 
 impl Render for CruButton {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered("cru-mark");
-        let _ = window;
+        let logo = div().flex_none().child(w::brand_mark_with(T::BRAND_HEAD, true));
+        if self.collab { return measured("cru", div().pl(T::SP_16).child(logo)); }
         let stores = self.stores.clone();
         let m = self.mark.read(cx).clone();
-        let tip: SharedString = if m.unread > 0 { format!("Talk to Cru ({} unread)", m.unread).into() } else { "Talk to Cru (voice assistant)".into() };
-        let cru = div().id("cru").relative().flex_none().flex().items_center().p(T::SP_2).cursor_pointer()
-            .child(w::cru_mark(m.live))
+        let tip: SharedString = if m.unread > 0 { format!("Talk to Cru ({} unread)", m.unread).into() } else { "Talk to Cru".into() };
+        let cru = div().id("cru").relative().flex_none().flex().items_center().p(T::SP_4).rounded(T::R_CONTROL).cursor_pointer()
+            .hover(|s| s.bg(T::bg_hover())).active(|s| s.bg(T::bg_tertiary()))
+            .child(logo)
             // Where the mark is: Cru's screen opens under it (cru_anchor).
             .child(canvas(|b, _, cx| crate::set_cru_anchor(cx, b), |_, _, _, _| {}).absolute().inset_0())
-            .when(m.unread > 0, |d| d.child(w::layer(w::dot(T::red()).absolute().top(px(1.)).right(px(1.)).border_2().border_color(T::bg_secondary()))))
+            .when(m.unread > 0, |d| d.child(w::layer(w::dot(T::sky()).absolute().top(px(1.)).right(px(1.)).border_2().border_color(T::bg_secondary()))))
             .tooltip(w::tooltip(tip))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |this, _, window, cx| { this.cru_hover += 1; registry::run_action(&stores, "cru", window, cx); }))

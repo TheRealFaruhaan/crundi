@@ -176,12 +176,11 @@ impl Shell {
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| this.press.0 = None))
             .on_click(|e, window, _| if e.click_count() == 2 { crate::winctl::toggle_maximize(window); })
             .child(t.rows.clone().cached(s().absolute().inset_0()))
+            // The mark, Cru's way in, at the bar's left (8.1).
+            .child(t.cru.clone().cached(s().flex_none().h_full().w(wm)))
             .child(t.bar.clone().cached(s().flex_1().min_w_0().h_full()))
             .child(t.pill.clone().cached(s().flex_none().h_full().w(wp)))
             .child(t.right.clone().cached(s().flex_none().h_full().w(wr)))
-            // Cru's mark a leaf of its own beside the rest (not inside one):
-            // its breathing redraws it alone (F66).
-            .child(t.cru.clone().cached(s().flex_none().h_full().w(wm)))
             .child(t.appr.clone().cached(s().flex_none().h_full().w(wa)))
             .child(t.conn.clone().cached(s().flex_none().h_full().w(wc)))
             .child(t.win.clone().cached(s().flex_none().h_full().w(ww)))

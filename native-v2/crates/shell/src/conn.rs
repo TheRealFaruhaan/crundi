@@ -165,22 +165,40 @@ pub fn conn(cx: &mut App) -> Entity<Conn> {
 /// For the driver: the state, if made.
 pub fn conn_read(cx: &App) -> Option<&Conn> { cx.try_global::<ConnHandle>().map(|h| h.0.read(cx)) }
 
-/// The badge: a leaf of its own (its dot blinks while reconnecting).
-pub struct ConnBadge { conn: Entity<Conn>, _sub: Subscription }
+/// The badge: a leaf of its own (its dot blinks while reconnecting). A
+/// click opens its popover (conn_pop, the web's shlConnRows): the server
+/// it is connected to and Telegram's state.
+pub struct ConnBadge { conn: Entity<Conn>, at: std::rc::Rc<std::cell::Cell<Option<Bounds<Pixels>>>>, _sub: Subscription }
 
 impl ConnBadge {
     pub fn new(conn: Entity<Conn>, cx: &mut Context<Self>) -> Self {
         let _sub = cx.observe(&conn, |_, _, cx| cx.notify());
-        ConnBadge { conn, _sub }
+        ConnBadge { conn, at: Default::default(), _sub }
     }
+}
+
+/// The connection's popover under `at` (its rows say, they do nothing).
+pub fn open_pop(at: Point<Pixels>, cx: &mut App) {
+    let s = crate::stores(cx);
+    let host = s.session.read(cx).api.as_ref().map(|a| crate::views::host_of(a.base())).unwrap_or_default();
+    let tg = s.usage.read(cx).tg.clone();
+    let collab = s.projects.read(cx).collaborator();
+    let rows = conn(cx).read(cx).pop_rows(&host, tg.as_ref(), collab);
+    let items = rows.into_iter().enumerate().map(|(i, r)| { let mut e = w::MenuEntry::new(&format!("conn-{i}"), r); e.disabled = true; e }).collect();
+    w::menu_at(cx, at, items, |_, _, _| {});
 }
 
 impl Render for ConnBadge {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered("conn-badge");
         let (label, tone, tip) = self.conn.read(cx).badge_look();
+        let (at, at2) = (self.at.clone(), self.at.clone());
         // (pl: the top bar's gap before it, part of the measured width.)
-        measured("conn", div().pl(T::SP_12).child(w::tip(w::status_pill("conn", None, label, tone), tip)))
+        measured("conn", div().pl(T::SP_12).child(div().id("conn-pop").relative().cursor_pointer()
+            .child(w::tip(w::status_pill("conn", None, label, tone), tip))
+            .child(canvas(move |b, _, _| at.set(Some(b)), |_, _, _, _| {}).absolute().inset_0())
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(move |_, _, cx| { let p = at2.get().map(|b| b.bottom_left()).unwrap_or_default(); open_pop(p, cx); })))
     }
 }
 
