@@ -11,6 +11,7 @@
 //! row is a control's height).
 
 mod poll;
+pub mod diff;
 
 use crate::diffview;
 use crundi_core::api::ApiError;
