@@ -7,7 +7,7 @@
 //! edge. Rows of a long list go in a `uniform_list` (their heights are one:
 //! 49.5 with a line under the name).
 
-use crate::part::{ico, one_line, pressed, tone, whole_tip, Act, Feel, Show, Words};
+use crate::part::{ico, one_line, pressed, tone, whole_tip, words_in, Act, Feel, Show, Words};
 use crate::sizes::*;
 use crundi_theme::{Ico, T};
 use gpui::{prelude::FluentBuilder as _, *};
@@ -95,7 +95,7 @@ impl RenderOnce for LRow {
                     .child(div().flex_shrink(1.).min_w_0().truncate().font_weight(T::W_500).child(name))
                     .when(!id.is_empty(), |d| d.child(div().flex_none().ml(T::S_2).font_family(T::MONO_DS).text_size(T::TX_META).text_color(T::t3()).child(id)))
                     .when(!note.is_empty(), |d| d.child(div().flex_shrink(1000.).min_w_0().truncate().ml(T::S_2).text_color(T::t2()).child(note))))
-                .when(!sub.is_empty(), |d| d.child(whole_tip(one_line(div(), T::TX_META), "sub", sub.plain()).text_color(sub_fg).child(sub.el(None)))))
+                .when(!sub.is_empty(), |d| d.child(words_in(whole_tip(one_line(div(), T::TX_META), "sub", sub.plain()).text_color(sub_fg), &sub))))
             .when(rt.iter().any(|l| !l.is_empty()), |d| d.child(div().flex_none().flex().flex_col().items_end().text_size(T::TX_META).text_color(T::t3()).whitespace_nowrap()
                 .children(rt.into_iter().filter(|l| !l.is_empty()).map(|l| l.el(fg2)))))
             .when(sel, |d| d.child(div().absolute().left_0().top(ROW_PY).bottom(ROW_PY).w(SEL_W).rounded(R_LINE).bg(T::accent())))

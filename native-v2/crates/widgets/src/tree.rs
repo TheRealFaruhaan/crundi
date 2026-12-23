@@ -16,7 +16,7 @@
 //! Each row is a small view of its own, kept while nothing it shows changes:
 //! a dot that breathes or a time that counts draws its row alone.
 
-use crate::part::{at, ico, one_line, ring_in, tone, whole_tip, Words};
+use crate::part::{at, ico, one_line, ring_in, tone, whole_tip, words_in, Words};
 use crate::menu::{MenuRow, Placement};
 use crate::row_menu::is_menu_key;
 use crate::sizes::*;
@@ -332,7 +332,7 @@ impl Render for RowView {
                     .child(div().flex_none().flex().text_color(icon_fg).child(ico(r.icon.unwrap_or(r.kind.icon()), T::IC)))
                     .child(div().min_w_0().truncate().child(r.name.clone()))
                     .when(!r.k.is_empty(), |d| d.child(div().flex_none().text_size(T::TX_DESC).font_weight(T::W_400).text_color(T::t3()).child(r.k.el(None)))))
-                .when(!r.sub.is_empty(), |d| d.child(whole_tip(one_line(div(), T::TX_META), "sub", r.sub.plain()).text_color(tone(r.sub_tone, T::t2())).child(r.sub.el(None)))))
+                .when(!r.sub.is_empty(), |d| d.child(words_in(whole_tip(one_line(div(), T::TX_META), "sub", r.sub.plain()).text_color(tone(r.sub_tone, T::t2())), &r.sub))))
             .child(div().flex_none().flex().items_center().gap(T::S_2).text_size(T::TX_DESC).text_color(T::t3()).whitespace_nowrap()
                 .children(dot)
                 .when_some(st.since, |d, ms| d.child(div().font_family(T::MONO_DS).text_color(if warn { T::warn() } else { T::t2() }).child(crate::elapsed("since", ms))))

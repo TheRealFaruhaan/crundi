@@ -39,6 +39,7 @@ impl Words {
         self
     }
     pub fn is_empty(&self) -> bool { self.text.is_empty() }
+    fn all_mono(&self) -> bool { !self.text.is_empty() && self.mono.iter().map(|r| r.len()).sum::<usize>() == self.text.len() }
     /// The words alone (a tip, an accessible name).
     pub fn plain(&self) -> SharedString { self.text.clone().into() }
     /// The element: its figures in `mono` (none: the text's own colour).
@@ -99,8 +100,15 @@ pub(crate) fn tone(t: &str, or: Hsla) -> Hsla { match t { "ok" => T::ok(), "warn
 pub(crate) fn at(c: Hsla, share: f32) -> Hsla { Hsla { a: c.a * share, ..c } }
 
 /// A line that may be cut, with the whole of it as its tip (the web's
-/// `title`); over it the row's own tip gives way. `id`: one of its row's.
-pub(crate) fn whole_tip(line: Div, id: &'static str, t: SharedString) -> Stateful<Div> { crate::tip::inner(crate::tip(line.id(id), t)) }
+/// `title`); over it the row's own tip gives way, so its own is the kit's, as
+/// a button's (`tip::inner` hides every `w::tip` there). `id`: one of its row's.
+pub(crate) fn whole_tip(line: Div, id: &'static str, t: SharedString) -> Stateful<Div> {
+    crate::tip::inner(line.id(id).tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(t.clone()).max_w(T::DIALOG_W).build(window, cx)))
+}
+
+/// Words in their line. GPUI measures where to cut by the line's own font,
+/// so a line that is all mono says so: else it is clipped with no ellipsis.
+pub(crate) fn words_in(line: Stateful<Div>, w: &Words) -> Stateful<Div> { if w.all_mono() { line.font_family(T::MONO_DS) } else { line }.child(w.el(None)) }
 
 /// A line at the size, one line with an ellipsis.
 pub(crate) fn one_line(d: Div, size: Pixels) -> Div { d.min_w_0().truncate().text_size(size).line_height(relative(T::LH)) }
@@ -115,6 +123,7 @@ mod tests {
         assert_eq!(w.plain().as_ref(), "412 events, 3 left");
         assert_eq!(w.mono, vec![12..13]);
         assert!(words("").mono("").is_empty());
+        assert!(!w.all_mono() && mono("npm").mono(" run").all_mono() && !words("").all_mono());
         assert_eq!(Words::from("é").mono("12").mono, vec![2..4]);
     }
 }

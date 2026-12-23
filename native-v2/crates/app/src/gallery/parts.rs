@@ -39,10 +39,21 @@ pub const SECTIONS: &[(&str, &str, &str)] = &[
     ("figure", "A figure and its line", ""),
     ("rowmenu", "A row's menu", ""),
     ("live", "Time that counts, and asking again", ""),
+    ("leaving", "A form with changes in it", ""),
 ];
 
 /// Those with something moving while they show: a live dot, a count.
 pub const MOVING: &[&str] = &["tree", "live", "zoom", "band"];
+
+/// A part's own form in a dialog.
+struct ServiceForm([Entity<w::InputState>; 3]);
+impl Render for ServiceForm {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().flex().flex_col().gap(T::S_4).child(div().font_weight(T::W_600).child("Edit the service"))
+            .children(self.0.iter().zip(["Command", "Port", "Environment"]).map(|(f, l)| div().flex().flex_col().gap(T::S_1).child(w::field_label(l)).child(w::input(f))))
+            .child(div().flex().justify_end().gap(T::S_2).child(w::ghost("gp-lv3", "Cancel").on_click(|_, wn, cx| wn.defer(cx, w::modal_leave))).child(w::primary("gp-lv4", "Save").on_click(|_, wn, cx| wn.defer(cx, |wn, cx| { w::close_dialog(wn, cx); }))))
+    }
+}
 
 /// What the parts with a state of their own keep.
 pub(super) struct Parts {
@@ -287,6 +298,23 @@ impl Gallery {
             "figure" => self.p_figure(title, cx),
             "rowmenu" => self.p_menu(title, window, cx),
             "live" => self.p_live(title, window, cx),
+            "leaving" => {
+                let (said, said2) = (Self::said(cx), Self::said(cx));
+                let form = move |_: &ClickEvent, wn: &mut Window, cx: &mut App| {
+                    let s = said.clone();
+                    let fields = [("name", "Name", "Night build"), ("at", "Time", "02:00"), ("dir", "Folder", "harbour"), ("say", "What to run", "npm test")].map(|(k, l, v)| w::FormField::new(k, l, v)).to_vec();
+                    w::form(wn, cx, w::Form { title: "Edit the schedule".into(), ok: "Save".into(), fields, ..Default::default() }, |_, reply, wn, cx| reply.done(wn, cx), move |ok, wn, cx| s(if ok { "saved".into() } else { "form closed".into() }, wn, cx));
+                };
+                let modal = move |_: &ClickEvent, wn: &mut Window, cx: &mut App| {
+                    let (s, body) = (said2.clone(), cx.new(|cx| ServiceForm(["npm run dev", "4310", "production"].map(|v| cx.new(|cx| w::InputState::new(wn, cx).default_value(v))))));
+                    let (f, of) = (body.read(cx).0.clone(), ["npm run dev", "4310", "production"]);
+                    w::modal(wn, cx, T::FORM_W, body.into(), move |wn, cx| s("dialog closed".into(), wn, cx));
+                    f[0].update(cx, |f, cx| f.focus(wn, cx));
+                    w::modal_asks(cx, move |cx| w::Dirty { changed: f.iter().zip(of).filter(|(f, v)| f.read(cx).value().as_ref() != *v).count(), of: f.len() });
+                };
+                block(title, "Three fields changed, or any in a form of five or more: Esc, a press outside and Cancel ask first. With less changed it closes at once. Stay brings it back as it was.",
+                    live("Live", row_of(vec![w::button("gp-lv1", "Edit the schedule").on_click(form).into_any_element(), w::button("gp-lv2", "Edit the service").on_click(modal).into_any_element()])).child(w::modal_layer(cx))).into_any_element()
+            }
             _ => div().into_any_element(),
         }
     }
@@ -306,7 +334,7 @@ impl Gallery {
             .child(w::lrow(("gp-lr", 12usize), "Seat importer").id("r4").dot("idle", false).sub("Stopped: a test failed three rounds").sub_tone("bad").quiet(true).rt(mono("2 Dec"), mono("12:30"))).child(done(10, "Old triggers").id("r2").sub("Factory deleted").off(true))
             .child(cap("A run with its change request's title as a note")).child(run(11).note("Kanban and Factory"))
             .child(cap("Figures with their lines at the right; a cut line says all of it under the pointer"))
-            .child(w::lrow(("gp-lr", 13usize), "Harbour web").dot("ok", false).sub(mono("npm run dev -- --host 127.0.0.1 --port 4310 --config apps/web/vite.config.js"))
+            .child(w::lrow(("gp-lr", 13usize), "Harbour web").tip("Running since 09:12").dot("ok", false).sub(mono("npm run dev -- --host 127.0.0.1 --port 4310 --config apps/web/vite.config.js"))
                 .rt(w::figure(&w::Fig::new("3%", vec![2., 3., 2., 5., 3., 3.]).floor(100.), true).into_any_element(), w::figure(&w::Fig::new("142 MB", vec![120., 124., 131., 140., 142.]), true).into_any_element()));
         block(title, "16, the words, the rest; 12 apart, padding 6 8, at least 44, radius 8. Selected where its detail shows beside it: bg2 and a 2 px accent bar inside the left edge.", div().flex().items_start().gap(T::S_8).child(first).child(second)).into_any_element()
     }

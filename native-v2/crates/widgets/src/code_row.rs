@@ -542,13 +542,13 @@ impl RenderOnce for CodeBox {
             if a.0.go_x(a.0.off() + by, cx) { cx.stop_propagation(); }
         };
         div().track_focus(&area.0.focus).relative().w_full().min_w_0().map(|d| if fill { d.h_full().min_h_0() } else { d }).on_key_down(keys)
-            .child(Body { area, child: child.unwrap_or_else(|| div().into_any_element()), fill })
+            .child(Body { area, child: child.unwrap_or_else(|| div().into_any_element()), fill, foot: false })
     }
 }
 
 /// The rows, and over them the bar of the text; it hears the wheel and a
 /// pointer held past an edge.
-struct Body { area: CodeArea, child: AnyElement, fill: bool }
+struct Body { area: CodeArea, child: AnyElement, fill: bool, foot: bool }
 impl IntoElement for Body { type Element = Self; fn into_element(self) -> Self { self } }
 
 impl Element for Body {
@@ -560,6 +560,9 @@ impl Element for Body {
         let mut style = Style { display: Display::Flex, flex_direction: FlexDirection::Column, ..Default::default() };
         style.size.width = relative(1.).into();
         style.min_size.width = px(0.).into();
+        // Room for the bar under the last row (a list that fills its place has it over them, as any).
+        self.foot = !self.fill && self.area.0.long.get() > self.area.0.room.get() + px(1.);
+        if self.foot { style.padding.bottom = T::S_2.into(); }
         if self.fill { style.size.height = relative(1.).into(); style.min_size.height = px(0.).into(); }
         let child = self.child.request_layout(window, cx);
         (window.request_layout(style, [child], cx), ())
@@ -572,6 +575,8 @@ impl Element for Body {
         a.off.set(a.off());
         let a2 = a.clone();
         let (view, all) = (a.room.get(), a.long.get());
+        // The rows were measured only now: once more, with or without that room.
+        if !self.fill && self.foot != (all > view + px(1.)) { let v = window.current_view(); window.on_next_frame(move |_, cx| cx.notify(v)); }
         let bar = crate::scrollbar("code-x", false, view.into(), all.into(), a.off().into(), px(0.), window, cx, move |to, _, cx| { a2.go_x(px(to), cx); }).map(|bar| {
             // Under the text alone: the numbers stand still.
             let w = view.min(b.size.width);
