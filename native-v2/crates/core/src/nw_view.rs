@@ -9,8 +9,20 @@
 //! nothing; the caller logs [`View::unknown_types`] once). The web tracks what a watcher reads while it runs; here
 //! it is read from the view once: every path and {{template}} in a component's own fields (not its children's, not
 //! its actions', which run on a press), an input's default store key, and for a row template the rows' source.
-//! A plain word that happens to name a source counts too: a component built again for nothing, never one missed.
+//! Any root that is not one of the format's own words is taken for a source's name, declared or not, as the web's
+//! tracker notes it: what /api/widgets/doc answers has no `sources`, and Claude may push a source before the manifest
+//! declares it. So a plain word that happens to name a source counts too: a component built again for nothing, never
+//! one missed.
 //! A path is read by nw_bind's parse_path, so the tracker and the renderer take it by one rule.
+//!
+//! Left to the caller (the web does it in crundi-native-widgets.js, nothing here does):
+//! - the view's `when`: each condition watched, its actions run when it turns true on new data, never on the first
+//!   values (whenTriggers);
+//! - a row drawn again when its own value or its index changes, whatever it reads (eachRows); [`Tracker::marked`]
+//!   names a row's template, which stands for every row of it;
+//! - a table's own sort and "Show all" (B.table): they are the table's state, not the view's, so when either changes
+//!   the table and all its cells are drawn again;
+//! - `now` renewed at every change, before what it marks is read again (M.changed).
 
 use crate::nw_bind::{self, Part, parse_path};
 use serde_json::Value;
@@ -212,7 +224,7 @@ struct Reads {
 
 impl Reads {
     /// A path read: its source, store key, state key, the clock, or the row.
-    fn path(&mut self, p: &str, sources: &BTreeSet<String>) {
+    fn path(&mut self, p: &str) {
         let Some(parts) = parse_path(p) else { return };
         let key = |i: usize| {
             parts.get(i).map(|p| match p {
@@ -238,27 +250,25 @@ impl Reads {
             },
             _ => Dep::Source(root),
         };
-        if !matches!(&dep, Dep::Source(s) if !sources.contains(s)) {
-            self.deps.insert(dep);
-        }
+        self.deps.insert(dep);
     }
 
     /// Every path in a component's fields, `skip` (its slots) and its actions left out.
-    fn walk(&mut self, v: &Value, skip: &[*const Value], sources: &BTreeSet<String>) {
+    fn walk(&mut self, v: &Value, skip: &[*const Value]) {
         if skip.contains(&(v as *const Value)) {
             return;
         }
         match v {
             Value::String(s) if s.contains("{{") => {
                 for (p, f) in nw_bind::template_paths(s) {
-                    self.path(p, sources);
+                    self.path(p);
                     if f == "ago" {
                         self.deps.insert(Dep::Now);
                     }
                 }
             }
-            Value::String(s) => self.path(s, sources),
-            Value::Array(a) => a.iter().for_each(|x| self.walk(x, skip, sources)),
+            Value::String(s) => self.path(s),
+            Value::Array(a) => a.iter().for_each(|x| self.walk(x, skip)),
             Value::Object(o) => {
                 for (k, x) in o {
                     match k.as_str() {
@@ -266,7 +276,7 @@ impl Reads {
                         "format" if x == "ago" => {
                             self.deps.insert(Dep::Now);
                         }
-                        _ => self.walk(x, skip, sources),
+                        _ => self.walk(x, skip),
                     }
                 }
             }
@@ -286,7 +296,6 @@ fn to_list(v: &Value) -> &[Value] {
 
 struct Parser {
     nodes: Vec<Node>,
-    sources: BTreeSet<String>,
 }
 
 impl Parser {
@@ -370,7 +379,7 @@ impl Parser {
             skip.extend(c.get("children").map(|v| v as *const Value));
         }
         let mut reads = Reads::default();
-        reads.walk(c, &skip, &self.sources);
+        reads.walk(c, &skip);
         let own_id = c.get("id").and_then(Value::as_str);
         if kind.is_input() && !c.get("bind").is_some_and(Value::is_string) {
             match (&cx.form, own_id) {
@@ -379,6 +388,7 @@ impl Parser {
                 _ => false,
             };
         }
+        let node_reads_now = reads.deps.contains(&Dep::Now);
         node.deps = reads.deps;
         if reads.row {
             node.deps.extend(cx.row.iter().cloned());
@@ -390,12 +400,21 @@ impl Parser {
         }
         let mut rows = inner.clone();
         if slots.iter().any(|s| s.2) {
-            let mut items = Reads::default();
+            // What says which row stands where: the items, and for a table its filter too. When either changes, a cell
+            // kept in its place has another row, so it is marked with the table.
+            let mut from = Reads::default();
             if let Some(v) = c.get("items") {
-                items.walk(v, &[], &self.sources);
+                from.walk(v, &[]);
             }
-            rows.row = items.deps;
-            if items.row {
+            if let Some(v) = c.get("filter").filter(|v| kind == Kind::Table && !v.is_null()) {
+                from.walk(v, &[]);
+                // The filter looks in the words shown, and those of an `ago` column change with the clock.
+                if node_reads_now {
+                    from.deps.insert(Dep::Now);
+                }
+            }
+            rows.row = from.deps;
+            if from.row {
                 rows.row.extend(cx.row.iter().cloned());
             }
         }
@@ -408,13 +427,13 @@ impl Parser {
 }
 
 impl View {
-    /// A widget's view from its manifest: `view` (one component or an array) and the chip face's `chip.view`.
+    /// A widget's view from its manifest or from what /api/widgets/doc answers: `view` (one component or an array),
+    /// and the chip's face, which a manifest has as `chip.view` and the answer as `chipView`.
     pub fn parse(manifest: &Value) -> View {
-        let sources = manifest.get("sources").and_then(Value::as_object).map(|o| o.keys().cloned().collect()).unwrap_or_default();
-        let mut p = Parser { nodes: Vec::new(), sources };
+        let mut p = Parser { nodes: Vec::new() };
         let cx = Cx::default();
         let view = manifest.get("view").map(|v| p.list(v, None, &cx)).unwrap_or_default();
-        let chip = manifest.get("chip").and_then(|c| c.get("view")).map(|v| p.list(v, None, &cx)).unwrap_or_default();
+        let chip = manifest.get("chip").and_then(|c| c.get("view")).or_else(|| manifest.get("chipView")).map(|v| p.list(v, None, &cx)).unwrap_or_default();
         View { nodes: p.nodes, view, chip }
     }
 
@@ -630,9 +649,11 @@ mod tests {
         let src = |s: &str| Dep::Source(s.into());
         let store = |s: &str| Dep::Store(Some(s.into()));
         let state = |s: &str| Dep::State(Some(s.into()));
-        // The list and its row's text read tasks; the plain word "tasks" counts too; the button's action does not.
+        // The list and its row's text read tasks; the plain word "tasks" counts too; the button's action does not. One
+        // that is not declared ("missing") is heard all the same.
         assert_eq!(t.marked(&[src("tasks")]), vec![0, 2, 4, 12]);
         assert_eq!(t.marked(&[src("ci")]), vec![0, 1, 6, 14]);
+        assert_eq!(t.marked(&[src("missing")]), vec![13]);
         assert_eq!(t.marked(&[Dep::Now]), vec![0]);
         assert_eq!(t.marked(&[state("tab")]), vec![6]);
         assert_eq!(t.marked(&[state("on")]), vec![7]);
@@ -649,18 +670,67 @@ mod tests {
         assert!(hit(&Dep::Store(None), &store("x")) && !hit(&store("x"), &store("y")) && !hit(&state("x"), &store("x")));
     }
 
+    /// What /api/widgets/doc answers, as it comes: no `sources`, and the chip's face beside the view. The same
+    /// components hear the same data as from the manifest.
+    #[test]
+    fn a_doc_answer_is_read_as_its_manifest_is() {
+        let f = json("port-repairs.json");
+        let docs = f["docs"].as_array().unwrap();
+        for d in docs {
+            let name = d["file"].as_str().unwrap();
+            let (file, answer) = (json(&format!("native-widgets/{name}")), &d["answer"]);
+            assert!(answer.get("sources").is_none() && answer.get("chip").is_none() && answer.get("chipView").is_some(), "{name}");
+            let (v, m) = (View::parse(answer), View::parse(&file["manifest"]));
+            // The server writes some fields its own way (one action as a list of one): the rest is the same, part for part.
+            let parts = |v: &View| (v.nodes.iter().map(|n| (n.kind, n.parent, n.slots.clone(), n.deps.clone())).collect::<Vec<_>>(), v.view.clone(), v.chip.clone());
+            assert_eq!(parts(&v), parts(&m), "{name}");
+            let t = Tracker::new(&v);
+            for k in file["data"].as_object().unwrap().keys() {
+                let marked = t.marked(&[Dep::Source(k.clone())]);
+                assert!(!marked.is_empty(), "{name}: nothing hears {k}");
+            }
+        }
+        // The one with a face: its chip hears the data too.
+        let v = View::parse(&docs[2]["answer"]);
+        assert!(!v.chip.is_empty() && v.nodes[v.chip[0]].deps.contains(&Dep::Source("ci".into())), "{:?}", v.chip);
+        // A view that cannot be drawn is null, and so is a face that is not there.
+        assert_eq!(View::parse(&json!({"kind": "native", "view": null, "chipView": null})), View::default());
+    }
+
+    #[test]
+    fn a_tables_filter_marks_its_cells() {
+        // The table's sample: the filter's field, the table (`filter: "state.q"`), the badge in its last column.
+        let v = View::parse(&json("native-widgets/components/table.json")["manifest"]);
+        let at = |k: Kind| v.nodes.iter().position(|n| n.kind == k).unwrap();
+        let t = Tracker::new(&v);
+        assert_eq!(t.marked(&[Dep::State(Some("q".into()))]), vec![at(Kind::Input), at(Kind::Table), at(Kind::Badge)]);
+        assert_eq!(t.marked(&[Dep::Source("demo".into())]), vec![at(Kind::Table), at(Kind::Badge)]);
+        // A cell that reads nothing of its row has nothing to be marked for.
+        let of = |filter: Value| {
+            let v = View::parse(&json!({"view": {"type": "table", "items": "a.rows", "filter": filter, "columns": [
+                {"key": "at", "format": "ago"},
+                {"key": "s", "cell": {"type": "badge", "text": "{{row.s}}"}},
+                {"key": "x", "cell": {"type": "text", "text": "{{b.fixed}}"}}
+            ]}}));
+            let t = Tracker::new(&v);
+            (t.marked(&[Dep::Store(Some("find".into()))]), t.marked(&[Dep::Now]))
+        };
+        assert_eq!(of(json!("store.find")), (vec![0, 1], vec![0, 1]));
+        // No filter: the clock moves no row.
+        assert_eq!(of(Value::Null), (vec![], vec![0]));
+    }
+
     #[test]
     fn paths_and_templates() {
         // Paths are nw_bind's: what each root reads.
-        let src: BTreeSet<String> = ["a".to_string()].into();
         let mut r = Reads::default();
         for p in ["a.b[0].c", "store.x-y[-1]", "store[2]", "state", "error.a", "error.a.b", "now", "b.c", "2026-12", "a b", "a.", "store"] {
-            r.path(p, &src);
+            r.path(p);
         }
-        let want: BTreeSet<Dep> = [Dep::Source("a".into()), Dep::Store(Some("x-y".into())), Dep::Store(Some("2".into())), Dep::State(None), Dep::Now].into();
+        let want: BTreeSet<Dep> = [Dep::Source("a".into()), Dep::Source("b".into()), Dep::Store(Some("x-y".into())), Dep::Store(Some("2".into())), Dep::State(None), Dep::Now].into();
         assert_eq!((r.deps, r.row), (want, false));
         r = Reads::default();
-        r.path("index", &src);
+        r.path("index");
         assert!(r.row && r.deps.is_empty());
         assert_eq!(nw_bind::template_paths("{{ a.b | pct }} of {{c}}"), vec![("a.b", "pct"), ("c", "")]);
         assert_eq!(nw_bind::template_paths("{{a}b}} {{ok}}"), vec![("ok", "")]);

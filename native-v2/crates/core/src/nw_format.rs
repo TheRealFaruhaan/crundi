@@ -7,7 +7,7 @@
 //! number format cannot read is shown as text; a missing one is "–" (or the `empty` asked for); "" stays "". Times
 //! are epoch ms or ISO 8601, without an offset read in the shown zone. `now` and the time zone are arguments.
 
-use chrono::{Datelike, Offset, TimeZone, Timelike};
+use chrono::{Datelike, TimeZone, Timelike};
 use serde_json::Value;
 
 use crate::days::MONTHS;
@@ -221,7 +221,8 @@ fn utc_ms(p: &[i64; 7]) -> Option<i64> {
 }
 
 /// A time as epoch ms (toTime): a number is epoch ms; a string is ISO 8601, with Z or an offset, or without one in
-/// `zone` (a date alone is midnight there). None when it is neither.
+/// `zone` (a date alone is midnight there; an hour that comes twice or never as local_time has it). None when it is
+/// neither.
 pub fn to_time<Tz: TimeZone>(v: &Value, zone: &Tz) -> Option<f64> {
     let s = match v {
         Value::Number(n) => return n.as_f64().filter(|x| x.is_finite()),
@@ -237,9 +238,7 @@ pub fn to_time<Tz: TimeZone>(v: &Value, zone: &Tz) -> Option<f64> {
     if let Some(off) = m.off {
         return Some((t - off * 60_000) as f64);
     }
-    let naive = chrono::DateTime::from_timestamp_millis(t)?.naive_utc();
-    let at = zone.from_local_datetime(&naive).earliest().map(|d| d.timestamp_millis());
-    Some(at.unwrap_or_else(|| t - zone.offset_from_utc_datetime(&naive).fix().local_minus_utc() as i64 * 1000) as f64)
+    Some(crate::local_time::local_ms(zone, &chrono::DateTime::from_timestamp_millis(t)?.naive_utc()) as f64)
 }
 
 /// The local fields of epoch ms `t` in `zone` (fields): None past JavaScript's dates (±8.64e15 ms).
@@ -388,6 +387,22 @@ mod tests {
         }
         assert!(wrong.is_empty(), "{} of {} cases wrong:\n{}", wrong.len(), cases.len(), wrong.join("\n"));
         assert_eq!(cases.len(), 126);
+    }
+
+    /// Times without an offset around each clock change, as node reads and shows them in the same zone.
+    #[test]
+    fn nw_times_in_a_clock_change() {
+        let mut wrong = Vec::new();
+        for (name, tz, z) in crate::local_time::zones::all() {
+            let now = z["now"].as_i64().unwrap();
+            for c in z["times"].as_array().unwrap() {
+                let got = (to_time(&c["at"], &tz), format(&c["at"], "datetime", now, &tz));
+                if got != (c["ms"].as_f64(), c["datetime"].as_str().unwrap().to_string()) {
+                    wrong.push(format!("{name} {}: {got:?}, not {}", c["at"], c["datetime"]));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
     }
 
     #[test]
