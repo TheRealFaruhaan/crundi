@@ -10,10 +10,10 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 /// The components with a sample, in the order the web's page shows them.
-pub const COMPONENTS: [&str; 46] = [
+pub const COMPONENTS: [&str; 47] = [
     "stack", "row", "grid", "split", "section", "tabs", "accordion", "card", "divider", "text", "heading", "icon", "badge", "alert", "empty", "metric", "kv", "list", "table", "progress", "checklist",
     "timeline", "calendar", "heatmap", "countdown", "log", "code", "image", "audio", "svg", "graph", "chart", "input", "date", "choice", "slider", "switch", "stepper", "rating", "color", "file", "draw", "camera",
-    "mic", "button", "form",
+    "mic", "button", "download", "form",
 ];
 /// The whole widgets.
 pub const EXAMPLES: [&str; 4] = ["dashboard-sidebar", "one-line-status", "release-builds", "task-progress"];

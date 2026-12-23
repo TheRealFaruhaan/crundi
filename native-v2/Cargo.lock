@@ -1988,6 +1988,8 @@ dependencies = [
  "crundi-widgets",
  "gpui-component",
  "gpui-pre",
+ "image",
+ "log",
  "lyon",
  "regex",
  "roxmltree 0.21.2",

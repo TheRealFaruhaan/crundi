@@ -64,12 +64,6 @@ impl Calendar {
         let month = if p.get("month").is_some() { ev.value(p.get("month")) } else { on.clone().filter(|v| !v.is_null() && v != "") };
         Calendar { month: month_of(month.as_ref(), ev.world.now, &ev.world.zone), today: civil(ev.world.now, &ev.world.zone), on: on.as_ref().and_then(|v| day_key(v, ev)), marks: Rc::new(marks), lo: day("min"), hi: day("max"), bind }
     }
-    /// The one a date field opens: a picked day, its first and last.
-    pub fn of(on: Option<NaiveDate>, lo: Option<NaiveDate>, hi: Option<NaiveDate>, now: i64, z: &Zone) -> Calendar {
-        let today = civil(now, z);
-        Calendar { month: first(on.or(today).unwrap_or_default()), today, on, marks: Rc::default(), lo, hi, bind: Some(String::new()) }
-    }
-
     /// `shift`: how many months from its own; `turn(by)` and `pick(day)`.
     pub fn draw(&self, wide: f32, compact: bool, shift: i32, turn: impl Fn(i32, &mut Window, &mut App) + 'static, pick: impl Fn(NaiveDate, &mut Window, &mut App) + 'static) -> Div {
         let side = (wide / 7.).clamp(if compact { DAY_COMPACT[0] } else { DAY[0] }, if compact { DAY_COMPACT[1] } else { DAY[1] });

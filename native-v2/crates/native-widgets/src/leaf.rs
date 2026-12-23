@@ -104,7 +104,6 @@ fn simple(m: &Model, hand: &Hand) -> AnyElement {
         Model::Spark(x) => x.draw().into_any_element(),
         Model::Button(x) => x.draw(hand),
         Model::Divider => div().w_full().h(px(1.)).bg(T::line()).into_any_element(),
-        Model::Failed(w) => look::alert(Tone::Bad, w.clone(), None).w_full().into_any_element(),
         _ => div().into_any_element(),
     }
 }
@@ -137,6 +136,8 @@ pub struct Leaf {
     over: Option<(f32, f32)>,
     plot_at: Rc<Cell<Bounds<Pixels>>>,
     tick: Option<(i64, Task<()>)>,
+    /// A download just handed over says so for a moment.
+    saved: Option<Task<()>>,
     pub seen: bool,
 }
 
@@ -144,13 +145,13 @@ pub struct Leaf {
 fn counted(k: Kind) -> &'static str {
     macro_rules! names { ($($k:ident $n:literal),*) => { match k { $(Kind::$k => concat!("nw:", $n),)* _ => "nw:other" } } }
     names!(Text "text", Heading "heading", Icon "icon", Badge "badge", Alert "alert", Empty "empty", Metric "metric", Kv "kv", Progress "progress", Countdown "countdown", Log "log", Code "code",
-        Image "image", List "list", Checklist "checklist", Timeline "timeline", Table "table", Calendar "calendar", Heatmap "heatmap", Chart "chart", Button "button", Divider "divider", Input "input", Choice "choice", Date "date", Slider "slider", Switch "switch", Stepper "stepper", Rating "rating", Color "color", Graph "graph", Svg "svg")
+        Image "image", List "list", Checklist "checklist", Timeline "timeline", Table "table", Calendar "calendar", Heatmap "heatmap", Chart "chart", Button "button", Divider "divider", Input "input", Choice "choice", Date "date", Slider "slider", Switch "switch", Stepper "stepper", Rating "rating", Color "color", Graph "graph", Svg "svg", Download "download")
 }
 
 impl Leaf {
     pub fn new(host: Rc<dyn Host>, kind: Kind, model: Model, env: Env, hand: Hand, seen: bool, cx: &mut Context<Self>) -> Leaf {
         let field = match &model { Model::Field(m) => Some(Box::new(Field::new(m, cx))), _ => None };
-        Leaf { field, at: Rc::default(), native: hand.native.clone(), host, kind, model, env, hand, room: 0., memo: vec![], table: Default::default(), open: false, shift: 0, heat: Rc::default(), plot: None, over: None, plot_at: Rc::default(), tick: None, seen }
+        Leaf { field, at: Rc::default(), native: hand.native.clone(), host, kind, model, env, hand, room: 0., memo: vec![], table: Default::default(), open: false, shift: 0, heat: Rc::default(), plot: None, over: None, plot_at: Rc::default(), tick: None, saved: None, seen }
     }
 
     /// What it shows now; the same again draws nothing.
@@ -239,6 +240,7 @@ impl Leaf {
                 g.draw(&hand, window).children(failed).into_any_element()
             }
             Model::Svg(v) => v.draw(room),
+            Model::Download(d) => { let size = d.file.as_ref().and_then(|f| self.host.file(f).size); d.draw(&hand, size, self.saved.is_some()).into_any_element() }
             Model::Heatmap(h) => h.draw(room, compact, &self.heat).into_any_element(),
             m => {
                 let failed = hand.failed().map(|w| look::alert(Tone::Bad, w, None).mt(T::S_2).w_full());
@@ -276,6 +278,22 @@ impl Leaf {
     pub fn filter(&mut self, q: String, cx: &mut Context<Self>) { table::Table::filter_by(&mut self.table, q); self.changed(cx); }
     /// The table's rows as shown, as a file.
     pub fn export(&self, json: bool) -> Option<String> { match &self.model { Model::Table(t) => Some(t.export(&self.table, self.hand.base, json)), _ => None } }
+
+    /// The chart's drawing as a file of its own.
+    pub fn chart_svg(&self) -> Option<String> {
+        let Model::Chart(c) = &self.model else { return None };
+        let plot = self.plot.clone().unwrap_or_else(|| Rc::new(c.plot(if self.room > 1. { self.room.floor() } else { 560. }, look::ground(self.hand.place))));
+        Some(crate::draw::to_svg(&plot.marks, plot.w, plot.h, T::bg1()))
+    }
+    /// A download was handed over.
+    pub fn say_saved(&mut self, cx: &mut Context<Self>) {
+        if !matches!(self.model, Model::Download(_)) { return; }
+        self.saved = Some(cx.spawn(async move |me, cx| {
+            cx.background_executor().timer(std::time::Duration::from_secs(2)).await;
+            me.update(cx, |me, cx| { me.saved = None; me.changed(cx); }).ok();
+        }));
+        self.changed(cx);
+    }
 
     pub fn set_seen(&mut self, on: bool, cx: &mut Context<Self>) {
         if self.seen == on { return; }

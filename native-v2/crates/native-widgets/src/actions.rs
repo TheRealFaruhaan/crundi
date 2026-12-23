@@ -149,6 +149,7 @@ impl Native {
             }
             "emit" => ask(Do::Event { name: word("name"), payload: a.get("payload").map_or_else(|| json!({}), |p| nw_bind::eval_literal(p, &ev.ctx())) }, done, cx),
             "run" => ask(Do::Run { name: word("name"), params: a.get("params").map_or_else(|| json!({}), |p| nw_bind::eval_literal(p, &ev.ctx())) }, done, cx),
+            "download" => self.download(a, row, press, done, cx),
             "speak" => {
                 ask(Do::Speak { text: ev.text(a.get("text")).chars().take(300).collect() }, Box::new(|_, _| {}), cx);
                 done(Ok(Value::Null), cx)

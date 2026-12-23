@@ -15,6 +15,7 @@
 //! - The components: `content.rs`, `list.rs`, `table.rs`, `calendar.rs`,
 //!   `inputs.rs` (each field's draft, check and saving), `chart/`,
 //!   `graph.rs` and `svg.rs` (marks of `draw.rs`).
+//! - `download.rs`: files made here (a table, a value, a chart) or the host's.
 //! - `chip.rs`: the widget's own face in the top bar.
 //!
 //! The rules (paths, formats, layout, chart scales, graph places) are
@@ -27,6 +28,7 @@ pub mod capture;
 mod chart;
 mod chip;
 mod content;
+mod download;
 mod draw;
 mod eval;
 mod graph;

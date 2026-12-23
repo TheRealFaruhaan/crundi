@@ -3,7 +3,7 @@
 //! the same value again redraws nothing.
 
 use crate::eval::{Eval, Row};
-use crate::{button, calendar, chart, content, graph, inputs, list, svg, table};
+use crate::{button, calendar, chart, content, download, graph, inputs, list, svg, table};
 use crundi_core::nw_view::{Kind, NodeId, View};
 use gpui::SharedString;
 use std::rc::Rc;
@@ -49,14 +49,15 @@ pub enum Model {
     Graph(graph::Graph),
     Svg(svg::Svg),
     Button(button::Btn),
+    Download(download::Dl),
     Field(Rc<inputs::FieldM>),
     Divider,
     /// A stack or a row inside a cell, its pieces drawn where they stand.
     Pile { across: bool, gap: u32 },
     /// Drawn by a view of its own (a component with a state inside a cell).
     Sub,
-    /// Not drawn: the words why.
-    Failed(SharedString),
+    /// Nothing (see `landed`).
+    Nothing,
 }
 
 /// A component inside a table's cell, drawn by the table itself.
@@ -69,10 +70,14 @@ pub struct Piece {
     pub kids: Vec<Piece>,
 }
 
+/// Whether this client draws it. One it does not know, and the ones still to
+/// come (a player, the captures), are left out, named once in the log.
+pub fn landed(k: Kind) -> bool { !matches!(k, Kind::Unknown | Kind::Audio | Kind::File | Kind::Draw | Kind::Camera | Kind::Mic) }
+
 /// Whether a component is drawn at all now (`show`, `hide`).
 pub fn shown(view: &View, id: NodeId, ev: &Eval) -> bool {
     let p = &view.nodes[id].props;
-    p.get("show").is_none_or(|c| ev.cond(c)) && !p.get("hide").is_some_and(|c| ev.cond(c))
+    landed(view.nodes[id].kind) && p.get("show").is_none_or(|c| ev.cond(c)) && !p.get("hide").is_some_and(|c| ev.cond(c))
 }
 
 /// A component's key: its place in the view and the row it is drawn for.
@@ -112,10 +117,10 @@ pub fn read(view: &View, id: NodeId, ev: &Eval, env: Env, path: &str) -> Model {
         Kind::Graph => Model::Graph(graph::Graph::read(p, ev)),
         Kind::Svg => Model::Svg(svg::Svg::read(p, ev)),
         Kind::Button => Model::Button(button::Btn::read(p, ev, env)),
+        Kind::Download => Model::Download(download::Dl::read(p, ev)),
         Kind::Divider => Model::Divider,
         k if inputs::is_field(k) => Model::Field(Rc::new(inputs::FieldM::read(view, k, p, ev, env))),
-        Kind::Unknown => Model::Failed(format!("\"{}\" is not a native component", node.type_name()).into()),
-        _ => Model::Failed(format!("\"{}\" is not drawn by this app yet", node.type_name()).into()),
+        _ => Model::Nothing,
     }
 }
 

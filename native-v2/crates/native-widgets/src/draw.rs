@@ -126,6 +126,40 @@ pub fn drawing(marks: Rc<Vec<Mark>>, w: f32, h: f32) -> Canvas<()> {
     canvas(|_, _, _| {}, move |b, _, window, cx| paint(&marks, b.origin, window, cx)).flex_none().w(px(w)).h(px(h))
 }
 
+/// Marks as an svg file of its own, on `ground`.
+pub fn to_svg(marks: &[Mark], w: f32, h: f32, ground: Hsla) -> String {
+    use std::fmt::Write as _;
+    // The colour and how much of it.
+    let ink = |c: Hsla| { let c = Rgba::from(c); let b = |x: f32| (x * 255.).round() as u8; (format!("#{:02x}{:02x}{:02x}", b(c.r), b(c.g), b(c.b)), (c.a * 1000.).round() / 1000.) };
+    let esc = |t: &str| t.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
+    let mut out = format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\"><rect width=\"{w}\" height=\"{h}\" fill=\"{}\"/>", ink(ground).0);
+    for m in marks {
+        let _ = match m {
+            Mark::Quad { at: [x, y, w, h, r], fill, edge } => {
+                let (c, o) = ink(*fill);
+                let edge = edge.map(|e| { let (c, o) = ink(e); format!(" stroke=\"{c}\" stroke-opacity=\"{o}\"") }).unwrap_or_default();
+                write!(out, "<rect x=\"{x}\" y=\"{y}\" width=\"{w}\" height=\"{h}\" rx=\"{r}\" fill=\"{c}\" fill-opacity=\"{o}\"{edge}/>")
+            }
+            Mark::Path { ops, fill, holes, pen } => {
+                let d: Vec<String> = ops.iter().map(|o| match o { Op::M(x, y) => format!("M{x} {y}"), Op::L(x, y) => format!("L{x} {y}"), Op::C(c) => format!("C{} {} {} {} {} {}", c[0], c[1], c[2], c[3], c[4], c[5]), Op::Z => "Z".into() }).collect();
+                let fill = fill.map_or(" fill=\"none\"".into(), |c| { let (c, o) = ink(c); format!(" fill=\"{c}\" fill-opacity=\"{o}\"{}", if *holes { " fill-rule=\"evenodd\"" } else { "" }) });
+                let pen = pen.as_ref().map(|p| {
+                    let (c, o) = ink(p.color);
+                    let dash = if p.dash.is_empty() { String::new() } else { format!(" stroke-dasharray=\"{}\"", p.dash.iter().map(f32::to_string).collect::<Vec<_>>().join(" ")) };
+                    format!(" stroke=\"{c}\" stroke-opacity=\"{o}\" stroke-width=\"{}\"{dash}{}", p.w, if p.round { " stroke-linecap=\"round\" stroke-linejoin=\"round\"" } else { "" })
+                }).unwrap_or_default();
+                write!(out, "<path d=\"{}\"{fill}{pen}/>", d.join(""))
+            }
+            Mark::Words(t) => {
+                let (c, o) = ink(t.color);
+                let (family, end) = (if t.mono { "Geist Mono, ui-monospace, monospace" } else { "Geist, system-ui, sans-serif" }, if t.end == 1. { "end" } else if t.end == 0.5 { "middle" } else { "start" });
+                write!(out, "<text x=\"{}\" y=\"{}\" font-family=\"{family}\" font-size=\"{}\" font-weight=\"{}\" text-anchor=\"{end}\" fill=\"{c}\" fill-opacity=\"{o}\">{}</text>", t.x, t.y, t.size, t.weight, esc(&t.text))
+            }
+        };
+    }
+    out + "</svg>"
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

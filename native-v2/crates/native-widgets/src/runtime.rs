@@ -104,6 +104,8 @@ impl Native {
         let doc = host.doc();
         let sources: serde_json::Map<String, Value> = doc.sources.iter().map(|n| (n.clone(), Value::Null)).collect();
         let view = View::parse(&json!({ "sources": sources, "view": doc.view }));
+        let left_out: BTreeSet<&str> = view.nodes.iter().filter(|n| !model::landed(n.kind)).map(|n| n.type_name()).collect();
+        if !left_out.is_empty() { log::warn!("widget {}: not drawn by this client: {}", doc.widget, left_out.into_iter().collect::<Vec<_>>().join(", ")); }
         let tracker = Tracker::new(&view);
         let mut owner: Vec<NodeId> = (0..view.nodes.len()).collect();
         for i in 0..view.nodes.len() {
@@ -384,7 +386,8 @@ impl Native {
         if self.acts.borrow().busy.contains(&what.key) { return; }
         let view = self.view.clone();
         let node = &view.nodes[what.node];
-        let steps = actions::list(node.props.get("action"));
+        // A download is its own action.
+        let steps = if node.kind == Kind::Download { vec![json!({ "kind": "download", "from": node.props.get("from"), "name": node.props.get("name").cloned().unwrap_or_default() })] } else { actions::list(node.props.get("action")) };
         self.acts.borrow_mut().failed.remove(&what.key);
         if let Some(c) = node.props.get("check") && !self.check_named(c, cx) { return self.show_acts(&what.owner, cx); }
         let form = self.recs.get(&what.owner).and_then(|r| self.form_at(&what.owner, r.env));
@@ -409,12 +412,26 @@ impl Native {
         cx.defer(move |cx| actions::run(me, run, end, cx));
     }
     fn ended(&mut self, what: &Press, out: Result<(), actions::Fail>, cx: &mut Context<Self>) {
+        let mut saved = None;
         {
             let mut a = self.acts.borrow_mut();
             a.busy.remove(&what.key);
-            if let Err(f) = out { a.failed.insert(what.key.clone(), f.said("do that")); }
+            match out {
+                Err(f) => { let could_not = self.could_not(what); a.failed.insert(what.key.clone(), f.said(&could_not)); }
+                Ok(()) if self.view.nodes[what.node].kind == Kind::Download => if let Some(r) = self.recs.get(&what.owner) { saved = Some(r.leaf.clone()); },
+                Ok(()) => {}
+            }
         }
+        if let Some(l) = saved { l.update(cx, |l, cx| l.say_saved(cx)); }
         self.show_acts(&what.owner, cx);
+    }
+
+    /// What a press was for, in the words of its failure.
+    fn could_not(&self, what: &Press) -> String {
+        let node = &self.view.nodes[what.node];
+        if node.kind != Kind::Download { return "do that".into(); }
+        let next = Cell::new(None);
+        format!("download {}", crate::download::name(node.props.get("from").unwrap_or(&Value::Null), node.props.get("name"), &Eval::new(&self.world, what.row.as_ref(), &next), "download"))
     }
 
     // ─── Forms and saving ───
