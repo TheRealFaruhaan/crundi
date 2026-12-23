@@ -83,11 +83,15 @@ the lines marked `crundi patch (a)` to `crundi patch (e)` (and the
   file `src/page_texture.rs` (`PageTexture`, `PageTile`, `PageFormat`,
   `GpuIdentity`, `page_picture`, `page_picture_rounded`), its `mod` and
   `pub use` in `src/gpui.rs`; in `src/platform.rs` the `PlatformAtlas`
-  methods `new_page_texture`, `write_page_texture`, `drop_page_texture`,
-  `page_texture_live`, `read_page_texture` and `page_gpu`, each with a
+  methods `new_page_texture`, `new_page_texture_as`, `write_page_texture`,
+  `drop_page_texture`, `page_texture_live`, `read_page_texture`,
+  `read_page_texture_part`, `page_gpu`, `import_page_slot`,
+  `drop_page_slot`, `page_slot_live` and `copy_page_slot`, each with a
   default answer ("not supported"), so the headless and test atlases are
   unchanged; in `src/window.rs` one block, `Window::new_page_texture`,
-  `write_page_texture`, `read_page_texture`, `page_gpu` and `paint_page`.
+  `new_page_texture_as`, `write_page_texture`, `read_page_texture`,
+  `read_page_texture_part`, `page_gpu`, `import_page_slot`,
+  `drop_page_slot`, `page_slot_live`, `copy_page_slot` and `paint_page`.
   The three renderers implement the atlas methods, each in its own vendored
   crate (`vendor/gpui-wgpu`, `vendor/gpui-windows`, `vendor/gpui-apple`;
   their PATCH.md say where)
@@ -433,6 +437,22 @@ generation, so a handle to a texture that was dropped or lost with the
 device (`page_texture_live`) is never mistaken for a new texture in the
 same slot; a sprite whose texture is gone is skipped, as upstream skips a
 removed image's. Dropping the last `PageTexture` clone frees it.
-`read_page_texture` (screenshots and tests only) waits for the GPU.
-`page_gpu` says `None` everywhere for now: the GPU path (slots shared with
-the browser host) comes in steps 4 to 6 of the build spec.
+`read_page_texture` (screenshots and tests only) waits for the GPU;
+`read_page_texture_part` reads a rectangle of it (the measure strip of
+tools/measure-pages.mjs).
+
+The GPU path (build spec 3, step 4: Linux). `page_gpu` answers on wgpu
+with Vulkan and dma-buf import: the render node, the driver and the
+layouts (DRM modifiers) the device can import as BGRA. `import_page_slot`
+takes a slot the browser host made (`PageSlotDesc`, and its handle: a
+dma-buf fd on Linux) and gives a `PageSlot`; a layout not in `page_gpu`'s
+list, a stride or offset past the buffer, or a size past the device's limit
+is refused before Vulkan sees it (an explicit modifier the driver does not
+take can crash it). `copy_page_slot` copies a rectangle of a slot into a
+page texture on the GPU, taking the slot from the host's queue and giving
+it back (the queue-family ownership of `VK_QUEUE_FAMILY_EXTERNAL`), and
+calls `done` when the GPU has finished, so the slot can go back to the host
+(`Release`). `new_page_texture_as` makes a texture in the slot's format
+(BGRA or RGBA). A device lost clears the imports with the atlas; the owner
+makes them again from the handles it keeps. Windows and macOS answer
+`None` and refuse slots until steps 5 and 6.

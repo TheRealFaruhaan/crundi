@@ -5728,7 +5728,7 @@ impl Window {
             return None;
         }
         let tile = self.sprite_atlas.new_page_texture(size).ok().flatten()?;
-        Some(crate::PageTexture::new(tile, size, self.handle.window_id(), self.sprite_atlas.clone()))
+        Some(crate::PageTexture::new(tile, size, None, self.handle.window_id(), self.sprite_atlas.clone()))
     }
 
     /// `rect` of `bytes` (rows of `stride` bytes holding the whole picture, in `format`)
@@ -5767,6 +5767,57 @@ impl Window {
     /// Which GPU this window draws with (step 4 of the spec). None: pages come as pixels.
     pub fn page_gpu(&self) -> Option<crate::GpuIdentity> {
         self.sprite_atlas.page_gpu()
+    }
+
+    /// A page texture as `new_page_texture`, in `format` (a slot's: the GPU copies it as it is).
+    pub fn new_page_texture_as(&self, size: Size<DevicePixels>, format: crate::PageFormat) -> Option<crate::PageTexture> {
+        if size.width.0 <= 0 || size.height.0 <= 0 {
+            return None;
+        }
+        let tile = self.sprite_atlas.new_page_texture_as(size, format).ok().flatten()?;
+        Some(crate::PageTexture::new(tile, size, Some(format), self.handle.window_id(), self.sprite_atlas.clone()))
+    }
+
+    /// `rect` of the texture's pixels, BGRA, rows of 4 x the rectangle's width. It waits for
+    /// the GPU (the measure's strip only).
+    pub fn read_page_texture_part(&self, texture: &crate::PageTexture, rect: Bounds<DevicePixels>) -> Option<Vec<u8>> {
+        let size = texture.size();
+        let (x, y, w, h) = (rect.origin.x.0, rect.origin.y.0, rect.size.width.0, rect.size.height.0);
+        if texture.window() != self.handle.window_id() || x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > size.width.0 || y + h > size.height.0 {
+            return None;
+        }
+        self.sprite_atlas.read_page_texture_part(&texture.tile(), rect).ok().flatten()
+    }
+
+    /// The browser host's slot imported into this window's renderer. None: not supported
+    /// here, or refused (sizes past the device's, a layout it cannot take, a failed import).
+    pub fn import_page_slot(&self, desc: &crate::PageSlotDesc, handle: crate::PageSlotHandle) -> Result<Option<crate::PageSlot>> {
+        if desc.width == 0 || desc.height == 0 || (desc.stride as u64) < desc.width as u64 * 4 {
+            anyhow::bail!("a slot of {}x{} at stride {}", desc.width, desc.height, desc.stride);
+        }
+        self.sprite_atlas.import_page_slot(desc, handle)
+    }
+
+    /// Let an imported slot go.
+    pub fn drop_page_slot(&self, slot: crate::PageSlot) {
+        self.sprite_atlas.drop_page_slot(slot)
+    }
+
+    /// The slot is still this renderer's (false after a lost device: import it again).
+    pub fn page_slot_live(&self, slot: crate::PageSlot) -> bool {
+        self.sprite_atlas.page_slot_live(slot)
+    }
+
+    /// `rect` of `slot` copied on the GPU into the same rectangle of `texture`; `done` runs
+    /// when the GPU has finished. False when the texture is another window's or lost, the
+    /// rectangle does not fit, or the copy was refused (`done` then never runs).
+    pub fn copy_page_slot(&self, texture: &crate::PageTexture, slot: crate::PageSlot, rect: Bounds<DevicePixels>, done: crate::PageCopyDone) -> bool {
+        let size = texture.size();
+        let (x, y, w, h) = (rect.origin.x.0, rect.origin.y.0, rect.size.width.0, rect.size.height.0);
+        let fits = texture.window() == self.handle.window_id()
+            && x >= 0 && y >= 0 && w > 0 && h > 0
+            && x + w <= size.width.0 && y + h <= size.height.0;
+        fits && self.sprite_atlas.copy_page_slot(&texture.tile(), slot, rect, done).unwrap_or(false)
     }
 
     /// Paint a page texture over `bounds`, scaled to them. Skipped when the texture is

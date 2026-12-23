@@ -11,4 +11,6 @@ except what `vendor/gpui/PATCH.md` lists under (h).
 
 ## (h) The page texture
 
-Marked `crundi patch (h)`, in `src/wgpu_atlas.rs`: the `PlatformAtlas` page methods, `WgpuAtlasTextures::push_page_texture` and `page`, and `is_rgba`. What it is: `vendor/gpui/PATCH.md` (h).
+Marked `crundi patch (h)`, in `src/wgpu_atlas.rs`: the `PlatformAtlas` page methods, `WgpuAtlasTextures::push_page_texture` and `page`, `with_gpu_of`, the `slots` and `gpu` fields (set in `from_context`, cleared and asked again in `handle_device_lost`), and `is_rgba`. What it is: `vendor/gpui/PATCH.md` (h).
+
+The GPU path (step 4, Linux): the new file `src/page_slots.rs` (the imported slots, the copy into a page texture with the queue-family transfers, a thread that waits for each copy's submission and calls its `done`, and `identity`: the render node, driver and importable BGRA modifiers of the device), its `mod` in `src/gpui_wgpu.rs`; in `src/wgpu_context.rs` `create_device` asks for `VULKAN_EXTERNAL_MEMORY_DMA_BUF` when the adapter has it; in `Cargo.toml` `ash` and `libc` on Linux and the `[[test]] page_slots`. `tests/page_slots.rs` makes a slot as the host does (its own Vulkan device on the atlas's render node, exported as a dma-buf), imports it tiled and linear, copies all of it and a rectangle, reads it back, and checks that a layout the device cannot take and a stride past the buffer are refused; it skips without Vulkan or dma-buf.

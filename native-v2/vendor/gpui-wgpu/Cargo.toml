@@ -54,6 +54,12 @@ doctest = false
 name = "page_texture"
 path = "tests/page_texture.rs"
 
+# crundi patch (h): the browser host's slots imported and copied (page_slots.rs);
+# skipped without Vulkan's dma-buf import.
+[[test]]
+name = "page_slots"
+path = "tests/page_slots.rs"
+
 [dependencies.anyhow]
 version = "1.0.86"
 
@@ -141,6 +147,14 @@ default-features = false
 
 [dependencies.unicode-segmentation]
 version = "1.10"
+
+# crundi patch (h): the slots' import (page_slots.rs): Vulkan by ash, as wgpu-hal itself,
+# and the fd's close; both already in the lock file.
+[target.'cfg(target_os = "linux")'.dependencies.ash]
+version = "0.38"
+
+[target.'cfg(target_os = "linux")'.dependencies.libc]
+version = "0.2"
 
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.wgpu]
 version = "30.0.1"

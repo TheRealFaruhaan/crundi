@@ -440,6 +440,13 @@ impl WgpuContext {
             );
         }
 
+        // crundi patch (h): the browser host's slots (dma-bufs) can be imported when the
+        // adapter can (native-v2 docs/build/redesign-8-gpu.md section 3.3).
+        #[cfg(target_os = "linux")]
+        if adapter.features().contains(wgpu::Features::VULKAN_EXTERNAL_MEMORY_DMA_BUF) {
+            required_features |= wgpu::Features::VULKAN_EXTERNAL_MEMORY_DMA_BUF;
+        }
+
         let color_atlas_texture_format = Self::select_color_texture_format(adapter)?;
         #[cfg(target_family = "wasm")]
         let required_limits = if adapter.get_info().backend == wgpu::Backend::Gl {
