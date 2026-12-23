@@ -175,10 +175,49 @@ fn bar_need(p: &Parts, row: Bounds<Pixels>, vw: Pixels) -> Option<(f32, f32)> {
     Some((f32::from(need).round(), f32::from(vw).round()))
 }
 
+/// A new message's first line in the project name's place, 3.5 s, once
+/// (Q9a; shlFlash, W 2763): None when nothing is said.
+#[derive(Default)]
+pub struct NameFlash { line: Option<String>, turn: u64 }
+
+struct NameFlashH(Entity<NameFlash>);
+impl Global for NameFlashH {}
+
+fn name_flash(cx: &mut App) -> Entity<NameFlash> {
+    if let Some(h) = cx.try_global::<NameFlashH>() { return h.0.clone(); }
+    let e = cx.new(|_| NameFlash::default());
+    cx.set_global(NameFlashH(e.clone()));
+    e
+}
+
+/// The first line of an inbox message (its title, else its text), if any.
+pub fn flash_line(item: &serde_json::Value) -> Option<String> {
+    let s = |k: &str| item.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let t = if s("title").trim().is_empty() { s("text") } else { s("title") };
+    let line = t.lines().next().unwrap_or("").trim().to_string();
+    (!line.is_empty()).then_some(line)
+}
+
+/// Show `line` in the name's place for 3.5 s (a newer one starts again).
+pub fn flash_name(line: String, cx: &mut App) {
+    let e = name_flash(cx);
+    let turn = e.update(cx, |f, cx| { f.turn += 1; f.line = Some(line); cx.notify(); f.turn });
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(std::time::Duration::from_millis(3500)).await;
+        let _ = cx.update(|cx| end_flash(turn, cx));
+    }).detach();
+}
+
+/// The flash ends (its time, or a press on it); `turn` 0: whichever is showing.
+fn end_flash(turn: u64, cx: &mut App) {
+    let e = name_flash(cx);
+    e.update(cx, |f, cx| if f.line.is_some() && (turn == 0 || f.turn == turn) { f.line = None; cx.notify(); });
+}
+
 /// `crundi / Project ▾` (the switcher), the jump search, the spare room
 /// (the Shell's: it drags the window) and a panel's chips at the right (the
 /// "chips" top item). It measures itself for the fold by fit (TopFit).
-pub struct TopBar { stores: Stores, shown: (String, Option<Arc<Image>>), chips: Vec<Slot>, menu_open: bool, parts: Rc<Cell<Parts>>, told: Rc<Cell<Option<(f32, f32)>>>, _subs: Vec<Subscription> }
+pub struct TopBar { stores: Stores, shown: (String, Option<Arc<Image>>), chips: Vec<Slot>, menu_open: bool, flash: Option<String>, parts: Rc<Cell<Parts>>, told: Rc<Cell<Option<(f32, f32)>>>, _subs: Vec<Subscription> }
 
 impl TopBar {
     pub(crate) fn new(stores: Stores, cx: &mut Context<Self>) -> Self {
@@ -191,11 +230,19 @@ impl TopBar {
         })];
         let chips: Vec<Slot> = slots::top_items(cx).into_iter().filter(|s| s.name == "chips").collect();
         subs.extend(slots::observe_slots(&chips, cx));
+        let fl = name_flash(cx);
+        subs.push(cx.observe(&fl, |this: &mut Self, f, cx| { let l = f.read(cx).line.clone(); if l != this.flash { this.flash = l; cx.notify(); } }));
         let shown = of(stores.projects.read(cx));
-        TopBar { stores, shown, chips, menu_open: false, parts: Rc::default(), told: Rc::default(), _subs: subs }
+        TopBar { stores, shown, chips, menu_open: false, flash: None, parts: Rc::default(), told: Rc::default(), _subs: subs }
     }
 
     fn switcher(&mut self, at: Bounds<Pixels>, cx: &mut Context<Self>) {
+        // A press on a flash opens the Inbox (the message it says).
+        if self.flash.is_some() {
+            end_flash(0, cx);
+            self.stores.nav.update(cx, |n, cx| n.show_tab("inbox", cx));
+            return;
+        }
         let me = cx.entity().downgrade();
         self.menu_open = true;
         cx.notify();
@@ -214,6 +261,7 @@ impl Render for TopBar {
         let parts = self.parts.clone();
         let anchor = w::Anchor::of("shl-proj", window, cx);
         let a2 = anchor.clone();
+        let shown_name: SharedString = match &self.flash { Some(l) => l.clone(), None if name.is_empty() => "No project".to_string(), None => name }.into();
         // crundi / Project ▾ (.shl-where; the name is cut last).
         let place = div().relative().flex().flex_none().items_center().gap(T::SP_6).min_w(WHERE_MIN).overflow_hidden()
             .child(div().flex_none().text_size(T::TX).font_weight(T::W_500).text_color(T::t1()).child("crundi"))
@@ -222,13 +270,15 @@ impl Render for TopBar {
                 .text_size(T::TX).font_weight(T::W_500).text_color(T::t1())
                 .when(self.menu_open, |d| d.bg(T::bg3())).when(!self.menu_open, |d| d.hover(|s| s.bg(T::bg2())))
                 .children(picon.map(w::project_icon))
-                .child(div().id("current-project").relative().min_w(NAME_MIN).truncate().child(if name.is_empty() { "No project".to_string() } else { name })
+                .child(div().id("current-project").relative().min_w(NAME_MIN).truncate()
+                    .when(self.flash.is_some(), |d| d.text_color(T::t2()).font_weight(FontWeight::NORMAL))
+                    .child(shown_name.clone()).child(w::find::mark(shown_name))
                     .child(probe(&parts, |p, b| p.name = Some(b))))
                 .child(div().flex_none().text_color(T::t3()).child(w::icon(IconName::ChevronDown, T::IC)))
                 .child(anchor.measure())
                 .child(w::find::label_mark("Switch project"))
                 // (No tip over its own open menu.)
-                .when(!self.menu_open, |d| d.tooltip(w::tooltip("Switch project")))
+                .when(!self.menu_open, |d| d.tooltip(w::tooltip(if self.flash.is_some() { "New message: open the Inbox" } else { "Switch project" })))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(move |this, _, _, cx| this.switcher(a2.bounds(), cx))))
             .child(probe(&parts, |p, b| p.place = Some(b)));
@@ -484,7 +534,14 @@ impl Render for WinButtons {
 
 #[cfg(test)]
 mod tests {
-    use super::{step_widths, TopFit};
+    use super::{flash_line, step_widths, TopFit};
+
+    #[test]
+    fn a_messages_first_line() {
+        assert_eq!(flash_line(&serde_json::json!({ "title": "Build done\nall green", "text": "x" })).as_deref(), Some("Build done"));
+        assert_eq!(flash_line(&serde_json::json!({ "title": " ", "text": "  The deploy failed  \r\nsee logs" })).as_deref(), Some("The deploy failed"));
+        assert_eq!(flash_line(&serde_json::json!({ "text": "" })), None);
+    }
 
     #[test]
     fn the_fold_steps_from_what_the_bar_needs() {

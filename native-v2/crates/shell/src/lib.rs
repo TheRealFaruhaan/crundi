@@ -32,7 +32,7 @@ pub(crate) mod tabs;
 // The top bar's leaves.
 mod top;
 // The top bar's fold by fit, for the pieces that fold (the chips, the meters, the connection).
-pub use top::{fold_saves, top_fit, top_fold, TopFit};
+pub use top::{flash_name, fold_saves, top_fit, top_fold, TopFit};
 pub mod usage;
 // Filled by P1b (docs/build/redesign-8.md section 10): the usage history,
 // the project's icon, the notices.
@@ -317,6 +317,7 @@ pub fn init(cx: &mut App) -> Stores {
                 "project-menu" => project_menu::open_for(stores, &a(0), crundi_widgets::Placement::At(point(px(240.), px(120.))), cx),
                 "switcher" => project_menu::open_switcher(stores, crundi_widgets::Placement::At(point(px(80.), T_TOP)), None, cx),
                 "tab-more" => views::open_more(cx),
+                "name-flash" => top::flash_name(a(0), cx),
                 _ => return None,
             }
             Some(serde_json::json!({ "ok": true }))

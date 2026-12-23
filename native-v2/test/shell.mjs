@@ -228,6 +228,12 @@ if (pj?.ok) {
   await d.send({ cmd: 'key', text: 'Escape', mods: [] });
   await until('Esc closes it', (s) => !s.shellMenu, 3000);
 }
+// A new inbox message's first line in the name's place, 3.5 s, once (Q9a).
+await ui('name-flash', 'Build done');
+await sleep(400);
+ok('a new message flashes its first line in the name\'s place', (await ui('find', 'Build done'))?.ok);
+await sleep(3800);
+ok('and the name comes back after 3.5 s', (await ui('find', 'Build done'))?.ok !== true);
 await d.send({ cmd: 'resize', w: 1024, h: 700 });
 await until('at 1024 the room follows the window', (s) => s.topFit?.room === 1024, 5000);
 ok('under 1180 the jump search is gone', (await ui('find', 'Jump to a panel, card or chat'))?.ok !== true);
