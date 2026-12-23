@@ -5,10 +5,14 @@
 //! tab's body and the drawer's place side by side as cached views, and the
 //! SignIn view while signed out.
 
+// What the server can do (3.2), read at sign-in and on every reconnect.
+pub mod caps;
 pub mod conn;
 pub mod lifecycle;
 // The jump list's data (Ctrl K).
 pub mod jump;
+// Projects kept live, and let go (3.3).
+pub mod keep;
 pub mod live_hub;
 // Local mode (the all-in-one's own server): its state, client.json, its screens.
 pub mod local;
@@ -179,9 +183,20 @@ pub fn api(cx: &App) -> Option<Api> { cx.try_global::<StoresHandle>().and_then(|
 /// The open project's alias ("" for none).
 pub fn project(cx: &App) -> String { cx.try_global::<StoresHandle>().map(|h| h.0.projects.read(cx).open.clone()).unwrap_or_default() }
 
-/// Watch a chat on /ws (its history now, then its events), and stop.
-pub fn subscribe(cx: &App, id: &str) { if let Some(l) = cx.try_global::<StoresHandle>().and_then(|h| h.0.session.read(cx).live()) { l.subscribe(id); } }
-pub fn unsubscribe(cx: &App, id: &str) { if let Some(l) = cx.try_global::<StoresHandle>().and_then(|h| h.0.session.read(cx).live()) { l.unsubscribe(id); } }
+/// Hold a chat's stream on /ws (its history now, then its events): every
+/// holder keeps its guard, and the last one dropped unsubscribes (3.3). The
+/// chat's project (from the event stream's list) puts it first after a
+/// reconnect when that project is open.
+pub fn subscribe(cx: &App, id: &str) -> crundi_core::live::Held {
+    let Some(h) = cx.try_global::<StoresHandle>() else { return crundi_core::live::Held::none() };
+    let Some(l) = h.0.session.read(cx).live() else { return crundi_core::live::Held::none() };
+    let p = h.0.projects.read(cx);
+    let project = p.terminals.iter().find(|t| t.get("id").and_then(|i| i.as_str()) == Some(id)).and_then(|t| t.get("project")).and_then(|x| x.as_str()).unwrap_or("");
+    l.hold(id, project)
+}
+/// Ask for a held chat's history again (a chat resumed elsewhere: the
+/// server replaces the subscription it has).
+pub fn resubscribe(cx: &App, id: &str) { if let Some(l) = cx.try_global::<StoresHandle>().and_then(|h| h.0.session.read(cx).live()) { l.resend(id); } }
 /// Send a message on /ws (subscribe-style; not resent after a reconnect).
 pub fn ws_send(cx: &App, msg: &Value) { if let Some(l) = cx.try_global::<StoresHandle>().and_then(|h| h.0.session.read(cx).live()) { l.send(msg); } }
 
@@ -240,8 +255,8 @@ pub fn init(cx: &mut App) -> Stores {
                 move |r, cx| if let Ok(u) = r { s.usage.update(cx, |x, cx| x.set_usage(u, cx)); }
             });
             load_status(s.clone(), cx);
-            // What the server can do (Icon… in the project's menu).
-            project_menu::load_caps(cx);
+            // What the server can do (3.2).
+            caps::load(cx);
             // The Docker tab only where Docker is installed (the web's
             // checkDockerPresence: one call per sign-in; shown until it answers).
             call(cx, |api| api.get("/api/docker/status"), {
@@ -251,6 +266,8 @@ pub fn init(cx: &mut App) -> Stores {
         }
         SessionEvent::SignedOut => {
             cx.set_global(Hub(None));
+            caps::clear(cx);
+            keep::release_all(cx);
             let c = conn::conn(cx);
             c.update(cx, |c, cx| c.reset(cx));
             s.projects.update(cx, |p, cx| p.clear(cx));
@@ -261,7 +278,7 @@ pub fn init(cx: &mut App) -> Stores {
     }).detach();
     // The connection badge and line follow the live link.
     let c = conn::conn(cx);
-    cx.observe(&stores.session, move |s, cx| { let on = s.read(cx).online; c.update(cx, |c, cx| c.link(on, cx)); presence::set_online(on, cx); }).detach();
+    cx.observe(&stores.session, move |s, cx| { let on = s.read(cx).online; c.update(cx, |c, cx| c.link(on, cx)); presence::set_online(on, cx); caps::link(cx, on); }).detach();
     // The driver's look at the shell's own parts, and its sign-in actions.
     register(cx, Area::new("shell")
         .state(|stores, _, cx| views::driver_state(stores, cx))
@@ -333,6 +350,7 @@ pub fn init(cx: &mut App) -> Stores {
     cx.subscribe(&stores.projects, move |_, e: &ProjectPicked, cx| {
         let (alias, s) = (e.0.clone(), s.clone());
         presence::set_project(&alias, cx);
+        keep::set_open(cx, if alias.is_empty() { vec![] } else { vec![alias.clone()] });
         cx.defer(move |cx| for a in registry::list(cx) { if let Some(f) = &a.on_project { f(&s, &alias, cx); } });
     }).detach();
     stores

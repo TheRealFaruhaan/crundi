@@ -23,6 +23,18 @@ use crundi_widgets::{self as w, LaunchLook as L};
 use gpui::*;
 use std::{rc::Rc, time::Duration};
 
+/// One launch (docs/build/redesign-8-2.md 3.5): the pane's key, what starts
+/// there, on which PC (None: this server), and which conversation. P1d moves
+/// `set_chooser` and `set_terminal_launcher` onto it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Launch { pub key: String, pub kind: LaunchKind, pub place: Option<String>, pub session: LaunchSession }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LaunchKind { Chat, Terminal, Shell }
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LaunchSession { New, Resume(String), Compact(String) }
+
 /// Ask which conversation (project, skip, terminal?), then `go(mode, id)`.
 pub type Choose = Rc<dyn Fn(&str, bool, bool, &mut App, Rc<dyn Fn(&'static str, String, &mut App)>)>;
 struct Chooser(Choose);

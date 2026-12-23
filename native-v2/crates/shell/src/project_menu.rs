@@ -19,22 +19,8 @@ use crundi_widgets as w;
 use gpui::*;
 use serde_json::Value;
 
-/// What the server can do (its handshake's capabilities), once a sign-in.
-#[derive(Default)]
-struct Caps(Option<Vec<String>>);
-impl Global for Caps {}
-
-/// Ask the server what it can do (at sign-in); forget it at sign-out.
-pub fn load_caps(cx: &mut App) {
-    cx.set_global(Caps(None));
-    crate::call(cx, |api| api.get("/api/handshake"), |r, cx| {
-        let list = r.ok().and_then(|hs| hs.pointer("/server/capabilities").and_then(|x| x.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()));
-        cx.set_global(Caps(Some(list.unwrap_or_default())));
-    });
-}
-
 /// The server keeps a project's own icon: Some(yes or no), None not known yet.
-pub fn can_icon(cx: &App) -> Option<bool> { cx.try_global::<Caps>().and_then(|c| c.0.as_ref()).map(|c| c.iter().any(|x| x == "project-icon-own")) }
+pub fn can_icon(cx: &App) -> Option<bool> { crate::caps::has(cx, "project-icon-own") }
 
 /// One row of a project's menu: its id ("open", "icon", "remove", "add", "pick:<alias>"), words, icon.
 #[derive(Clone, Debug, PartialEq)]

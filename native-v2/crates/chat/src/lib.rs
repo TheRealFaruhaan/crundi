@@ -6,8 +6,14 @@
 //! chat's driver actions.
 
 pub mod composer;
+// The chat's header (docs/build/redesign-8-2.md 8.1; N4).
+pub mod head;
+// The chat's icon picker (8.1; N4).
+pub mod icons;
 pub mod log;
 pub mod pane;
+// Settings: Chats (9.8; P1c).
+pub mod settings;
 pub mod store;
 
 use crundi_core::live::Event;
@@ -26,6 +32,8 @@ use store::ChatStore;
 pub struct Chats {
     stores: HashMap<String, Entity<ChatStore>>,
     panes: HashMap<String, ChatPane>,
+    /// Each store's hold on its stream (the last holder dropped unsubscribes).
+    held: HashMap<String, crundi_core::live::Held>,
 }
 impl Global for Chats {}
 
@@ -33,8 +41,12 @@ impl Global for Chats {}
 pub fn store(cx: &mut App, id: &str) -> Entity<ChatStore> {
     if let Some(s) = cx.default_global::<Chats>().stores.get(id) { return s.clone(); }
     let s = cx.new(|cx| ChatStore::new(id, cx));
-    cx.global_mut::<Chats>().stores.insert(id.to_string(), s.clone());
-    crundi_shell::subscribe(cx, id);
+    let held = crundi_shell::subscribe(cx, id);
+    // Held already (a factory's transcript): its history again, for this store.
+    if !held.first() { crundi_shell::resubscribe(cx, id); }
+    let c = cx.global_mut::<Chats>();
+    c.stores.insert(id.to_string(), s.clone());
+    c.held.insert(id.to_string(), held);
     s
 }
 
@@ -54,7 +66,9 @@ fn pane_view(cx: &mut App, id: &str, window: &mut Window) -> ChatPane {
 fn drop_chat(cx: &mut App, id: &str) {
     let c = cx.default_global::<Chats>();
     c.panes.remove(id);
-    if c.stores.remove(id).is_some() { crundi_shell::unsubscribe(cx, id); }
+    c.stores.remove(id);
+    // Its stream goes when nobody else holds it.
+    c.held.remove(id);
 }
 
 fn clear(cx: &mut App) {
@@ -167,26 +181,10 @@ pub fn init(cx: &mut App) {
         })),
         zoom: Some(Rc::new(|key, d, cx| { if let Some(s) = find(cx, key.trim_start_matches("live:")) { s.update(cx, |s, cx| s.zoom(d, cx)); } })),
     });
-    // The chat's head (the workbench's register_head): the web's tags (the
-    // plan pill with the chat's own plan status, collaborator, factory,
-    // CHAT) and the "Secrets for this chat" lock; the pill toggles the plan
-    // panel, the lock opens the secrets dialog. Read from the chat's meta
-    // and the secrets entity, both observed by the head (watch above).
-    let projects = crundi_shell::stores(cx).projects.clone();
-    wb::register_head(cx, "live:", wb::KindHead::new()
-        .extra(move |key, cx| {
-            let id = key.trim_start_matches("live:");
-            let p = projects.read(cx);
-            let listed = p.terminals.iter().find(|t| t.get("id").and_then(|i| i.as_str()) == Some(id));
-            let plan = log::goal::plan_status(id, cx).map(|(st, _)| st).unwrap_or_default();
-            let mut e = wb::HeadExtra::chat_from(listed, &plan);
-            e.secrets = composer::secrets::secrets_count(id, cx);
-            e
-        })
-        .on_action(|key, action, window, cx| {
-            let id = key.trim_start_matches("live:").to_string();
-            match action { "chat-plan" => log::goal::open_plan(&id, window, cx), "chat-secrets" => composer::secrets::open_secrets(&id, window, cx), _ => {} }
-        }));
+    // The chat's header (N4 fills chat/src/head.rs).
+    head::register(cx);
+    // The chat settings' rows (P1c fills chat/src/settings.rs).
+    settings::register(cx);
     crundi_shell::register(cx, Area::new("chat")
         .on_batch(|stores, batch, cx| {
             route(cx, batch);

@@ -60,6 +60,9 @@ pub mod parked;
 pub mod driver;
 pub mod tail;
 pub mod activity;
+// The homepool card and the wait line (8.2, 8.3; N4).
+pub mod homepool;
+pub mod wait;
 
 pub use shared::{follow, Shared};
 pub use goal::{open_plan, plan_status};

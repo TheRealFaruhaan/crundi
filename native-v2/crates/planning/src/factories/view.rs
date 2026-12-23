@@ -691,9 +691,9 @@ pub struct ChatView {
     pub id: String,
     pub pane: crundi_chat::pane::ChatPane,
     head: Entity<ChatHead>,
-    /// The chat area held this chat too when it was made (it unsubscribes
-    /// the chat when it lets go of it; then this area subscribes again).
-    shared: bool,
+    /// This transcript's hold on the chat's stream (3.3): the chat area holds
+    /// its own, and the stream goes only when the last is dropped.
+    _held: crundi_core::live::Held,
 }
 
 impl ChatView { pub(crate) fn head(&self) -> Entity<ChatHead> { self.head.clone() } }
@@ -708,7 +708,8 @@ fn wanted_chats(cx: &mut App) -> Vec<String> {
 }
 
 /// Transcripts no longer on show let go of their chat (from a handler:
-/// `publish`). Unsubscribed unless the chat area holds it too.
+/// `publish`): their hold goes with them (unsubscribed unless the chat area
+/// holds it too).
 pub(crate) fn release_chats(cx: &mut App) {
     if fwith(cx, |f| f.chats.is_empty()) { return; }
     let want = wanted_chats(cx);
@@ -717,7 +718,7 @@ pub(crate) fn release_chats(cx: &mut App) {
         f.chats.retain(|c| want.contains(&c.id));
         gone
     });
-    for id in gone { if crundi_chat::find(cx, &id).is_none() { crundi_shell::unsubscribe(cx, &id); } }
+    drop(gone);
 }
 
 /// The frame's messages for the chats on show (ui-history, ui-event), in one
@@ -732,15 +733,6 @@ pub(crate) fn route_chat(batch: &[crundi_core::live::Event], cx: &mut App) {
             _ => None,
         }).collect();
         if !msgs.is_empty() { st.update(cx, |s2, cx| s2.apply_batch(&msgs, cx)); }
-    }
-    // The chat area unsubscribes a chat it drops (its pane closed): ours
-    // stays subscribed.
-    if batch.iter().any(|e| matches!(e, crundi_core::live::Event::State(_))) {
-        let gone: Vec<String> = stores.iter().map(|(id, _)| id.clone()).filter(|id| crundi_chat::find(cx, id).is_none()).collect();
-        for id in gone {
-            let was_shared = fwith(cx, |f| f.chats.iter_mut().find(|c| c.id == id).map(|c| std::mem::replace(&mut c.shared, false)).unwrap_or(false));
-            if was_shared { crundi_shell::subscribe(cx, &id); }
-        }
     }
 }
 
@@ -757,10 +749,11 @@ fn chat_of(id: &str, back: &'static str, project: &str, window: &mut Window, cx:
     // ⋯'s "Show the plan" opens this transcript's plan panel.
     let log = pane.log.downgrade();
     head.update(cx, |h, _| h.plan_log = Some(log));
-    // The server replays the conversation on subscribe (ui-history).
-    crundi_shell::subscribe(cx, id);
-    let shared = crundi_chat::find(cx, id).is_some();
-    fwith(cx, |f| f.chats.push(ChatView { id: id.to_string(), pane: pane.clone(), head: head.clone(), shared }));
+    // The server replays the conversation on subscribe (ui-history): held
+    // already (the chat area's), it is asked for again for this store.
+    let held = crundi_shell::subscribe(cx, id);
+    if !held.first() { crundi_shell::resubscribe(cx, id); }
+    fwith(cx, |f| f.chats.push(ChatView { id: id.to_string(), pane: pane.clone(), head: head.clone(), _held: held }));
     (pane, head)
 }
 
