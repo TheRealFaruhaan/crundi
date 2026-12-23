@@ -16,6 +16,11 @@ const shows = async () => (await T.ui('find', 'Use this PC as a worker'))?.ok ==
 
 await T.ui('tab', 'settings');
 await T.until('Settings loads', (s) => s.areas?.ops?.settings?.state === 'data', 15000);
+// What the tab loads by itself has answered (each answer draws once: real
+// drawing, not idle drawing; the slowest, the server's forced update check,
+// can come after a second).
+const settled = (st) => st && st.server?.body !== 'checking' && st.claude?.body !== 'checking' && st.phone?.push !== 'checking';
+await T.until('its own loads answered', (s) => settled(s.areas?.ops?.settings), 15000);
 await t.sleep(800);
 
 // By the driver.

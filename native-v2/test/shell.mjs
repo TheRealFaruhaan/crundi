@@ -256,13 +256,13 @@ ok('idle: no view of the shell redraws', changed.length === 0, changed);
 ok('the rail alone at first, as on the web', (await state()).railNames === false);
 await ui('rail-names', 'true');
 s = await until('the names list, its rows drawn', (s) => s.railNames && s.railRows?.length >= 3, 3000);
-const at = (a) => { const r = s.railRows.find((x) => x.alias === a); return [r.x + r.w / 2, r.y + r.h / 2]; };
+const rowAt = (a) => { const r = s.railRows.find((x) => x.alias === a); return [r.x + r.w / 2, r.y + r.h / 2]; };
 // Hover a row (its remove button went: Remove is in its menu).
-await mouse('move', ...at('other'));
+await mouse('move', ...rowAt('other'));
 await sleep(300);
 await snap('sidebar-hover');
 // Drag "third" (the third row) above "demo".
-await mouse('drag', ...at('third'), { toX: at('demo')[0], toY: at('demo')[1] - 10, steps: 12 });
+await mouse('drag', ...rowAt('third'), { toX: rowAt('demo')[0], toY: rowAt('demo')[1] - 10, steps: 12 });
 s = await until('dragged to the top: the new order', (s) => s.projects?.[0] === 'third', 5000);
 const order = await api.http('GET', '/api/projects');
 const list = (order.body?.projects || order.body || []).map((p) => p.alias);
