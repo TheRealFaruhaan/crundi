@@ -19,6 +19,8 @@ Sources: the change request; card `1d6f7686f1e40b21` with its 15 todos; the 17 P
 
 ### 0.2 For the Director
 
+**Director, 23 Dec: D1 to D5 as recommended.** The three builders were told; GPU frames start after delivery 1.
+
 | # | Question | Recommendation, used below until you say otherwise |
 | --- | --- | --- |
 | **D1** | Mini: which delivery takes it out? Your cut does not name it | Delivery 1. The mark is Mini's home today and becomes Cru's button in the new top bar; both cannot stand. It is retired by the owner (phase 5, O8) and its going closes 32b245c3's Mini todo |
@@ -392,4 +394,4 @@ From `~/.cache/crundi-native-logs/builds.tsv` on the PC (`tools/pc-build.sh` wri
 | 23 Dec 22:49 | 590f5737 | `-p crundi-browser-host` | 4 | 30 s | 0.7 GB | 10.5 GB | 0 |
 | 23 Dec 22:51 | 590f5737 | `test --workspace --no-run` | 4 | 137 s | 2.2 GB | 8.9 GB | 0 |
 
-**Setting in use: -j4.** All three left over 4 GB free, so by the rule the next full build may use -j6 (`CRUNDI_BUILD_JOBS=6`); back to -j2 after any kill or under 2 GB free. The peak is far under the 7 GB rustc once took; the cap of 10 GB stays. Shared target folder: `~/.cache/crundi-native-target`, never another.
+**Setting in use: -j6** (Director, 23 Dec, the default in `tools/pc-build.sh`): the three builds at -j4 left over 8 GB free; back to -j2 after any kill or under 2 GB free. The peak is far under the 7 GB rustc once took; the cap of 10 GB stays. Shared target folder: `~/.cache/crundi-native-target`, never another.

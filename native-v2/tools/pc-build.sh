@@ -7,8 +7,8 @@
 #   tools/pc-build.sh -p crundi-chat           one crate
 #   tools/pc-build.sh test -p crundi-core      tests, the same way
 #
-#   CRUNDI_BUILD_JOBS=<n>   jobs (default 4: raise to 6 only after builds that
-#                           left over 4 GB free; 2 after any kill)
+#   CRUNDI_BUILD_JOBS=<n>   jobs (default 6 since 23 Dec: the first builds at -j4
+#                           left over 8 GB free; 2 after any kill)
 #   CRUNDI_BUILD_CAP=<n>G   the cap (default 10G)
 #
 # Refuses on a machine under 13 GB (the Crundi server): never build there.
@@ -19,7 +19,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 mem() { awk -v k="$1:" '$1==k {print int($2/1024)}' /proc/meminfo; }
 [ "$(mem MemTotal)" -ge 13000 ] || { echo "not here: native-v2 is built on the owner's PC only" >&2; exit 3; }
-export CRUNDI_BUILD_JOBS="${CRUNDI_BUILD_JOBS:-4}"
+export CRUNDI_BUILD_JOBS="${CRUNDI_BUILD_JOBS:-6}"
 CAP="${CRUNDI_BUILD_CAP:-10G}"
 LOGS="$HOME/.cache/crundi-native-logs"; mkdir -p "$LOGS"
 exec 8>/tmp/crundi-build.lock
