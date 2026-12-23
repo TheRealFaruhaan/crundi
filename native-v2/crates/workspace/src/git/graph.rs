@@ -27,6 +27,8 @@ use std::{cell::RefCell, collections::HashMap, ops::Range, rc::Rc, time::Duratio
 const SEARCH_AFTER: Duration = Duration::from_millis(250);
 /// The next page is asked for so many rows before the end.
 const AHEAD: usize = 12;
+/// The filter's button, and its list's opener.
+const FILTER: &str = "git-filter";
 
 /// What the person wants of the graph.
 #[derive(Clone, Debug)]
@@ -40,6 +42,8 @@ pub enum Says {
     Picked,
     /// What is open is closed.
     Close,
+    /// The stash of this hash was popped, dropped or made a branch: it is not there to show any more.
+    StashGone(String),
     /// A file of a commit or a stash, for its diff.
     File { of: super::diff::model::Of, file: super::diff::model::Changed },
     /// A stash opened.
@@ -89,6 +93,10 @@ pub struct GraphView {
     picks: Vec<Rc<GraphRow>>,
     has: Has,
     wide: bool,
+    /// The branches' list was pressed for before they were read: where it opens once they are, and by which hand.
+    filter: Option<(Bounds<Pixels>, bool)>,
+    /// Where that list was opened last.
+    filter_at: Option<(Bounds<Pixels>, bool)>,
     search: Entity<w::InputState>,
     /// A search about to be asked for.
     typing: Option<Task<()>>,
@@ -109,7 +117,7 @@ impl GraphView {
             cx.subscribe_in(&search, window, |v, s, e: &w::InputEvent, _, cx| if matches!(e, w::InputEvent::Change) { let q = s.read(cx).value().trim().to_string(); v.type_search(q, cx) }),
         ];
         let mut v = GraphView {
-            store, repo: repo.into(), shown: Default::default(), open: String::new(), key: None, picks: vec![], has: Has { pick: true, ..Default::default() }, wide, search, typing: None,
+            store, repo: repo.into(), shown: Default::default(), open: String::new(), key: None, picks: vec![], has: Has { pick: true, ..Default::default() }, wide, filter: None, filter_at: None, search, typing: None,
             list: UniformListScrollHandle::new(), focus: branches::stop(cx), laid: Default::default(), paths: Default::default(), _subs: subs,
         };
         v.derive(cx);
@@ -131,6 +139,7 @@ impl GraphView {
         match n.kind {
             Kind::Moved => { self.see(cx); let (s, r) = (self.store.clone(), self.repo.clone()); cx.defer(move |cx| GitStore::run(&s, cx, |s| s.read_refs(&r))); }
             Kind::Graph | Kind::Repos | Kind::Ops => { self.derive(cx); cx.notify(); }
+            Kind::Refs => self.filter_read(cx),
             _ => {}
         }
     }
@@ -149,7 +158,7 @@ impl GraphView {
         self.key = self.key.and_then(|k| if self.shown.at(k).is_some() { at(k) } else { new.work.map(|_| 0) });
         // What was laid out for a commit that is as it was stays.
         self.laid.borrow_mut().keep(&new.rows);
-        self.picks.retain(|p| new.rows.iter().any(|r| r.hash == p.hash));
+        // (A commit chosen stays so when a search or the branches shown hide it: Clear, Esc and the pick itself end it.)
         self.shown = Rc::new(new);
     }
 
@@ -202,6 +211,25 @@ impl GraphView {
         cx.defer(move |cx| GitStore::run(&s, cx, |s| f(s, &repo)));
     }
 
+    /// The filter's button: its list of the branches as they are held, read again meanwhile; with none held, once they are read.
+    fn filter_press(&mut self, at: Bounds<Pixels>, keyboard: bool, cx: &mut Context<Self>) {
+        let (s, r) = (self.store.clone(), self.repo.clone());
+        // (Where they could not be read it opens with what there is.)
+        let held = s.read(cx).refs(&r).is_some_and(|x| x.held.is_some() || x.error.is_some());
+        if held { let me = cx.entity(); cx.defer(move |cx| Self::filter_menu(&me, at, keyboard, cx)); } else { self.filter = Some((at, keyboard)); }
+        cx.defer(move |cx| GitStore::run(&s, cx, |s| s.read_refs(&r)));
+    }
+    /// The branches were read, or could not be: the list that waits for them opens, and one that is open is drawn again with them.
+    fn filter_read(&mut self, cx: &mut Context<Self>) {
+        let me = cx.entity();
+        let wait = self.filter.take();
+        cx.defer(move |cx| {
+            if let Some((at, key)) = wait { return Self::filter_menu(&me, at, key, cx); }
+            if w::menu_opener(cx).as_deref() != Some(FILTER) { return; }
+            if let Some((at, key)) = me.read(cx).filter_at { Self::filter_menu(&me, at, key, cx); }
+        });
+    }
+
     /// The branches to show: it opens again after each choice, so several are chosen in one go. (The shared menu closes
     /// at a pick; one that stays is not there yet.)
     fn filter_menu(this: &Entity<Self>, at: Bounds<Pixels>, keyboard: bool, cx: &mut App) {
@@ -220,7 +248,8 @@ impl GraphView {
             }
         }
         let (me, here) = (this.clone(), n.branch().to_string());
-        w::open_menu(cx, w::Placement::Below(at), rows, w::MenuOpts { keyboard, opener: Some("git-filter".into()), ..Default::default() }, move |id, window, cx| {
+        me.update(cx, |v, _| v.filter_at = Some((at, keyboard)));
+        w::open_menu(cx, w::Placement::Below(at), rows, w::MenuOpts { keyboard, opener: Some(FILTER.into()), ..Default::default() }, move |id, window, cx| {
             let key = window.last_input_was_keyboard();
             let refs = match id.strip_prefix("b:") {
                 Some(b) => { let mut c = cur.clone(); match c.iter().position(|x| x == b) { Some(i) => { c.remove(i); } None => c.push(b.into()) } c }
@@ -260,7 +289,7 @@ impl GraphView {
     fn row_menu(this: &Entity<Self>, i: usize, place: w::Placement, keyboard: bool, cx: &mut App) {
         let v = this.read(cx);
         let Some(r) = v.shown.at(i).cloned() else { return };
-        let items = menus::commit(&r, &v.now(cx));
+        let items = menus::commit(&r, "", &v.now(cx));
         Self::menu(this, items, r.subject.clone(), place, keyboard, cx);
     }
     /// The menu of a mark: of its branch, remote branch or tag; HEAD on no branch has its commit's.
@@ -373,13 +402,11 @@ impl GraphView {
         let count = g.filter(|g| !q.is_empty() && !(g.loading && g.rows.is_empty())).map(|g| format!("{}{}", g.rows.len(), if g.done { "" } else { "+" }));
         let anchor = w::Anchor::of("git-filter-at", window, cx);
         let (me, at) = (cx.entity(), anchor.clone());
-        let filter = w::small_button("git-filter", label, Some(IconName::Funnel), w::Kind::Default)
+        let filter = w::small_button(FILTER, label, Some(IconName::Funnel), w::Kind::Default)
             .dropdown_caret(true)
             .on_click(move |_, window, cx| {
                 let (me, at, key) = (me.clone(), at.bounds(), window.last_input_was_keyboard());
-                let (s, r) = { let v = me.read(cx); (v.store.clone(), v.repo.clone()) };
-                GitStore::run(&s, cx, |s| s.read_refs(&r));
-                cx.defer(move |cx| Self::filter_menu(&me, at, key, cx));
+                me.update(cx, |v, cx| v.filter_press(at, key, cx));
             });
         div().flex().flex_none().items_center().gap(T::S_2).h(S::BAR).px(if self.wide { T::S_3 } else { T::S_2 })
             .child(div().when(self.wide, |d| d.w(S::SEARCH)).when(!self.wide, |d| d.flex_1()).min_w_0().child(
@@ -849,7 +876,34 @@ pub mod tests {
             assert_eq!((first(v), v.key, v.shown.len()), (was, Some(99), 100));
             assert_eq!(v.picks.iter().map(|p| p.hash.as_str()).collect::<Vec<_>>(), ["h51"]);
         });
+        // A search or other branches hide it: it stays chosen, until Esc.
+        cx.update(|_, cx| GitStore::run(&store, cx, |s| again(s, many(60))));
+        cx.run_until_parked();
+        assert_eq!(v.read_with(cx, |v, _| (v.shown.len(), v.picks.len())), (40, 1));
         cx.simulate_keystrokes("escape");
         assert!(v.read_with(cx, |v, _| v.picks.is_empty()));
+    }
+
+    /// The filter pressed before the branches were read: its list opens once they are, with them in it.
+    #[gpui::test]
+    fn the_filter_waits_for_the_branches(cx: &mut TestAppContext) {
+        use super::super::store::{wired, Caps};
+        wired::start();
+        cx.update(|cx| { gpui_component::init(cx); crundi_theme::init(cx); w::init(cx); crundi_shell::init(cx); });
+        let caps = Caps { repos: true, graph: true, commit_act: true };
+        let store = cx.update(|cx| cx.new(|_| { let mut s = filled(json!([]), |_| {}); s.forget_refs_for_tests(); s.caps = Some(caps); s }));
+        let s2 = store.clone();
+        let (v, cx) = cx.add_window_view(|window, cx| GraphView::new(s2, "", true, window, cx));
+        cx.run_until_parked();
+        v.update(cx, |v, cx| v.filter_press(Bounds::default(), true, cx));
+        cx.run_until_parked();
+        let on = |cx: &mut gpui::VisualTestContext| cx.update(|_, cx| (w::menu_opener(cx).as_deref() == Some(FILTER), w::menu_props(cx).to_string().contains("feature/x")));
+        assert_eq!(on(cx), (false, false));
+        let mut refs = super::super::diff::web::fixture("refs");
+        refs["ok"] = json!(true);
+        // (The view asks for them itself too; only the last answer counts.)
+        while !wired::waiting().is_empty() { let r = refs.clone(); cx.update(|_, cx| wired::answer("", caps, Some(Ok(r)), cx)); cx.run_until_parked(); }
+        cx.run_until_parked();
+        assert_eq!(on(cx), (true, true));
     }
 }

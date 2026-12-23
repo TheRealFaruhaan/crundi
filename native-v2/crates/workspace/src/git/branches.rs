@@ -98,6 +98,15 @@ enum Row {
     Remote(String, RemoteBranch),
 }
 impl Row {
+    /// Whether it is the same one after another read: by what it is and its name, for its count and its date may have moved.
+    fn is(&self, o: &Row) -> bool {
+        match (self, o) {
+            (Row::Create(a), Row::Create(b)) | (Row::CreateAt(a), Row::CreateAt(b)) | (Row::Group(a), Row::Group(b)) => a == b,
+            (Row::Branch(a), Row::Branch(b)) => a.name == b.name,
+            (Row::Remote(r, a), Row::Remote(s, b)) => r == s && a.name == b.name,
+            _ => false,
+        }
+    }
     /// Its place is taken by the keys and a press.
     fn takes(&self) -> bool { match self { Row::Branch(b) => b.current || b.worktree.is_none(), Row::Group(_) => false, _ => true } }
 }
@@ -123,6 +132,8 @@ pub struct Branches {
     find: Entity<w::InputState>,
     rows: Rc<Vec<Row>>,
     key: Option<usize>,
+    /// The one under the keys is no longer there: Enter takes nothing in its place until something else is chosen or typed.
+    lost: bool,
     /// Why the name typed will not do.
     bad: &'static str,
     list: UniformListScrollHandle,
@@ -144,15 +155,15 @@ impl Branches {
     pub(super) fn new(at: At, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let find = cx.new(|cx| w::InputState::new(window, cx).placeholder("Find a branch, or name a new one"));
         let subs = vec![
-            cx.subscribe(&at.store, |v: &mut Branches, _, n: &News, cx| if n.repo == v.at.repo && matches!(n.kind, Kind::Refs | Kind::Repos) { v.derive(cx); cx.notify(); }),
+            cx.subscribe(&at.store, |v: &mut Branches, _, n: &News, cx| if n.repo == v.at.repo && matches!(n.kind, Kind::Refs | Kind::Repos) || n.repo.is_empty() && n.kind == Kind::Repos { v.derive(cx); cx.notify(); }),
             cx.subscribe_in(&find, window, |v, _, e: &w::InputEvent, _, cx| match e {
-                w::InputEvent::Change => { v.bad = ""; v.derive(cx); v.key = matches!(v.rows.first(), Some(Row::Create(_)) if v.rows.len() == 2).then_some(0); v.list.scroll_to_item(0, ScrollStrategy::Top); cx.notify(); }
+                w::InputEvent::Change => { v.bad = ""; v.derive(cx); v.lost = false; v.key = matches!(v.rows.first(), Some(Row::Create(_)) if v.rows.len() == 2).then_some(0); v.list.scroll_to_item(0, ScrollStrategy::Top); cx.notify(); }
                 // What the keys are on, or, once something is typed, the first.
-                w::InputEvent::PressEnter { .. } => { let typed = !v.find.read(cx).value().trim().is_empty(); if let Some(i) = v.key.or(typed.then_some(0)) { v.take(i, cx); } }
+                w::InputEvent::PressEnter { .. } => { let typed = !v.find.read(cx).value().trim().is_empty(); if let Some(i) = v.key.or((typed && !v.lost).then_some(0)) { v.take(i, cx); } }
                 _ => {}
             }),
         ];
-        let mut v = Branches { at, find, rows: Default::default(), key: None, bad: "", list: UniformListScrollHandle::new(), _subs: subs };
+        let mut v = Branches { at, find, rows: Default::default(), key: None, lost: false, bad: "", list: UniformListScrollHandle::new(), _subs: subs };
         v.derive(cx);
         v
     }
@@ -160,7 +171,9 @@ impl Branches {
         let q = self.find.read(cx).value().to_string();
         let was = self.key.and_then(|k| self.rows.get(k).cloned());
         self.rows = Rc::new(self.at.store.read(cx).refs(&self.at.repo).and_then(|r| r.held.as_ref()).map(|r| rows(r, &q)).unwrap_or_default());
-        self.key = was.and_then(|w| self.rows.iter().position(|r| *r == w));
+        self.lost |= was.is_some();
+        self.key = was.and_then(|w| self.rows.iter().position(|r| r.is(&w)));
+        self.lost &= self.key.is_none();
     }
 
     fn take(&mut self, i: usize, cx: &mut Context<Self>) {
@@ -184,6 +197,7 @@ impl Branches {
     fn step(&mut self, down: bool, cx: &mut Context<Self>) {
         let n = self.rows.len();
         let mut i = self.key;
+        self.lost = false;
         loop {
             i = match (i, down) { (None, true) => Some(0), (Some(i), true) => Some(i + 1), (Some(i), false) => i.checked_sub(1), (None, false) => None };
             // Over the first: back to the field alone.

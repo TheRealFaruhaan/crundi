@@ -31,7 +31,8 @@ pub enum Do {
     NewBranch { at: String, label: String },
     Rename(String),
     Upstream { branch: String, now: String },
-    DeleteBranch { name: String, remote: String },
+    /// `upstream`: the remote branch it follows ("origin/dev"), "" for none.
+    DeleteBranch { name: String, upstream: String },
     DeleteRemote(String),
     Merge { from: String, label: String, into: Option<String> },
     /// `branch`: another than the one checked out.
@@ -56,8 +57,8 @@ pub enum Do {
     // Other screens' (they are there when `Now::has` says so).
     Compare { from: String, to: String },
     Stashes,
-    /// What to keep of the files in conflict.
-    Conflicts,
+    /// What to keep of the files in conflict, of this repository.
+    Conflicts(String),
     OpenDiff(File), OpenConflict(File), OpenFile(File), ShowInFiles(File), History(String), Blame(String),
     Stage(Vec<String>), Unstage(Vec<String>), Discard(Vec<String>),
 }
@@ -79,7 +80,7 @@ pub struct Now {
     pub repo: Repo,
     /// None: not read yet. Then nothing is off for want of a remote.
     pub refs: Option<Rc<Refs>>,
-    /// The server has none of this step's routes.
+    /// The server is known to have none of this step's routes.
     pub older: bool,
     /// An operation runs here.
     pub busy: bool,
@@ -101,7 +102,7 @@ impl Now {
         Now {
             repo: s.repo(repo).cloned().unwrap_or_else(|| Repo { repo: repo.into(), ..Default::default() }),
             refs: s.refs(repo).and_then(|r| r.held.clone()),
-            older: !s.has_graph(),
+            older: s.older(),
             busy: s.running(repo).is_some(),
             ..Default::default()
         }

@@ -343,6 +343,8 @@ pub struct Commit {
     pub files: Vec<Changed>,
     /// Files past the server's limit, not in `files`.
     pub more: u32,
+    /// It is too large to be shown whole.
+    pub truncated: bool,
 }
 
 impl Commit {
@@ -355,6 +357,7 @@ impl Commit {
             refs: list(c, "refs").iter().map(|r| Mark { name: text(r, "name"), kind: text(r, "kind") }).collect(),
             files: list(c, "files").iter().map(Changed::read).collect(),
             more: num(c, "more").unwrap_or(0),
+            truncated: flag(c, "truncated"),
         })
     }
 

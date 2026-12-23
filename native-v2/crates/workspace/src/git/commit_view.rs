@@ -10,7 +10,7 @@
 
 use super::{
     acts::{self, plural, Do, Now, What},
-    asks::{self, At},
+    asks::{self, At, Failure},
     branches,
     diff::model::{Changed, Commit, Of, Refused},
     graph::{failed, mark, mark_tip, GraphView, Says},
@@ -63,6 +63,10 @@ fn place(f: &Changed) -> String {
     let dir = parts(&f.file).1;
     match &f.from { Some(from) => { let was = format!("was {}", parts(from).0); if dir.is_empty() { was } else { format!("{was}, {dir}") } } None => dir.into() }
 }
+/// What is said under the files: those not shown, and that the commit was cut short.
+fn ends(c: &Commit) -> Vec<String> {
+    [(c.more > 0).then(|| format!("and {}, not shown", plural(c.more as usize, "more file"))), c.truncated.then(|| "Cut short: the commit is too large to show whole".to_string())].into_iter().flatten().collect()
+}
 fn plus(add: u32, del: u32) -> Div {
     div().flex().flex_none().gap(S::GAP).text_size(T::TX_META).font_family(T::MONO_DS).when(add > 0, |d| d.child(div().text_color(T::ok()).child(format!("+{add}")))).when(del > 0, |d| d.child(div().text_color(T::bad()).child(format!("\u{2212}{del}"))))
 }
@@ -90,15 +94,20 @@ impl CommitView {
         self.list.reset(0);
         cx.notify();
         let (load, s, me) = (self.load, self.store.clone(), cx.weak_entity());
-        let st = s.read(cx);
-        let path = st.route("show", &self.repo, &[("hash", self.open.hash().into()), ("parts", if st.has_graph() { "1".into() } else { String::new() })]);
-        cx.defer(move |cx| GitStore::get(&s, path, cx, move |r, cx| { let _ = me.update(cx, |v, cx| if v.load == load { v.took(r, cx) }); }));
+        let (repo, hash) = (self.repo.clone(), self.open.hash().to_string());
+        // (How it is asked for hangs on what the server can do.)
+        cx.defer(move |cx| GitStore::known(&s.clone(), cx, move |ok, cx| {
+            if !ok { return; }
+            let st = s.read(cx);
+            let path = st.route("show", &repo, &[("hash", hash), ("parts", if st.has_graph() { "1".into() } else { String::new() })]);
+            GitStore::get(&s, path, cx, move |r, cx| { let _ = me.update(cx, |v, cx| if v.load == load { v.took(r, cx) }); });
+        }));
     }
     fn took(&mut self, r: Answer, cx: &mut Context<Self>) {
         // (An older server's answer is the commit itself.)
         let r = r.map(|v| if v["commit"].is_object() { v } else { json!({ "ok": true, "commit": v }) });
         match r.and_then(|v| Commit::read(&v).map_err(|Refused { code, error, detail }| Fail { code, error, detail, ..Default::default() })) {
-            Ok(c) => { self.list.reset(1 + c.files.len() + usize::from(c.more > 0)); self.data = Some(Rc::new(c)); if self.diff.is_some() && self.head { self.pick(0, cx); } }
+            Ok(c) => { self.list.reset(1 + c.files.len() + ends(&c).len()); self.data = Some(Rc::new(c)); if self.diff.is_some() && self.head { self.pick(0, cx); } }
             Err(f) => self.error = Some(f),
         }
         cx.notify();
@@ -141,7 +150,7 @@ impl CommitView {
         let Some(c) = v.data.clone() else { return };
         let n = Now { wide: true, ..Now::of(v.store.read(cx), &v.repo) };
         let me = this.downgrade();
-        menus::open(menus::commit(&Self::as_row(&c), &n), Some(c.subject.clone().into()), place, w::MenuOpts { keyboard, ..Default::default() }, cx, move |act, _, cx| { let _ = me.update(cx, |_, cx| cx.emit(Says::Do(act))); });
+        menus::open(menus::commit(&Self::as_row(&c), &c.body, &n), Some(c.subject.clone().into()), place, w::MenuOpts { keyboard, ..Default::default() }, cx, move |act, _, cx| { let _ = me.update(cx, |_, cx| cx.emit(Says::Do(act))); });
     }
 
     /// All that stands over the files.
@@ -227,7 +236,7 @@ impl CommitView {
         let Some(c) = self.data.clone() else { return div().into_any_element() };
         match i.checked_sub(1) {
             None => self.over(&c, cx).into_any_element(),
-            Some(f) => match c.files.get(f) { Some(x) => self.row(f, x, ring, cx), None => div().p(T::S_2).pl(T::S_4).text_size(T::TX_META).text_color(T::t3()).child(format!("and {}, not shown", plural(c.more as usize, "more file"))).into_any_element() },
+            Some(f) => match c.files.get(f) { Some(x) => self.row(f, x, ring, cx), None => div().p(T::S_2).pl(T::S_4).text_size(T::TX_META).text_color(T::t3()).children(ends(&c).into_iter().nth(f - c.files.len())).into_any_element() },
         }
     }
 
@@ -264,7 +273,11 @@ pub struct Screens {
     width: Pixels,
     /// Where a list opens: what was pressed last.
     place: Bounds<Pixels>,
+    /// Where this screen is, for a list that the keys open.
+    area: Bounds<Pixels>,
     shown: bool,
+    /// Shows what failed, with its detail and its ways on.
+    failed: Option<Rc<dyn Fn(Failure, &mut App)>>,
     subs: Vec<Subscription>,
 }
 impl EventEmitter<Says> for Screens {}
@@ -274,22 +287,39 @@ impl Screens {
         let graph = cx.new(|cx| GraphView::new(store.clone(), repo, true, window, cx));
         let subs = vec![
             cx.subscribe_in(&graph, window, |v: &mut Screens, _, e: &Says, window, cx| v.said(e.clone(), window, cx)),
+            cx.subscribe(&store, |v: &mut Screens, _, n: &News, cx| if n.kind == Kind::Conflicts { v.conflicts(cx) }),
             cx.observe_window_activation(window, |v: &mut Screens, window, cx| v.watch(window.is_window_active(), cx)),
         ];
-        Screens { store, repo: repo.into(), graph, commit: None, width: px(0.), place: Default::default(), shown: false, subs }
+        Screens { store, repo: repo.into(), graph, commit: None, width: px(0.), place: Default::default(), area: Default::default(), shown: false, failed: None, subs }
     }
     /// It is on the screen, or no more: only then the server is asked by itself.
-    pub fn set_shown(&mut self, on: bool, window: &Window, cx: &mut Context<Self>) { if self.shown != on { self.shown = on; self.watch(window.is_window_active(), cx); } }
+    pub fn set_shown(&mut self, on: bool, window: &Window, cx: &mut Context<Self>) { if self.shown != on { self.shown = on; self.watch(window.is_window_active(), cx); self.conflicts(cx); } }
+    /// Who shows what failed (the bands over the changes): the act's words, git's own, and what can be done about it, Try
+    /// again among them. With none, a question says it.
+    pub fn set_failed(&mut self, f: Option<Rc<dyn Fn(Failure, &mut App)>>) { self.failed = f; }
+    /// Conflicts an act left after its own screen was gone, in any repository of the project: this screen's to show.
+    fn conflicts(&mut self, cx: &mut Context<Self>) {
+        if !self.shown { return; }
+        let (s, me) = (self.store.clone(), cx.weak_entity());
+        cx.defer(move |cx| if let Some(repo) = s.update(cx, |s, _| s.take_conflicts()) { let _ = me.update(cx, |_, cx| cx.emit(Says::Do(Do::Conflicts(repo)))); });
+    }
     fn watch(&self, active: bool, cx: &mut Context<Self>) { let (s, on) = (self.store.clone(), self.shown); cx.defer(move |cx| GitStore::show(&s, on, active, cx)); }
     fn wide(&self) -> bool { self.width >= S::WIDE }
 
     /// What Git's acts need to know, said to this screen's listeners.
     pub fn at(&self, cx: &mut Context<Self>) -> At {
-        let me = cx.weak_entity();
-        At { store: self.store.clone(), repo: self.repo.clone(), place: self.place, pass: Rc::new(move |s, window, cx| { let _ = me.update(cx, |v, cx| v.said(s, window, cx)); }), failed: None }
+        let (me, m2, repo) = (cx.weak_entity(), cx.weak_entity(), self.repo.clone());
+        At { store: self.store.clone(), repo: self.repo.clone(), place: self.place, failed: self.failed.clone(), shows: Rc::new(move |cx| m2.upgrade().is_some_and(|v| v.read(cx).repo == repo)), pass: Rc::new(move |s, window, cx| { let _ = me.update(cx, |v, cx| v.said(s, window, cx)); }) }
     }
+    /// Do what was picked. A list of its own (the stashes, the tags) opens where the mouse is; by the keys, which have no
+    /// such place, under this screen's bar. Who knows the button says it: `act_from`.
     pub fn act(&mut self, d: Do, window: &mut Window, cx: &mut Context<Self>) {
-        self.place = Bounds { origin: window.mouse_position(), size: Default::default() };
+        let place = if window.last_input_was_keyboard() { Bounds { origin: self.area.origin + point(T::S_3, px(0.)), size: size(px(0.), S::BAR) } } else { Bounds { origin: window.mouse_position(), size: Default::default() } };
+        self.act_from(d, place, window, cx)
+    }
+    /// The same from a button: `place` is its bounds, and what it opens stands under it.
+    pub fn act_from(&mut self, d: Do, place: Bounds<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        self.place = place;
         let at = self.at(cx);
         window.defer(cx, move |window, cx| asks::go(d, &at, window, cx));
     }
@@ -299,10 +329,11 @@ impl Screens {
             Says::Open(h) => self.show(Open::Commit(h), window, cx),
             Says::Stash(s) => self.show(Open::Stash(s), window, cx),
             Says::Close => self.close(window, cx),
+            Says::StashGone(h) => if self.commit.as_ref().is_some_and(|c| matches!(&c.read(cx).open, Open::Stash(s) if s.hash == h)) { self.close(window, cx) },
             Says::Picked => self.graph.update(cx, |g, cx| g.clear_picks(cx)),
             Says::Do(Do::Pick(h)) => self.graph.update(cx, |g, cx| g.pick(&h, cx)),
             // Another screen's: whoever has it.
-            Says::Do(d @ (Do::Compare { .. } | Do::Conflicts | Do::OpenDiff(_) | Do::OpenConflict(_) | Do::OpenFile(_) | Do::ShowInFiles(_) | Do::History(_) | Do::Blame(_) | Do::Stage(_) | Do::Unstage(_))) => cx.emit(Says::Do(d)),
+            Says::Do(d @ (Do::Compare { .. } | Do::Conflicts(_) | Do::OpenDiff(_) | Do::OpenConflict(_) | Do::OpenFile(_) | Do::ShowInFiles(_) | Do::History(_) | Do::Blame(_) | Do::Stage(_) | Do::Unstage(_))) => cx.emit(Says::Do(d)),
             Says::Do(d) => self.act(d, window, cx),
             s @ (Says::Changes | Says::File { .. }) => cx.emit(s),
         }
@@ -329,7 +360,9 @@ impl Screens {
         window.focus(&f, cx);
         cx.notify();
     }
-    fn resized(&mut self, width: Pixels, cx: &mut Context<Self>) {
+    fn resized(&mut self, area: Bounds<Pixels>, cx: &mut Context<Self>) {
+        self.area = area;
+        let width = area.size.width;
         if self.width == width { return; }
         let was = self.wide();
         self.width = width;
@@ -360,7 +393,7 @@ impl Render for Screens {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered("git-screens");
         let me = cx.weak_entity();
-        let measure = canvas(move |b, _, cx| { let me = me.clone(); cx.defer(move |cx| { let _ = me.update(cx, |v, cx| v.resized(b.size.width, cx)); }); }, |_, _, _, _| {}).absolute().size_full();
+        let measure = canvas(move |b, _, cx| { let me = me.clone(); cx.defer(move |cx| { let _ = me.update(cx, |v, cx| v.resized(b, cx)); }); }, |_, _, _, _| {}).absolute().size_full();
         let full = || StyleRefinement::default().size_full();
         let graph = || AnyView::from(self.graph.clone()).cached(full());
         let root = div().id("git-screens").relative().size_full().min_w_0().flex().bg(if self.wide() { T::bg0() } else { T::bg1() }).child(measure);
@@ -449,7 +482,7 @@ pub fn driver(a: &[String], window: &mut Window, cx: &mut App) -> Value {
                 "new-tag" => Do::NewTag { at: r.hash.clone(), label: r.short.clone() },
                 "rename" => Do::Rename(name(2, n.branch())),
                 "upstream" => Do::Upstream { branch: name(2, n.branch()), now: n.info(&name(2, n.branch())).and_then(|b| b.upstream.clone()).unwrap_or_default() },
-                "delete" => Do::DeleteBranch { name: name(2, ""), remote: n.info(&name(2, "")).and_then(|b| b.upstream.clone()).and_then(|u| u.split_once('/').map(|(r, _)| r.into())).unwrap_or_default() },
+                "delete" => Do::DeleteBranch { name: name(2, ""), upstream: n.info(&name(2, "")).and_then(|b| b.upstream.clone()).unwrap_or_default() },
                 "delete-tag" => Do::TagDelete { name: name(2, ""), remote: s(3).into() },
                 "delete-remote" => Do::DeleteRemote(name(2, "")),
                 "rebase" => Do::Rebase { onto: name(2, ""), label: String::new(), branch: None },
@@ -487,5 +520,38 @@ mod tests {
         assert_eq!((place(&f("src/a.js", None)), place(&f("a.js", None))), ("src".into(), String::new()));
         assert_eq!((place(&f("docs/new.md", Some("docs/old.md"))), place(&f("new.md", Some("old.md")))), ("was old.md, docs".into(), "was old.md".into()));
         assert_eq!((letter("added").0, letter("renamed").0, letter("what").0, parts("lib/").0), ("A", "R", "M", "lib"));
+    }
+
+    #[test]
+    fn what_stands_under_the_files() {
+        let c = |more: u32, cut: bool| ends(&Commit::read(&json!({ "ok": true, "commit": { "hash": "a", "more": more, "truncated": cut } })).unwrap());
+        assert_eq!((c(0, false).len(), c(2, false)), (0, vec!["and 2 more files, not shown".to_string()]));
+        assert_eq!(c(1, true), ["and 1 more file, not shown", "Cut short: the commit is too large to show whole"]);
+    }
+
+    /// A stash that is gone is not on show any more; another one stays.
+    #[gpui::test]
+    fn a_stash_that_is_gone_closes(cx: &mut gpui::TestAppContext) {
+        super::super::store::wired::start();
+        cx.update(|cx| { gpui_component::init(cx); crundi_theme::init(cx); w::init(cx); crundi_shell::init(cx); });
+        let store = cx.update(|cx| cx.new(|_| super::super::store::tests::filled(json!([]), |_| {})));
+        let (v, cx) = cx.add_window_view(|window, cx| Screens::new(store, "", window, cx));
+        let mut say = |e: Says| { cx.update(|window, cx| v.update(cx, |v, cx| v.said(e, window, cx))); cx.run_until_parked(); v.read_with(cx, |v, _| v.commit.is_some()) };
+        assert!(say(Says::Stash(super::super::store::Stash { hash: "s1".into(), ..Default::default() })));
+        assert!(say(Says::StashGone("s2".into())));
+        assert!(!say(Says::StashGone("s1".into())));
+
+        // By the keys a list opens under this screen's bar, not where the mouse was left; from a button, under that.
+        cx.simulate_mouse_move(point(px(300.), px(400.)), None, gpui::Modifiers::default());
+        let mut place = |keys: bool, from: Option<Bounds<Pixels>>| {
+            if keys { cx.simulate_keystrokes("a") } else { cx.simulate_click(point(px(300.), px(400.)), gpui::Modifiers::default()) }
+            cx.update(|window, cx| v.update(cx, |v, cx| match from { Some(b) => v.act_from(Do::Refresh, b, window, cx), None => v.act(Do::Refresh, window, cx) }));
+            v.read_with(cx, |v, _| (v.area, v.place))
+        };
+        let (area, at) = place(true, None);
+        assert_eq!((at.origin, at.size.height), (area.origin + point(T::S_3, px(0.)), S::BAR));
+        assert_eq!(place(false, None).1.origin, point(px(300.), px(400.)));
+        let b = Bounds { origin: point(px(9.), px(8.)), size: size(px(7.), px(6.)) };
+        assert_eq!(place(true, Some(b)).1, b);
     }
 }
