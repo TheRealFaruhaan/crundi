@@ -3,7 +3,7 @@
 //! the zoom's figure, the run's rows or what is folded changed, never for a pan.
 
 use super::marks::Clock;
-use super::say::{Live, Out};
+use super::say::{Back, Live, Out};
 use super::sizes as z;
 use super::view::CanvasView;
 use super::Mode;
@@ -23,7 +23,7 @@ pub struct Shown {
     pub wide: bool,
     pub follow: bool,
     pub out: Vec<Out>,
-    pub returns: Vec<(String, String, String)>,
+    pub returns: Vec<Back>,
     pub still: bool,
 }
 
@@ -50,7 +50,7 @@ impl Bar {
         self.shown = s;
         cx.notify();
     }
-    pub fn rows(live: &Live) -> (Vec<Out>, Vec<(String, String, String)>, bool) { (live.out.clone(), live.returns.clone(), live.still) }
+    pub fn rows(live: &Live) -> (Vec<Out>, Vec<Back>, bool) { (live.out.clone(), live.returns.clone(), live.still) }
     /// Whether its card takes the canvas's bottom right (a fit keeps clear of it).
     pub fn has_out(&self) -> bool { !self.shown.out.is_empty() }
 
@@ -121,9 +121,10 @@ impl Bar {
         }
         if !returns.is_empty() {
             rows.push(div().flex().items_center().gap(px(6.)).h(px(31.)).mt(px(6.)).pt(px(6.)).border_t_1().border_color(T::line()).child("Returns to read").child(n(returns.len())).into_any_element());
-            for (i, (name, words, id)) in returns.iter().enumerate() {
+            for (i, r) in returns.iter().enumerate() {
                 rows.push(row(("canvas-return-row", i).into(), div().flex_none().size(T::DOT_DS).rounded_full().bg(T::accent()).into_any_element())
-                    .child(div().flex_1().min_w_0().flex().overflow_hidden().whitespace_nowrap().child(bold(name)).child(div().min_w_0().text_ellipsis().overflow_hidden().child(format!("\u{a0}{words}")))).on_click(go(id.clone())).into_any_element());
+                    .child(div().flex_1().min_w_0().flex().overflow_hidden().whitespace_nowrap().child(bold(&r.name)).child(div().min_w_0().text_ellipsis().overflow_hidden().child(format!("\u{a0}{}", r.words))))
+                    .child(div().flex_none().font_family(T::MONO_DS).text_color(T::t3()).child(r.at.clone())).on_click(go(r.node_id.clone())).into_any_element());
             }
         }
         // (At most 420 and never past the canvas's left edge.)

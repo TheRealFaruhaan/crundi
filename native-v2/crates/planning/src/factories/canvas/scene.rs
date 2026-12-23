@@ -83,13 +83,20 @@ pub fn says(f: &Value, validation: &Value) -> HashMap<String, Rc<Say>> {
     for e in tree::edges(f) { if tree::edge_kind(e) == "flow" { wired.entry(tree::source(e)).or_default().insert(tree::source_handle(e)); } }
     let none = HashSet::new();
     let mut out: HashMap<String, Say> = tree::nodes(f).into_iter().map(|n| (node_id(n).to_string(), say::say(f, n, &NodeKind::of(n), wired.get(node_id(n)).unwrap_or(&none)))).collect();
+    // (Its issues in words: its errors, else its warnings, each with how it is fixed.)
+    let text = |i: &Value, k: &str| i.get(k).and_then(Value::as_str).unwrap_or("").to_string();
     for (list, error) in [("errors", true), ("warnings", false)] {
         for i in tree::items(validation, list) {
             let one = i.get("nodeId").and_then(Value::as_str);
             let many = i.get("nodeIds").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
             for id in one.into_iter().chain(many) {
                 let Some(s) = out.get_mut(id) else { continue };
-                if !error { s.warn = true; } else if s.error.is_empty() { s.error = i.get("message").and_then(Value::as_str).unwrap_or("").to_string(); }
+                if !error { s.warn = true; } else if s.error.is_empty() { s.error = text(i, "message"); }
+                if !error && !s.error.is_empty() { continue; }
+                if !s.issues.is_empty() { s.issues.push('\n'); }
+                s.issues.push_str(&text(i, "message"));
+                let fix = text(i, "fix");
+                if !fix.is_empty() { s.issues.push_str("\n  "); s.issues.push_str(&fix); }
             }
         }
     }
@@ -161,12 +168,12 @@ impl Scene {
     /// The scene of core's canvas `c`.
     pub fn of(factory: Arc<Value>, c: Canvas, says: &HashMap<String, Rc<Say>>, validation: &Value) -> Scene {
         let f = &*factory;
-        let blank = || Rc::new(Say { icon: crundi_theme::Ico::User, kind: "", title: String::new(), sub: String::new(), tag: String::new(), loose: vec![], loose_finish: false, warn: false, error: String::new() });
+        let blank = || Rc::new(Say { icon: crundi_theme::Ico::User, kind: "", title: String::new(), sub: String::new(), tag: String::new(), loose: vec![], loose_finish: false, warn: false, error: String::new(), tip: String::new(), issues: String::new() });
         let cards: Vec<Card> = c.nodes.into_iter().map(|at| Card { say: says.get(&at.id).cloned().unwrap_or_else(blank), small: small(&at.kind), agent: matches!(at.kind, NodeKind::Director | NodeKind::Manager | NodeKind::Employee), at }).collect();
         let frames: Vec<Frame> = c.director.into_iter().chain(c.frames).map(|at| {
             let s = says.get(&at.id).filter(|_| !at.director);
             let bad = if at.closed { !at.warning.is_empty() && at.warning_error } else { s.is_some_and(|s| !s.error.is_empty()) };
-            Frame { name: if at.director { String::new() } else { tree::dept_name(f, &at.id) }, branches: branches_of(tree::node(f, &at.id)).into_iter().map(|b| (b.id, if b.name.is_empty() { "Branch".into() } else { b.name })).collect(),
+            Frame { name: if at.director { String::new() } else { say::dept_name(f, &at.id) }, branches: branches_of(tree::node(f, &at.id)).into_iter().map(|b| (b.id, if b.name.is_empty() { "Branch".into() } else { b.name })).collect(),
                 warn: if at.closed { !at.warning.is_empty() && !at.warning_error } else { s.is_some_and(|s| s.warn) && !bad }, bad, at }
         }).collect();
         let bad_lines = tree::items(validation, "errors").into_iter().flat_map(|i| {
@@ -236,8 +243,13 @@ impl Scene {
                 for t in &c.at.ports { port(port_at(&t.handle, t.at), &c.at.id, &t.handle); }
                 if c.agent && notes.contains(&c.at.id.as_str()) { port(note_port(&c.at.rect, false), &c.at.id, "note"); }
             }
-            for b in boxes() { port(p(b.at.rect.r(), b.at.rect.cy()), &b.at.id, "finish"); }
+            for b in boxes() {
+                port(p(b.at.rect.r(), b.at.rect.cy()), &b.at.id, "finish");
+                if notes.contains(&b.at.id.as_str()) { port(note_port(&b.at.rect, false), &b.at.id, "note"); }
+            }
             if let Some((_, h)) = best { return h; }
+            // (Where notes arrive is part of its step, also where it stands out of it.)
+            if let Some((id, _)) = self.note_in(q, notes) { return Hit::Node(id.to_string()); }
         }
         for &i in lines.iter().rev() { let l = &self.lines[i]; if !l.words.is_empty() && words_rect(l).has(q) { return Hit::Line(l.id.clone()); } }
         for f in self.frames.iter().rev() { if !f.at.director && grow(toggle_rect(&f.at.rect), near(2.0)).has(q) { return Hit::Toggle(f.at.id.clone()); } }
@@ -251,6 +263,38 @@ impl Scene {
         if let Some((_, i)) = best { return Hit::Line(self.lines[i].id.clone()); }
         for f in self.frames.iter().rev() { if !f.at.director && !f.at.closed && head_rect(&f.at).has(q) { return Hit::Head(f.at.id.clone()); } }
         Hit::Ground
+    }
+
+    /// The step at whose way in for notes `q` is, of those that show one, and that port's box.
+    fn note_in<'a>(&'a self, q: P, notes: &[&str]) -> Option<(&'a str, Rect)> {
+        let people = self.cards.iter().filter(|c| c.agent).map(|c| (c.at.id.as_str(), c.at.rect));
+        people.chain(self.frames.iter().filter(|f| f.at.closed).map(|f| (f.at.id.as_str(), f.at.rect)))
+            .filter(|(id, _)| notes.contains(id)).map(|(id, r)| (id, port_box(note_port(&r, true)))).find(|(_, r)| r.has(q))
+    }
+
+    /// The words the thing at `q` has as its tooltip, and its box (the web's titles, nodes.jsx): a port's, a toggle's, a
+    /// step's warnings or errors with how each is fixed, a decision's question, a frame's line. `hit`: what `q` is on.
+    pub fn tip(&self, q: P, zoom: f32, hit: &Hit, live: &Live, edits: bool, notes: &[&str]) -> Option<(Rect, String)> {
+        if let Hit::Port { node, handle } = hit && handle == "note" { return Some((port_box(note_port(&self.rect(node)?, false)), "Drag to leave a note for someone".into())); }
+        if let Some((_, r)) = self.note_in(q, notes) { return Some((r, "Notes arrive here".into())); }
+        if let Hit::Toggle(id) = hit { let f = self.frame(id)?; return Some((toggle_rect(&f.at.rect), format!("{} {}", if f.at.closed { "Open" } else { "Close" }, f.name))); }
+        let near = |r: Rect| { let r = grow(r, (2.0 / zoom.max(0.01)) as f64); r.has(q).then_some(r) };
+        let (cards, _) = self.seen(&Rect { x: q.x, y: q.y, w: 0.0, h: 0.0 });
+        for c in cards.iter().rev().map(|i| &self.cards[*i]) {
+            if let Some(r) = c.at.ports.iter().find(|t| t.handle == "finish").and_then(|t| near(port_box(port_at("finish", t.at)))) { return Some((r, "Finish".into())); }
+            if c.say.issues.is_empty() || (!c.say.error.is_empty() && live.cards.contains_key(&c.at.id)) { continue; }
+            if let Some(r) = near(if c.say.error.is_empty() { warn_rect(&c.at.rect) } else { issue_rect(c) }) && (c.say.error.is_empty() || !matches!(hit, Hit::Node(_))) { return Some((r, c.say.issues.clone())); }
+        }
+        match hit {
+            Hit::Node(id) => self.card(id).filter(|c| !c.say.tip.is_empty()).map(|c| (c.at.rect, c.say.tip.clone())),
+            Hit::Head(_) | Hit::Ground => {
+                let f = self.frames.iter().rev().find(|f| !f.at.closed && head_rect(&f.at).has(q))?;
+                let sub = live.frames.get(if f.at.director { say::DIRECTOR } else { &f.at.id }).map_or(&f.at.sub, |l| &l.0);
+                let words = if f.at.director { sub.clone() } else { format!("{} \u{2014} {sub}. A department: its manager and the steps of its branches.{}", f.name, if edits { " Tap to edit its manager." } else { "" }) };
+                (!words.is_empty()).then(|| (head_rect(&f.at), words))
+            }
+            _ => None,
+        }
     }
 
     /// The step a line let go at `q` lands on: the one under it, else the nearest of `allowed` whose way in is within 30
@@ -291,9 +335,16 @@ fn cells(r: &Rect) -> impl Iterator<Item = (i32, i32)> + use<> {
 fn card_reach(c: &Card) -> Rect {
     let r = grow(c.at.rect, 8.0);
     let right = if !c.say.error.is_empty() { (z::ISSUE_GAP + z::ISSUE_W) as f64 } else if c.say.loose_finish { 56.0 } else { 0.0 };
-    // (An error's words wrap at 111: about 18 letters a line.)
-    let down = if !c.say.error.is_empty() { (c.say.error.chars().count() as f64 / 16.0 + 2.0) * z::ISSUE_TEXT.1 as f64 } else if !c.say.loose.is_empty() { 24.0 } else { 0.0 };
+    let down = if !c.say.error.is_empty() { issue_rect(c).h } else if !c.say.loose.is_empty() { 24.0 } else { 0.0 };
     Rect { w: r.w + right, h: r.h + down, ..r }
+}
+
+/// A warning's mark at a card's top right corner.
+fn warn_rect(r: &Rect) -> Rect { let (c, out) = ((z::WARN_ICON + 2.0) as f64, z::WARN_OUT as f64); Rect { x: r.r() + out - c, y: r.y - out, w: c, h: c } }
+/// An error's card beside its step. (Its words wrap at 111: about 18 letters a line.)
+fn issue_rect(c: &Card) -> Rect {
+    let h = (c.say.error.chars().count() as f64 / 16.0 + 2.0) * z::ISSUE_TEXT.1 as f64;
+    Rect { x: c.at.rect.r() + z::ISSUE_GAP as f64, y: c.at.rect.y, w: z::ISSUE_W as f64, h }
 }
 
 /// A line's words as core placed them (its pill is drawn round this middle).
@@ -308,6 +359,8 @@ fn head_rect(f: &FrameBox) -> Rect {
     let w = f.head_w.unwrap_or(f.rect.w - (z::HEAD_AT.0 + z::HEAD_RIGHT) as f64);
     Rect { x: f.rect.x + z::HEAD_AT.0 as f64, y: f.rect.y + z::HEAD_AT.1 as f64, w, h: (z::HEAD_TITLE.1 + 2.0 + z::HEAD_SUB.1) as f64 }
 }
+
+fn port_box(q: P) -> Rect { let s = z::PORT as f64; Rect { x: q.x - s / 2.0, y: q.y - s / 2.0, w: s, h: s } }
 
 /// A port's middle, on its card's edge (core's point is where a line leaves it, 3 outside).
 pub fn port_at(handle: &str, at: P) -> P { if handle == "finish" { p(at.x - HANDLE_OFF, at.y) } else { p(at.x, at.y - HANDLE_OFF) } }

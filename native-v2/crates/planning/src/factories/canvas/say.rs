@@ -2,7 +2,7 @@
 //! Outputs) and, while a run goes, from the run (`crundi_core::flow::live`, Viewer.jsx). The words that core has
 //! are core's; here they are only put together per card.
 
-use crundi_core::flow::live::{Dot, RunView, NodeState, Tone};
+use crundi_core::flow::live::{one_line, Dot, RunView, NodeState, Tone};
 use crundi_core::flow::model::NodeKind;
 use crundi_core::flow::words::hold_words;
 use crundi_core::flow::tree::{self, branch_tree, branches_of, node_id, node_type, source, source_handle, target};
@@ -29,6 +29,10 @@ pub struct Say {
     /// A warning's mark; an error's edge and its first words beside the card.
     pub warn: bool,
     pub error: String,
+    /// A decision's question, who answers it and how (its tooltip).
+    pub tip: String,
+    /// Its errors, else its warnings, each with how it is fixed (the tooltip of their mark).
+    pub issues: String,
 }
 
 /// A step's words in the definition `f`; `wired`: its outputs that lead somewhere.
@@ -59,11 +63,23 @@ pub fn say(f: &Value, n: &Value, kind: &NodeKind, wired: &HashSet<&str>) -> Say 
         loose_finish: node_type(n) == "manager" && !wired.contains("finish"),
         warn: false,
         error: String::new(),
+        tip: if *kind == NodeKind::Decision { asks(f, n) } else { String::new() },
+        issues: String::new(),
     }
 }
 
-/// A step's name: its label, else its person's, else its kind.
-pub fn title(n: &Value, person: Option<&Value>, kind: &NodeKind) -> String {
+/// "Does it build? · Panel dev answers · Yes / no".
+fn asks(f: &Value, n: &Value) -> String {
+    let d = n.get("decision").unwrap_or(&Value::Null);
+    let who = one_line(&tree::shown_name(tree::person(f, text(d, "answeredBy"))));
+    let q = match text(d, "question") { "" => "No question yet", q => q };
+    let how = match text(d, "kind") { "yesno" => "Yes / no", "one" => "Pick one", "many" => "Pick any", _ => "" };
+    [q.to_string(), if who.is_empty() { who } else { format!("{who} answers") }, how.into()].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" \u{b7} ")
+}
+
+/// A step's name on one line: its label, else its person's, else its kind.
+pub fn title(n: &Value, person: Option<&Value>, kind: &NodeKind) -> String { one_line(&named(n, person, kind)) }
+fn named(n: &Value, person: Option<&Value>, kind: &NodeKind) -> String {
     let own = tree::shown_label(Some(n));
     if !own.is_empty() { return own; }
     let who = tree::shown_name(person);
@@ -85,6 +101,21 @@ pub fn title(n: &Value, person: Option<&Value>, kind: &NodeKind) -> String {
 /// A step's name in the factory (menus, refusals).
 pub fn name_of(f: &Value, id: &str) -> String {
     tree::node(f, id).map(|n| title(n, tree::person(f, &tree::roster_of_node(Some(n))), &NodeKind::of(n))).unwrap_or_default()
+}
+
+/// A department's name (menus, its toggle's words).
+pub fn dept_name(f: &Value, manager: &str) -> String { one_line(&tree::dept_name(f, manager)) }
+
+/// Where a step is, for the second line of one whose name another has too: "In Web shell, after Panel dev (No)".
+pub fn whereabouts(f: &Value, id: &str) -> String {
+    let deps = tree::departments(f);
+    let dept = deps.iter().filter(|d| d.id != id && d.holds(id)).min_by_key(|d| d.member_set().len()).map(|d| format!("in {}", dept_name(f, &d.id)));
+    let after = tree::edges(f).into_iter().find(|e| tree::edge_kind(e) == "flow" && target(e) == id).map(|e| {
+        let by = tree::node(f, source(e)).map(|n| tree::handle_label(n, source_handle(e))).unwrap_or_default();
+        format!("after {}{}", name_of(f, source(e)), if by.is_empty() { by } else { format!(" ({})", one_line(&by)) })
+    });
+    let t = dept.into_iter().chain(after).collect::<Vec<_>>().join(", ");
+    if t.is_empty() { "Nothing leads to it yet".into() } else { t[..1].to_uppercase() + &t[1..] }
 }
 
 /// "Opus, high": the person's model.
@@ -165,6 +196,10 @@ pub struct LineLive {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Out { pub name: String, pub place: String, pub at: String, pub warn: bool, pub since: Option<i64>, pub node_id: String }
 
+/// One row of Returns to read: "Tokens", "back from Tokens dev, for Web lead", "21:04" ("" not known), the reader's step.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Back { pub name: String, pub words: String, pub at: String, pub node_id: String }
+
 /// Everything the canvas says about the run, each part compared with what it said before.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Live {
@@ -176,8 +211,8 @@ pub struct Live {
     pub jobs: Vec<String>,
     pub active: Vec<String>,
     pub out: Vec<Out>,
-    /// Returns not read yet: name, words, the reader's step.
-    pub returns: Vec<(String, String, String)>,
+    /// Returns not read yet.
+    pub returns: Vec<Back>,
     /// It is live but nobody moves (paused, crashed, finished).
     pub still: bool,
 }
@@ -229,8 +264,9 @@ pub fn of_run(f: &Value, run: &Value, live: bool, times: &HashMap<i64, i64>, tz:
     if live {
         let since: Vec<Option<i64>> = view.as_ref().map(|v| v.out.iter().map(|o| o.since).collect()).unwrap_or_default();
         let rows = match &view { Some(w) => server_out(w, f), None => v.out_now() };
-        out.out = rows.into_iter().enumerate().map(|(i, r)| Out { name: r.name, place: r.place, at: r.at, warn: r.warn, since: since.get(i).copied().flatten().filter(|_| !v.still()), node_id: r.node_id }).collect();
-        out.returns = match &view { Some(w) => server_returns(w), None => v.returns_to_read() }.into_iter().map(|r| (r.name, r.words, r.node_id)).collect();
+        out.out = rows.into_iter().enumerate().map(|(i, r)| Out { name: one_line(&r.name), place: one_line(&r.place), at: one_line(&r.at), warn: r.warn, since: since.get(i).copied().flatten().filter(|_| !v.still()), node_id: r.node_id }).collect();
+        out.returns = match &view { Some(w) => server_returns(w), None => v.returns_to_read() }.into_iter()
+            .map(|r| Back { name: one_line(&r.name), words: one_line(&r.words), at: r.at.and_then(chrono::DateTime::from_timestamp_millis).map(|t| t.with_timezone(&tz).format("%H:%M").to_string()).unwrap_or_default(), node_id: r.node_id }).collect();
     }
     out
 }

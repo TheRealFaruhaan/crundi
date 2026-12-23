@@ -516,6 +516,11 @@ pub fn info_line(f: &Figures, now: i64) -> String {
     format!("Time {}{} \u{b7} Handoffs {}{} \u{b7} {}", w.time, of(&w.time_of), w.handoffs, of(&w.handoffs_of), w.cost)
 }
 
+/// A name or a line of words as one line shows it: each line break and each control character is one space.
+pub fn one_line(s: &str) -> String {
+    s.replace("\r\n", " ").chars().map(|c| if c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') { ' ' } else { c }).collect()
+}
+
 /// A sentence ends with its stop.
 pub fn sentence(s: &str) -> String {
     let t = s.trim();
@@ -822,11 +827,12 @@ pub struct OutRow {
     pub node_id: String,
 }
 
-/// A return its manager has not read yet: "UI", "back from UI reviewer, for Mobile lead".
+/// A return its manager has not read yet: "UI", "back from UI reviewer, for Mobile lead", and when it came (ms).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ReturnRow {
     pub name: String,
     pub words: String,
+    pub at: Option<i64>,
     pub node_id: String,
 }
 
@@ -1263,7 +1269,7 @@ impl<'a> RunView<'a> {
             for h in self.unread_returns(&b.node_id) {
                 let from = or(&h.from, &h.after);
                 let from = if from.is_empty() { String::new() } else { format!(" from {from}") };
-                rows.push(ReturnRow { name: or(&h.name, &h.branch).into(), words: format!("back{from}, for {reader}"), node_id: b.node_id.clone() });
+                rows.push(ReturnRow { name: or(&h.name, &h.branch).into(), words: format!("back{from}, for {reader}"), at: self.times.get(&h.seq).copied(), node_id: b.node_id.clone() });
             }
         }
         rows
@@ -1300,7 +1306,7 @@ pub fn server_out(view: &View, f: &Value) -> Vec<OutRow> {
 
 /// "Design system read by the Director now", "Tokens queued for Web lead".
 pub fn server_returns(view: &View) -> Vec<ReturnRow> {
-    view.returns.iter().map(|r| ReturnRow { name: r.name.clone(), words: r.words.clone(), node_id: r.home.clone() }).collect()
+    view.returns.iter().map(|r| ReturnRow { name: r.name.clone(), words: r.words.clone(), at: crate::pace::to_ms(&Value::String(r.at.clone())), node_id: r.home.clone() }).collect()
 }
 
 #[cfg(test)]

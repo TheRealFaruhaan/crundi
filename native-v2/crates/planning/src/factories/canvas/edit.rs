@@ -9,6 +9,7 @@
 //! can move there as it is.)
 
 use crate::factories::model::{gen_id, new_node, put_at};
+use crundi_core::flow::live::one_line;
 use crundi_core::flow::tree::{self, branch_tree, branches_of, departments, edge_kind, is_fixed, is_manager_node, node, node_id, node_type, source, source_handle, target};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -161,6 +162,11 @@ pub fn targets(f: &Value, from: &str, handle: &str, onward: bool) -> HashSet<Str
     }
 }
 
+/// The output (or "note") leads to that step already: to lead it there again changes nothing.
+pub fn leads(f: &Value, from: &str, handle: &str, to: &str) -> bool {
+    tree::edges(f).into_iter().any(|e| source(e) == from && target(e) == to && if handle == "note" { edge_kind(e) == "note" } else { edge_kind(e) == "flow" && source_handle(e) == handle })
+}
+
 /// The steps reachable from `from` over flow connections, but for a manager's branches.
 fn reaches(f: &Value, from: &str, to: &str) -> bool {
     let mut next: HashMap<&str, Vec<&str>> = HashMap::new();
@@ -177,10 +183,10 @@ fn reaches(f: &Value, from: &str, to: &str) -> bool {
 /// gets a round limit straight away.
 fn connect(f: &Value, from: &str, handle: &str, to: &str, onward: bool) -> Result<Done, String> {
     if !targets(f, from, handle, onward).contains(to) { return Err(String::new()); }
+    if leads(f, from, handle, to) { return Err(String::new()); }
     let id = gen_id("e_");
     let mut out = f.clone();
     if handle == "note" {
-        if tree::edges(f).iter().any(|e| edge_kind(e) == "note" && source(e) == from && target(e) == to) { return Err(String::new()); }
         list_mut(&mut out, "edges").push(json!({ "id": id, "kind": "note", "source": from, "sourceHandle": "note", "target": to, "requireNote": false, "noteLabel": "", "maxRounds": 0 }));
         return Ok(Done { factory: out, select: Some(Pick::Edge(id)), say: None });
     }
@@ -207,7 +213,7 @@ pub fn cannot_delete(f: &Value, p: &Pick) -> Option<String> {
             let why = if b > 0 { format!("Remove its branches first: the department still has {}", many(b, "branch", "branches")) }
                 else if held > 0 { format!("Its department still holds {}: take {} out of its frame first (or use Undo if you just switched this on)", many(held, "step", "steps"), if held == 1 { "it" } else { "them" }) }
                 else { return None };
-            let who = tree::shown_name(tree::person(f, tree::employee_id(n)));
+            let who = one_line(&tree::shown_name(tree::person(f, tree::employee_id(n))));
             Some(format!("{}'s node cannot be deleted yet. {why}.", if who.is_empty() { "This manager" } else { &who }))
         }
     }
@@ -305,6 +311,8 @@ mod tests {
         // A branch is no such loop, and its old connection goes.
         let d = wire(&f(), "m", "b1", "q").unwrap();
         assert_eq!((d.say, edge(&d.factory, "c")), (None, None));
+        // Where it leads already: no edit, so the connection keeps its rounds and its note.
+        assert_eq!((wire(&f(), "m", "b1", "w"), wire(&f(), "w", "out", "q")), (Err(String::new()), Err(String::new())));
         // A note: once, only between people.
         let d = wire(&f(), "w", "note", "t").unwrap();
         assert_eq!(edge_kind(edge(&d.factory, d.select.as_ref().unwrap().id()).unwrap()), "note");

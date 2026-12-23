@@ -58,6 +58,7 @@ impl<'a> Bench<'a> {
         for i in 1..=4 { self.cx.simulate_mouse_move(from + (to - from) * (i as f32 / 4.0), MouseButton::Left, Modifiers::default()); self.draw(); }
     }
     fn press(&mut self, at: Point<Pixels>) { self.cx.simulate_mouse_move(at, None, Modifiers::default()); self.cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::default()); }
+    fn drag_on(&mut self, to: Point<Pixels>) { self.cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::default()); self.draw(); }
     fn let_go(&mut self, at: Point<Pixels>) { self.cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::default()); self.draw(); }
     fn key(&mut self, k: &'static str) { self.cx.update(|w, cx| w.dispatch_keystroke(Keystroke::parse(k).unwrap(), cx)); self.draw(); }
     fn factory(&mut self) -> Value { let s = self.source.clone(); self.cx.update(|_, cx| (**s.read(cx).factory.as_ref().unwrap()).clone()) }
@@ -297,6 +298,311 @@ fn a_run_changes_nothing_and_follows(cx: &mut TestAppContext) {
     b.let_go(at);
     assert_eq!(b.factory(), f);
     assert_eq!(b.state()["follow"], false, "a pan by hand ends it");
+}
+
+// ─── Phase 8, job L ───
+
+/// A chain of `n` people after the start, each 160 under the last.
+fn chain(n: usize) -> Value {
+    let mut nodes = vec![json!({ "id": "s", "type": "start", "position": { "x": 0, "y": 0 } })];
+    let mut edges = vec![];
+    for i in 0..n {
+        nodes.push(json!({ "id": format!("p{i}"), "type": "employee", "employeeId": "e1", "position": { "x": (i % 8) * 320, "y": 160 * (i + 1) } }));
+        edges.push(json!({ "id": format!("l{i}"), "kind": "flow", "source": if i == 0 { "s".into() } else { format!("p{}", i - 1) }, "sourceHandle": "out", "target": format!("p{i}") }));
+    }
+    json!({ "id": "f", "roster": [{ "id": "manager", "name": "Director" }, { "id": "e1", "name": "Ada" }], "nodes": nodes, "edges": edges, "settings": {} })
+}
+/// The Director, a department (a manager with two people of one name) and one after it.
+fn dept() -> Value {
+    json!({ "id": "f", "name": "F", "roster": [{ "id": "manager", "name": "Manager" }, { "id": "e1", "name": "Lead", "role": "manager", "department": "Shell" }, { "id": "e2", "name": "Dev" }],
+        "nodes": [
+            { "id": "s", "type": "start", "position": { "x": 0, "y": 0 } }, { "id": "d", "type": "manager", "position": { "x": 0, "y": 96 } },
+            { "id": "m", "type": "manager", "employeeId": "e1", "branches": [{ "id": "b1", "name": "Panel" }], "position": { "x": 0, "y": 320 } },
+            { "id": "w", "type": "employee", "employeeId": "e2", "position": { "x": 0, "y": 480 } }, { "id": "q", "type": "decision", "label": "Good?", "decision": { "kind": "yesno", "question": "Does it build?", "answeredBy": "e2" }, "position": { "x": 0, "y": 640 } },
+            { "id": "v", "type": "employee", "employeeId": "e2", "position": { "x": 320, "y": 640 } }, { "id": "z", "type": "end", "position": { "x": 480, "y": 96 } }],
+        "edges": [
+            { "id": "a", "kind": "flow", "source": "s", "sourceHandle": "out", "target": "d" }, { "id": "b", "kind": "flow", "source": "d", "sourceHandle": "out", "target": "m" },
+            { "id": "c", "kind": "flow", "source": "m", "sourceHandle": "b1", "target": "w" }, { "id": "e", "kind": "flow", "source": "w", "sourceHandle": "out", "target": "q" },
+            { "id": "g", "kind": "flow", "source": "q", "sourceHandle": "yes", "target": "m" }, { "id": "i", "kind": "flow", "source": "q", "sourceHandle": "no", "target": "v" }, { "id": "k", "kind": "flow", "source": "v", "sourceHandle": "out", "target": "m" },
+            { "id": "h", "kind": "flow", "source": "m", "sourceHandle": "finish", "target": "d" }, { "id": "j", "kind": "flow", "source": "d", "sourceHandle": "finish", "target": "z" }], "settings": {} })
+}
+fn pos(f: &Value, id: &str) -> (f64, f64) { let n = f["nodes"].as_array().unwrap().iter().find(|n| n["id"] == json!(id)).unwrap(); (n["position"]["x"].as_f64().unwrap(), n["position"]["y"].as_f64().unwrap()) }
+impl Bench<'_> {
+    fn look(&mut self) -> (f64, f64, f64) { let s = self.state(); (s["zoom"].as_f64().unwrap(), s["x"].as_f64().unwrap(), s["y"].as_f64().unwrap()) }
+    fn hover(&mut self, at: Point<Pixels>) -> Value { self.cx.simulate_mouse_move(at, None, Modifiers::default()); self.draw(); self.state()["tip"].clone() }
+    /// A press or its release by hand: nothing that waits runs between two of them.
+    fn grab(&mut self, at: Point<Pixels>, to: Point<Pixels>) { self.act(|v, w, cx| { v.down(&gpui::MouseDownEvent { button: MouseButton::Left, position: at, click_count: 1, ..Default::default() }, w, cx); v.moved(to, cx); }); }
+    fn focus(&mut self) { let v = self.view.clone(); self.cx.update(|w, cx| { let h = gpui::Focusable::focus_handle(v.read(cx), cx); w.focus(&h, cx); }); self.draw(); }
+}
+
+/// G1: only a press that began on the map moves the view, as far as the pointer goes on it.
+#[gpui::test]
+fn the_map_moves_the_view_only_for_a_press_on_it(cx: &mut TestAppContext) {
+    let mut b = Bench::new(Source::of_factory(example()), Mode::Edit, cx);
+    let map = |x: f32, y: f32| point(px(1200. - 15. - 200. + x), px(15. + y));
+    // A step carried over it stays in hand, and the view where it is.
+    let id = first_person(&b.factory());
+    let (from, was) = (b.at(&id, ""), b.look());
+    b.drag(from, map(50., 40.));
+    assert_eq!((b.look(), b.state()["lifted"].clone()), (was, json!(id)));
+    b.key("escape");
+    b.let_go(map(50., 40.));
+    // A pan that goes over it is a pan.
+    let bare = point(px(700.), px(790.));
+    b.drag(bare, map(100., 75.));
+    b.let_go(map(100., 75.));
+    let went = b.look();
+    let want = (was.1 + f64::from(f32::from(map(100., 75.).x - bare.x)), was.2 + f64::from(f32::from(map(100., 75.).y - bare.y)));
+    assert!((went.1 - want.0).abs() < 1.0 && (went.2 - want.1).abs() < 1.0, "{went:?} {want:?}");
+    // Dragged on the map: from where the view is, wherever it was pressed, also past the map's edge.
+    let k = b.act(|v, _, cx| map::per_px(&v.stage.read(cx).scene.as_ref().unwrap().bounds)) as f64;
+    b.drag(map(20., 20.), map(10., 20.));
+    b.drag_on(map(-20., 20.));
+    b.let_go(map(-20., 20.));
+    let now = b.look();
+    assert!((now.1 - (went.1 + 40.0 * k * went.0)).abs() < 1.0 && (now.2 - went.2).abs() < 1.0, "{went:?} {now:?} {k}");
+    // The wheel over it zooms about the middle.
+    b.cx.simulate_event(gpui::ScrollEvent { position: map(50., 50.), delta: gpui::ScrollDelta::Lines(point(0., 3.)), ..Default::default() });
+    b.draw();
+    let mid = |l: (f64, f64, f64)| (600.0 - l.1) / l.0;
+    assert!((b.look().0 / now.0 - 1.1487).abs() < 0.01 && (mid(b.look()) - mid(now)).abs() < 1.0, "{:?} {now:?}", b.look());
+}
+
+/// G2: a step dropped in a large factory is not in hand when its scene comes, whatever is pressed by then.
+#[gpui::test]
+fn a_dropped_step_is_not_left_in_hand(cx: &mut TestAppContext) {
+    let mut b = Bench::new(Source::of_factory(chain(70)), Mode::Edit, cx);
+    let (at, bare) = (b.at("p1", ""), point(px(1100.), px(700.)));
+    let to = at + point(px(60.), px(40.));
+    b.grab(at, to);
+    b.act(|v, w, cx| {
+        v.up(to, cx);
+        // Its scene is on its way: the ground is pressed and dragged.
+        v.down(&gpui::MouseDownEvent { button: MouseButton::Left, position: bare, click_count: 1, ..Default::default() }, w, cx);
+        v.moved(bare + point(px(20.), px(0.)), cx);
+    });
+    b.draw();
+    assert_eq!((b.state()["lifted"].clone(), b.state()["hand"].clone()), (Value::Null, json!(false)));
+    b.let_go(bare);
+    // Another taken up meanwhile goes on from where it stands.
+    let was = pos(&b.factory(), "p2");
+    let (at, other) = (b.at("p1", ""), b.at("p2", ""));
+    b.grab(at, at + point(px(60.), px(40.)));
+    b.act(|v, w, cx| {
+        v.up(at + point(px(60.), px(40.)), cx);
+        v.down(&gpui::MouseDownEvent { button: MouseButton::Left, position: other, click_count: 1, ..Default::default() }, w, cx);
+        v.moved(other + point(px(50.), px(0.)), cx);
+    });
+    b.draw();
+    assert_eq!((b.state()["lifted"].clone(), b.state()["hand"].clone()), (json!("p2"), json!(true)));
+    b.act(|v, _, cx| v.up(other + point(px(50.), px(0.)), cx));
+    b.draw();
+    let now = pos(&b.factory(), "p2");
+    assert!(now.0 > was.0 && now.1 == was.1 && b.state()["lifted"].is_null(), "{was:?} {now:?}");
+}
+
+/// G4: an arrow held down is one step to undo.
+#[gpui::test]
+fn arrow_presses_close_together_are_one_undo(cx: &mut TestAppContext) {
+    let mut b = Bench::new(Source::of_factory(dept()), Mode::Edit, cx);
+    b.focus();
+    let was = b.factory();
+    b.act(|v, _, cx| v.select(Some(Pick::Node("w".into())), cx));
+    for _ in 0..4 { b.key("right"); }
+    b.key("down");
+    assert_eq!(pos(&b.factory(), "w"), (64.0, 496.0));
+    // Another step's are its own.
+    b.act(|v, _, cx| v.select(Some(Pick::Node("v".into())), cx));
+    b.key("down");
+    b.key("ctrl-z");
+    assert_eq!((pos(&b.factory(), "w"), pos(&b.factory(), "v")), ((64.0, 496.0), (320.0, 640.0)));
+    b.key("ctrl-z");
+    assert_eq!(b.factory(), was);
+}
+
+/// G5: the editor's view stays while the factory changes; Tidy and Fit fit it, also when its scene comes late.
+#[gpui::test]
+fn the_editors_view_is_fitted_only_when_asked(cx: &mut TestAppContext) {
+    for f in [dept(), chain(70)] {
+        let mut b = Bench::new(Source::of_factory(f), Mode::Edit, cx);
+        let was = b.look();
+        let s = b.source.clone();
+        let mut f = b.factory();
+        f["nodes"][2]["position"] = json!({ "x": -900, "y": 2000 });
+        b.cx.update(|_, cx| s.update(cx, |s, cx| s.change(f, None, cx)));
+        b.still();
+        assert_eq!(b.look(), was, "a step far out");
+        b.act(|v, _, cx| v.fit(false, cx));
+        let fitted = b.look();
+        assert_ne!(fitted, was);
+        b.act(|v, _, cx| v.tidy(cx));
+        b.still();
+        let tidied = b.look();
+        b.act(|v, _, cx| v.fit(false, cx));
+        assert_eq!(b.look(), tidied, "tidied is fitted");
+        b.cx.simulate_resize(size(px(1000.), px(700.)));
+        b.still();
+        assert_ne!(b.look(), tidied, "a new size");
+        b.cx.simulate_resize(size(px(1200.), px(800.)));
+        b.still();
+    }
+}
+
+/// G9: closing a department moves the choice to it, and Delete takes nothing that is not seen.
+#[gpui::test]
+fn a_closed_department_takes_the_choice(cx: &mut TestAppContext) {
+    let mut b = Bench::new(Source::of_factory(dept()), Mode::Edit, cx);
+    b.focus();
+    let heard = std::rc::Rc::new(std::cell::RefCell::new(vec![]));
+    let (h, v) = (heard.clone(), b.view.clone());
+    let _sub = b.cx.update(|_, cx| cx.subscribe(&v, move |_, e: &CanvasEvent, _| if let CanvasEvent::Picked(p) = e { h.borrow_mut().push(p.clone()); }));
+    let was = b.factory();
+    b.act(|v, _, cx| v.select(Some(Pick::Node("w".into())), cx));
+    b.act(|v, _, cx| v.fold(&["m".into()], true, cx));
+    b.draw();
+    assert_eq!((b.state()["selected"].clone(), heard.borrow().last().cloned()), (json!("m"), Some(Some(Pick::Node("m".into())))));
+    b.key("delete");
+    assert_eq!(b.factory(), was, "a department with a branch stays");
+    // Chosen from outside, inside it: not seen, so not deleted.
+    b.act(|v, _, cx| v.show_step("w", cx));
+    b.key("delete");
+    assert_eq!((b.factory(), b.state()["selected"].clone()), (was.clone(), json!("w")));
+    // A connection that went inside is not chosen, and whoever shows it hears so.
+    b.act(|v, _, cx| { v.fold(&["m".into()], false, cx); v.select(Some(Pick::Edge("e".into())), cx); v.fold(&["m".into()], true, cx); });
+    assert_eq!((b.state()["selected"].clone(), heard.borrow().last().cloned()), (Value::Null, Some(None)));
+}
+
+/// G3, G11: no glide where the PC asks for none; a press alone does not stop one.
+#[gpui::test]
+fn a_glide_obeys_the_pc_and_a_click_leaves_it(cx: &mut TestAppContext) {
+    let mut b = Bench::new(Source::of_factory(example()), Mode::Edit, cx);
+    let fitted = b.look();
+    b.act(|v, _, cx| v.pan_by(-400.0, 0.0, cx));
+    b.act(|v, _, cx| v.fit(true, cx));
+    let bare = point(px(600.), px(795.));
+    b.cx.executor().advance_clock(Duration::from_millis(60));
+    b.act(|v, w, cx| v.down(&gpui::MouseDownEvent { button: MouseButton::Left, position: bare, click_count: 1, ..Default::default() }, w, cx));
+    b.act(|v, _, cx| v.up(bare, cx));
+    b.still();
+    assert_eq!(b.look(), fitted, "it got there");
+    // A drag stops it, and goes on from where it is.
+    b.act(|v, _, cx| v.pan_by(-400.0, 0.0, cx));
+    b.act(|v, _, cx| v.fit(true, cx));
+    b.grab(bare, bare + point(px(10.), px(0.)));
+    let x = b.look().1;
+    b.still();
+    assert_eq!(b.look().1, x);
+    b.act(|v, _, cx| v.up(bare, cx));
+    b.cx.update(|_, cx| cx.set_reduce_motion(true));
+    b.act(|v, _, cx| v.fit(true, cx));
+    assert_eq!(b.look(), fitted, "at once");
+}
+
+/// G7: the web's words over what they are about, and none over the rest.
+#[gpui::test]
+fn the_canvas_has_the_webs_tooltips(cx: &mut TestAppContext) {
+    let mut b = Bench::new(Source::of_factory(dept()), Mode::Edit, cx);
+    let s = b.source.clone();
+    let v = json!({ "errors": [{ "nodeId": "v", "message": "Nobody works here", "fix": "Assign someone" }], "warnings": [{ "nodeId": "w", "message": "No output is read", "fix": "Lead it on" }, { "nodeId": "w", "message": "It keeps no memory" }, { "nodeId": "v", "message": "Unseen" }] });
+    b.cx.update(|_, cx| s.update(cx, |s, cx| s.set_validation(v, cx)));
+    b.act(|v, _, cx| v.fit(false, cx));
+    b.still();
+    let q = b.at("q", "");
+    assert_eq!(b.hover(q), json!("Does it build? \u{b7} Dev answers \u{b7} Yes / no"));
+    let z = b.look().0 as f32;
+    let (w, m) = (b.at("w", ""), b.at("m", ""));
+    assert_eq!(b.hover(w), Value::Null);
+    let n = b.at("w", "note");
+    assert_eq!(b.hover(n), json!("Drag to leave a note for someone"));
+    let n = b.at("w", "notein");
+    assert_eq!(b.hover(n - point(px(2. * z), px(0.))), json!("Notes arrive here"));
+    let f = b.at("m", "finish");
+    b.hover(m);
+    assert_eq!(b.hover(f), json!("Finish"));
+    let rect = |b: &mut Bench, id: &str| b.act(|v, _, cx| { let s = v.stage.read(cx); let r = s.scene.as_ref().unwrap().rect(id).unwrap(); let at = |x: f64, y: f64| { let (x, y) = s.screen(p(x, y)); s.at + point(px(x), px(y)) }; (at(r.x, r.y), at(r.r(), r.y)) });
+    let warn = rect(&mut b, "w").1;
+    assert_eq!(b.hover(warn), json!("No output is read\n  Lead it on\nIt keeps no memory"));
+    let bad = rect(&mut b, "v").1 + point(px(20. * z), px(8. * z));
+    assert_eq!(b.hover(bad), json!("Nobody works here\n  Assign someone"));
+    let (head, toggle, dir) = b.act(|v, _, cx| {
+        let s = v.stage.read(cx);
+        let c = s.scene.as_ref().unwrap();
+        let at = |x: f64, y: f64| { let (x, y) = s.screen(p(x, y)); s.at + point(px(x), px(y)) };
+        let (r, d) = (c.frame("m").unwrap().at.rect, c.frames.iter().find(|f| f.at.director).unwrap().at.rect);
+        let t = scene::toggle_rect(&r);
+        (at(r.x + 30.0, r.y + 20.0), at(t.cx(), t.cy()), at(d.x + 30.0, d.y + 20.0))
+    });
+    assert_eq!(b.hover(head), json!("Shell \u{2014} Lead, 1 branch, 2 people. A department: its manager and the steps of its branches. Tap to edit its manager."));
+    assert_eq!(b.hover(toggle), json!("Close Shell"));
+    assert!(b.hover(dir).as_str().is_some_and(|t| !t.is_empty()));
+    // It shows after a rest there, and draws nothing of the drawing.
+    let (d, made) = b.drew(|b| { b.hover(q); });
+    assert_eq!((count(&d, "canvas-content"), made), (0, Made::default()), "{d:?}");
+    b.hover(q + point(px(2.), px(0.)));
+    b.cx.executor().advance_clock(Duration::from_millis(700));
+    b.draw();
+    assert_eq!(crundi_widgets::tip::last_drawn()["text"], json!("Does it build? \u{b7} Dev answers \u{b7} Yes / no"));
+    // G8: a closed department has its manager's note ports, and a note starts there.
+    b.act(|v, _, cx| v.fold(&["m".into()], true, cx));
+    b.still();
+    let m = b.at("m", "");
+    b.hover(m);
+    let (from, to) = (b.at("m", "note"), b.at("d", ""));
+    assert_eq!(b.hover(from), json!("Drag to leave a note for someone"));
+    b.drag(from, to);
+    b.let_go(to);
+    let e = b.factory()["edges"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!((e["kind"].clone(), e["source"].clone(), e["target"].clone()), (json!("note"), json!("m"), json!("d")));
+}
+
+/// G10: Out now takes its room, and gives it back.
+#[gpui::test]
+fn a_run_is_fitted_again_when_out_now_comes_or_goes(cx: &mut TestAppContext) {
+    let f = dept();
+    let mut b = Bench::new(Source::of_run(a_run(&f, "Reading"), true), Mode::Run, cx);
+    let s = b.source.clone();
+    let was = b.look();
+    let m = f["nodes"].as_array().unwrap().iter().find(|n| n["branches"].as_array().is_some_and(|l| !l.is_empty())).unwrap();
+    let br = json!({ "nodeId": m["id"], "name": "Lead", "list": [{ "id": m["branches"][0]["id"], "name": "UI", "out": true, "round": 1 }], "unread": 0 });
+    let mut r = a_run(&f, "Reading");
+    r["branches"] = json!([br]);
+    let set = |b: &mut Bench, r: Value| { b.cx.update(|_, cx| s.update(cx, |s, cx| s.set_run(r, true, cx))); b.still(); };
+    set(&mut b, r.clone());
+    assert_ne!(b.look(), was, "clear of the card");
+    set(&mut b, a_run(&f, "Reading"));
+    assert_eq!(b.look(), was);
+    // Moved by hand it stays.
+    b.act(|v, _, cx| v.pan_by(30.0, 0.0, cx));
+    let by_hand = b.look();
+    set(&mut b, r);
+    assert_eq!(b.look(), by_hand);
+}
+
+/// G6, G13: an output is not offered the step it leads to; two steps of one name say where each is.
+#[test]
+fn where_an_output_may_lead_is_said_once() {
+    let f = dept();
+    let l = menus::lead_offers(&f, "q", "no");
+    assert!(l.iter().any(|r| r.0 == "Dev") && !l.iter().any(|r| r.1.contains("(No)")), "{l:?}");
+    let l = menus::lead_offers(&f, "d", "out");
+    let devs: Vec<&str> = l.iter().filter(|r| r.0 == "Dev").map(|r| r.1.as_str()).collect();
+    assert_eq!(devs, ["In Shell, after Lead (Panel)", "In Shell, after Good? (No)"]);
+    assert!(!l.iter().any(|r| r.0 == "Lead"), "it leads there: {l:?}");
+    assert!(l.iter().filter(|r| r.0 != "Dev").all(|r| r.1.is_empty()), "{l:?}");
+}
+
+/// G14: a line break or a control character in a name is one space, wherever the canvas says it.
+#[test]
+fn a_name_is_one_line() {
+    let mut f = dept();
+    f["roster"][1]["department"] = json!("Web\r\nshell");
+    f["nodes"][3]["label"] = json!("Fix\nthe\tpanel\u{7}now");
+    f["nodes"][2]["branches"][0]["name"] = json!("Pa\nnel");
+    let says = scene::says(&f, &Value::Null);
+    assert_eq!((says["w"].title.as_str(), say::name_of(&f, "w").as_str(), say::dept_name(&f, "m").as_str()), ("Fix the panel now", "Fix the panel now", "Web shell"));
+    assert_eq!(menus::lead_offers(&f, "d", "out").iter().find(|r| r.0.starts_with("Fix")).unwrap().0, "Fix the panel now");
+    let s = Scene::make(Arc::new(f), &SceneIn::default(), &says);
+    assert_eq!(s.frame("m").unwrap().name, "Web shell");
 }
 
 #[gpui::test]

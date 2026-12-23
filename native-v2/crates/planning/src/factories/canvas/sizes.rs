@@ -139,3 +139,5 @@ pub const OUT_ROW: Pixels = px(22.0);
 pub const MAP_W: f32 = 200.0;
 pub const MAP_H: f32 = 150.0;
 pub const MAP_IN: Pixels = px(15.0);
+/// A notch of the wheel over it is this power of two (0.002 of its 100 pixels).
+pub const MAP_WHEEL: f32 = 0.2;
