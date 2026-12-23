@@ -44,6 +44,8 @@ pub const MLINE_MARK_OUT: Pixels = px(3.);
 pub const MLINE_MIN_W: Pixels = px(24.);
 
 /// `.ds-set`: a value's most, the note row's and the words' gaps.
+/// A date and time field in a setting row.
+pub const SET_DATE_W: Pixels = px(240.);
 pub const SET_VALUE_MAX: Pixels = px(260.);
 /// `.ds-set--stack`'s fields: at least this wide before they wrap.
 pub const SET_STACK_W: Pixels = px(160.);
@@ -67,6 +69,7 @@ pub const PRE_COPY_PAD: Pixels = px(36.);
 pub const KV_MIN_H: Pixels = px(32.);
 
 /// `.gt-band` (git.css 31): 48 at least; `.gt-band__m`: the line, 4 high and 240 wide.
+pub const BAND_SLIM_H: Pixels = px(40.);
 pub const BAND_LINE_W: Pixels = px(240.);
 pub const BAND_LINE_H: Pixels = px(4.);
 /// `.shl-colsplit` (shell.css 534): the handle between two columns.
@@ -96,6 +99,7 @@ pub const ZOOM_PAN: f32 = 40.;
 pub const LOG_FILTER_W: Pixels = px(280.);
 /// `@container ds-view (max-width: 559px)`: under it a place is a narrow one
 /// (the log's filter takes the bar, a bar's search folds, media is three across).
+pub const SEARCH_MIN: Pixels = px(120.);
 pub const NARROW: Pixels = px(560.);
 /// `.ds-pre__t`: a line of 12 at 1.5.
 pub const LOG_ROW: Pixels = px(18.);
@@ -103,6 +107,10 @@ pub const LOG_ROW: Pixels = px(18.);
 /// row of facts (services.css 35).
 pub const FIG_SPARK_W: Pixels = px(48.);
 pub const FIG_SPARK_H: Pixels = px(12.);
+/// Docker's chart: how high, how many samples across, and its middle's dashes.
+pub const CHART_H: Pixels = px(60.);
+pub const CHART_SAMPLES: usize = 90;
+pub const CHART_DASH: [Pixels; 2] = [px(3.), px(4.)];
 pub const FIG_WIDE_W: Pixels = px(160.);
 pub const FIG_WIDE_H: Pixels = px(20.);
 /// The room over a figure's highest (`maxOf(…) * 1.25`).

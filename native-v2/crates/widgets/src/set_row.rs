@@ -1,6 +1,7 @@
 //! DS › Setting row (`.ds-set`, `CrundiDS.set`), a row of a list card: the
 //! label 13/500, under it a line 12.5 `t2` only where the label does not say
-//! enough, and at the right its control: a switch, a field 200 wide, a
+//! enough, and at the right its control: a switch, a field 200 wide (a date
+//! and time 240), a
 //! button, or a value 13 `t2`; with a chevron the row itself opens something
 //! (`go`). 48 at least with the card's hairline, 8 by 12. What went wrong is under all of the row, 12
 //! `bad`. `stack`: the control under the words, as wide as the row. `note`: a
@@ -14,12 +15,12 @@ use crundi_theme::{Ico, T};
 use gpui::{prelude::FluentBuilder as _, *};
 
 pub fn set_row(key: impl Into<ElementId>, label: impl Into<SharedString>) -> SetRow {
-    SetRow { key: key.into(), label: label.into(), desc: "".into(), clip: false, error: "".into(), note: "".into(), value: None, control: None, field: false, stack: false, off: false, show: Show::Live, go: None, press: None, tip: "".into(), ends: Ends::default() }
+    SetRow { key: key.into(), label: label.into(), desc: "".into(), clip: false, error: "".into(), note: "".into(), value: None, control: None, field: None, stack: false, off: false, show: Show::Live, go: None, press: None, tip: "".into(), ends: Ends::default() }
 }
 
 #[derive(IntoElement)]
 pub struct SetRow {
-    key: ElementId, label: SharedString, desc: SharedString, clip: bool, error: SharedString, note: SharedString, value: Option<SharedString>, control: Option<AnyElement>, field: bool, stack: bool, off: bool,
+    key: ElementId, label: SharedString, desc: SharedString, clip: bool, error: SharedString, note: SharedString, value: Option<SharedString>, control: Option<AnyElement>, field: Option<Pixels>, stack: bool, off: bool,
     show: Show, go: Option<Act>, press: Option<Act>, tip: SharedString, ends: Ends,
 }
 
@@ -36,7 +37,9 @@ impl SetRow {
     /// A switch or a button, as wide as it is.
     pub fn control(mut self, e: impl IntoElement) -> Self { self.control = Some(e.into_any_element()); self }
     /// A select or a text box: 200 wide (stacked: the row's width).
-    pub fn field(mut self, e: impl IntoElement) -> Self { self.field = true; self.control(e) }
+    pub fn field(mut self, e: impl IntoElement) -> Self { self.field = Some(T::SET_CTL_W); self.control(e) }
+    /// A date and time: 240 wide.
+    pub fn field_datetime(mut self, e: impl IntoElement) -> Self { self.field = Some(SET_DATE_W); self.control(e) }
     pub fn stack(mut self) -> Self { self.stack = true; self }
     /// Its words at 40% (the control takes its own `disabled`).
     pub fn off(mut self, on: bool) -> Self { self.off = on; self }
@@ -63,7 +66,7 @@ impl RenderOnce for SetRow {
         let side = div().flex_none().flex().items_center().gap(T::S_2).min_w_0().when(stack, |d| d.w_full().flex_wrap())
             .map(|d| if noted { d.child(div().text_size(T::TX_META).text_color(T::t3()).whitespace_nowrap().child(note)) }
                 else { d.children(value.map(|v| one_line(div(), T::TX).max_w(SET_VALUE_MAX).text_color(T::t2()).child(v))) })
-            .when_some(control, |d, c| d.child(if field && stack { div().flex_1().min_w(SET_STACK_W).child(c) } else if field { div().flex_none().w(T::SET_CTL_W).child(c) } else { div().flex_none().child(c) }))
+            .when_some(control, |d, c| d.child(match field { Some(_) if stack => div().flex_1().min_w(SET_STACK_W).child(c), Some(w) => div().flex_none().w(w).child(c), None => div().flex_none().child(c) }))
             .when(opens, |d| d.child(div().flex_none().flex().text_color(T::t3()).child(ico(Ico::ChevronRight, T::IC))));
         let error = (!error.is_empty()).then(|| div().id("error").role(Role::Alert).aria_label(error.clone()).text_size(T::TX_META).line_height(relative(T::LH)).text_color(T::bad()).child(error));
         let words = div().flex_1().min_w_0().flex().flex_col().gap(T::S_05).when(off && !opens, |d| d.opacity(T::O_OFF)).child(name);

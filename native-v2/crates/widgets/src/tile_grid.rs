@@ -31,7 +31,7 @@ impl TileLook {
     pub fn wide() -> Self { TileLook { min: TILE_WIDE_MIN, gap_x: T::S_4, gap_y: T::S_4, most: TILE_WIDE_COLS, max_w: Some(TILE_WIDE_MAX_W), narrow: None } }
     /// The columns of a grid `width` wide, `pad` of it at each side.
     pub fn cols(&self, width: Pixels, pad: Pixels) -> TileCols {
-        let (room, narrow) = (width - pad * 2., self.narrow.filter(|_| width <= NARROW));
+        let (room, narrow) = (width - pad * 2., self.narrow.filter(|_| width < NARROW));
         let w = self.max_w.map_or(room, |m| room.min(m));
         let (n, gap_x, gap_y) = match narrow {
             Some((n, gap)) => (n, gap, gap),
@@ -226,9 +226,9 @@ mod tests {
         let m = TileLook::media();
         assert_eq!(of(m, 676., 0.), (4, px(160.), px(12.), false));
         assert_eq!((of(m, 675., 0.).0, of(m, 708., 16.).0), (3, 4));
-        // Three across, 8 apart, where the grid with its room is 560 or less.
-        assert_eq!(of(m, 560., 16.), (3, px((528. - 16.) / 3.), px(8.), true));
-        assert!(!of(m, 561., 16.).3);
+        // Three across, 8 apart, where the grid with its room is under 560.
+        assert_eq!(of(m, 559., 16.), (3, px((527. - 16.) / 3.), px(8.), true));
+        assert!(!of(m, 560., 16.).3);
         let b = TileLook::wide();
         assert_eq!(of(b, 3000., 0.), (3, px((1320. - 32.) / 3.), px(16.), false));
         assert_eq!((of(b, 616., 0.).0, of(b, 615., 0.).0), (2, 1));

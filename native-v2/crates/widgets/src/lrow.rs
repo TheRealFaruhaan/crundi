@@ -30,13 +30,13 @@ impl<T: Into<Words>> From<T> for RtLine { fn from(w: T) -> Self { RtLine::Words(
 /// `lrow("run-412", "Release night").id("ci-12").sub("…").rt("0:42", "3 of 8").on(…)`.
 pub fn lrow(key: impl Into<ElementId>, name: impl Into<SharedString>) -> LRow {
     LRow { key: key.into(), name: name.into(), id: "".into(), note: "".into(), sub: Words::default(), sub_tone: "", rt: Default::default(),
-        dot: None, icon: None, sel: false, quiet: false, off: false, show: Show::Live, on: None, tip: "".into() }
+        dot: None, icon: None, sel: false, quiet: false, off: false, show: Show::Live, on: None, tip: "".into(), keys: None }
 }
 
 #[derive(IntoElement)]
 pub struct LRow {
     key: ElementId, name: SharedString, id: SharedString, note: SharedString, sub: Words, sub_tone: &'static str, rt: [RtLine; 2],
-    dot: Option<(&'static str, bool)>, icon: Option<Ico>, sel: bool, quiet: bool, off: bool, show: Show, on: Option<Act>, tip: SharedString,
+    dot: Option<(&'static str, bool)>, icon: Option<Ico>, sel: bool, quiet: bool, off: bool, show: Show, on: Option<Act>, tip: SharedString, keys: Option<FocusHandle>,
 }
 
 impl LRow {
@@ -63,6 +63,8 @@ impl LRow {
     pub fn show(mut self, s: Show) -> Self { self.show = s; self }
     /// Its tip ("" for none).
     pub fn tip(mut self, t: impl Into<SharedString>) -> Self { self.tip = t.into(); self }
+    /// The row the keys come back to when its detail closes (`Cols::back_to`).
+    pub fn keys(mut self, h: &FocusHandle) -> Self { self.keys = Some(h.clone().tab_stop(true).tab_index(0)); self }
     /// What a press does (none: the row is only read).
     pub fn on(mut self, f: impl Fn(&mut Window, &mut App) + 'static) -> Self { self.on = Some(crate::part::act(f)); self }
 }
@@ -75,7 +77,7 @@ pub(crate) fn dot(t: &str, live: bool) -> AnyElement {
 
 impl RenderOnce for LRow {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        let LRow { key, name, id, note, sub, sub_tone, rt, dot: d, icon, sel, quiet, off, show, on, tip } = self;
+        let LRow { key, name, id, note, sub, sub_tone, rt, dot: d, icon, sel, quiet, off, show, on, tip, keys } = self;
         let live = on.is_some();
         let (fg, fg2) = if off { (T::t3(), T::t3()) } else { (T::t1(), T::t2()) };
         // Over or off, a tone is no longer news.
@@ -83,7 +85,7 @@ impl RenderOnce for LRow {
         let row = div().id(key).relative().w_full().flex().items_center().gap(T::S_3).min_h(T::LROW_H).py(ROW_PY).px(T::S_2).rounded(T::R_CTL)
             .text_color(fg).text_size(T::TX).line_height(relative(T::LH))
             .when(sel, |d| d.bg(T::bg2()).aria_selected(true));
-        let row = pressed(row, Feel { hover: T::bg2(), press: T::bg3(), show, lit: None }, on).when(live, |d| d.aria_label(name.clone()));
+        let row = pressed(row, Feel { hover: T::bg2(), press: T::bg3(), show, lit: None }, on).when(live, |d| d.aria_label(name.clone())).when_some(keys, |d, h| d.track_focus(&h));
         crate::tip(row, tip)
             .child(crate::find::mark(name.clone()))
             .child(div().flex_none().w(LROW_LEAD).flex().items_center().justify_center().text_color(T::t3())

@@ -21,7 +21,7 @@ impl SelText {
     pub fn color(mut self, c: Hsla) -> Self { self.color = c; self }
 }
 
-struct Sel { focus: FocusHandle, from: Cell<usize>, to: Cell<usize>, held: Cell<bool>, at: RefCell<Option<Shaped>> }
+struct Sel { focus: FocusHandle, text: RefCell<SharedString>, from: Cell<usize>, to: Cell<usize>, held: Cell<bool>, at: RefCell<Option<Shaped>> }
 struct Shaped { lines: Vec<WrappedLine>, starts: Vec<usize>, lh: Pixels, origin: Point<Pixels> }
 
 /// The word round `at` in `t`.
@@ -77,9 +77,11 @@ impl RenderOnce for SelText {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let SelText { key, text, font, size, lh, color } = self;
         let st = window.with_global_id(key.clone(), |gid, window| window.with_element_state::<Rc<Sel>, _>(gid, |s, _| {
-            let s = s.unwrap_or_else(|| Rc::new(Sel { focus: cx.focus_handle().tab_stop(false), from: Cell::new(0), to: Cell::new(0), held: Cell::new(false), at: RefCell::new(None) }));
+            let s = s.unwrap_or_else(|| Rc::new(Sel { focus: cx.focus_handle().tab_stop(false), text: RefCell::new(text.clone()), from: Cell::new(0), to: Cell::new(0), held: Cell::new(false), at: RefCell::new(None) }));
             (s.clone(), s)
         }));
+        // Other words: the places chosen would cover letters nobody chose.
+        if *st.text.borrow() != text { *st.text.borrow_mut() = text.clone(); st.from.set(0); st.to.set(0); st.held.set(false); }
         let view = window.current_view();
         let copy = { let (st, text) = (st.clone(), text.clone()); move |e: &KeyDownEvent, _: &mut Window, cx: &mut App| {
             let (k, m) = (&e.keystroke, &e.keystroke.modifiers);
@@ -169,9 +171,29 @@ impl Element for Body {
 
 #[cfg(test)]
 mod tests {
-    use super::word_at;
+    use super::*;
+    use core::prelude::v1::test;
 
-    #[core::prelude::v1::test]
+    struct Value(SharedString);
+    impl Render for Value { fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement { div().w(px(400.)).child(sel_text("v", self.0.clone()).mono()) } }
+
+    #[gpui::test]
+    fn other_words_are_not_selected(cx: &mut TestAppContext) {
+        let (v, cx) = cx.add_window_view(|_, _| Value("http://localhost:4780".into()));
+        let copied = |cx: &mut VisualTestContext| { cx.write_to_clipboard(ClipboardItem::new_string("-".into())); cx.simulate_keystrokes("ctrl-c"); cx.read_from_clipboard().and_then(|c| c.text()).unwrap() };
+        let at = point(px(90.), px(5.));
+        for n in [1, 2] { cx.simulate_event(MouseDownEvent { position: at, button: MouseButton::Left, click_count: n, modifiers: Modifiers::default(), first_mouse: false }); cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::default()); }
+        assert_eq!(copied(cx), "localhost");
+        // The same words again keep it, others lose it.
+        v.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+        assert_eq!(copied(cx), "localhost");
+        v.update(cx, |v, cx| { v.0 = "The database is not running".into(); cx.notify(); });
+        cx.run_until_parked();
+        assert_eq!(copied(cx), "-");
+    }
+
+    #[test]
     fn a_word_round_a_point() {
         let t = "http://localhost:4780 up é_1";
         assert_eq!(&t[word_at(t, 9)], "localhost");

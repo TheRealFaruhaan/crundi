@@ -39,7 +39,7 @@ pub mod seg;
 pub mod menu; pub use menu::{still_menu, Anchor, MenuOpts, MenuPic, MenuRow, Placement, RowKind};
 pub use gpui_component::input::{Input, InputEvent, InputState};
 // One file per control (AREAS.md "A new control"), each once.
-pub mod modal; pub use modal::{modal, modal_layer, modal_open, modal_pinned, ModalLayer};
+pub mod modal; pub use modal::{modal, modal_asks, modal_layer, modal_leave, modal_open, modal_pinned, ModalLayer};
 mod spinner; pub use spinner::spinner;
 pub mod layer; pub use layer::{layer, text_box, watch_focus, Layer};
 mod shimmer; pub use shimmer::shimmer;
@@ -119,11 +119,12 @@ mod sizes;
 pub mod part; pub use part::{act, mono, words, Act, Show, Words};
 pub mod elapsed; pub use elapsed::elapsed;
 pub mod lrow; pub use lrow::{lrow, LRow, RtLine};
+pub mod bar_search; pub use bar_search::{bar_search, search_bar, search_narrow, BarSearch, SearchSaid};
 pub mod bar_over; pub use bar_over::{bar_over, bar_over_list, BarOver};
 pub mod row2; pub use row2::{row2, Row2};
 pub mod sect; pub use sect::{sect, Sect};
 pub mod stat; pub use stat::{stat, stats, Stat};
-pub mod notice; pub use notice::{failed, not_loaded, notice, LoadError, Notice, Tone};
+pub mod notice; pub use notice::{failed, not_loaded, notice, LoadError, NotLoaded, Notice, Tone};
 pub mod empty_state; pub use empty_state::{empty_state, EmptyState};
 pub mod crumbs; pub use crumbs::{bar_meta, bar_space, crumb, crumb_here, crumbs, page_bar, Crumb};
 pub mod meter_line; pub use meter_line::{meter_line, meter_steps};
@@ -139,13 +140,13 @@ pub mod view_page; pub use view_page::{leave_if, view_page, Dirty, PageWidth, Vi
 pub mod cols; pub use cols::{cols, cols_beside, Cols};
 pub mod drop_mark; pub use drop_mark::{drop_into, drop_mark, drop_rect, paint_drop, Drop};
 pub mod foot_band; pub use foot_band::{band_narrow, foot_band, FootBand};
-pub mod split_pane; pub use split_pane::{split_at, split_pane, SplitPane};
+pub mod split_pane; pub use split_pane::{split_at, split_pane, SplitPane, SplitSide};
 pub mod code_view; pub use code_view::{code_text, code_view, CodeTint, CodeView};
 pub mod code_row; pub use code_row::{code_area, code_row, CodeArea, CodeBox, CodeKind, CodeLine, CodeLook, CodeRow, NumberPress};
 pub mod issues_pill; pub use issues_pill::{issue_words, issues_pill};
 pub mod zoom_view; pub use zoom_view::{Zoom, ZoomView};
 pub mod watch; pub use watch::{watch, Asked, Watch};
-pub mod figure; pub use figure::{figure, figure_line, Fig, Figure};
+pub mod figure; pub use figure::{chart, figure, figure_line, Fig, Figure};
 pub mod row_menu; pub use row_menu::{cannot, is_menu_key, row_menu, RowMenu};
 pub mod tile_grid; pub use tile_grid::{tile, tile_grid, tile_h, Tile, TileAt, TileGrid, TileLook};
 
