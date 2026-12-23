@@ -53,6 +53,7 @@ pub mod git_lanes;
 pub mod homepool;
 pub mod hp_words;
 pub mod jump;
+pub mod keep;
 pub mod nw_bind;
 pub mod nw_chart;
 pub mod nw_format;

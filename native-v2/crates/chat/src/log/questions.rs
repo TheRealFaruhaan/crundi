@@ -232,7 +232,13 @@ fn respond(store: &Entity<ChatStore>, request_id: String, behavior: &str, always
     if always { body["always"] = json!(true); }
     let store = store.clone();
     crundi_shell::call(cx, move |api| api.post(&format!("/api/ui-sessions/{chat}/respond"), &body), move |r, cx| {
-        if let Err(e) = r { super::shared::set_error(&store, e, cx); }
+        // Refused (an error, or the server's ok: false): the chat's alert line.
+        let err = match r {
+            Err(e) => Some(e),
+            Ok(x) if x.get("ok").and_then(|o| o.as_bool()) == Some(false) => Some(x.get("error").and_then(|e| e.as_str()).unwrap_or("The answer was not taken").to_string()),
+            Ok(_) => None,
+        };
+        if let Some(e) = err { store.update(cx, |s, cx| s.alert(e, None, cx)); }
     });
 }
 

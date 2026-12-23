@@ -128,10 +128,7 @@ pub fn local(store: &Entity<ChatStore>, event: Value, cx: &mut App) {
     store.update(cx, |st, cx| st.apply_batch(&[serde_json::json!({ "type": "ui-event", "id": id, "event": event })], cx));
 }
 
-/// The chat's error line (under its composer): set, or cleared with "".
+/// The chat's alert line (ChatStore::alert): set, or cleared with "".
 pub fn set_error(store: &Entity<ChatStore>, e: String, cx: &mut App) {
-    let mut m = store.read(cx).meta(cx);
-    m.error = e;
-    let st = store.clone();
-    st.update(cx, |s, cx| s.set_meta(m, cx));
+    store.update(cx, |s, cx| if e.is_empty() { s.clear_alert(cx) } else { s.alert(e, None, cx) });
 }
