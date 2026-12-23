@@ -1,5 +1,8 @@
 # Phase 8: jobs for cloud sessions
 
+Jobs A to E are done and joined (24 Dec). **The second batch, F to I, is at the
+end, with rules of its own; read "For every job" first, then those.**
+
 Five jobs the owner runs as Claude cloud sessions, beside the factory. Each is
 code that waits for nobody and that nobody else is writing. Your prompt names
 one job, A to E. Do that one only.
@@ -125,3 +128,119 @@ folders, `native-v2/crates/planning/src/{mindmap,schedule}/**`. Not `settings*`,
    is kept, Details closes only when the save was accepted.
 4. **H11** Schedule: drawing the editor never changes the draft.
 5. A unit test for each that fails on today's code.
+
+---
+
+# The second batch: F, G, H, I
+
+The shared controls (buttons, fields, menus, dialogs, forms, lists of choices) are
+in `crates/widgets` now, in the design system's look. Every rule of "For every
+job" holds, but for these:
+
+- **Now you build the new look.** `docs/design-system.md` is the spec; the web
+  page is the reference, screen for screen. Colours and sizes only from
+  `crates/theme` (`T::`). A size that is missing there goes into a `sizes.rs` of
+  your own module, read from the web's CSS, never typed by eye; `theme` is not
+  yours. Icons are Crundi's (`tools/icon-map.json`), never emoji.
+- A control you miss: look in `crates/widgets` and the gallery first
+  (`crundi-v2 --gallery`). If it is not there, name it in your last message and
+  use the nearest one. Job F alone writes new ones.
+- **Look at your work.** The client runs on a virtual screen: also install `xvfb
+  mesa-vulkan-drivers dbus-x11 imagemagick libnss3 libgbm1`, `npm ci` at the
+  root, and follow the head of `native-v2/test/lib.mjs`
+  (`VK_ICD_FILENAMES=…/lvp_icd.json`, `tools/stub-server.sh`, a build of your own
+  with plain cargo). Server and client ports 4780 to 4799, on 127.0.0.1. For the
+  web's picture beside yours: the head of `native-v2/test/tools/web-shots.mjs`.
+  Where the browser host is missing, web pages stay blank: that is expected.
+- Pictures go in `native-v2/screens/redesign-8/cloud/<job>/`, at most 20, 1440
+  wide. No picture, no "looks right": say what you did not look at.
+- Everything is reached by keyboard as on the web, one Esc closes one layer, and a
+  listener that updates its own view defers (`cx.defer`): it panics otherwise.
+- Rows, lines and cells that repeat are painted or in a `uniform_list`; only what
+  is in view exists. Unit tests with the fixtures in `scripts/fixtures`.
+
+## Job F: the page parts
+
+Files: new files in `native-v2/crates/widgets/src/`, one a part, their `mod` and
+`pub use` lines in `lib.rs`, and their sections in
+`native-v2/crates/app/src/gallery.rs` in a new `gallery/parts.rs`. Do not change a
+control that is there, nor the shell's controls (pacing meters, rail item, panel
+header, jump list, crop view, connection dot, reconnect line, project picture):
+the Native client developer writes those now.
+
+1. `docs/build/redesign-8.md` 6.3, the row "Card, Row, Setting row…": `set_row`,
+   `lrow`, `row2`, `sect`, `stat`, `notice`, `alert_line`, `output_box`, `kv`, `crumbs`,
+   `tree`, `view_page`, `cols`, the meter line, `empty`. Words and numbers from
+   `scripts/fixtures/page-components.json` and `planning-components.json`; the
+   web's are in `app/vendor/crundi-ds.js` and `src/design-system/ds.css`.
+2. `docs/build/redesign-8-4a.md` section 4: `drop_mark`, `foot_band`, `split_pane`,
+   `code_view`, `CodeRow`, `issues_pill`.
+3. `docs/build/redesign-8-4b.md` section 4, those that are in neither list.
+4. Each in the gallery in every state, beside `/dev/style` of the web.
+
+## Job G: the factory's canvas
+
+Files: new `native-v2/crates/planning/src/factories/canvas/**`; its `mod` line and one
+new driver action for the tests in `factories/mod.rs`. Today's editor and run keep
+their old canvas: the new one is not put in their place yet.
+
+Read `docs/build/redesign-8-4a.md` 3.5, 5, 7 and 8, the mockup
+`mockups/factory-redesign.html`, and the ported rules in
+`crates/core/src/flow/{tree,model,route,words,tidy,live}.rs`: places, routes and
+words come from there and are not worked out again.
+
+1. `CanvasView::new(source, mode, cx)` with the modes Edit, Run, Panel and Dry:
+   cards, department frames open and closed, lines with their labels, decisions,
+   waits, the Director; pan, zoom, fit; the legend; what is chosen, by pointer and
+   by keyboard.
+2. In Edit: drag a card, draw and drop a line, the menus of a card, a line and the
+   ground, tidy, undo. It hands changes out as `flow` edits; it saves nothing.
+3. In Run: who is at work, the hot edge, badges, the figures; still but for the
+   small dots of people at work that are in view.
+4. Section 8.3: a pan or a zoom builds nothing again; a token count redraws one
+   card. A test that counts what is drawn.
+5. Pictures of the mockup's `#editor`, `#run` and `#bench,canvas` beside yours.
+
+## Job H: Git's graph, branches and stashes
+
+Files: new files in `native-v2/crates/workspace/src/git/`: `store.rs`, `acts.rs`,
+`menus.rs`, `graph.rs`, `commit_view.rs`, `branches.rs`, `stashes.rs`, `asks.rs`,
+`sizes.rs`, with their `mod` lines and one driver action in `git/mod.rs`. Not
+`git/poll.rs`, `git/diff/**`, the rest of `git/mod.rs`, `files/**` or `wins*`:
+another builder is in them.
+
+Read `docs/build/redesign-8-4a.md` 3.1, 3.2 and 11 to 11.3, `docs/build/redesign-7b.md`
+2 to 5, `app/vendor/crundi-git.js`, and the ported `crates/core/src/git_lanes.rs` and
+`git_graph.rs`.
+
+1. `git::GitStore` by project (3.2): repositories, info, refs, graph pages, running
+   operations; an equal answer notifies nobody; a late one is dropped.
+2. `acts.rs`: the one table of `can` and `why`; `menus.rs`: the five lists.
+3. G6 the graph as 11.3 says; G7 a commit; G8 branches, remotes, tags; G9 stashes;
+   G16 their questions, with `preview` first where work can be lost, and the
+   server's own words.
+4. The mark of a branch that is checked out in another worktree.
+5. A driver action shows each screen with a project of the test server
+   (`scripts/seed-git-try.mjs`). Git's tab keeps today's screen: it is put
+   together when the changes and the diff are there.
+
+## Job I: native widgets, drawn by the client
+
+Files: the new crate `native-v2/crates/native-widgets/**`, its lines in
+`native-v2/Cargo.toml`, `Cargo.lock` and `crates/app` (a section
+`gallery/native.rs`), and a row in `AREAS.md`.
+
+Read `docs/build/redesign-8-3.md` 3.4 and 9 (not 9.9), `docs/design-system.md` "Native
+widgets", `app/vendor/crundi-widget-native.js` and its CSS, and the ported
+`crates/core/src/nw_*.rs`: binding, formats, layout, chart scales and the graph's
+places come from there.
+
+1. The crate with `Host`, `Native` and `Place` exactly as 3.4 has them. It depends
+   on `core`, `theme`, `widgets` and gpui-component, never on `shell` or `operations`,
+   and makes no request itself.
+2. Every content component, list, table, calendar, heatmap and timeline; then the
+   inputs with their checks and saving; then the charts, the diagram and svg; then
+   the chip's face. In that order: a part that is not reached is left out whole.
+3. 9.2: a value that changes redraws only what is bound to it. A test that counts.
+4. `capture/`: only an empty `mod.rs`; others write it.
+5. The web's `/dev/style#native-widgets` at 360, 560 and 960 wide beside yours.
