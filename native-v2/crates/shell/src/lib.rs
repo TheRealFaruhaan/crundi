@@ -26,6 +26,7 @@ pub mod ptt;
 pub mod registry;
 pub mod session;
 mod signin;
+mod signin_marks;
 pub mod slots;
 // The tabs (the project bar).
 pub(crate) mod tabs;

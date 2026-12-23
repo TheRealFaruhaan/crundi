@@ -13,7 +13,10 @@
 //
 //   native-v2/tools/stub-server.sh 4760
 //   CRUNDI_TEST_SERVER=http://localhost:4760 CRUNDI_TEST_PORT=4761 AROUND_FAKE_PORT=4762 AROUND_DEAD_PORT=4763 NATIVE_BIN=… \
-//     dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24" node native-v2/test/around.mjs
+//     dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1000x24" node native-v2/test/around.mjs
+//
+// (The window is made 1440 x 900, the web pictures' size; the screen is larger
+// so the whole window is on it where it opens.)
 
 import http from 'node:http';
 import net from 'node:net';
@@ -81,6 +84,8 @@ async function start(saved) {
   app.stdout.pipe(log); app.stderr.pipe(log);
   app.on('exit', () => { exited = true; });
   d = await driver(PORT, () => !exited);
+  // The web's pictures are 1440 x 900: the same window, so a pair lays over one another.
+  await d.send({ cmd: 'resize', w: 1440, h: 900 });
 }
 async function stop() {
   try { app.kill(); } catch { /* gone */ }
@@ -104,9 +109,11 @@ async function until(what, test, ms = 20000) {
   ok(what, false, JSON.stringify({ step: last?.signinStep, error: last?.signinError, screen: scr(last) }));
   return null;
 }
-/** A still screen draws nothing: no counter moves in 3 s. */
-async function still(what) {
-  await sleep(400);
+/** A still screen draws nothing: no counter moves in 3 s. A focused field's
+ *  caret blinks until the theme's rest, 10 s after the last key (AREAS.md):
+ *  `rest` waits that out first. */
+async function still(what, rest = false) {
+  await sleep(rest ? 10500 : 400);
   const a = (await state()).renders || {};
   await sleep(3000);
   const b = (await state()).renders || {};
@@ -145,7 +152,7 @@ await ui('ar-type', 'server', FAKE);
 await ui('ar-press', 'srv-save');
 s = await until('the ways this server offers: Google, GitHub, the password', (s) => scr(s).view === 'signin' && JSON.stringify(scr(s).ways) === '["google","github","password"]', 10000);
 await snap('signin');
-await still('the sign-in screen');
+await still('the sign-in screen', true);
 await ui('ar-press', 'login-submit');
 s = await until('nothing typed: each field says what it needs', (s) => JSON.stringify(scr(s).wrong) === JSON.stringify([{ field: 'password', text: 'Enter the password' }, { field: 'code', text: 'Enter the 6 digits your authenticator shows' }]), 3000);
 await ui('ar-type', 'password', 'not-the-password');
