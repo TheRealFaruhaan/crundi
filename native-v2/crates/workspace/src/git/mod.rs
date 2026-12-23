@@ -12,6 +12,9 @@
 
 mod poll;
 pub mod diff;
+pub mod acts;
+pub mod menus;
+pub mod store;
 
 use crate::diffview;
 use crundi_core::api::ApiError;
