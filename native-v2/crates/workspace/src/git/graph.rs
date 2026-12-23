@@ -504,12 +504,18 @@ impl RowEl {
         }
     }
 
-    fn paint_lanes(&self, o: Point<Pixels>, ground: Hsla, window: &mut Window) {
+    /// The lines, then the dots over them: two layers, since in one GPUI paints every shape over every box.
+    fn paint_lanes(&self, b: Bounds<Pixels>, o: Point<Pixels>, ground: Hsla, window: &mut Window) {
         let s = self.shapes();
-        let g = Geometry::DEFAULT;
         let fade = |c: Hsla, f: bool| if f { c.opacity(lanes::FADED) } else { c };
         let mut paths = self.paths.borrow_mut();
-        for l in &s.strokes { paths.paint(l, o, fade(l.color.map_or(T::t3(), T::series), l.faded), window); }
+        window.paint_layer(b, |window| for l in &s.strokes { paths.paint(l, o, fade(l.color.map_or(T::t3(), T::series), l.faded), window); });
+        window.paint_layer(b, |window| Self::paint_dot(&s, o, ground, window));
+    }
+
+    fn paint_dot(s: &Shapes, o: Point<Pixels>, ground: Hsla, window: &mut Window) {
+        let g = Geometry::DEFAULT;
+        let fade = |c: Hsla, f: bool| if f { c.opacity(lanes::FADED) } else { c };
         let c = o + point(px(s.dot.x), px(s.dot.y));
         let disc = |r: f32| Bounds { origin: c - point(px(r), px(r)), size: size(px(r * 2.), px(r * 2.)) };
         let mut full = |r: f32, col: Hsla| window.paint_quad(fill(disc(r), col).corner_radii(px(r)));
@@ -646,8 +652,15 @@ impl Lay<'_> {
         let part = T::S_1 + px(1.) + edge + S::MARK_PX + S::MARK_IC;
         let after = r.remote.as_ref().map_or(px(0.), |_| part) + tree.as_ref().map_or(px(0.), |t| part + T::S_1 + t.w);
         let room = (end - x - after).max(px(0.));
-        let name = if name.w > room { Rc::new(Txt::shape_in(T::MONO_DS, if r.kind == MarkKind::Head { "HEAD" } else { &r.name }, T::TX_SMALL, T::W_500, ink, 1., Some(room), Some(1), self.window, self.cx)) } else { name };
-        if room > px(0.) { let wd = name.w.min(room); self.put(name, x, mid); x += wd; }
+        let cut = name.w > room;
+        let name = if cut {
+            // (Letters of one width: how many of them go in beside the "…" is counted. GPUI's own cut leaves one out.)
+            let all = if r.kind == MarkKind::Head { "HEAD" } else { &r.name };
+            let n = ((room / name.w) * all.chars().count() as f32) as usize;
+            let some: String = all.chars().take(n.saturating_sub(1)).chain(['…']).collect();
+            Rc::new(Txt::shape_in(T::MONO_DS, &some, T::TX_SMALL, T::W_500, ink, 1., None, None, self.window, self.cx))
+        } else { name };
+        if room > px(0.) { let wd = if cut { room } else { name.w }; self.put(name, x, mid); x += wd; }
         for (i, t) in [(Ico::Cloud, r.remote.as_ref().map(|_| None)), (Ico::Layers, tree.map(Some))] {
             let Some(t) = t else { continue };
             x += T::S_1 + px(1.);
@@ -707,10 +720,10 @@ impl Element for RowEl {
     fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, b: Bounds<Pixels>, _: &mut (), (hit, laid): &mut Self::PrepaintState, window: &mut Window, cx: &mut App) {
         // A whole pixel, so that this row's edge is the next one's.
         let o = window.pixel_snap_point(b.origin);
-        // (In its own layer: rows lie beside each other, never over.)
+        let ground = if self.sel || hit.is_hovered(window) { T::bg2() } else if self.wide { T::bg0() } else { T::bg1() };
+        if !self.shown.flat { self.paint_lanes(b, o, ground, window); }
+        // (In layers of its own: rows lie beside each other, never over.)
         window.paint_layer(b, |window| {
-            let ground = if self.sel || hit.is_hovered(window) { T::bg2() } else if self.wide { T::bg0() } else { T::bg1() };
-            if !self.shown.flat { self.paint_lanes(o, ground, window); }
             w::paint::paint_draw(&laid.words, o, window, cx);
             for (path, at, color) in &laid.icons { let _ = window.paint_svg(Bounds { origin: at.origin + o, size: at.size }, path.clone(), None, TransformationMatrix::unit(), *color, cx); }
             if self.sel {
