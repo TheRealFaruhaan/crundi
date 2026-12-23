@@ -43,6 +43,11 @@ enum Dlg {
     Show,
 }
 
+/// What is shown once and must not be missed (a node's code, a key's
+/// secret): an answer that comes while another dialog is open waits for it
+/// to close.
+enum Later { Node(Value, String), Secret(Value, String) }
+
 /// The dialogs' text boxes (made once a window is at hand).
 struct Inputs {
     n_name: Entity<w::InputState>,
@@ -63,6 +68,12 @@ pub struct Hp {
     dlg: Dlg,
     dlg_title: String,
     dlg_label: String,
+    /// The open dialog's number (each opening has its own): an answer for
+    /// one that was left changes nothing on screen.
+    dlg_n: u64,
+    /// The dialog whose OK is waiting for the server (a second press does nothing).
+    busy: Option<u64>,
+    later: std::collections::VecDeque<Later>,
     inputs: Option<Inputs>,
     // The node dialog: the network select's labels and ids.
     n_net: usize,
@@ -101,7 +112,7 @@ impl Hp {
     fn new(cx: &mut Context<Self>) -> Self {
         Hp {
             shown: false, data: None, error: String::new(), tab: "networks".into(), open_key: String::new(),
-            dlg: Dlg::None, dlg_title: String::new(), dlg_label: String::new(), inputs: None,
+            dlg: Dlg::None, dlg_title: String::new(), dlg_label: String::new(), dlg_n: 0, busy: None, later: Default::default(), inputs: None,
             n_net: 0, n_nets: vec![], n_net_ids: vec![],
             k_kind: 0, k_kind_locked: false, k_kind_other: String::new(), k_project: 0, k_projects: vec![], k_project_ids: vec![], k_project_locked: false,
             k_net_ids: vec![], k_nets_on: vec![], k_fb: false, k_block: false, k_was: Typed::default(), k_errs: Default::default(),
@@ -113,12 +124,12 @@ impl Hp {
     fn val(&self, f: impl Fn(&Inputs) -> &Entity<w::InputState>, cx: &App) -> String {
         self.inputs.as_ref().map(|i| f(i).read(cx).value().to_string()).unwrap_or_default()
     }
-    fn typed(&self, cx: &App) -> Typed { Typed { expires: self.val(|i| &i.k_exp, cx), cap: self.val(|i| &i.k_cap, cx), slots: self.val(|i| &i.k_slots, cx) } }
+    fn typed(&self, cx: &App) -> Typed { Typed { expires: self.val(|i| &i.k_exp, cx), cap: self.val(|i| &i.k_cap, cx), slots: self.val(|i| &i.k_slots, cx), name: self.val(|i| &i.k_name, cx) } }
     /// The line under each box: what was wrong with it, until it is written again.
     fn errs(&self, cx: &App) -> TypedErrs {
         let (now, (at, e)) = (self.typed(cx), &self.k_errs);
         let keep = |now: &str, at: &str, e: &str| if now == at { e.to_string() } else { String::new() };
-        Typed { expires: keep(&now.expires, &at.expires, &e.expires), cap: keep(&now.cap, &at.cap, &e.cap), slots: keep(&now.slots, &at.slots, &e.slots) }
+        Typed { expires: keep(&now.expires, &at.expires, &e.expires), cap: keep(&now.cap, &at.cap, &e.cap), slots: keep(&now.slots, &at.slots, &e.slots), name: keep(&now.name, &at.name, &e.name) }
     }
 }
 
@@ -353,12 +364,37 @@ fn toggle(kind: &str, id: &str, on: bool, cx: &mut App) {
 
 fn set_dlg(h: &mut Hp, d: Dlg, title: &str, ok: &str) {
     h.dlg = d;
+    h.dlg_n += 1;
     h.dlg_title = title.into();
     h.dlg_label = ok.into();
     h.scroll = ScrollHandle::new();
 }
 
-fn close_dlg(cx: &mut App) { with(cx, |h, _| set_dlg(h, Dlg::None, "", "")); }
+fn close_dlg(cx: &mut App) {
+    with(cx, |h, _| set_dlg(h, Dlg::None, "", ""));
+    // What waited for it, now.
+    if let Some(l) = with(cx, |h, _| h.later.pop_front()) { show_later(l, cx); }
+}
+
+/// Show it now, or once the dialog on show is closed.
+fn show_later(l: Later, cx: &mut App) {
+    if handle(cx).read(cx).dlg != Dlg::None { with(cx, |h, _| h.later.push_back(l)); return; }
+    match l {
+        Later::Node(node, title) => show_node_setup(&node, &title, cx),
+        Later::Secret(r, name) => show_secret(&r, &name, cx),
+    }
+}
+
+/// A dialog's OK is sent: `Some(n)`, the dialog's number, or None while an
+/// earlier press of it waits for its answer.
+fn start_busy(cx: &mut App) -> Option<u64> {
+    with(cx, |h, cx| { if h.busy == Some(h.dlg_n) { return None; } h.busy = Some(h.dlg_n); cx.notify(); Some(h.dlg_n) })
+}
+
+/// Its answer: whether that dialog is still the one open.
+fn end_busy(n: u64, cx: &mut App) -> bool {
+    with(cx, |h, cx| { if h.busy == Some(n) { h.busy = None; cx.notify(); } h.dlg_n == n })
+}
 
 fn open_node_dialog(window: &mut Window, cx: &mut App) {
     let nets = home_nets(&data(cx));
@@ -418,10 +454,11 @@ fn open_key_dialog(k: Option<Value>, request: Option<String>, window: &mut Windo
 /// are not sent (nor is what the dialog does not show): the server keeps what
 /// is left out, a browsing key's lists among it.
 fn read_key(h: &Hp, cx: &App) -> Result<Value, TypedErrs> {
-    let Dlg::Key { edit, .. } = &h.dlg else { return Ok(Value::Null) };
+    let Dlg::Key { edit, request } = &h.dlg else { return Ok(Value::Null) };
     let edit = edit.is_some();
     let kind = KINDS.get(h.k_kind).copied();
-    let mut out = rules::read_typed(&h.typed(cx), edit.then_some(&h.k_was))?;
+    let software = kind == Some("software") && request.is_none();
+    let mut out = rules::read_typed(&h.typed(cx), edit.then_some(&h.k_was), now_ms(), software)?;
     let mut set = |k: &str, v: Value| { out.insert(k.into(), v); };
     set("networks", json!(h.k_net_ids.iter().zip(&h.k_nets_on).filter(|(_, on)| **on).map(|(id, _)| id.clone()).collect::<Vec<_>>()));
     set("fallbackToServer", json!(h.k_fb));
@@ -446,8 +483,13 @@ fn dlg_ok(cx: &mut App) {
         Dlg::Node => {
             let (name, net) = { let h = e.read(cx); (h.val(|i| &i.n_name, cx).trim().to_string(), h.n_net_ids.get(h.n_net).cloned().unwrap_or_default()) };
             if name.is_empty() { toast(cx, "Give the node a name", w::Toast::Error); return; }
+            let Some(n) = start_busy(cx) else { return };
             act(cx, json!({ "action": "node-add", "name": name, "network": net }), "", move |r, cx| {
-                if let Some(r) = r { close_dlg(cx); show_node_setup(&r["node"], &format!("Node \"{name}\" is ready"), cx); }
+                let mine = end_busy(n, cx);
+                let Some(r) = r else { return };
+                if mine { close_dlg(cx); }
+                // Its code is shown this once: after the dialog on show, if another is.
+                show_later(Later::Node(r["node"].clone(), format!("Node \"{name}\" is ready")), cx);
             });
         }
         Dlg::Key { edit, request } => {
@@ -458,17 +500,20 @@ fn dlg_ok(cx: &mut App) {
                 Err(errs) => { with(cx, |h, _| h.k_errs = (typed, errs)); return; }
             };
             if arr(&key, "networks").is_empty() { toast(cx, "Pick at least one network", w::Toast::Error); return; }
+            let Some(n) = start_busy(cx) else { return };
+            let close = move |r: Option<Value>, cx: &mut App| { if end_busy(n, cx) && r.is_some() { close_dlg(cx); } };
             if let Some(req) = request {
-                act(cx, json!({ "action": "request-decide", "id": req, "approve": true, "changes": key }), "Approved", |r, cx| { if r.is_some() { close_dlg(cx); } });
+                act(cx, json!({ "action": "request-decide", "id": req, "approve": true, "changes": key }), "Approved", close);
             } else if let Some(id) = edit {
-                act(cx, json!({ "action": "key-update", "id": id, "key": key }), "Saved", |r, cx| { if r.is_some() { close_dlg(cx); } });
+                act(cx, json!({ "action": "key-update", "id": id, "key": key }), "Saved", close);
             } else {
                 let name = { let n = ss(&key, "name"); if n.is_empty() { "Access".to_string() } else { n } };
                 act(cx, json!({ "action": "key-add", "key": key }), "", move |r, cx| {
-                    if let Some(r) = r {
-                        close_dlg(cx);
-                        if !ss(&r, "secret").is_empty() { show_secret(&r, &name, cx); }
-                    }
+                    let mine = end_busy(n, cx);
+                    let Some(r) = r else { return };
+                    if mine { close_dlg(cx); }
+                    // The secret is shown this once: after the dialog on show, if another is.
+                    if !ss(&r, "secret").is_empty() { show_later(Later::Secret(r, name), cx); }
                 });
             }
         }
@@ -671,7 +716,7 @@ impl Hp {
                 if !self.k_kind_other.is_empty() { kinds.push(intern(&self.k_kind_other)); }
                 out.push(field("FOR", div().flex().child(w::dropdown("hp-k-kind", &kinds, self.k_kind, self.k_kind_locked, |i, _, cx| with(cx, |h, _| h.k_kind = i))),
                     "Software: a scraper, script or container, with a login of its own. Project: every chat of a project. Chat: one chat.").into_any_element());
-                if self.k_kind == 0 || self.k_kind >= KINDS.len() { out.push(field("NAME", w::input(&i.k_name), "").into_any_element()); }
+                if self.k_kind == 0 || self.k_kind >= KINDS.len() { out.push(field_err(field("NAME", w::input(&i.k_name), ""), &errs.name).into_any_element()); }
                 if self.k_kind == 1 || self.k_kind == 2 {
                     let projects = interned(&self.k_projects);
                     out.push(field("PROJECT", div().flex().child(w::dropdown("hp-k-project", &projects, self.k_project, self.k_project_locked, |i, _, cx| with(cx, |h, _| h.k_project = i))), "").into_any_element());
@@ -722,7 +767,7 @@ impl Hp {
             acts = acts.child(w::primary("hp-dlg-done", "Done").on_click(|_, _, cx| close_dlg(cx)));
         } else {
             acts = acts.child(w::button("hp-dlg-cancel", "Cancel").on_click(|_, _, cx| close_dlg(cx)))
-                .child(w::primary("hp-dlg-ok", self.dlg_label.clone()).on_click(|_, _, cx| dlg_ok(cx)));
+                .child(w::disabled(w::primary("hp-dlg-ok", self.dlg_label.clone()), self.busy == Some(self.dlg_n)).on_click(|_, _, cx| dlg_ok(cx)));
         }
         let children = vec![
             // .hp-dlg h3: the title alone (no ×: Cancel / Done, Esc and the scrim close it).
@@ -826,7 +871,7 @@ pub fn props(_window: &mut Window, cx: &mut App) -> Value {
     let m = h.model();
     let state = if m.is_some() { "data" } else if h.error.is_empty() { "loading" } else { "error" };
     let m = m.unwrap_or_default();
-    let errs = { let e = h.errs(cx); json!({ "expires": e.expires, "cap": e.cap, "slots": e.slots }) };
+    let errs = { let e = h.errs(cx); json!({ "expires": e.expires, "cap": e.cap, "slots": e.slots, "name": e.name }) };
     let node = |n: &rules::Node| json!({ "id": n.id, "name": n.name, "state": n.state, "meta": n.meta, "net": n.net, "on": n.on });
     let d = h.data.clone().unwrap_or_default();
     let dlg = match h.dlg { Dlg::None => "", Dlg::Node => "node", Dlg::Key { .. } => "key", Dlg::Show => "show" };
@@ -841,7 +886,7 @@ pub fn props(_window: &mut Window, cx: &mut App) -> Value {
         "keys": m.keys.iter().map(|k| json!({ "id": k.id, "name": k.name, "state": k.state, "on": k.on, "meta": k.meta, "open": k.open, "nets": k.nets, "uses": k.uses.iter().map(|u| u.text.clone()).collect::<Vec<_>>() })).collect::<Vec<_>>(),
         "reqs": m.reqs.iter().map(|r| json!({ "id": r.id, "title": r.title, "status": r.status, "pending": r.pending, "meta": r.meta })).collect::<Vec<_>>(),
         "log": m.log.iter().map(|e| format!("{} {}", e.what, e.subj)).collect::<Vec<_>>(),
-        "dlg": dlg, "dlgTitle": h.dlg_title, "dlgOk": h.dlg_label, "modal": dlg != "",
+        "dlg": dlg, "dlgTitle": h.dlg_title, "dlgOk": h.dlg_label, "modal": dlg != "", "busy": h.busy.is_some_and(|n| n == h.dlg_n),
         "kNets": h.k_net_ids.iter().zip(&h.k_nets_on).map(|(id, on)| json!([rules::net_name(&d, id), on])).collect::<Vec<_>>(),
         "kKind": h.k_kind, "kKindLocked": h.k_kind_locked, "kName": h.val(|i| &i.k_name, cx),
         "kErrs": errs,
@@ -852,7 +897,7 @@ pub fn props(_window: &mut Window, cx: &mut App) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use super::{action, data, dlg_ok, load, props, ready, set_input, testkit, with};
+    use super::{action, close_dlg, data, dlg_ok, load, props, ready, set_input, testkit, with};
     use crundi_widgets as w;
     use serde_json::{json, Value};
 
@@ -940,7 +985,7 @@ mod tests {
         cx.update(|window, cx| {
             set_input(window, cx, |i| &i.k_exp, "");
             set_input(window, cx, |i| &i.k_cap, "200");
-            assert_eq!(props(window, cx)["kErrs"], json!({ "expires": "", "cap": "", "slots": "" }));
+            assert_eq!(props(window, cx)["kErrs"], json!({ "expires": "", "cap": "", "slots": "", "name": "" }));
             dlg_ok(cx);
         });
         cx.run_until_parked();
@@ -966,5 +1011,87 @@ mod tests {
             cx.run_until_parked();
         }
         assert_eq!(f.posts("/api/homepool"), [json!({ "action": "request-decide", "id": "r1", "approve": false })]);
+    }
+
+    /// The server of `fake`, and a key-add's answer with its secret.
+    fn giving() -> testkit::Fake {
+        testkit::Fake::start(|_, b| if b["action"] == "key-add" {
+            json!({ "ok": true, "key": { "id": "k9", "name": "bot" }, "secret": "s3cret", "overview": overview() })
+        } else { overview() })
+    }
+
+    // A3: Give access pressed twice gives one key, and its secret is the one shown.
+    #[gpui::test]
+    fn a_second_press_while_the_first_waits_does_nothing(cx: &mut gpui::TestAppContext) {
+        let f = giving();
+        let cx = testkit::window(cx, &f);
+        cx.update(|_, cx| load(cx));
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            action("key-add", "", window, cx);
+            set_input(window, cx, |i| &i.k_name, "bot");
+            dlg_ok(cx);
+            assert_eq!(props(window, cx)["busy"], true);
+            dlg_ok(cx);
+        });
+        cx.run_until_parked();
+        let adds = f.posts("/api/homepool").into_iter().filter(|b| b["action"] == "key-add").count();
+        assert_eq!(adds, 1);
+        let hp = cx.update(|window, cx| props(window, cx));
+        assert_eq!((&hp["dlg"], &hp["busy"]), (&json!("show"), &json!(false)));
+        assert!(hp["show"][0][1].as_str().is_some_and(|t| t.contains("s3cret")), "{}", hp["show"]);
+    }
+
+    // A3: an answer for a dialog that was left changes nothing on screen; a
+    // secret, shown once, waits for the dialog on show to close.
+    #[gpui::test]
+    fn a_late_answer_leaves_the_open_dialog_alone(cx: &mut gpui::TestAppContext) {
+        let f = giving();
+        let cx = testkit::window(cx, &f);
+        cx.update(|_, cx| load(cx));
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            action("key-edit", "s1", window, cx);
+            set_input(window, cx, |i| &i.k_name, "scraper two");
+            dlg_ok(cx);
+            close_dlg(cx);
+            action("node-add", "", window, cx);
+            set_input(window, cx, |i| &i.n_name, "typed meanwhile");
+        });
+        cx.run_until_parked();
+        assert_eq!(changes(&f).len(), 1);
+        let hp = cx.update(|window, cx| props(window, cx));
+        assert_eq!((&hp["dlg"], &hp["busy"]), (&json!("node"), &json!(false)), "the node dialog stays open");
+        cx.update(|window, cx| {
+            close_dlg(cx);
+            action("key-add", "", window, cx);
+            set_input(window, cx, |i| &i.k_name, "bot");
+            dlg_ok(cx);
+            close_dlg(cx);
+            action("node-add", "", window, cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(cx.update(|window, cx| props(window, cx))["dlg"], "node");
+        cx.update(|_, cx| close_dlg(cx));
+        let hp = cx.update(|window, cx| props(window, cx));
+        assert_eq!(hp["dlg"], "show", "the secret, once the dialog is closed");
+        assert!(hp["show"][0][1].as_str().is_some_and(|t| t.contains("s3cret")));
+    }
+
+    // A5: a software key needs a name, on a change too.
+    #[gpui::test]
+    fn a_software_key_without_a_name_is_an_error_under_it(cx: &mut gpui::TestAppContext) {
+        let f = fake();
+        let cx = testkit::window(cx, &f);
+        cx.update(|_, cx| load(cx));
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            action("key-edit", "s1", window, cx);
+            set_input(window, cx, |i| &i.k_name, " ");
+            dlg_ok(cx);
+        });
+        cx.run_until_parked();
+        assert!(changes(&f).is_empty());
+        assert_eq!(cx.update(|window, cx| props(window, cx))["kErrs"]["name"], "Give it a name: the software it is for");
     }
 }
