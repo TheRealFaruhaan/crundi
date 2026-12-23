@@ -72,7 +72,8 @@ ok(/changed since you were asked/.test(W.errorText('not-found', { what: 'changes
   const titles = {
     discard: 'Discard your changes to a.js?', 'discard-several': 'Discard your changes to 5 files?', discardLines: 'Discard 3 lines of a.js?',
     checkoutDiscard: 'Check out dev and discard your changes?', checkoutCommit: 'Check out 3f2a1c9 without a branch?', leaveCommits: 'Leave 2 commits behind?',
-    reset: 'Reset dev to 3f2a1c9?', deleteBranch: 'Delete feature/x?', 'deleteBranch-remote': 'Delete feature/x here and on origin?',
+    reset: 'Reset dev to 3f2a1c9?', deleteBranch: 'Delete feature/x?', 'deleteBranch-remote': 'Delete feature/x here and on origin?', 'deleteBranch-remote-other': 'Delete feature/x here and dev on origin?',
+    movedBranch: 'Cherry-pick 2 commits on main?', 'movedBranch-revert': 'Revert 3f2a1c9 on no branch?',
     deleteRemoteBranch: 'Delete feature/x on origin?', deleteTag: 'Delete the tag v1.2?', dropStash: 'Drop this stash?',
     rebase: 'Rebase feature/x onto dev?', amendPushed: 'Amend a commit that is on origin?', forcePush: 'Overwrite origin/dev with yours?',
     skip: 'Leave out "Fix the header"?', abort: 'Abort the merge?', merge: 'Merge feature/x into dev',
@@ -82,6 +83,8 @@ ok(/changed since you were asked/.test(W.errorText('not-found', { what: 'changes
   ok(q['discard-partly'].body.includes('What is staged stays') && q['discard-new'].body.includes('The file is new, so it is deleted'), 'discard: partly staged, and new');
   ok(q['discard-several'].body === '2 of them are new and are deleted. This cannot be undone.', 'discard several', q['discard-several'].body);
   ok(q['deleteBranch-not-merged'].body === '3 commits are only on this branch' && q.deleteBranch.body === 'Its commits are in dev', 'delete a branch: merged, and not');
+  // The followed branch has another name: it is named under the question too, and in the result.
+  ok(/Everyone who uses origin loses dev/.test(q['deleteBranch-remote-other'].body) && W.said('branch-delete', { name: 'feature/x', short: '3f2a1c9', remote: 'origin', remoteName: 'dev' }) === 'Deleted feature/x here and dev on origin (it was at 3f2a1c9)', 'delete a branch and the one it follows, of another name: both named');
   ok(q['rebase-pushed'].body.endsWith('3 of them are on origin already, so the next push has to be forced.'), 'rebase of pushed commits');
   ok(q['forcePush-none'].body === 'Nothing on origin is lost', 'force push losing nothing');
   ok(q['abort-resolved'].body.includes('The 2 files you resolved are undone'), 'abort with resolved files');

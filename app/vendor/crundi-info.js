@@ -668,11 +668,15 @@
       catch (e) { ctx.toast(e.message, 'error'); }
       await loadForwards();
     }
-    function projectOptions() { return [['', 'None']].concat((ctx.projects() || []).map(function (p) { return [p.alias, p.name || p.alias]; })); }
+    // `now`: the one it has, kept in the list when it is no longer among them (or Save would take it away without a word).
+    function projectOptions(now) {
+      var l = [['', 'None']].concat((ctx.projects() || []).map(function (p) { return [p.alias, p.name || p.alias]; }));
+      return now && !l.some(function (x) { return x[0] === now; }) ? l.concat([[now, now]]) : l;
+    }
     function forwardProject(f) {
       DS().form({
         title: 'Project of ' + f.host, okLabel: 'Save',
-        fields: [{ name: 'project', label: 'Project', kind: 'select', value: f.project || '', options: projectOptions() }],
+        fields: [{ name: 'project', label: 'Project', kind: 'select', value: f.project || '', options: projectOptions(f.project) }],
         onOk: async function (v) { await call('/api/forwards/' + encodeURIComponent(f.host), 'PATCH', { project: v.project }); await loadForwards(); return true; },
       });
     }

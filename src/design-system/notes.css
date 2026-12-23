@@ -36,6 +36,7 @@
 @container ds-cols (min-width: 760px) {
   .nt-side > .ds-bar > .ds-bar__sp { display: none; }
   .nt-side > .ds-bar > .ds-search { flex: 1 1 auto; }
+  .nt-pages > .nt-none { display: none; }
 }
 @container ds-cols (max-width: 759px) {
   .nt-side__t { display: block; }

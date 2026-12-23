@@ -173,7 +173,7 @@ function run() {
   const named = /^ *var named = .*$/m.exec(src)[0];
   const expose = '  window.__hp = { bytes: bytes, stamp: stamp, localValue: localValue, plural: plural, exitOf: exitOf, nodeState: nodeState,'
     + ' poolWhy: poolWhy, overCap: overCap, logWords: logWords, answeredWhere: answeredWhere, chatName: chatName, plainOf: plainOf,\n'
-    + '    tab: function (data) {\n    function D() { return data; }\n' + ['nets', 'netName', 'whoOf', 'whoLine'].map((n) => inner(src, n)).join('\n') + '\n' + named
+    + '    tab: function (data) {\n    var opts = {};\n    function D() { return data; }\n' + ['nets', 'netName', 'projName', 'whoOf', 'whoLine'].map((n) => inner(src, n)).join('\n') + '\n' + named
     + '\n    return { netName: netName, whoOf: whoOf, whoLine: whoLine, named: named }; } };\n';
   vm.runInContext(src.slice(0, end) + expose + src.slice(end), context, { filename: 'crundi-homepool.js' });
   const H = window.__hp, T = H.tab(DATA);
@@ -211,6 +211,15 @@ if (process.env.GEN_ZONE) {
     data: DATA,
     cases: CASES.map((c, k) => ({ ...c, expect: runs[0][k] })),
   };
-  writeFileSync(path.join(ROOT, 'scripts/fixtures/homepool-words.json'), JSON.stringify(out, null, 1) + '\n');
-  console.log(`homepool-words.json: ${CASES.length} cases`);
+  const file = path.join(ROOT, 'scripts/fixtures/homepool-words.json'), text = JSON.stringify(out, null, 1) + '\n';
+  // --check (scripts/test-tab-words.mjs): nothing is written; the rows that are no longer what the web says, and exit 1.
+  if (process.argv.includes('--check')) {
+    const had = JSON.parse(readFileSync(file, 'utf8')), now = JSON.parse(text);
+    const off = now.cases.filter((c, i) => JSON.stringify(c) !== JSON.stringify(had.cases[i])).map((c) => `${c.fn || ''} ${c.name}: ${JSON.stringify(c.expect)}`);
+    if (had.cases.length !== now.cases.length) off.push(`${had.cases.length} cases in the file, ${now.cases.length} here`);
+    if (off.length) { console.error(off.join('\n')); process.exitCode = 1; }
+  } else {
+    writeFileSync(file, text);
+    console.log(`homepool-words.json: ${CASES.length} cases`);
+  }
 }

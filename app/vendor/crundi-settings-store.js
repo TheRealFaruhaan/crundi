@@ -2,7 +2,7 @@
  * crundi-settings-store.js — Settings' pages for things kept as files: Skills, and Backup and restore
  * (docs/design-system.md, Patterns, Settings; docs/build/redesign-7c.md 2.1). Adds them to crundi-settings.js.
  *
- *   CrundiSettings.backupNotice(ctx) -> { put(state) }   "a backup is due" over the page, wherever the person is.
+ *   CrundiSettings.backupNotice(ctx) -> { put(state) }   "a backup is due" over any tab, in ctx.host (the page's .shl-notices).
  *   CrundiSettings.backupPhase(running)                  what a run is doing, in words
  */
 (function () {
@@ -370,11 +370,11 @@
       el.setAttribute('role', 'status');
       var top = h('div', 'st-due__h'), a = h('div', 'st-acts');
       top.appendChild(h('span', 'st-due__t', 'A backup is due'));
-      top.appendChild(tool('x', 'Close', function () { closed = slot; el.remove(); el = null; }, 'ds-ib--row'));
+      var x = tool('x', 'Close', function () { closed = slot; el.remove(); el = null; }, 'ds-ib--row');
       a.appendChild(btn('Run now', function () { return act('run'); }, { sm: true }));
       a.appendChild(btn('Skip', function () { return act('skip', 'Skipped. The next one runs on schedule.'); }, { sm: true }));
-      el.appendChild(top); el.appendChild(h('div', 'st-words', 'It starts once you have left Crundi, so it does not slow your work.')); el.appendChild(a);
-      document.body.appendChild(el);
+      el.appendChild(top); el.appendChild(h('div', 'st-words', 'It starts once you have left Crundi, so it does not slow your work.')); el.appendChild(a); el.appendChild(x);
+      (ctx.host || document.body).appendChild(el);
     } };
   };
 })();

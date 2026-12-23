@@ -358,6 +358,7 @@
   // ed: the editor on this page now ({ snap, typed, take, state(st, text), show(page) }), or null: a closed editor's answers
   // reach nobody but this line.
   var LINES = {};
+  var GONE = 'Page not found';      // the server's answer for a page deleted for good
   function saves(project, id, api) {
     var key = project + '/' + id, L = LINES[key];
     if (L) { L.api = api; return L; }
@@ -367,11 +368,11 @@
       return L.api.apiFetch('/api/notes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ project: project, clientId: L.api.clientId }, body)) })
         .then(function (r) { return r.json(); });
     }
-    function keep(words, why) {
+    function keep(words, why, gone) {
       if (!L.words) L.words = words;
       L.err = why;
       if (L.ed) { tell('err', 'Not saved'); return false; }
-      L.api.toast('Could not save “' + (L.words.title || 'Untitled') + '”: ' + why + '. What you wrote is kept: open the page to try again', 'error');
+      L.api.toast('Could not save “' + (L.words.title || 'Untitled') + '”: ' + why + '. What you wrote is kept: ' + (gone ? 'it is tried again when the notes are read next' : 'open the page to try again'), 'error');
       return false;
     }
     L.join = function (ed) { L.ed = ed; L.resting = false; };
@@ -395,7 +396,7 @@
           tell('ok', 'Saved');
           return true;
         }
-        if (d.conflict) return (L.run = copy(words, d.page).then(function (ok) { L.run = null; return ok; }));
+        if (d.conflict || d.error === GONE) return (L.run = copy(words, d.page).then(function (ok) { L.run = null; return ok; }));
         return keep(words, d.error || 'the server did not say why');
       }, function () {
         L.run = null;
@@ -407,6 +408,7 @@
       });
       return L.run;
     };
+    // (Or deleted it for good: then what was typed is a page again, under its own title, and it opens where this one was.)
     // Someone else saved this page since it was loaded. Nothing is thrown away: what was typed here (up to now, not only
     // what that save had) becomes a page of its own, and only once it is one does this page show theirs.
     function copy(words, theirs) {
@@ -425,16 +427,33 @@
           return more ? write(more) : true;
         });
       }
-      function named(w) { return (w.title || 'Untitled') + ' (your copy)'; }
+      function named(w) { return theirs ? (w.title || 'Untitled') + ' (your copy)' : w.title; }
       return write(mine() || words).then(function () {
         L.err = '';
+        if (!theirs) {
+          L.api.toast('This page was deleted elsewhere. What you wrote is a page again: “' + (words.title || 'Untitled') + '”.', 'error');
+          if (L.ed) L.ed.moved(made.id);
+          return true;
+        }
         L.version = theirs.version || L.version;
         L.api.toast('This page was changed elsewhere. Your version was saved as “' + (made.title || 'a copy') + '”.', 'error');
         if (L.ed) L.ed.show(theirs);
         return true;
-      }, function (e) { return keep(words, 'it was changed elsewhere, and a copy of yours could not be saved: ' + e.message); });
+      }, function (e) { return keep(words, !theirs ? 'it was deleted elsewhere, and what you wrote could not be made a page again: ' + e.message : 'it was changed elsewhere, and a copy of yours could not be saved: ' + e.message, !theirs); });
     }
     return L;
+  }
+
+  /** Words still waiting for a page that is not in the project any more (`pages`, its trash too): nobody can open it, so they go now. */
+  function rescue(project, pages) {
+    var there = {};
+    pages.forEach(function (p) { there[p.id] = 1; });
+    Object.keys(LINES).forEach(function (k) {
+      var L = LINES[k], id = k.slice(project.length + 1);
+      if (k.indexOf(project + '/') !== 0 || there[id] || !L.words || L.run) return;
+      L.resting = false;
+      L.send();
+    });
   }
 
   // ═══════════════════════════════ Editor ═══════════════════════════════
@@ -1548,6 +1567,7 @@
         if (st !== 'busy') warn(st === 'err' && line.err ? 'Could not save this page: ' + line.err : '');
       },
       show: function (p) { showPage(p); },
+      moved: function (id) { if (opts.onMoved) opts.onMoved(id); else if (opts.onMissing) opts.onMissing(); },
     };
     // A save the server refused: why, over the page, with Retry. What was typed stays where it is.
     var warnEl = null, warned = '';
@@ -1782,7 +1802,7 @@
     function setState(st, text) {
       var t = st === 'ok' ? 'Saved' : text;
       if (state.textContent !== t) state.textContent = t;
-      state.classList.toggle('nt-state--bad', st === 'err' && t !== 'Offline, kept here');
+      state.classList.toggle('nt-state--bad', st === 'err');
     }
     function bare(on) { [state, size, more].forEach(function (n) { n.hidden = !!on; }); }
     function showEmpty(o) {
@@ -1806,6 +1826,7 @@
       setState('busy', 'Loading…');
       editor = mountEditor(hostEl, { project: opts.project, pageId: id, apiFetch: opts.apiFetch, toast: toast, clientId: opts.clientId, focus: !!focus, dragBlock: opts.dragBlock, sendBlock: opts.sendBlock,
         onState: setState,
+        onMoved: function (nid) { open(nid); reload(); },
         onTitle: function (t) { setCrumb(t); var x = page(id); if (x && x.title !== t) { x.title = t; draw(); } } });
       draw();
     }
@@ -1842,7 +1863,12 @@
       else if (!shown.length) {
         if (q) pagesEl.appendChild(D.empty({ icon: 'search', title: 'Nothing matches “' + q + '”' }));
         else if (view === 'trash') pagesEl.appendChild(D.empty({ icon: 'trash', title: 'The trash is empty', body: 'Pages moved to the trash wait here until they are deleted for good.' }));
-        else pagesEl.appendChild(D.empty({ icon: 'file-text', title: 'No pages yet', body: 'Start this project’s first page.', actions: [{ label: 'New page', icon: 'plus', primary: true, onClick: newPage }] }));
+        else {
+          // Beside the page's place, that place says it (showEmpty): once is enough.
+          var none = D.empty({ icon: 'file-text', title: 'No pages yet', body: 'Start this project’s first page.', actions: [{ label: 'New page', icon: 'plus', primary: true, onClick: newPage }] });
+          none.classList.add('nt-none');
+          pagesEl.appendChild(none);
+        }
       } else if (view === 'trash') shown.forEach(function (p) { pagesEl.appendChild(trashRow(p)); });
       else shown.forEach(function (p) { pagesEl.appendChild(liveRow(p, busy)); });
       foot.innerHTML = '';
@@ -1881,7 +1907,12 @@
       rs.addEventListener('click', function () { rs.disabled = true; act('restore', p.id).then(reload, function () { rs.disabled = false; }); });
       del.addEventListener('click', function () {
         D.ask({ title: 'Delete “' + (p.title || 'Untitled') + '” for good?', body: 'It cannot be brought back.', confirm: 'Delete for good', danger: true },
-          { onOk: function () { return act('purge', p.id).then(function (d) { if (d.ok) reload(); return d; }); } });
+          { onOk: function () {
+            // Deleted here on purpose: words a refused save kept go with it.
+            var L = LINES[opts.project + '/' + p.id], had = L && L.words;
+            if (L) L.words = null;
+            return act('purge', p.id).then(function (d) { if (d.ok) reload(); else if (L && !L.words) L.words = had; return d; });
+          } });
       });
       acts.appendChild(rs); acts.appendChild(del);
       r.appendChild(acts);
@@ -1909,9 +1940,13 @@
         ? { icon: 'file-text', title: 'Every page is open in a workbench pane', body: 'Start a new one, or close a pane to open its page here.' }
         : { icon: 'file-text', title: 'No pages yet', body: 'Start this project’s first page.', actions: [{ label: 'New page', icon: 'plus', primary: true, onClick: newPage }] });
     }
+    var reads = 0;
     function reload() {
+      var n = ++reads;
       return fetchPages(opts, true).then(function (ps) {
+        if (n !== reads) return;                 // asked again since: that answer is the newer
         pages = ps; err = null;
+        rescue(opts.project, ps);
         if (currentId && !page(currentId)) { currentId = null; if (editor) { editor.destroy(); editor = null; } }
         if (currentId) { var cp = page(currentId); if (cp && cp.deleted) { currentId = null; if (editor) { editor.destroy(); editor = null; } } }
         draw();

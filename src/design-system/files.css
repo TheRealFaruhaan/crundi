@@ -159,10 +159,12 @@
 /* ─── File windows (F9): over the page, under every question and menu ─── */
 
 .fw-layer { position: fixed; inset: 0; z-index: 990; pointer-events: none; font-family: var(--sans); font-size: 13px; line-height: 1.5; color: var(--t1); }
-.fw { position: absolute; min-width: 360px; min-height: 200px; border-color: var(--line-2); box-shadow: var(--shadow-float); pointer-events: auto; }
+.fw { position: absolute; min-width: 240px; min-height: 200px; border-color: var(--line-2); box-shadow: var(--shadow-float); pointer-events: auto; }
 .fw.is-max { left: 4px !important; top: 48px !important; width: calc(100vw - 8px) !important; height: calc(100vh - 52px) !important; }
 .fw__h { cursor: move; touch-action: none; user-select: none; -webkit-user-select: none; }
 .fw__h > .fl-tools { gap: var(--s-05); }
+/* A narrow window (three side by side on a small screen): its tools are in "…", which has them all, so Fill and Close stay. */
+@container ds-ph (max-width: 501px) { .fw__t > [data-t]:not([data-t="more"], [data-t="save"]) { display: none; } }
 .fw__k { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .fw__b { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; min-height: 0; background: var(--bg0); }
 .fw__r { position: absolute; z-index: 2; touch-action: none; }

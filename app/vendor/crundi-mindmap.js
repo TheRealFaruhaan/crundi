@@ -182,6 +182,7 @@
     var draft = null, dropAt = null;
     var saving = 0, tmpSeq = 0, saveChain = Promise.resolve();
     var kept = {};                  // words the server would not take, by idea: { text, err }. They stay on the map until it does
+    var turns = {};                 // edits on their way, by idea: { n, text, last }
     var realId = {};
     var edit = null;
     var delArmed = '', delT = 0;
@@ -275,6 +276,11 @@
       if (!n.linkedTask || !i || i.missing) return false;
       return i.kind === 'todo' ? !!i.done : i.status === 'done';
     }
+    // A link in words, also of a card or subtask in the trash.
+    function linkWords(li) {
+      if (li.kind === 'todo') return 'Subtask ' + (li.done ? 'done' : 'open') + ': ' + (li.text || '') + ' · in ' + (li.taskTitle || '') + (li.deleted ? ', deleted' : '');
+      return 'Kanban: ' + (li.project ? projName(li.project) : '') + ' · ' + (li.title || '') + ' [' + (STATUS[li.status] || li.status || '') + (li.deleted ? ', deleted' : '') + ']';
+    }
     // Out of view: its project (or an idea's above it) is switched off, or it is finished and those are hidden.
     function passes(n, m) {
       var cur = n, seen = {};
@@ -290,7 +296,7 @@
       if ((n.text || '').toLowerCase().indexOf(q) >= 0) return true;
       if ((n.notes || []).join(' ').toLowerCase().indexOf(q) >= 0) return true;
       var i = n.linkedTaskInfo;
-      return !!(i && ((i.title || '') + ' ' + (i.text || '') + ' ' + (i.taskTitle || '') + ' ' + (i.project || '')).toLowerCase().indexOf(q) >= 0);
+      return !!(i && ((i.title || '') + ' ' + (i.text || '') + ' ' + (i.taskTitle || '') + ' ' + (i.project ? i.project + ' ' + projName(i.project) : '')).toLowerCase().indexOf(q) >= 0);
     }
     function nodeEl(id) { return id ? scale.querySelector(':scope > .mm-node[data-node="' + (window.CSS && CSS.escape ? CSS.escape(id) : id) + '"]') : null; }
     function emit() { if (opts.onNodes) opts.onNodes(nodes); }
@@ -306,10 +312,20 @@
     function send(payload, what) {
       return post(payload).then(function (d) { if (!d.ok) toast('Could not ' + what + ': ' + d.error, 'error'); return d; });
     }
+    // One idea's edits go one after the other, so an older one never arrives last; until they have, a list that comes
+    // does not bring the older words back.
+    function inTurn(id, text, payload) {
+      var t = turns[id] || (turns[id] = { n: 0, last: Promise.resolve() });
+      t.n++; t.text = text;
+      t.last = t.last.then(function () { return post(payload); }).then(function (d) { if (!--t.n) delete turns[id]; return d; });
+      return t.last;
+    }
     // An idea's words, saved. Refused, they stay on the map, marked "Not saved", and are asked for again by a press on that
     // mark or by editing the idea again; a reload lays them over what the server has.
     function saveText(id, text) {
-      return post({ action: 'updateNode', id: id, text: text }).then(function (d) {
+      return inTurn(id, text, { action: 'updateNode', id: id, text: text }).then(function (d) {
+        // Newer words of it are on their way: theirs is the answer that counts.
+        if (turns[id]) return;
         if (d.ok) delete kept[id];
         else {
           kept[id] = { text: text, err: d.error };
@@ -327,8 +343,17 @@
       for (var id in kept) {
         if (have[id]) { have[id].text = kept[id].text; have[id].unsaved = kept[id].err; } else delete kept[id];
       }
-      // New ideas the server has not taken yet: still on the map, where they hang.
-      nodes.forEach(function (n) { if (n.pending && !have[n.id] && (!n.parentId || have[n.parentId])) { have[n.id] = n; list.push(n); } });
+      for (var t in turns) if (have[t]) have[t].text = turns[t].text;
+      // New ideas the server has not taken yet: still on the map, where they hang. The idea above one deleted meanwhile:
+      // it hangs from the nearest that is still there, or stands at the top, and is still not saved.
+      var old = byIdMap(), fresh = nodes.filter(function (n) { return n.pending && !have[n.id]; });
+      fresh.forEach(function (n) { have[n.id] = n; });
+      fresh.forEach(function (n) {
+        var up = n.parentId;
+        while (up && !have[up]) up = old[up] ? old[up].parentId : null;
+        n.parentId = up || null;
+        list.push(n);
+      });
       return list;
     }
     function retry(id) {
@@ -482,9 +507,10 @@
         var tags = '';
         var tag = function (icon, text, cls, title) { return '<span class="ds-tag mm-tag' + (cls ? ' ' + cls : '') + '"' + (title ? ' title="' + esc(title) + '"' : '') + '>' + D().ic(icon) + '<span>' + esc(text) + '</span></span>'; };
         if (linked) {
-          if (info && !info.missing) {
+          if (info && info.deleted) tags += tag('unlink', 'removed', 'mm-tag--bad', linkWords(info));
+          else if (info && !info.missing) {
             if (info.kind === 'todo') tags += tag(info.done ? 'check-square' : 'square', trunc(info.text || info.taskTitle || 'subtask', 20), 'mm-tag--link', 'Subtask: ' + (info.text || '') + ' · in ' + (info.taskTitle || ''));
-            else tags += tag('kanban', trunc(info.title || info.project || 'task', 20), 'mm-tag--link', 'Kanban: ' + (info.project || '') + ' · ' + (info.title || '') + ' [' + (STATUS[info.status] || info.status || '') + ']');
+            else tags += tag('kanban', trunc(info.title || (info.project && projName(info.project)) || 'task', 20), 'mm-tag--link', 'Kanban: ' + (info.project ? projName(info.project) : '') + ' · ' + (info.title || '') + ' [' + (STATUS[info.status] || info.status || '') + ']');
           } else tags += tag('unlink', 'removed', 'mm-tag--bad', 'Linked item no longer exists');
         } else if (n.project) tags += tag('folder', trunc(projName(n.project), 18), 'mm-tag--scope', 'Scoped to project “' + projName(n.project) + '” (no task linked)');
         else if (n.effectiveProject) tags += tag('indent', trunc(projName(n.effectiveProject), 16), 'mm-tag--in', 'In project “' + projName(n.effectiveProject) + '” (from the idea above)');
@@ -727,13 +753,18 @@
       }
       disarm();
       var next = stepTarget(id, 'down') || stepTarget(id, 'up') || (n.parentId || '');
+      var gone = nodes.filter(function (x) { return u.set[x.id]; });
       nodes = nodes.filter(function (x) { return !u.set[x.id]; });
       sel = u.set[next] ? '' : next;
       if (u.set[detailId]) closeDetail();
       emit();
       draw();
       setSel(sel, true);
-      if (!n.pending) send({ action: 'deleteNode', id: id }, 'delete the idea').then(load);
+      if (!n.pending) send({ action: 'deleteNode', id: id }, 'delete the idea').then(function (d) {
+        // Refused, all of it is back, the ideas under it that the server does not have yet too.
+        if (!d.ok) { gone.forEach(function (x) { if (!find(x.id)) nodes.push(x); }); emit(); draw(); }
+        return load();
+      });
     }
     /** The idea to step to from the given one, or '' when there is nowhere to go that way. */
     function stepTarget(id, dir) {
@@ -850,7 +881,7 @@
       saving++;
       saveChain = saveChain.then(function () {
         var up = (parentId && realId[parentId]) || parentId || null, above = up && find(up);
-        if (!find(tmp)) return;                                       // deleted while it waited
+        if (!find(tmp)) { local.unsaved = 'It was not sent'; return; }   // deleted while it waited (marked, should it come back)
         if (above && above.pending) { local.unsaved = 'the idea above it is not saved'; return; }
         return post({ action: 'addNode', text: local.text, parentId: up || undefined }).then(function (d) {
           var newId = d.ok && d.node && d.node.id;
@@ -1236,15 +1267,14 @@
       // The link, or the project it is scoped to (its own, or from the idea above).
       var li = n.linkedTaskInfo, line = '', icon = 'folder', tone = '';
       if (n.linkedTask && (!li || li.missing)) { line = 'Linked item no longer exists'; icon = 'unlink'; tone = 'bad'; }
-      else if (li && li.kind === 'todo') { line = 'Subtask ' + (li.done ? 'done' : 'open') + ': ' + (li.text || '') + ' · in ' + (li.taskTitle || ''); icon = 'link'; tone = 'ok'; }
-      else if (li) { line = 'Kanban: ' + (li.project || '') + ' · ' + (li.title || '') + ' [' + (STATUS[li.status] || li.status || '') + (li.deleted ? ', deleted' : '') + ']'; icon = 'link'; tone = 'ok'; }
+      else if (li) { line = linkWords(li); icon = li.deleted ? 'unlink' : 'link'; tone = li.deleted ? 'bad' : 'ok'; }
       else if (n.project) line = 'Scoped to project “' + projName(n.project) + '” (no task linked)';
       else if (n.effectiveProject) { line = 'In project “' + projName(n.effectiveProject) + '” (from the idea above)'; icon = 'indent'; }
       if (line) {
         var lr = el('div', 'mm-link' + (tone ? ' mm-link--' + tone : ''), col);
         var lic = el('span', 'mm-link__ic', lr); lic.innerHTML = D().ic(icon);
         el('span', 'mm-link__t', lr, line);
-        if (li && !li.missing && opts.openCard) lr.appendChild(btn('Open', 'external-link', 'ds-btn--ghost', function () { var t = n.linkedTask || {}; opts.openCard(t.project || li.project, t.taskId, t.todoId); }));
+        if (li && !li.missing && !li.deleted && opts.openCard) lr.appendChild(btn('Open', 'external-link', 'ds-btn--ghost', function () { var t = n.linkedTask || {}; opts.openCard(t.project || li.project, t.taskId, t.todoId); }));
       }
       var notesS = el('div', 'mm-side__s', col);
       el('div', 'ds-label', notesS, 'Notes');
@@ -1319,7 +1349,7 @@
         // It closes once the server has it; refused, everything typed is still here, and why.
         err.hidden = true;
         saveB.setAttribute('aria-busy', 'true');
-        post({ action: 'updateNode', id: n.id, text: v.text, notes: v.notes }).then(function (d) {
+        inTurn(n.id, v.text, { action: 'updateNode', id: n.id, text: v.text, notes: v.notes }).then(function (d) {
           saveB.removeAttribute('aria-busy');
           if (!d.ok) {
             err.textContent = 'Could not save the idea: ' + d.error; err.hidden = false;
@@ -1328,7 +1358,7 @@
           }
           delete kept[n.id];
           var now = find(n.id);
-          if (now) { now.text = v.text; now.notes = v.notes; delete now.unsaved; }
+          if (now) { if (!turns[n.id]) now.text = v.text; now.notes = v.notes; delete now.unsaved; }
           // Closed since, or another idea's words are being typed in its place: those stay.
           var here = err.isConnected;
           if (here) detailEditing = false;
@@ -1401,7 +1431,7 @@
       var n = find(id); if (!n) return;
       var parent = n.parentId ? find(n.parentId) : null;
       var locked = parent ? (parent.effectiveProject || '') : '';
-      var p = D().frame('Scope to a project — or link a task', { cls: 'mm-pk' });
+      var p = D().frame('Scope to a project, or link a task', { cls: 'mm-pk' });
       var ps = projects();
       var proj = locked || (opts.project && opts.project()) || (ps[0] && ps[0].alias) || '';
       var b = p.body;

@@ -994,7 +994,7 @@
       var parts = list.length ? [[String(list.length), list.length === 1 ? 'forward' : 'forwards']] : [];
       if (orphans) parts.push([String(orphans), 'with nothing behind them']);
       sumLine(s, parts);
-      var shown = list.filter(function (fw) { return matches(f, [fw.host, fw.url, String(fw.port), fw.project, fw.description, fw.container ? fw.container.name : '', fw.state]); });
+      var shown = list.filter(function (fw) { return matches(f, [fw.host, fw.url, String(fw.port), fw.project, projName(fw.project), fw.description, fw.container ? fw.container.name : '', fw.state]); });
       if (emptyOr(s, list.length, shown.length, { icon: 'globe', title: 'No forwards', body: 'A forward reaches a port on this machine through Crundi, by name: for a container, or for anything else listening here.', actions: [{ label: 'Add forward', icon: 'plus', primary: true, onClick: function () { return forwardForm(null); } }] })) { keyed(s.body, []); return; }
       var items = [];
       fwdGroups().forEach(function (g) {
@@ -1007,7 +1007,7 @@
         } });
         if (g.help) items.push({ key: 'h:' + g.state, sig: g.help, make: function () { var p = mk('p', 'dk-help'); p.textContent = g.help; return p; } });
         rows.forEach(function (fw) {
-          items.push({ key: 'f:' + fw.host, sig: JSON.stringify([fw.port, fw.mode, fw.public, fw.watch, fw.project, fw.description, fw.url, fw.state, fw.container]), make: function () { return forwardRow(fw, g); } });
+          items.push({ key: 'f:' + fw.host, sig: JSON.stringify([fw.port, fw.mode, fw.public, fw.watch, projName(fw.project), fw.description, fw.url, fw.state, fw.container]), make: function () { return forwardRow(fw, g); } });
         });
       });
       keyed(s.body, items);
@@ -1016,7 +1016,7 @@
     function forwardRow(fw, g) {
       var ctr = fw.container;
       var bits = ['port ', { mono: String(fw.port) }, ' · ' + (fw.mode === 'path' ? 'path' : 'subdomain')];
-      bits.push(' · ' + (fw.project ? 'project ' + fw.project : 'no project'));
+      bits.push(' · ' + (fw.project ? 'project ' + projName(fw.project) : 'no project'));
       if (ctr) bits.push(' · ' + (ctr.running ? 'container ' : 'stopped container ') + ctr.name + (ctr.health === 'unhealthy' ? ', unhealthy' : ''));
       if (fw.description && !(ctr && fw.description === 'Container ' + ctr.name)) bits.push(' · ' + fw.description);
       var chips = [];
@@ -1030,7 +1030,7 @@
           var items = [{ label: 'Open ' + fw.host, icon: 'external-link', desc: fw.url, run: function () { window.open(fw.url, '_blank', 'noopener'); } }];
           if (ctr) items.push({ label: 'Open ' + ctr.name, icon: 'docker', run: function () { openDetail(ctr.name); } });
           items.push('-', { label: 'Warn me when it goes down', icon: 'bell', checked: !!fw.watch, desc: 'Its container stops or fails its health check, or nothing answers on the port', run: function () { setWatch(fw, !fw.watch); } });
-          items.push({ label: 'Project…', icon: 'folder', value: fw.project || 'None', run: function () { projectForm(fw); } });
+          items.push({ label: 'Project…', icon: 'folder', value: projName(fw.project) || 'None', run: function () { projectForm(fw); } });
           items.push('-', { label: 'Remove…', icon: 'trash', danger: true, run: function () { removeForwardAsk(fw); } });
           return items;
         },
@@ -1070,20 +1070,25 @@
       st.fwd.at = 0;
       refresh();
     }
+    /** A project by its name: what the page knows (opts.projects), or what this tab asked for; else its alias. */
+    function projName(alias) {
+      var p = ((opts.projects && opts.projects()) || st.projects || []).filter(function (x) { return x.alias === alias; })[0];
+      return (p && p.name) || alias || '';
+    }
     async function projectForm(fw) {
       if (!st.projects) {
         var p = await getJson('/api/projects');
-        st.projects = (p.projects || []).map(function (x) { return x.alias; }).filter(Boolean);
+        st.projects = (p.projects || []).filter(function (x) { return x.alias; });
       }
-      var options = [['', 'No project']].concat(st.projects.map(function (a) { return [a, a]; }));
-      if (fw.project && st.projects.indexOf(fw.project) < 0) options.push([fw.project, fw.project]);
+      var options = [['', 'No project']].concat(st.projects.map(function (x) { return [x.alias, x.name || x.alias]; }));
+      if (fw.project && !st.projects.some(function (x) { return x.alias === fw.project; })) options.push([fw.project, fw.project]);
       return D.form({
         title: 'Which project does ' + fw.host + ' serve?', okLabel: 'Save',
         fields: [{ name: 'project', label: 'Project', kind: 'select', options: options, value: fw.project || '', desc: 'Outside collaborators on that project can open it.' }],
         onOk: async function (v) {
           var d = await post('/api/forwards/' + encodeURIComponent(fw.host), { project: v.project || '' }, 'PATCH');
           if (!d.ok) return refused(d, 'Could not change that');
-          toast(v.project ? fw.host + ' now serves ' + v.project : fw.host + ' is not linked to a project', 'success');
+          toast(v.project ? fw.host + ' now serves ' + projName(v.project) : fw.host + ' is not linked to a project', 'success');
           st.fwd.at = 0;
           refresh();
           return true;
@@ -1101,12 +1106,12 @@
       // A container's forward serves its stack's project; any other port picks one, the open project first.
       if (!c && !st.projects) {
         var p = await getJson('/api/projects');
-        st.projects = (p.projects || []).map(function (x) { return x.alias; }).filter(Boolean);
+        st.projects = (p.projects || []).filter(function (x) { return x.alias; });
       }
       var project = c && dt.data ? (dt.data.overview.project || '') : '';
       window.CrundiForwardForm.open({
         apiFetch: opts.apiFetch, options: st.fwd.options, port: port || 0, name: c ? slug(c.service || c.name) : '',
-        projects: c ? null : st.projects.map(function (a) { return [a, a]; }), project: project,
+        projects: c ? null : st.projects.map(function (x) { return [x.alias, x.name || x.alias]; }), project: project,
         description: c ? 'Container ' + c.name : '',
         done: async function (d) {
           if (d.pendingApproval) toast(d.error || 'Sent to the owner to approve', 'info');
