@@ -38,7 +38,7 @@ mod save_tests;
 #[cfg(test)]
 mod typing_tests;
 
-use crundi_core::{api::{Api, ApiError, ApiResult}, live::Event};
+use crundi_core::{api::{Api, ApiError, ApiResult}, flow::live, live::Event};
 use crundi_shell::Stores;
 use crundi_theme::{IconName, T};
 use crundi_widgets as w;
@@ -677,6 +677,9 @@ fn panel_shown(cx: &mut App) {
     if view::is_panel(cx) { view::fetch(cx); view::sync_ticks(cx); }
 }
 
+/// The run holds its project.
+fn going(run: &Value) -> bool { live::active(&s(run, "status")) }
+
 /// The panel's lists: the project's runs, and its triggers when none is
 /// going. One request out; asked again meanwhile it reads once more after.
 pub(crate) fn panel_load(cx: &mut App) {
@@ -697,7 +700,7 @@ pub(crate) fn panel_load(cx: &mut App) {
     crundi_shell::call(cx, move |api| {
         let r = part(api.get(&path))?;
         // The web's bench: a run going is all it shows.
-        let idle = list_in(&r, "runs").is_ok_and(|l| !l.iter().any(model::is_active));
+        let idle = list_in(&r, "runs").is_ok_and(|l| !l.iter().any(going));
         Ok(json!({ "t": if idle { part(api.get(&tpath))? } else { Value::Null }, "r": r }))
     }, move |r, cx| {
         if with(cx, |s| s.panel.gn != gn) { return; }
@@ -718,7 +721,7 @@ fn panel_answer(p: &str, v: &Value, cx: &mut App) {
     let failed = triggers.as_ref().and_then(|t| t.as_ref().err().cloned());
     store::handles(cx).lists.update(cx, |l, _| l.put_project(p, runs, triggers.and_then(|t| t.ok())));
     let store::OfProject { runs, triggers } = store::handles(cx).lists.read(cx).of(p);
-    let active = runs.iter().find(|r| model::is_active(r)).map(|r| s(r, "id"));
+    let active = runs.iter().find(|r| going(r)).map(|r| s(r, "id"));
     let was = with(cx, |s| { s.panel.failed.clear(); std::mem::replace(&mut s.panel.active, active.clone()) });
     if let Some(id) = active {
         // A run is going: the panel is its live graph; it keeps itself up to date.

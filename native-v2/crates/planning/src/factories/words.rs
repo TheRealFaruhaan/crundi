@@ -3,92 +3,24 @@
 //! for. Pure: JSON and "now" in, words out. The web's
 //! app/vendor/crundi-factories.js and crundi-factory-bench.js, case for
 //! case. `model.rs` keeps the words of the screens that stand today; the new
-//! ones (P1f, P2g, N8) take theirs from here.
+//! ones (P1f, P2g, N8) take theirs from here, and from core what it has: the
+//! run's figures, its short id, what it waits for (`flow::live`), how long ago
+//! (`time`).
 
 // The screens that draw these come after this file.
 #![allow(dead_code)]
 
 use super::model::{arr, b, iso_ms, n, s};
-use chrono::{DateTime, Datelike, Days, Local, TimeZone, Timelike};
+use crundi_core::{flow::live::{self, Dot, Figures, MonoText, Tone}, time};
 use serde_json::Value;
 
 /// "1 step", "3 steps"; "1 person", "7 people".
 pub fn plural(k: u64, one: &str, many: &str) -> String { format!("{k} {}", if k == 1 { one } else { many }) }
 
-// ─── Times ───
-
-const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-fn at<Z: TimeZone>(ms: f64, tz: &Z) -> Option<DateTime<Z>> { tz.timestamp_millis_opt(ms as i64).single() }
-
-/// How many days `t` lies before today (0 today, and for a time to come).
-fn days_back<Z: TimeZone>(t: &DateTime<Z>, now: &DateTime<Z>) -> i64 { (now.date_naive() - t.date_naive()).num_days().max(0) }
-
-/// "Today", "Yesterday", "12 Dec".
-pub fn day_word(ms: f64, now: f64) -> String { day_word_in(ms, now, &Local) }
-fn day_word_in<Z: TimeZone>(ms: f64, now: f64, tz: &Z) -> String {
-    let (Some(d), Some(n)) = (at(ms, tz), at(now, tz)) else { return String::new() };
-    match days_back(&d, &n) { 0 => "Today".into(), 1 => "Yesterday".into(), _ => format!("{} {}", d.day(), MONTHS[d.month0() as usize]) }
-}
-
-/// When a run began: "Today 19:42", "Yesterday 19:42", "12 Dec 03:10".
-pub fn when(iso: &str, now: f64) -> String { when_in(iso, now, &Local) }
-fn when_in<Z: TimeZone>(iso: &str, now: f64, tz: &Z) -> String {
-    let Some(ms) = iso_ms(iso) else { return String::new() };
-    let Some(d) = at(ms, tz) else { return String::new() };
-    format!("{} {:02}:{:02}", day_word_in(ms, now, tz), d.hour(), d.minute())
-}
-
-/// "just now", "12 min ago", "5 h ago", "yesterday", "4 days ago".
-pub fn ago(iso: &str, now: f64) -> String {
-    let Some(t) = iso_ms(iso) else { return String::new() };
-    let x = ((now - t) / 1000.0).max(0.0) as u64;
-    match x {
-        0..=59 => "just now".into(),
-        60..=3599 => format!("{} min ago", x / 60),
-        3600..=86399 => format!("{} h ago", x / 3600),
-        _ => match x / 86400 { 1 => "yesterday".into(), d => format!("{d} days ago") },
-    }
-}
-
-/// The short form where a column has no room: "now", "12 min", "3 h",
-/// "Yesterday", "20 Dec", "20 Dec 2025" (crundi-git.js ago()).
-pub fn short_ago(ms: f64, now: f64) -> String { short_ago_in(ms, now, &Local) }
-fn short_ago_in<Z: TimeZone>(ms: f64, now: f64, tz: &Z) -> String {
-    let (Some(d), Some(n)) = (at(ms, tz), at(now, tz)) else { return String::new() };
-    let x = ((now - ms) / 1000.0).max(0.0) as u64;
-    if x < 60 { return "now".into(); }
-    if x < 3600 { return format!("{} min", x / 60); }
-    match days_back(&d, &n) {
-        0 => format!("{} h", x / 3600),
-        1 => "Yesterday".into(),
-        _ => format!("{} {}{}", d.day(), MONTHS[d.month0() as usize], if d.year() == n.year() { String::new() } else { format!(" {}", d.year()) }),
-    }
-}
-
-/// Milliseconds until `day_word`, `when` and `short_ago` would say another
-/// day: the next local midnight. For a leaf that must not go stale.
-pub fn to_midnight(now: f64) -> f64 { to_midnight_in(now, &Local) }
-fn to_midnight_in<Z: TimeZone>(now: f64, tz: &Z) -> f64 {
-    let day = 86_400_000.0;
-    let next = at(now, tz).and_then(|d| d.date_naive().checked_add_days(Days::new(1))).and_then(|d| d.and_hms_opt(0, 0, 0)).and_then(|d| tz.from_local_datetime(&d).earliest());
-    next.map(|t| t.timestamp_millis() as f64 - now).filter(|x| *x > 0.0).unwrap_or(day)
-}
-
-/// A timer's figure: "4:12", "1:06:30".
-pub fn clock(ms: f64) -> String {
-    let x = (ms.max(0.0) / 1000.0) as u64;
-    let (h, m, x) = (x / 3600, x % 3600 / 60, x % 60);
-    if h > 0 { format!("{h}:{m:02}:{x:02}") } else { format!("{m}:{x:02}") }
-}
+// ─── Figures ───
 
 /// What is left of a wait: "2 h 5 min", "12 min", "40 s", "any moment".
 pub fn left(iso: &str, now: f64) -> String { super::model::left(iso, now) }
-
-// ─── Figures ───
-
-/// "$3.12" ("" for no figure).
-pub fn money(usd: Option<f64>) -> String { usd.filter(|x| x.is_finite()).map(|x| format!("${x:.2}")).unwrap_or_default() }
 
 /// "0", "512 B", "1.5 KB", "3.0 GB".
 pub fn size(bytes: f64) -> String {
@@ -101,11 +33,6 @@ pub fn size(bytes: f64) -> String {
 }
 
 // ─── A run's status ───
-
-const LIVE: [&str; 6] = ["starting", "running", "waiting", "paused", "crashed", "finishing"];
-
-/// Not over: it has a place in "Running now".
-pub fn is_live(run: &Value) -> bool { LIVE.contains(&s(run, "status").as_str()) }
 
 fn status(st: &str) -> Option<&'static str> {
     Some(match st {
@@ -141,12 +68,9 @@ pub fn live_word(run: &Value) -> &'static str {
 
 /// A saved factory's row while a run of it is on: "Running, r1".
 pub fn saved_word(run: &Value) -> String {
-    let id = run_short(run);
+    let id = live::short(run);
     if id.is_empty() { live_word(run).into() } else { format!("{}, {id}", live_word(run)) }
 }
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Dot { Ok, Warn, Bad, Parked, Idle }
 
 /// The run's dot, and whether somebody works (the server's `view.working`).
 /// A run with only a wait out, or a server that does not say, is still.
@@ -161,19 +85,16 @@ pub fn run_dot(run: &Value) -> (Dot, bool) {
     (Dot::Idle, false)
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Tone { #[default] Plain, Warn, Bad }
-
 /// The one line of a run's row: the server's, or (an older server) one made
 /// of its status and its task, or how it ended.
 pub fn run_line(run: &Value) -> (String, Tone) {
     let v = &run["view"];
     let line = s(v, "line");
-    if !line.is_empty() { return (line, match s(v, "lineTone").as_str() { "warn" => Tone::Warn, "bad" => Tone::Bad, _ => Tone::Plain }); }
+    if !line.is_empty() { return (line, Tone::from_key(&s(v, "lineTone"))); }
     let (st, task) = (s(run, "status"), s(run, "task"));
     let word = status_word(run);
     let with_task = if task.is_empty() { word.clone() } else { format!("{word}, {task}") };
-    if is_live(run) {
+    if live::active(&st) {
         let tone = if st == "crashed" { Tone::Bad } else if !s(run, "waitingOn").is_empty() || st == "waiting" || st == "finishing" { Tone::Warn } else { Tone::Plain };
         return (with_task, tone);
     }
@@ -181,26 +102,16 @@ pub fn run_line(run: &Value) -> (String, Tone) {
     (if how.is_empty() { with_task } else { format!("{word}: {how}") }, if st == "failed" { Tone::Bad } else { Tone::Plain })
 }
 
-/// "r7", as the server names it ("" from an older one: never made here).
-pub fn run_short(run: &Value) -> String {
-    let own = s(run, "short");
-    if own.is_empty() { s(&run["view"], "short") } else { own }
-}
-
-/// A run's time: `since` while its clock runs, else `ms` stands still.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct RunTime { pub ms: f64, pub since: Option<f64> }
-impl RunTime {
-    pub fn at(&self, now: f64) -> f64 { self.since.map(|t| (now - t).max(0.0)).unwrap_or(self.ms) }
-}
-/// The server's figures (paused time is left out of them); from an older
-/// server, from the run's start to now or to its last change.
-pub fn run_time(run: &Value, now: f64) -> RunTime {
+/// A run's figures (`Figures::elapsed_at` is its clock): the server's (paused
+/// time is left out of them); from an older server its time alone, from its
+/// start to now or to its last change.
+pub fn run_figures(run: &Value, now: f64) -> Figures {
     let f = &run["view"]["figures"];
-    if f.is_object() { return RunTime { ms: n(f, "elapsedMs"), since: f["since"].as_f64() }; }
-    let Some(a) = iso_ms(&s(run, "createdAt")) else { return RunTime::default() };
-    if matches!(s(run, "status").as_str(), "running" | "starting") { return RunTime { ms: (now - a).max(0.0), since: Some(a) }; }
-    RunTime { ms: (iso_ms(&s(run, "updatedAt")).unwrap_or(a) - a).max(0.0), since: None }
+    if f.is_object() { return Figures::from_json(f); }
+    let Some(a) = iso_ms(&s(run, "createdAt")) else { return Figures::default() };
+    let on = matches!(s(run, "status").as_str(), "running" | "starting");
+    let end = if on { now } else { iso_ms(&s(run, "updatedAt")).unwrap_or(a) };
+    Figures { elapsed_ms: (end - a).max(0.0) as i64, since: on.then_some(a as i64), ..Default::default() }
 }
 
 /// What the run has cost, when the server knows.
@@ -217,45 +128,18 @@ pub fn paused_text(p: &Value) -> String {
 
 // ─── What it waits on you for ───
 
-/// The items of `view.waiting` the server would take an answer to: of a
-/// crashed run only its Recover, of one that is over none.
-pub fn waiting_of(run: &Value) -> Vec<&Value> {
-    if !is_live(run) { return vec![]; }
-    let crashed = s(run, "status") == "crashed";
-    arr(&run["view"], "waiting").iter().filter(|w| !crashed || s(w, "kind") == "crash").collect()
-}
-
-/// The wait line: its words, then the command they are about (set in mono),
-/// then what follows it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct WaitLine { pub words: String, pub code: String, pub more: String }
-impl WaitLine {
-    pub fn text(&self) -> String { format!("{}{}{}", self.words, self.code, self.more) }
-}
-fn or(a: String, z: &str) -> String { if a.is_empty() { z.into() } else { a } }
 /// "Waiting for you: allow pnpm build and 1 more".
-pub fn wait_line(run: &Value) -> Option<WaitLine> {
-    if !run["view"].is_object() { return old_wait_line(run); }
-    let list = waiting_of(run);
-    let w = *list.first()?;
-    let words = match s(w, "kind").as_str() {
-        "crash" => return Some(WaitLine { words: format!("Crashed: {}", or(s(w, "sub"), "recover it to carry on")), ..Default::default() }),
-        "permission" => "Waiting for you: allow ".to_string(),
-        "ask" => format!("Waiting for your answer: {}", or(or(s(w, "title"), &s(w, "prompt")), "a question")),
-        _ => format!("Waiting for you: {}", or(s(w, "title"), "a decision")),
-    };
-    let code = if s(w, "kind") == "permission" { or(or(s(w, "mono"), &s(w, "title")), "a command") } else { String::new() };
-    let more = if list.len() > 1 { format!(" and {} more", list.len() - 1) } else { String::new() };
-    Some(WaitLine { words, code, more })
+pub fn wait_words_of(run: &Value) -> Option<MonoText> {
+    if run["view"].is_object() { live::wait_line(&live::open_waiting(run)) } else { old_wait_line(run) }
 }
 /// From a server without a view: what the run itself says.
-fn old_wait_line(run: &Value) -> Option<WaitLine> {
-    if !is_live(run) { return None; }
+fn old_wait_line(run: &Value) -> Option<MonoText> {
     let (st, on, cap) = (s(run, "status"), s(run, "waitingOn"), b(run, "capHit"));
+    if !live::active(&st) { return None; }
     if !matches!(st.as_str(), "crashed" | "finishing" | "waiting") && !cap && (on.is_empty() || parked(run)) { return None; }
     let q = if st == "crashed" { String::new() } else { arr(run, "asks").first().map(|a| s(a, "prompt")).unwrap_or_default() };
-    let words = if !q.is_empty() { format!("Waiting for your answer: {q}") } else if cap && st != "crashed" { "Reached its limit".into() } else { status_word(run) };
-    Some(WaitLine { words, ..Default::default() })
+    let before = if !q.is_empty() { format!("Waiting for your answer: {q}") } else if cap && st != "crashed" { "Reached its limit".into() } else { status_word(run) };
+    Some(MonoText { before, ..Default::default() })
 }
 
 /// A timed wait's own words ("5 min left", "checking (2 tries so far)", what
@@ -264,7 +148,7 @@ pub fn wait_words(w: &Value, now: f64) -> (String, String) {
     let kind = s(w, "kind");
     let head = match kind.as_str() {
         "time" | "until" => format!("{} left", left(&s(w, "deadline"), now)),
-        "signal" => or(s(w, "what"), "waiting for a signal"),
+        "signal" => Some(s(w, "what")).filter(|x| !x.is_empty()).unwrap_or_else(|| "waiting for a signal".into()),
         _ => format!("checking ({} so far)", plural(n(w, "tries") as u64, "try", "tries")),
     };
     let up = if kind == "command" || kind == "signal" { format!("Gives up in {}", left(&s(w, "timeoutAt"), now)) } else { String::new() };
@@ -282,7 +166,7 @@ fn people_of(f: &Value) -> String { plural(n(f, "employeeCount") as u64, "person
 pub fn list_words(f: &Value, now: f64) -> String {
     let deps = arr(f, "departments").len() as u64;
     let head = if deps > 0 { format!("{}, ", plural(deps, "department", "departments")) } else { String::new() };
-    let edited = ago(&s(f, "updatedAt"), now);
+    let edited = iso_ms(&s(f, "updatedAt")).map(|t| time::ago(t as i64, now as i64)).unwrap_or_default();
     format!("{head}{}, {}{}", people_of(f), steps_of(f), if edited.is_empty() { String::new() } else { format!(" · edited {edited}") })
 }
 
@@ -299,11 +183,11 @@ pub fn people_words(f: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::{FixedOffset, Utc};
+    use chrono::{TimeZone, Utc};
+    use crundi_core::flow::live::{money, work_time};
     use serde_json::json;
 
     const MIN: f64 = 60_000.0;
-    const HOUR: f64 = 3_600_000.0;
     const DAY: f64 = 86_400_000.0;
     /// 2026-12-12 22:15 in UTC.
     fn now() -> f64 { iso_ms("2026-12-12T22:15:00Z").unwrap() }
@@ -314,47 +198,7 @@ mod tests {
     }
 
     #[test]
-    fn ago_is_the_webs() {
-        for (t, w) in [(30_000.0, "just now"), (12.0 * MIN, "12 min ago"), (5.0 * HOUR, "5 h ago"), (30.0 * HOUR, "yesterday"), (4.0 * DAY + 1000.0, "4 days ago"), (-5.0 * MIN, "just now")] { assert_eq!(ago(&iso(t), now()), w); }
-        assert_eq!(ago("", now()), "");
-        assert_eq!(ago("soon", now()), "");
-    }
-
-    #[test]
-    fn when_names_the_day_by_the_calendar() {
-        assert_eq!(when_in("2026-12-12T19:42:00Z", now(), &Utc), "Today 19:42");
-        assert_eq!(when_in("2026-12-12T00:00:00Z", now(), &Utc), "Today 00:00");
-        assert_eq!(when_in("2026-12-11T23:59:59Z", now(), &Utc), "Yesterday 23:59");
-        assert_eq!(when_in("2026-12-10T03:10:00Z", now(), &Utc), "10 Dec 03:10");
-        assert_eq!(when_in("", now(), &Utc), "");
-        // The day is the reader's own: five hours east it is the 13th already.
-        let east = FixedOffset::east_opt(5 * 3600).unwrap();
-        assert_eq!(when_in("2026-12-12T18:30:00Z", now(), &east), "Yesterday 23:30");
-        assert_eq!(when_in("2026-12-12T19:30:00Z", now(), &east), "Today 00:30");
-    }
-
-    #[test]
-    fn short_ago_is_gits() {
-        let f = |iso: &str| short_ago_in(iso_ms(iso).unwrap(), now(), &Utc);
-        assert_eq!(f("2026-12-12T22:14:30Z"), "now");
-        assert_eq!(f("2026-12-12T22:03:00Z"), "12 min");
-        assert_eq!(f("2026-12-12T19:00:00Z"), "3 h");
-        assert_eq!(f("2026-12-11T23:00:00Z"), "Yesterday");
-        assert_eq!(f("2026-11-20T09:00:00Z"), "20 Nov");
-        assert_eq!(f("2025-12-20T09:00:00Z"), "20 Dec 2025");
-    }
-
-    #[test]
-    fn a_day_word_holds_until_midnight() {
-        assert_eq!(to_midnight_in(now(), &Utc), 105.0 * MIN);
-        assert_eq!(to_midnight_in(now(), &FixedOffset::east_opt(5 * 3600).unwrap()), 20.0 * HOUR + 45.0 * MIN);
-        assert!(to_midnight(now()) > 0.0);
-    }
-
-    #[test]
-    fn figures() {
-        for (ms, w) in [(0.0, "0:00"), (-5.0, "0:00"), (252_999.0, "4:12"), (3_990_000.0, "1:06:30"), (36_000_000.0, "10:00:00")] { assert_eq!(clock(ms), w); }
-        assert_eq!((money(Some(3.1)), money(Some(0.0)), money(None), money(Some(f64::NAN))), ("$3.10".into(), "$0.00".into(), String::new(), String::new()));
+    fn sizes() {
         for (x, w) in [(0.0, "0"), (512.0, "512 B"), (1536.0, "1.5 KB"), (5.0 * 1024.0 * 1024.0, "5.0 MB"), (3.0 * 1024f64.powi(3), "3.0 GB"), (5000.0 * 1024f64.powi(3), "5000.0 GB")] { assert_eq!(size(x), w); }
     }
 
@@ -371,7 +215,6 @@ mod tests {
         assert_eq!(w("hibernating", ""), "hibernating");
         let l = |st: &str, on: &str| live_word(&json!({ "status": st, "waitingOn": on }));
         assert_eq!((l("running", "usage"), l("running", "ask"), l("crashed", "ask"), l("hibernating", "")), ("Paused", "Waiting on you", "Crashed", "Running"));
-        assert!(is_live(&json!({ "status": "finishing" })) && !is_live(&json!({ "status": "stopped" })) && !is_live(&json!({})));
     }
 
     #[test]
@@ -402,25 +245,26 @@ mod tests {
         let r = arr(&f, "runs");
         assert_eq!(run_line(&r[0]), ("Web shell finished, Web tester working".into(), Tone::Plain));
         assert_eq!(run_dot(&r[0]), (Dot::Ok, true));
-        assert_eq!((run_short(&r[0]), money(run_cost(&r[0]))), ("r7".into(), "$3.12".into()));
-        assert_eq!(run_time(&r[0], now), RunTime { ms: 2_460_000.0, since: Some(1_797_804_270_000.0) });
-        assert_eq!(clock(run_time(&r[0], now).at(now)), "41:00");
+        assert_eq!((live::short(&r[0]), run_cost(&r[0]).map(money)), ("r7".into(), Some("$3.12".into())));
+        let time = |i: usize, at: f64| work_time(run_figures(&r[i], now).elapsed_at(at as i64));
+        assert_eq!((run_figures(&r[0], now).elapsed_ms, run_figures(&r[0], now).since), (2_460_000, Some(1_797_804_270_000)));
+        assert_eq!((time(0, now), time(0, now + MIN)), ("41:00".into(), "42:00".into()));
         assert_eq!((run_line(&r[1]).1, run_dot(&r[1]), status_word(&r[1])), (Tone::Warn, (Dot::Warn, false), "Finished: your decision".into()));
         assert_eq!((run_line(&r[2]), run_dot(&r[2])), (("Stopped unexpectedly".into(), Tone::Bad), (Dot::Bad, false)));
         // It does not run: its figure stands, whatever the time.
-        assert_eq!(clock(run_time(&r[2], now).at(now + HOUR)), "35:00");
+        assert_eq!(time(2, now + 60.0 * MIN), "35:00");
     }
 
     #[test]
     fn a_run_of_an_older_server() {
         let run = json!({ "status": "running", "task": "Fix the bubble", "createdAt": iso(10.0 * MIN), "updatedAt": iso(MIN), "usage": { "costUsd": 1.5 } });
         assert_eq!(run_line(&run), ("Running, Fix the bubble".into(), Tone::Plain));
-        assert_eq!((run_time(&run, now()).at(now()), run_cost(&run), run_short(&run)), (10.0 * MIN, Some(1.5), String::new()));
+        assert_eq!((run_figures(&run, now()).elapsed_at((now() + MIN) as i64), run_cost(&run), live::short(&run)), (660_000, Some(1.5), String::new()));
         let over = json!({ "status": "stopped", "task": "x", "createdAt": iso(10.0 * MIN), "updatedAt": iso(MIN), "outcome": { "how": "You stopped it" } });
-        assert_eq!((run_line(&over), run_time(&over, now())), (("Stopped: You stopped it".into(), Tone::Plain), RunTime { ms: 9.0 * MIN, since: None }));
+        assert_eq!((run_line(&over), run_figures(&over, now())), (("Stopped: You stopped it".into(), Tone::Plain), Figures { elapsed_ms: 540_000, ..Default::default() }));
         assert_eq!(run_line(&json!({ "status": "running", "waitingOn": "ask" })), ("A question for you".into(), Tone::Warn));
         assert_eq!(run_line(&json!({ "status": "failed" })), ("Failed".into(), Tone::Bad));
-        assert_eq!((run_time(&json!({}), now()), run_cost(&json!({}))), (RunTime::default(), None));
+        assert_eq!((run_figures(&json!({}), now()), run_cost(&json!({}))), (Figures::default(), None));
     }
 
     #[test]
@@ -435,27 +279,27 @@ mod tests {
     #[test]
     fn what_it_waits_for() {
         let mut run = fixture("waiting-kinds.json");
-        let k = waiting_of(&run).len();
+        let k = live::open_waiting(&run).len();
         assert!(k > 1);
-        let l = wait_line(&run).unwrap();
-        assert_eq!(l.words, "Waiting for you: allow ");
-        assert!(!l.code.is_empty() && l.text().ends_with(&format!(" and {} more", k - 1)));
+        let l = wait_words_of(&run).unwrap();
+        assert_eq!(l.before, "Waiting for you: allow ");
+        assert!(!l.mono.is_empty() && l.text().ends_with(&format!(" and {} more", k - 1)));
         // Crashed: only its Recover is taken. Over: nothing is.
         run["status"] = json!("crashed");
-        assert!(waiting_of(&run).iter().all(|w| s(w, "kind") == "crash"));
+        assert!(live::open_waiting(&run).iter().all(|w| w.kind == "crash"));
         run["status"] = json!("stopped");
-        assert_eq!(wait_line(&run), None);
-        let one = |w: Value| wait_line(&json!({ "status": "running", "view": { "waiting": [w] } })).unwrap().text();
+        assert_eq!(wait_words_of(&run), None);
+        let one = |w: Value| wait_words_of(&json!({ "status": "running", "view": { "waiting": [w] } })).unwrap().text();
         assert_eq!(one(json!({ "kind": "ask", "title": "Which goes first?" })), "Waiting for your answer: Which goes first?");
         assert_eq!(one(json!({ "kind": "secret", "title": "DEPLOY_KEY" })), "Waiting for you: DEPLOY_KEY");
         assert_eq!(one(json!({ "kind": "permission" })), "Waiting for you: allow a command");
         assert_eq!(one(json!({ "kind": "crash" })), "Crashed: recover it to carry on");
-        assert_eq!(wait_line(&json!({ "status": "running", "view": { "waiting": [] } })), None);
+        assert_eq!(wait_words_of(&json!({ "status": "running", "view": { "waiting": [] } })), None);
     }
 
     #[test]
     fn what_an_older_servers_run_waits_for() {
-        let l = |r: Value| wait_line(&r).map(|x| x.text());
+        let l = |r: Value| wait_words_of(&r).map(|x| x.text());
         assert_eq!(l(json!({ "status": "running" })), None);
         assert_eq!(l(json!({ "status": "running", "waitingOn": "paused" })), None);
         assert_eq!(l(json!({ "status": "running", "waitingOn": "ask", "asks": [{ "prompt": "Which one?" }] })).unwrap(), "Waiting for your answer: Which one?");

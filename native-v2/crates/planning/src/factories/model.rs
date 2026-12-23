@@ -92,9 +92,6 @@ pub fn needs_you(r: &Value) -> bool {
 }
 pub fn badge(runs: &[Value]) -> String { let n = runs.iter().filter(|r| needs_you(r)).count(); if n == 0 { String::new() } else { n.to_string() } }
 
-/// The run is going (it holds its project).
-pub fn is_active(r: &Value) -> bool { crundi_core::flow::live::active(&s(r, "status")) }
-
 /// pausedText(): who paused it and whether it carries on by itself.
 pub fn paused_text(p: &Value) -> String {
     let by = s(p, "by");

@@ -117,7 +117,7 @@ impl V {
     pub(crate) fn stop_timers(&mut self) { self.ticking = Default::default(); }
     pub(crate) fn project(&self) -> String { self.run.as_ref().map(|r| s(r, "project")).unwrap_or_default() }
     /// Its run still moves (nothing known of it yet: it may).
-    fn moving(&self) -> bool { self.run.as_ref().is_none_or(model::is_active) }
+    fn moving(&self) -> bool { self.run.as_ref().is_none_or(super::going) }
 }
 
 pub(crate) fn blank() -> V { V { z: 1.0, tab: "run".into(), ..Default::default() } }
