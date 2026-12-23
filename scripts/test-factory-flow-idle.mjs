@@ -118,9 +118,18 @@ function page() {
     if (u.pathname === '/api/handshake') return reply({ server: { capabilities: FX.caps } });
     if (u.pathname === '/api/skills') return reply({ skills: [] });
     if (u.pathname === '/api/secrets') return reply({ ok: true, secrets: [] });
+    if (u.pathname === '/api/factories/get' && q.get('store')) return reply({ ok: true, factory: window.__srv.f });
     if (u.pathname === '/api/factories/get') return reply({ ok: true, factory: FX.factory, tree: FX.tree, autocompactSizes: [200000, 300000, 400000, 600000, 800000, 1000000], modelWindows: { opus: 1000000, sonnet: 1000000, haiku: 200000, fable: 1000000 } });
     if (u.pathname === '/api/factory-runs' && opts && opts.method === 'POST' && q.get('refuse')) return reply({ ok: false, error: 'This run is not paused, so it cannot be resumed' });
     if (u.pathname === '/api/factory-runs') return reply({ ok: true, runs: [{ id: 'r7', factoryId: FX.factory.id }] });
+    // ?store=1: a server that keeps the factory and its version, as src/factory-store.js does (window.__srv: what it has, the versions the saves came on, how it answers).
+    if (u.pathname === '/api/factories' && q.get('store')) {
+      var srv = window.__srv, b = JSON.parse(opts.body);
+      if (b.action !== 'save') return reply({ ok: true });
+      srv.bases.push(b.baseVersion);
+      var a = srv.mode === 'refuse' ? { ok: false, error: 'The disk is full' } : b.baseVersion !== srv.f.version ? { ok: false, conflict: true } : (srv.f = Object.assign({}, b.definition, { version: srv.f.version + 1 }), { ok: true, factory: srv.f });
+      return new Promise(function (r) { setTimeout(function () { r({ ok: true, status: 200, json: function () { return Promise.resolve(JSON.parse(JSON.stringify(a))); } }); }, 120); });
+    }
     if (u.pathname === '/api/factories') return reply({ ok: true, factory: { version: FX.factory.version + 1 } });
     if (u.pathname === '/api/factory-runs/get') {
       // ?safety=<ms>: the 60 s safety refetch made short, each answer with its clocks moved on (as a live server's are).
@@ -147,7 +156,8 @@ function page() {
   var host = document.getElementById('host');
   if (q.get('closed')) localStorage.setItem('crundi.factoryFlow.closed:' + (q.get('view') === 'run' ? run.run.factoryId : FX.factory.id), JSON.stringify(q.get('closed').split(',')));
   else { localStorage.removeItem('crundi.factoryFlow.closed:' + FX.factory.id); localStorage.removeItem('crundi.factoryFlow.closed:' + run.run.factoryId); }
-  if (q.get('view') === 'editor') window.__handle = CrundiFactoryFlow.mountEditor(host, { apiFetch: apiFetch, factoryId: FX.factory.id, workers: [], onStart: function () {}, onRuns: function () {}, onClose: function () {} });
+  window.__srv = { f: JSON.parse(JSON.stringify(FX.factory)), bases: [], mode: '' }; window.__left = []; window.__started = 0;
+  if (q.get('view') === 'editor') window.__handle = CrundiFactoryFlow.mountEditor(host, { apiFetch: apiFetch, factoryId: FX.factory.id, workers: [], onStart: function () { window.__started++; }, onRuns: function () { window.__left.push('runs'); }, onClose: function () { window.__left.push('back'); } });
   else if (q.get('view') === 'detail' && CrundiFactoryFlow.mountDetail) window.__handle = CrundiFactoryFlow.mountDetail(host, { apiFetch: apiFetch, runId: run.run.id, subscribe: function () { return function () {}; } });
   else if (q.get('slot')) {
     // A host shaped like the run screen (crundi-factory-bench.js): its canvas, its reopen button, its chat column, handed over with chatSlot.
@@ -517,8 +527,8 @@ try {
       ['crumbs-narrow', '/?view=run&fx=running&cr=' + LONG, 1100, 800, false, `
         const cut = (el) => el.scrollWidth > el.clientWidth + 1;
         const c = [...document.querySelectorAll('.ff-bar .ds-crumbs__c, .ff-bar .ds-crumbs__cur')];
-        return { factories: cut(c[0]), short: cut(c[2]), title: document.querySelector('.ff-bar__cr').getBoundingClientRect().width };`,
-        (r) => r.factories === false && r.short === false && r.title === 0, 'crumbs, narrower: the title is gone before the name gives way; "Factories" and the short id are still whole (F200)'],
+        return { factories: cut(c[0]), name: cut(c[1]), short: cut(c[2]), title: document.querySelector('.ff-bar__cr').getBoundingClientRect().width };`,
+        (r) => r.factories === false && r.short === false && (r.title === 0 || r.name === false), 'crumbs, narrower: the title is gone before the name gives way; "Factories" and the short id are still whole (F200)'],
       ['own', '/?view=run&fx=running&own=1', 1920, 1080, false, `
         const bar = document.querySelector('.ff-needs') ? document.querySelector('.ff-needs').textContent : '';
         [...document.querySelectorAll('.ds-seg__item')].find((b) => b.textContent === 'Detail').click();
@@ -774,6 +784,95 @@ try {
       }
       await H({ type: 'browserClose', key });
     }
+  }
+  // An edit is never lost or fought (24 Dec; the PC client's save_tests.rs and typing_tests.rs show the same): one save at
+  // a time, Back only with everything saved, a box keeps what is typed until it is left, a conflict stays until Reload.
+  {
+    const key = 'flow-saves';
+    const opened = await H({ type: 'browserOpen', key, url: base + '/?view=editor&store=1', width: 1440, height: 1400, mobile: false, dpr: 1 });
+    if (opened.ok) {
+      const r = await evalJs(key, `
+        const until = async (what, test) => { for (let i = 0; i < 600; i++) { const v = test(); if (v) return v; await new Promise((r) => requestAnimationFrame(r)); } throw new Error('never: ' + what); };
+        const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+        const S = window.__srv, out = {};
+        const boxOf = (re) => { const l = [...document.querySelectorAll('.ff-right .ff-f')].find((x) => re.test((x.querySelector('.ds-label') || x).textContent)); return l && l.querySelector('input, textarea'); };
+        const put = (el, v) => { Object.getOwnPropertyDescriptor(el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, 'value').set.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true })); };
+        const typed = (el, t) => { const seen = []; el.focus(); put(el, ''); for (const c of t) { put(el, el.value + c); seen.push(el.value); } return seen; };
+        const press = (re) => { const b = [...document.querySelectorAll('button')].reverse().find((x) => re.test(x.textContent.trim())); if (!b) throw new Error('no button ' + re); b.click(); };
+        const word = () => document.querySelector('.ff-save').textContent;
+        const name = await until('the settings', () => boxOf(/^Name$/));
+        const v0 = S.f.version;
+        // Two saves at once.
+        put(name, 'Pair 1'); press(/^Save$/); put(name, 'Pair 2');
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true })); window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true }));
+        await until('both saved', () => S.f.name === 'Pair 2'); await sleep(300);
+        out.two = { bases: S.bases.map((v) => v - v0).join(), word: word(), name: S.f.name };
+        // The boxes that clean: every section open.
+        for (const h of document.querySelectorAll('.ff-right .ds-sect__tg[aria-expanded="false"]')) h.click();
+        const five = await until('the limits', () => boxOf(/^5-hour, pause at/));
+        out.eighty = typed(five, '80').join(); five.blur(); await sleep(50);
+        out.high = typed(five, '800').join(); five.blur(); await sleep(50); out.left = five.value;
+        const rules = await until('the rules', () => document.querySelector('.ff-right textarea.ds-mono'));
+        typed(rules, 'Bash(npm test)\\nWebFetch \\n'); out.rules = rules.value; rules.blur(); await sleep(50); out.rulesLeft = rules.value;
+        await until('saved', () => JSON.stringify(S.f.settings.rules) === '["Bash(npm test)","WebFetch"]' && S.f.settings.limits.pauseAt5h === 100);
+        await until('at rest', () => /^Saved/.test(word()));
+        // Back on a refused save: stay, why, both ways; Runs the same; no run started from an older version.
+        S.mode = 'refuse'; put(name, 'Mine');
+        press(/^Start a factory$/); await sleep(400); out.started = window.__started;
+        press(/^Factories$/);
+        const ask = () => document.querySelector('.fac-ask');
+        await until('the question', ask);
+        out.ask = ask().textContent; out.asked = window.__left.length;
+        press(/^Stay$/); await until('it closed', () => !ask()); out.stay = { left: window.__left.length, name: name.value };
+        S.mode = ''; press(/^Factories$/); await until('it went', () => window.__left.length); out.back = { left: window.__left.join(), name: S.f.name, asked: !!ask() };
+        S.mode = 'refuse'; put(name, 'Not kept'); press(/^Runs/); await until('the question', ask);
+        press(/^Leave without saving$/); await until('it went', () => window.__left.length === 2); out.leave = window.__left.join() + ' ' + S.f.name;
+        // Someone else saved it: the words and Reload stay, nothing more is sent.
+        S.mode = ''; S.f = Object.assign({}, S.f, { name: 'Theirs', version: S.f.version + 1 });
+        put(name, 'Mine 1'); await until('the conflict', () => /Changed elsewhere/.test(word()));
+        const n = S.bases.length;
+        put(name, 'Mine 2'); await sleep(1500);
+        out.conflict = { word: word(), more: S.bases.length - n, name: name.value };
+        press(/^Factories$/); await until('the question', ask); out.conflictAsk = ask().textContent; press(/^Stay$/); await until('it closed', () => !ask());
+        press(/^Reload$/); await until('theirs', () => name.value === 'Theirs'); out.reloaded = word();
+        put(name, 'Ours'); await until('saved', () => S.f.name === 'Ours'); await sleep(200); out.after = word();
+        return out;
+      `);
+      ok(!r.thrown && r.two.bases === '0,1' && /^Saved/.test(r.two.word), 'saves: one at a time, the second on the version the first brought', JSON.stringify(r.thrown || r.two));
+      ok(!r.thrown && r.eighty === '8,80' && r.high === '8,80,800' && r.left === '100', 'typing a number: what is typed stands, held to its range on leaving', JSON.stringify(r.thrown || r));
+      ok(!r.thrown && r.rules === 'Bash(npm test)\nWebFetch \n' && r.rulesLeft === 'Bash(npm test)\nWebFetch', 'typing rules: new lines and spaces stand, tidied on leaving', JSON.stringify(r.thrown || r));
+      ok(!r.thrown && r.asked === 0 && /Leave without saving\?/.test(r.ask) && /The disk is full/.test(r.ask) && r.stay.left === 0 && r.stay.name === 'Mine', 'Back on a refused save: it stays, says why, and Stay keeps the edits', JSON.stringify(r.thrown || r));
+      ok(!r.thrown && r.back.left === 'back' && r.back.name === 'Mine' && !r.back.asked && r.leave === 'back,runs Mine', '  saved, Back goes without asking; Leave without saving goes and lets them go', JSON.stringify(r.thrown || r));
+      ok(!r.thrown && r.started === 0, 'Start a factory: no run starts from a version without the last edits', JSON.stringify(r.thrown || r));
+      ok(!r.thrown && /Changed elsewhere/.test(r.conflict.word) && /Reload/.test(r.conflict.word) && r.conflict.more === 0 && r.conflict.name === 'Mine 2' && /changed elsewhere/.test(r.conflictAsk) && /^Saved/.test(r.reloaded) && /^Saved/.test(r.after),
+        'a conflict: "Changed elsewhere" and Reload stay while typing goes on, nothing more is sent, Reload shows theirs', JSON.stringify(r.thrown || r));
+      await H({ type: 'browserClose', key });
+    } else ok(false, 'saves: the editor opens', opened.error);
+  }
+  // The bar at the desktop's narrower widths: no name under what follows it, nothing past the bar's end, and the names keep some room.
+  for (const [view, q] of [['editor', 'view=editor&fac=big'], ['run', 'view=run&fx=running'], ['detail', 'view=run&fx=running&mode=detail']]) {
+    const key = 'flow-bar-' + view;
+    const opened = await H({ type: 'browserOpen', key, url: base + '/?' + q, width: 1384, height: 700, mobile: false, dpr: 1 });
+    if (!opened.ok) { ok(false, `the bar, ${view}: opens`, opened.error); continue; }
+    const r = await evalJs(key, `
+      for (let i = 0; i < 400 && !document.querySelector('.ff-bar .ds-crumbs'); i++) await new Promise((r) => requestAnimationFrame(r));
+      const seg = [...document.querySelectorAll('.ff-bar .ds-seg__item')].find((b) => /^Detail/.test(b.textContent)); if (seg && ${JSON.stringify(view)} === 'detail') seg.click();
+      const host = document.getElementById('host'), bad = [];
+      for (const w of [1384, 1240, 1239, 1200, 1100, 1040, 968, 900, 860, 800, 744]) {
+        host.style.width = w + 'px';
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const bar = document.querySelector('.ff-bar'), R = (e) => e.getBoundingClientRect(), B = R(bar);
+        const kids = [...bar.children].filter((e) => R(e).width > 0), names = [...bar.querySelectorAll('.ds-crumbs__c, .ds-crumbs__cur')];
+        kids.forEach((e, i) => { if (i && R(e).left < R(kids[i - 1]).right - 0.5) bad.push(w + ': ' + e.className + ' starts inside ' + kids[i - 1].className); });
+        const C = R(bar.querySelector('.ds-crumbs'));
+        for (const e of names) if (R(e).right > C.right + 0.5) bad.push(w + ': ' + e.textContent + ' is cut by the crumbs');
+        if (R(names[1]).width < 40) bad.push(w + ': the name has ' + Math.round(R(names[1]).width));
+        if (R(kids[kids.length - 1]).right > B.right + 0.5) bad.push(w + ': past the end by ' + Math.round(R(kids[kids.length - 1]).right - B.right));
+      }
+      return { bad };
+    `);
+    ok(!r.thrown && r.bad.length === 0, `the bar, ${view}: from 1384 to 744 wide the names have room and nothing overlaps`, r.thrown || r.bad.join('\n      '));
+    await H({ type: 'browserClose', key });
   }
   // The mount points the hosts call (WS's run screen, the Factories tab, the phone's run screen), and the viewer's chatSlot.
   {

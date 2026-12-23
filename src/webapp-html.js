@@ -289,7 +289,7 @@ ${TABS_CSS}
     /* A title has two forms: short (20 characters) and long (50). Where the panel is 560 or wider (and never on a
        phone) the long one is drawn from its attribute; the short text stays in the element (rename reads it). */
     @media (min-width: 641px) {
-      @container ds-ph (min-width: 541px) {
+      @container ds-ph (min-width: 542px) {
         .term-head .ds-ph__title[data-long] { font-size: 0; }
         .term-head .ds-ph__title[data-long]::after { content: attr(data-long); font-size: 13px; }
       }

@@ -326,6 +326,13 @@
 /* ─── Runs and triggers ─── */
 .fac-rlist { display: flex; flex-direction: column; padding: var(--s-1) var(--s-2) var(--s-2); }
 .fac-rrow .ds-lrow__rt { text-align: right; }
+/* Recent runs in a narrow panel (two columns, under 1280): when, how long and what it cost go under the row's two
+   lines, so the name, its id and the change's title have the row. */
+.fac-pn--runs > .fac-pn__body { container: fac-runs / inline-size; }
+@container fac-runs (max-width: 379px) {
+  .fac-rrow { grid-template-columns: 16px minmax(0, 1fr); padding-top: var(--s-2); padding-bottom: var(--s-2); }
+  .fac-rrow .ds-lrow__rt { grid-column: 2; grid-row: 3; flex-direction: row; justify-content: space-between; }
+}
 .fac-trow__dot { margin-right: 6px; vertical-align: middle; }
 .fac-chips { display: flex; flex-wrap: wrap; gap: var(--s-2); padding: var(--s-3) var(--s-3) var(--s-2); }
 .fac-chip { cursor: pointer; font: inherit; font-size: 12px; -webkit-appearance: none; appearance: none; }

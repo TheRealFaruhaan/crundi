@@ -73,7 +73,9 @@ let crashedId = '';
   let calls = 0;
   const hangingGit = { ...Git, createBranchWorktree: (o) => (++calls === 2 ? new Promise(() => {}) : Git.createBranchWorktree(o)) };
   const team = fakeTeam(brains({ fe: async () => null, be: async () => null }));
-  const r = createFactoryRunner({ dataDir: process.env.DATA_DIR, agents: team.agents, getProject: () => ({ path: repo('crash') }), getFactory: () => ({ factory: standard() }), git: hangingGit, settleMs: 10_000 });
+  // One step without a name of its own.
+  const unnamed = standard(); unnamed.nodes.find(n => n.id === 'fe').label = '';
+  const r = createFactoryRunner({ dataDir: process.env.DATA_DIR, agents: team.agents, getProject: () => ({ path: repo('crash') }), getFactory: () => ({ factory: unnamed }), git: hangingGit, settleMs: 10_000 });
   team.setRunner(r);
   const st = await r.startRun({ project: 'crash', factoryId: 'x', task: 'Survive a crash' });
   crashedId = st.run.id;
@@ -100,6 +102,7 @@ let crashedId = '';
   ok(mgr && mgr.id === 'c1', 'recover: the Director is started again on its old chat id');
   const overview = mgr.msgs.find(m => m.startsWith('[Factory] This run is being recovered'));
   ok(overview && /Crundi restarted/.test(overview) && /Keep the UI minimal/.test(overview) && /Frontend dev: was working/.test(overview), 'recover: the Director gets an overview with the reason, where everyone was, and the note');
+  ok(overview && /Frontend dev: was working on their step\n/.test(overview) && !/"employee"/.test(overview), 'recover: a step without a name is not called by its kind', overview && overview.match(/Frontend dev: .*/)?.[0]);
   await until(() => team.of('fe')[0] && team.of('be')[0]);
   const fe = team.of('fe')[0];
   ok(fe && /You were interrupted: Crundi restarted/.test(fe.msgs[0]) && /Keep the UI minimal/.test(fe.msgs[0]) && /— The step, as it was given —/.test(fe.msgs[0]), 'recover: an interrupted employee gets the continue prompt, with the note, then its step');

@@ -241,8 +241,8 @@
       var answered = false;
       var dl = dialog(o.title, { alert: true, cls: 'fac-ask', onClose: function () { if (!answered) resolve(false); } });
       if (o.body) make('p', 'ds-t-desc fac-ask__body', dl.body, o.body);
-      var no = btn('Cancel', '', '', dl.foot);
-      var yes = btn(o.yes || 'OK', o.danger ? 'ds-btn--danger' : 'ds-btn--primary', o.icon || (o.danger ? 'trash' : ''), dl.foot);
+      var no = btn(o.no || 'Cancel', '', '', dl.foot);
+      var yes = btn(o.yes || 'OK', o.danger ? 'ds-btn--danger' : 'ds-btn--primary', o.icon != null ? o.icon : o.danger ? 'trash' : '', dl.foot);
       no.addEventListener('click', function () { dl.close(); });
       yes.addEventListener('click', function () { answered = true; resolve(true); dl.close(); });
     });

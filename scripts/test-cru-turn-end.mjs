@@ -255,6 +255,19 @@ const W1 = [{ tool: 'workbench_overview', what: 'Looking at the workbench', ok: 
     await until(() => ended(screen(p)) && !!S.notice);
     const s = screen(p);
     ok(T.asked.length === n0 + 3 && ended(s) && S.notice === 'Could not reach the server', 'all three tries lost: the error, and back to listening', JSON.stringify({ asked: T.asked.length - n0, phase: s.phase, notice: S.notice }));
+    // Lost: Resend, by his words and in the voice view; the same request again, its answer in its place.
+    const V = p.V._test, lost = S.msgs[S.msgs.length - 1], count = S.msgs.length, lostId = T.asked[n0 - 1].body.requestId;
+    const chat = () => S.ov.querySelector('.crv-msgs').innerHTML, again = S.ov.querySelector('.crv-words .crv-again');
+    V.render();
+    ok(lost.said === 'And now?' && !!lost.lost && chat().includes('data-resend="' + lostId + '"') && again.hidden === false, 'a lost turn offers Resend, in the conversation and in the voice view', JSON.stringify({ said: lost.said, lost: !!lost.lost, hidden: again.hidden }));
+    ok(chat().split('Could not reach the server').length === 2, 'the error is said once in the conversation, by his words', String(chat().split('Could not reach the server').length - 1));
+    const n9 = T.asked.length;
+    V.resendLost(S.lost);
+    ok(T.asked.length === n9 + 1 && T.asked[n9].body.requestId === lostId && screen(p).phase === 'think' && !S.notice && again.hidden === true && !chat().includes('data-resend'), 'Resend: the same request again, Thinking, the error gone', JSON.stringify({ asked: T.asked.length - n9, phase: screen(p).phase }));
+    V.resendLost(lost.lost); ok(T.asked.length === n9 + 1, 'and not twice at once');
+    if (T.asked[n9]) T.asked[n9].resolve(answer('Still nothing, Sir.'));
+    await until(() => ended(screen(p)));
+    ok(ended(screen(p)) && S.msgs.length === count && lost.speak === 'Still nothing, Sir.' && !lost.lost && S.reply === 'Still nothing, Sir.', 'its answer comes in its place', JSON.stringify({ n: S.msgs.length - count, speak: lost.speak }));
     // A gateway's 502 (the tunnel, not Cru) is a lost response too.
     await type(p, 'Once more');
     const n1 = T.asked.length;
@@ -267,6 +280,22 @@ const W1 = [{ tool: 'workbench_overview', what: 'Looking at the workbench', ok: 
     }
     ok(!!T.asked[n1] && ended(screen(p)) && S.reply === 'Here, Sir.', 'and its answer ends the turn');
   } finally { tries.splice(0, tries.length, ...kept); }
+  p.V.close();
+}
+
+// ─── 10b. What the voice view says while she listens, and that her voice is off (24 Dec) ───
+{
+  const p = page({}); await openCru(p);
+  const S = p.V._test.peek(), q = (s) => S.ov.querySelector(s);
+  S.phase = 'listen'; S.heard = 'when does the last boat leave'; p.V._test.render();
+  ok(q('.crv-ht').textContent === '“when does the last boat leave”' && q('.crv-q').hidden === true, 'the words heard while she listens show once, never as queued', q('.crv-q').textContent);
+  S.phase = 'think'; S.asked = 'one'; S.heard = 'one two'; S.pending = 'two'; p.V._test.render();
+  ok(q('.crv-q').hidden === false && /two/.test(q('.crv-q').textContent), 'what is said while she thinks is still queued in sight');
+  S.phase = 'listen'; S.pending = ''; S.voiceOff = false; p.V._test.render();
+  ok(q('.crv-voff').hidden === true, 'her voice on: no mark in the header');
+  p.V._test.voiceOff(true);
+  ok(q('.crv-voff').hidden === false && S.voiceOff === true, 'her voice off: the header shows it, the menu closed');
+  p.V._test.voiceOff(false);
   p.V.close();
 }
 

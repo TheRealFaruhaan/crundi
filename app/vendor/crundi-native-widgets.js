@@ -1177,8 +1177,25 @@
     const kenv = Object.assign({}, env, { inGrid: true, inRow: false });
     if (c.items !== undefined && c.item) eachRows(scope, c, g, (rs) => build(c.item, rs, kenv), kenv);
     else kids(c.children, scope, kenv, g);
+    if ((c.columns === undefined || noNarrow) && (c.item ? [c.item] : c.children || []).some((k) => isObj(k) && k.span !== undefined)) fitGrid(scope, c, g);
     return box(g);
   };
+  /** An auto-fit grid with spans in it: its columns counted (gridColumns, as the other clients), since CSS alone cannot
+   *  hold a span to a number of columns it does not tell. Again only when its width or its children change. */
+  function fitGrid(scope, c, g) {
+    if (typeof ResizeObserver !== 'function') return;
+    let was = 0;
+    const count = () => {
+      if (!g.clientWidth) return;
+      const shown = Array.from(g.children).filter((k) => !k.hidden).length;
+      const n = gridColumns(g.clientWidth, { min: clamp(num(c.min) || 140, 80, 480), gap: c.gap, count: shown });
+      if (n !== was) { was = n; g.style.setProperty('--wv-fit', String(n)); }
+    };
+    const ro = new ResizeObserver(count), mo = new MutationObserver(count);
+    ro.observe(g); mo.observe(g, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
+    g.classList.add('wv-fit');
+    scope.on(() => { ro.disconnect(); mo.disconnect(); });
+  }
   B.split = (c, scope, env) => {
     const sp = h('div', 'wv-split' + (c.side === 'end' ? ' wv-split--end' : '') + (c.sidebarAt === 'last' ? ' wv-split--last' : ''));
     addClasses(sp, rc('wv-sbw', c.sidebarWidth === undefined ? 240 : c.sidebarWidth, (x) => String([200, 240, 280, 320].includes(x) ? x : 240)));
@@ -2315,15 +2332,20 @@
     if (!Number.isFinite(lo) || !Number.isFinite(hi)) { lo = 0; hi = zero ? 1 : 0; }
     if (lo > hi) { const t = lo; lo = hi; hi = t; }
     if (zero) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
+    // Values nearer than the 12 digits a tick is written with (0.3 beside 0.1 + 0.2) are one value: no step between
+    // them can be written, and a count of such steps passes 2^53, where k + 1 is k.
+    if (hi - lo <= Math.max(Math.abs(lo), Math.abs(hi)) * 1e-12) hi = lo;
     if (lo === hi) { if (lo === 0) hi = 1; else { const d = Math.abs(lo) * 0.1; lo -= d; hi += d; if (zero) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); } } }
     const tidy = (x) => { const r = Number(x.toPrecision(12)); return r === 0 ? 0 : r; };
-    for (let e = Math.floor(Math.log10((hi - lo) / 5)); e < 400; e++) {
+    for (let e = Math.max(-324, Math.floor(Math.log10((hi - lo) / 5))); e < 400; e++) {
       for (const m of NICE) {
         const step = tidy(m * Math.pow(10, e));
+        if (!step) continue; // under the smallest number there is
         const a = Math.floor(lo / step + 1e-9), b = Math.ceil(hi / step - 1e-9);
         if (b - a > 5) continue;
         const ticks = [];
         for (let k = a; k <= b; k++) ticks.push(tidy(k * step));
+        if (!Number.isFinite(a * step) || !Number.isFinite(b * step)) break; // past the largest
         return { lo: tidy(a * step), hi: tidy(b * step), step, ticks };
       }
     }
@@ -3460,10 +3482,10 @@
   const MB = 1048576;
   const sizeText = (n) => format(n, 'bytes');
   /** A file's name as it is kept or saved (scripts/fixtures/native-widgets/safe-names.json, the one rule of the server's safeFileName and Android's Capture.safeName):
-   *  letters and digits of any script, '.', '-' and '_' stay, anything else is '_'; at most 80 (UTF-16 units), a cut
+   *  letters, their marks (vowel signs, accents) and digits of any script, '.', '-' and '_' stay, anything else is '_'; at most 80 (UTF-16 units), a cut
    *  keeping the extension (its last '.' and up to 15 after it); nothing or only dots is "file". */
   function safeName(s) {
-    let n = String(s == null || s === '' ? 'file' : s).replace(/[^\p{L}\p{N}._-]/gu, '_');
+    let n = String(s == null || s === '' ? 'file' : s).replace(/[^\p{L}\p{M}\p{N}._-]/gu, '_');
     if (n.length > 80) {
       const dot = n.lastIndexOf('.');
       const ext = dot > 0 && n.length - dot <= 16 ? n.slice(dot) : '';

@@ -12,7 +12,7 @@ export const cx = (...a) => a.filter(Boolean).join(' ');
 export function Btn({ v = '', sm = false, danger = false, icon = '', children, className = '', type = 'button', ...rest }) {
   return (
     <button type={type} className={cx('ds-btn', v === 'primary' && 'ds-btn--primary', v === 'ghost' && 'ds-btn--ghost', danger && 'ds-btn--danger', sm && 'ds-btn--sm', className)} {...rest}>
-      {icon ? <Icon name={icon} size={14} /> : null}{children}
+      {icon ? <Icon name={icon} size={14} /> : null}{icon && children ? <span className="ff-btn__t">{children}</span> : children}
     </button>
   );
 }
@@ -215,8 +215,8 @@ export function IssuesPill({ errors, warnings, onClick, pressed = false }) {
   if (!errors && !warnings) return null;
   return (
     <button type="button" className="ds-issues" aria-pressed={pressed} onClick={onClick} title="The problems the factory has (checked by the server each time it saves)">
-      {errors ? <span className="ds-issues__bad"><Icon name="alert-circle" size={13} /><span className="ds-mono">{errors}</span> {errors === 1 ? 'error' : 'errors'}</span> : null}
-      {warnings ? <span className="ds-issues__warn"><Icon name="alert-triangle" size={13} /><span className="ds-mono">{warnings}</span> {warnings === 1 ? 'warning' : 'warnings'}</span> : null}
+      {errors ? <span className="ds-issues__bad"><Icon name="alert-circle" size={13} /><span className="ds-mono">{errors}</span> <span className="ff-issues__w">{errors === 1 ? 'error' : 'errors'}</span></span> : null}
+      {warnings ? <span className="ds-issues__warn"><Icon name="alert-triangle" size={13} /><span className="ds-mono">{warnings}</span> <span className="ff-issues__w">{warnings === 1 ? 'warning' : 'warnings'}</span></span> : null}
     </button>
   );
 }
@@ -501,7 +501,7 @@ export function ask(o) {
     const close = () => { if (D && D.closeSheet && !d.hidden) D.closeSheet(); else { d.hidden = true; } };
     const mo = new MutationObserver(() => { if (d.hidden) finish(); });
     mo.observe(d, { attributes: true, attributeFilter: ['hidden'] });
-    if (!o.ok) { const no = el('button', 'ds-btn', foot, 'Cancel'); no.type = 'button'; no.addEventListener('click', close); }
+    if (!o.ok) { const no = el('button', 'ds-btn', foot, o.no || 'Cancel'); no.type = 'button'; no.addEventListener('click', close); }
     const yes = el('button', 'ds-btn ' + (o.danger ? 'ds-btn--danger' : 'ds-btn--primary'), foot, o.yes || 'OK'); yes.type = 'button';
     const go = () => { answer = o.input ? input.value : true; close(); };
     yes.addEventListener('click', go);

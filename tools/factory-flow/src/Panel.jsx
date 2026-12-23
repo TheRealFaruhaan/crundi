@@ -5,7 +5,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { genId, MANAGER_ID, PERMISSION_PRESETS, branchesOf, branchTree, shownName, shownPersona, shownLabel } from '../../../src/factory-model.js';
 import { makeManager, unmakeManager, cannotUnmanage, modelOptions, isManagerNode, departments, homeOf, finishTargets, finishWords, stepName, teamGroups, palettePeople, freeSpot } from './convert.js';
-import { SkillText, RunsOnField } from './fields.jsx';
+import { SkillText, ListField, RunsOnField } from './fields.jsx';
 import { Icon } from './icons.jsx';
 import { PERSONAS } from './personas.js';
 import { cx, Btn, IB, Seg, Sect, Field, TextField, MenuField, SelectField, Pill, Alert, LRow, useMenu, PanelHead, copyJson } from './ui.jsx';
@@ -216,15 +216,15 @@ export function PersonPanel({ f, rosterId, ctx }) {
                 onChange={v => mutate(d => { const n = d.nodes.find(x => x.id === node.id); if (n) n.runsOn = v.slice(0, 80); }, 'nro:' + node.id)} />
             )}
             <Field label="Pinned skills" hint="Comma separated. Same as naming them in the persona.">
-              <TextField value={(r.skills || []).join(', ')} placeholder="frontend-design, run" onChange={v => set(e => { e.skills = v.split(',').map(x => x.trim().replace(/^\//, '')).filter(Boolean); }, 'rs:' + r.id)} />
+              <ListField slash value={r.skills} placeholder="frontend-design, run" onChange={v => set(e => { e.skills = v; }, 'rs:' + r.id)} />
             </Field>
             {!isDirector && (
               <>
                 <Field label="Always allowed (this person only)" hint="Claude Code rules, comma separated, e.g. Bash(npm test:*)">
-                  <TextField mono value={r.tools.allow.join(', ')} onChange={v => set(e => { e.tools.allow = v.split(',').map(x => x.trim()).filter(Boolean); }, 'ta:' + r.id)} />
+                  <ListField mono value={r.tools.allow} onChange={v => set(e => { e.tools.allow = v; }, 'ta:' + r.id)} />
                 </Field>
                 <Field label="Never allowed">
-                  <TextField mono value={r.tools.deny.join(', ')} onChange={v => set(e => { e.tools.deny = v.split(',').map(x => x.trim()).filter(Boolean); }, 'td:' + r.id)} />
+                  <ListField mono value={r.tools.deny} onChange={v => set(e => { e.tools.deny = v; }, 'td:' + r.id)} />
                 </Field>
               </>
             )}

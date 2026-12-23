@@ -68,6 +68,10 @@
 .crv-admin[hidden] { display: none; }
 .crv-admin .ic { width: 14px; height: 14px; }
 .crv-admin:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Cru's voice off on this device: a quiet mark, the switch is in the menu. */
+.crv-voff { display: inline-flex; flex: none; color: var(--t3); }
+.crv-voff[hidden] { display: none; }
+.crv-voff .ic { width: 14px; height: 14px; }
 .crv-tip { display: none; position: absolute; top: 34px; right: 0; z-index: 30; width: 240px; padding: var(--s-2) 10px; border: 1px solid var(--line-2); border-radius: var(--r-ctl); background: var(--bg2); box-shadow: var(--shadow-float); color: var(--t1); font-size: 12px; line-height: 1.45; text-align: left; white-space: normal; }
 .crv-admin.is-tip .crv-tip { display: block; }
 @media (hover: hover) { .crv-admin:hover .crv-tip { display: block; } }
@@ -143,6 +147,11 @@
 .crv-detail[hidden] { display: none; }
 .crv-note { margin-top: var(--s-2); font-size: 12.5px; color: var(--t2); }
 .crv-note[hidden] { display: none; }
+/* A turn that was lost: Resend, under the note (the voice view) or beside it (the conversation). */
+.crv-again { display: flex; align-items: center; justify-content: center; gap: var(--s-2); margin-top: var(--s-2); }
+.crv-again[hidden] { display: none; }
+.crv-again > .crv-note { margin-top: 0; }
+.crv-msgs > .crv-again { justify-content: flex-start; margin-top: 0; }
 .crv-yesno { display: flex; align-items: center; justify-content: center; gap: var(--s-2); margin-top: var(--s-2); font-size: 12.5px; color: var(--t2); }
 .crv-yesno[hidden] { display: none; }
 .crv-hint { flex: none; padding: 10px 16px var(--s-2); font-size: 12px; color: var(--t3); text-align: center; }
