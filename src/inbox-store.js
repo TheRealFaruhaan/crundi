@@ -338,8 +338,8 @@ export function createInboxStore({ dataDir, now = () => Date.now(), maxItems = M
     return gone.length;
   }
 
-  /** Every thread, newest activity first. */
-  function threads() {
+  /** Every thread, newest activity first. nameOf(alias): a project's name, for the words (its alias stays in `project`). */
+  function threads(nameOf = (a) => a) {
     const by = new Map();
     for (const it of load()) {   // newest first, so the first seen is the last
       const key = it.thread || threadOf(it);
@@ -362,8 +362,8 @@ export function createInboxStore({ dataDir, now = () => Date.now(), maxItems = M
     for (const t of by.values()) {
       if (t.kind === 'cru') { t.title = 'Cru'; t.subtitle = 'Reports on the chats Cru follows'; t.chatId = ''; }
       else if (t.kind === 'system') { t.title = 'Crundi'; t.subtitle = 'Updates from Crundi itself'; }
-      else if (t.kind === 'project') { t.project = t.project || t.key.slice('project:'.length); t.title = t.project; t.subtitle = 'Project'; t.chatId = ''; }
-      else { t.title = t.title || 'Chat'; t.subtitle = t.project; }
+      else if (t.kind === 'project') { t.project = t.project || t.key.slice('project:'.length); t.title = nameOf(t.project) || t.project; t.subtitle = 'Project'; t.chatId = ''; }
+      else { t.title = t.title || 'Chat'; t.subtitle = nameOf(t.project) || t.project; }
     }
     return [...by.values()];
   }

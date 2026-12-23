@@ -205,6 +205,23 @@
 .shl-mk--ok { color: var(--ok); }
 .shl-mk--svc .ds-mono { font-size: 12px; color: var(--t3); }
 
+/* ─── What is said over every tab ───────────────────────────────────────── */
+/* Kid mode's card and "A backup is due" have a place of their own between the tab bar and the page: they never lie over a
+   control. Empty it is not there, and neither is a card while the Settings page that says the same is open. */
+.shl-notices { flex: none; min-width: 0; padding: 0 var(--s-3); container: shl-notices / inline-size; }
+.shl-notices > .kid-card, .shl-notices > .st-due { margin-top: var(--s-2); margin-bottom: var(--s-2); }
+.shl-notices[data-page="kid"] > .kid-card, .shl-notices[data-page="backup"] > .st-due { display: none; }
+/* Where there is room the kid mode card is one line: what, how long, its buttons, the fold; a question or a refusal has a line of its own. */
+@container shl-notices (min-width: 720px) {
+  .shl-notices > .kid-card { max-width: 720px; }
+  .shl-notices > .kid-card > .kid-box:not([hidden]) { flex-flow: row wrap; align-items: center; padding: var(--s-2) var(--s-2) var(--s-2) var(--s-3); }
+  .shl-notices > .kid-card .kid-top { display: contents; }
+  .shl-notices > .kid-card .kid-name { flex: none; }
+  .shl-notices > .kid-card .kid-line { flex: 1 1 0; min-width: 160px; }
+  .shl-notices > .kid-card .kid-top > .ds-ib { order: 1; }
+  .shl-notices > .kid-card .kid-ask, .shl-notices > .kid-card .kid-err { order: 2; flex: 1 0 100%; }
+}
+
 /* ─── Tabs (3.5) ────────────────────────────────────────────────────────── */
 
 .shl-tabs {

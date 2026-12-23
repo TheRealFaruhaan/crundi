@@ -421,6 +421,46 @@
    "body": "Its commits are in dev",
    "confirm": "Delete both"
   },
+  "deleteBranch-remote-other": {
+   "ask": "deleteBranch",
+   "example": {
+    "name": "feature/x",
+    "current": "main",
+    "commits": 0,
+    "remote": "origin",
+    "remoteName": "dev"
+   },
+   "note": "",
+   "title": "Delete feature/x here and dev on origin?",
+   "body": "Its commits are in main. Everyone who uses origin loses dev, the branch it follows.",
+   "confirm": "Delete both"
+  },
+  "movedBranch": {
+   "ask": "movedBranch",
+   "example": {
+    "act": "cherry-pick",
+    "was": "dev",
+    "now": "main",
+    "commits": 2
+   },
+   "note": "",
+   "title": "Cherry-pick 2 commits on main?",
+   "body": "You asked on dev, and main is checked out now",
+   "confirm": "Cherry-pick"
+  },
+  "movedBranch-revert": {
+   "ask": "movedBranch",
+   "example": {
+    "act": "revert",
+    "was": "dev",
+    "now": null,
+    "short": "3f2a1c9"
+   },
+   "note": "",
+   "title": "Revert 3f2a1c9 on no branch?",
+   "body": "You asked on dev, and a commit without a branch is checked out now",
+   "confirm": "Revert"
+  },
   "deleteRemoteBranch": {
    "ask": "deleteRemoteBranch",
    "example": {

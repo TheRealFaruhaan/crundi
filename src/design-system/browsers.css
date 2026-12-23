@@ -6,7 +6,7 @@
 .br-bar { gap: var(--s-2); padding: 0 var(--s-3) 0 var(--s-4); }
 .br-bar__url { flex: 1 1 200px; min-width: 0; }
 .br-bar__on { flex: 0 0 140px; }
-.br-bar__dev { flex: 0 0 200px; }
+.br-bar__dev { flex: 0 0 256px; } /* its list is as wide as it is: the longest name and size on one line */
 .br-bar > .ds-btn { flex: none; }
 @container ds-view (max-width: 699px) {
   .br-bar { flex-wrap: wrap; height: auto; padding: var(--s-2) var(--s-3) var(--s-2) var(--s-4); }

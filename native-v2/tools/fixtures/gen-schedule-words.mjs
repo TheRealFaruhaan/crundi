@@ -54,9 +54,9 @@ const CASES = [
   ['whenWords', 'Sunday comes last', { w: days([0, 1]) }],
   ['whenWords', 'out of range, twice, not numbers', { w: days(['1', 1, 7, -1, 'x', null, 2, true]) }],
   ['whenWords', 'null is Sunday', { w: days([null]) }],
-  ['whenWords', 'a fraction alone has no name', { w: days([1.5]) }],
-  ['whenWords', 'a fraction among days is left out of the names', { w: days([1.5, 2]) }],
-  ['whenWords', 'seven with a fraction is every day', { w: days([0, 1, 2, 3, 4, 5, 0.5]) }],
+  ['whenWords', 'a fraction alone is no day', { w: days([1.5]) }],
+  ['whenWords', 'a fraction among days is left out', { w: days([1.5, 2]) }],
+  ['whenWords', 'six and a fraction are not every day', { w: days([0, 1, 2, 3, 4, 5, 0.5]) }],
   ['whenWords', 'a time that is a number', { w: days([1], 900) }],
   ['whenWords', 'a recurring date is not read', { w: { mode: 'recurring', time: '09:00', date: '2020-01-01', days: [2] } }],
 
@@ -159,6 +159,15 @@ if (process.env.GEN_ZONE) {
     labels: LABELS,
     cases: CASES.map((c, k) => ({ ...c, expect: runs[0][k] })),
   };
-  writeFileSync(path.join(ROOT, 'scripts/fixtures/schedule-words.json'), JSON.stringify(out, null, 1) + '\n');
-  console.log(`schedule-words.json: ${CASES.length} cases`);
+  const file = path.join(ROOT, 'scripts/fixtures/schedule-words.json'), text = JSON.stringify(out, null, 1) + '\n';
+  // --check (scripts/test-tab-words.mjs): nothing is written; the rows that are no longer what the web says, and exit 1.
+  if (process.argv.includes('--check')) {
+    const had = JSON.parse(readFileSync(file, 'utf8')), now = JSON.parse(text);
+    const off = now.cases.filter((c, i) => JSON.stringify(c) !== JSON.stringify(had.cases[i])).map((c) => `${c.fn || ''} ${c.name}: ${JSON.stringify(c.expect)}`);
+    if (had.cases.length !== now.cases.length) off.push(`${had.cases.length} cases in the file, ${now.cases.length} here`);
+    if (off.length) { console.error(off.join('\n')); process.exitCode = 1; }
+  } else {
+    writeFileSync(file, text);
+    console.log(`schedule-words.json: ${CASES.length} cases`);
+  }
 }

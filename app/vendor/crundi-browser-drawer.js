@@ -326,6 +326,8 @@
     }
 
     // ─── Homepool (the PC browser key; the server's /api/homepool/browser) ───
+    /** A project by its name; its alias where the page does not know it. */
+    function pname(alias) { var p = ((host.projects && host.projects()) || []).filter(function (x) { return x.alias === alias; })[0]; return (p && p.name) || alias || ''; }
     var hp = null;            // { key, networks: [{id, name, exit, refusal, selfNode}], available, chats, projects } or null
     var hpTimer = null, hpDevice = '';
     function hpNet(n) { var id = String(n).slice(3); return hp && hp.networks ? hp.networks.find(function (x) { return x.id === id; }) || null : null; }
@@ -386,8 +388,8 @@
         var rows = (hp.networks || []).map(function (n) {
           return line(esc(n.name), '', '<span class="' + (n.exit ? 'brd-ok' : 'brd-bad') + '">' + esc(exitText('hp:' + n.id)) + '</span>');
         }).join('');
-        var chats = (hp.chats || []).map(function (c) { return line(esc(c.title || 'Chat ' + c.id.slice(0, 8)), c.project, btn('data-hprm-chat="' + esc(c.id) + '"', 'Remove', 'ds-btn--sm')); }).join('')
-          + (hp.projects || []).map(function (p) { return line('Every chat of ' + esc(p), '', btn('data-hprm-proj="' + esc(p) + '"', 'Remove', 'ds-btn--sm')); }).join('');
+        var chats = (hp.chats || []).map(function (c) { return line(esc(c.title || 'Chat ' + c.id.slice(0, 8)), pname(c.project), btn('data-hprm-chat="' + esc(c.id) + '"', 'Remove', 'ds-btn--sm')); }).join('')
+          + (hp.projects || []).map(function (p) { return line('Every chat of ' + esc(pname(p)), '', btn('data-hprm-proj="' + esc(p) + '"', 'Remove', 'ds-btn--sm')); }).join('');
         openPanel('hp', 'Homepool for this browser',
           check('data-hpon' + (k.enabled !== false ? ' checked' : ''), 'PC browser key on', hp.refusal || 'Off: homepool tabs stop loading at once', hp.refusal ? 'brd-bad' : '')
           + head('Exits now', 'each network keeps one line, so its tabs keep one address') + (rows ? card(rows) : para('No networks.'))

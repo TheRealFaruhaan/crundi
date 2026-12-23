@@ -58,8 +58,8 @@
 .sch-cond__x { flex: none; margin-left: auto; }
 .sch-cond__e { flex: 1 0 100%; margin: 0; }
 
-/* A refusal from the server stands over the foot. */
-.sch-refusal { flex: none; padding: var(--s-2) max(var(--s-4), calc((100% - 720px) / 2)) 0; }
+/* A refusal from the server is a row of its own over the foot: the form above gives it the room and moves up by it. */
+.sch-refusal { box-sizing: border-box; flex: none; padding: var(--s-2) max(var(--s-4), calc((100% - 720px) / 2)); border-top: 1px solid var(--line); }
 
 @media (max-width: 640px) {
   .sch-list > .ds-empty { padding: var(--s-8) var(--s-4); }
@@ -85,5 +85,5 @@
   .sch-filter { flex-basis: 160px; }
   .sch-cond__t { flex-basis: 100%; }
   .sch-cond__c > .ds-field--select, .sch-num.ds-field--32 { height: 40px; }
-  .sch-refusal { padding: var(--s-2) var(--s-3) 0; }
+  .sch-refusal { padding: var(--s-2) var(--s-3); }
 }

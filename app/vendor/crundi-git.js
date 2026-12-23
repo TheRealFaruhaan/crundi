@@ -881,8 +881,8 @@
       infoBehind: function (repo) { repo = repo || ''; var r = S.list && S.list.repos.filter(function (x) { return x.repo === repo; })[0]; return !!r && S.infoRev[repo] !== r.rev; },
       refs: function (repo) { return needGraph('/api/git/refs', repo); },
       stashes: function (repo) { return needGraph('/api/git/stash', repo); },
-      show: function (repo, hash) {
-        if (caps().graph) return get('/api/git/show', addr(repo, { hash: hash, parts: 1 }));
+      show: function (repo, hash, against) {
+        if (caps().graph) return get('/api/git/show', addr(repo, { hash: hash, parts: 1, against: against || undefined }));
         if (repo && !caps().repos) return Promise.resolve({ ok: false, code: 'unsupported-server', error: OLDER });
         return get('/api/git/show', addr(repo, { hash: hash }));
       },
@@ -1189,7 +1189,7 @@
         { i: 'cloud', t: 'Upstream…', v: onPhone() ? '' : up, d: onPhone() && up ? up : '', off: !g || rem === '' || !!wt, why: gw || (rem === '' ? 'This repository has no remote' : wtWhy), run: function () { V.go('upstream', r.name, up); } },
         { i: 'copy', t: 'Copy the name', run: function () { V.go('copy', r.name, 'Copied the name'); } },
         '-',
-        { i: 'trash', t: 'Delete…', danger: true, off: here || !!wt || !g, why: here ? 'This is the branch you are on' : wtWhy || gw, run: function () { V.go('deleteBranch', r.name, up ? up.split('/')[0] : ''); } },
+        { i: 'trash', t: 'Delete…', danger: true, off: here || !!wt || !g, why: here ? 'This is the branch you are on' : wtWhy || gw, run: function () { V.go('deleteBranch', r.name, up ? up.split('/')[0] : '', up ? up.split('/').slice(1).join('/') : ''); } },
       ].filter(Boolean);
     },
     remote: function (r, V) {
@@ -1918,7 +1918,7 @@
         var text = !d.binary && !d.submodule;
         var whole = CrundiDiffPrefs().whole;
         // '+ Stage file' (or '− Unstage file'), then Discard… (the danger last).
-        var tools = ro(s) ? '' : s.staged ? btn('Unstage file', { icon: 'minus', gt: 'd-unstage' }) : btn('Stage file', { icon: 'plus', gt: 'd-stage' }) + (col ? '' : btn('Discard…', { kind: 'ghost danger', icon: 'rotate-ccw', gt: 'd-discard' }));
+        var tools = ro(s) ? '' : s.staged ? btn('Unstage file', { icon: 'minus', gt: 'd-unstage', cls: 'gt-dh__s', title: 'Unstage file' }) : btn('Stage file', { icon: 'plus', gt: 'd-stage', cls: 'gt-dh__s', title: 'Stage file' }) + (col ? '' : btn('Discard…', { kind: 'ghost danger', icon: 'rotate-ccw', gt: 'd-discard', cls: 'gt-dh__x', title: 'Discard…' }));
         var hist = !col && !U.tool && !ro(s) && !o.win && st.caps().graph;
         if (o.narrow) {
           put(head, ib('arrow-left', 'Back', { gt: 'back', cls: 'gt-back' }) + '<span class="gt-top__t"><b>' + esc(baseName(s.file)) + '</b><span>' + esc(s.from ? 'was ' + s.from : dirOf(s.file)) + '</span></span>' + nav + ib('more', 'More', { gt: 'd-more', popup: 'menu' }));
@@ -1934,13 +1934,13 @@
         // In a window its title already names the file: the head has its folder and its counts only.
         put(head, (o.win ? '' : '<span class="gt-dh__n">' + esc(baseName(s.file)) + '</span>') + '<span class="gt-dh__d">' + esc(s.from ? 'was ' + s.from : dirOf(s.file)) + '</span>' + plus(d.add, d.del) + '<span class="ds-bar__sp"></span>' + nav
           + (text && canSplit ? seg([['Side by side', '', mode === 'split', 'split'], ['Unified', '', mode !== 'split', 'unified']], { gt: 'd-mode', label: 'Layout' }) : '')
-          + (text ? ib('file-text', whole ? 'Show the changed parts' : 'Show the whole file', { gt: 'd-whole', on: whole }) : '')
-          + (hist ? ib('history', 'File history', { gt: 'd-history', off: s.status === 'untracked', title: s.status === 'untracked' ? 'Git has no history for a new file yet' : 'File history' })
-            + ib('user', 'Blame', { gt: 'd-blame', off: s.status === 'untracked' || s.status === 'deleted', title: s.status === 'untracked' ? 'Git has no history for a new file yet' : s.status === 'deleted' ? 'The file is deleted' : 'Blame' }) : '')
-          + (typeof ctx.openFile === 'function' && !ro(s) && s.status !== 'deleted' ? ib('file', 'Open the file', { gt: 'd-open' }) : '')
+          + (text ? ib('file-text', whole ? 'Show the changed parts' : 'Show the whole file', { gt: 'd-whole', on: whole, cls: 'gt-dh__w' }) : '')
+          + (hist ? ib('history', 'File history', { gt: 'd-history', cls: 'gt-dh__w', off: s.status === 'untracked', title: s.status === 'untracked' ? 'Git has no history for a new file yet' : 'File history' })
+            + ib('user', 'Blame', { gt: 'd-blame', cls: 'gt-dh__w', off: s.status === 'untracked' || s.status === 'deleted', title: s.status === 'untracked' ? 'Git has no history for a new file yet' : s.status === 'deleted' ? 'The file is deleted' : 'Blame' }) : '')
+          + (typeof ctx.openFile === 'function' && !ro(s) && s.status !== 'deleted' ? ib('file', 'Open the file', { gt: 'd-open', cls: 'gt-dh__w' }) : '')
           + (typeof ctx.openWindow === 'function' && !o.win ? ib('window', 'Open in a window', { gt: 'd-window' }) : '')
           + (o.full !== false ? ib('maximize', U.full ? 'Back beside the list' : 'Full screen', { gt: 'd-full', on: U.full }) : '')
-          + tools);
+          + ib('more', 'More', { gt: 'd-more', cls: 'gt-dh__m', popup: 'menu' }) + tools);
         // Full screen in or out by its button or Esc: the focus is on the button again once the new pane's head is drawn.
         if (U.fullFocus && !o.win) { var fb = head.querySelector('[data-gt="d-full"]'); if (fb) { U.fullFocus = false; try { fb.focus({ preventScroll: true }); } catch (e) { fb.focus(); } } }
       }
@@ -2335,6 +2335,7 @@
         if (!a || !a.ok) { put(top, notLoaded('the commit', a, 'c-reload')); return; }
         Dt.data = a.commit || a;
         Dt.parent = 0;
+        Dt.files = null;
         paint();
         if (!o.narrow && Dt.data.files && Dt.data.files.length && !U.dfile) U.dfile = { file: Dt.data.files[0].file, from: Dt.data.files[0].from, status: Dt.data.files[0].status };
         if (!o.narrow) showFile();
@@ -2366,6 +2367,28 @@
         if (narrow) { put(top, h); return; }
         put(top, h);
       }
+      // A merge against its other parent: its files are that parent's own (they were the first's whichever was chosen).
+      async function against(i) {
+        var c = Dt.data, p = (c.parents || [])[i], gen = ++Dt.gen;
+        Dt.parent = i;
+        if (!Dt.files) Dt.files = { 0: { files: c.files, more: c.more } };
+        paint();
+        if (!Dt.files[i]) {
+          var a = await st.show(U.repo, c.hash, p), got = a && a.ok && a.commit;
+          // A server that does not know `against` answers with the first parent's: the compare of the two has them.
+          if (got && got.against !== p) { a = await st.compare(U.repo, p, c.hash); got = a && a.ok ? { files: a.files || [], more: Math.max(0, (a.filesCount || 0) - (a.files || []).length) } : null; }
+          if (gen !== Dt.gen || Dt.dead) return;
+          if (!got) { Dt.parent = 0; paint(); toast((a && a.error) || 'Could not read the files', 'error'); return; }
+          Dt.files[i] = { files: got.files || [], more: got.more || 0 };
+        }
+        c.files = Dt.files[i].files;
+        c.more = Dt.files[i].more;
+        // The open file stays open when that side changed it too; else the first of its list, as when the commit opened.
+        var f = U.dfile && c.files.filter(function (x) { return x.file === U.dfile.file; })[0] || c.files[0];
+        if (!o.narrow) U.dfile = f ? { file: f.file, from: f.from, status: f.status } : null;
+        paint();
+        if (!o.narrow) showFile();
+      }
       function ofFor() {
         var s = cur(), c = Dt.data;
         if (s.kind === 'stash') return 'stash:' + s.hash;
@@ -2373,7 +2396,7 @@
         return 'commit:' + s.hash + p;
       }
       async function showFile() {
-        if (!U.dfile) return;
+        if (!U.dfile) { if (dview) { dview.destroy(); dview = null; } if (dh) { dh.remove(); dh = null; } return; }
         if (!dh) {
           dh = made('div', 'gt-dhost');
           host.appendChild(dh);
@@ -2410,7 +2433,7 @@
         if (g === 'c-copy') go('copy', c.hash, 'Copied the hash');
         else if (g === 'c-parent') openCommit(t.getAttribute('data-h'));
         else if (g === 'c-reload') { Dt.key = ''; Dt.show(); }
-        else if (g === 'c-against') { Dt.parent = +t.getAttribute('data-v') || 0; paint(); if (!o.narrow) showFile(); else if (U.screen === 'cdiff') draw(); }
+        else if (g === 'c-against') against(+t.getAttribute('data-v') || 0);
         else if (g === 'c-file') {
           var f = (c.files || [])[+t.getAttribute('data-i')];
           if (!f) return;
@@ -3331,7 +3354,8 @@
       // The repository is taken once: one changed while the preview loads does not get this merge (F41), and its Try
       // again asks the same one (F186).
       var repo = at != null ? at : U.repo, pj = st.state.project, name = label || ref, here = branchOf(entry(repo)) || 'HEAD', b = into || here;
-      var argsFor = function (t) { return t && t !== here ? { ref: ref, into: t } : { ref: ref }; };
+      // Which branch it goes into is always said: another one checked out meanwhile does not take the merge.
+      var argsFor = function (t) { return t && t !== 'HEAD' ? { ref: ref, into: t } : { ref: ref }; };
       if (!U.refs[repo]) await loadRefs(repo);
       var p = await st.preview(repo, 'merge', argsFor(b));
       if (pj !== st.state.project) return;
@@ -3404,18 +3428,19 @@
       if (graph) for (var i = 0; graph.row(i); i++) if (graph.row(i).hash === hash) { r = graph.row(i); break; }
       return r;
     }
+    // `on`: the branch they were asked on. Another one checked out meanwhile: the server asks again, saying so.
     async function cherryPickFlow(hashes) {
       hashes = (hashes || []).slice();
       // Oldest first, as they were made: the graph lists them newest first.
       if (graph && hashes.length > 1) hashes.sort(function (a, b) { return graph.indexOf(b) - graph.indexOf(a); });
-      var args = { hashes: hashes }, repo = U.repo;
+      var repo = U.repo, args = { hashes: hashes, on: branchOf(entry(repo)) || '' };
       var one = hashes.length === 1 ? rowOf(hashes[0]) : null;
       if (one && (one.parents || []).length > 1) { var side = await sideOf(one, 'Cherry-pick'); if (!side) return; args.parent = side; }
       var a = await doAct('cherry-pick', args, { repo: repo, busy: 'cherry-pick:' + repo });
       if (a && (a.ok || a.code === 'conflict')) { U.picks = []; if (graph) graph.update(); }
     }
     async function revertFlow(c) {
-      var args = { hash: c.hash }, repo = U.repo;
+      var repo = U.repo, args = { hash: c.hash, on: branchOf(entry(repo)) || '' };
       if ((c.parents || []).length > 1) { var side = await sideOf(c, 'Revert'); if (!side) return; args.parent = side; }
       doAct('revert', args, { repo: repo, busy: 'revert:' + repo });
     }
@@ -3428,12 +3453,12 @@
           onPick: function (v) { change({ mode: v }); } });
       } });
     }
-    /** Delete a branch or a tag; `rem` is the remote that has it too: the question then offers "On origin too". */
-    function deleteFlow(act, name, rem) {
+    /** Delete a branch or a tag; `rem` is the remote that has it too: the question then offers "On origin too", or, where it has another name there (`other`), "dev on origin too". */
+    function deleteFlow(act, name, rem, other) {
       return doAct(act, { name: name }, rem ? { choice: function (change) {
         var l = document.createElement('label');
         l.className = 'ds-check';
-        l.innerHTML = '<input class="ds-check__input" type="checkbox" name="remote"><span class="ds-check__box">' + ic('check') + '</span><span class="ds-check__t">' + esc('On ' + rem + ' too') + '</span>';
+        l.innerHTML = '<input class="ds-check__input" type="checkbox" name="remote"><span class="ds-check__box">' + ic('check') + '</span><span class="ds-check__t">' + esc((other && other !== name ? other + ' on ' : 'On ') + rem + ' too') + '</span>';
         l.querySelector('input').addEventListener('change', function (e) { change({ remote: e.target.checked || undefined }); });
         return l;
       } } : {});
@@ -3466,8 +3491,11 @@
       (r.remotes || []).forEach(function (x) { (x.branches || []).forEach(function (b) { opts.push([b.name, b.name]); }); });
       if (!opts.length) { failed({ error: 'This repository has no remote', code: 'no-remote' }, null, repo); return; }
       opts.push(['', 'None', 'It follows no remote branch']);
+      // Not on the remote yet: None, never the list's first (another branch's). One it follows that is gone there stays, and says so.
+      var has = function (n) { return opts.some(function (x) { return x[0] === n; }); }, guess = r.remotes[0] ? r.remotes[0].name + '/' + name : '';
+      if (cur && !has(cur)) opts.unshift([cur, cur + ', no longer there']);
       var v = await form({ title: 'Upstream of ' + name, okLabel: 'Save', okIcon: 'cloud',
-        fields: [{ name: 'upstream', label: 'It follows', kind: 'select', value: cur || (r.remotes[0] ? r.remotes[0].name + '/' + name : ''), options: opts, desc: 'Pull takes from it and Push sends to it; ahead and behind count against it' }] });
+        fields: [{ name: 'upstream', label: 'It follows', kind: 'select', value: cur || (has(guess) ? guess : ''), options: opts, desc: 'Pull takes from it and Push sends to it; ahead and behind count against it' }] });
       if (v && pj === st.state.project && (v.upstream || '') !== (cur || '')) doAct('upstream', { name: name, upstream: v.upstream || null }, { repo: repo });
     }
     // Push to… (the push choices): the remote when there are several, which branch, tracking it there, the tags, force.
@@ -3754,7 +3782,7 @@
         case 'openConflict': { var cfile = a[0].file; U.sel = { kind: 'conflict', file: cfile }; U.view = 'changes'; if (!wide()) U.screen = 'conflict'; readConflicts(U.repo); draw(); return; }
         case 'rename': renameBranch(a[0]); return;
         case 'upstream': upstreamFlow(a[0], a[1]); return;
-        case 'deleteBranch': deleteFlow('branch-delete', a[0], a[1]); return;
+        case 'deleteBranch': deleteFlow('branch-delete', a[0], a[1], a[2]); return;
         case 'deleteRemote': doAct('remote-branch-delete', { name: a[0] }); return;
         case 'pushTo': pushTo(); return;
         case 'tags': tagsMenu(); return;

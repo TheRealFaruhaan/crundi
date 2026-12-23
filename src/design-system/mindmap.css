@@ -14,11 +14,11 @@
 .mm-narrow { display: none; }
 /* How many ideas are hidden: in the bar's meta where the bar has room (1000 and up), else the line under it. */
 .mm-hid { display: none; align-items: center; flex: none; gap: var(--s-2); }
+.mm-note { box-sizing: border-box; display: flex; align-items: center; flex: none; gap: var(--s-2); height: 36px; padding: 0 var(--s-3) 0 var(--s-4); border-bottom: 1px solid var(--line); font-size: 12px; color: var(--t2); }
 @container ds-view (min-width: 1000px) {
   .mm-hid:not([hidden]) { display: inline-flex; }
   .mm-note { display: none; }
 }
-.mm-note { box-sizing: border-box; display: flex; align-items: center; flex: none; gap: var(--s-2); height: 36px; padding: 0 var(--s-3) 0 var(--s-4); border-bottom: 1px solid var(--line); font-size: 12px; color: var(--t2); }
 .mm-fail { flex: none; margin: var(--s-2) var(--s-3); }
 .mm-note__t { font-variant-numeric: tabular-nums; }
 

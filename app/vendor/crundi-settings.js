@@ -8,7 +8,8 @@
  *   CrundiSettings.mount(el, ctx) -> { show(), open(id), back(), event(type, data), page (the open page's id) }
  *     ctx: apiFetch, toast(text, kind), role(), caps() (a promise of the server's list, or null), project() (the open one),
  *     updates: { get(), on(fn), api } (the PC app's own), newlineKey: { get(), set(v) }, clearSession(), whatsNew(),
- *     chatDefaults(fresh), chatDefaultsChanged(), pushSubscribe(), oauth: { desktop }, kid: { started(d) }
+ *     chatDefaults(fresh), chatDefaultsChanged(), pushSubscribe(), oauth: { desktop }, kid: { started(d), note(host) -> undo }
+ *     (kid mode's card, in the page), paged(id): the page open now, '' for the list
  *   CrundiSettings.add({ id, group, title, icon, when(x), sub(x), render(p) })   a page; `when` and `sub` read what the list
  *     knows: { caps, role, desktop, server, claude, kid }. `sub` is the row's second line, given only when it is news.
  *   render(p): p.col (the page's column), p.tools (the bar's right), p.kit (below), p.load(ask, draw, what), p.foot(buttons),
@@ -244,6 +245,7 @@
       });
       var u = know.server, news = u && u.available && !u.blocker && !u.applying ? 'Crundi ' + u.latest + ' is available' : '';
       if (listEl.__news) swap(listEl.__news, news, function () { return news ? DS().notice({ tone: 'info', icon: 'download', text: news, action: { label: 'Open', onClick: function () { open('server'); } } }) : null; });
+      if (ctx.paged) ctx.paged(view ? view.page : '');
     }
 
     function leave() {

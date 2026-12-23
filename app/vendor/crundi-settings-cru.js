@@ -241,7 +241,7 @@
         all.forEach(function (x) {
           async function act(action) { wakes(A.ok(await A.post('/api/voice/wakeups', { id: x.id, action: action }))); }
           var t = toggle(!!x.enabled, function (on) { return act(on ? 'enable' : 'disable'); });
-          c.appendChild(row({ label: x.name, clip: true, desc: [x.summary, x.purpose, 'Last woke Cru ' + (x.lastFiredAt ? K.at(x.lastFiredAt) : 'never') + (x.fires ? ', ' + x.fires + ' in all' : '') + '. Made by ' + (x.createdBy === 'owner' ? 'you.' : 'Cru.')].filter(Boolean).join(' · '), control: K.group([
+          c.appendChild(row({ label: x.name, desc: [x.summary, x.purpose, 'Last woke Cru ' + (x.lastFiredAt ? K.at(x.lastFiredAt) : 'never') + (x.fires ? ', ' + x.fires + ' in all' : '') + '. Made by ' + (x.createdBy === 'owner' ? 'you.' : 'Cru.')].filter(Boolean).join(' · '), control: K.group([
             x.builtin ? null : tool('trash', 'Delete ' + x.name, function () { DS().ask({ title: 'Delete ' + x.name + '?', body: 'Cru can make it again if you ask.', confirm: 'Delete', danger: true }, { icon: 'trash', onOk: function () { return act('delete'); } }); }), t], t) }));
         });
         return [DS().sect({ title: 'Tickers and triggers' }), all.length ? c : DS().empty({ icon: 'zap', title: 'Nothing wakes Cru by itself', body: 'Try: Cru, wake me with a briefing at half seven on weekdays.' }),
@@ -539,7 +539,13 @@
       function draw(k, s, games, friend) {
         var save = saver(p), col = p.col, on = !!k.on;
         p.on('voice-kid', function (d) { if (d && !!d.on !== on) p.again(); });
-        if (on) col.appendChild(DS().notice({ tone: 'warn', icon: 'smile', text: 'Kid mode is on' + (k.since ? ' since ' + K.at(k.since) : '') + '. On its own screen only the PIN ends it. The card at the top can pause it, add time or end it.' }));
+        if (on) {
+          // The card over the tabs stands here instead while this page is open (.shl-notices): said once, with its buttons.
+          var host = h('div', 'st-stack st-kid'), off = p.ctx.kid && p.ctx.kid.note ? p.ctx.kid.note(host) : null;
+          if (off) p.leave(off);
+          host.appendChild(host.firstChild ? words((k.since ? 'Since ' + K.at(k.since) + '. ' : '') + 'On its own screen only the PIN ends it.') : DS().notice({ tone: 'warn', icon: 'smile', text: 'Kid mode is on' + (k.since ? ' since ' + K.at(k.since) : '') + '. On its own screen only the PIN ends it.' }));
+          col.appendChild(host);
+        }
         var start = row({ label: 'Start kid mode here', desc: k.pinSet ? '' : 'Set a PIN first: it is the only way out.', control: btn('Start', async function () {
           try { p.ctx.kid.started(A.ok(await A.post('/api/voice/kid/start', { by: 'settings' }))); } catch (err) { start.setError(why(err)); }
         }, { primary: true }) });
@@ -680,14 +686,14 @@
           pin.setOff(kid);
           pin.setDesc(kid ? 'Kid mode is on: end it to change the PIN' : 'Opens the PC lock and ends kid mode');
           if (!st) return;
-          st.setDesc(!has ? 'Set a PIN first' : !lock.on ? 'Unlocked' : lock.mode === 'visible' ? 'Locked, screen visible' : 'Locked');
+          st.setDesc(!has ? 'Set a PIN first' : !lock.on ? 'Unlocked' : 'Locked' + (lock.since ? ' since ' + K.at(lock.since) : '') + (lock.mode === 'visible' ? ', screen visible' : ''));
           now.say(lock.on ? 'Unlock' : 'Lock now');
           st.setOff(!has && !lock.on);
           st.auto.setOff(!has);
           auto.set(!!lock.auto.on); after.put(lock.auto.minutes); as.put(lock.auto.mode || 'full');
           ra.hidden = rs.hidden = !lock.auto.on || !has;
         }
-        async function start(mode) { st.setError(''); try { lock = Object.assign(lock, A.ok(await A.post('/api/lock/start', { mode: mode, by: 'settings' }))); paint(); } catch (err) { st.setError(why(err)); } }
+        async function start(mode) { st.setError(''); try { lock = Object.assign(lock, { since: 0 }, A.ok(await A.post('/api/lock/start', { mode: mode, by: 'settings' }))); paint(); } catch (err) { st.setError(why(err)); } }
         async function end() { st.setError(''); try { A.ok(await A.post('/api/lock/end', {})); lock.on = false; paint(); } catch (err) { st.setError(why(err)); } }
         function ask() {
           return DS().form({ title: has ? 'Change the PIN' : 'Set a PIN', okLabel: has ? 'Change' : 'Set', required: 'pin', fields: [{ name: 'pin', kind: 'secret', numeric: true, max: 8, label: has ? 'New PIN' : 'PIN', autocomplete: 'new-password', desc: '4 to 8 digits. Five wrong tries lock it for a minute, then longer.', check: function (v) { return /^[0-9]{4,8}$/.test(v) ? '' : '4 to 8 digits'; } }],

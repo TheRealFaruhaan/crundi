@@ -173,11 +173,15 @@ export const ASK = {
       confirm: 'Reset',
     };
   },
-  /** name, current, commits (only on it), remote */
-  /** name, current (the branch checked out), commits (only on this one), keptOn (a ref that has them when current does not), remote */
-  deleteBranch: ({ name, current, commits = 0, remote, keptOn = null }) => {
+  /**
+   * name, current (the branch checked out), commits (only on this one), keptOn (a ref that has them when current does not),
+   * remote, remoteName (the branch there, when it is called something else: the one this branch follows)
+   */
+  deleteBranch: ({ name, current, commits = 0, remote, remoteName = null, keptOn = null }) => {
     const c = count(commits);
     const body = c ? `${plural(c, 'commit')} ${isAre(c)} only on this branch` : keptOn ? `Its commits stay on ${keptOn}` : `Its commits are in ${current || 'other branches'}`;
+    // The two are not one name: which one goes on the remote is said, in the title and again under it.
+    if (remote && remoteName && remoteName !== name) return { title: `Delete ${name} here and ${remoteName} on ${remote}?`, body: sentences([body, `Everyone who uses ${remote} loses ${remoteName}, the branch it follows`]), confirm: 'Delete both' };
     return remote
       ? { title: `Delete ${name} here and on ${remote}?`, body, confirm: 'Delete both' }
       : { title: `Delete ${name}?`, body, confirm: 'Delete' };
@@ -205,6 +209,12 @@ export const ASK = {
       body: c ? `${plural(c, 'commit')} on ${remote} ${isAre(c)} not in your branch and ${isAre(c)} lost for everyone` : `Nothing on ${remote} is lost`,
       confirm: 'Force push',
     };
+  },
+  /** act (cherry-pick or revert), was (the branch it was asked on), now (the one checked out; null: none), commits, short */
+  movedBranch: ({ act, was, now, commits = 1, short }) => {
+    const here = now || 'a commit without a branch';
+    const what = act === 'revert' ? `Revert ${short}` : count(commits) === 1 && short ? `Cherry-pick ${short}` : `Cherry-pick ${plural(count(commits), 'commit')}`;
+    return { title: `${what} on ${now || 'no branch'}?`, body: sentences([`You asked on ${was || 'a commit without a branch'}, and ${here} is checked out now`]), confirm: act === 'revert' ? 'Revert' : 'Cherry-pick' };
   },
   skip: ({ subject, own = 0 }) => ({ title: `Leave out ${quoteName(subject || 'this commit')}?`, body: own ? `Its changes are not carried over, and your own changes to ${plural(own, 'other file')} go back to the last commit as well` : 'Its changes are not carried over', confirm: 'Skip it' }),
   /** kind (an operation's kind), resolved (files already resolved) */
@@ -253,7 +263,7 @@ export const SAID = {
   checkout: ({ branch, short, detached }) => (detached ? `Checked out ${short}` : `Checked out ${branch}`),
   'branch-create': ({ name, checkout }) => (checkout ? `Made ${name} and checked it out` : `Made the branch ${name}`),
   'branch-rename': ({ name, to, upstream }) => (upstream ? `Renamed ${name} to ${to}. ${upstream} keeps its name` : `Renamed ${name} to ${to}`),
-  'branch-delete': ({ name, short, remote }) => `Deleted ${name}${remote ? ` here and on ${remote}` : ''} (it was at ${short})`,
+  'branch-delete': ({ name, short, remote, remoteName }) => `Deleted ${name}${!remote ? '' : remoteName && remoteName !== name ? ` here and ${remoteName} on ${remote}` : ` here and on ${remote}`} (it was at ${short})`,
   'remote-branch-delete': ({ name }) => `Deleted ${name}`,
   upstream: ({ branch, upstream }) => (upstream ? `${branch} now follows ${upstream}` : `${branch} no longer follows a remote branch`),
   merge: ({ outcome, source, target }) => (outcome === 'up-to-date' ? `${target} is already up to date`
@@ -433,6 +443,9 @@ export const EXAMPLES = {
     'deleteBranch-not-merged': ['deleteBranch', { name: 'feature/x', current: 'dev', commits: 3 }],
     'deleteBranch-kept': ['deleteBranch', { name: 'feature/x', current: 'dev', commits: 0, keptOn: 'origin/feature/x' }],
     'deleteBranch-remote': ['deleteBranch', { name: 'feature/x', current: 'dev', commits: 0, remote: 'origin' }],
+    'deleteBranch-remote-other': ['deleteBranch', { name: 'feature/x', current: 'main', commits: 0, remote: 'origin', remoteName: 'dev' }],
+    movedBranch: { act: 'cherry-pick', was: 'dev', now: 'main', commits: 2 },
+    'movedBranch-revert': ['movedBranch', { act: 'revert', was: 'dev', now: null, short: '3f2a1c9' }],
     deleteRemoteBranch: { name: 'feature/x', remote: 'origin' },
     deleteTag: { name: 'v1.2' },
     'deleteTag-remote': ['deleteTag', { name: 'v1.2', remote: 'origin' }],

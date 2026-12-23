@@ -108,6 +108,17 @@
 .gt-dh__n, .gt-sub > b { flex: none; font-weight: 500; }
 .gt-dh__d { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--t3); }
 .gt-sub { padding-left: var(--s-2); }
+/* The diff's head gives way by its own width (a small screen, a tiled window), so its last tool is always there: under
+   824 the view's tools are in "…" (which has them all), under 641 there is no room for two sides (CrundiDiff.WIDE),
+   under 584 Discard… is its icon and the folder is left out, under 440 Stage file is its icon too. Less its padding, 24. */
+.gt-dh { container: gt-dh / inline-size; }
+.gt-dh > .gt-dh__n { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gt-dh > .gt-dh__d { flex-shrink: 99; }
+.gt-dh__m { display: none; }
+@container gt-dh (max-width: 800px) { .gt-dh > .gt-dh__w { display: none; } .gt-dh > .gt-dh__m { display: inline-flex; } }
+@container gt-dh (max-width: 616px) { .gt-dh > .ds-seg { display: none; } }
+@container gt-dh (max-width: 560px) { .gt-dh > .gt-dh__n ~ .gt-dh__d, .gt-dh > .gt-dh__x > .gt-btn__l { display: none; } }
+@container gt-dh (max-width: 416px) { .gt-dh > .gt-dh__s > .gt-btn__l { display: none; } }
 .gt-nav { display: inline-flex; align-items: center; gap: var(--s-05); font-size: 12px; color: var(--t2); }
 .gt-dbody { flex: 1; min-height: 0; overflow: auto; scrollbar-width: none; background: var(--bg0); }
 .gt-dbody--pad { padding: var(--s-4); }
@@ -145,6 +156,8 @@
 .gt-gbar { display: flex; align-items: center; gap: var(--s-2); flex: none; height: 44px; padding: 0 var(--s-3); }
 .gt-search { width: 320px; }
 .gt-search .ds-field__note { margin-right: 0; }
+/* The bar has its own Clear, so the browser's own cross in a search field is not shown beside it. */
+.gt-search > .ds-field__input::-webkit-search-cancel-button { display: none; }
 .gt-graph { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--s-2) var(--s-3); scrollbar-width: none; }
 .gt-g { position: relative; display: grid; grid-template-columns: var(--gt-lw) minmax(0, 1fr) 88px 80px 68px; align-items: center; height: var(--gt-h); padding-right: var(--s-2); border-radius: var(--r-ctl); font-size: 13px; cursor: pointer; }
 .gt-lanes { display: block; }

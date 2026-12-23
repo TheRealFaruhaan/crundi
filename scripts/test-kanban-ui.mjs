@@ -263,6 +263,20 @@ if (noBrowser) {
       const toned = (r.metas || []).filter((m) => /kan-run__l--(warn|bad)/.test(m.tone));
       ok(toned.length >= 1 && toned.every((m) => m.color !== (r.metas.find((x) => !/--/.test(x.tone)) || {}).color), `${w}: the run's words take their tone (kan-run__l--warn and --bad are drawn)`, JSON.stringify(r.metas));
       ok(!r.over, `${w}: nothing wider than the window`);
+      // A narrow card with subtasks, attachments, ideas and a run: "…" is inside, the run's number still read.
+      const foot = await evalJs(key, `
+        const m = document.querySelector('.kan-card[data-ktask="k1"] .kan-meta'), was = m.innerHTML, run = m.querySelector('.kan-run');
+        [['3'], ['2']].forEach(([n]) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'kan-meta__b x-clip'; const i = m.closest('.kan-root').querySelector('.kan-meta .ic').cloneNode(true); const s = document.createElement('span'); s.className = 'ds-mono'; s.textContent = n; b.append(i, s); m.insertBefore(b, run); });
+        const out = {};
+        for (const px of [246, 280, 320]) {
+          m.style.width = px + 'px';
+          const r0 = m.getBoundingClientRect(), more = m.querySelector('.kan-card__more').getBoundingClientRect(), f = m.querySelector('.kan-run__f');
+          out[px] = { inside: more.right <= r0.right + 0.5 && more.width > 0, over: m.scrollWidth > m.clientWidth, number: f.scrollWidth <= f.clientWidth, t: f.textContent };
+        }
+        m.style.width = ''; m.innerHTML = was;
+        return out;
+      `);
+      ok(foot && [246, 280, 320].every((px) => foot[px] && foot[px].inside && !foot[px].over && foot[px].number), `${w}: subtasks, attachments, ideas and a run on a narrow card: "…" stays inside, "Factory r7" is whole`, JSON.stringify(foot));
       ok(r.wide === 3, `${w}: Trash, History and Media with their words`, r.wide);
       r = await evalJs(key, idle);
       ok(r.anims === 0 && r.changes === 0, `${w}: once drawn, nothing animates and nothing changes`, JSON.stringify(r));

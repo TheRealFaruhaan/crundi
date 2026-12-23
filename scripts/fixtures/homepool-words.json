@@ -288,7 +288,7 @@
    "input": {
     "t": "soon"
    },
-   "expect": "NaN undefined NaN, NaN:NaN"
+   "expect": ""
   },
   {
    "fn": "localValue",
@@ -332,7 +332,7 @@
    "input": {
     "ms": "soon"
    },
-   "expect": "NaN-NaN-NaNTNaN:NaN"
+   "expect": ""
   },
   {
    "fn": "plural",
@@ -896,7 +896,7 @@
      "what": "network-added"
     }
    },
-   "expect": "Network No network added"
+   "expect": "Network added"
   },
   {
    "fn": "logWords",
@@ -918,7 +918,7 @@
      "network": "bare"
     }
    },
-   "expect": "Network undefined renamed"
+   "expect": "Network bare renamed"
   },
   {
    "fn": "logWords",
@@ -939,7 +939,7 @@
      "what": "network-removed"
     }
    },
-   "expect": "Network undefined removed"
+   "expect": "Network removed"
   },
   {
    "fn": "logWords",
@@ -983,7 +983,7 @@
      "what": "node-up"
     }
    },
-   "expect": " connected"
+   "expect": "A node connected"
   },
   {
    "fn": "logWords",
@@ -1005,7 +1005,7 @@
      "node": "n3"
     }
    },
-   "expect": "undefined disconnected"
+   "expect": "n3 disconnected"
   },
   {
    "fn": "logWords",
@@ -1269,7 +1269,7 @@
      }
     }
    },
-   "expect": "Pool bridge up (port 1099, host relay, ok true, gone null, list 1,2, o [object Object])"
+   "expect": "Pool bridge up (port 1099, host relay, ok true, list 1, 2)"
   },
   {
    "fn": "logWords",
@@ -1292,7 +1292,7 @@
      "node": "n1"
     }
    },
-   "expect": " (node n1)"
+   "expect": "An event (node n1)"
   },
   {
    "fn": "answeredWhere",
@@ -1437,7 +1437,7 @@
    "input": {
     "x": {}
    },
-   "expect": "chat "
+   "expect": "a chat"
   },
   {
    "fn": "plainOf",
@@ -1529,7 +1529,7 @@
      "kind": "project"
     }
    },
-   "expect": "every chat of "
+   "expect": "every chat of a project"
   },
   {
    "fn": "whoOf",
@@ -1636,7 +1636,7 @@
    "input": {
     "k": {}
    },
-   "expect": ": its own login"
+   "expect": "Access: its own login"
   },
   {
    "fn": "netName",
@@ -1668,7 +1668,7 @@
    "input": {
     "id": "bare"
    },
-   "expect": null
+   "expect": "bare"
   },
   {
    "fn": "named",
@@ -1704,7 +1704,7 @@
     "list": "nodes",
     "id": "n3"
    },
-   "expect": null
+   "expect": "n3"
   }
  ]
 }
