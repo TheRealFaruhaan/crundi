@@ -233,10 +233,20 @@ fn failed(at: &At, act: &'static str, f: &Fail, redo: Option<Redo>, cx: &mut App
     tell(at, act, f, redo, cx)
 }
 
+/// git's output as a terminal ends up showing it: a line written over (`\r`) is its last writing, and its counting of
+/// objects is left out, which would stand over what matters (a hook's words come after it).
+fn output(t: &str) -> String {
+    let counts = |l: &str| l.contains("% (") || ["Enumerating objects:", "Delta compression using", "Total "].iter().any(|p| l.trim_start_matches("remote: ").starts_with(p));
+    let lines: Vec<&str> = t.lines().map(|l| l.trim_end().rsplit('\r').find(|x| !x.trim().is_empty()).unwrap_or("").trim_end()).filter(|l| !counts(l)).collect();
+    let said = lines.join("\n").trim().to_string();
+    if said.is_empty() { t.trim().to_string() } else { said }
+}
+
 /// Say it: to who shows failures, else here.
 fn tell(at: &At, act: &'static str, f: &Fail, redo: Option<Redo>, cx: &mut App) {
     let mut fail = f.clone();
     if fail.error.is_empty() { fail.error = FAILED.into(); }
+    fail.detail = output(&fail.detail);
     // A pull or a push with nowhere to go: there is no remote, and nothing to offer.
     if fail.code == "no-upstream" && at.now(cx).remote() == Some("") { fail.error = super::acts::NO_REMOTE.into(); fail.code = "no-remote".into(); }
     let ways = ways(at, &fail, redo.as_ref(), cx);
@@ -244,7 +254,7 @@ fn tell(at: &At, act: &'static str, f: &Fail, redo: Option<Redo>, cx: &mut App) 
     if !at.here(cx) { return crate::toast(cx, at.says(fail.error, cx), w::Toast::Error); }
     // Nobody shows it: git's own words, the files in the way and what can be done about it make a question of it.
     if fail.code == "diverged" && let Some(first) = ways.first() { return (first.go)(cx); }
-    let detail = Some(fail.detail.trim()).filter(|d| !d.is_empty() && *d != fail.error).map(|d| Say::Git(d.to_string().into()));
+    let detail = Some(fail.detail.as_str()).filter(|d| !d.is_empty() && *d != fail.error).map(|d| Say::Git(d.to_string().into()));
     let says: Vec<Say> = files(&fail.answer["files"], 0).into_iter().chain(detail).collect();
     if says.is_empty() && ways.is_empty() { return crate::toast(cx, fail.error, w::Toast::Error); }
     let mut on = ways.into_iter();
@@ -1586,6 +1596,12 @@ mod tests {
         act(Do::PushTo, &at, cx);
         answer("/refs", json!({ "ok": false, "code": "git", "error": "No" }), cx);
         assert_eq!((got.borrow().len(), got.borrow()[1].ways.len()), (2, 0));
+    }
+
+    #[test]
+    fn gits_output_as_a_terminal_shows_it() {
+        assert_eq!(output("Enumerating objects: 52, done.\nCounting objects:   1% (1/52)\rCounting objects: 100% (52/52), done.\nTotal 5 (delta 0)\nremote: Ask first.        \nremote: Working\rremote: No tags from here.\r\nerror: failed"), "remote: Ask first.\nremote: No tags from here.\nerror: failed");
+        assert_eq!((output("Counting objects: 1% (1/52)"), output("")), ("Counting objects: 1% (1/52)".into(), String::new()));
     }
 
     /// Changes in the way after the question of a checkout: its own two answers, the stash and "Discard them…".

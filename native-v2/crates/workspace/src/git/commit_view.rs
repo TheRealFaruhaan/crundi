@@ -540,5 +540,18 @@ mod tests {
         assert!(say(Says::Stash(super::super::store::Stash { hash: "s1".into(), ..Default::default() })));
         assert!(say(Says::StashGone("s2".into())));
         assert!(!say(Says::StashGone("s1".into())));
+
+        // By the keys a list opens under this screen's bar, not where the mouse was left; from a button, under that.
+        cx.simulate_mouse_move(point(px(300.), px(400.)), None, gpui::Modifiers::default());
+        let mut place = |keys: bool, from: Option<Bounds<Pixels>>| {
+            if keys { cx.simulate_keystrokes("a") } else { cx.simulate_click(point(px(300.), px(400.)), gpui::Modifiers::default()) }
+            cx.update(|window, cx| v.update(cx, |v, cx| match from { Some(b) => v.act_from(Do::Refresh, b, window, cx), None => v.act(Do::Refresh, window, cx) }));
+            v.read_with(cx, |v, _| (v.area, v.place))
+        };
+        let (area, at) = place(true, None);
+        assert_eq!((at.origin, at.size.height), (area.origin + point(T::S_3, px(0.)), S::BAR));
+        assert_eq!(place(false, None).1.origin, point(px(300.), px(400.)));
+        let b = Bounds { origin: point(px(9.), px(8.)), size: size(px(7.), px(6.)) };
+        assert_eq!(place(true, Some(b)).1, b);
     }
 }
