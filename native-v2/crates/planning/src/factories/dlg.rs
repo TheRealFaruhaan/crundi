@@ -22,7 +22,7 @@ use crundi_theme::{IconName, T};
 use crundi_widgets as w;
 use gpui::{prelude::FluentBuilder as _, *};
 use serde_json::{json, Value};
-use std::{collections::HashMap, path::PathBuf, rc::Rc};
+use std::{collections::HashMap, fmt, path::PathBuf, rc::Rc};
 
 #[derive(Default, Clone, Copy, PartialEq)]
 pub enum Then { #[default] None, Viewer, Panel }
@@ -89,8 +89,10 @@ struct Tr {
     gn: u64,
 }
 
-#[derive(Default, Clone, PartialEq, Debug)]
+#[derive(Default, Clone, PartialEq)]
 pub struct Hook { url: String, signed: bool, secret: String, hint: String, curl: String, seen: String }
+/// (The address holds its key, the example the secret: neither is ever written out. The same below for a PIN and a passphrase.)
+impl fmt::Debug for Hook { fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.debug_struct("Hook").field("signed", &self.signed).field("hint", &self.hint).field("seen", &self.seen).finish_non_exhaustive() } }
 
 type PinThen = Box<dyn FnOnce(Option<Value>, &mut App)>;
 
@@ -566,6 +568,7 @@ fn save_trigger(cx: &mut App) {
         let t = r["trigger"].clone();
         with(cx, |d| d.tr.saved = Some(t.clone()));
         parts::toast_ok(cx, "Saved.");
+        super::show_triggers(cx);
         super::panel_load(cx);
         if s(&t, "kind") == "webhook" { render_hook(Some(&t), cx); with(cx, |d| d.tr.title = "Trigger".into()); } else { close_trigger(cx); }
     });
@@ -748,19 +751,32 @@ pub struct StartForm {
 }
 
 /// A trigger, as it stands.
-#[derive(Clone, Default, PartialEq, Debug)]
+#[derive(Clone, Default, PartialEq)]
 pub struct TriggerForm {
     loading: bool, empty: bool, title: String, cur: Value, factories: Vec<Value>, rows: Vec<Sec>, preview: Vec<Line>, history: Vec<String>,
     sample_open: bool, history_open: bool, hook: Option<Hook>, editing: bool,
 }
+/// (`cur` has the webhook's key and secret.)
+impl fmt::Debug for TriggerForm {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TriggerForm").field("title", &self.title).field("loading", &self.loading).field("empty", &self.empty).field("editing", &self.editing)
+            .field("sample_open", &self.sample_open).field("history_open", &self.history_open).field("hook", &self.hook).finish_non_exhaustive()
+    }
+}
 
 /// The PIN box.
-#[derive(Clone, Default, PartialEq, Debug)]
+#[derive(Clone, Default, PartialEq)]
 pub struct PinForm { name: String, step: String, sub: String, pass: bool, value: String, err: String, busy: bool }
+impl fmt::Debug for PinForm {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.debug_struct("PinForm").field("name", &self.name).field("step", &self.step).field("pass", &self.pass).field("err", &self.err).field("busy", &self.busy).finish_non_exhaustive() }
+}
 
 /// A secret's new lock.
-#[derive(Clone, Default, PartialEq, Debug)]
+#[derive(Clone, Default, PartialEq)]
 pub struct LockForm { name: String, lock: String, a: String, b: String, err: String, busy: bool }
+impl fmt::Debug for LockForm {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.debug_struct("LockForm").field("name", &self.name).field("lock", &self.lock).field("err", &self.err).field("busy", &self.busy).finish_non_exhaustive() }
+}
 
 /// The dialogs that are open, each as it stands.
 #[derive(Clone, Default, PartialEq, Debug)]
@@ -1036,4 +1052,24 @@ fn chat_sheet(x: &Sheet, focus: FocusHandle, window: &mut Window, cx: &mut App) 
                     .child(btn("chat-close", "Close", Some(IconName::X), "ghost", true, false).on_click(|_, _, cx| fact("chat-close", "", "", cx))))
                 .child(div().flex().flex_col().flex_1().min_h_0().child(page))),
     )).with_priority(1).into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core::prelude::v1::test;
+
+    #[test]
+    fn what_is_written_out_of_a_form_has_no_secret() {
+        let k = "k3y-never-shown";
+        let hook = Hook { url: format!("https://x/{k}"), signed: true, secret: k.into(), curl: k.into(), hint: "Sign it".into(), ..Default::default() };
+        let open = Open {
+            trigger: Some(TriggerForm { title: "Trigger".into(), cur: json!({ "secret": k, "key": k }), hook: Some(hook), ..Default::default() }),
+            start: Some(StartForm::default()),
+            pin: Some(PinForm { name: "DEPLOY".into(), value: k.into(), ..Default::default() }),
+            lock: Some(LockForm { name: "DEPLOY".into(), a: k.into(), b: k.into(), ..Default::default() }),
+        };
+        let t = format!("{open:?}");
+        assert!(!t.contains(k) && t.contains("DEPLOY") && t.contains("Sign it"), "{t}");
+    }
 }

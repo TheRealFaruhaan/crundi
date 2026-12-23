@@ -20,7 +20,7 @@ impl Told {
     fn take(&self, cx: &mut TestAppContext) -> Vec<&'static str> { cx.run_until_parked(); std::mem::take(&mut *self.0.borrow_mut()).into_keys().collect() }
 }
 
-fn factory() -> Value {
+pub(super) fn factory() -> Value {
     json!({ "id": "f1", "name": "Pair", "version": 3, "roster": [{ "id": "manager", "name": "Manager" }, { "id": "e1", "name": "Ada" }],
         "nodes": [
             { "id": "s", "type": "start", "position": { "x": 0, "y": 0 } },
@@ -36,7 +36,7 @@ fn factory() -> Value {
 }
 
 /// A run going, started a minute and a bit ago.
-fn a_run() -> Value {
+pub(super) fn a_run() -> Value {
     let at = chrono::DateTime::from_timestamp_millis(model::now_ms() as i64 - 65_000).unwrap().to_rfc3339();
     json!({ "id": "r1", "project": "demo", "status": "running", "task": "Do it", "createdAt": at, "handoffs": 1, "snapshot": factory(),
         "history": [{ "type": "handoff", "nodeId": "m", "by": "manager", "summary": "Go" }],
@@ -44,7 +44,7 @@ fn a_run() -> Value {
         "employees": { "e1": { "chatId": "c1", "activity": { "text": "Reading", "state": "working" } } },
         "usage": { "turns": 2, "costUsd": 0.5, "chats": 1 }, "view": { "tree": [{ "id": "m" }], "figures": { "elapsedMs": 1000 } } })
 }
-fn answer(run: Value, events: &[Value], from: usize) -> Option<Value> {
+pub(super) fn answer(run: Value, events: &[Value], from: usize) -> Option<Value> {
     Some(json!({ "e": { "ok": true, "from": from, "total": from + events.len(), "events": events }, "r": { "ok": true, "run": run } }))
 }
 fn event(i: usize) -> Value { json!({ "type": "start", "at": "2026-01-01T10:00:00.000Z", "n": i }) }
@@ -241,9 +241,9 @@ fn lists_are_compared_before_they_are_put_in(cx: &mut TestAppContext) {
         assert!(store::put_list(&mut l.factories, vec![json!({ "id": "f1", "name": "Pair" })]));
         assert_eq!(l.factory("f1").unwrap()["name"], "Pair");
         // By project: one's answer leaves the other's.
-        assert!(l.put_project("a", vec![json!({ "id": "r1" })], vec![]));
-        assert!(!l.put_project("a", vec![json!({ "id": "r1" })], vec![]));
-        assert!(l.put_project("b", vec![], vec![json!({ "id": "t1" })]));
+        assert!(l.put_project("a", vec![json!({ "id": "r1" })], Some(vec![])));
+        assert!(!l.put_project("a", vec![json!({ "id": "r1" })], Some(vec![])));
+        assert!(l.put_project("b", vec![], Some(vec![json!({ "id": "t1" })])));
         assert_eq!((l.of("a").runs.len(), l.of("b").runs.len(), l.of("c").runs.len()), (1, 0, 0));
     });
     // An equal list stays the one it was: nothing made from it is made again.

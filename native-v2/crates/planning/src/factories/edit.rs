@@ -20,6 +20,7 @@ use super::model::{self, arr, b, n, s, Rect};
 use super::parts::{self, btn, field, note, sub, Check, CrSec, Edge, Issue, Node, Opt, Out, Person};
 use super::store::{self, EditStore, Leaf, Part, Shared};
 use super::{act as fact, edit_field};
+use crundi_core::api::{Api, ApiError};
 use crundi_theme::{IconName, T};
 use crundi_widgets as w;
 use gpui::{prelude::FluentBuilder as _, *};
@@ -86,6 +87,21 @@ pub(crate) struct E {
     drag: Option<(String, f64, f64, Value, bool)>,
     conn: Option<String>,
     save_gen: u64,
+    /// A save is out: no second one leaves beside it. Whoever asks meanwhile
+    /// waits here and is told once the last one is answered.
+    saving: bool,
+    waits: Vec<Then>,
+    /// The request whose answer counts (a Reload makes the one out old news).
+    flight: u64,
+    /// Why the last save did not go through.
+    why: String,
+    /// Where the person goes once the edits are saved, or thrown away.
+    to: Option<Box<dyn FnOnce(&mut App)>>,
+    leaving: bool,
+    /// Who opened it, and their sign-in (a sign-out takes the shell's away first).
+    me: Option<(String, Api)>,
+    /// Not on show: kept from a sign-in that ended.
+    kept: bool,
     /// The narrow editor's first draw closed its sheet (the web starts a phone with no tab).
     phone_seen: bool,
     state: String,
@@ -116,18 +132,26 @@ pub(crate) struct E {
     insp: Option<Shared<Insp>>,
 }
 
+/// Told when a save is over: whether everything is saved.
+type Then = Box<dyn FnOnce(bool, &mut App)>;
+
+impl E {
+    /// Changed elsewhere: nothing is sent until it is reloaded.
+    fn conflict(&self) -> bool { self.save == "conflict" }
+    /// Something typed here is not with the server yet.
+    fn unsaved(&self) -> bool { self.open && self.state == "ok" && (self.dirty || self.saving) }
+    /// Changed here.
+    fn touched(&mut self) { self.dirty = true; if !self.conflict() { self.save = "dirty".into(); } }
+    /// What is not saved is let go.
+    fn let_go(&mut self) { self.save_gen += 1; self.flight += 1; self.saving = false; self.dirty = false; self.save = "saved".into(); self.why.clear(); }
+}
+
 pub(crate) fn blank() -> E { E { z: 1.0, ..Default::default() } }
 fn with<R>(cx: &mut App, f: impl FnOnce(&mut E) -> R) -> R { store::handles(cx).edit.update(cx, |x, _| f(&mut x.e)) }
 
 fn data() -> Value { serde_json::from_str(super::data::DATA).unwrap_or(Value::Null) }
 const EDIT_TOOLS: [&str; 4] = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
 
-/// Closing the editor: what is unsaved is saved first.
-pub fn reset(cx: &mut App) {
-    let (open, dirty) = with(cx, |e| (e.open, e.dirty));
-    if open && dirty { save_now(cx, |_, _| {}); }
-    reset_quiet(cx);
-}
 /// Nothing open.
 pub fn reset_quiet(cx: &mut App) { let e = with(cx, |e| E { z: 1.0, cw: e.cw, ch: e.ch, gn: e.gn + 1, ..Default::default() }); store::show_edit(e, cx); }
 pub fn zoom(cx: &mut App) -> f32 { with(cx, |e| e.z) }
@@ -135,7 +159,8 @@ pub fn zoom(cx: &mut App) -> f32 { with(cx, |e| e.z) }
 /// mountEditor(): load the factory, then the skills and the secrets.
 pub fn open(id: &str, cx: &mut App) {
     let (cw, ch, gn) = with(cx, |e| (e.cw, e.ch, e.gn + 1));
-    store::show_edit(E { open: true, id: id.to_string(), z: 1.0, cw, ch, tab: "edit".into(), save: "saved".into(), state: "loading".into(), gn, ..Default::default() }, cx);
+    let me = me(cx);
+    store::show_edit(E { open: true, id: id.to_string(), me, z: 1.0, cw, ch, tab: "edit".into(), save: "saved".into(), state: "loading".into(), gn, ..Default::default() }, cx);
     parts::pwith(cx, |p| parts::forget(p, "ed|"));
     push_ed(cx);
     parts::get(cx, format!("/api/factories/get?id={}", parts::enc(id)), move |j, cx| {
@@ -180,18 +205,18 @@ fn mutate(key: &str, cx: &mut App, f: impl FnOnce(&mut Value)) {
         let coalesce = !key.is_empty() && e.last_key == key && now - e.last_at < 1500.0;
         e.last_key = key.to_string(); e.last_at = now;
         if !coalesce { e.past.push(before); if e.past.len() > 100 { e.past.remove(0); } e.future.clear(); }
-        e.dirty = true; e.save = "dirty".into();
+        e.touched();
         true
     });
     if ok { schedule_save(cx); render_model(cx); }
 }
 
 fn undo(cx: &mut App) {
-    let ok = with(cx, |e| { if e.run.is_some() { return false; } let Some(p) = e.past.pop() else { return false }; let cur = std::mem::replace(&mut e.f, p); e.future.push(cur); e.last_key.clear(); e.dirty = true; e.save = "dirty".into(); true });
+    let ok = with(cx, |e| { if e.run.is_some() { return false; } let Some(p) = e.past.pop() else { return false }; let cur = std::mem::replace(&mut e.f, p); e.future.push(cur); e.last_key.clear(); e.touched(); true });
     if ok { schedule_save(cx); render_model(cx); }
 }
 fn redo(cx: &mut App) {
-    let ok = with(cx, |e| { if e.run.is_some() { return false; } let Some(p) = e.future.pop() else { return false }; let cur = std::mem::replace(&mut e.f, p); e.past.push(cur); e.last_key.clear(); e.dirty = true; e.save = "dirty".into(); true });
+    let ok = with(cx, |e| { if e.run.is_some() { return false; } let Some(p) = e.future.pop() else { return false }; let cur = std::mem::replace(&mut e.f, p); e.past.push(cur); e.last_key.clear(); e.touched(); true });
     if ok { schedule_save(cx); render_model(cx); }
 }
 
@@ -205,33 +230,202 @@ fn schedule_save(cx: &mut App) {
 /// What a save sends: the factory as it stands, whatever is in it.
 fn save_body(id: &str, f: Value, version: i64) -> Value { json!({ "action": "save", "id": id, "definition": f, "baseVersion": version }) }
 
-/// doSave(): true when saved (or nothing to save).
+/// doSave(): `then` hears whether everything is saved (nothing to save: it
+/// is). One save at a time: asked while one is out, what changed meanwhile
+/// goes after it, on the version its answer gave, and `then` runs after that.
 fn save_now(cx: &mut App, then: impl FnOnce(bool, &mut App) + 'static) {
-    let job = with(cx, |e| {
+    enum Now { Send, Wait, Is(bool) }
+    let mut then: Option<Then> = Some(Box::new(then));
+    let now = with(cx, |e| {
         e.save_gen += 1;
-        if !e.dirty || !e.open { return None; }
-        e.dirty = false; e.save = "saving".into();
-        Some((e.id.clone(), e.f.clone(), e.version, e.gn))
+        if !e.open { return Now::Is(true); }
+        if e.saving { e.waits.extend(then.take()); return Now::Wait; }
+        // Until it is reloaded: what is here is made of a version that is gone.
+        if e.conflict() { return Now::Is(false); }
+        if !e.dirty { return Now::Is(true); }
+        e.waits.extend(then.take());
+        Now::Send
     });
-    let Some((id, f, version, gn)) = job else { then(true, cx); return };
+    match now {
+        Now::Send => { let gn = with(cx, |e| e.gn); send(gn, cx); }
+        Now::Wait => {}
+        Now::Is(saved) => if let Some(then) = then { then(saved, cx) },
+    }
+}
+
+/// The factory as it stands goes to the server: the one open, or one kept
+/// from a sign-in that ended.
+fn send(gn: u64, cx: &mut App) {
+    let api = crundi_shell::api(cx);
+    let Some((api, body, flight)) = at(cx, gn, |e| {
+        e.saving = true; e.dirty = false; e.save = "saving".into(); e.flight += 1;
+        let own = e.me.as_ref().map(|m| m.1.clone());
+        (if e.kept { own } else { api.or(own) }, save_body(&e.id, e.f.clone(), e.version), e.flight)
+    }) else { return };
     push_ed(cx);
-    parts::post(cx, "/api/factories", save_body(&id, f, version), move |r, cx| {
-        let saved = if with(cx, |e| e.gn != gn) { false } else if b(&r, "ok") {
-            with(cx, |e| { e.version = n(&r["factory"], "version") as i64; if r.get("validation").is_some() { e.validation = r["validation"].clone(); } e.save = if e.dirty { "dirty".into() } else { "saved".into() }; });
-            true
-        } else if b(&r, "conflict") { with(cx, |e| e.save = "conflict".into()); false } else { with(cx, |e| { e.dirty = true; e.save = "error".into(); }); let why = s(&r, "error"); if !why.is_empty() { flash(&why, cx); } false };
-        render_model(cx);
-        then(saved, cx);
+    let work = move || api.map_or(Err(ApiError::SignedOut), |a| a.post("/api/factories", &body));
+    crundi_shell::run(cx, work, move |r, cx| { answered(gn, flight, r, cx); super::publish(cx); });
+}
+
+/// The server's answer to one save. More waits: the next one goes; else
+/// whoever waited is told.
+fn answered(gn: u64, flight: u64, r: Result<Value, ApiError>, cx: &mut App) {
+    let ended = matches!(r, Err(ApiError::SignedOut));
+    let r = r.unwrap_or_else(|e| json!({ "ok": false, "error": e.to_string() }));
+    let Some((saved, more, waits)) = at(cx, gn, |e| {
+        if e.flight != flight { return None; }
+        e.saving = false;
+        let saved = b(&r, "ok");
+        if saved {
+            e.version = n(&r["factory"], "version") as i64;
+            if r.get("validation").is_some() { e.validation = r["validation"].clone(); }
+            e.save = if e.dirty { "dirty".into() } else { "saved".into() };
+            e.why.clear();
+        } else {
+            e.dirty = true;
+            e.save = if b(&r, "conflict") { "conflict".into() } else { "error".into() };
+            e.why = s(&r, "error");
+        }
+        let more = saved && e.dirty && (e.kept || !e.waits.is_empty());
+        Some((saved, more, if more { vec![] } else { std::mem::take(&mut e.waits) }))
+    }).flatten() else { return };
+    if more { send(gn, cx); return; }
+    if with(cx, |e| e.gn != gn) { kept_answer(gn, saved, cx); return; }
+    // (Whoever is leaving reads the reason in the question.)
+    let why = with(cx, |e| if e.leaving || e.conflict() { String::new() } else { e.why.clone() });
+    if !saved && !why.is_empty() { flash(&why, cx); }
+    render_model(cx);
+    for then in waits { then(saved, cx); }
+    if ended && crundi_shell::api(cx).is_some() { crundi_shell::stores(cx).session.update(cx, |s, cx| s.sign_out("Your sign-in ended. Sign in again.", cx)); }
+}
+
+// ─── Leaving it ───
+
+/// The factory open has something the server does not have, or one does that
+/// was kept when a sign-in ended: unfinished work, for whoever quits or signs out.
+pub fn unsaved(cx: &mut App) -> bool { with(cx, |e| e.unsaved()) || kept(cx, |k| !k.is_empty()) }
+
+/// Save it now, for whoever quits or signs out (while the sign-in still
+/// holds): `then` hears whether all of it is with the server. Nothing is
+/// asked: false is the caller's to ask about.
+pub fn save(cx: &mut App, then: impl FnOnce(bool, &mut App) + 'static) { save_now(cx, move |saved, cx| { let all = saved && !unsaved(cx); then(all, cx); }); }
+
+/// Before the editor closes or shows something else: what is unsaved is
+/// saved, then `to`. It could not be: the person is told why, and stays or
+/// lets it go. Asked again meanwhile, the last place asked for is the one.
+pub fn leave(cx: &mut App, to: impl FnOnce(&mut App) + 'static) {
+    if !with(cx, |e| e.unsaved()) { to(cx); return; }
+    if with(cx, |e| { e.to = Some(Box::new(to)); std::mem::replace(&mut e.leaving, true) }) { return; }
+    save_now(cx, |saved, cx| {
+        let to = with(cx, |e| { e.leaving = false; if saved { e.to.take() } else { None } });
+        if let Some(to) = to { to(cx); } else if !saved { ask_leave(cx); }
     });
 }
 
+fn ask_leave(cx: &mut App) {
+    // The sign-in ended: it is kept (on_signed_out), nobody is asked.
+    if crundi_shell::api(cx).is_none() { with(cx, |e| e.to = None); return; }
+    let words = with(cx, |e| {
+        let name = { let x = s(&e.f, "name"); if x.is_empty() { "this factory".to_string() } else { format!("\u{201c}{x}\u{201d}") } };
+        if e.conflict() { format!("{name} was changed elsewhere, so your last changes are not saved. Stay to look at them; Reload then shows the other version.") }
+        else { format!("Your last changes to {name} are not saved. {}", if e.why.is_empty() { "The server could not be reached." } else { e.why.as_str() }) }
+    });
+    let f = w::Form { title: "Leave without saving?".into(), intro: words.into(), ok: "Leave without saving".into(), danger: true, cancel: "Stay".into(), ..Default::default() };
+    parts::with_window(cx, move |window, cx| w::form(window, cx, f, |_, reply, w, cx| reply.done(w, cx), |left, _, cx| {
+        let to = with(cx, |e| { if left { e.let_go(); } e.to.take() });
+        if let (true, Some(to)) = (left, to) { to(cx); }
+        super::publish(cx);
+    }));
+}
+
+// ─── A sign-in that ends ───
+
+/// Factories whose last changes could not be saved when their person was
+/// signed out: they are here again when the same person signs in.
+#[derive(Default)]
+struct Kept(Vec<E>);
+impl Global for Kept {}
+fn kept<R>(cx: &mut App, f: impl FnOnce(&mut Vec<E>) -> R) -> R { f(&mut cx.default_global::<Kept>().0) }
+
+/// The factory open, or one that is kept, by its number.
+fn at<R>(cx: &mut App, gn: u64, f: impl FnOnce(&mut E) -> R) -> Option<R> {
+    if with(cx, |e| e.gn == gn) { return Some(with(cx, f)); }
+    kept(cx, |k| k.iter_mut().find(|e| e.gn == gn).map(f))
+}
+
+/// Who is signed in, as the notes know them.
+fn me(cx: &App) -> Option<(String, Api)> {
+    let api = crundi_shell::api(cx)?;
+    let st = crundi_shell::stores(cx);
+    let x = st.session.read(cx);
+    Some((format!("{}\n{}\n{}", api.base(), x.username, x.collab), api))
+}
+
+/// Signed out: what is unsaved goes with the sign-in that just ended (the
+/// shell took its own away before it told us), and is kept until it is there.
+pub fn on_signed_out(cx: &mut App) {
+    let gn = with(cx, |e| e.unsaved().then(|| {
+        let next = E { gn: e.gn, ..blank() };
+        let old = std::mem::replace(e, next);
+        (old, e.gn)
+    }));
+    let gn = gn.map(|(mut e, gn)| {
+        e.kept = true; e.leaving = false; e.to = None; e.waits.clear(); e.drag = None; e.conn = None;
+        let idle = !e.saving && !e.conflict();
+        kept(cx, |k| k.push(e));
+        (gn, idle)
+    });
+    reset_quiet(cx);
+    if let Some((gn, true)) = gn { send(gn, cx); }
+}
+
+/// The last answer for a kept one: it is saved and goes, or it waits for its person.
+fn kept_answer(gn: u64, saved: bool, cx: &mut App) {
+    if saved { kept(cx, |k| k.retain(|e| e.gn != gn)); } else { on_signed_in(cx); }
+}
+
+/// Signed in: what this person could not save is in the editor again, and is saved.
+pub fn on_signed_in(cx: &mut App) {
+    let Some(me) = me(cx) else { return };
+    let e = kept(cx, |k| k.iter().position(|e| !e.saving && e.me.as_ref().is_some_and(|m| m.0 == me.0)).map(|i| k.remove(i)));
+    let Some(mut e) = e else { return };
+    leave(cx, move |cx| {
+        let (cw, ch, gn) = with(cx, |e| (e.cw, e.ch, e.gn + 1));
+        e.kept = false; e.gn = gn; e.cw = cw; e.ch = ch; e.me = Some(me);
+        let id = e.id.clone();
+        store::show_edit(e, cx);
+        parts::pwith(cx, |p| parts::forget(p, "ed|"));
+        super::show_editor(&id, cx);
+        render_model(cx);
+        save_now(cx, |_, _| {});
+        super::publish(cx);
+    });
+}
+
+/// The factory as the server has it, in place of what is here (Changed elsewhere).
 fn reload(cx: &mut App) {
+    end_drag(cx);
     let (id, gn) = with(cx, |e| (e.id.clone(), e.gn));
     parts::get(cx, format!("/api/factories/get?id={}", parts::enc(&id)), move |j, cx| {
-        if with(cx, |e| e.gn != gn) || !b(&j, "ok") { return; }
-        with(cx, |e| { e.f = j["factory"].clone(); e.version = n(&j["factory"], "version") as i64; e.validation = j["validation"].clone(); e.past.clear(); e.future.clear(); e.dirty = false; e.save = "saved".into(); });
+        if with(cx, |e| e.gn != gn) { return; }
+        if !b(&j, "ok") { parts::toast_error(cx, &format!("Could not reload it: {}", parts::err_text(&j, "the server did not answer"))); return; }
+        // A step taken up meanwhile is of the old one.
+        end_drag(cx);
+        let waits = with(cx, |e| {
+            e.let_go();
+            e.f = j["factory"].clone(); e.version = n(&j["factory"], "version") as i64; e.validation = j["validation"].clone();
+            e.past.clear(); e.future.clear(); e.last_key.clear();
+            std::mem::take(&mut e.waits)
+        });
         render_model(cx);
+        for then in waits { then(true, cx); }
     });
+}
+
+/// Whatever the pointer holds is put down where it is.
+fn end_drag(cx: &mut App) {
+    parts::end_drag(cx, "e");
+    if let Some(id) = with(cx, |e| { e.conn = None; e.drag.as_ref().map(|d| d.0.clone()) }) { node_up(&id, true, cx); }
 }
 
 /// flash(): a word about what just happened (the shared toast).
@@ -447,7 +641,7 @@ fn inspector(cx: &mut App, f: &Value, validation: &Value) -> Insp {
             d.issues = issue_rows(by_edge.get(&id).map(|v| v.as_slice()).unwrap_or(&[]));
             d.note_label = s(e, "noteLabel");
             let mr = n(e, "maxRounds") as i64;
-            d.rounds = if mr > 0 { mr.to_string() } else { String::new() };
+            d.rounds = number_text("rounds", mr.max(0));
             d.require_note = b(e, "requireNote");
             return d;
         }
@@ -488,7 +682,7 @@ fn inspector(cx: &mut App, f: &Value, validation: &Value) -> Insp {
     d.max_handoffs = (n(&settings["caps"], "maxHandoffs") as i64).to_string();
     d.max_minutes = (n(&settings["caps"], "maxMinutes") as i64).to_string();
     let tick = n(settings, "tickMinutes") as i64;
-    d.tick = if tick > 0 { tick.to_string() } else { String::new() };
+    d.tick = number_text("tick", tick.max(0));
     d.tick_hint = if tick > 0 { format!("A wake-up every {tick} minutes, only while the Manager is idle; skipped otherwise. Each one is a short Manager turn.") } else { "Blank: the Manager chooses at the start of each run (5 minutes to 24 hours). A wake-up only while it is idle, so it can check on things.".into() };
     let lim = &settings["limits"];
     d.l5h = (n(lim, "pauseAt5h") as i64).to_string(); d.lweek = (n(lim, "pauseAtWeek") as i64).to_string();
@@ -549,7 +743,7 @@ pub fn node_up(_id: &str, moved: bool, cx: &mut App) {
     let changed = with(cx, |e| {
         let Some((_, _, _, snap, did)) = e.drag.take() else { return false };
         if !(moved && did) || snap == e.f { return false; }
-        e.past.push(snap); if e.past.len() > 100 { e.past.remove(0); } e.future.clear(); e.dirty = true; e.save = "dirty".into(); e.last_key.clear();
+        e.past.push(snap); if e.past.len() > 100 { e.past.remove(0); } e.future.clear(); e.touched(); e.last_key.clear();
         true
     });
     if changed { schedule_save(cx); render_model(cx); }
@@ -689,8 +883,9 @@ fn add_person(key: &str, cx: &mut App) {
 
 pub fn act(a: &str, x: &str, y: &str, cx: &mut App) {
     match a {
-        "e-back" => save_now(cx, |_, cx| super::close_sub(cx)),
-        "e-save" => { with(cx, |e| e.dirty = true); save_now(cx, |_, _| {}); }
+        "e-back" => leave(cx, super::close_sub),
+        // Retry sends it whatever changed; Ctrl+S ("key") only what did.
+        "e-save" => { if x != "key" { with(cx, |e| if e.state == "ok" { e.dirty = true; }); } save_now(cx, |_, _| {}); }
         "e-reload" => reload(cx),
         "e-undo" => undo(cx),
         "e-redo" => redo(cx),
@@ -730,7 +925,33 @@ pub fn act(a: &str, x: &str, y: &str, cx: &mut App) {
 // ─── The fields ───
 
 fn clamp_num(v: &str, lo: i64, hi: i64) -> i64 { let t = v.trim(); if t.is_empty() { 0 } else { t.parse::<f64>().map(|x| (x.round() as i64).clamp(lo, hi)).unwrap_or(lo) } }
-fn list_of(v: &str, sep: char) -> Value { json!(v.split(sep).map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect::<Vec<_>>()) }
+/// A number box's value: empty, what it is without one; else inside its range.
+fn number(k: &str, v: &str) -> Option<i64> {
+    let (lo, hi, none) = match k {
+        "minutes" => (1, 10080, 1), "every" => (15, 3600, 60), "timeout" => (1, 10080, 60), "rounds" => (0, 100, 0),
+        "max-handoffs" => (1, 10000, 1), "max-minutes" => (1, 10080, 1), "l5h" | "lweek" => (50, 100, 100), "lpar" => (0, 20, 0), "lone" => (0, 100, 0),
+        "tick" => (0, 1440, 0),
+        _ => return None,
+    };
+    let x = if v.trim().is_empty() { none } else { clamp_num(v, lo, hi) };
+    Some(if k == "tick" && x > 0 { x.max(5) } else { x })
+}
+/// A number as its box shows it (none: empty, where 0 is none).
+fn number_text(k: &str, x: i64) -> String { if x == 0 && (k == "rounds" || k == "tick") { String::new() } else { x.to_string() } }
+/// A list box's items.
+fn items(k: &str, v: &str) -> Option<Vec<String>> {
+    let (sep, slash) = match k { "rules" => ('\n', false), "pinned" => (',', true), "allow" | "deny" => (',', false), _ => return None };
+    Some(v.split(sep).map(|x| { let x = x.trim(); if slash { x.trim_start_matches('/') } else { x }.to_string() }).filter(|x| !x.is_empty()).collect())
+}
+/// Whether the model keeps something else than the text of the box `k`, and what.
+fn tidied(k: &str) -> Option<impl Fn(&str) -> String + 'static> {
+    if number(k, "").is_none() && items(k, "").is_none() { return None; }
+    let k = k.to_string();
+    Some(move |v: &str| match number(&k, v) {
+        Some(x) => number_text(&k, x),
+        None => items(&k, v).unwrap_or_default().join(if k == "rules" { "\n" } else { ", " }),
+    })
+}
 fn set_in(f: &mut Value, path: &[&str], v: Value) { let mut cur = f; for p in &path[..path.len() - 1] { if !cur[*p].is_object() { cur[*p] = json!({}); } cur = &mut cur[*p]; } cur[path[path.len() - 1]] = v; }
 
 /// A field of the pane changed (Inspector.jsx's set()).
@@ -806,9 +1027,8 @@ fn set_person(f: &mut Value, pid: &str, k: &str, v: &str) {
             if !r["tools"]["deny"].is_array() { set_in(r, &["tools", "deny"], json!([])); }
             for t in EDIT_TOOLS { model::toggle(&mut r["tools"]["deny"], t, v != "1"); }
         }
-        "pinned" => r["skills"] = json!(v.split(',').map(|x| x.trim().trim_start_matches('/').to_string()).filter(|x| !x.is_empty()).collect::<Vec<_>>()),
-        "allow" => set_in(r, &["tools", "allow"], list_of(v, ',')),
-        "deny" => set_in(r, &["tools", "deny"], list_of(v, ',')),
+        "pinned" => r["skills"] = json!(items(k, v)),
+        "allow" | "deny" => set_in(r, &["tools", k], json!(items(k, v))),
         x if x.starts_with("p-preset:") => {
             let key = &x["p-preset:".len()..];
             if everyone.iter().any(|e| e == key) { return; }
@@ -853,12 +1073,10 @@ fn set_node(f: &mut Value, id: &str, k: &str, v: &str) {
             if two(kk) != two(&old) { let edges: Vec<Value> = arr(f, "edges").iter().filter(|e| s(e, "source") != id || s(e, "kind") == "note").cloned().collect(); f["edges"] = Value::Array(edges); }
             if let Some(nd) = node_mut(f, id) { nd["wait"]["kind"] = json!(kk); }
         }
-        "minutes" => { let x = clamp_num(v, 1, 10080); if let Some(nd) = node_mut(f, id) { nd["wait"]["minutes"] = json!(if x == 0 { 1 } else { x }); } }
+        "minutes" | "every" | "timeout" => { if let Some(nd) = node_mut(f, id) { nd["wait"][k] = json!(number(k, v)); } }
         "wat" => { if let Some(nd) = node_mut(f, id) { nd["wait"]["at"] = json!(v); } }
         "command" => { if let Some(nd) = node_mut(f, id) { nd["wait"]["command"] = json!(v); } }
-        "every" => { let x = clamp_num(v, 15, 3600); if let Some(nd) = node_mut(f, id) { nd["wait"]["every"] = json!(if x == 0 { 60 } else { x }); } }
         "what" => { if let Some(nd) = node_mut(f, id) { nd["wait"]["what"] = json!(v); } }
-        "timeout" => { let x = clamp_num(v, 1, 10080); if let Some(nd) = node_mut(f, id) { nd["wait"]["timeout"] = json!(if x == 0 { 60 } else { x }); } }
         "fork" => { let i: usize = v.parse().unwrap_or(0); if let Some(nd) = node_mut(f, id) { nd["join"]["forkId"] = json!(if i == 0 { String::new() } else { forks.get(i - 1).cloned().unwrap_or_default() }); } }
         x => {
             let (list_key, field) = if x.starts_with("options") { ("decision", "options") } else if x.starts_with("replies") { ("ask", "replies") } else { return };
@@ -878,7 +1096,7 @@ fn set_node(f: &mut Value, id: &str, k: &str, v: &str) {
 /// A field of a connection.
 fn set_edge(f: &mut Value, id: &str, k: &str, v: &str) {
     let Some(e) = f["edges"].as_array_mut().and_then(|a| a.iter_mut().find(|e| s(e, "id") == id)) else { return };
-    match k { "note-label" => e["noteLabel"] = json!(v), "rounds" => e["maxRounds"] = json!(clamp_num(v, 0, 100)), "require-note" => e["requireNote"] = json!(v == "1"), _ => {} }
+    match k { "note-label" => e["noteLabel"] = json!(v), "rounds" => e["maxRounds"] = json!(number(k, v)), "require-note" => e["requireNote"] = json!(v == "1"), _ => {} }
 }
 
 /// A field of the factory itself.
@@ -889,20 +1107,20 @@ fn set_setting(f: &mut Value, k: &str, v: &str) {
     match k {
         "mmode" => st["managerMode"] = json!(if v == "1" { "bypass" } else { "normal" }),
         "tmode" => st["teamMode"] = json!(if v == "1" { "bypass" } else { "ask" }),
-        "rules" => st["rules"] = list_of(v, '\n'),
+        "rules" => st["rules"] = json!(items(k, v)),
         "manager-rules" => st["managerRules"] = json!(v == "1"),
         "gatekeeper" => set_in(st, &["gatekeeper", "enabled"], json!(v == "1")),
         "gk" => set_in(st, &["gatekeeper", "model"], json!(v)),
         "merge" => st["mergeMode"] = json!(if v == "1" { "auto" } else { "ask" }),
         "auto-recover" => st["autoRecover"] = json!(v == "1"),
         "setup" => st["setupCommand"] = json!(v),
-        "max-handoffs" => { let x = clamp_num(v, 1, 10000); set_in(st, &["caps", "maxHandoffs"], json!(if x == 0 { 1 } else { x })); }
-        "max-minutes" => { let x = clamp_num(v, 1, 10080); set_in(st, &["caps", "maxMinutes"], json!(if x == 0 { 1 } else { x })); }
-        "tick" => { let x = clamp_num(v, 0, 1440); st["tickMinutes"] = json!(if x > 0 { x.clamp(5, 1440) } else { 0 }); }
-        "l5h" => { let x = clamp_num(v, 50, 100); set_in(st, &["limits", "pauseAt5h"], json!(if x == 0 { 100 } else { x })); }
-        "lweek" => { let x = clamp_num(v, 50, 100); set_in(st, &["limits", "pauseAtWeek"], json!(if x == 0 { 100 } else { x })); }
-        "lpar" => set_in(st, &["limits", "maxParallel"], json!(clamp_num(v, 0, 20))),
-        "lone" => set_in(st, &["limits", "oneAtATimeAbove"], json!(clamp_num(v, 0, 100))),
+        "tick" => st["tickMinutes"] = json!(number(k, v)),
+        "max-handoffs" => set_in(st, &["caps", "maxHandoffs"], json!(number(k, v))),
+        "max-minutes" => set_in(st, &["caps", "maxMinutes"], json!(number(k, v))),
+        "l5h" => set_in(st, &["limits", "pauseAt5h"], json!(number(k, v))),
+        "lweek" => set_in(st, &["limits", "pauseAtWeek"], json!(number(k, v))),
+        "lpar" => set_in(st, &["limits", "maxParallel"], json!(number(k, v))),
+        "lone" => set_in(st, &["limits", "oneAtATimeAbove"], json!(number(k, v))),
         x if x.starts_with("preset:") => model::toggle(&mut st["presets"], &x["preset:".len()..], v == "1"),
         x if x.starts_with("secret:") => model::toggle(&mut st["secrets"], &x["secret:".len()..], v == "1"),
         x if x.starts_with("cr-") => {
@@ -993,10 +1211,12 @@ impl Draw<'_> {
 }
 fn line(k: &str, v: &str, ph: &str, mono: bool, fx: &mut Draw, window: &mut Window, cx: &mut Context<parts::P>) -> AnyElement {
     let k2 = k.to_string();
+    if let Some(f) = tidied(k) { parts::tidy(fx.p, &format!("ed|{k}"), f); }
     parts::line(fx.p, &format!("ed|{k}"), v, ph, mono, false, parts::Commit::Change, window, cx, move |t, cx| set(&k2, &t, cx))
 }
 fn area(k: &str, v: &str, ph: &str, rows: usize, mono: bool, fx: &mut Draw, window: &mut Window, cx: &mut Context<parts::P>) -> AnyElement {
     let k2 = k.to_string();
+    if let Some(f) = tidied(k) { parts::tidy(fx.p, &format!("ed|{k}"), f); }
     parts::area(fx.p, &format!("ed|{k}"), v, ph, rows, mono, window, cx, move |t, cx| set(&k2, &t, cx))
 }
 /// A SkillText: "/" offers the machine's skills; the skills it names under it.
@@ -1148,7 +1368,7 @@ fn settings_insp(d: &Insp, p: Stateful<Div>, fx: &mut Draw, window: &mut Window,
             .child(tick("e-mrules", "The Manager may set standing rules", d.manager_rules, true, "manager-rules".into()))
             .child(note("hint", d.mrules_hint.clone()))
             .child(tick("e-gk", "A Gatekeeper answers requests first", d.gatekeeper, true, "gatekeeper".into()));
-        if d.gatekeeper { p = p.child(field("Gatekeeper model", "", "A small, cheap model is enough: it follows the Manager's policy and passes the unclear requests on, so the Manager's own conversation stays on the work.", pick_text("e-gkm", model::model_options(&d.gk, false), &d.gk, "gk"))); }
+        if d.gatekeeper { p = p.child(field("Gatekeeper model", "", "A small, cheap model is enough: it follows the Manager's policy and passes the unclear requests on, so the Manager's own conversation stays on the work.", pick_text("e-gkm", model::gatekeeper_options(&d.gk), &d.gk, "gk"))); }
     }
     if d.secrets_on {
         let mut c = div().flex().flex_col().gap(T::SP_6);
@@ -1200,7 +1420,7 @@ fn person_insp(d: &Insp, p: Stateful<Div>, fx: &mut Draw, window: &mut Window, c
     let mut p = issues(p.child(pane_title(if d.manager { "Manager" } else { "Employee" }, true, !d.manager, "Remove from the team", "e-remove-person")), &d.issues, false);
     p = p.child(field("Name", "", "", line("p-name", &d.name, "", false, fx, window, cx)))
         .child(field("Persona", "", "Who they are and how they work. They read it and act as it says. /skill-name names a skill they should use.", skill_text("persona", &d.persona, "", 9, &d.mentions_p, fx, window, cx)))
-        .child(pair(field("Model", "", "", pick_text("e-model", model::model_options(&d.model, true), &d.model, "model")),
+        .child(pair(field("Model", "", "", pick_text("e-model", model::model_options(&d.model), &d.model, "model")),
             field("Effort", "", "", pick_text("e-effort", model::effort_options(&d.effort), &d.effort, "effort"))));
     if !d.manager {
         p = p.child(field("Memory", "", &d.memory_hint, pick("e-memory", vec!["Keeps memory".into(), "Fresh each time".into()], d.memory_i, "memory")))
@@ -1648,7 +1868,7 @@ impl Render for EditView {
                 let m = e.keystroke.modifiers;
                 if !(m.control || m.platform) { return; }
                 match e.keystroke.key.as_str() {
-                    "s" => { fact("e-save", "", "", cx); cx.stop_propagation(); }
+                    "s" => { fact("e-save", "key", "", cx); cx.stop_propagation(); }
                     "z" => { fact(if m.shift { "e-redo" } else { "e-undo" }, "", "", cx); cx.stop_propagation(); }
                     "y" => { fact("e-redo", "", "", cx); cx.stop_propagation(); }
                     _ => {}
@@ -1799,7 +2019,7 @@ mod tests {
         let f: Value = serde_json::from_str(&t).unwrap();
         for p in arr(&f, "roster") {
             let (id, m, e) = (s(p, "id"), s(p, "model"), s(p, "effort"));
-            assert!(model::model_options(&m, true).iter().any(|x| x.0 == m) && model::effort_options(&e).iter().any(|x| x.0 == e));
+            assert!(model::model_options(&m).iter().any(|x| x.0 == m) && model::effort_options(&e).iter().any(|x| x.0 == e));
             assert_eq!(saved(&t, |f| { set_person(f, &id, "model", &m); set_person(f, &id, "effort", &e) }), t);
         }
         assert_eq!(saved(&t, |f| set_setting(f, "gk", "fable")), t);
@@ -1807,11 +2027,13 @@ mod tests {
         assert_eq!(saved(&t, |f| set_person(f, "lead", "model", "")), swap(&t, "claude-next-7", ""));
     }
 
-    // (A figure of 16 or 17 digits can move in its last one: serde_json reads
-    // exactly only with its `float_roundtrip`, set in the workspace's Cargo.toml.)
+    // (A figure of 16 or 17 digits moves in its last one without serde_json's
+    // `float_roundtrip`, set in the workspace's Cargo.toml.)
     #[test]
     fn numbers_keep_their_text() {
-        for x in ["0.1", "123.456", "10.5", "-0.25", "1797804270000", "9007199254740991", "0.3333333333333333", "1e+21"] {
+        for x in ["0.1", "123.456", "10.5", "-0.25", "1797804270000", "9007199254740991", "0.3333333333333333", "1e+21", 
+            // (Of 17, as the web writes them.)
+            "0.32931231385160487", "1.2283650023671424", "372.24581358378384", "15257.319223611279", "0.058622805556335325", "1.1107390929491308", "153.57160020221752", "13779.507813028342", "0.010486600575400762", "1.1837265808490722", "20.997207109374017", "18813.403609994388", "0.20893463528405198", "7.0070292633715106"] {
             let t = format!("{{\"x\":{x}}}");
             let v: Value = serde_json::from_str(&t).unwrap();
             assert_eq!(v.to_string(), t);
@@ -1822,8 +2044,13 @@ mod tests {
 /// A factory open with no server (redraw_tests.rs).
 #[cfg(test)]
 pub(crate) mod test {
-    use super::{render_model, store, Value, E};
+    use super::{render_model, store, with, Value, E};
     use gpui::App;
+    pub fn factory(cx: &mut App) -> Value { with(cx, |e| e.f.clone()) }
+    /// The skills "/" offers.
+    pub fn skills(names: &[&str], cx: &mut App) { with(cx, |e| e.known.put(names.iter().map(|x| (x.to_string(), String::new())).collect())); crate::factories::publish(cx); }
+    /// The names the "/" list on the pane was last told to show.
+    pub fn slash(cx: &mut App) -> Vec<String> { store::handles(cx).edit.read(cx).parts.sel.read(cx).get().slash.iter().flat_map(|m| m.items.iter().map(|x| x.0.clone())).collect() }
     pub fn open(f: Value, cx: &mut App) {
         store::show_edit(E { open: true, id: "f1".into(), f, z: 1.0, tab: "edit".into(), save: "saved".into(), state: "ok".into(), gn: 1, ..Default::default() }, cx);
         render_model(cx);

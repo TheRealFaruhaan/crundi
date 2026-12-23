@@ -327,5 +327,37 @@ export async function run(T_, t) {
   await T.act('factories-node-click', 'e', E(twe).nodes.find((n) => n.kind === 'employee').id);
   await fe('ed', 'label', 'Gone elsewhere');
   await T.until('the server\'s refusal is shown whole', (p) => E(p).saveLabel === 'Not saved' && E(p).toast === 'Factory not found', 10000);
+  // Back closes only what is saved: it says why it is not, and offers to stay.
+  await fx('e-back');
+  await T.until('Back asks before it lets go of an edit', (p) => F(p).sub === 'editor' && DLG(p)?.title === 'Leave without saving?' && /Factory not found/.test(DLG(p).intro) && DLG(p).ok === 'Leave without saving' && DLG(p).cancel === 'Stay');
+  await sleep(300); await T.snap('planning', 'factories-editor-leave');
+  await answer(false);
+  await T.until('Stay keeps the editor and the words', (p) => !DLG(p) && F(p).sub === 'editor' && E(p).saveLabel === 'Not saved' && E(p).nodes.some((n) => n.title === 'Gone elsewhere'));
+  await fx('e-back');
+  await T.until('…asked again', (p) => !!DLG(p));
+  await answer(true);
+  await T.until('Leave without saving shows the library', (p) => F(p).sub === '' && F(p).view === 'library' && F(p).library.factories.length === 1);
+  // Saved by someone else meanwhile: nothing of it is sent until it is reloaded.
+  const own = F(await T.props()).library.factories[0];
+  await fx('edit', own.id);
+  await T.until('the other factory opens', (p) => F(p).sub === 'editor' && E(p)?.state === 'ok' && E(p).id === own.id);
+  const srv = await T.api.http('GET', `/api/factories/get?id=${own.id}`);
+  await T.api.http('POST', '/api/factories', { action: 'save', id: own.id, definition: { ...srv.body.factory, name: 'Named elsewhere' }, baseVersion: srv.body.factory.version });
+  await fe('ed', 'name', 'Named here');
+  await T.until('it says Changed elsewhere', (p) => E(p).saveLabel === 'Changed elsewhere', 10000);
+  await fe('ed', 'name', 'Named here too');
+  await sleep(1600);
+  const cf = E(await T.props());
+  t.check('…and stays so while the typing goes on', cf.saveLabel === 'Changed elsewhere' && cf.name === 'Named here too', cf);
+  await sleep(300); await T.snap('planning', 'factories-editor-conflict');
+  await fx('e-reload');
+  await T.until('Reload shows the other version', (p) => E(p).saveLabel === 'Saved' && E(p).name === 'Named elsewhere', 10000);
+  // Another place opened while an edit waits: saved first.
+  await fe('ed', 'name', 'Named last');
+  await fx('view', 'library');
+  await fx('edit', own.id);
+  await T.until('opened again, the edit is in it', (p) => E(p)?.state === 'ok' && E(p).name === 'Named last' && E(p).saveLabel === 'Saved', 10000);
+  await fx('e-back');
+  await T.until('…and Back closes it', (p) => F(p).sub === '' && !DLG(p));
   await fx('view', 'library');
 }
