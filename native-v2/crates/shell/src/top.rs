@@ -227,7 +227,8 @@ impl Render for TopBar {
                 .child(div().flex_none().text_color(T::t3()).child(w::icon(IconName::ChevronDown, T::IC)))
                 .child(anchor.measure())
                 .child(w::find::label_mark("Switch project"))
-                .tooltip(w::tooltip("Switch project"))
+                // (No tip over its own open menu.)
+                .when(!self.menu_open, |d| d.tooltip(w::tooltip("Switch project")))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(move |this, _, _, cx| this.switcher(a2.bounds(), cx))))
             .child(probe(&parts, |p, b| p.place = Some(b)));
@@ -260,7 +261,7 @@ impl Render for TopBar {
             let e = top_fit(cx);
             cx.defer(move |cx| e.update(cx, |f, cx| if f.measured(m.0, m.1) { cx.notify(); }));
         }, |_, _, _, _| {}).absolute().inset_0();
-        w::layer(div().relative().flex().size_full().min_w_0().items_center().gap(T::S_2).overflow_hidden()
+        w::layer(div().relative().flex().size_full().min_w_0().items_center().gap(T::S_2).pl(T::S_2).overflow_hidden()
             .child(place).children(search).child(fill).children(chips).child(measure))
     }
 }

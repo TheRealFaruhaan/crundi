@@ -316,6 +316,7 @@ pub fn init(cx: &mut App) -> Stores {
                 // The project's menu as a right-click on its rail item opens it, and the switcher (Project ▾).
                 "project-menu" => project_menu::open_for(stores, &a(0), crundi_widgets::Placement::At(point(px(240.), px(120.))), cx),
                 "switcher" => project_menu::open_switcher(stores, crundi_widgets::Placement::At(point(px(80.), T_TOP)), None, cx),
+                "tab-more" => views::open_more(cx),
                 _ => return None,
             }
             Some(serde_json::json!({ "ok": true }))

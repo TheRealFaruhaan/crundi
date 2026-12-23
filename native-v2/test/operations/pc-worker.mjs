@@ -26,7 +26,8 @@ for (let i = 0; i < 25 && !up; i++) { up = await shows(); if (!up) await t.sleep
 t.check('its switch shows: Use this PC as a worker', up);
 t.check('its work folder and Save show', (await T.ui('find', 'Save'))?.ok === true);
 t.check('the client is still up', !T.exited);
-await T.settle(500, 6000);
+// (Settings, its rows and the tabs' bar redraw once more about 1 to 2 s after the section opens, then stay still: idle is after that.)
+await T.settle(2500, 9000);
 const still = T.frames.mark();
 await t.sleep(1500);
 t.check('the open section draws no frames while idle', T.frames.since(still).frames === 0, T.frames.since(still));

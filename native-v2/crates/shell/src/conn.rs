@@ -184,8 +184,8 @@ pub fn open_pop(place: w::Placement, cx: &mut App) {
     let tg = s.usage.read(cx).tg.clone();
     let collab = s.projects.read(cx).collaborator();
     let rows = conn(cx).read(cx).pop_rows(&host, tg.as_ref(), collab);
-    // Lines of words (the web's info rows): nothing to pick.
-    let rows = rows.into_iter().map(w::MenuRow::desc_line).collect();
+    // "Connection", then lines of words (the web's info rows): nothing to pick.
+    let rows = std::iter::once(w::MenuRow::title("Connection")).chain(rows.into_iter().map(w::MenuRow::desc_line)).collect();
     w::open_menu(cx, place, rows, w::MenuOpts { opener: Some("conn-pop".into()), ..Default::default() }, |_, _, _| {});
 }
 

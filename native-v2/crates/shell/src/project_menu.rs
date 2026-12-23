@@ -57,7 +57,8 @@ pub fn project_rows(from_rail: bool, collab: bool, multi: bool, icon: Option<boo
 /// The switcher's rows (shlSwitcher): every project, the open one ticked; the
 /// open project's own rows; Add project (the owner's).
 pub fn switcher_rows(projects: &[(String, String)], open: &str, collab: bool, multi: bool, icon: Option<bool>) -> Vec<Row> {
-    let mut rows: Vec<Row> = projects.iter().map(|(a, n)| Row { ticked: a == open, ..row(&format!("pick:{a}"), if n.is_empty() { a } else { n }, if a == open { Some(IconName::Check) } else { None }) }).collect();
+    // (The menu draws the tick of the open one: its row has no icon of its own.)
+    let mut rows: Vec<Row> = projects.iter().map(|(a, n)| Row { ticked: a == open, ..row(&format!("pick:{a}"), if n.is_empty() { a } else { n }, None) }).collect();
     if !open.is_empty() {
         let own = project_rows(false, collab, multi, icon);
         for (i, mut r) in own.into_iter().enumerate() { r.sep = i == 0; rows.push(r); }

@@ -111,7 +111,7 @@ impl ProjectBar {
     }
 
     /// More's menu (the folded tabs, "This server" and its own), under More.
-    fn open_more(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn open_more(&mut self, cx: &mut Context<Self>) {
         let Some(at) = self.measured.borrow().more_at else { return };
         let on_tab = self.stores.nav.read(cx).tab.clone();
         let folded: Vec<(&str, bool)> = self.fold.folded.iter().map(|k| (k.as_str(), registry::server_tab(k))).collect();
@@ -155,9 +155,9 @@ impl Render for ProjectBar {
             if registry::server_tab(id) && !group_drawn && self.fold.group {
                 group_drawn = true;
                 // "This server": a divider and the group's label before the machine's tabs.
-                tabs = tabs.child(div().relative().flex_none().flex().items_center().gap(T::SP_8).h_full().pl(T::SP_8).pr(T::SP_4)
-                    .child(div().w(px(1.)).h(T::SP_16).bg(T::border()))
-                    .child(div().text_size(T::TEXT_11).font_weight(T::W_SEMIBOLD).text_color(T::text_muted()).whitespace_nowrap().child("THIS SERVER"))
+                // (.shl-tabs__grp: 12 before the line, 12 after it, 6 after the words; 400 12 `t3`.)
+                tabs = tabs.child(div().relative().flex_none().flex().items_center().ml(T::S_3).mr(T::SP_6).pl(T::S_3).border_l_1().border_color(T::line())
+                    .text_size(T::TX_META).line_height(relative(1.)).text_color(T::t3()).whitespace_nowrap().child("This server")
                     .child(measure(&m, &me, "group", true, refit)));
             }
             let badge: Vec<AnyElement> = badge.into_iter().map(|b| div().relative().child(b).into_any_element()).collect();
@@ -176,7 +176,9 @@ impl Render for ProjectBar {
             let words: Vec<String> = marked.iter().filter_map(|(l, mk)| mk.as_ref().map(|x| match x { fit::Mark::Update => format!("{l}, update available"), fit::Mark::Count(n) if n.is_empty() => l.to_string(), fit::Mark::Count(n) => format!("{l} {n}") })).collect();
             let title = if words.is_empty() { "More tabs".to_string() } else { format!("More tabs: {}", words.join("; ")) };
             let m2 = m.clone();
-            tabs = tabs.child(w::tip(w::nav_tab(IconName::Ellipsis, "More", mk.inside).relative()
+            // (.shl-tabs__more: the grid, its word, a 12 chevron.)
+            tabs = tabs.child(w::tip(w::nav_tab(IconName::LayoutGrid, "More", mk.inside).relative()
+                .child(div().flex_none().text_color(T::t3()).child(w::icon(IconName::ChevronDown, T::IC_CHEV)))
                 .when_some(mk.dot, |d, warn| d.child(w::dot(if warn { T::yellow() } else { T::green() }).self_start().mt(T::SP_8)))
                 .child(measure(&m, &me, "more", true, refit))
                 .child(canvas(move |b, _, _| { m2.borrow_mut().more_at = Some(b); }, |_, _, _, _| {}).absolute().inset_0())

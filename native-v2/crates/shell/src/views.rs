@@ -91,7 +91,10 @@ impl ShellLayout {
     fn of(stores: &Stores, widths: &Entity<slots::Widths>, cx: &App) -> Self {
         let n = stores.nav.read(cx);
         let wd = &widths.read(cx).0;
-        let g = |k| wd.get(k).copied().unwrap_or(px(0.));
+        // At least 1: a cached leaf 0 wide lies wholly outside its clip and is
+        // skipped (vendor/gpui view.rs), dirty or not, so a leaf that starts
+        // empty (Telegram, things waiting) would never draw or measure itself.
+        let g = |k| wd.get(k).copied().unwrap_or(px(0.)).max(px(1.));
         ShellLayout { signed_in: stores.session.read(cx).signed_in(), server_over: stores.session.read(cx).server_over, tab: n.tab.clone(), folded: n.folded, fold_from: n.fold_from, drawer_open: n.drawer_open, drawer_w: n.drawer_w,
             tw: [g("pill"), g("right"), g("cru"), g("appr"), g("conn"), g("win")] }
     }
@@ -195,6 +198,13 @@ impl Global for ShellHandle {}
 
 /// The window's Shell (None before the window opens). For handlers only.
 pub fn shell(cx: &App) -> Option<Entity<Shell>> { cx.try_global::<ShellHandle>().and_then(|h| h.0.upgrade()) }
+
+/// More's menu, as a press on More opens it (the driver's "tab-more").
+pub(crate) fn open_more(cx: &mut App) {
+    let Some(sh) = shell(cx) else { return };
+    let bar = sh.read(cx).bar.clone();
+    bar.update(cx, |b, cx| b.open_more(cx));
+}
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

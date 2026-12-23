@@ -201,6 +201,10 @@ s = await until('the bar has a width and folds', (s) => s.tabsFold?.room > 0, 50
 await d.send({ cmd: 'resize', w: 1024, h: 700 });
 s = await until('at 1024: More holds the machine\'s tabs first, not Settings (the open one)', (s) => s.tabsFold?.more && s.tabsFold.folded.includes('secrets') && !s.tabsFold.folded.includes('settings'), 5000);
 await snap('tabs-more');
+await ui('tab-more');
+await until('More opens its menu: the folded tabs, Secrets among them', (s) => s.shellMenu?.items?.some((i) => i.id === 'secrets'), 3000);
+await d.send({ cmd: 'key', text: 'Escape', mods: [] });
+await until('Esc closes More\'s menu', (s) => !s.shellMenu, 3000);
 await d.send({ cmd: 'resize', w: 1440, h: 900 });
 await until('back at 1440: fewer folded', (s) => s.tabsFold && !s.tabsFold.folded.includes('git'), 5000);
 await ui('tab', 'workbench');
