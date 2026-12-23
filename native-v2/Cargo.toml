@@ -73,6 +73,10 @@ gpui = { package = "gpui-pre", path = "vendor/gpui" }
 # The Windows window and renderer with one fix, its vsync that waited for
 # input (vendor/gpui-windows/PATCH.md, card 69a19e4d).
 gpui-pre-windows = { path = "vendor/gpui-windows" }
+# Linux's and macOS's renderers, for the page texture (vendor/gpui/PATCH.md (h),
+# redesign-8-gpu.md section 2): as published, then patched like gpui-windows.
+gpui-pre-wgpu = { path = "vendor/gpui-wgpu" }
+gpui-pre-apple = { path = "vendor/gpui-apple" }
 
 # Line numbers only in dev builds, so the shared build folder stays small and
 # links are quick. Release builds are unaffected.

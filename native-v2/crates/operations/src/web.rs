@@ -9,7 +9,7 @@
 //! A Global holds only this hook (ARCHITECTURE.md rule 1), read in handlers.
 
 use gpui::*;
-use std::{rc::Rc, sync::Arc, time::Duration};
+use std::{rc::Rc, time::Duration};
 
 /// One engine panel's state.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -54,7 +54,8 @@ pub trait Host {
     fn frame_failed(&self, key: &str) -> bool;
     fn frame_painted(&self, key: &str) -> bool;
     fn frame_crashed(&self, key: &str) -> bool;
-    fn frame_image(&self, key: &str) -> Option<Arc<RenderImage>>;
+    /// Its picture, drawn in `window` (a page texture of that window's renderer).
+    fn frame_texture(&self, key: &str, window: &mut Window) -> Option<PageTexture>;
     /// The address it was opened at, its page's title, how many loads (the driver's).
     fn frame_url(&self, key: &str) -> String;
     fn frame_title(&self, key: &str) -> String;

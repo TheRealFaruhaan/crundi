@@ -44,6 +44,8 @@ mod interactive;
 mod key_dispatch;
 mod keymap;
 mod path_builder;
+// crundi patch (h): the page texture.
+mod page_texture;
 mod platform;
 mod platform_scheduler;
 mod scene;
@@ -134,6 +136,7 @@ pub use inspector::*;
 pub use interactive::*;
 pub use keymap::*;
 pub use path_builder::*;
+pub use page_texture::*;
 pub use platform::*;
 pub use profiler::*;
 pub use refineable::*;

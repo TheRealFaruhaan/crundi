@@ -2,7 +2,8 @@
 
 This is the published `gpui-pre-windows` 0.3.12 (crates.io; Zed's
 `gpui_windows` at d2a4fb6, the Windows window and renderer of `gpui-pre`)
-with one change, marked `crundi patch (w)`, in `src/vsync.rs`. Card
+with two changes: one marked `crundi patch (w)`, in `src/vsync.rs`, and
+the page texture, marked `crundi patch (h)`, in `src/directx_atlas.rs`. Card
 69a19e4d ("PC client on Windows: spinners don't turn").
 
 It is wired in by `[patch.crates-io]` in `native-v2/Cargo.toml`. To go back
@@ -48,3 +49,11 @@ workspace, so these run only by hand on Windows
 OS is `crates/chat/tests/throttled_animation.rs`: a real window with a
 throttled animation and no input, which must draw at its capped rate; it
 runs in CI's unit tests on Windows (`.github/workflows/native-v2.yml`).
+
+## (h) The page texture
+
+Marked `crundi patch (h)`, in `src/directx_atlas.rs`: the `PlatformAtlas`
+page methods (`UpdateSubresource` for a rectangle; a staging texture for a
+readback), `DirectXAtlasTextures::push_page_texture` and `page`, and the
+fields `page_generations` and `next_page_generation` (cleared when the
+device is lost). What it is: `vendor/gpui/PATCH.md` (h).
