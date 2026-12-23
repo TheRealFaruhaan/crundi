@@ -3,7 +3,7 @@
 //! each as it happened. What the line of saves decides is tested in save.rs.
 
 // (No glob: gpui's own `test` would come with it.)
-use super::{attach, before_quit, edited, on_pick, init, item_menu, jstr, menu_pick, on_batch, on_project, on_signed_in, on_signed_out, remote_change, tab_open, tail, title_edited, with, ed_mut, Event, Stores};
+use super::{attach, before_quit, trash_page, edited, on_pick, init, item_menu, jstr, menu_pick, on_batch, on_project, on_signed_in, on_signed_out, remote_change, tab_open, tail, title_edited, with, ed_mut, Event, Stores};
 use crundi_core::api::{Api, Tokens};
 use gpui::TestAppContext;
 use serde_json::{json, Value};
@@ -101,9 +101,11 @@ fn start(cx: &mut TestAppContext) -> T<'_> {
 impl T<'_> {
     fn run(&mut self) { self.cx.run_until_parked(); }
     fn wait(&mut self, ms: u64) { self.cx.executor().advance_clock(Duration::from_millis(ms)); self.run(); }
-    fn sign_in(&mut self) {
-        let (st, api) = (self.stores.clone(), self.api.clone());
-        self.cx.update(|cx| { st.session.update(cx, |s, _| s.api = Some(api)); st.projects.update(cx, |p, _| p.open = "one".into()); on_signed_in(&st, cx); });
+    fn sign_in(&mut self) { self.sign_in_as("owner") }
+    /// Signed in as someone ("owner", "collab:<name>"), as the session has it.
+    fn sign_in_as(&mut self, who: &str) {
+        let (st, api, who) = (self.stores.clone(), self.api.clone(), who.to_string());
+        self.cx.update(|cx| { st.session.update(cx, |s, _| { s.api = Some(api); s.who = who; }); st.projects.update(cx, |p, _| p.open = "one".into()); on_signed_in(&st, cx); });
         self.run();
     }
     fn sign_out(&mut self) {
@@ -250,6 +252,46 @@ fn a_sign_out_saves_first_or_keeps_the_words(cx: &mut TestAppContext) {
     assert_eq!(t.shown(), is("Plan", "kept"));
 }
 
+/// A1: two collaborators on one PC: the first one's kept words are his, and
+/// go out with his own sign-in, never with the other's.
+#[gpui::test]
+fn kept_words_go_out_only_for_their_own_person(cx: &mut TestAppContext) {
+    let mut t = start(cx);
+    t.sign_out();
+    t.sign_in_as("collab:Ann");
+    t.mode(Mode::Down);
+    t.typed("words of Ann");
+    t.sign_out();
+    t.mode(Mode::Up);
+    t.sign_in_as("collab:Bob");
+    t.wait(1_000);
+    assert_eq!(t.has("one", "p1"), Some(is("Plan", "hello")), "not under Bob's sign-in");
+    t.sign_out();
+    t.sign_in_as("collab:Ann");
+    t.wait(1_000);
+    assert_eq!(t.has("one", "p1"), Some(is("Plan", "words of Ann")));
+}
+
+/// A7: a page restored elsewhere comes back to life in its pane, with the
+/// words it held (typed on the version before the trash: kept as a copy).
+#[gpui::test]
+fn a_restored_page_comes_back_in_its_pane(cx: &mut TestAppContext) {
+    let mut t = start(cx);
+    t.cx.update(|cx| { attach("panel:notes:1", cx); on_pick("panel:notes:1", "p2", "Other", false, cx); });
+    t.run();
+    t.mode(Mode::Refuse);
+    t.typed_in("panel:notes:1", "kept in the trash");
+    t.wait(800);
+    t.cx.update(|cx| trash_page("one", "p2", cx));
+    t.wait(800);
+    t.mode(Mode::Up);
+    t.server_page("p2", |p| p["deleted"] = json!(false));
+    t.cx.update(|cx| remote_change("panel:notes:1", &json!({ "id": "p2", "action": "restore", "by": "other", "project": "one" }), cx));
+    t.wait(1_500);
+    let mine = t.srv.lock().unwrap().pages.values().find(|p| p["blocks"][0]["text"] == "kept in the trash").map(|p| jstr(p, "title"));
+    assert!(mine.is_some(), "the held words reached the server");
+}
+
 /// H4: a page that could not be read is no page to type on.
 #[gpui::test]
 fn no_editor_without_a_page(cx: &mut TestAppContext) {
@@ -306,6 +348,23 @@ fn the_retry_is_soon_only_on_screen(cx: &mut TestAppContext) {
     t.wait(4_100);
     assert_eq!(t.has("one", "p1"), Some(is("Plan", "x")));
     assert_eq!(t.state(), is("ok", "Saved"));
+}
+
+/// 1c (6.2): the page on screen, in a window that is not shown (minimised,
+/// hidden to the tray): tried seldom, as one off screen.
+#[gpui::test]
+fn a_hidden_window_tries_seldom(cx: &mut TestAppContext) {
+    let mut t = start(cx);
+    t.cx.add_empty_window().simulate_visibility_change(gpui::WindowVisibility::Hidden);
+    t.mode(Mode::Down);
+    t.typed("x");
+    t.wait(700);
+    let n = t.srv.lock().unwrap().tries;
+    for _ in 0..25 { t.wait(1_000); }
+    assert_eq!(t.srv.lock().unwrap().tries, n, "not every 4 s");
+    t.mode(Mode::Up);
+    t.wait(6_000);
+    assert_eq!(t.has("one", "p1"), Some(is("Plan", "x")), "then, seldom, it goes");
 }
 
 /// 6.2: a pane's page while another tab is on show.

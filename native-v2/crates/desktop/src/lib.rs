@@ -103,6 +103,9 @@ static WAKE: std::sync::OnceLock<futures::channel::mpsc::UnboundedSender<()>> = 
 /// Register the area (before the window opens): its tabs, the shell's
 /// actions, the live events it hears, the driver's actions and state.
 pub fn init(cx: &mut App) {
+    // Leaving asks in the window: shown first if it is hidden to the tray,
+    // opened again if it was closed to it (B12).
+    crundi_shell::session::set_window_opener(cx, |cx| if ctx::closed().is_some() { reopen(cx) } else if ctx::hidden() { ctx::raise() });
     // What a crash left switched off on the desktop (the kid lock's) comes back.
     kidlock::restore_left_over();
     // Electron's settings taken over (once) before anything reads its own;
@@ -169,7 +172,7 @@ pub fn init(cx: &mut App) {
         // screen is locked; hidden to the tray while it is up; else quit.
         .action("window-close", |_, window, cx| {
             if crate::cru_kid::on() || pclock::on() { return; }
-            if tray::up() { ctx::hide_window(window, cx) } else { cx.quit() }
+            if tray::up() { ctx::hide_window(window, cx) } else { crundi_shell::session::quit(cx) }
         })
         // The top bar's Cru mark: rested on (a moment), left; push to talk held and let go.
         // (A chat's voice holding the mic would keep a hover from opening Cru: v2's chats have none yet.)
@@ -302,7 +305,8 @@ fn windowless(cx: &mut App) {
     let mut keep = vec![];
     for p in picks {
         match p.as_str() {
-            "quit" => if !cru_kid::on() && !pclock::on() { cx.quit(); return; },
+            // (The question, if one is needed, opens the window: set_window_opener.)
+            "quit" => if !cru_kid::on() && !pclock::on() { crundi_shell::session::quit(cx); return; },
             "start" | "stop" => tray::act(&p),
             "wake" => tray::act("wake"),
             _ => { need = true; keep.push(p); }
