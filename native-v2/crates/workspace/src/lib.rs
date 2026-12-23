@@ -21,6 +21,8 @@ pub mod files;
 pub mod frames;
 pub mod git;
 pub mod media;
+// A terminal's header (8.1; N4).
+pub mod term_head;
 pub mod terms;
 pub mod vt;
 pub mod wins;
@@ -232,6 +234,7 @@ pub fn init(cx: &mut App) {
         close: Some(Rc::new(|key, cx, done| terms::close(key, cx, done))),
         zoom: Some(Rc::new(|key, d, cx| if let Some(p) = terms::find(cx, &terms::id_of(key)) { p.state.update(cx, |s, cx| s.set_zoom(d, cx)); })),
     });
+    term_head::register(cx);
     // The launcher's Empty Shell, Terminal and its Skip Permissions.
     wb::launcher::set_terminal_launcher(cx, Rc::new(|key, mode, _, cx| terms::launch(key, mode, cx)));
     let mut area = Area::new("workspace")

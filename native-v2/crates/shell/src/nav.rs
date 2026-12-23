@@ -72,8 +72,29 @@ impl Nav {
         let from = self.sidebar_width().0;
         self.folded = !self.folded;
         self.fold_from = Some((from, Instant::now()));
+        keep_names(!self.folded);
         cx.notify();
     }
+
+    /// The names list shown or not (the test driver's, and the toggle's end).
+    pub fn set_names(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.folded == on { self.toggle_fold(cx); }
+    }
+}
+
+/// The names list as last left: client.json's "railNames" (the web's
+/// crundi_rail_names), none kept being the rail alone, as on the web.
+pub fn kept_names() -> bool { crate::local::client_raw()["railNames"].as_bool().unwrap_or(false) }
+
+fn keep_names(on: bool) {
+    let mut v = crate::local::client_raw();
+    v["railNames"] = serde_json::json!(on);
+    let p = crundi_core::store::config_dir().join("client.json");
+    if let Some(d) = p.parent() { let _ = std::fs::create_dir_all(d); }
+    let _ = std::fs::write(&p, serde_json::to_string_pretty(&v).unwrap_or_default());
+}
+
+impl Nav {
 
     /// The sidebar's width now, and whether it is still easing.
     pub fn sidebar_width(&self) -> (Pixels, bool) { sidebar_width(self.folded, self.fold_from) }
@@ -82,12 +103,9 @@ impl Nav {
 /// The sidebar's width now (folded or not, easing from `fold_from`), and
 /// whether it is still easing.
 pub fn sidebar_width(folded: bool, fold_from: Option<(Pixels, Instant)>) -> (Pixels, bool) {
-    let to = if folded { T::SIDEBAR_FOLDED } else { T::SIDEBAR_W };
-    let Some((from, at)) = fold_from else { return (to, false) };
-    let t = (at.elapsed().as_secs_f32() / T::LAYOUT_EASE.as_secs_f32()).min(1.0);
-    if t >= 1.0 { return (to, false); }
-    let e = 1.0 - (1.0 - t).powi(3);
-    (from + (to - from) * e, true)
+    // It turns at once (the web's: no motion, so the workbench is laid out once).
+    let _ = fold_from;
+    (if folded { T::SHL_RAIL } else { T::SHL_RAIL_WIDE }, false)
 }
 
 #[cfg(test)]

@@ -54,7 +54,7 @@ pub fn follow(v: &mut LogView, cx: &mut Context<LogView>) {
         // it was parked reached no chat, and the log holds the stored preview,
         // so without this the pane would wait for events that never come
         // (3eff8fe8). The server replaces a subscription it already has.
-        crundi_shell::subscribe(cx, &chat);
+        crundi_shell::resubscribe(cx, &chat);
     } else if v.store.read(cx).conv.entries.is_empty() { load_preview(v, cx); }
     cx.notify();
 }

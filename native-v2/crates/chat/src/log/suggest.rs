@@ -23,13 +23,14 @@ pub fn shown(st: &ChatStore) -> bool { !st.conv.suggestion.is_empty() && (st.con
 pub fn post_send(store: &Entity<ChatStore>, text: String, cx: &mut App) {
     let path = format!("/api/ui-sessions/{}/send", store.read(cx).id);
     let store = store.clone();
+    let again = text.clone();
     crundi_shell::call(cx, move |api| api.post(&path, &json!({ "text": text })), move |r, cx| {
         let err = match r {
             Err(e) => Some(e),
             Ok(v) if v.get("ok").and_then(|o| o.as_bool()) == Some(false) => Some(v.get("error").and_then(|e| e.as_str()).unwrap_or("Failed to send").to_string()),
             Ok(_) => None,
         };
-        if let Some(e) = err { super::shared::set_error(&store, e, cx); }
+        if let Some(e) = err { store.update(cx, |s, cx| s.alert(e, Some(crate::store::Retry::Send(again)), cx)); }
     });
 }
 

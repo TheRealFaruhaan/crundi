@@ -1,9 +1,5 @@
 //! The small marks of the sidebar's project rows and the project bar's tabs
 //! (src/webapp-html.js renderProjects, the .tab-btn badges):
-//! - `ecg_mark(live)`: the services heartbeat (.svc-heart): the ECG trace,
-//!   green while a service runs, muted when all are stopped. (The web sweeps
-//!   the trace while live, an endless animation; here it is still: an idle
-//!   window draws no frames, ARCHITECTURE.md rule 6.)
 //! - `sched_mark(on)`: the clock of a project with scheduled tasks
 //!   (.sched-mark, 15; accent on the open project).
 //! - `factory_mark(needs)`: a factory running there (.fx-mark, 14; green,
@@ -17,28 +13,6 @@
 use crate::icon;
 use crundi_theme::{IconName, T};
 use gpui::*;
-use std::{cell::RefCell, sync::Arc};
-
-const ECG: &str = "M1 6 H7 L9 2.5 L12 10 L14.5 4 L16 6 H25";
-const OVERSAMPLE: f32 = 3.0;
-
-thread_local! { static ECGS: RefCell<Option<(Arc<Image>, Arc<Image>)>> = const { RefCell::new(None) }; }
-
-fn ecg_svg(color: Hsla) -> String {
-    let c = color.to_rgb();
-    let hex = format!("#{:02x}{:02x}{:02x}", (c.r * 255.0).round() as u8, (c.g * 255.0).round() as u8, (c.b * 255.0).round() as u8);
-    let (w, h) = (f32::from(T::SP_20) * OVERSAMPLE, (f32::from(T::SP_10) + 1.0) * OVERSAMPLE);
-    format!("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 26 12\" width=\"{w}\" height=\"{h}\" fill=\"none\" stroke=\"{hex}\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"{ECG}\"/></svg>")
-}
-
-/// The heartbeat (20 by 11).
-pub fn ecg_mark(live: bool) -> Img {
-    let (on, off) = ECGS.with(|e| e.borrow_mut().get_or_insert_with(|| (
-        Arc::new(Image::from_bytes(ImageFormat::Svg, ecg_svg(T::green()).into_bytes())),
-        Arc::new(Image::from_bytes(ImageFormat::Svg, ecg_svg(T::text_muted()).into_bytes())),
-    )).clone());
-    img(if live { on } else { off }).flex_none().w(T::SP_20).h(T::SP_10 + px(1.))
-}
 
 pub fn sched_mark(on: bool) -> Div {
     div().flex_none().flex().items_center().text_color(if on { T::accent_hover() } else { T::text_muted() }).child(icon(IconName::Clock, T::ICON_LG - px(1.)))

@@ -108,7 +108,7 @@ pub mod pill_button; pub use pill_button::{pill_button, quiet_pill, scrim_button
 pub mod status_pill; pub use status_pill::{status_pill, PillTone};
 pub mod topbar_act; pub use topbar_act::topbar_act;
 pub mod code_input; pub use code_input::{code_input, digits_state};
-pub mod project_marks; pub use project_marks::{drop_line, ecg_mark, factory_mark, remove_mark, sched_mark, tab_count, update_dot};
+pub mod project_marks; pub use project_marks::{drop_line, factory_mark, remove_mark, sched_mark, tab_count, update_dot};
 pub mod launch_mark; pub use launch_mark::launch_mark;
 pub mod head_tag; pub use head_tag::{head_label_button, head_tag, state_badge, HeadTagLook};
 pub mod title_input; pub use title_input::title_input;
@@ -574,70 +574,18 @@ pub fn tab_with(lead: Option<AnyElement>, title: impl Into<SharedString>, on: bo
     if on { d.bg(T::bg_secondary()).border_1().border_b_0().border_color(T::border()).text_color(T::text()) } else { d.text_color(T::text_secondary()) }
 }
 
-/// A project-bar tab (Workbench, Git, Files…): an icon and a label; the
-/// active one is underlined in the accent.
+/// A project-bar tab (DS › Tabs, ds.css `.ds-tab`): 28 high, 10 in, its
+/// icon 15 and label 13 8 apart, radius 8, `t2` with a `t3` icon; hover
+/// `bg2` and `t1`; the active one `bg3` and `t1`, its icon `t1`.
 pub fn nav_tab(icon: IconName, label: impl Into<SharedString>, on: bool) -> Div {
-    div().flex().flex_none().items_center().gap(T::SP_6).h_full().px(T::SP_10)
-        .border_b_2().border_color(if on { T::accent() } else { gpui::transparent_black() })
-        .text_size(T::TEXT_13).font_weight(T::W_MEDIUM)
-        .text_color(if on { T::accent_hover() } else { T::text_muted() })
-        .child(div().text_size(T::TEXT_14).child(icon))
+    div().flex().flex_none().items_center().gap(T::S_2).h(T::H_SM).px(T::S_2 + px(2.)).rounded(T::R_CTL)
+        .text_size(T::TX).line_height(relative(1.)).whitespace_nowrap()
+        .map(|d| if on { d.bg(T::bg3()).text_color(T::t1()) } else { d.text_color(T::t2()).hover(|s| s.bg(T::bg2()).text_color(T::t1())) })
+        .child(div().flex_none().flex().items_center().text_color(if on { T::t1() } else { T::t3() }).child(crate::icon(icon, T::TAB_IC)))
         .child(label.into())
 }
 
 // ─── The sidebar ───
-
-/// A project in the sidebar (the Slint client's and the web's row): its
-/// dot (with a soft ring while it needs input, works or waits; green for
-/// the open project with nothing running) and its name; the open one
-/// accent-dim with the accent bar at its left.
-/// `icon`: the project's icon (18, rounded, after the dot), as the web's .proj-ico.
-pub fn sidebar_item(name: impl Into<SharedString>, state: &str, on: bool, icon: Option<std::sync::Arc<Image>>) -> Stateful<Div> {
-    let name: SharedString = name.into();
-    let color = if state.is_empty() && on { T::green() } else { project_dot_color(state) };
-    let ring = match state { "needs-input" => Some(T::accent_dim()), "working" => Some(T::yellow_dim()), "waiting" => Some(T::sky_dim()), _ => None };
-    let dot = div().flex_none().size(T::SP_12).flex().items_center().justify_center()
-        .when_some(ring, |d, r| d.rounded(T::R_PILL).bg(r))
-        .child(div().size(T::DOT).rounded(T::R_PILL).bg(color));
-    // An id: GPUI follows the pointer's hover (and draws the row again when
-    // it comes or goes) only on an element with one. Without it the
-    // highlight stayed on a row the pointer had left (the owner, 19 Nov).
-    let d = div().id(SharedString::from(format!("sidebar-item:{name}"))).relative().flex().items_center().gap(T::SP_10).h(T::SP_32).pl(T::SP_10).pr(T::SP_8).rounded(T::R_CONTROL)
-        .child(dot)
-        .child(find::mark(name.clone()))
-        .children(icon.map(project_icon))
-        .child(div().flex_1().min_w_0().truncate().text_size(T::TEXT_14).child(name));
-    if on {
-        d.bg(T::accent_dim()).text_color(T::accent_hover())
-            .child(div().absolute().left(px(0.)).top(T::SP_8).bottom(T::SP_4).w(T::SP_4).rounded_r(T::R_CHIP).bg(T::accent()))
-    } else { d.text_color(T::text_secondary()).hover(|d| d.bg(T::bg_hover()).text_color(T::text())) }
-}
-
-/// A project in the folded rail (the Slint client's avatar): its initials
-/// in a round badge, the border in the state's colour (running green,
-/// working yellow, needs input accent); the open one filled with the accent.
-/// With an `icon`, the icon fills the badge instead of the letters (the web's .proj-initials.has-ico).
-pub fn rail_avatar(initials: impl Into<SharedString>, state: &str, on: bool, icon: Option<std::sync::Arc<Image>>) -> Div {
-    let st = if state == "waiting" { "" } else { state };
-    let border = match st { "running" => T::green(), "working" => T::yellow(), "needs-input" => T::accent(), _ if on => T::accent(), _ => T::border() };
-    let fg = match st { "running" | "working" => T::text(), "needs-input" => T::white(), _ if on => T::white(), _ => T::text_secondary() };
-    // A state shows as a ring the rail can read at a glance (2 px); at rest a hairline.
-    let ringed = matches!(st, "running" | "working" | "needs-input");
-    div().flex_none().size(T::CONTROL_LG).rounded(T::R_PILL).flex().items_center().justify_center()
-        .when(ringed, |d| d.border_2()).when(!ringed, |d| d.border_1()).border_color(border)
-        .bg(if on { T::accent() } else { T::bg_tertiary() })
-        .text_color(fg).font_family(T::MONO).text_size(T::TEXT_12).font_weight(T::W_BOLD)
-        .overflow_hidden()
-        .map(|d| match icon {
-            Some(i) => d.bg(T::bg()).child(img(i).size_full().rounded(T::R_PILL).object_fit(ObjectFit::Cover)),
-            None => d.child(initials.into()),
-        })
-}
-
-/// A project's icon, as the web's .proj-ico and #current-project-ico: 18, rounded, cover.
-pub fn project_icon(i: std::sync::Arc<Image>) -> Img {
-    img(i).flex_none().size(T::PROJECT_ICON).rounded(T::R_CHIP).object_fit(ObjectFit::Cover)
-}
 
 /// A full-width button with a dashed border (+ Add project).
 pub fn dashed_button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {

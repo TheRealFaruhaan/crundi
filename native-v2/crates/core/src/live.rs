@@ -60,23 +60,104 @@ pub struct Stats {
 
 pub struct Live {
     out: mpsc::Sender<String>,
-    subs: Arc<Mutex<Vec<String>>>,
+    subs: Arc<Mutex<Subs>>,
     stop: Arc<AtomicBool>,
     pub stats: Arc<Stats>,
     net: Arc<NetWatch>,
 }
 
+/// The chats this client watches, counted (docs/build/redesign-8-2.md 3.3):
+/// each holder of a chat's stream has a [Held]; the first sends
+/// subscribe-ui, the last one dropped sends unsubscribe-ui. After a
+/// reconnect they are sent again, the open projects' first (7.3).
+#[derive(Default, Debug)]
+pub struct Subs {
+    list: Vec<(String, String, usize)>,
+    open: Vec<String>,
+}
+
+impl Subs {
+    /// One more holder of `id` (of `project`, "" not known): true for the first.
+    pub fn hold(&mut self, id: &str, project: &str) -> bool {
+        match self.list.iter_mut().find(|s| s.0 == id) {
+            Some(s) => { s.2 += 1; if s.1.is_empty() { s.1 = project.to_string(); } s.2 == 1 }
+            None => { self.list.push((id.to_string(), project.to_string(), 1)); true }
+        }
+    }
+
+    /// One holder less: true when it was the last.
+    pub fn release(&mut self, id: &str) -> bool {
+        let Some(i) = self.list.iter().position(|s| s.0 == id) else { return false };
+        self.list[i].2 = self.list[i].2.saturating_sub(1);
+        if self.list[i].2 > 0 { return false; }
+        self.list.remove(i);
+        true
+    }
+
+    /// How many hold it.
+    pub fn count(&self, id: &str) -> usize { self.list.iter().find(|s| s.0 == id).map_or(0, |s| s.2) }
+
+    /// The projects shown now (their streams come back first).
+    pub fn set_open(&mut self, open: Vec<String>) { self.open = open; }
+
+    /// The order to subscribe in again: the open projects' chats first,
+    /// then the others, each in the order they were first held.
+    pub fn order(&self) -> Vec<String> {
+        let first = self.list.iter().filter(|s| self.open.contains(&s.1));
+        let rest = self.list.iter().filter(|s| !self.open.contains(&s.1));
+        first.chain(rest).map(|s| s.0.clone()).collect()
+    }
+}
+
+/// A holder of one chat's stream: dropped, it lets go (the last one
+/// unsubscribes). [Held::none] holds nothing (signed out).
+#[must_use = "the chat is unsubscribed when this is dropped"]
+pub struct Held { inner: Option<(String, Arc<Mutex<Subs>>, mpsc::Sender<String>)>, first: bool }
+
+impl Held {
+    pub fn none() -> Held { Held { inner: None, first: false } }
+    fn new(subs: &Arc<Mutex<Subs>>, out: &mpsc::Sender<String>, id: &str, project: &str) -> Held {
+        let first = subs.lock().unwrap().hold(id, project);
+        if first { let _ = out.send(json!({ "type": "subscribe-ui", "id": id }).to_string()); }
+        Held { inner: Some((id.to_string(), subs.clone(), out.clone())), first }
+    }
+    pub fn id(&self) -> &str { self.inner.as_ref().map_or("", |i| i.0.as_str()) }
+    /// The first holder (it sent subscribe-ui); a later one that needs the
+    /// history for a store of its own asks again (Live::resend).
+    pub fn first(&self) -> bool { self.first }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        let Some((id, subs, out)) = self.inner.take() else { return };
+        let last = subs.lock().map(|mut s| s.release(&id)).unwrap_or(false);
+        if last { let _ = out.send(json!({ "type": "unsubscribe-ui", "id": id }).to_string()); }
+    }
+}
+
 impl Live {
-    /// Watch a chat: its history now, then its events.
-    pub fn subscribe(&self, id: &str) {
-        let mut subs = self.subs.lock().unwrap();
-        if !subs.iter().any(|s| s == id) { subs.push(id.to_string()); }
+    /// Hold a chat's stream: its history now, then its events, until every
+    /// holder has dropped its [Held].
+    pub fn hold(&self, id: &str, project: &str) -> Held { Held::new(&self.subs, &self.out, id, project) }
+
+    /// Ask for a held chat's history again (a chat resumed: the server
+    /// replaces the subscription it has).
+    pub fn resend(&self, id: &str) {
         let _ = self.out.send(json!({ "type": "subscribe-ui", "id": id }).to_string());
     }
 
+    /// The projects shown now: after a reconnect their chats come back first.
+    pub fn set_open(&self, open: Vec<String>) { self.subs.lock().unwrap().set_open(open); }
+
+    /// Watch a chat with no holder to drop (the link's own tests): held
+    /// once however often it is called, ended by [Live::unsubscribe].
+    pub fn subscribe(&self, id: &str) {
+        { let mut s = self.subs.lock().unwrap(); if s.count(id) == 0 { s.hold(id, ""); } }
+        self.resend(id);
+    }
+
     pub fn unsubscribe(&self, id: &str) {
-        self.subs.lock().unwrap().retain(|s| s != id);
-        let _ = self.out.send(json!({ "type": "unsubscribe-ui", "id": id }).to_string());
+        if self.subs.lock().unwrap().release(id) { let _ = self.out.send(json!({ "type": "unsubscribe-ui", "id": id }).to_string()); }
     }
 
     /// Send any message on /ws (an area's subscribe-style messages; they are
@@ -140,7 +221,7 @@ pub fn start(api: Api, to_ui: impl Fn(Event) + Send + Sync + 'static) -> Live { 
 pub fn start_with(api: Api, timing: Timing, to_ui: impl Fn(Event) + Send + Sync + 'static) -> Live {
     let (out, rx) = mpsc::channel::<String>();
     let resub = out.clone();
-    let subs = Arc::new(Mutex::new(Vec::<String>::new()));
+    let subs = Arc::new(Mutex::new(Subs::default()));
     let stop = Arc::new(AtomicBool::new(false));
     let stats = Arc::new(Stats::default());
     let to_ui: Arc<dyn Fn(Event) + Send + Sync> = Arc::new(to_ui);
@@ -170,7 +251,7 @@ fn set_timeout(ws: &mut WebSocket<MaybeTlsStream<TcpStream>>) {
 
 /// What a new event stream re-sends once the server's state arrives (a
 /// reconnect: the server may have restarted, its chats only now loaded).
-type Resub = (mpsc::Sender<String>, Arc<Mutex<Vec<String>>>);
+type Resub = (mpsc::Sender<String>, Arc<Mutex<Subs>>);
 
 /// Start an event stream of generation `my`: it ends when a newer one starts.
 fn start_stream(api: &Api, stop: &Arc<AtomicBool>, generation: &Arc<AtomicU64>, stats: &Arc<Stats>, to_ui: &Arc<dyn Fn(Event) + Send + Sync>, resub: Option<Resub>) {
@@ -212,7 +293,7 @@ fn connect(url: &str) -> Result<WebSocket<MaybeTlsStream<TcpStream>>, tungstenit
 }
 
 #[allow(clippy::too_many_arguments)]
-fn socket_loop(api: Api, timing: Timing, rx: mpsc::Receiver<String>, resub: mpsc::Sender<String>, subs: Arc<Mutex<Vec<String>>>, stop: Arc<AtomicBool>, stats: Arc<Stats>, net: Arc<NetWatch>, to_ui: Arc<dyn Fn(Event) + Send + Sync>) {
+fn socket_loop(api: Api, timing: Timing, rx: mpsc::Receiver<String>, resub: mpsc::Sender<String>, subs: Arc<Mutex<Subs>>, stop: Arc<AtomicBool>, stats: Arc<Stats>, net: Arc<NetWatch>, to_ui: Arc<dyn Fn(Event) + Send + Sync>) {
     let (host_tx, host_rx) = mpsc::channel::<Value>();
     let generation = Arc::new(AtomicU64::new(0));
     start_stream(&api, &stop, &generation, &stats, &to_ui, None);
@@ -275,7 +356,9 @@ fn socket_loop(api: Api, timing: Timing, rx: mpsc::Receiver<String>, resub: mpsc
             let _ = ws.send(Message::text(reg.to_string()));
             crate::host::set_binary_out(Some(bin_tx));
         }
-        for id in subs.lock().unwrap().clone() {
+        // The open projects' chats first (7.3).
+        let order = subs.lock().unwrap().order();
+        for id in order {
             let _ = ws.send(Message::text(json!({ "type": "subscribe-ui", "id": id }).to_string()));
         }
         // The route to the server is part of what the network watch compares.
@@ -377,7 +460,8 @@ fn events_loop(api: Api, stop: Arc<AtomicBool>, generation: Arc<AtomicU64>, my: 
             let Some(v) = event_json(data) else { return true };
             if name == "state" {
                 if let Some((out, subs)) = resub.take() {
-                    for id in subs.lock().unwrap().clone() { let _ = out.send(json!({ "type": "subscribe-ui", "id": id }).to_string()); }
+                    let order = subs.lock().unwrap().order();
+                    for id in order { let _ = out.send(json!({ "type": "subscribe-ui", "id": id }).to_string()); }
                 }
             }
             to_ui(match name {
@@ -421,6 +505,44 @@ mod tests {
         assert_eq!(v["text"], "cut \u{fffd}");
         assert_eq!(event_json(r#"{"type":"x","t":"\ud83d\ude00"}"#).unwrap()["t"], "\u{1f600}");
         assert!(event_json("not json").is_none());
+    }
+
+    /// 3.3: subscriptions are counted; the last holder dropped unsubscribes,
+    /// not the first; after a reconnect the open projects' chats come first.
+    #[test]
+    fn the_last_guard_unsubscribes() {
+        let subs = Arc::new(Mutex::new(Subs::default()));
+        let (out, rx) = mpsc::channel::<String>();
+        let sent = || rx.try_iter().map(|m| { let v: Value = serde_json::from_str(&m).unwrap(); format!("{} {}", v["type"].as_str().unwrap(), v["id"].as_str().unwrap()) }).collect::<Vec<_>>();
+        let a = Held::new(&subs, &out, "c1", "alpha");
+        let b = Held::new(&subs, &out, "c1", "alpha");
+        assert_eq!(sent(), vec!["subscribe-ui c1"], "the second holder sends nothing");
+        assert_eq!((subs.lock().unwrap().count("c1"), a.id(), a.first(), b.first()), (2, "c1", true, false));
+        drop(a);
+        assert_eq!(sent(), Vec::<String>::new(), "one holder left: still subscribed");
+        drop(b);
+        assert_eq!(sent(), vec!["unsubscribe-ui c1"], "the last one unsubscribes");
+        assert_eq!(subs.lock().unwrap().count("c1"), 0);
+        // Held again after that: subscribed again.
+        let c = Held::new(&subs, &out, "c1", "alpha");
+        assert_eq!(sent(), vec!["subscribe-ui c1"]);
+        drop(c);
+        let _ = sent();
+        // A guard of nothing (signed out) does nothing.
+        drop(Held::none());
+        assert!(sent().is_empty());
+    }
+
+    #[test]
+    fn a_reconnect_subscribes_the_open_projects_chats_first() {
+        let mut s = Subs::default();
+        for (id, p) in [("b1", "beta"), ("a1", "alpha"), ("x", ""), ("b2", "beta"), ("a2", "alpha")] { s.hold(id, p); }
+        assert_eq!(s.order(), vec!["b1", "a1", "x", "b2", "a2"], "nothing open: as they were held");
+        s.set_open(vec!["alpha".into()]);
+        assert_eq!(s.order(), vec!["a1", "a2", "b1", "x", "b2"]);
+        // A panel window's project is open too.
+        s.set_open(vec!["alpha".into(), "beta".into()]);
+        assert_eq!(s.order(), vec!["b1", "a1", "b2", "a2", "x"]);
     }
 
     #[test]

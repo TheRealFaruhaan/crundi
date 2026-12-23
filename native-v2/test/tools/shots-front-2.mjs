@@ -79,26 +79,34 @@ export function front({ port, behind, session }) {
   });
 
   const sockets = new WebSocketServer({ noServer: true });
-  server.on('upgrade', (req, sock, head) => sockets.handleUpgrade(req, sock, head, (ws) => {
-    if (scene.voice && req.url.startsWith('/api/voice/listen')) { ws.send(JSON.stringify({ type: 'ready' })); for (const e of scene.voice) setTimeout(() => ws.send(JSON.stringify(e)), 200); return; }
+  // The upstream first, the client's upgrade only once it is open: a front behind that is down (its `down`
+  // scene) refuses the client as a dead server would, not with an accept and a close at once (which a client
+  // takes for a connection that comes and goes: the native one's badge then never says it is reconnecting).
+  server.on('upgrade', (req, sock, head) => {
+    if (scene.voice && req.url.startsWith('/api/voice/listen')) {
+      return sockets.handleUpgrade(req, sock, head, (ws) => { ws.send(JSON.stringify({ type: 'ready' })); for (const e of scene.voice) setTimeout(() => ws.send(JSON.stringify(e)), 200); });
+    }
     const { host, connection, upgrade, ...rest } = req.headers;
     const headers = Object.fromEntries(Object.entries(rest).filter(([k]) => !k.startsWith('sec-websocket')));
-    const up = new WebSocket(`ws://127.0.0.1:${behind}${req.url}`, { headers }), wait = [];
-    views.add(ws);
-    ws.on('message', (m, bin) => { if (up.readyState === 1) up.send(m, { binary: bin }); else wait.push([m, bin]); });
-    up.on('open', () => { for (const [m, bin] of wait) up.send(m, { binary: bin }); });
-    up.on('message', (m, bin) => {
-      if (ws.readyState !== 1) return;
-      if (!bin && session.pics && m.includes(session.pics)) {
-        let d = null; try { d = JSON.parse(m.toString('utf8')); } catch { /* as it is */ }
-        if (d && d.id === session.pics && d.type === 'ui-history') { ws.last = d; if (scene.chat) return ws.send(JSON.stringify({ ...d, session: snapshot(d.session) })); }
-        if (d && d.id === session.pics && d.type === 'ui-event' && scene.chat) return;
-      }
-      ws.send(m, { binary: bin });
-    });
-    const end = () => { views.delete(ws); try { ws.close(); } catch { /* gone */ } try { up.close(); } catch { /* gone */ } };
-    for (const s of [ws, up]) { s.on('close', end); s.on('error', end); }
-  }));
+    const up = new WebSocket(`ws://127.0.0.1:${behind}${req.url}`, { headers });
+    up.once('error', () => sock.destroy());
+    sock.once('error', () => { try { up.terminate(); } catch { /* gone */ } });
+    up.once('open', () => sockets.handleUpgrade(req, sock, head, (ws) => {
+      views.add(ws);
+      ws.on('message', (m, bin) => { if (up.readyState === 1) up.send(m, { binary: bin }); });
+      up.on('message', (m, bin) => {
+        if (ws.readyState !== 1) return;
+        if (!bin && session.pics && m.includes(session.pics)) {
+          let d = null; try { d = JSON.parse(m.toString('utf8')); } catch { /* as it is */ }
+          if (d && d.id === session.pics && d.type === 'ui-history') { ws.last = d; if (scene.chat) return ws.send(JSON.stringify({ ...d, session: snapshot(d.session) })); }
+          if (d && d.id === session.pics && d.type === 'ui-event' && scene.chat) return;
+        }
+        ws.send(m, { binary: bin });
+      });
+      const end = () => { views.delete(ws); try { ws.close(); } catch { /* gone */ } try { up.close(); } catch { /* gone */ } };
+      for (const s of [ws, up]) { s.on('close', end); s.on('error', end); }
+    }));
+  });
   return new Promise((ok, no) => { server.once('error', no); server.listen(port, '127.0.0.1', () => ok(server)); });
 }
 
