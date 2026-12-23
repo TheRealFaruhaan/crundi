@@ -1,5 +1,6 @@
 //! The minimap at the top right of a wide canvas: a still picture of the whole factory, and over it the part on show,
-//! which alone moves with a pan. A press on it, or a drag, goes there.
+//! which alone moves with a pan. A drag that began on it moves the view as far as the pointer goes on it, the wheel zooms
+//! about the middle (React Flow's `pannable`, `zoomable`), and a press goes there.
 
 use super::content::Stage;
 use super::sizes as z;
@@ -16,6 +17,9 @@ fn fit(b: &Rect) -> (f32, f32, f32) {
     let k = ((z::MAP_W - 16.0) / b.w.max(1.0) as f32).min((z::MAP_H - 16.0) / b.h.max(1.0) as f32);
     (k, (z::MAP_W - b.w as f32 * k) / 2.0 - b.x as f32 * k, (z::MAP_H - b.h as f32 * k) / 2.0 - b.y as f32 * k)
 }
+
+/// How far the view goes for one pixel on the map, in the factory's units.
+pub fn per_px(b: &Rect) -> f32 { 1.0 / fit(b).0 }
 
 /// The factory's point under a place on the map.
 pub fn world(b: &Rect, x: f32, y: f32) -> P { let (k, ox, oy) = fit(b); p(((x - ox) / k) as f64, ((y - oy) / k) as f64) }
@@ -68,11 +72,11 @@ impl Render for OnShow {
 /// The map in its card.
 pub fn map(picture: &Entity<Picture>, on_show: &Entity<OnShow>, view: WeakEntity<CanvasView>) -> AnyElement {
     let full = || StyleRefinement::default().absolute().top_0().left_0().size_full();
-    let go = view.clone();
+    let zoom = view.clone();
     div().id("canvas-map").absolute().top(z::MAP_IN).right(z::MAP_IN).w(px(z::MAP_W)).h(px(z::MAP_H)).rounded(T::R_CARD).bg(T::bg1()).overflow_hidden().occlude().cursor_pointer()
         .child(picture.clone().cached(full())).child(on_show.clone().cached(full()))
         .child(div().absolute().top_0().left_0().size_full().rounded(T::R_CARD).border_1().border_color(T::line()))
-        .on_mouse_down(MouseButton::Left, move |e, _, cx| { let _ = view.update(cx, |v, cx| v.map_to(e.position, cx)); cx.stop_propagation(); })
-        .on_mouse_move(move |e, _, cx| if e.pressed_button == Some(MouseButton::Left) { let _ = go.update(cx, |v, cx| v.map_to(e.position, cx)); })
+        .on_mouse_down(MouseButton::Left, move |e, _, cx| { let _ = view.update(cx, |v, cx| v.map_down(e.position, cx)); cx.stop_propagation(); })
+        .on_scroll(move |e, window, cx| { let _ = zoom.update(cx, |v, cx| v.map_wheel(e, window, cx)); cx.stop_propagation(); })
         .into_any_element()
 }

@@ -6,12 +6,13 @@ use super::edit::{self, Edit, Pick};
 use super::scene::Hit;
 use super::view::CanvasView;
 use super::{say, CanvasEvent};
-use crundi_core::flow::tree::{self, handle_label, node_type, outputs_of};
+use crundi_core::flow::live::one_line;
+use crundi_core::flow::tree::{self, node_type, outputs_of};
 use crundi_theme::IconName;
 use crundi_widgets as w;
 use gpui::*;
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::HashMap;
 use w::MenuRow;
 
 /// What a menu's row does.
@@ -83,7 +84,7 @@ impl CanvasView {
 
     fn step_rows(&self, f: &Value, id: &str, dept: bool, r: &mut Rows) {
         let Some(n) = tree::node(f, id) else { return };
-        r.head(MenuRow::title(if dept { tree::dept_name(f, id) } else { say::name_of(f, id) }));
+        r.head(MenuRow::title(if dept { say::dept_name(f, id) } else { say::name_of(f, id) }));
         let edits = self.mode.edits();
         if !edits { r.item("Open their work", Do::Open(id.into()), |x| x.icon(IconName::Eye)); }
         if edits {
@@ -111,8 +112,9 @@ impl CanvasView {
         let (a, b, h) = (tree::source(e).to_string(), tree::target(e).to_string(), if tree::edge_kind(e) == "note" { "note".to_string() } else { tree::source_handle(e).to_string() });
         let (from, to) = (say::name_of(f, &a), say::name_of(f, &b));
         r.head(MenuRow::title(format!("{from} to {to}")));
-        r.item(format!("Go to {from}"), Do::Show(a.clone()), |x| x);
-        r.item(format!("Go to {to}"), Do::Show(b), |x| x);
+        let (at, to_at) = if from == to { (say::whereabouts(f, &a), say::whereabouts(f, &b)) } else { Default::default() };
+        r.item(format!("Go to {from}"), Do::Show(a.clone()), |x| if at.is_empty() { x } else { x.desc(at) });
+        r.item(format!("Go to {to}"), Do::Show(b), |x| if to_at.is_empty() { x } else { x.desc(to_at) });
         if self.mode.edits() {
             r.item("Connect somewhere else…", Do::Lead { from: a, handle: h }, |x| x.icon(IconName::Link).sep());
             let p = Pick::Edge(id.into());
@@ -145,22 +147,43 @@ impl CanvasView {
         }
     }
 
-    /// Where an output may lead: every step the rules allow, as a drawn line may.
     fn lead_menu(&mut self, from: &str, handle: &str, at: Point<Pixels>, keyboard: bool, window: &mut Window, cx: &mut Context<Self>) {
         let (f, onward) = { let s = self.source.read(cx); let Some(f) = s.factory.clone() else { return }; (f, s.onward) };
-        let allowed: HashSet<String> = edit::targets(&f, from, handle, onward);
         let mut r = Rows::default();
-        if handle == "note" { r.head(MenuRow::title("Leave a note for")); r.head(MenuRow::desc_line("A note waits in their inbox until the flow reaches them")); }
-        else {
-            let name = tree::node(&f, from).map(|n| handle_label(n, handle)).unwrap_or_default();
-            r.head(MenuRow::title(if name.is_empty() { format!("Connect {} to", say::name_of(&f, from)) } else { format!("Connect \u{201c}{name}\u{201d} to") }));
-        }
-        for n in tree::nodes(&f).into_iter().filter(|n| allowed.contains(tree::node_id(n))) {
-            let id = tree::node_id(n).to_string();
-            let icon = match node_type(n) { "manager" => Some(IconName::Crown), "employee" => Some(IconName::User), "wait" => Some(IconName::Clock), "ask" => Some(IconName::MessageCircleQuestionMark), _ => None };
-            r.item(say::name_of(&f, &id), Do::Edit(Edit::Connect { source: from.into(), handle: handle.into(), target: id }), |x| match icon { Some(i) => x.icon(i), None => x });
-        }
-        if r.acts.is_empty() { r.item(if handle == "note" { "No one else in the flow yet" } else { "No step it may lead to" }, Do::Fit, |x| x.off(true)); }
+        lead_rows(&f, from, handle, onward, &mut r);
         self.open_rows(r, at, keyboard, window, cx);
     }
+}
+
+fn handle_label(n: &Value, h: &str) -> String { one_line(&tree::handle_label(n, h)) }
+
+/// Where an output may lead: every step the rules allow, as a drawn line may, but for the one it leads to now. Two of
+/// one name say where each is.
+fn lead_rows(f: &Value, from: &str, handle: &str, onward: bool, r: &mut Rows) {
+    let allowed = edit::targets(f, from, handle, onward);
+    if handle == "note" { r.head(MenuRow::title("Leave a note for")); r.head(MenuRow::desc_line("A note waits in their inbox until the flow reaches them")); }
+    else {
+        let name = tree::node(f, from).map(|n| handle_label(n, handle)).unwrap_or_default();
+        r.head(MenuRow::title(if name.is_empty() { format!("Connect {} to", say::name_of(f, from)) } else { format!("Connect \u{201c}{name}\u{201d} to") }));
+    }
+    let steps: Vec<(&Value, &str, String)> = tree::nodes(f).into_iter().map(|n| (n, tree::node_id(n))).filter(|(_, id)| allowed.contains(*id) && !edit::leads(f, from, handle, id)).map(|(n, id)| (n, id, say::name_of(f, id))).collect();
+    let mut had: HashMap<&str, usize> = HashMap::new();
+    for s in &steps { *had.entry(&s.2).or_default() += 1; }
+    for (n, id, name) in &steps {
+        let icon = match node_type(n) { "manager" => Some(IconName::Crown), "employee" => Some(IconName::User), "wait" => Some(IconName::Clock), "ask" => Some(IconName::MessageCircleQuestionMark), _ => None };
+        let at = (had[name.as_str()] > 1).then(|| say::whereabouts(f, id));
+        r.item(name.clone(), Do::Edit(Edit::Connect { source: from.into(), handle: handle.into(), target: id.to_string() }), |x| { let x = match icon { Some(i) => x.icon(i), None => x }; match at { Some(t) => x.desc(t), None => x } });
+    }
+    if r.acts.is_empty() {
+        let none = match (handle, allowed.is_empty()) { ("note", true) => "No one else in the flow yet", ("note", false) => "Everyone else has a note already", (_, true) => "No step it may lead to", _ => "No other step it may lead to" };
+        r.item(none, Do::Fit, |x| x.off(true));
+    }
+}
+
+/// Each of its rows: the name, and the second line ("" none).
+#[cfg(test)]
+pub(super) fn lead_offers(f: &Value, from: &str, handle: &str) -> Vec<(String, String)> {
+    let mut r = Rows::default();
+    lead_rows(f, from, handle, true, &mut r);
+    r.rows.into_iter().filter(|r| !r.id.is_empty()).map(|r| (r.label.to_string(), r.desc.to_string())).collect()
 }

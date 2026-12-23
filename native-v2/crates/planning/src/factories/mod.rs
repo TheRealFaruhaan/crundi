@@ -335,12 +335,17 @@ pub fn on_signed_in(_: &Stores, cx: &mut App) {
     edit::on_signed_in(cx);
 }
 
-/// Something in the factory editor is not with the server yet: unfinished
-/// work. Whoever quits or signs out asks this first, then `save_unsaved`.
+/// Something this person changed in the factory editor is not with the server
+/// yet: unfinished work. Their sign-out asks this first, then `save_unsaved`.
 pub fn unsaved(cx: &mut App) -> bool { edit::unsaved(cx) }
 
+/// The same for quitting: everybody's (a sign-in that ended keeps what it
+/// could not save), each with whose it is.
+pub fn unsaved_all(cx: &mut App) -> Vec<Unsaved> { edit::unsaved_all(cx) }
+pub use edit::Unsaved;
+
 /// Save it; `then(true)` once all of it is with the server, `then(false)`
-/// when it could not be (the caller asks before going on). To be called
+/// when it could not be, or a sign-out came first (the caller asks before going on). To be called
 /// before the sign-in is let go. It asks nothing and has no limit of time.
 pub fn save_unsaved(cx: &mut App, then: impl FnOnce(bool, &mut App) + 'static) { edit::save(cx, then) }
 
@@ -353,19 +358,8 @@ fn keeper() -> crundi_shell::session::Keeper {
             save_unsaved(cx, move |_, cx| done(cx));
             true
         }),
-        left: std::rc::Rc::new(left_words),
+        left: std::rc::Rc::new(|cx| edit::left_words(crundi_shell::session::quitting(cx), cx)),
     }
-}
-
-/// What the question at leaving says of an edit that could not be saved,
-/// in the words of the editor's own Leave question (edit.rs ask_leave).
-fn left_words(cx: &mut App) -> Option<String> {
-    if !unsaved(cx) { return None; }
-    let p = edit::props(cx);
-    let open = matches!(p["save"].as_str(), Some("dirty" | "saving" | "error" | "conflict"));
-    let name = match p["name"].as_str().filter(|x| open && !x.is_empty()) { Some(x) => format!("\u{201c}{x}\u{201d}"), None if open => "this factory".into(), None => "a factory".into() };
-    Some(if p["save"] == "conflict" { format!("{name} was changed elsewhere, so your last changes are not saved. Stay to look at them; Reload then shows the other version.") }
-        else { format!("Your last changes to {name} are not saved. The server could not be reached.") })
 }
 
 pub fn on_signed_out(_: &Stores, cx: &mut App) {

@@ -1,15 +1,12 @@
 //! What an edit on the canvas does to the factory, pure: no GPUI. The rules are the web editor's
 //! (tools/factory-flow/src/Editor.jsx isValidConnection, onConnect, addAt, onBeforeDelete; convert.js finishTargets,
-//! cannotDeleteNode, freeSpot), as Android's FactoryEdit.kt has them, over the readers of `crundi_core::flow::tree`.
+//! cannotDeleteNode, freeSpot), as Android's FactoryEdit.kt has them, over the readers of `flow::tree`.
 //!
 //! An `Edit` says what the person did; `apply` answers the factory after it, or the sentence that says why not. A
 //! field this client does not know stays as it was: only what an edit is about is written.
-//!
-//! (redesign-8-4a.md section 7 gives these rules a home in `core/src/flow/edit.rs`; it does not exist yet. This file
-//! can move there as it is.)
 
-use crate::factories::model::{gen_id, new_node, put_at};
-use crundi_core::flow::tree::{self, branch_tree, branches_of, departments, edge_kind, is_fixed, is_manager_node, node, node_id, node_type, source, source_handle, target};
+use super::live::one_line;
+use super::tree::{self, branch_tree, branches_of, departments, edge_kind, is_fixed, is_manager_node, node, node_id, node_type, source, source_handle, target};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
 
@@ -99,7 +96,7 @@ pub fn apply(f: &Value, e: &Edit, onward: bool) -> Result<Done, String> {
             done(out, None)
         }
         Edit::Tidy => {
-            let at: HashMap<String, (f64, f64)> = crundi_core::flow::tidy::tidy_positions(f).into_iter().map(|(id, x, y)| (id, (x, y))).collect();
+            let at: HashMap<String, (f64, f64)> = super::tidy::tidy_positions(f).into_iter().map(|(id, x, y)| (id, (x, y))).collect();
             let mut out = f.clone();
             for n in list_mut(&mut out, "nodes") { if let Some(&(x, y)) = at.get(node_id(n)) { put_at(n, x, y); } }
             if out == *f { return Err(String::new()); }
@@ -113,6 +110,46 @@ fn list_mut<'a>(f: &'a mut Value, k: &str) -> &'a mut Vec<Value> {
     f[k].as_array_mut().expect("a list")
 }
 
+// ─── What a new step is ───
+
+/// A new id like genId(): prefix + random base-36.
+pub fn gen_id(prefix: &str) -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static C: AtomicU64 = AtomicU64::new(0);
+    let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+    let t = ms as u64 ^ (C.fetch_add(1, Ordering::Relaxed).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+    let mut x = t.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+    let mut out = String::from(prefix);
+    for _ in 0..10 { let d = (x % 36) as u32; out.push(std::char::from_digit(d, 36).unwrap_or('0')); x /= 36; if x == 0 { x = t.rotate_left(17) | 1; } }
+    out
+}
+
+/// newNode(): a step of a kind ("employee:<id>", "decision:yesno", "join", "ask", "wait").
+pub fn new_node(kind: &str, x: f64, y: f64) -> Value {
+    let (t, a) = kind.split_once(':').unwrap_or((kind, ""));
+    let mut base = json!({ "id": gen_id("n_"), "type": t, "label": "", "position": { "x": coord(x), "y": coord(y) } });
+    match t {
+        "employee" => { base["employeeId"] = json!(a); }
+        "decision" => {
+            let opts = if a == "yesno" { json!([]) } else { json!([{ "id": gen_id("o_"), "label": "Option 1" }, { "id": gen_id("o_"), "label": "Option 2" }]) };
+            base["decision"] = json!({ "kind": a, "question": "", "options": opts, "answeredBy": null });
+        }
+        "join" => { base["join"] = json!({ "forkId": "" }); }
+        "ask" => { base["ask"] = json!({ "prompt": "", "replies": [{ "id": gen_id("o_"), "label": "Go ahead" }, { "id": gen_id("o_"), "label": "Stop" }] }); }
+        "wait" => { base["wait"] = json!({ "kind": "command", "minutes": 10, "at": "09:00", "command": "", "every": 60, "timeout": 60, "what": "" }); }
+        _ => {}
+    }
+    base
+}
+
+/// A coordinate as the web writes it: 16, not 16.0.
+fn coord(x: f64) -> Value { if x.fract() == 0.0 && x.abs() < 1e15 { json!(x as i64) } else { json!(x) } }
+/// Move a step: its place alone changes, what else its position holds stays.
+pub fn put_at(node: &mut Value, x: f64, y: f64) {
+    if !node["position"].is_object() { node["position"] = json!({}); }
+    node["position"]["x"] = coord(x);
+    node["position"]["y"] = coord(y);
+}
 /// A coordinate on the grid (JavaScript's Math.round).
 pub fn snap(v: f64) -> f64 { (v / SNAP + 0.5).floor() * SNAP }
 
@@ -124,6 +161,12 @@ pub fn is_agent(n: &Value) -> bool { matches!(node_type(n), "manager" | "employe
 /// The connection leaves a manager by one of its branches: its manager decides each round, so it needs no limit.
 pub fn is_branch_edge(f: &Value, e: &Value) -> bool {
     edge_kind(e) == "flow" && branches_of(node(f, source(e))).iter().any(|b| b.id == source_handle(e))
+}
+
+/// The lane each connection back up the flow runs in, as the canvas draws it with every department open. `sizes`: the
+/// steps as they are drawn (a lane runs clear of them); of one not in it, the web's.
+pub fn lanes(f: &Value, sizes: HashMap<String, (f64, f64)>) -> HashMap<String, f64> {
+    super::model::canvas(f, &super::model::CanvasIn { sizes, ..Default::default() }).lines.into_iter().filter_map(|l| Some((l.id, l.lane_x?))).collect()
 }
 
 // ─── Connecting ───
@@ -161,6 +204,11 @@ pub fn targets(f: &Value, from: &str, handle: &str, onward: bool) -> HashSet<Str
     }
 }
 
+/// The output (or "note") leads to that step already: to lead it there again changes nothing.
+pub fn leads(f: &Value, from: &str, handle: &str, to: &str) -> bool {
+    tree::edges(f).into_iter().any(|e| source(e) == from && target(e) == to && if handle == "note" { edge_kind(e) == "note" } else { edge_kind(e) == "flow" && source_handle(e) == handle })
+}
+
 /// The steps reachable from `from` over flow connections, but for a manager's branches.
 fn reaches(f: &Value, from: &str, to: &str) -> bool {
     let mut next: HashMap<&str, Vec<&str>> = HashMap::new();
@@ -177,10 +225,10 @@ fn reaches(f: &Value, from: &str, to: &str) -> bool {
 /// gets a round limit straight away.
 fn connect(f: &Value, from: &str, handle: &str, to: &str, onward: bool) -> Result<Done, String> {
     if !targets(f, from, handle, onward).contains(to) { return Err(String::new()); }
+    if leads(f, from, handle, to) { return Err(String::new()); }
     let id = gen_id("e_");
     let mut out = f.clone();
     if handle == "note" {
-        if tree::edges(f).iter().any(|e| edge_kind(e) == "note" && source(e) == from && target(e) == to) { return Err(String::new()); }
         list_mut(&mut out, "edges").push(json!({ "id": id, "kind": "note", "source": from, "sourceHandle": "note", "target": to, "requireNote": false, "noteLabel": "", "maxRounds": 0 }));
         return Ok(Done { factory: out, select: Some(Pick::Edge(id)), say: None });
     }
@@ -207,7 +255,7 @@ pub fn cannot_delete(f: &Value, p: &Pick) -> Option<String> {
             let why = if b > 0 { format!("Remove its branches first: the department still has {}", many(b, "branch", "branches")) }
                 else if held > 0 { format!("Its department still holds {}: take {} out of its frame first (or use Undo if you just switched this on)", many(held, "step", "steps"), if held == 1 { "it" } else { "them" }) }
                 else { return None };
-            let who = tree::shown_name(tree::person(f, tree::employee_id(n)));
+            let who = one_line(&tree::shown_name(tree::person(f, tree::employee_id(n))));
             Some(format!("{}'s node cannot be deleted yet. {why}.", if who.is_empty() { "This manager" } else { &who }))
         }
     }
@@ -305,11 +353,33 @@ mod tests {
         // A branch is no such loop, and its old connection goes.
         let d = wire(&f(), "m", "b1", "q").unwrap();
         assert_eq!((d.say, edge(&d.factory, "c")), (None, None));
+        // Where it leads already: no edit, so the connection keeps its rounds and its note.
+        assert_eq!((wire(&f(), "m", "b1", "w"), wire(&f(), "w", "out", "q")), (Err(String::new()), Err(String::new())));
         // A note: once, only between people.
         let d = wire(&f(), "w", "note", "t").unwrap();
         assert_eq!(edge_kind(edge(&d.factory, d.select.as_ref().unwrap().id()).unwrap()), "note");
         assert!(wire(&d.factory, "w", "note", "t").is_err() && wire(&f(), "w", "note", "q").is_err());
         for (a, h, b) in [("w", "out", "w"), ("w", "out", "s"), ("w", "out", "z"), ("q", "maybe", "w"), ("w", "finish", "z")] { assert!(wire(&f(), a, h, b).is_err(), "{a} {h} {b}"); }
+    }
+
+    #[test]
+    fn a_new_step_of_each_kind() {
+        let one = new_node("decision:one", 16.0, 32.5);
+        assert_eq!((one["decision"]["options"].as_array().unwrap().len(), one["position"].clone()), (2, json!({ "x": 16, "y": 32.5 })));
+        assert_eq!((new_node("employee:e1", 0.0, 0.0)["employeeId"].clone(), new_node("wait", 0.0, 0.0)["wait"]["kind"].clone()), (json!("e1"), json!("command")));
+        let ids: HashSet<String> = (0..200).map(|_| gen_id("n_")).collect();
+        assert!(ids.len() == 200 && ids.iter().all(|i| i.len() == 12), "each its own");
+    }
+
+    #[test]
+    fn a_loop_has_its_lane() {
+        let l = lanes(&f(), Default::default());
+        assert!(l.contains_key("g") || l.contains_key("i"), "{l:?}");
+        assert!(!l.contains_key("a") && !l.contains_key("e"), "down the flow: none: {l:?}");
+        // Wider steps: the lanes run clear of them.
+        let wide = tree::nodes(&f()).into_iter().map(|n| (node_id(n).to_string(), (400.0, 100.0))).collect();
+        let w = lanes(&f(), wide);
+        assert!(l.iter().all(|(id, x)| w[id] > *x), "{l:?} {w:?}");
     }
 
     #[test]
@@ -323,8 +393,7 @@ mod tests {
     /// As scripts/test-factory-flow-convert.mjs checks the web's on the same factory.
     #[test]
     fn finish_targets_as_the_web_has_them() {
-        let p = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../scripts/fixtures/factory-finish-onward.json");
-        let f: Value = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
+        let f = crate::fixtures::json("factory-finish-onward.json");
         assert_eq!(finish_targets(&f, "weblead", true), set(&["dir", "webtester", "dOk"]));
         assert_eq!(finish_targets(&f, "weblead", false), set(&["dir"]));
         assert_eq!(finish_targets(&f, "dir", true), set(&["end"]));

@@ -9,7 +9,7 @@ use super::say::{closed_key, live_words, CardLive, ChipDot, LineLive, Live, Say,
 use super::scene::{is_note, Card, Frame, Measure};
 use super::sizes as z;
 use crate::paint::Txt;
-use crundi_core::flow::live::{Dot, Tone};
+use crundi_core::flow::live::{one_line, Dot, Tone};
 use crundi_core::flow::model::{Line, LineKind, NodeKind};
 use crundi_core::flow::route::P;
 use crundi_theme::{Ico, T};
@@ -96,6 +96,7 @@ impl<'a> Pen<'a> {
     #[allow(clippy::too_many_arguments)]
     fn text(&mut self, t: &str, s: Set, c: Hsla, x: f32, y: f32, max: Option<f32>, lines: usize) -> (f32, f32) {
         if t.is_empty() || !self.words { return (0.0, s.line); }
+        let t = &*one_line(t);
         let c = self.c(c);
         let (step, w, cx) = (self.step, &mut *self.window, self.cx);
         let mut shape = |max: Option<f32>| { kept::shaped(); Txt::shape_in(if s.mono { T::MONO_DS } else { T::SANS }, t, px(s.size * step), if s.medium { T::W_500 } else { T::W_400 }, c, s.line / s.size, max.map(|m| px((m * step).max(1.0))), max.map(|_| lines), w, cx) };
@@ -515,7 +516,7 @@ impl Measure for Measured<'_> {
         if let Some(w) = self.ruler.had.get(&k) { return *w; }
         let sys = self.ruler.text.get_or_insert_with(|| Rc::new(WindowTextSystem::new(self.cx.text_system().clone())));
         let font = Font { family: if mono { T::MONO_DS } else { T::SANS }.into(), weight: if medium { T::W_500 } else { T::W_400 }, ..crundi_theme::ui_font() };
-        let one = text.replace('\n', " ");
+        let one = one_line(text);
         let run = TextRun { len: one.len(), font, color: T::t1(), background_color: None, underline: None, strikethrough: None };
         let w = f32::from(sys.layout_line(&one, px(size), &[run], None).width) as f64;
         if self.ruler.had.len() > LINES_KEPT { self.ruler.had.clear(); }

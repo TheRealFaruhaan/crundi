@@ -599,6 +599,8 @@ struct Leaving {
     keepers: Vec<Keeper>,
     /// A leave is under way (a second one while it waits or asks is dropped).
     busy: bool,
+    /// This leave quits the client (else it signs out).
+    quitting: bool,
     /// The person let go of what was left ("Quit" pressed): the areas'
     /// last sends on the way out stand down.
     let_go: bool,
@@ -624,6 +626,10 @@ pub fn set_window_opener(cx: &mut App, f: impl Fn(&mut App) + 'static) { leaving
 /// sends on the way out (on_app_quit) skip it.
 pub fn let_go(cx: &App) -> bool { cx.try_global::<Leaving>().is_some_and(|l| l.let_go) }
 
+/// The leave under way quits the client: what is kept of people who signed
+/// out goes too, not only this person's.
+pub fn quitting(cx: &App) -> bool { cx.try_global::<Leaving>().is_some_and(|l| l.quitting) }
+
 /// What would be lost now, every keeper's sentence in turn (None: nothing).
 pub fn left_words(cx: &mut App) -> Option<String> {
     let ks = leaving(cx).keepers.clone();
@@ -636,6 +642,7 @@ pub fn left_words(cx: &mut App) -> Option<String> {
 /// with nothing left it runs at once.
 pub fn before_leaving(cx: &mut App, title: &str, ok: &str, then: impl Fn(&mut App) + 'static) {
     if std::mem::replace(&mut leaving(cx).busy, true) { return; }
+    leaving(cx).quitting = ok == "Quit";
     let then: std::rc::Rc<dyn Fn(&mut App)> = std::rc::Rc::new(then);
     let (title, ok) = (title.to_string(), ok.to_string());
     let asked = std::rc::Rc::new(std::cell::Cell::new(false));
