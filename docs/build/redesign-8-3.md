@@ -325,6 +325,8 @@ Web: CK `lock`, R7c 2.3. The clock 24 h, "Wednesday 23 December" under it, the k
 
 "Settings, PIN and PC lock" in the files of K7. The page itself is 4b; until then Settings opens at the section that has the PIN today.
 
+**Changed on 24 Dec (the web's repair):** the kid card no longer floats. It and "A backup is due" stand in a place of their own between the tab bar and the page (shell.css `.shl-notices`), one line from 720 wide, no height when empty; Settings' Kid mode page has the same card with its buttons instead. A lost turn's Resend is the small button beside the words; Cru's voice being off is seen in her header (volume-x, 14, `t3`).
+
 ## 8. Widget frames, chips, the tab, and the name (P1e)
 
 Web: WG (`mountCell`, `syncDock`, `inlineNode`, `cellMoreRows`, `metaFrom`, `mountChipFace`, `paintChips`, `openPop`, `paintPicker`, `renderTabList`, `tabActions`, `paintTabBar`, `grantNode`, `shotsNode`, `createView`), CSS `widgets.css`; `/dev/style#widgets`. DS › Widgets, Slot frames. R6 1.2 to 1.5, 3.4 to 3.14.
