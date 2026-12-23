@@ -231,7 +231,7 @@ Files: the new crate `native-v2/crates/native-widgets/**`, its lines in
 `gallery/native.rs`), and a row in `AREAS.md`.
 
 Read `docs/build/redesign-8-3.md` 3.4 and 9 (not 9.9), `docs/design-system.md` "Native
-widgets", `app/vendor/crundi-widget-native.js` and its CSS, and the ported
+widgets", `app/vendor/crundi-native-widgets.js`, `src/design-system/widget-native.css`, and the ported
 `crates/core/src/nw_*.rs`: binding, formats, layout, chart scales and the graph's
 places come from there.
 
