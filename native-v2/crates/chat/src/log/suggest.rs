@@ -85,13 +85,11 @@ pub fn view(v: &mut LogView, cx: &mut Context<LogView>) -> Option<AnyElement> {
     }
     if let Some(text) = sug {
         let store = v.store.clone();
-        let spot = v.spot("sug", cx);
         col = col.child(div().flex().flex_col().items_end().gap(T::SP_2).mt(T::SP_4)
             .child(w::suggest_caption(fs))
             .child(w::suggest_bubble("sug", fs)
                 .tooltip(w::tooltip("Tap to send"))
                 .child(text)
-                .children(spot)
                 .on_click(cx.listener(|v, _, _, cx| send(v, cx)))
                 .child(close_x("sug-x", move |cx| dismiss(&store, cx)))));
     }

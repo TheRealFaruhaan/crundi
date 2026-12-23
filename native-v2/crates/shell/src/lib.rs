@@ -13,15 +13,24 @@ pub mod local;
 pub mod local_ui;
 pub mod nav;
 pub mod projects;
+// The projects sidebar (the rail).
+mod rail;
 // Cru's push-to-talk shortcut (ptt.json), ported for the Desktop area (additive).
 pub mod ptt;
 pub mod registry;
 pub mod session;
 mod signin;
 pub mod slots;
-// Where things are on screen, for Mini (the chat area's), and the logo's place while it is out.
-pub mod spots;
+// The tabs (the project bar).
+mod tabs;
+// The top bar's leaves.
+mod top;
 pub mod usage;
+// Filled by P1b (docs/build/redesign-8.md section 10): the usage history,
+// the project's icon, the notices.
+pub mod icon_dlg;
+pub mod notices;
+pub mod usage_dlg;
 mod usage_rows;
 mod views;
 pub mod winctl;
@@ -277,7 +286,7 @@ pub fn init(cx: &mut App) -> Stores {
                 "conn-link" => { let c = conn::conn(cx); c.update(cx, |c, cx| c.link(a(0) == "true", cx)) }
                 "remove-project" => {
                     let n = stores.projects.read(cx).list.iter().find(|p| p.alias == a(0)).map(|p| p.name.clone()).unwrap_or_else(|| a(0));
-                    views::remove_project(stores, a(0), n, window, cx)
+                    rail::remove_project(stores, a(0), n, window, cx)
                 }
                 _ => return None,
             }

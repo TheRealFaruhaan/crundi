@@ -3,7 +3,7 @@
 //! "Compacting the conversation… this can take a while on a long session"
 //! after a /compact) pinned at the log's end, under the newest row, so a
 //! turn that streams nothing for a while (a /compact, a long think) never
-//! looks frozen. Mini's Working scene goes and points at it (`spot`).
+//! looks frozen.
 //!
 //! Its spinner turns at T::ANIM_FPS, and a frame of it must not redraw the
 //! log (ARCHITECTURE.md rules 3 and 6; a view's notify redraws its
@@ -52,25 +52,13 @@ pub(crate) fn shown(v: &LogView, cx: &App) -> bool {
 pub(crate) fn row(v: &LogView, cx: &mut App) -> AnyElement {
     let fs = v.fs();
     let label = label(&v.store.read(cx).conv.entries);
-    let id = v.chat(cx);
-    let spots = v.spots.then(|| {
-        let g = format!("act:{id}");
-        (crundi_shell::spots::spot(cx, &g, format!("activity:{id}")), crundi_shell::spots::spot(cx, &g, format!("activity-w:{id}")))
-    });
-    let (sr, sw) = match spots { Some((a, b)) => (Some(a), Some(b)), None => (None, None) };
     div().id("cc-activity").relative().w_full().h(height(fs)).px(T::SP_16).flex().items_center().gap(T::SP_8)
         .text_size(T::TEXT_12 * fs).italic().text_color(T::text_muted())
         .child(w::spinner(px(11.) * fs))
-        .child(div().relative().child(label).children(sw))
-        .children(sr)
+        .child(div().relative().child(label))
         .into_any_element()
 }
 
-/// The activity row's spots begin again (the LogView's render and the
-/// ActivityView's: whichever draws it notes it; when neither does, it is gone).
-pub(crate) fn begin(v: &LogView, cx: &mut App) {
-    if v.spots { let g = format!("act:{}", v.chat(cx)); crundi_shell::spots::begin(cx, &g); }
-}
 
 impl LogView {
     /// The activity row while a turn runs: Some(true) drawn by its own view
@@ -98,7 +86,6 @@ impl Render for ActivityView {
         crundi_core::driver::rendered("log-activity");
         let el = self.log.upgrade().and_then(|l| l.update(cx, |l, cx| {
             if l.activity(cx) != Some(true) { return None; }
-            begin(l, cx);
             Some(row(l, cx))
         }));
         div().size_full().children(el)

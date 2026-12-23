@@ -721,12 +721,6 @@ impl Render for Workbench {
         let keys: Vec<String> = leaves.iter().filter_map(|l| l.key.clone()).collect();
         self.panes.retain(|k, _| keys.contains(k));
         self.frames.retain(|k, _| keys.contains(k));
-        // What is drawn over a pane from outside (Mini's layers, F179) follows
-        // the panes laid out and the full one (after the frame: no notify
-        // while drawing).
-        let full_key = self.full.clone().filter(|f| keys.contains(f));
-        let shown = crundi_shell::spots::WbPanes { shown: keys.clone(), full: full_key };
-        cx.defer(move |cx| crundi_shell::spots::set_wb_panes(cx, shown));
         let me = cx.entity();
         let (me2, origin) = (me.downgrade(), self.origin.clone());
         let measure = canvas(

@@ -413,5 +413,9 @@ From `~/.cache/crundi-native-logs/builds.tsv` on the PC (`tools/pc-build.sh` wri
 | 23 Dec, P2a | 8d1b784e | client | 6 | 94 s | 1.5 GB | over 8 GB | 0 |
 | 23 Dec, P2a | 06486e11 | `test -p crundi-core -p crundi-chat` | 6 | 83 s | 2.2 GB | 8.1 GB | 0 |
 | 23 Dec, P2a | 06486e11 | `test -p crundi-operations settings::` | 6 | 64 s | 1.5 GB | over 8 GB | 0 |
+| 23 Dec 23:54, P2b r0 | ccbb40f7+ | `check -p shell chat operations workbench planning --tests` (errors) | 6 | 53 s | 2.0 GB | 8.4 GB | 101 |
+| 23 Dec 23:55, P2b r0 | ccbb40f7+ | the same, fixed | 6 | 33 s | 0.7 GB | 9.8 GB | 0 |
+| 23 Dec 23:57, P2b r0 | ccbb40f7+ | client | 6 | 73 s | 2.0 GB | 8.6 GB | 0 |
+| 24 Dec 00:09, P2b r0 | ccbb40f7+ | `test -p shell chat operations planning` | 6 | 70 s | 1.9 GB | 7.5 GB | 0 |
 
 **Setting in use: -j6** (Director, 23 Dec, the default in `tools/pc-build.sh`): the three builds at -j4 left over 8 GB free; back to -j2 after any kill or under 2 GB free. The peak is far under the 7 GB rustc once took; the cap of 10 GB stays. Shared target folder: `~/.cache/crundi-native-target`, never another.
