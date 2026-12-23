@@ -169,3 +169,25 @@ fn the_slash_list_shows_the_names_enter_picks_from(cx: &mut TestAppContext) {
     b.cx.simulate_keystrokes("enter");
     assert_eq!((b.shows(), s(&b.cx.update(|_, cx| edit::test::factory(cx)), "description")), ("/release ".into(), "/release ".into()));
 }
+
+/// The editor changes the factory by the canvas's rules (core's `flow::edit`; phase 8, job L, G17).
+#[gpui::test]
+fn the_editor_has_the_canvass_rules(cx: &mut TestAppContext) {
+    let cx = editing(cx);
+    let f = json!({ "id": "f", "name": "F", "roster": [{ "id": "manager", "name": "Manager" }, { "id": "e1", "name": "Lead", "role": "manager" }, { "id": "e2", "name": "Dev" }],
+        "nodes": [{ "id": "s", "type": "start", "position": { "x": 0, "y": 0 } }, { "id": "d", "type": "manager", "position": { "x": 0, "y": 96 } }, { "id": "m", "type": "manager", "employeeId": "e1", "branches": [{ "id": "b1", "name": "Shell" }], "position": { "x": 0, "y": 240 } },
+            { "id": "w", "type": "employee", "employeeId": "e2", "position": { "x": 0, "y": 400 } }, { "id": "z", "type": "end", "position": { "x": 400, "y": 96 } }],
+        "edges": [{ "id": "a", "kind": "flow", "source": "s", "sourceHandle": "out", "target": "d" }, { "id": "b", "kind": "flow", "source": "d", "sourceHandle": "out", "target": "m" }, { "id": "e", "kind": "flow", "source": "w", "sourceHandle": "out", "target": "m" }], "settings": {} });
+    cx.update(|_, cx| edit::test::open(f, cx));
+    cx.run_until_parked();
+    let led = |cx: &mut VisualTestContext, a: &str, h: &str, b: &str| cx.update(|_, cx| edit::connect_ids(a, h, b, cx));
+    let last = |cx: &mut VisualTestContext| cx.update(|_, cx| edit::test::factory(cx))["edges"].as_array().unwrap().last().unwrap().clone();
+    // A department's Finish goes to its parent, not to the Result; a branch is no loop.
+    assert!(led(cx, "m", "finish", "d") && !led(cx, "m", "finish", "z"));
+    assert!(led(cx, "m", "b1", "w"));
+    assert_eq!((s(&last(cx), "source"), last(cx)["maxRounds"].clone()), ("m".into(), json!(0)));
+    assert!(!led(cx, "m", "b1", "w"), "where it leads already: no edit");
+    // What holds people stays; a step goes with its lines.
+    let del = |cx: &mut VisualTestContext, id: &str| { cx.update(|_, cx| { edit::node_down(cx, id); edit::node_up(id, false, cx); edit::key("delete", cx); }); cx.update(|_, cx| edit::test::factory(cx))["nodes"].as_array().unwrap().iter().any(|n| n["id"] == json!(id)) };
+    assert!(del(cx, "m") && del(cx, "s") && !del(cx, "w"));
+}

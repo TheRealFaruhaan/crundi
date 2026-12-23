@@ -418,7 +418,7 @@ pub fn build(cx: &mut App) {
     let finished = if live { !run.get("outcome").map(|o| o.is_null()).unwrap_or(true) } else { truthy(&rec["state"]["outcome"]) };
     let prev = with(cx, |v| std::mem::replace(&mut v.counts, counts.clone()));
     let pulse: HashSet<String> = counts.iter().filter(|(k2, c)| **c > prev.get(*k2).copied().unwrap_or(0) && !prev.is_empty()).map(|(k2, _)| k2.clone()).collect();
-    let lanes = model::lanes(&f);
+    let lanes = crundi_core::flow::edit::lanes(&f);
     let rect_of: HashMap<String, Rect> = rects.iter().cloned().collect();
     let mut out_edges: Vec<Edge> = vec![];
     for e in arr(&f, "edges") {
@@ -431,7 +431,7 @@ pub fn build(cx: &mut App) {
         let sh_name = s(e, "sourceHandle");
         let (sx, sy) = model::out_point(sr, outs_of.get(&src).map(|v| v.as_slice()).unwrap_or(&[]), if note { "note" } else { sh_name.as_str() });
         let (tx, ty) = model::in_point(tr, note);
-        let (path, lx, ly) = match lanes.get(&id) { Some(l) if !note => model::loop_path(sx, sy, tx, ty, *l), _ => model::bezier(sx, sy, tx, ty, note) };
+        let (path, lx, ly) = match lanes.get(&id) { Some(l) if !note => model::loop_path(sx, sy, tx, ty, *l as f32), _ => model::bezier(sx, sy, tx, ty, note) };
         let label = model::edge_label(e, Some(used));
         let tone = if used > 0 { "used" } else if n(e, "maxRounds") > 0.0 && !note { "loop" } else if note { "note" } else { "flow" };
         out_edges.push(Edge {

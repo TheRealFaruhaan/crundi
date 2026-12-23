@@ -7,7 +7,7 @@
 #![allow(dead_code)]
 
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 pub fn s(v: &Value, k: &str) -> String {
     match v.get(k) {
@@ -512,20 +512,6 @@ pub fn arrow(tx: f32, ty: f32, note: bool) -> String {
     else { format!("M {tx:.1} {ty:.1} L {:.1} {:.1} L {:.1} {:.1} Z", tx - h, ty - l, tx + h, ty - l) }
 }
 
-/// Lanes for loops (toFlow): edges whose target sits above their source.
-pub fn lanes(f: &Value) -> HashMap<String, f32> {
-    let nodes = arr(f, "nodes");
-    let pos: HashMap<String, (f32, f32)> = nodes.iter().map(|x| (s(x, "id"), (n(&x["position"], "x") as f32, n(&x["position"], "y") as f32))).collect();
-    let right = nodes.iter().map(|x| n(&x["position"], "x") as f32 + 230.0).fold(f32::MIN, f32::max).max(0.0);
-    let mut backs: Vec<(String, f32)> = arr(f, "edges").iter().filter(|e| s(e, "kind") == "flow").filter_map(|e| {
-        let sy = pos.get(&s(e, "source")).map(|p| p.1).unwrap_or(0.0);
-        let ty = pos.get(&s(e, "target")).map(|p| p.1).unwrap_or(0.0);
-        (ty < sy - 20.0).then(|| (s(e, "id"), sy))
-    }).collect();
-    backs.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
-    backs.into_iter().enumerate().map(|(i, (id, _))| (id, right + 40.0 + i as f32 * 24.0)).collect()
-}
-
 /// The label on an edge (FactoryEdge bits): "" for none.
 pub fn edge_label(e: &Value, used: Option<i64>) -> String {
     let note = s(e, "kind") == "note";
@@ -594,159 +580,6 @@ pub fn union(rs: &[Rect]) -> Option<Rect> {
 
 // ─── The editor's rules (Editor.jsx) ───
 
-/// A new id like genId(): prefix + random base-36.
-pub fn gen_id(prefix: &str) -> String {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static C: AtomicU64 = AtomicU64::new(0);
-    let t = now_ms() as u64 ^ (C.fetch_add(1, Ordering::Relaxed).wrapping_mul(0x9E37_79B9_7F4A_7C15));
-    let mut x = t.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-    let mut out = String::from(prefix);
-    for _ in 0..10 { let d = (x % 36) as u32; out.push(std::char::from_digit(d, 36).unwrap_or('0')); x /= 36; if x == 0 { x = t.rotate_left(17) | 1; } }
-    out
-}
-
-/// newNode(): a step of a kind ("employee:<id>", "decision:yesno", "join", "ask", "wait").
-pub fn new_node(kind: &str, x: f64, y: f64) -> Value {
-    let (t, a) = kind.split_once(':').unwrap_or((kind, ""));
-    let mut base = json!({ "id": gen_id("n_"), "type": t, "label": "", "position": { "x": coord(x), "y": coord(y) } });
-    match t {
-        "employee" => { base["employeeId"] = json!(a); }
-        "decision" => {
-            let opts = if a == "yesno" { json!([]) } else { json!([{ "id": gen_id("o_"), "label": "Option 1" }, { "id": gen_id("o_"), "label": "Option 2" }]) };
-            base["decision"] = json!({ "kind": a, "question": "", "options": opts, "answeredBy": null });
-        }
-        "join" => { base["join"] = json!({ "forkId": "" }); }
-        "ask" => { base["ask"] = json!({ "prompt": "", "replies": [{ "id": gen_id("o_"), "label": "Go ahead" }, { "id": gen_id("o_"), "label": "Stop" }] }); }
-        "wait" => { base["wait"] = json!({ "kind": "command", "minutes": 10, "at": "09:00", "command": "", "every": 60, "timeout": 60, "what": "" }); }
-        _ => {}
-    }
-    base
-}
-
-/// isValidConnection().
-pub fn can_connect(f: &Value, src: &str, sh: &str, tgt: &str, th: &str) -> bool {
-    let nodes = arr(f, "nodes");
-    let (Some(sn), Some(tn)) = (nodes.iter().find(|x| s(x, "id") == src), nodes.iter().find(|x| s(x, "id") == tgt)) else { return false };
-    if src == tgt { return false; }
-    let (st, tt) = (s(sn, "type"), s(tn, "type"));
-    if sh == "note" { return th == "notein" && is_agent(&st) && is_agent(&tt); }
-    if th != "in" || tt == "start" { return false; }
-    if sh == "finish" { return tt == "end"; }
-    tt != "end"
-}
-
-/// Ids reachable from `from` over flow edges.
-pub fn reachable(f: &Value, from: &str) -> HashSet<String> {
-    let mut out: HashMap<String, Vec<String>> = HashMap::new();
-    for e in arr(f, "edges") { if s(e, "kind") == "flow" { out.entry(s(e, "source")).or_default().push(s(e, "target")); } }
-    let mut seen = HashSet::new();
-    let mut stack = vec![from.to_string()];
-    while let Some(id) = stack.pop() { if seen.insert(id.clone()) { if let Some(n) = out.get(&id) { stack.extend(n.iter().cloned()); } } }
-    seen
-}
-
-/// onConnect(): adds the edge; true when it closed a loop (it gets a limit of 3).
-pub fn connect(f: &mut Value, src: &str, sh: &str, tgt: &str) -> bool {
-    let edges = f["edges"].as_array_mut().map(std::mem::take).unwrap_or_default();
-    if sh == "note" {
-        let mut edges = edges;
-        if !edges.iter().any(|e| s(e, "kind") == "note" && s(e, "source") == src && s(e, "target") == tgt) {
-            edges.push(json!({ "id": gen_id("e_"), "kind": "note", "source": src, "sourceHandle": "note", "target": tgt, "requireNote": false, "noteLabel": "", "maxRounds": 0 }));
-        }
-        f["edges"] = Value::Array(edges);
-        return false;
-    }
-    let mut edges: Vec<Value> = edges.into_iter().filter(|e| !(s(e, "kind") == "flow" && s(e, "source") == src && s(e, "sourceHandle") == sh)).collect();
-    f["edges"] = Value::Array(edges.clone());
-    let closes = reachable(f, tgt).contains(src);
-    edges.push(json!({ "id": gen_id("e_"), "kind": "flow", "source": src, "sourceHandle": sh, "target": tgt, "requireNote": false, "noteLabel": "", "maxRounds": if closes { 3 } else { 0 } }));
-    f["edges"] = Value::Array(edges);
-    closes
-}
-
-/// Delete steps (never Start, Manager or End), their edges, and joins' links to them.
-pub fn remove_nodes(f: &mut Value, ids: &[String]) {
-    let gone: HashSet<String> = arr(f, "nodes").iter().filter(|x| ids.contains(&s(x, "id")) && !["start", "manager", "end"].contains(&s(x, "type").as_str())).map(|x| s(x, "id")).collect();
-    let nodes: Vec<Value> = arr(f, "nodes").iter().filter(|x| !gone.contains(&s(x, "id"))).cloned().map(|mut x| {
-        if s(&x, "type") == "join" && gone.contains(&s(&x["join"], "forkId")) { x["join"]["forkId"] = json!(""); }
-        x
-    }).collect();
-    let edges: Vec<Value> = arr(f, "edges").iter().filter(|e| !gone.contains(&s(e, "source")) && !gone.contains(&s(e, "target"))).cloned().collect();
-    f["nodes"] = Value::Array(nodes);
-    f["edges"] = Value::Array(edges);
-}
-pub fn remove_edge(f: &mut Value, id: &str) {
-    let edges: Vec<Value> = arr(f, "edges").iter().filter(|e| s(e, "id") != id || s(e, "sourceHandle") == "finish").cloned().collect();
-    f["edges"] = Value::Array(edges);
-}
-
-/// layoutEdges() (factory-model.js): flow edges that read top to bottom.
-pub fn layout_edges(f: &Value) -> Vec<(String, String)> {
-    let nodes = arr(f, "nodes");
-    let mut out: HashMap<String, Vec<Value>> = nodes.iter().map(|x| (s(x, "id"), vec![])).collect();
-    for e in arr(f, "edges") { if s(e, "kind") != "note" && out.contains_key(&s(e, "source")) && out.contains_key(&s(e, "target")) { out.get_mut(&s(e, "source")).unwrap().push(e.clone()); } }
-    for l in out.values_mut() { l.sort_by_key(|e| (n(e, "maxRounds") > 0.0) as u8); }
-    let mut state: HashMap<String, u8> = HashMap::new();
-    let mut keep = vec![];
-    fn visit(id: &str, out: &HashMap<String, Vec<Value>>, state: &mut HashMap<String, u8>, keep: &mut Vec<(String, String)>) {
-        state.insert(id.into(), 1);
-        for e in out.get(id).cloned().unwrap_or_default() {
-            let t = s(&e, "target");
-            if state.get(&t) == Some(&1) { continue; }
-            keep.push((id.to_string(), t.clone()));
-            if !state.contains_key(&t) { visit(&t, out, state, keep); }
-        }
-        state.insert(id.into(), 2);
-    }
-    if let Some(st) = nodes.iter().find(|x| s(x, "type") == "start") { visit(&s(st, "id"), &out, &mut state, &mut keep); }
-    for x in nodes { let id = s(x, "id"); if !state.contains_key(&id) { visit(&id, &out, &mut state, &mut keep); } }
-    keep
-}
-
-/// "Tidy the layout": layers by longest path over layoutEdges (ranksep 70, nodesep 50), each centred; End last.
-pub fn tidy(f: &Value, heights: &HashMap<String, f32>) -> HashMap<String, (f64, f64)> {
-    let nodes = arr(f, "nodes");
-    let mut dag: HashMap<String, Vec<String>> = nodes.iter().map(|x| (s(x, "id"), vec![])).collect();
-    for (a, b2) in layout_edges(f) { dag.get_mut(&a).unwrap().push(b2); }
-    let mut order = vec![];
-    let mut seen = HashSet::new();
-    fn topo(id: &str, dag: &HashMap<String, Vec<String>>, seen: &mut HashSet<String>, order: &mut Vec<String>) {
-        if !seen.insert(id.to_string()) { return; }
-        for t in dag.get(id).cloned().unwrap_or_default() { topo(&t, dag, seen, order); }
-        order.push(id.to_string());
-    }
-    for x in nodes { topo(&s(x, "id"), &dag, &mut seen, &mut order); }
-    order.reverse();
-    let mut layer: HashMap<String, i64> = HashMap::new();
-    for id in &order { layer.entry(id.clone()).or_insert(0); }
-    for id in &order { let l = layer[id]; for t in &dag[id] { let e = layer.entry(t.clone()).or_insert(0); *e = (*e).max(l + 1); } }
-    if let Some(end) = nodes.iter().find(|x| s(x, "type") == "end") {
-        let id = s(end, "id");
-        let max = layer.values().copied().max().unwrap_or(0);
-        let others = layer.iter().filter(|(k, _)| **k != id).map(|(_, v)| *v).max().unwrap_or(0);
-        layer.insert(id, if layer.get(&s(end, "id")).copied().unwrap_or(0) == max && max > others { max } else { others + 1 });
-    }
-    let mut rows: Vec<(i64, Vec<String>)> = vec![];
-    for x in nodes { let id = s(x, "id"); let l = layer.get(&id).copied().unwrap_or(0); match rows.iter_mut().find(|r| r.0 == l) { Some(r) => r.1.push(id), None => rows.push((l, vec![id])) } }
-    rows.sort_by_key(|r| r.0);
-    let ty: HashMap<String, String> = nodes.iter().map(|x| (s(x, "id"), s(x, "type"))).collect();
-    let mut pos = HashMap::new();
-    let mut y = 0.0f64;
-    for (_, ids) in rows {
-        let ws: Vec<f64> = ids.iter().map(|id| node_w(ty.get(id).map(|x| x.as_str()).unwrap_or("")) as f64).collect();
-        let total: f64 = ws.iter().sum::<f64>() + 50.0 * (ids.len() as f64 - 1.0);
-        let mut x = -total / 2.0;
-        let mut row_h = 0.0f64;
-        for (i, id) in ids.iter().enumerate() {
-            pos.insert(id.clone(), (x.round(), y.round()));
-            x += ws[i] + 50.0;
-            row_h = row_h.max(heights.get(id).copied().unwrap_or(100.0) as f64);
-        }
-        y += row_h + 70.0;
-    }
-    pos
-}
-
 /// The Team list's meta: "Manager" or "2 steps", plus "· 1 to check".
 pub fn person_meta(f: &Value, id: &str, issues: usize) -> String {
     let used = steps_of(f, id);
@@ -762,7 +595,7 @@ pub fn new_employee(tpl: Option<&Value>, f: &Value, skills: Option<&[String]>) -
     let mut i = 2;
     while taken(&name) { name = format!("{base} {i}"); i += 1; }
     let tskills: Vec<Value> = tpl.map(|t| arr(t, "skills").iter().filter(|k| skills.map(|l| l.iter().any(|x| Some(x.as_str()) == k.as_str())).unwrap_or(true)).cloned().collect()).unwrap_or_default();
-    json!({ "id": gen_id("emp_"), "name": name, "persona": tpl.map(|t| s(t, "persona")).unwrap_or_default(), "model": "", "effort": "",
+    json!({ "id": crundi_core::flow::edit::gen_id("emp_"), "name": name, "persona": tpl.map(|t| s(t, "persona")).unwrap_or_default(), "model": "", "effort": "",
         "memory": tpl.map(|t| s(t, "memory")).filter(|m| !m.is_empty()).unwrap_or_else(|| "keep".into()),
         "tools": { "allow": [], "deny": tpl.map(|t| t["deny"].clone()).filter(|d| d.is_array()).unwrap_or(json!([])) },
         "skills": tskills, "presets": tpl.map(|t| t["presets"].clone()).filter(|d| d.is_array()).unwrap_or(json!([])) })
@@ -788,14 +621,6 @@ fn known(list: impl Iterator<Item = (&'static str, &'static str)>, value: &str) 
     out
 }
 
-/// A coordinate as the web writes it: 16, not 16.0.
-fn coord(x: f64) -> Value { if x.fract() == 0.0 && x.abs() < 1e15 { json!(x as i64) } else { json!(x) } }
-/// Move a step: its place alone changes, what else its position holds stays.
-pub fn put_at(node: &mut Value, x: f64, y: f64) {
-    if !node["position"].is_object() { node["position"] = json!({}); }
-    node["position"]["x"] = coord(x);
-    node["position"]["y"] = coord(y);
-}
 /// A word in or out of a list; the others stay as they are.
 pub fn toggle(list: &mut Value, key: &str, on: bool) {
     if !list.is_array() { *list = json!([]); }
@@ -927,7 +752,6 @@ mod tests {
         assert_eq!(node_body(a, &f), "opus · fresh each time");
         assert_eq!(outputs_of(&f["nodes"][1]), vec!["o1", "none"]);
         assert_eq!(handle_label(&f["nodes"][1], "o1"), "UI");
-        assert_eq!(lanes(&f).get("back"), Some(&270.0));
         assert_eq!(edge_label(&f["edges"][0], Some(5)), "round 3/3");
         assert_eq!(edge_label(&f["edges"][0], None), "max 3");
         assert_eq!(wait_text(&json!({ "kind": "command", "command": "npm test", "timeout": 120 })), "Until `npm test` succeeds · 2 h max");
@@ -937,23 +761,7 @@ mod tests {
     }
 
     #[test]
-    fn editing() {
-        let mut f = json!({ "nodes": [{ "id": "start", "type": "start" }, { "id": "m", "type": "manager" }, { "id": "a", "type": "employee" }, { "id": "end", "type": "end" }], "edges": [] });
-        assert!(can_connect(&f, "start", "out", "m", "in"));
-        assert!(!can_connect(&f, "m", "out", "end", "in"));
-        assert!(can_connect(&f, "m", "finish", "end", "in"));
-        assert!(!can_connect(&f, "a", "out", "start", "in"));
-        assert!(can_connect(&f, "m", "note", "a", "notein"));
-        assert!(!connect(&mut f, "m", "out", "a"));
-        assert!(connect(&mut f, "a", "out", "m"));
-        assert_eq!(f["edges"][1]["maxRounds"], 3);
-        remove_nodes(&mut f, &["a".to_string(), "m".to_string()]);
-        assert_eq!(arr(&f, "nodes").len(), 3);
-        assert_eq!(arr(&f, "edges").len(), 0);
-        let n = new_node("decision:one", 16.0, 32.0);
-        assert_eq!(arr(&n["decision"], "options").len(), 2);
-        assert_eq!(mentions("use /frontend-design and /run, not a/b"), vec!["frontend-design", "run"]);
-    }
+    fn mentioned_skills() { assert_eq!(mentions("use /frontend-design and /run, not a/b"), vec!["frontend-design", "run"]); }
 
     #[test]
     fn models_and_efforts() {
@@ -966,11 +774,7 @@ mod tests {
     }
 
     #[test]
-    fn layout_and_fit() {
-        let f = json!({ "nodes": [{ "id": "s", "type": "start" }, { "id": "m", "type": "manager" }, { "id": "a", "type": "employee" }, { "id": "b", "type": "employee" }, { "id": "e", "type": "end" }],
-            "edges": [{ "kind": "flow", "source": "s", "target": "m" }, { "kind": "flow", "source": "m", "target": "a" }, { "kind": "flow", "source": "m", "target": "b" }, { "kind": "flow", "source": "a", "target": "m", "maxRounds": 2 }, { "kind": "flow", "source": "m", "target": "e" }] });
-        let pos = tidy(&f, &HashMap::new());
-        assert!(pos["s"].1 < pos["m"].1 && pos["m"].1 < pos["a"].1 && pos["a"].1 == pos["b"].1 && pos["e"].1 > pos["a"].1);
+    fn a_fit() {
         let (z, px, _) = fit(Rect { x: 0.0, y: 0.0, w: 100.0, h: 100.0 }, 200.0, 200.0, 0.0, 0.1, 1.0);
         assert_eq!((z, px), (1.0, 50.0));
     }

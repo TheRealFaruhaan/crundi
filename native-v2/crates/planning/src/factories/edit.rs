@@ -20,12 +20,12 @@ use super::model::{self, arr, b, n, s, Rect};
 use super::parts::{self, btn, field, note, sub, Check, CrSec, Edge, Issue, Node, Opt, Out, Person};
 use super::store::{self, EditStore, Leaf, Part, Shared};
 use super::{act as fact, edit_field};
-use crundi_core::{api::{Api, ApiError}, flow::live};
+use crundi_core::{api::{Api, ApiError}, flow::{edit::{self as rules, Edit, Pick}, live}};
 use crundi_theme::{IconName, T};
 use crundi_widgets as w;
 use gpui::{prelude::FluentBuilder as _, *};
 use serde_json::{json, Value};
-use std::{cell::RefCell, collections::{HashMap, HashSet}, rc::Rc};
+use std::{collections::{HashMap, HashSet}, rc::Rc};
 
 /// The editor's top bar (PlanningFxEd).
 #[derive(Clone, Default, PartialEq, Debug)]
@@ -571,7 +571,7 @@ fn render_model(cx: &mut App) {
         });
         outs_of.insert(id, outs);
     }
-    let lanes = model::lanes(&f);
+    let lanes = rules::lanes(&f);
     let mut edges = vec![];
     for e in arr(&f, "edges") {
         let (src, tgt, id) = (s(e, "source"), s(e, "target"), s(e, "id"));
@@ -580,7 +580,7 @@ fn render_model(cx: &mut App) {
         let sh_name = s(e, "sourceHandle");
         let (sx, sy) = model::out_point(sr, outs_of.get(&src).map(|v| v.as_slice()).unwrap_or(&[]), if note { "note" } else { sh_name.as_str() });
         let (tx, ty) = model::in_point(tr, note);
-        let (path, lx, ly) = match lanes.get(&id) { Some(l) if !note => model::loop_path(sx, sy, tx, ty, *l), _ => model::bezier(sx, sy, tx, ty, note) };
+        let (path, lx, ly) = match lanes.get(&id) { Some(l) if !note => model::loop_path(sx, sy, tx, ty, *l as f32), _ => model::bezier(sx, sy, tx, ty, note) };
         let bad = by_edge.get(&id).map(|l| l.iter().any(|i| i.0 == "error")).unwrap_or(false);
         let used = run.as_ref().map(|r| n(&r["edgeCounts"], &id) as i64);
         let tone = if bad { "bad" } else if used.unwrap_or(0) > 0 { "used" } else if n(e, "maxRounds") > 0.0 && !note { "loop" } else if note { "note" } else { "flow" };
@@ -667,7 +667,7 @@ fn inspector(cx: &mut App, f: &Value, validation: &Value) -> Insp {
         if kind == "node" {
             if let Some(node) = arr(f, "nodes").iter().find(|x| s(x, "id") == id) {
                 let ty = s(node, "type");
-                d.mode = "node".into(); d.kind = ty.clone(); d.kind_label = model::kind_label(&ty).into(); d.can_delete = !["start", "manager", "end"].contains(&ty.as_str());
+                d.mode = "node".into(); d.kind = ty.clone(); d.kind_label = model::kind_label(&ty).into(); d.can_delete = rules::cannot_delete(f, &Pick::Node(id.clone())).is_none();
                 d.issues = issue_rows(by_node.get(&id).map(|v| v.as_slice()).unwrap_or(&[]));
                 d.label = s(node, "label"); d.label_ph = model::kind_label(&ty).into();
                 let emps: Vec<&Value> = roster.iter().filter(|r| s(r, "id") != "manager").collect();
@@ -807,7 +807,7 @@ pub fn node_drag(cx: &mut App, id: &str, dx: f32, dy: f32) {
         let Some((did, x0, y0, _, _)) = e.drag.clone() else { return false };
         if did != id { return false; }
         let (nx, ny) = (((x0 + dx as f64 / z) / 16.0).round() * 16.0, ((y0 + dy as f64 / z) / 16.0).round() * 16.0);
-        if let Some(nodes) = e.f["nodes"].as_array_mut() { if let Some(nd) = nodes.iter_mut().find(|x| s(x, "id") == id) { model::put_at(nd, nx, ny); } }
+        if let Some(nodes) = e.f["nodes"].as_array_mut() { if let Some(nd) = nodes.iter_mut().find(|x| s(x, "id") == id) { rules::put_at(nd, nx, ny); } }
         if let Some(d) = e.drag.as_mut() { d.4 = true; }
         true
     });
@@ -848,15 +848,21 @@ pub fn handle_up(node: &str, h: &str, x: f32, y: f32, cx: &mut App) {
 
 /// onConnect(): a valid connection is added; one that closes a loop gets a limit.
 pub fn connect_ids(src: &str, h: &str, tgt: &str, cx: &mut App) -> bool {
-    let th = if h == "note" { "notein" } else { "in" };
-    let ok = with(cx, |e| model::can_connect(&e.f, src, h, tgt, th));
-    if !ok { return false; }
-    let looped = Rc::new(RefCell::new(false));
-    let l2 = looped.clone();
-    let (src, h, tgt) = (src.to_string(), h.to_string(), tgt.to_string());
-    mutate("", cx, move |f| { *l2.borrow_mut() = model::connect(f, &src, &h, &tgt); });
-    if *looped.borrow() { flash("That closes a loop, so it got a round limit of 3. Change it on the connection.", cx); }
-    true
+    change(Edit::Connect { source: src.into(), handle: h.into(), target: tgt.into() }, cx).is_some()
+}
+
+/// A change by the canvas's rules (core's `flow::edit`): one step to undo, and its words. None: it was not done (and
+/// said why); else what it made.
+fn change(what: Edit, cx: &mut App) -> Option<Option<Pick>> {
+    // (Whether this server runs a Finish on into its parent's branch is not known here: as one that does not.)
+    match with(cx, |e| (e.open && e.state == "ok" && e.run.is_none()).then(|| rules::apply(&e.f, &what, false)))? {
+        Err(why) => { if !why.is_empty() { flash(&why, cx); } None }
+        Ok(done) => {
+            mutate("", cx, move |f| *f = done.factory);
+            if let Some(t) = done.say { flash(t, cx); }
+            Some(done.select)
+        }
+    }
 }
 
 pub fn edge_click(cx: &mut App, id: &str) { select(cx, "edge", id); }
@@ -868,29 +874,14 @@ pub fn pane_click(cx: &mut App) {
 pub fn key(k: &str, cx: &mut App) {
     if k != "delete" || with(cx, |e| e.run.is_some()) { return; }
     let sel = with(cx, |e| e.sel.clone());
-    match sel {
-        Some((kind, id)) if kind == "node" => {
-            let deletable = with(cx, |e| arr(&e.f, "nodes").iter().any(|x| s(x, "id") == id && !["start", "manager", "end"].contains(&s(x, "type").as_str())));
-            if deletable { mutate("", cx, |f| model::remove_nodes(f, &[id])); with(cx, |e| e.sel = None); render_model(cx); }
-        }
-        Some((_, id)) => { mutate("", cx, |f| model::remove_edge(f, &id)); with(cx, |e| e.sel = None); render_model(cx); }
-        None => {}
-    }
+    let Some((kind, id)) = sel else { return };
+    if change(if kind == "node" { Edit::DeleteNode(id) } else { Edit::DeleteEdge(id) }, cx).is_some() { with(cx, |e| e.sel = None); render_model(cx); }
 }
 
 /// addAt(): a new step at a point of the canvas (the middle of the view when none).
 fn add_at(kind: &str, at: Option<(f32, f32)>, cx: &mut App) {
     let (fx, fy) = match at { Some((x, y)) => flow_of(cx, x, y), None => { let (cw, ch) = with(cx, |e| (e.cw, e.ch)); flow_of(cx, cw / 2.0, ch / 2.0) } };
-    let (sx, sy) = (((fx / 16.0).round() * 16.0) as f64, ((fy / 16.0).round() * 16.0) as f64);
-    let node = model::new_node(kind, sx, sy);
-    let id = s(&node, "id");
-    let k2 = kind.to_string();
-    mutate("", cx, move |f| {
-        let mut nodes = arr(f, "nodes").to_vec();
-        nodes.push(node.clone());
-        if k2 == "decision:many" { let mut j = model::new_node("join", sx, sy + 240.0); j["label"] = json!("Join"); j["join"] = json!({ "forkId": s(&node, "id") }); nodes.push(j); }
-        f["nodes"] = Value::Array(nodes);
-    });
+    let Some(Some(Pick::Node(id))) = change(Edit::Add { kind: kind.into(), x: fx.into(), y: fy.into() }, cx) else { return };
     with(cx, |e| {
         e.sel = Some(("node".into(), id.clone()));
         if kind == "employee:" { e.roster_add_to = Some(id.clone()); e.roster_sel = None; e.tab = "team".into(); } else { e.tab = if e.phone { String::new() } else { "edit".into() }; }
@@ -899,11 +890,7 @@ fn add_at(kind: &str, at: Option<(f32, f32)>, cx: &mut App) {
 }
 
 fn tidy(cx: &mut App) {
-    let heights: HashMap<String, f32> = with(cx, |e| e.rects.iter().map(|(k, r)| (k.clone(), r.h)).collect());
-    let pos = with(cx, |e| model::tidy(&e.f, &heights));
-    mutate("", cx, move |f| {
-        if let Some(nodes) = f["nodes"].as_array_mut() { for nd in nodes.iter_mut() { if let Some((x, y)) = pos.get(&s(nd, "id")) { model::put_at(nd, *x, *y); } } }
-    });
+    change(Edit::Tidy, cx);
     control(cx, "fit");
 }
 
@@ -1131,7 +1118,7 @@ fn set_node(f: &mut Value, id: &str, k: &str, v: &str) {
                 nd["decision"]["kind"] = json!(kk);
                 if kk == "yesno" { nd["decision"]["options"] = json!([]); keep = vec!["yes".into(), "no".into()]; }
                 else {
-                    if arr(&nd["decision"], "options").len() < 2 { nd["decision"]["options"] = json!([{ "id": model::gen_id("o_"), "label": "Option 1" }, { "id": model::gen_id("o_"), "label": "Option 2" }]); }
+                    if arr(&nd["decision"], "options").len() < 2 { nd["decision"]["options"] = json!([{ "id": rules::gen_id("o_"), "label": "Option 1" }, { "id": rules::gen_id("o_"), "label": "Option 2" }]); }
                     keep = arr(&nd["decision"], "options").iter().map(|o| s(o, "id")).collect();
                     if kk == "many" { keep.push("none".into()); }
                 }
@@ -1162,7 +1149,7 @@ fn set_node(f: &mut Value, id: &str, k: &str, v: &str) {
                 let edges: Vec<Value> = arr(f, "edges").iter().filter(|e| !(s(e, "source") == id && s(e, "sourceHandle") == v)).cloned().collect();
                 f["edges"] = Value::Array(edges);
             } else if x.ends_with("-add") {
-                if let Some(nd) = node_mut(f, id) { if let Some(l) = nd[list_key][field].as_array_mut() { let nn = l.len() + 1; l.push(json!({ "id": model::gen_id("o_"), "label": format!("{} {nn}", if field == "options" { "Option" } else { "Reply" }) })); } }
+                if let Some(nd) = node_mut(f, id) { if let Some(l) = nd[list_key][field].as_array_mut() { let nn = l.len() + 1; l.push(json!({ "id": rules::gen_id("o_"), "label": format!("{} {nn}", if field == "options" { "Option" } else { "Reply" }) })); } }
             }
         }
     }
@@ -1209,7 +1196,7 @@ fn set_setting(f: &mut Value, k: &str, v: &str) {
             else if x == "cr-up" { let i: usize = v.parse().unwrap_or(0); if i > 0 && i < t.len() { t.swap(i, i - 1); } }
             else if x == "cr-down" { let i: usize = v.parse().unwrap_or(0); if i + 1 < t.len() { t.swap(i, i + 1); } }
             else if x == "cr-remove" { let i: usize = v.parse().unwrap_or(0); if t.len() > 1 && i < t.len() { t.remove(i); } }
-            else if x == "cr-add" { t.push(json!({ "id": model::gen_id("s"), "label": "New section", "hint": "", "required": false, "list": false })); }
+            else if x == "cr-add" { t.push(json!({ "id": rules::gen_id("s"), "label": "New section", "hint": "", "required": false, "list": false })); }
             else if x == "cr-default" { t = arr(&data(), "crTemplate").to_vec(); }
             st["crTemplate"] = Value::Array(t);
         }
@@ -2081,7 +2068,7 @@ mod tests {
         assert_eq!(saved(&t, |f| set_node(f, "n_new", "label", "Seer")), swap(&t, "\"label\":\"Oracle\"", "\"label\":\"Seer\""));
         assert_eq!(saved(&t, |f| set_edge(f, "e_new", "require-note", "1")), swap(&t, "\"volume\":0.25", "\"volume\":0.25,\"requireNote\":true"));
         // A step moved: its place alone, whole numbers as the web writes them.
-        assert_eq!(saved(&t, |f| model::put_at(node_mut(f, "n_new").unwrap(), 32.0, -16.0)), swap(&t, "{\"x\":10.5,\"y\":20,\"z\":3,\"pinned\":true}", "{\"x\":32,\"y\":-16,\"z\":3,\"pinned\":true}"));
+        assert_eq!(saved(&t, |f| crundi_core::flow::edit::put_at(node_mut(f, "n_new").unwrap(), 32.0, -16.0)), swap(&t, "{\"x\":10.5,\"y\":20,\"z\":3,\"pinned\":true}", "{\"x\":32,\"y\":-16,\"z\":3,\"pinned\":true}"));
     }
 
     #[test]

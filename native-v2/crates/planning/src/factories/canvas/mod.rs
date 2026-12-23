@@ -3,7 +3,7 @@
 //!
 //! - `Source` holds what is drawn: the factory with its undo, its checks, the run or the Dry run's holders. The editor
 //!   and the run screen own one each and put the server's answers in; a change made on the canvas comes out of it as an
-//!   `Edited` (`edit.rs`), saved by whoever listens. The canvas saves nothing.
+//!   `Edited` (core's `flow::edit`), saved by whoever listens. The canvas saves nothing.
 //! - `CanvasView::new(source, mode, cx)` draws it: `view.rs` the frame (pointer, keys, wheel, pan and zoom), `content.rs`
 //!   the drawing (a cached view: a pan inside its margin replays it) and what lies over it while something is hovered,
 //!   chosen or dragged, `marks.rs` the dots and clocks of people at work, `bar.rs` the legend, the zoom and Out now,
@@ -25,7 +25,6 @@ mod bar;
 mod content;
 mod demo;
 mod draw;
-pub mod edit;
 mod map;
 mod marks;
 mod menus;
@@ -37,7 +36,7 @@ mod tests;
 mod view;
 
 pub use demo::drive;
-pub use edit::{Edit, Pick};
+pub use crundi_core::flow::edit::{self, Edit, Pick};
 pub use view::{CanvasEvent, CanvasView};
 
 use edit::{Done, History};
