@@ -149,11 +149,10 @@ pub fn row(v: &mut LogView, e: &Shown, fs: f32, cx: &mut Context<LogView>) -> Op
 }
 
 /// One badge: the pill (icon, mono count, spinner or green dot).
-fn badge(v: &LogView, task: bool, n: usize, run: bool, tip: String, on: bool, fs: f32, cx: &mut Context<LogView>) -> AnyElement {
-    let spot = v.spot(if task { "badge-cmd" } else { "badge-ag" }, cx);
+fn badge(_v: &LogView, task: bool, n: usize, run: bool, tip: String, on: bool, fs: f32, cx: &mut Context<LogView>) -> AnyElement {
     w::dock_badge(if task { "ag-badge-cmd" } else { "ag-badge-ag" }, task, n, run, on, fs)
         .tooltip(w::tooltip(tip))
-        .relative().children(spot)
+        .relative()
         .on_click(cx.listener(move |v, _, _, cx| badge_click(v, task, cx)))
         .into_any_element()
 }

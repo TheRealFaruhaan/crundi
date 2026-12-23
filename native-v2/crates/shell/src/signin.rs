@@ -16,6 +16,23 @@ use crate::{local, local_ui::LocalScreen, session::Step, slots, views::BarPress,
 use crundi_theme::{IconName, T};
 use crundi_widgets as w;
 use gpui::{prelude::FluentBuilder as _, *};
+use std::{cell::RefCell, collections::HashMap};
+
+// Where the server screen's card and its parts were drawn (window
+// coordinates), for the driver's "signin.rects": nothing may reach past the
+// card's padding, at any width. Each part notes its bounds as it is laid
+// out; a render of the screen forgets the parts it no longer draws.
+thread_local! { static RECTS: RefCell<HashMap<&'static str, Bounds<Pixels>>> = RefCell::default(); }
+
+/// A recorder over its parent (absolute, inset 0): notes the parent's bounds as `name`.
+fn rect(name: &'static str) -> Canvas<()> {
+    canvas(move |b, _, _| RECTS.with(|r| { r.borrow_mut().insert(name, b); }), |_, _, _, _| {}).absolute().inset_0()
+}
+
+/// The server screen's parts as last drawn, for the driver.
+pub(crate) fn rects() -> serde_json::Value {
+    RECTS.with(|r| serde_json::Value::Object(r.borrow().iter().map(|(k, b)| (k.to_string(), serde_json::json!({ "x": f32::from(b.left()), "y": f32::from(b.top()), "w": f32::from(b.size.width), "h": f32::from(b.size.height) }))).collect()))
+}
 
 pub struct SignIn {
     stores: Stores,
@@ -204,9 +221,8 @@ impl Render for SignIn {
             let (bundled, remote) = (lo.bundled, self.srv_remote);
             // Where the card and its parts are drawn (the driver's "signin.rects":
             // nothing may reach past the card's padding, at any width).
-            crate::spots::begin(cx, "server-screen");
-            let mut spot = |name: &str| crate::spots::spot(cx, "server-screen", format!("srv:{name}"));
-            let (sp_card, sp_local, sp_remote, sp_input) = (spot("card"), spot("srv-local"), spot("srv-remote"), spot("input"));
+            RECTS.with(|r| r.borrow_mut().clear());
+            let (sp_card, sp_local, sp_remote, sp_input) = (rect("card"), rect("srv-local"), rect("srv-remote"), rect("input"));
             // The option's words take the room beside the mark and wrap there
             // (index.html's label: flex, the text a block that wraps).
             let radio = |id: &'static str, title: &'static str, sub: &'static str, on: bool, v: bool, sp: Canvas<()>| div().id(id).flex().items_start().gap(T::SP_8).mb(T::SP_8).cursor_pointer()

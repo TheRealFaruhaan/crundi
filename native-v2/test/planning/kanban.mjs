@@ -99,8 +99,11 @@ export async function run(T_, t) {
   await T.act('media-modal-close');
   await T.until('Close; the board counts the subtask\'s media', (p) => !MM(p) && cardBy(p, 'First card').todos[1].media === 1);
   await T.act('kanban-act', 'media');
-  await T.until('the toolbar\'s Media: the Kanban\'s, with the chips', (p) => MM(p)?.title === 'Media \u00b7 Kanban' && !MM(p).attachedHere && MM(p).kind === 'kanban' && MM(p).cards.some((c) => c.name === 'step.png'));
-  await T.act('media-modal-close');
+  const mk = await T.until('the toolbar\'s Media: the Kanban\'s, with the chips', (p) => MM(p)?.title === 'Media \u00b7 Kanban' && !MM(p).attachedHere && MM(p).kind === 'kanban' && MM(p).cards.some((c) => c.name === 'step.png'));
+  // Jump to source closes the modal from inside the modal's own click (it
+  // updated itself while being updated: 8ae9afae's audit), then the Kanban.
+  await T.act('media-modal-jump', MM(mk).cards.find((c) => c.name === 'step.png').id);
+  await T.until('Jump to source: the modal closes on the Kanban, the client up', (p) => !MM(p) && p.tab === 'kanban' && !T.exited);
   // The paperclip's strip (.kc-media-pop, the web's placePop): under the
   // button, right edges together; it blocks nothing; Esc or a press
   // elsewhere closes it; a scroll of the board too.

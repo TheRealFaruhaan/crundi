@@ -251,7 +251,9 @@ impl MediaModal {
         if s(&it, "linkStatus") == "deleted" { return util::toast(cx, "The original was deleted", w::Toast::Error); }
         self.lb = None;
         self.back = None;
-        w::close_dialog(window, cx);
+        // Deferred: the dialog's close callback updates this modal, which is
+        // being updated here (a click's listener), and that panicked.
+        window.defer(cx, |window, cx| w::close_dialog(window, cx));
         let p = s(&it, "project");
         let stores = crundi_shell::stores(cx);
         if !p.is_empty() && p != crundi_shell::project(cx) { stores.projects.update(cx, |x, cx| x.pick(&p, cx)); }

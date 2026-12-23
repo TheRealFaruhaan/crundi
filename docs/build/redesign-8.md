@@ -405,7 +405,7 @@ Joins: N1 1 → P2a → P1a → N1 2 and 3 → P2b 0 → the rest. N1's rounds 1
 
 ### 12.2 Builds
 
-From `~/.cache/crundi-native-logs/builds.tsv` on the PC (`tools/pc-build.sh` writes it). Every handoff adds its lines here.
+From `~/.cache/crundi-native-logs/builds.tsv` on the PC (`tools/pc-build.sh` writes it). Builders put their lines in the handoff; the Director adds them here (two parallel branches met in this table on 24 Dec).
 
 | When (PC) | HEAD | What | -j | Time | Peak | Least free | Exit |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -421,5 +421,9 @@ From `~/.cache/crundi-native-logs/builds.tsv` on the PC (`tools/pc-build.sh` wri
 | 23 Dec, P1a | e87db1f4 | check of `browser-link`, `webview`, `desktop` | 6 | 69 s | 1.5 GB | over 8 GB | 0 |
 | 23 Dec, P1a | e87db1f4 | test of the three | 6 | 51 s | 1.9 GB | over 8 GB | 0 |
 | 23 Dec, P1a | e87db1f4 | `-p crundi-browser-host`, eight times | 6 | 3 to 6 s | 0.2 GB | over 8 GB | 0 |
+| 23 Dec 23:54, P2b r0 | ccbb40f7+ | `check -p shell chat operations workbench planning --tests` (errors) | 6 | 53 s | 2.0 GB | 8.4 GB | 101 |
+| 23 Dec 23:55, P2b r0 | ccbb40f7+ | the same, fixed | 6 | 33 s | 0.7 GB | 9.8 GB | 0 |
+| 23 Dec 23:57, P2b r0 | ccbb40f7+ | client | 6 | 73 s | 2.0 GB | 8.6 GB | 0 |
+| 24 Dec 00:09, P2b r0 | ccbb40f7+ | `test -p shell chat operations planning` | 6 | 70 s | 1.9 GB | 7.5 GB | 0 |
 
 **Setting in use: -j6** (Director, 23 Dec, the default in `tools/pc-build.sh`): the three builds at -j4 left over 8 GB free; back to -j2 after any kill or under 2 GB free. The peak is far under the 7 GB rustc once took; the cap of 10 GB stays. Shared target folder: `~/.cache/crundi-native-target`, never another.
