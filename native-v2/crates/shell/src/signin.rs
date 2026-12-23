@@ -74,11 +74,12 @@ pub enum Submit { Server, Password, Collab, Setup }
 impl SignIn {
     pub fn new(stores: Stores, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let server_input = cx.new(|cx| w::InputState::new(window, cx).placeholder("https://crundi.example.com"));
-        let password_input = cx.new(|cx| w::InputState::new(window, cx).placeholder("Password").masked(true));
-        let code_input = cx.new(|cx| w::digits_state(w::InputState::new(window, cx).placeholder("6-digit code")));
-        let collab_name = cx.new(|cx| w::InputState::new(window, cx).placeholder("Your name"));
-        let collab_pass = cx.new(|cx| w::InputState::new(window, cx).placeholder("Passcode").masked(true));
-        let setup_pw = cx.new(|cx| w::InputState::new(window, cx).placeholder("Choose a password (12+ characters)").masked(true));
+        // (No words in the boxes: their labels say it, as the web's.)
+        let password_input = cx.new(|cx| w::secret_state(w::InputState::new(window, cx)));
+        let code_input = cx.new(|cx| w::digits_state(w::InputState::new(window, cx)));
+        let collab_name = cx.new(|cx| w::InputState::new(window, cx));
+        let collab_pass = cx.new(|cx| w::secret_state(w::InputState::new(window, cx)));
+        let setup_pw = cx.new(|cx| w::secret_state(w::InputState::new(window, cx)));
         let mut subs = vec![cx.observe_in(&stores.session, window, |this: &mut Self, s, window, cx| {
             // A failed password sign-in: the code is cleared and takes the
             // focus (codes are single-use in practice); a collaborator's: the passcode.
@@ -102,6 +103,7 @@ impl SignIn {
         // Mini and the name: decoding now; drawn again once (a cached view
         // first shown before they are ready would not hear that they are).
         w::warm_marks(window, cx);
+        crate::signin_marks::warm(window, cx);
         let t = cx.background_executor().timer(std::time::Duration::from_millis(500));
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| { t.await; let _ = this.update(cx, |_, cx| cx.notify()); }).detach();
         // The restore's form is drawn in the box: redrawn when its state changes.
@@ -277,9 +279,13 @@ impl SignIn {
     /// what is not right with it.
     fn ar_field(&self, name: &'static str, label: &str, state: &Entity<w::InputState>, desc: Option<&str>) -> Div {
         let wrong = self.wrong.iter().find(|(k, _)| *k == name).map(|(_, t)| t.clone()).filter(|t| !t.is_empty());
-        div().flex().flex_col().gap(T::S_1 + T::S_05).min_w_0()
+        // ds-label: 8 over its field.
+        div().flex().flex_col().gap(T::S_2).min_w_0()
             .child(w::field_label(label.to_string()))
-            .child(w::field(state).w_full())
+            .child(if matches!(name, "password" | "collab-pass" | "setup-pw") {
+                // A secret with its eye, at the column's 40.
+                Styled::h(w::secret_field(state), T::H_FIELD).px(T::S_3).text_size(T::TX).w_full()
+            } else { w::field(state).w_full() })
             .when_some(desc, |d, t| d.child(div().text_size(T::TX_META).line_height(relative(T::LH)).text_color(T::t3()).child(t.to_string())))
             .when_some(wrong, |d, t| d.child(div().text_size(T::TX_META).line_height(relative(T::LH)).text_color(T::bad()).child(t)))
     }
@@ -324,7 +330,13 @@ impl SignIn {
         };
         match name {
             "ar-type" => match field(self, &a(0)) {
-                Some(f) => { let t = a(1); f.update(cx, |i, cx| i.set_value(t, window, cx)); }
+                // (A value set in code sends no Change, as typing does: its words go here.)
+                Some(f) => {
+                    let t = a(1);
+                    f.update(cx, |i, cx| i.set_value(t, window, cx));
+                    let n: &'static str = match a(0).as_str() { "password" => "password", "code" => "code", "collab-name" => "collab-name", "collab-pass" => "collab-pass", "setup-pw" => "setup-pw", _ => "server" };
+                    self.typed(n, cx);
+                }
                 None => return serde_json::json!({ "ok": false, "error": "no such field" }),
             },
             "ar-press" => match a(0).as_str() {
@@ -379,7 +391,9 @@ impl Render for SignIn {
             .child(w::icon_button("win-min", IconName::Minus, "Minimize").on_click(|_, window, _| window.minimize_window()))
             .child(w::icon_button("win-max", IconName::Square, "Maximize").on_click(|_, window, _| crate::winctl::toggle_maximize(window)))
             .child(w::icon_button("win-close", IconName::X, "Close").on_click(|_, window, cx| crate::close_window(window, cx)));
-        let page = div().id("ar-page").flex().flex_col().size_full().bg(T::bg0()).child(bar)
+        // (Laid over the page: the column stands in the middle of the whole window, as the web's.)
+        let bar = bar.absolute().top_0().left_0().right_0();
+        let page = div().id("ar-page").relative().flex().flex_col().size_full().bg(T::bg0())
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| if e.keystroke.key == "escape" { this.escape(cx); }));
 
         // Which screen is up.
@@ -422,7 +436,7 @@ impl Render for SignIn {
         // its server is up and signed in to.
         if view == ArView::Local {
             SAID.with(|x| *x.borrow_mut() = said);
-            return page.child(self.local_screen.clone().cached(StyleRefinement::default().flex_1().w_full().min_h_0())).into_any_element();
+            return page.child(div().h(T::TOPBAR_H).flex_none()).child(self.local_screen.clone().cached(StyleRefinement::default().flex_1().w_full().min_h_0())).child(bar).into_any_element();
         }
 
         // The start-up screen (.ar-boot): the mark 88 and the name; words only when it is slow.
@@ -433,6 +447,7 @@ impl Render for SignIn {
                 .child(w::boot_mark())
                 .child(div().id("boot-note").min_h(T::S_5).px(T::S_4).text_size(T::TX).line_height(relative(T::LH)).text_color(T::t2()).text_center()
                     .child(boot_note(boot_slow, boot_late))))
+                .child(bar)
                 .into_any_element();
         }
 
@@ -485,7 +500,9 @@ impl Render for SignIn {
                 col = col.child(title(&mut said, &t)).children(say_line())
                     .child(ar_p("It is open in your browser. When it asks, check it shows this code:"))
                     .child(div().id("oauth-code").p(T::S_3).border_1().border_color(T::line()).rounded(T::R_CARD).bg(T::bg1())
-                        .font_family(T::MONO).text_size(T::TEXT_24).font_weight(T::W_500).line_height(relative(1.3)).text_color(T::t1()).flex().justify_center().child(code.clone()))
+                        .text_size(T::TEXT_24).font_weight(T::W_500).line_height(relative(1.3)).text_color(T::t1()).flex().justify_center()
+                        // Spaced as the web's .2em (a box of its own for each character).
+                        .gap(T::S_1).children(code.chars().map(|c| div().child(c.to_string()))))
                     .child(wide(w::icon_label_button("oauth-open", IconName::ExternalLink, "Open the sign-in page")).on_click(move |_, _, _| { let _ = crate::session::open_url(&u); }))
                     .child(wide(w::ghost("cancel-sign-in", "Cancel")).on_click({ let session = session.clone(); move |_, _, cx| session.update(cx, |s, cx| s.cancel_browser(cx)) }));
             }
@@ -526,7 +543,9 @@ impl Render for SignIn {
                 // password and the code, then the collaborator's way in.
                 let way = |id: &'static str, label: &'static str, provider: &'static str| {
                     let session = session.clone();
-                    wide(w::disabled(w::button(id, label), busy)).on_click(move |_, _, cx| session.update(cx, |s, cx| s.sign_in_oauth(provider, cx)))
+                    // The provider's mark before the words (signin_marks.rs).
+                    let b = w::look(gpui_component::button::Button::new(id), w::Kind::Default).children(crate::signin_marks::mark(provider));
+                    wide(w::disabled(w::sized_text(b, label.into(), T::BTN_TEXT, w::Ctl::Normal), busy)).on_click(move |_, _, cx| session.update(cx, |s, cx| s.sign_in_oauth(provider, cx)))
                 };
                 let mut ways = div().flex().flex_col().gap(T::S_2);
                 for (on, id, label, k) in [(telegram, "oauth-btn-telegram", "Sign in with Telegram", "telegram"), (google, "oauth-btn-google", "Sign in with Google", "google"), (github, "oauth-btn-github", "Sign in with GitHub", "github")] {
@@ -553,6 +572,7 @@ impl Render for SignIn {
             .child(w::sign_in_mark())
             .child(col)
             .children(which))
+            .child(bar)
             .into_any_element()
     }
 }
