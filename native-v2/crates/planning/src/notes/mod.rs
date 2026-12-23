@@ -3,7 +3,8 @@
 //! loadNotesTab, mountNotesCell, notesBusyIds, the text size, the SSE `notes`
 //! event), ported from native-gpui's planning/notes.rs with its rules as they
 //! were. doc.rs is the page model and the pure rules (with their unit tests);
-//! view.rs draws it.
+//! save.rs decides how a page is saved (one line of saves for each page, which
+//! outlives its editor); view.rs draws it.
 //!
 //! One place shows a page: the tab (key "") or a workbench pane (its key,
 //! panel:notes:<n>). A page is open in one place at a time ("one page, one
@@ -20,10 +21,13 @@
 
 #[allow(dead_code)]
 pub mod doc;
+pub mod save;
+#[cfg(test)]
+mod tests;
 mod view;
 
 use crate::util;
-use crundi_core::live::Event;
+use crundi_core::{api::{Api, ApiError}, live::Event};
 use crundi_shell::Stores;
 use crundi_widgets as w;
 use doc::{Block, Mark, Run};
@@ -35,13 +39,16 @@ const FONT_BASE: i32 = 15;
 
 #[derive(Default)]
 struct Ed {
+    /// Whose page it is: every request for it names this project and page,
+    /// whatever is open by then.
+    at: save::Key,
     page_id: String,
-    version: i64,
     title: String,
     blocks: Vec<Block>,
+    /// The page is here and can be typed in.
     loaded: bool,
+    /// Typed, and not yet handed to the page's line of saves.
     dirty: bool,
-    saving: bool,
     save_gen: u64,
     load_gen: u64,
     /// The block selection: its anchor and focus blocks.
@@ -57,6 +64,8 @@ struct Ed {
 /// One place: the tab ("") or a pane.
 struct Place {
     key: String,
+    /// The project it was made for.
+    project: String,
     /// A pane's page (None: the picker). The tab's is `tab.current`.
     page: Option<String>,
     title: String,
@@ -161,6 +170,16 @@ pub(crate) struct PlaceRow {
 pub(crate) struct S {
     client_id: String,
     project: String,
+    /// Signed in: who (the server and the person) and their API.
+    me: Option<(String, Api)>,
+    lines: save::Lines,
+    /// Requests on their way, for quitting: their answers as they arrive.
+    flying: HashMap<save::Key, std::sync::mpsc::Receiver<save::Answer>>,
+    /// Who waits for a line to be saved, or stuck (the trash, quitting).
+    waits: Vec<(save::Key, Wait)>,
+    /// Quitting was asked and answered (or is being asked).
+    quit_asked: bool,
+    quit_anyway: bool,
     font: i32,
     places: Vec<Place>,
     tab: Tab,
@@ -247,6 +266,9 @@ pub(crate) fn drop_over(key: &str, id: &str, r: i32, c: i32, spot: Option<(usize
     if changed { render(key, cx); }
 }
 
+/// Told whether everything a line held was saved.
+type Wait = Box<dyn FnOnce(bool, &mut App)>;
+
 struct Handle(Entity<S>);
 impl Global for Handle {}
 
@@ -255,9 +277,9 @@ pub(crate) fn store(cx: &App) -> Entity<S> { cx.global::<Handle>().0.clone() }
 fn with<R>(cx: &mut App, f: impl FnOnce(&mut S) -> R) -> R { store(cx).update(cx, |s, _| f(s)) }
 fn rd<R>(cx: &App, f: impl FnOnce(&S) -> R) -> R { f(store(cx).read(cx)) }
 
-fn place_new(key: &str) -> Place {
+fn place_new(key: &str, project: &str) -> Place {
     Place {
-        key: key.into(), page: None, title: String::new(), mode: if key.is_empty() { "empty".into() } else { "picker".into() }, msg: String::new(), ed: None, fresh: false,
+        key: key.into(), project: project.into(), page: None, title: String::new(), mode: if key.is_empty() { "empty".into() } else { "picker".into() }, msg: String::new(), ed: None, fresh: false,
         pages: vec![], search: String::new(), list_msg: String::new(), new_busy: false,
         focus: (String::new(), -1, -1, 0, 0), focus_gen: 0, focus_fmt: false, title_gen: 0, drop_y: None, cur_id: String::new(), focus_n: 0,
         boxes: vec![], page_box: (0.0, 0.0, 0.0, 0.0), plus: vec![],
@@ -319,7 +341,7 @@ pub fn init(cx: &mut App) {
     let st = cx.new(|_| {
         let mut s = S { client_id: doc::gen_id(), font, ready: true, ..Default::default() };
         s.tab.view = "pages".into();
-        s.places.push(place_new(""));
+        s.places.push(place_new("", ""));
         s
     });
     cx.set_global(Handle(st));
@@ -348,6 +370,9 @@ pub fn init(cx: &mut App) {
         if name.is_empty() { return; }
         if view::key(&name, window, cx) { cx.stop_propagation(); }
     }).detach();
+    // Whatever ends the client: what is not saved is sent first, for 2 s at
+    // most. Asking first is `before_quit`, for whoever quits.
+    cx.on_app_quit(|cx| { quit_send(cx); async {} }).detach();
 }
 
 /// Panes closed in the workbench: their page is saved and let go (on the
@@ -381,6 +406,10 @@ pub fn on_batch(_: &Stores, batch: &[Event], cx: &mut App) {
                 let keys: Vec<String> = rd(cx, |s| s.places.iter().filter(|p| !p.key.is_empty() && p.ed.is_none()).map(|p| p.key.clone()).collect());
                 for k in keys { reload_picker(&k, cx); }
                 if rd(cx, |s| s.tab.open) { tab_reload(cx); }
+                // What found no server is tried now, and a page that could not be read.
+                retry_offline(cx);
+                let keys: Vec<String> = rd(cx, |s| s.places.iter().filter(|p| p.mode == "msg" && p.ed.as_ref().is_some_and(|e| e.save_text == NOT_LOADED)).map(|p| p.key.clone()).collect());
+                for k in keys { load_page(&k, cx); }
             }
             _ => {}
         }
@@ -413,12 +442,14 @@ fn on_notes(v: &Value, cx: &mut App) {
 pub fn on_project(_: &Stores, alias: &str, cx: &mut App) {
     let changed = with(cx, |s| { let c = s.project != alias; s.project = alias.to_string(); c });
     if !changed { return; }
-    // Save what waits, then every place starts again for the new project.
+    // Save what waits (for the project it was typed in), then every place
+    // starts again for the new project.
     let keys: Vec<String> = rd(cx, |s| s.places.iter().map(|p| p.key.clone()).collect());
     for k in &keys { flush(k, cx); }
     close_float(cx);
     close_tab(cx);
-    with(cx, |s| for p in s.places.iter_mut() { let key = p.key.clone(); *p = place_new(&key); });
+    for k in &keys { drop_ed(k, cx); }
+    with(cx, |s| for p in s.places.iter_mut() { let key = p.key.clone(); *p = place_new(&key, alias); });
     for k in keys.iter().filter(|k| !k.is_empty()) {
         if let Some((id, title)) = saved_pane(k, cx) {
             with(cx, |s| if let Some(i) = idx(s, k) { s.places[i].page = Some(id.clone()); s.places[i].title = title; });
@@ -432,12 +463,26 @@ pub fn on_project(_: &Stores, alias: &str, cx: &mut App) {
     render_all(cx);
 }
 
-pub fn on_signed_in(stores: &Stores, cx: &mut App) { let p = project(cx); on_project(stores, &p, cx); }
+pub fn on_signed_in(stores: &Stores, cx: &mut App) {
+    let me = crundi_shell::api(cx).map(|api| { let s = stores.session.read(cx); (format!("{}\n{}\n{}", api.base(), s.username, s.collab), api) });
+    with(cx, |s| s.me = me);
+    // What this person typed before a sign-out that could not be saved then.
+    retry_offline(cx);
+    let p = project(cx);
+    on_project(stores, &p, cx);
+}
 
 pub fn on_signed_out(_: &Stores, cx: &mut App) {
     close_float(cx);
+    // Sent with the sign-in that just ended: the server may have closed it
+    // already (the shell tells it before it tells the areas). Then the words
+    // stay here, and go when the same person signs in again.
+    let keys: Vec<String> = rd(cx, |s| s.places.iter().map(|p| p.key.clone()).collect());
+    for k in &keys { flush(k, cx); }
+    for k in &keys { drop_ed(k, cx); }
     with(cx, |s| {
-        for p in s.places.iter_mut() { let k = p.key.clone(); *p = place_new(&k); }
+        s.me = None;
+        for p in s.places.iter_mut() { let k = p.key.clone(); *p = place_new(&k, ""); }
         s.tab = Tab { view: "pages".into(), ..Default::default() };
         s.project.clear();
         s.drag = None;
@@ -451,16 +496,18 @@ pub fn on_tab(tab: &str, cx: &mut App) {
     if tab == "notes" { load_tab(cx); }
     else if was == "notes" { close_tab(cx); }
     if tab == "workbench" { prune(cx); }
+    // A page back on screen that waits for the server does not wait on.
+    if tab == "workbench" || tab == "notes" { retry_offline(cx); }
 }
 
 // ─── Places ───
 
 fn idx(s: &S, key: &str) -> Option<usize> { s.places.iter().position(|p| p.key == key) }
 
-fn panes_key(cx: &App) -> String { format!("notes_panes_{}", project(cx).to_lowercase()) }
+fn panes_key(project: &str) -> String { format!("notes_panes_{}", project.to_lowercase()) }
 
 fn saved_pane(key: &str, cx: &App) -> Option<(String, String)> {
-    let v: Value = serde_json::from_str(&prefs::get(&panes_key(cx))).unwrap_or(Value::Null);
+    let v: Value = serde_json::from_str(&prefs::get(&panes_key(&project(cx)))).unwrap_or(Value::Null);
     let p = v.get(key)?;
     let id = jstr(p, "id");
     (!id.is_empty()).then(|| (id, jstr(p, "title")))
@@ -468,7 +515,7 @@ fn saved_pane(key: &str, cx: &App) -> Option<(String, String)> {
 
 fn save_pane(key: &str, page: Option<(&str, &str)>, cx: &App) {
     if key.is_empty() { return; }
-    let k = panes_key(cx);
+    let k = panes_key(&rd(cx, |s| idx(s, key).map(|i| s.places[i].project.clone())).unwrap_or_else(|| project(cx)));
     let mut v: Value = serde_json::from_str(&prefs::get(&k)).unwrap_or(json!({}));
     if !v.is_object() { v = json!({}); }
     match page { Some((id, t)) => v[key] = json!({ "id": id, "title": t }), None => { if let Some(o) = v.as_object_mut() { o.remove(key); } } }
@@ -478,10 +525,11 @@ fn save_pane(key: &str, page: Option<(&str, &str)>, cx: &App) {
 /// A view came on show (the tab, or a pane by its key).
 fn attach(key: &str, cx: &mut App) {
     if key.is_empty() { load_tab(cx); render("", cx); return; }
+    let p = project(cx);
     let fresh = with(cx, |s| {
         s.seen.insert(key.to_string());
         if idx(s, key).is_some() { return false; }
-        s.places.push(place_new(key));
+        s.places.push(place_new(key, &p));
         true
     });
     if fresh {
@@ -504,6 +552,7 @@ fn prune(cx: &mut App) {
     for k in gone {
         flush(&k, cx);
         save_pane(&k, None, cx);
+        drop_ed(&k, cx);
         with(cx, |s| { s.places.retain(|p| p.key != k); s.seen.remove(&k); s.views.remove(&k); });
         refresh_pickers(cx);
     }
@@ -592,9 +641,9 @@ pub(crate) fn scale_of(s: &S) -> f32 { s.font as f32 / FONT_BASE as f32 }
 
 // ─── Lists ───
 
-fn fetch_pages(include_deleted: bool, cx: &mut App, done: impl FnOnce(Result<Vec<Value>, String>, &mut App) + 'static) {
-    let p = project(cx);
-    let path = format!("/api/notes?project={}{}", enc(&p), if include_deleted { "&includeDeleted=1" } else { "" });
+/// The pages of project `p`.
+fn fetch_pages(p: &str, include_deleted: bool, cx: &mut App, done: impl FnOnce(Result<Vec<Value>, String>, &mut App) + 'static) {
+    let path = format!("/api/notes?project={}{}", enc(p), if include_deleted { "&includeDeleted=1" } else { "" });
     crundi_shell::call(cx, move |api| api.get(&path), move |r, cx| {
         let r = match r {
             Err(e) => Err(e),
@@ -606,10 +655,11 @@ fn fetch_pages(include_deleted: bool, cx: &mut App, done: impl FnOnce(Result<Vec
 }
 
 fn reload_picker(key: &str, cx: &mut App) {
-    if project(cx).is_empty() { return; }
+    let p = project(cx);
+    if p.is_empty() { return; }
     let k = key.to_string();
-    fetch_pages(false, cx, move |r, cx| {
-        with(cx, |s| if let Some(i) = idx(s, &k) { match r { Ok(ps) => { s.places[i].pages = ps; s.places[i].list_msg.clear(); } Err(e) => s.places[i].list_msg = e } });
+    fetch_pages(&p.clone(), false, cx, move |r, cx| {
+        with(cx, |s| if let Some(i) = idx(s, &k).filter(|i| s.places[*i].project == p) { match r { Ok(ps) => { s.places[i].pages = ps; s.places[i].list_msg.clear(); } Err(e) => s.places[i].list_msg = e } });
         render(&k, cx);
     });
 }
@@ -620,11 +670,12 @@ fn search(key: &str, q: &str, cx: &mut App) {
     render(key, cx);
 }
 
-/// POST /api/notes with the project and our client id.
-fn post(mut body: Value, cx: &mut App, then: impl FnOnce(Value, &mut App) + 'static) {
-    body["project"] = json!(project(cx));
+/// POST /api/notes for project `p`, with our client id (a page's saves go
+/// through its line: `pump`).
+fn post(p: &str, mut body: Value, cx: &mut App, then: impl FnOnce(Value, &mut App) + 'static) {
+    body["project"] = json!(p);
     body["clientId"] = json!(with(cx, |s| s.client_id.clone()));
-    crundi_shell::call(cx, move |api| api.post("/api/notes", &body), move |r, cx| then(r.unwrap_or_else(|e| json!({ "ok": false, "__net": true, "error": e })), cx));
+    crundi_shell::call(cx, move |api| api.post("/api/notes", &body), move |r, cx| then(r.unwrap_or_else(|e| json!({ "ok": false, "error": e })), cx));
 }
 
 fn new_page(key: &str, cx: &mut App) {
@@ -632,7 +683,8 @@ fn new_page(key: &str, cx: &mut App) {
     let busy = with(cx, |s| if k.is_empty() { let b = s.tab.new_busy; s.tab.new_busy = true; b } else { idx(s, &k).map(|i| { let b = s.places[i].new_busy; s.places[i].new_busy = true; b }).unwrap_or(true) });
     if busy { return; }
     render(&k, cx);
-    post(json!({ "action": "create", "title": "" }), cx, move |d, cx| {
+    let p = project(cx);
+    post(&p.clone(), json!({ "action": "create", "title": "" }), cx, move |d, cx| {
         let ok = truthy(&d["ok"]);
         with(cx, |s| if k.is_empty() { s.tab.new_busy = false; } else if let Some(i) = idx(s, &k) { s.places[i].new_busy = false; });
         if !ok {
@@ -641,6 +693,8 @@ fn new_page(key: &str, cx: &mut App) {
             render(&k, cx);
             return;
         }
+        // Another project by now, or the tab was left: the page is in its list.
+        if !rd(cx, |s| if k.is_empty() { s.tab.open && s.tab.project == p } else { idx(s, &k).is_some_and(|i| s.places[i].project == p) }) { return; }
         let page = d["page"].clone();
         let id = jstr(&page, "id");
         if k.is_empty() {
@@ -656,7 +710,8 @@ fn s_at(page: &Value) -> String { jstr(page, "updatedAt") }
 
 /// The picker's choice (or the tab's list).
 fn pick(key: &str, id: &str, cx: &mut App) {
-    if key.is_empty() { if with(cx, |s| s.tab.current.as_deref() != Some(id) && s.tab.view == "pages") { tab_open(id, false, cx); } return; }
+    // (The page on show again: only one that could not be read.)
+    if key.is_empty() { if with(cx, |s| (s.tab.current.as_deref() != Some(id) || ed_mut(s, "", |e| !e.loaded && e.save_state == "err").unwrap_or(false)) && s.tab.view == "pages") { tab_open(id, false, cx); } return; }
     if busy_ids(key, true, cx).contains(id) { toast_error(cx, "That page is open in another pane"); return; }
     let title = with(cx, |s| idx(s, key).and_then(|i| s.places[i].pages.iter().find(|p| s_id(p) == id).map(|p| jstr(p, "title")))).unwrap_or_default();
     on_pick(key, id, &title, false, cx);
@@ -675,7 +730,8 @@ pub fn switch_to_picker(key: &str, cx: &mut App) {
     if key.is_empty() { return; }
     flush(key, cx);
     close_float_of(key, cx);
-    with(cx, |s| if let Some(i) = idx(s, key) { let p = &mut s.places[i]; p.page = None; p.title.clear(); p.ed = None; p.mode = "picker".into(); p.search.clear(); });
+    drop_ed(key, cx);
+    with(cx, |s| if let Some(i) = idx(s, key) { let p = &mut s.places[i]; p.page = None; p.title.clear(); p.mode = "picker".into(); p.search.clear(); });
     save_pane(key, None, cx);
     reload_picker(key, cx);
     refresh_pickers(cx);
@@ -710,10 +766,11 @@ fn close_tab(cx: &mut App) {
     if !with(cx, |s| s.tab.open) { return; }
     flush("", cx);
     close_float_of("", cx);
+    drop_ed("", cx);
     with(cx, |s| {
         s.tab.open = false;
         s.tab.current = None;
-        if let Some(i) = idx(s, "") { let p = &mut s.places[i]; p.ed = None; p.mode = "empty".into(); p.msg.clear(); }
+        if let Some(i) = idx(s, "") { let p = &mut s.places[i]; p.mode = "empty".into(); p.msg.clear(); }
     });
     refresh_pickers(cx);
 }
@@ -729,9 +786,9 @@ fn tab_open(id: &str, focus: bool, cx: &mut App) {
 }
 
 fn tab_reload(cx: &mut App) {
-    let gen_n = with(cx, |s| { s.tab.list_gen += 1; s.tab.list_gen });
-    fetch_pages(true, cx, move |r, cx| {
-        if !with(cx, |s| s.tab.open) { return; }
+    let (gen_n, p) = with(cx, |s| { s.tab.list_gen += 1; (s.tab.list_gen, s.tab.project.clone()) });
+    fetch_pages(&p.clone(), true, cx, move |r, cx| {
+        if !with(cx, |s| s.tab.open && s.tab.project == p) { return; }
         // Every answer counts, as the web's reload: an older one (a page that
         // arrived first) still opens a page when none is open; only the
         // newest replaces the list.
@@ -760,7 +817,8 @@ fn tab_reload(cx: &mut App) {
 
 fn tab_empty(msg: &str, cx: &mut App) {
     flush("", cx);
-    with(cx, |s| if let Some(i) = idx(s, "") { let p = &mut s.places[i]; p.ed = None; p.mode = "empty".into(); p.msg = msg.into(); });
+    drop_ed("", cx);
+    with(cx, |s| if let Some(i) = idx(s, "") { let p = &mut s.places[i]; p.mode = "empty".into(); p.msg = msg.into(); });
     render("", cx);
 }
 
@@ -795,8 +853,8 @@ fn item_menu(id: &str, x: f32, y: f32, cx: &mut App) {
     show_menu(x, y, "", vec![mi("trash", "\u{2715}", "Move to trash", "", false, true, false)], -1, false, "", "", cx);
 }
 
-fn page_act(action: &str, id: &str, cx: &mut App, then: impl FnOnce(Value, &mut App) + 'static) {
-    post(json!({ "action": action, "id": id }), cx, move |d, cx| {
+fn page_act(p: &str, action: &str, id: &str, cx: &mut App, then: impl FnOnce(Value, &mut App) + 'static) {
+    post(p, json!({ "action": action, "id": id }), cx, move |d, cx| {
         if !truthy(&d["ok"]) { let e = jstr(&d, "error"); toast_error(cx, if e.is_empty() { "Failed" } else { &e }); }
         then(d, cx);
     });
@@ -804,16 +862,46 @@ fn page_act(action: &str, id: &str, cx: &mut App, then: impl FnOnce(Value, &mut 
 
 fn trash_act(a: &str, id: &str, cx: &mut App) {
     let id = id.to_string();
+    let p = rd(cx, |s| s.tab.project.clone());
     match a {
-        "restore" => page_act("restore", &id, cx, |_, cx| tab_reload(cx)),
+        "restore" => page_act(&p, "restore", &id, cx, |_, cx| tab_reload(cx)),
         "purge" => {
             let title = with(cx, |s| s.tab.pages.iter().find(|p| s_id(p) == id).map(|p| jstr(p, "title"))).unwrap_or_default();
             let msg = format!("Delete \u{201c}{}\u{201d} for good? This cannot be undone.", if title.is_empty() { "Untitled" } else { &title });
-            confirm(cx, "Delete for good", &msg, "Delete for good", true, move |cx| page_act("purge", &id, cx, |_, cx| tab_reload(cx)));
+            confirm(cx, "Delete for good", &msg, "Delete for good", true, move |cx| {
+                let at = at_page(&p, &id, cx);
+                page_act(&p, "purge", &id, cx, move |d, cx| { if truthy(&d["ok"]) { with(cx, |s| s.lines.drop(&at)); } tab_reload(cx); });
+            });
         }
         _ => {}
     }
 }
+
+/// Move a page to the trash. What was typed on it is saved first, or that
+/// save would come after it and be refused.
+fn trash_page(p: &str, id: &str, cx: &mut App) {
+    let at = at_page(p, id, cx);
+    let (p, id) = (p.to_string(), id.to_string());
+    settled(&at.clone(), cx, move |_, cx| {
+        page_act(&p, "delete", &id.clone(), cx, move |d, cx| {
+            if truthy(&d["ok"]) {
+                // What a refused save kept stays for when it is restored.
+                if let Some(k) = place_at(&at, cx) { hand_over(&k, cx); }
+                with(cx, |s| if let Some(l) = s.lines.get_mut(&at) { l.rest(); });
+                if with(cx, |s| s.tab.project == at.project && s.tab.current.as_deref() == Some(id.as_str())) {
+                    with(cx, |s| s.tab.current = None);
+                    tab_empty("Moved to the trash. Pick a page, or start a new one.", cx);
+                }
+                // Open in a pane: the pane says where it went.
+                else if let Some(k) = place_at(&at, cx) { no_page(&k, "In the trash", IN_TRASH, cx); }
+            }
+            tab_reload(cx);
+        });
+    });
+}
+
+const IN_TRASH: &str = "This page is in the trash. Restore it from the Notes tab to edit it.";
+const NOT_LOADED: &str = "Could not load";
 
 // ─── The editor (mountEditor) ───
 
@@ -824,58 +912,97 @@ fn ed_mut<R>(s: &mut S, key: &str, f: impl FnOnce(&mut Ed) -> R) -> Option<R> {
 
 fn set_save(ed: &mut Ed, state: &str, text: &str) { ed.save_state = state.into(); ed.save_text = text.into(); }
 
+/// Page `id` of project `p`, for the person signed in.
+fn at_page(p: &str, id: &str, cx: &App) -> save::Key {
+    save::Key { who: rd(cx, |s| s.me.as_ref().map(|m| m.0.clone())).unwrap_or_default(), project: p.into(), page: id.into() }
+}
+
 fn open_editor(key: &str, id: &str, focus: bool, cx: &mut App) {
+    flush(key, cx);
+    drop_ed(key, cx);
+    let Some(p) = rd(cx, |s| idx(s, key).map(|i| if key.is_empty() { s.tab.project.clone() } else { s.places[i].project.clone() })) else { return };
+    let at = at_page(&p, id, cx);
     with(cx, |s| if let Some(i) = idx(s, key) {
         let p = &mut s.places[i];
-        let mut ed = Ed { page_id: id.to_string(), ..Default::default() };
+        let mut ed = Ed { at: at.clone(), page_id: id.to_string(), ..Default::default() };
         set_save(&mut ed, "busy", "Loading…");
         p.ed = Some(ed);
-        p.mode = "editor".into();
-        p.msg.clear();
+        // No editor before there is a page to type on.
+        p.mode = "msg".into();
+        p.msg = "Loading…".into();
         p.fresh = focus;
         p.title_gen += 1;
         p.cur_id.clear();
     });
-    load_page(key, cx);
+    // Words the server does not have yet are the page: shown now, and sent.
+    let held = with(cx, |s| { let l = s.lines.line(&at); l.join(); l.held().cloned() });
+    match held {
+        Some(w) => {
+            show_page(key, &json!({ "title": w.title, "blocks": w.blocks }), cx);
+            with(cx, |s| ed_mut(s, key, |e| { set_save(e, "busy", "Saving…"); e.save_tip.clear(); }));
+            pump(&at, false, cx);
+            place_caret(key, cx);
+        }
+        None => load_page(key, cx),
+    }
+}
+
+/// A place lets its page go (its words were handed over: `flush`).
+fn drop_ed(key: &str, cx: &mut App) {
+    with(cx, |s| if let Some(ed) = idx(s, key).and_then(|i| s.places[i].ed.take()) { s.lines.leave(&ed.at); });
+}
+
+/// No page here to type on: `msg` in its place.
+fn no_page(key: &str, state: &str, msg: &str, cx: &mut App) {
+    close_float_of(key, cx);
+    with(cx, |s| {
+        ed_mut(s, key, |ed| { ed.loaded = false; ed.dirty = false; ed.blocks.clear(); ed.sel = None; set_save(ed, "err", state); });
+        if let Some(i) = idx(s, key) { s.places[i].mode = "msg".into(); s.places[i].msg = msg.into(); }
+    });
+    render(key, cx);
 }
 
 fn load_page(key: &str, cx: &mut App) {
-    let Some((id, gen_n)) = with(cx, |s| ed_mut(s, key, |e| { e.load_gen += 1; set_save(e, "busy", "Loading…"); (e.page_id.clone(), e.load_gen) })) else { return };
-    render(key, cx);
-    let path = format!("/api/notes/page?project={}&id={}", enc(&project(cx)), enc(&id));
+    let Some((at, gen_n, first)) = with(cx, |s| ed_mut(s, key, |e| { e.load_gen += 1; if !e.loaded { set_save(e, "busy", "Loading…"); } (e.at.clone(), e.load_gen, !e.loaded) })) else { return };
+    if first {
+        with(cx, |s| if let Some(i) = idx(s, key) { s.places[i].mode = "msg".into(); s.places[i].msg = "Loading…".into(); });
+        render(key, cx);
+    }
+    let path = format!("/api/notes/page?project={}&id={}", enc(&at.project), enc(&at.page));
     let k = key.to_string();
-    crundi_shell::call(cx, move |api| api.get(&path), move |r, cx| on_loaded(&k, &id, gen_n, r.unwrap_or_else(|e| json!({ "__err": e })), cx));
+    crundi_shell::call(cx, move |api| api.get(&path), move |r, cx| on_loaded(&k, &at, gen_n, r.unwrap_or_else(|e| json!({ "__err": e })), cx));
 }
 
-fn on_loaded(key: &str, id: &str, gen_n: u64, d: Value, cx: &mut App) {
-    let live = with(cx, |s| ed_mut(s, key, |e| e.page_id == id && e.load_gen == gen_n).unwrap_or(false));
-    if !live { return; }
+fn on_loaded(key: &str, at: &save::Key, gen_n: u64, d: Value, cx: &mut App) {
+    let Some((loaded, dirty)) = with(cx, |s| ed_mut(s, key, |e| (e.at == *at && e.load_gen == gen_n).then_some((e.loaded, e.dirty))).flatten()) else { return };
+    // Typed while a newer version was being read: it is saved on the version
+    // it was typed on, and a clash makes a copy.
+    if loaded && (dirty || rd(cx, |s| s.lines.get(at).is_some_and(|l| l.unsaved()))) { return; }
     if let Some(e) = d.get("__err").and_then(|e| e.as_str()) {
-        with(cx, |s| ed_mut(s, key, |ed| set_save(ed, "err", "Could not load")));
         toast_error(cx, e);
-        render(key, cx);
+        // A page already here stays; without one there is nothing to type on.
+        // 4a: not_loaded, with Try again
+        if !loaded { no_page(key, NOT_LOADED, &format!("This page could not be loaded: {e}. Open it again to try again."), cx); }
         return;
     }
     if !truthy(&d["ok"]) {
         let e = jstr(&d, "error");
-        with(cx, |s| { ed_mut(s, key, |ed| set_save(ed, "err", if e.is_empty() { "Not found" } else { &e })); if let Some(i) = idx(s, key) { s.places[i].mode = "msg".into(); s.places[i].msg = if e.is_empty() { "This page could not be opened.".into() } else { e.clone() }; } });
-        render(key, cx);
+        no_page(key, if e.is_empty() { "Not found" } else { &e }, if e.is_empty() { "This page could not be opened." } else { &e }, cx);
         // A pane whose page is gone goes back to its picker (onMissing).
         if !key.is_empty() { switch_to_picker(key, cx); }
         return;
     }
     let page = &d["page"];
-    if page.get("deleted").and_then(|x| x.as_bool()).unwrap_or(false) {
-        with(cx, |s| { ed_mut(s, key, |ed| set_save(ed, "err", "In the trash")); if let Some(i) = idx(s, key) { s.places[i].mode = "msg".into(); s.places[i].msg = "This page is in the trash. Restore it from the Notes tab to edit it.".into(); } });
-        render(key, cx);
-        return;
-    }
+    if page.get("deleted").and_then(|x| x.as_bool()).unwrap_or(false) { no_page(key, "In the trash", IN_TRASH, cx); return; }
+    with(cx, |s| s.lines.line(at).loaded(page["version"].as_i64().unwrap_or(1)));
     show_page(key, page, cx);
-    let fresh = with(cx, |s| idx(s, key).map(|i| std::mem::take(&mut s.places[i].fresh)).unwrap_or(false));
-    if fresh {
-        let empty_title = with(cx, |s| ed_mut(s, key, |e| e.title.is_empty()).unwrap_or(true));
-        if empty_title { focus_title(key, cx); } else { focus_first(key, cx); }
-    }
+    place_caret(key, cx);
+}
+
+/// A page just made has the caret in its title.
+fn place_caret(key: &str, cx: &mut App) {
+    if !with(cx, |s| idx(s, key).map(|i| std::mem::take(&mut s.places[i].fresh)).unwrap_or(false)) { return; }
+    if with(cx, |s| ed_mut(s, key, |e| e.title.is_empty()).unwrap_or(true)) { focus_title(key, cx); } else { focus_first(key, cx); }
 }
 
 fn show_page(key: &str, page: &Value, cx: &mut App) {
@@ -886,9 +1013,9 @@ fn show_page(key: &str, page: &Value, cx: &mut App) {
         if let Some(i) = idx(s, key) {
             let p = &mut s.places[i];
             p.mode = "editor".into();
+            p.msg.clear();
             p.title_gen += 1;
             if let Some(ed) = p.ed.as_mut() {
-                ed.version = page.get("version").and_then(|v| v.as_i64()).unwrap_or(1);
                 ed.title = title.clone();
                 ed.blocks = blocks;
                 ed.loaded = true;
@@ -929,81 +1056,254 @@ fn changed(key: &str, cx: &mut App) {
 fn schedule_save(key: &str, gen_n: u64, ms: u64, cx: &mut App) {
     let k = key.to_string();
     after(cx, ms, move |cx| {
-        if with(cx, |s| ed_mut(s, &k, |e| e.save_gen == gen_n).unwrap_or(false)) { save(&k, cx); }
+        if with(cx, |s| ed_mut(s, &k, |e| e.save_gen == gen_n).unwrap_or(false)) { flush(&k, cx); }
     });
 }
 
-fn save(key: &str, cx: &mut App) {
-    let body = with(cx, |s| ed_mut(s, key, |e| {
-        if !e.dirty || !e.loaded { return None; }
-        if e.saving { e.save_gen += 1; return Some(Err(e.save_gen)); }
-        e.saving = true;
-        e.dirty = false;
-        set_save(e, "busy", "Saving…");
-        Some(Ok(json!({ "action": "save", "id": e.page_id, "title": e.title.trim(), "blocks": e.blocks.iter().map(|b| b.to_json()).collect::<Vec<_>>(), "baseVersion": e.version })))
-    }).flatten());
-    let Some(body) = body else { return };
-    let body = match body { Ok(b) => b, Err(gen_n) => { schedule_save(key, gen_n, 400, cx); return; } };
-    render(key, cx);
-    let k = key.to_string();
-    let page_id = jstr(&body, "id");
-    let mine = body.clone();
-    post(body, cx, move |d, cx| {
-        let live = with(cx, |s| ed_mut(s, &k, |e| e.page_id == page_id).unwrap_or(false));
-        if !live { return; }
-        if truthy(&d["ok"]) {
-            let again = with(cx, |s| ed_mut(s, &k, |e| {
-                e.saving = false;
-                e.version = d.get("version").and_then(|v| v.as_i64()).unwrap_or(e.version + 1);
-                set_save(e, "ok", "Saved");
-                e.save_tip = "Saved just now".into();
-                if e.dirty { e.save_gen += 1; Some(e.save_gen) } else { None }
-            }).flatten());
-            if let Some(g) = again { schedule_save(&k, g, 400, cx); }
-            render(&k, cx);
-            return;
+/// Hand what was typed to the page's line (it is not sent yet).
+fn hand_over(key: &str, cx: &mut App) -> Option<save::Key> {
+    with(cx, |s| {
+        let (at, w) = ed_mut(s, key, |e| {
+            if !e.dirty || !e.loaded { return None; }
+            e.dirty = false;
+            e.save_gen += 1;
+            Some((e.at.clone(), save::Words { title: e.title.trim().to_string(), blocks: e.blocks.iter().map(|b| b.to_json()).collect() }))
+        }).flatten()?;
+        s.lines.line(&at).hand(w);
+        Some(at)
+    })
+}
+
+/// Save now what waits (typing settled, closing a pane, switching pages).
+/// The editor may go: the line has the words.
+fn flush(key: &str, cx: &mut App) { if let Some(at) = hand_over(key, cx) { pump(&at, false, cx); } }
+
+// ─── The lines of saves (save.rs decides) ───
+
+/// The place whose editor is on this page.
+fn place_at(at: &save::Key, cx: &App) -> Option<String> {
+    rd(cx, |s| s.places.iter().find(|p| p.ed.as_ref().is_some_and(|e| e.loaded && e.at == *at)).map(|p| p.key.clone()))
+}
+
+/// The save state shown on the page, drawn only when it is another. More
+/// typed since is still being edited, not saved.
+fn tell(at: &save::Key, state: &str, text: &str, tip: Option<&str>, cx: &mut App) {
+    let Some(k) = place_at(at, cx) else { return };
+    let changed = with(cx, |s| ed_mut(s, &k, |e| {
+        if e.dirty && state != "err" { return false; }
+        if let Some(t) = tip { e.save_tip = t.into(); }
+        let c = e.save_state != state || e.save_text != text;
+        set_save(e, state, text);
+        c
+    }).unwrap_or(false));
+    if changed { render(&k, cx); }
+}
+
+/// One request to the server, on a background thread.
+fn send(api: &Api, client: &str, mut body: Value) -> Result<save::Answer, ApiError> {
+    body["clientId"] = json!(client);
+    match api.post("/api/notes", &body) {
+        Ok(v) => Ok(save::Answer::read(&v)),
+        Err(ApiError::SignedOut) => Err(ApiError::SignedOut),
+        // Not reached, or only something in front of it was.
+        Err(ApiError::Net(_) | ApiError::Status(408 | 429 | 502..=504, _)) => Ok(save::Answer::Offline),
+        Err(e) => Ok(save::Answer::Refused(e.to_string())),
+    }
+}
+
+/// Send a line's next request, if there is one to send now. `quiet`: tried
+/// again by itself, nothing on the page changes until it is saved.
+fn pump(at: &save::Key, quiet: bool, cx: &mut App) {
+    let next = with(cx, |s| {
+        // Another person's words are never sent with this sign-in.
+        let api = s.me.as_ref().filter(|m| m.0 == at.who)?.1.clone();
+        let body = s.lines.get_mut(at)?.next()?;
+        Some((api, body, s.client_id.clone()))
+    });
+    let Some((api, body, client)) = next else { waited(at, cx); return };
+    if !quiet { tell(at, "busy", "Saving…", None, cx); }
+    let (tx, rx) = std::sync::mpsc::channel();
+    with(cx, |s| s.flying.insert(at.clone(), rx));
+    let at = at.clone();
+    crundi_shell::run(cx, move || {
+        let r = send(&api, &client, body);
+        let (a, out) = match r { Ok(a) => (a, None), Err(_) => (save::Answer::Offline, Some(api)) };
+        let _ = tx.send(a.clone());
+        (a, out)
+    }, move |(a, out), cx| {
+        on_answer(&at, a, cx);
+        // This sign-in ended (not one made since).
+        if let Some(old) = out {
+            if crundi_shell::api(cx).is_some_and(|now| now.access() == old.access()) {
+                let s = crundi_shell::stores(cx);
+                s.session.update(cx, |s, cx| s.sign_out("Your sign-in ended. Sign in again.", cx));
+            }
         }
-        if truthy(&d["conflict"]) { with(cx, |s| ed_mut(s, &k, |e| e.saving = false)); on_conflict(&k, &mine, &d["page"], cx); return; }
-        if truthy(&d["__net"]) {
-            let g = with(cx, |s| ed_mut(s, &k, |e| { e.saving = false; e.dirty = true; set_save(e, "err", "Offline \u{2014} will retry"); e.save_gen += 1; e.save_gen }));
-            if let Some(g) = g { schedule_save(&k, g, 4000, cx); }
-            render(&k, cx);
-            return;
+    });
+}
+
+fn on_answer(at: &save::Key, a: save::Answer, cx: &mut App) {
+    // What was typed up to now goes into the copy too, before theirs is shown.
+    if rd(cx, |s| s.lines.get(at).is_some_and(|l| l.copies(&a))) { if let Some(k) = place_at(at, cx) { hand_over(&k, cx); } }
+    let (out, name) = with(cx, |s| { s.flying.remove(at); let l = s.lines.line(at); let o = l.answer(a); (o, l.held().map(|w| w.title.clone()).unwrap_or_default()) });
+    let open = place_at(at, cx);
+    match out {
+        save::Out::More => { pump(at, false, cx); return; }
+        save::Out::Saved => tell(at, "ok", "Saved", Some("Saved just now"), cx),
+        save::Out::Offline => { tell(at, "err", "Offline \u{2014} will retry", None, cx); retry_later(at, cx); }
+        save::Out::Kept(e) => {
+            tell(at, "err", &e, None, cx);
+            if open.is_some() { toast_error(cx, &e); }
+            else { toast_error(cx, &format!("Could not save \u{201c}{}\u{201d}: {e}. What you wrote is kept: open the page to try again.", if name.is_empty() { "Untitled" } else { &name })); }
         }
-        let e = jstr(&d, "error");
-        with(cx, |s| ed_mut(s, &k, |ed| { ed.saving = false; ed.dirty = true; set_save(ed, "err", if e.is_empty() { "Not saved" } else { &e }); }));
-        toast_error(cx, if e.is_empty() { "Could not save the page" } else { &e });
-        render(&k, cx);
+        // Someone else saved this page since it was read. Nothing is thrown
+        // away: what was typed here is a page of its own by now, and only so
+        // does this place show theirs.
+        save::Out::Copied { title, theirs } => {
+            toast_error(cx, &format!("This page was changed elsewhere. Your version was saved as \u{201c}{title}\u{201d}."));
+            if let Some(k) = &open { show_page(k, &theirs, cx); }
+        }
+    }
+    with(cx, |s| if !s.places.iter().any(|p| p.ed.as_ref().is_some_and(|e| e.at == *at)) { s.lines.leave(at); });
+    waited(at, cx);
+}
+
+/// The page is on screen now: the Notes tab's, or a pane's with the
+/// workbench on show.
+fn on_screen(at: &save::Key, cx: &App) -> bool {
+    place_at(at, cx).is_some_and(|k| util::current_tab(cx) == if k.is_empty() { "notes" } else { "workbench" })
+}
+
+/// Offline: once more after a while, soon only while the page is on screen.
+/// Nothing is drawn for it.
+fn retry_later(at: &save::Key, cx: &mut App) {
+    let Some(turn) = rd(cx, |s| s.lines.get(at).filter(|l| l.offline() && !l.resting()).map(|l| l.turn())) else { return };
+    let shown = on_screen(at, cx);
+    let at = at.clone();
+    let meant = move |at: &save::Key, cx: &App| rd(cx, |s| s.lines.get(at).is_some_and(|l| l.offline() && l.turn() == turn));
+    let (soon, seldom) = (save::retry_ms(true), save::retry_ms(false));
+    after(cx, if shown { soon } else { seldom }, move |cx| {
+        if !meant(&at, cx) { return; }
+        // Left meanwhile: it waits on, as one that is not on screen.
+        if shown && !on_screen(&at, cx) { after(cx, seldom - soon, move |cx| if meant(&at, cx) { retry(&at, cx); }); return; }
+        retry(&at, cx);
     });
 }
 
-/// Someone else saved this page since we loaded it. Nothing is thrown away:
-/// what was typed here becomes a copy, and this place shows theirs.
-fn on_conflict(key: &str, mine: &Value, theirs: &Value, cx: &mut App) {
-    let t = mine["title"].as_str().unwrap_or("");
-    post(json!({ "action": "create", "title": format!("{} (your copy)", if t.is_empty() { "Untitled" } else { t }), "blocks": mine["blocks"] }), cx, |d, cx| {
-        let name = d["page"]["title"].as_str().unwrap_or("a copy").to_string();
-        toast_error(cx, &format!("This page was changed elsewhere. Your version was saved as \u{201c}{name}\u{201d}."));
-    });
-    show_page(key, theirs, cx);
+fn retry(at: &save::Key, cx: &mut App) {
+    with(cx, |s| if let Some(l) = s.lines.get_mut(at) { l.again(); });
+    pump(at, true, cx);
 }
 
-/// Save now what waits (closing a pane, switching pages).
-fn flush(key: &str, cx: &mut App) {
-    let go = with(cx, |s| ed_mut(s, key, |e| { if e.dirty { e.save_gen += 1; true } else { false } }).unwrap_or(false));
-    if go { save(key, cx); }
+/// The server is back, or the page is: every line that waits for it tries
+/// now (one it refused waits for the person).
+fn retry_offline(cx: &mut App) {
+    let keys: Vec<save::Key> = rd(cx, |s| s.me.as_ref().map(|m| s.lines.unsaved(&m.0).iter().filter(|l| !l.busy() && !matches!(l.stuck(), Some(save::Stuck::Refused(_)))).map(|l| l.key.clone()).collect()).unwrap_or_default());
+    for k in keys { retry(&k, cx); }
+}
+
+/// Run `then` once the page's words are with the server, or cannot be now
+/// (false). With nothing to save, at once.
+fn settled(at: &save::Key, cx: &mut App, then: impl FnOnce(bool, &mut App) + 'static) {
+    if let Some(k) = place_at(at, cx) { hand_over(&k, cx); }
+    with(cx, |s| {
+        if let Some(l) = s.lines.get_mut(at) { if !l.busy() { l.again(); } }
+        s.waits.push((at.clone(), Box::new(then)));
+    });
+    pump(at, false, cx);
+}
+
+/// Tell who waits for this line, when nothing of it is on its way.
+fn waited(at: &save::Key, cx: &mut App) {
+    let (ok, ws) = with(cx, |s| {
+        let l = s.lines.get(at);
+        if l.is_some_and(|l| l.busy()) { return (false, vec![]); }
+        let ok = !l.is_some_and(|l| l.unsaved());
+        let (mine, rest) = std::mem::take(&mut s.waits).into_iter().partition::<Vec<_>, _>(|w| w.0 == *at);
+        s.waits = rest;
+        (ok, mine)
+    });
+    for (_, f) in ws { f(ok, cx); }
+}
+
+// ─── Quitting (B12) ───
+
+/// How long quitting waits for the server.
+const QUIT_WAIT: Duration = Duration::from_secs(2);
+
+/// Hand over what is typed on every page; the pages the server does not have.
+fn hand_all(cx: &mut App) -> Vec<save::Key> {
+    let keys: Vec<String> = rd(cx, |s| s.places.iter().map(|p| p.key.clone()).collect());
+    for k in &keys { hand_over(k, cx); }
+    rd(cx, |s| s.me.as_ref().map(|m| s.lines.unsaved(&m.0).iter().map(|l| l.key.clone()).collect()).unwrap_or_default())
+}
+
+/// Before the client quits: send what is not saved, wait 2 s at most, and ask
+/// once if some of it is still not with the server. `then` quits. With
+/// nothing to save it runs at once. Whoever quits calls this (the tray, the
+/// window's close, an update); a shutdown of the PC does not.
+pub fn before_quit(cx: &mut App, then: impl Fn(&mut App) + 'static) {
+    if with(cx, |s| std::mem::replace(&mut s.quit_asked, true)) { return; }
+    let then: Rc<dyn Fn(&mut App)> = Rc::new(then);
+    let keys = hand_all(cx);
+    let left = Rc::new(std::cell::Cell::new(keys.len()));
+    let done = Rc::new(std::cell::Cell::new(false));
+    let ask: Rc<dyn Fn(&mut App)> = Rc::new({
+        let done = done.clone();
+        move |cx| {
+            if done.replace(true) { return; }
+            // (Asked again if it is quit again.)
+            with(cx, |s| s.quit_asked = false);
+            let words = rd(cx, |s| s.me.as_ref().and_then(|m| save::quit_words(&s.lines.unsaved(&m.0))));
+            let Some(words) = words else { then(cx); return };
+            let then = then.clone();
+            // 4a: the other button reads "Stay" once the ask can name it
+            confirm(cx, "Quit without saving?", &words, "Quit", true, move |cx| { with(cx, |s| s.quit_anyway = true); then(cx) });
+        }
+    });
+    if keys.is_empty() { ask(cx); return; }
+    let late = ask.clone();
+    after(cx, QUIT_WAIT.as_millis() as u64, move |cx| late(cx));
+    for k in keys {
+        let (left, ask) = (left.clone(), ask.clone());
+        settled(&k, cx, move |_, cx| { left.set(left.get() - 1); if left.get() == 0 { ask(cx); } });
+    }
+}
+
+/// The client is quitting: the window is going and nothing more is drawn. What
+/// is not saved is sent, each page's line on a thread, for 2 s at most.
+fn quit_send(cx: &mut App) {
+    if rd(cx, |s| s.quit_anyway) { return; }
+    let keys = hand_all(cx);
+    let jobs = with(cx, |s| {
+        let Some((_, api)) = s.me.clone() else { return vec![] };
+        keys.iter().filter_map(|k| Some((s.lines.get(k)?.clone(), s.flying.remove(k), api.clone(), s.client_id.clone()))).collect()
+    });
+    let (tx, rx) = std::sync::mpsc::channel();
+    let n = jobs.len();
+    for (line, flying, api, client) in jobs {
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            let first = flying.and_then(|f| f.recv_timeout(QUIT_WAIT).ok());
+            save::finish(line, first, |b| send(&api, &client, b).unwrap_or(save::Answer::Offline));
+            let _ = tx.send(());
+        });
+    }
+    let end = Instant::now() + QUIT_WAIT;
+    for _ in 0..n { if rx.recv_timeout(end.saturating_duration_since(Instant::now())).is_err() { break; } }
 }
 
 /// A save from elsewhere: reload when nothing here is unsaved.
 fn remote_change(key: &str, info: &Value, cx: &mut App) {
     let me = with(cx, |s| s.client_id.clone());
     let reload = with(cx, |s| ed_mut(s, key, |e| {
-        if s_id(info) != e.page_id || jstr(info, "by") == me { return false; }
-        let a = jstr(info, "action");
-        if a == "delete" || a == "purge" { return true; }
-        if let Some(v) = info.get("version").and_then(|v| v.as_i64()) { if v <= e.version { return false; } }
-        !e.dirty && !e.saving
-    }).unwrap_or(false));
+        if s_id(info) != e.page_id || jstr(info, "by") == me || e.dirty { return None; }
+        let gone = matches!(jstr(info, "action").as_str(), "delete" | "purge");
+        Some((e.at.clone(), gone))
+    }).flatten().is_some_and(|(at, gone)| {
+        let Some(l) = s.lines.get(&at) else { return true };
+        !l.unsaved() && (gone || info.get("version").and_then(|v| v.as_i64()).is_none_or(|v| v > l.base()))
+    }));
     if reload { load_page(key, cx); }
 }
 
@@ -1159,6 +1459,7 @@ fn title_edited(key: &str, t: &str, cx: &mut App) {
     // The title is one line: a pasted line break becomes a space.
     let clean = if t.contains(['\n', '\r']) { t.split_whitespace().collect::<Vec<_>>().join(" ") } else { t.to_string() };
     let reset = clean != t;
+    if !with(cx, |s| ed_mut(s, key, |e| e.loaded).unwrap_or(false)) { return; }
     with(cx, |s| { ed_mut(s, key, |e| e.title = clean.clone()); if reset { if let Some(i) = idx(s, key) { s.places[i].title_gen += 1; } } });
     on_title(key, clean.trim(), cx);
     changed(key, cx);
@@ -1423,6 +1724,7 @@ pub(crate) fn add_below(key: &str, id: &str, at: Option<(f32, f32)>, cx: &mut Ap
 }
 
 fn tail(key: &str, cx: &mut App) {
+    if !with(cx, |s| ed_mut(s, key, |e| e.loaded).unwrap_or(false)) { return; }
     let last = with(cx, |s| ed_mut(s, key, |e| e.blocks.last().cloned()).flatten());
     match last {
         Some(b) if b.kind == "p" && b.text.is_empty() => focus_block(key, &b.id, At::End, cx),
@@ -2037,11 +2339,8 @@ fn menu_pick(i: i32, cx: &mut App) {
         Some(Float::Item { id: pid }) => {
             close_float(cx);
             if id == "trash" {
-                let p = pid.clone();
-                page_act("delete", &pid, cx, move |_, cx| {
-                    if with(cx, |s| s.tab.current.as_deref() == Some(p.as_str())) { with(cx, |s| s.tab.current = None); tab_empty("Moved to the trash. Pick a page, or start a new one.", cx); }
-                    tab_reload(cx);
-                });
+                let p = rd(cx, |s| s.tab.project.clone());
+                trash_page(&p, &pid, cx);
             }
         }
         _ => close_float(cx),
@@ -2230,6 +2529,8 @@ pub fn test_ui(_: &Stores, name: &str, args: &[String], _window: &mut Window, cx
         }
         "notes-item-menu" => { item_menu(&a(0), 400.0, 300.0, cx); json!({ "ok": true }) }
         "notes-trash" => { trash_act(&a(0), &a(1), cx); json!({ "ok": true }) }
+        // Quitting as far as its question (nothing quits: a toast says it would).
+        "notes-before-quit" => { before_quit(cx, |cx| toast(cx, "Quits now")); json!({ "ok": true }) }
         "notes-flush" => { flush(&a(0), cx); json!({ "ok": true }) }
         "notes-reload" => { tab_reload(cx); let keys: Vec<String> = rd(cx, |s| s.places.iter().filter(|p| !p.key.is_empty() && p.ed.is_none()).map(|p| p.key.clone()).collect()); for k in keys { reload_picker(&k, cx); } json!({ "ok": true }) }
         "notes-hosted" => { with(cx, |s| s.head_hosted = a(0) == "true"); render_all(cx); json!({ "ok": true }) }
@@ -2264,7 +2565,10 @@ pub fn state(_: &Stores, _window: &mut Window, cx: &mut App) -> Value {
         v
     }).collect();
     let (items, list_msg) = tab_list(s);
-    let tab_page = s.places.iter().find(|p| p.key.is_empty()).and_then(|p| p.ed.as_ref().map(|e| json!({ "blocks": e.blocks.iter().map(|b| b.to_json()).collect::<Vec<_>>(), "dirty": e.dirty, "version": e.version }))).unwrap_or(Value::Null);
+    let tab_page = s.places.iter().find(|p| p.key.is_empty()).and_then(|p| p.ed.as_ref().map(|e| {
+        let l = s.lines.get(&e.at);
+        json!({ "blocks": e.blocks.iter().map(|b| b.to_json()).collect::<Vec<_>>(), "dirty": e.dirty || l.is_some_and(|l| l.unsaved()), "version": l.map(|l| l.base()).unwrap_or(0) })
+    })).unwrap_or(Value::Null);
     let float = match &s.float {
         Some(Float::Slash { .. }) => "slash", Some(Float::Block { .. }) => "block", Some(Float::Lang { .. }) => "lang", Some(Float::Item { .. }) => "item", Some(Float::Fmt { link: true, .. }) => "link", Some(Float::Fmt { .. }) => "fmt", None => "",
     };
@@ -2276,6 +2580,8 @@ pub fn state(_: &Stores, _window: &mut Window, cx: &mut App) -> Value {
             "listMsg": list_msg, "newBusy": s.tab.new_busy },
         "places": places,
         "tabPage": tab_page,
+        // Pages with words the server does not have (typed and not handed over: "dirty").
+        "unsaved": s.me.as_ref().map(|m| s.lines.unsaved(&m.0).iter().map(|l| json!({ "project": l.key.project, "page": l.key.page, "title": l.held().map(|w| w.title.clone()), "offline": l.offline() })).collect::<Vec<_>>()).unwrap_or_default(),
         "float": float,
         "menu": if m.open { json!({ "x": m.x, "y": m.y, "label": m.label, "act": m.act, "query": m.query, "queryOn": m.query_on, "empty": m.empty,
             "items": m.items.iter().map(|i| json!({ "id": i.id, "k": i.k, "name": i.name, "d": i.d, "check": i.check, "danger": i.danger })).collect::<Vec<_>>() }) } else { Value::Null },
