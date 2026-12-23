@@ -94,9 +94,27 @@ pub const ZOOM_PAN: f32 = 40.;
 pub const LOG_FILTER_W: Pixels = px(280.);
 /// `.ds-pre__t`: a line of 12 at 1.5.
 pub const LOG_ROW: Pixels = px(18.);
-/// services.css 26 (`.sv-fig`): the spark beside its words.
+/// crundi-services.js 77 (`spark`): the line beside a figure's words, and in a
+/// row of facts (services.css 35).
 pub const FIG_SPARK_W: Pixels = px(48.);
-pub const FIG_SPARK_H: Pixels = px(16.);
+pub const FIG_SPARK_H: Pixels = px(12.);
+pub const FIG_WIDE_W: Pixels = px(160.);
+pub const FIG_WIDE_H: Pixels = px(20.);
+/// The room over a figure's highest (`maxOf(…) * 1.25`).
+pub const FIG_HEAD: f32 = 1.25;
+/// files.css 156 (`.fl-zoom__n`): the percentage's column.
+pub const ZOOM_PCT_W: Pixels = px(56.);
+/// `CrundiDS.zoom`: the wheel's share a pixel, with Ctrl (a pinch), a line's
+/// pixels (Chromium's), the most it grows (of its own size, and at least).
+pub const ZOOM_WHEEL: f32 = 0.002;
+pub const ZOOM_WHEEL_CTRL: f32 = 0.01;
+pub const ZOOM_LINE: f32 = 40.;
+pub const ZOOM_MAX: f32 = 8.;
+/// media.css 21 (`.md-grid`): a tile's least; browsers.css 24 (`.br-grid`).
+pub const TILE_MIN: Pixels = px(160.);
+pub const TILE_WIDE_MIN: Pixels = px(300.);
+pub const TILE_WIDE_MAX_W: Pixels = px(1320.);
+pub const TILE_WIDE_COLS: usize = 3;
 
 /// A CSS `ch` of Geist Mono: its 0 is .6 of the size.
 pub const CH_MONO: f32 = 0.6;

@@ -127,6 +127,17 @@ pub mod log_view; pub use log_view::{log_view, output_box, LogPane, LogView, Out
 pub mod tree; pub use tree::{tree_row, Tree, TreeKind, TreeRow, TreeState};
 pub mod view_page; pub use view_page::{leave_if, view_page, Dirty, PageWidth, ViewPage};
 pub mod cols; pub use cols::{cols, cols_beside, Cols};
+pub mod drop_mark; pub use drop_mark::{drop_into, drop_mark, drop_rect, paint_drop, Drop};
+pub mod foot_band; pub use foot_band::{band_narrow, foot_band, FootBand};
+pub mod split_pane; pub use split_pane::{split_at, split_pane, SplitPane};
+pub mod code_view; pub use code_view::{code_text, code_view, still_carets, CodeTint, CodeView};
+pub mod code_row; pub use code_row::{code_row, CodeCache, CodeKind, CodeLine, CodeLook, CodeRow};
+pub mod issues_pill; pub use issues_pill::{issue_words, issues_pill};
+pub mod zoom_view; pub use zoom_view::{Zoom, ZoomView};
+pub mod watch; pub use watch::{watch, Asked, Watch};
+pub mod figure; pub use figure::{figure, figure_line, Fig, Figure};
+pub mod row_menu; pub use row_menu::{cannot, is_menu_key, row_menu, RowMenu};
+pub mod tile_grid; pub use tile_grid::{tile, tile_grid, tile_h, Tile, TileGrid, TileLook};
 
 // ─── Buttons ───
 //
