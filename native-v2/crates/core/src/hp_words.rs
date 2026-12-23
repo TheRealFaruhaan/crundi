@@ -2,7 +2,8 @@
 //! exitOf, nodeState, poolWhy, overCap, logWords, answeredWhere, chatName and plainOf; and the tab's netName, named,
 //! whoOf and whoLine; redesign-7c.md 3.8), held by scripts/fixtures/homepool-words.json, made from the web's own
 //! functions by native-v2/tools/fixtures/gen-homepool-words.mjs. `homepool.rs` is the chat's request card (another
-//! file, crundi-chat-homepool.js) and shares no rule with these.
+//! file, crundi-chat-homepool.js) and shares no rule with these. What a value does not say is left out or said in
+//! words ("A node connected", "a chat"), never "undefined" or a gap; a thing with no name goes by its id.
 //!
 //! Where the web writes markup (chatName, whoOf, whoLine) this gives the text: the web only escapes it, there is no
 //! bold or mono part in it (the tab's mono figures are its drawing's, around bytes). Values stay JSON as the server
@@ -77,25 +78,22 @@ fn two(n: u32) -> String {
 }
 
 /// A clock time that stays true: "14:05" today, else "24 Dec, 14:05" ("24 Dec 2025, 14:05" another year), as
-/// `day::date_text`; "" for none (0, "", null), and the web's "NaN undefined NaN, NaN:NaN" for what is not a time.
+/// `day::date_text`; "" for none (0, "", null) and for what is not a time.
 pub fn stamp<Tz: TimeZone>(tz: &Tz, t: &Value, now: i64) -> String {
     if !js_truthy(Some(t)) {
         return String::new();
     }
-    match crate::pace::to_ms(t) {
-        Some(at) => crate::day::date_text(tz, at, now, crate::day::DateOpts::default()),
-        None => "NaN undefined NaN, NaN:NaN".into(),
-    }
+    crate::pace::to_ms(t).map(|at| crate::day::date_text(tz, at, now, crate::day::DateOpts::default())).unwrap_or_default()
 }
 
-/// For the date picker: a time as local "YYYY-MM-DDTHH:MM"; "" for none, "NaN-NaN-NaNTNaN:NaN" for not a time.
+/// For the date picker: a time as local "YYYY-MM-DDTHH:MM"; "" for none and for what is not a time.
 pub fn local_value<Tz: TimeZone>(tz: &Tz, ms: &Value) -> String {
     if !js_truthy(Some(ms)) {
         return String::new();
     }
     match date(tz, ms) {
         Some(d) => format!("{}-{}-{}T{}:{}", d.year(), two(d.month()), two(d.day()), two(d.hour()), two(d.minute())),
-        None => "NaN-NaN-NaNTNaN:NaN".into(),
+        None => String::new(),
     }
 }
 
@@ -181,47 +179,56 @@ fn id_of(v: Option<&Value>) -> String {
 }
 
 /// One line of the change log in words: "Node Living room PC added to Home Wi-Fi", "Access scraper revoked". The
-/// lookups name a node, a key and a network by id (net is given "" for none); what is gone is named by its id. A kind
-/// it does not know is its own words with its details: "Pool bridge up (port 1099, host relay)".
-pub fn log_words(e: &Value, node: &dyn Fn(&str) -> String, key: &dyn Fn(&str) -> String, net: &dyn Fn(&str) -> String) -> String {
-    let n = if js_truthy(e.get("node")) { node(&js_str(e.get("node"))) } else { String::new() };
-    let k = if js_truthy(e.get("key")) { key(&js_str(e.get("key"))) } else { String::new() };
-    let net_of = |f: &str| net(&id_of(e.get(f)));
-    let given = |f: &str, before: &str| if js_truthy(e.get(f)) { format!("{before}{}", js_str(e.get(f))) } else { String::new() };
+/// lookups name a node, a key and a network by id ([`named`], [`net_name`]) and a project by its alias
+/// ([`proj_name`]); what is gone is named by its id, and what the entry does not say is left out ("A node connected",
+/// "Network removed"). A kind it does not know is its own words with its details: "Pool bridge up (port 1099, host
+/// relay)".
+pub fn log_words(e: &Value, node: &dyn Fn(&str) -> String, key: &dyn Fn(&str) -> String, net: &dyn Fn(&str) -> String, proj: &dyn Fn(&str) -> String) -> String {
+    // A field's text through its lookup, with what comes before it; "" when the entry has none.
+    let named = |f: &str, before: &str, look: &dyn Fn(&str) -> String| if js_truthy(e.get(f)) { format!("{before}{}", look(&js_str(e.get(f)))) } else { String::new() };
+    let given = |f: &str, before: &str| named(f, before, &|s| s.to_string());
+    let or = |s: String, other: &str| if s.is_empty() { other.to_string() } else { s };
+    let n = or(named("node", "", node), "A node");
+    let nd = if js_truthy(e.get("node")) { format!("Node {n}") } else { "A node".into() };
+    let k = format!("Access{}", named("key", " ", key));
+    let nw = format!("Network{}", named("network", " ", net));
     match e.get("what").and_then(Value::as_str).unwrap_or("") {
-        "network-added" => format!("Network {} added", net_of("network")),
-        "network-renamed" => format!("Network {} renamed", net_of("network")),
-        "network-removed" => format!("Network {} removed", js_str(e.get("network"))),
-        "node-added" => format!("Node {n} added{}", if js_truthy(e.get("network")) { format!(" to {}", net_of("network")) } else { String::new() }),
+        "network-added" => format!("{nw} added"),
+        "network-renamed" => format!("{nw} renamed"),
+        "network-removed" => format!("Network{} removed", given("network", " ")),
+        "node-added" => format!("{nd} added{}", named("network", " to ", net)),
         "node-up" => format!("{n} connected"),
         "node-down" => format!("{n} disconnected"),
-        "node-moved" => {
-            let from = if js_truthy(e.get("from")) { format!(" from {}", net_of("from")) } else { String::new() };
-            format!("{n} moved{from} to {}", if js_truthy(e.get("to")) { net_of("to") } else { "no network".into() })
-        }
+        "node-moved" => format!("{n} moved{} to {}", named("from", " from ", net), if js_truthy(e.get("to")) { named("to", "", net) } else { "no network".into() }),
         "node-enabled" => format!("{n} switched on"),
         "node-disabled" => format!("{n} switched off"),
         "node-key-reissued" => format!("{n} given a new key"),
-        "node-removed" => format!("Node {n} removed"),
+        "node-removed" => format!("{nd} removed"),
         "key-added" => {
             let through: Vec<String> = e.get("networks").and_then(Value::as_array).into_iter().flatten().map(|x| net(&id_of(Some(x)))).collect();
             let through = if through.is_empty() { String::new() } else { format!(" through {}", through.join(", ")) };
-            format!("Access {k} granted{}{through}", given("by", " by "))
+            format!("{k} granted{}{through}", given("by", " by "))
         }
-        "key-changed" => format!("Access {k} changed"),
-        "key-reissued" => format!("Access {k} given a new secret"),
-        "key-revoked" => format!("Access {k} revoked"),
+        "key-changed" => format!("{k} changed"),
+        "key-reissued" => format!("{k} given a new secret"),
+        "key-revoked" => format!("{k} revoked"),
         "browser-revoked" => "Access to the PC browser taken back".into(),
-        "request" => format!("A chat{} asked for {} access", given("project", " in "), if js_truthy(e.get("kind")) { js_str(e.get("kind")) } else { "chat".into() }),
-        "request-approved" => format!("Request approved{}", if k.is_empty() { String::new() } else { format!(": {k}") }),
+        "request" => format!("A chat{} asked for {} access", named("project", " in ", proj), or(given("kind", ""), "chat")),
+        "request-approved" => format!("Request approved{}", named("key", ": ", key)),
         "request-refused" => "Request refused".into(),
         "settings-changed" => "Settings changed".into(),
         "refused-login" => format!("Refused a proxy login{}{}", given("user", " as "), given("from", " from ")),
         _ => {
-            let w = id_of(e.get("what")).replace('-', " ");
+            let w = or(given("what", ""), "an event").replace('-', " ");
             let mut c = w.chars();
             let head: String = c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default();
-            let more: Vec<String> = e.as_object().into_iter().flatten().filter(|(f, _)| *f != "at" && *f != "what").map(|(f, v)| format!("{f} {}", js_str(Some(v)))).collect();
+            let says = |v: &Value| match v {
+                Value::Null | Value::Object(_) => None,
+                Value::String(s) if s.is_empty() => None,
+                Value::Array(a) => Some(a.iter().map(|x| text(Some(x))).collect::<Vec<_>>().join(", ")),
+                _ => Some(js_str(Some(v))),
+            };
+            let more: Vec<String> = e.as_object().into_iter().flatten().filter(|(f, _)| *f != "at" && *f != "what").filter_map(|(f, v)| Some(format!("{f} {}", says(v)?))).collect();
             if more.is_empty() { head } else { format!("{head} ({})", more.join(", ")) }
         }
     }
@@ -248,12 +255,15 @@ pub fn answered_where<Tz: TimeZone>(tz: &Tz, r: &Value, now: i64) -> String {
     )
 }
 
-/// A chat by its title ("the chat “Read the posts”", bare: "“Read the posts”"), or by its id's first 8 ("chat 1a2b3c4d").
+/// A chat by its title ("the chat “Read the posts”", bare: "“Read the posts”"), or by its id's first 8 ("chat 1a2b3c4d"),
+/// or "a chat".
 pub fn chat_name(x: &Value, bare: bool) -> String {
     if js_truthy(x.get("chatTitle")) {
         format!("{}\u{201c}{}\u{201d}", if bare { "" } else { "the chat " }, js_str(x.get("chatTitle")))
+    } else if js_truthy(x.get("chatId")) {
+        format!("chat {}", js_str(x.get("chatId")).chars().take(8).collect::<String>())
     } else {
-        format!("chat {}", id_of(x.get("chatId")).chars().take(8).collect::<String>())
+        "a chat".into()
     }
 }
 
@@ -274,17 +284,26 @@ pub fn plain_of(html: &str) -> String {
     out.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'")
 }
 
-/// An entry of a list ([{ id, name }]) by its id: its name (None when it has none), else the id itself.
-pub fn named(list: &Value, id: &str) -> Option<String> {
-    match list.as_array().into_iter().flatten().find(|x| x.get("id").and_then(Value::as_str) == Some(id)) {
-        Some(x) => x.get("name").map(|n| js_str(Some(n))),
-        None => Some(id.into()),
-    }
+/// The name of the first of a list whose `field` is `id`; `id` itself when none is there or it has no name.
+fn name_by(list: &Value, field: &str, id: &str) -> String {
+    let x = list.as_array().into_iter().flatten().find(|x| x.get(field).and_then(Value::as_str) == Some(id));
+    let name = x.and_then(|x| x.get("name"));
+    if js_truthy(name) { js_str(name) } else { id.into() }
+}
+
+/// An entry of a list ([{ id, name }]) by its id: its name, else the id itself.
+pub fn named(list: &Value, id: &str) -> String {
+    name_by(list, "id", id)
+}
+
+/// A project of `projects` ([{ alias, name }]) by its alias: its name, else the alias itself (projName).
+pub fn proj_name(projects: &Value, alias: &str) -> String {
+    name_by(projects, "alias", alias)
 }
 
 /// A network by its id in `networks`: "No network" for "", else as `named`.
-pub fn net_name(networks: &Value, id: &str) -> Option<String> {
-    if id.is_empty() { Some("No network".into()) } else { named(networks, id) }
+pub fn net_name(networks: &Value, id: &str) -> String {
+    if id.is_empty() { "No network".into() } else { named(networks, id) }
 }
 
 /// `esc(v)`'s text: null and missing are "".
@@ -293,11 +312,12 @@ fn text(v: Option<&Value>) -> String {
 }
 
 /// Who a key is for: "“Read the posts” in atlas", "every chat of atlas", "the PC browser", "a port block",
-/// "its own login".
-pub fn who_of(k: &Value) -> String {
+/// "its own login". `proj` names a project by its alias ([`proj_name`]).
+pub fn who_of(k: &Value, proj: &dyn Fn(&str) -> String) -> String {
+    let project = js_truthy(k.get("project")).then(|| proj(&js_str(k.get("project"))));
     match k.get("kind").and_then(Value::as_str) {
-        Some("chat") => format!("{}{}", chat_name(k, true), if js_truthy(k.get("project")) { format!(" in {}", js_str(k.get("project"))) } else { String::new() }),
-        Some("project") => format!("every chat of {}", text(k.get("project"))),
+        Some("chat") => format!("{}{}", chat_name(k, true), project.map(|p| format!(" in {p}")).unwrap_or_default()),
+        Some("project") => format!("every chat of {}", project.unwrap_or_else(|| "a project".into())),
         Some("browser") => "the PC browser".into(),
         _ if js_truthy(k.get("portBlock")) => "a port block".into(),
         _ => "its own login".into(),
@@ -305,22 +325,21 @@ pub fn who_of(k: &Value) -> String {
 }
 
 /// Who a key is for, in one line: "Chat: “Read the posts” in atlas", "Project: every chat of atlas",
-/// "Software, own login", "The PC browser"; a kind it does not know by its own name.
-pub fn who_line(k: &Value) -> String {
+/// "Software, own login", "The PC browser"; a kind it does not know by its own name, none "Access".
+pub fn who_line(k: &Value, proj: &dyn Fn(&str) -> String) -> String {
     match k.get("kind").and_then(Value::as_str) {
         Some("software") => return (if js_truthy(k.get("portBlock")) { "Software, port block" } else { "Software, own login" }).into(),
         Some("browser") => return "The PC browser".into(),
         _ => {}
     }
-    let kind = text(k.get("kind"));
+    let kind = id_of(k.get("kind"));
     let word = match kind.as_str() {
         "chat" => "Chat",
         "project" => "Project",
-        "software" => "Software",
-        "browser" => "Browsing",
+        "" => "Access",
         other => other,
     };
-    format!("{word}: {}", who_of(k))
+    format!("{word}: {}", who_of(k, proj))
 }
 
 #[cfg(test)]
@@ -356,10 +375,11 @@ mod tests {
     fn homepool_words_fixture() {
         let f = json("homepool-words.json");
         let d = &f["data"];
-        let undef = |x: Option<String>| x.unwrap_or_else(|| "undefined".into());
-        let node = |id: &str| undef(named(&d["nodes"], id));
-        let key = |id: &str| undef(named(&d["keys"], id));
-        let net = |id: &str| undef(net_name(&d["networks"], id));
+        let node = |id: &str| named(&d["nodes"], id);
+        let key = |id: &str| named(&d["keys"], id);
+        let net = |id: &str| net_name(&d["networks"], id);
+        // The fixture's page knows no projects: each by its alias.
+        let proj = |alias: &str| proj_name(&Value::Null, alias);
         let cases = f["cases"].as_array().unwrap();
         let mut wrong = Vec::new();
         let mut runs = 0;
@@ -376,12 +396,12 @@ mod tests {
                     "nodeState" => st(node_state(&tz, &i["n"], now)),
                     "poolWhy" => json!(pool_why(i["e"].as_str().unwrap_or(""))),
                     "overCap" => json!(over_cap(&i["n"])),
-                    "logWords" => json!(log_words(&i["e"], &node, &key, &net)),
+                    "logWords" => json!(log_words(&i["e"], &node, &key, &net, &proj)),
                     "answeredWhere" => json!(answered_where(&tz, &i["r"], now)),
                     "chatName" => json!(esc(&chat_name(&i["x"], i["bare"] == true))),
                     "plainOf" => json!(plain_of(i["html"].as_str().unwrap())),
-                    "whoOf" => json!(esc(&who_of(&i["k"]))),
-                    "whoLine" => json!(esc(&who_line(&i["k"]))),
+                    "whoOf" => json!(esc(&who_of(&i["k"], &proj))),
+                    "whoLine" => json!(esc(&who_line(&i["k"], &proj))),
                     "netName" => json!(net_name(&d["networks"], i["id"].as_str().unwrap())),
                     "named" => json!(named(&d[i["list"].as_str().unwrap()], i["id"].as_str().unwrap())),
                     other => panic!("no function {other}"),
@@ -393,5 +413,16 @@ mod tests {
             }
         }
         assert!(wrong.is_empty(), "{} of {runs} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+
+    /// A project is named by its name where the page knows it (the fixture's page knows none).
+    #[test]
+    fn projects_by_their_names() {
+        let list = json!([{ "alias": "atlas", "name": "Atlas app" }, { "alias": "bare" }]);
+        let proj = |alias: &str| proj_name(&list, alias);
+        let own = |id: &str| id.to_string();
+        assert_eq!(who_line(&json!({ "kind": "chat", "chatTitle": "Read", "project": "atlas" }), &proj), "Chat: \u{201c}Read\u{201d} in Atlas app");
+        assert_eq!(who_of(&json!({ "kind": "project", "project": "bare" }), &proj), "every chat of bare");
+        assert_eq!(log_words(&json!({ "what": "request", "project": "atlas" }), &own, &own, &own, &proj), "A chat in Atlas app asked for chat access");
     }
 }
