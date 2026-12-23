@@ -89,7 +89,7 @@ pub fn name_of(f: &Value, id: &str) -> String {
 
 /// "Opus, high": the person's model.
 fn model_words(p: &Value) -> String {
-    let m = match text(p, "model") { "" => "Default model".to_string(), v => crate::factories::model::model_options(v, true).into_iter().find(|o| o.0 == v).map(|o| o.1).unwrap_or_else(|| v.to_string()) };
+    let m = match text(p, "model") { "" => "Default model".to_string(), v => crate::factories::model::model_options(v).into_iter().find(|o| o.0 == v).map(|o| o.1).unwrap_or_else(|| v.to_string()) };
     match text(p, "effort") { "" => m, e => format!("{m}, {e}") }
 }
 
