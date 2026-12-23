@@ -68,6 +68,7 @@ pub struct TabsRoom {
 /// The fold: which tabs go into More, whether More shows, and whether the "This server" label stays.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TabsFold {
+    /// The folded tabs in the bar's order (as More lists them), whatever order they folded in.
     pub folded: Vec<String>,
     pub more: bool,
     pub group: bool,
@@ -102,6 +103,8 @@ pub fn fold_tabs(tabs: &[TabW], r: TabsRoom, active: &str) -> TabsFold {
         }
     }
     let group = tabs.iter().any(|t| t.server && !folded.contains(&t.key));
+    // They fold from the right, Settings first; More lists them as the bar has them (W shlMoreRows).
+    let folded: Vec<String> = tabs.iter().filter(|t| folded.contains(&t.key)).map(|t| t.key.clone()).collect();
     TabsFold { more: !folded.is_empty(), group, folded }
 }
 
@@ -193,10 +196,10 @@ mod tests {
         assert_eq!(fold_tabs(&tabs, room(1480.0), "workbench"), TabsFold { folded: vec![], more: false, group: true });
         // 40 short: More comes (70), so two go: Settings and Secrets.
         let f = fold_tabs(&tabs, room(1440.0), "workbench");
-        assert_eq!(f.folded, ["settings", "secrets"]);
+        assert_eq!(f.folded, ["secrets", "settings"]);
         assert!(f.more && f.group);
         // The active tab keeps its place; the next one folds instead.
-        assert_eq!(fold_tabs(&tabs, room(1440.0), "settings").folded, ["secrets", "info"]);
+        assert_eq!(fold_tabs(&tabs, room(1440.0), "settings").folded, ["info", "secrets"]);
         // The last of This server's takes the group's label with it.
         let f = fold_tabs(&tabs, room(800.0), "git");
         assert!(!f.group && f.folded.contains(&"services".to_string()));
@@ -205,6 +208,22 @@ mod tests {
         assert!(!f.folded.contains(&"workbench".to_string()) && !f.folded.contains(&"kanban".to_string()));
         // All the others: 16 in the order are on the bar (Workers is not), less the active one.
         assert_eq!(f.folded.len(), 15);
+    }
+
+    #[test]
+    fn more_lists_the_folded_tabs_in_the_bars_order() {
+        let tabs = bar();
+        let room = |room| TabsRoom { fixed: 30.0, group: 90.0, more: 70.0, room };
+        // Every one of This server's folds (Settings first, Services last); More lists them as the bar does.
+        let f = fold_tabs(&tabs, room(1000.0), "workbench");
+        assert_eq!(f.folded, ["services", "docker", "homepool", "browsers", "info", "secrets", "settings"]);
+        // Deeper, the project's come first in More as on the bar, then This server's.
+        let f = fold_tabs(&tabs, room(700.0), "workbench");
+        let at = |k: &str| f.folded.iter().position(|x| x == k).unwrap();
+        assert!(at("schedule") < at("services") && at("factories") < at("schedule") && at("services") < at("docker") && at("secrets") < at("settings"));
+        let rows = more_rows(&f.folded.iter().map(|k| (k.as_str(), tabs.iter().any(|t| t.key == *k && t.server))).collect::<Vec<_>>());
+        let ks: Vec<&str> = rows.iter().filter_map(|r| if let MoreRow::Tab(k) = r { Some(*k) } else { None }).collect();
+        assert_eq!(ks, f.folded.iter().map(String::as_str).collect::<Vec<_>>());
     }
 
     #[test]

@@ -41,7 +41,12 @@ const pid = Number(readFileSync(join(dir, 'server.pid'), 'utf8'));
 const argv = readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').filter(Boolean);
 const cwd = readlinkSync(`/proc/${pid}/cwd`);
 const env = Object.fromEntries(readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').filter(Boolean).map((l) => { const i = l.indexOf('='); return [l.slice(0, i), l.slice(i + 1)]; }));
+const killedAt = Date.now();
 process.kill(pid);
+// The client hears its socket close at once; the badge says so after the web's 1.2 s (reconnShow), not later.
+let saidAt = 0;
+for (let i = 0; i < 100 && !saidAt; i++) { if (badge(await T.state()) === 'reconnecting') saidAt = Date.now(); else await t.sleep(50); }
+t.check('killed: the badge says reconnecting within 3 s, as the web (1.2 s after the close)', saidAt && saidAt - killedAt <= 3000, saidAt ? `${saidAt - killedAt} ms` : 'not in 5 s');
 for (let i = 0; i < 40 && existsSync(`/proc/${pid}`); i++) await t.sleep(250);
 t.check('the server stopped (by its PID)', !existsSync(`/proc/${pid}`));
 
