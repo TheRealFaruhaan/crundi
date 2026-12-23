@@ -68,6 +68,20 @@ pub struct Selection {
     anchor: Option<LineRef>,
     /// While the button is held: what stays chosen beside the lines passed.
     held: Option<BTreeSet<LineRef>>,
+    /// The line pressed, until the pointer has left it: a drag starts only then (review 12).
+    pressed: Option<LineRef>,
+}
+
+/// What a quiet answer for the file on show did (the web's DiffPane quiet load).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fresh {
+    /// The same lines: only the token is newer. It is taken; the choice stays; nothing is drawn.
+    Token,
+    /// Other lines, and nothing chosen: the new diff is shown.
+    Took,
+    /// Other lines while lines are chosen: what is drawn and its token stay until Reload ("The file changed"), so a
+    /// stage or a discard sends the old token with the old lines and the server refuses it, never the wrong lines.
+    Stale,
 }
 
 /// The changed lines from `a` to `b` in the order drawn, either way round. Side by side, a removed line on a row that
@@ -117,13 +131,18 @@ impl Selection {
                 self.anchor = Some(at);
             }
         }
-        self.held = Some(if how == How::One { BTreeSet::new() } else { before.clone() });
+        // With Ctrl, what is let go stays let go through the drag.
+        self.held = Some(match how { How::One => BTreeSet::new(), How::More if !self.chosen.contains(&at) => self.chosen.clone(), _ => before.clone() });
+        self.pressed = Some(at);
         self.chosen != before
     }
 
     /// The pointer moved to another line with the button held: every changed line from the one pressed is chosen, and
     /// let go again as it comes back. True when the choice changed.
     pub fn drag(&mut self, file: &DiffFile, rows: &Rows, to: LineRef) -> bool {
+        // A small move on the line pressed is no drag: the press stands.
+        if self.pressed == Some(to) { return false; }
+        self.pressed = None;
         let (Some(held), Some(a)) = (&self.held, self.anchor) else { return false };
         let mut next = held.clone();
         next.extend(between(file, rows, a, to));
@@ -133,14 +152,16 @@ impl Selection {
     }
 
     /// The button was let go.
-    pub fn release(&mut self) { self.held = None; }
+    pub fn release(&mut self) { (self.held, self.pressed) = (None, None); }
 
-    /// Another answer for the same file: the lines that are no longer there, or no longer changed, are let go.
-    pub fn keep(&mut self, file: &DiffFile) {
-        let there = |l: &LineRef| file.line(*l).is_some_and(|l| l.changed());
-        self.chosen.retain(there);
-        self.anchor = self.anchor.filter(there);
-        self.held = None;
+    /// A quiet answer for the file on show (`shown`): the web's rule (crundi-git.js DiffPane, crundi-diff.js update).
+    pub fn fresh(&mut self, shown: &mut DiffFile, new: DiffFile) -> Fresh {
+        let same = { let mut a = shown.clone(); a.token = new.token.clone(); a == new };
+        if same { shown.token = new.token; return Fresh::Token; }
+        if !self.is_empty() { return Fresh::Stale; }
+        *shown = new;
+        self.clear();
+        Fresh::Took
     }
 
     /// What is sent of it: by hunk, each hunk's lines in order.
@@ -221,6 +242,9 @@ mod tests {
         assert_eq!(s.picks(&f), [pick(0, &[3, 4, 7]), pick(1, &[3])]);
     }
 
+    /// Review 3: through a layout the choice stays; a new answer with the same lines only takes its token; other lines
+    /// while lines are chosen keep the old diff and token (never other lines than the chosen ones); with nothing
+    /// chosen, the new diff.
     #[test]
     fn it_stays_through_a_layout_and_a_new_answer() {
         let (f, r) = open(Layout::Split);
@@ -230,10 +254,39 @@ mod tests {
         let r = Rows::new(&f, Layout::Unified, false);
         s.press(&f, &r, at(0, 7), How::Range);
         assert_eq!(s.count(), 2);
+        let mut shown = f.clone();
+        let mut newer = f.clone();
+        newer.token = "tok-2".into();
+        assert_eq!(s.fresh(&mut shown, newer), Fresh::Token);
+        assert_eq!((shown.token.as_str(), s.count()), ("tok-2", 2));
         let mut less = f.clone();
         less.hunks.truncate(1);
-        s.keep(&less);
-        assert_eq!(s.picks(&less), [pick(0, &[7])]);
+        less.token = "tok-3".into();
+        assert_eq!(s.fresh(&mut shown, less.clone()), Fresh::Stale);
+        assert_eq!((shown.token.as_str(), shown.hunks.len(), s.picks(&shown)), ("tok-2", 2, vec![pick(0, &[7]), pick(1, &[3])]));
+        let v = request(&shown, &Of::Work, Act::Stage, &s.picks(&shown));
+        assert_eq!(v["diff"], "tok-2", "the old token with the old lines");
+        s.clear();
+        assert_eq!(s.fresh(&mut shown, less.clone()), Fresh::Took);
+        assert_eq!(shown, less);
+    }
+
+    /// Review 12: a press that lets a line go is not undone by the next small move.
+    #[test]
+    fn a_small_move_after_a_press_is_no_drag() {
+        let (f, r) = open(Layout::Unified);
+        let mut s = Selection::default();
+        s.press(&f, &r, at(0, 4), How::One);
+        assert!(s.press(&f, &r, at(0, 4), How::One) && s.is_empty(), "the one line let go");
+        assert!(!s.drag(&f, &r, at(0, 4)) && s.is_empty());
+        s.release();
+        s.press(&f, &r, at(0, 4), How::One);
+        s.press(&f, &r, at(0, 6), How::More);
+        assert!(s.press(&f, &r, at(0, 6), How::More) && !s.has(at(0, 6)), "Ctrl takes it away");
+        assert!(!s.drag(&f, &r, at(0, 6)) && !s.has(at(0, 6)));
+        // Left and come back: a drag from it; Ctrl's let-go stays let go beside the lines passed.
+        assert!(s.drag(&f, &r, at(0, 7)));
+        assert_eq!(s.picks(&f), [pick(0, &[4, 6, 7])]);
     }
 
     #[test]

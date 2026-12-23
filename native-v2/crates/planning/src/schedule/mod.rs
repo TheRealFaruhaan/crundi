@@ -54,6 +54,18 @@ fn merge(base: Value, over: Option<&Value>) -> Value {
     b
 }
 
+/// The web's time and date inputs only ever hold a valid value or nothing.
+fn normed(d: &mut Value) {
+    d["when"]["time"] = json!(rules::norm_time(&ss(&d["when"], "time")));
+    d["when"]["date"] = json!(rules::norm_date(&ss(&d["when"], "date")));
+}
+
+/// What Save sends of a draft.
+fn payload(d: &Value) -> Value {
+    json!({ "name": d["name"], "project": d["project"], "enabled": d["enabled"], "tz": rules::local_tz(), "action": d["action"], "when": d["when"], "conditions": d["conditions"], "webhook": d["webhook"] })
+}
+fn strip_tz(mut v: Value) -> Value { if let Some(o) = v.as_object_mut() { o.remove("tz"); } v }
+
 /// The projects as the server lists them (alias, name, path).
 fn projects(cx: &App) -> Vec<Value> {
     let p = crundi_shell::stores(cx).projects.read(cx);
@@ -119,6 +131,11 @@ pub struct Sched {
     /// The folder's and the prompt's placeholders on show.
     ph: (String, &'static str),
     provisioning: bool,
+    /// The opening of the dialog on show: an answer carries the one it was
+    /// asked from, and for another it only reloads the list.
+    draft_no: u64,
+    /// Save pressed and not answered yet (a second press is refused).
+    saving: bool,
     f: Fields,
     /// One number box per extra condition (used by usage and terminals rows).
     cond_vals: Vec<Entity<w::InputState>>,
@@ -191,7 +208,7 @@ impl Sched {
         };
         Sched {
             schedules: vec![], services: vec![], all: false, load_gen: 0, state: "loading", error: String::new(),
-            draft: None, board: None, board_err: String::new(), board_gen: 0, open_flag: false, ph: (String::new(), ""), provisioning: false, f, cond_vals: vec![],
+            draft: None, board: None, board_err: String::new(), board_gen: 0, open_flag: false, ph: (String::new(), ""), provisioning: false, draft_no: 0, saving: false, f, cond_vals: vec![],
             focus: cx.focus_handle(), list: ListState::new(0, ListAlignment::Top, T::SP_48 * 4.),
         }
     }
@@ -299,10 +316,13 @@ impl Sched {
         }
         let project = ss(&draft, "project");
         self.draft = Some(draft);
+        self.draft_no += 1;
+        let no = self.draft_no;
+        self.saving = false;
         self.first_service();
         self.provisioning = false;
-        self.load_board(&project, cx, |s, window, cx| {
-            if s.draft.is_none() { return; }
+        self.load_board(&project, cx, move |s, window, cx| {
+            if s.draft.is_none() || s.draft_no != no { return; }
             s.fill(window, cx);
             s.open_flag = true;
             s.show_dialog(window, cx);
@@ -343,6 +363,8 @@ impl Sched {
         self.board_gen += 1;
         self.open_flag = false;
         self.provisioning = false;
+        self.draft_no += 1;
+        self.saving = false;
         cx.notify();
     }
 
@@ -438,7 +460,9 @@ impl Sched {
 
         let project = ss(d, "project");
         let pi = projects.iter().position(|p| ss(p, "alias").to_lowercase() == project.to_lowercase());
-        if projects.is_empty() { m.popts = vec!["No projects".into()]; } else {
+        // No list yet (or none came): the draft's own project, not "No longer there".
+        if projects.is_empty() && !project.is_empty() { m.popts = vec![project.clone()]; }
+        else if projects.is_empty() { m.popts = vec!["No projects".into()]; } else {
             m.popts = projects.iter().map(|p| { let n = ss(p, "name"); if n.is_empty() { ss(p, "alias") } else { n } }).collect();
             m.pi = rules::or_gone(&mut m.popts, pi, &project, "\u{2014} pick project \u{2014}", rules::GONE);
         }
@@ -447,8 +471,16 @@ impl Sched {
         let svcs = self.project_services(&project);
         let key = ss(&d["action"], "serviceKey");
         m.has_services = !svcs.is_empty();
-        m.svcs = svcs.iter().map(|x| ss(x, "name")).collect();
-        m.si = rules::or_gone(&mut m.svcs, svcs.iter().position(|x| ss(x, "key") == key), &key, if svcs.is_empty() { "No services for this project" } else { "\u{2014} pick service \u{2014}" }, rules::GONE);
+        if self.state != "ok" {
+            // The list has not loaded (or did not): it cannot be told whether
+            // the service is still there, so it is shown by its own name.
+            let own = key.strip_prefix(&format!("{project}:")).unwrap_or(&key).to_string();
+            m.svcs = vec![if !key.is_empty() { own } else if self.state == "error" { SERVICES_FAILED.into() } else { SERVICES_WAIT.into() }];
+            m.si = 0;
+        } else {
+            m.svcs = svcs.iter().map(|x| ss(x, "name")).collect();
+            m.si = rules::or_gone(&mut m.svcs, svcs.iter().position(|x| ss(x, "key") == key), &key, if svcs.is_empty() { "No services for this project" } else { "\u{2014} pick service \u{2014}" }, rules::GONE);
+        }
 
         m.task_opts = std::iter::once("\u{2014} pick task \u{2014}".to_string()).chain(tasks.iter().map(|t| ss(t, "title"))).collect();
         for c in d["conditions"].as_array().into_iter().flatten() {
@@ -557,22 +589,21 @@ impl Sched {
         let id_at = |list: &[Value]| if i == 0 { Some(String::new()) } else { list.get(i - 1).map(|t| ss(t, "id")) };
         match field {
             "op" => c["op"] = json!(rules::OPS.get(i).copied().unwrap_or("below")),
+            // Another card or subtask (the web's): the board's first status, "done" for a subtask.
             "task" => {
                 let Some(id) = id_at(&tasks) else { return };
-                if id != ss(c, "taskId") { c["taskId"] = json!(id); c["todoId"] = json!(""); }
+                if id != ss(c, "taskId") { c["taskId"] = json!(id); c["todoId"] = json!(""); c["status"] = json!(statuses.first().cloned().unwrap_or_default()); }
             }
             "todo" => {
                 let todos = tasks.iter().find(|t| ss(t, "id") == ss(c, "taskId")).and_then(|t| t["todos"].as_array().cloned()).unwrap_or_default();
                 let Some(id) = id_at(&todos) else { return };
-                c["todoId"] = json!(id);
+                if id != ss(c, "todoId") {
+                    c["status"] = json!(if id.is_empty() { statuses.first().cloned().unwrap_or_default() } else { "done".to_string() });
+                    c["todoId"] = json!(id);
+                }
             }
             "status" => { let Some(v) = rules::cond_statuses(c, &statuses).get(i).cloned() else { return }; c["status"] = json!(v); }
             _ => {}
-        }
-        // Another card or subtask: a status it cannot have gives way to its first.
-        if matches!(field, "task" | "todo") {
-            let keys = rules::cond_statuses(c, &statuses);
-            if !keys.contains(&ss(c, "status")) { c["status"] = json!(keys.first().cloned().unwrap_or_default()); }
         }
         cx.notify();
     }
@@ -594,34 +625,51 @@ impl Sched {
     }
 
     /// saveSchedule: check, then add or update; a new webhook schedule stays
-    /// open to show its URL.
+    /// open to show its URL. The answer is for the opening it was pressed
+    /// in: for another it only reloads the list. What was typed while it
+    /// was on its way stays on show, unsaved.
     fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.saving { return; }
         self.capture(cx);
         let Some(mut d) = self.draft.clone() else { return };
-        // The web's time and date inputs only ever hold a valid value or nothing.
-        d["when"]["time"] = json!(rules::norm_time(&ss(&d["when"], "time")));
-        d["when"]["date"] = json!(rules::norm_date(&ss(&d["when"], "date")));
-        if let Err(e) = rules::validate(&d) { toast_err(window, cx, e); return; }
+        normed(&mut d);
+        if let Err(e) = rules::validate(&d, chrono::Local::now().naive_local()) { toast_err(window, cx, e); return; }
         let services = self.project_services(&ss(&d, "project"));
         if let Err(e) = rules::still_there(&d, &projects(cx), (self.state == "ok").then_some(&services[..]), self.board.as_ref()) { toast_err(window, cx, e); return; }
         self.draft = Some(d.clone());
         let hook = ss(&d["when"], "mode") == "webhook";
         let id = ss(&d, "id");
-        let payload = json!({ "name": d["name"], "project": d["project"], "enabled": d["enabled"], "tz": rules::local_tz(), "action": d["action"], "when": d["when"], "conditions": d["conditions"], "webhook": d["webhook"] });
-        let body = if id.is_empty() { json!({ "action": "add", "schedule": payload }) } else { json!({ "action": "update", "id": id, "schedule": payload }) };
+        let sent = payload(&d);
+        let body = if id.is_empty() { json!({ "action": "add", "schedule": sent }) } else { json!({ "action": "update", "id": id, "schedule": sent }) };
+        let no = self.draft_no;
+        self.saving = true;
+        cx.notify();
         crundi_shell::call(cx, move |api| api.post("/api/schedules", &body), move |r, cx| {
             in_view(cx, move |s, window, cx| {
+                let mine = s.draft_no == no && s.draft.is_some();
+                if mine { s.saving = false; cx.notify(); }
                 let res = match r {
                     Ok(v) => { if !truthy(&v["ok"]) { let e = ss(&v, "error"); toast_err(window, cx, &format!("Save failed: {}", if e.is_empty() { "unknown" } else { &e })); } v }
                     Err(e) => { toast_err(window, cx, &format!("Error: {e}")); json!({ "ok": false }) }
                 };
                 if !truthy(&res["ok"]) { return; }
                 s.load(cx);
-                if hook && id.is_empty() && res["schedule"].is_object() && s.draft.is_some() {
-                    s.capture(cx);
+                if !mine { return; }
+                s.capture(cx);
+                let made = id.is_empty() && res["schedule"].is_object();
+                if hook && made {
                     if let Some(d) = s.draft.as_mut() { webhook::adopt_saved(d, &res["schedule"]); }
                     s.fill(window, cx);
                     toast_ok(window, cx, "Saved. Its URL is below.");
+                    cx.notify();
+                    return;
+                }
+                // Typed while it was on its way: it stays open with that (a
+                // new one is the saved one now, so the next Save updates it).
+                let now = s.draft.clone().map(|mut d| { normed(&mut d); payload(&d) });
+                if now.is_some_and(|now| strip_tz(now) != strip_tz(sent.clone())) {
+                    if made { if let Some(d) = s.draft.as_mut() { d["id"] = res["schedule"]["id"].clone(); } }
+                    toast_ok(window, cx, "Saved. What you changed since is not saved yet.");
                     cx.notify();
                     return;
                 }
@@ -638,6 +686,7 @@ impl Sched {
         if id.is_empty() { toast_err(window, cx, "Save the schedule first"); return; }
         self.capture(cx);
         let Some(d) = self.draft.clone() else { return };
+        let no = self.draft_no;
         self.provisioning = true;
         cx.notify();
         let upd = json!({ "action": "update", "id": id, "schedule": { "name": d["name"], "project": d["project"], "enabled": d["enabled"], "action": d["action"], "when": d["when"], "conditions": d["conditions"] } });
@@ -648,11 +697,11 @@ impl Sched {
             api.post("/api/schedules", &json!({ "action": "provisionChat", "id": pid }))
         }, move |r, cx| {
             in_view(cx, move |s, window, cx| {
-                s.provisioning = false;
-                cx.notify();
+                let mine = s.draft_no == no && s.draft.as_ref().map(|d| ss(d, "id")) == Some(id.clone());
+                if mine { s.provisioning = false; cx.notify(); }
                 let res = match r { Ok(v) => v, Err(e) => json!({ "ok": false, "error": e }) };
                 if !truthy(&res["ok"]) { let e = ss(&res, "error"); toast_err(window, cx, if e.is_empty() { "Failed" } else { &e }); return; }
-                if s.draft.as_ref().map(|d| ss(d, "id")) != Some(id.clone()) { return; }
+                if !mine { s.load(cx); return; }
                 s.capture(cx);
                 let sid = ss(&res, "sessionId");
                 if let Some(d) = s.draft.as_mut() { d["action"]["session"] = json!("resume"); d["action"]["sessionId"] = json!(sid); }
@@ -674,6 +723,9 @@ impl Sched {
 /// A card's condition while its board has not loaded.
 const BOARD_WAIT: &str = "Loading the board\u{2026}";
 const BOARD_FAILED: &str = "The board did not load. Try again";
+/// The service box while the list of services has not loaded.
+const SERVICES_WAIT: &str = "Loading the services\u{2026}";
+const SERVICES_FAILED: &str = "The services did not load";
 
 /// A field's label (.sm-label) with its hint (.sm-hint, not upper case).
 fn label(text: &'static str, hint: &str, first: bool) -> Div {
@@ -915,7 +967,7 @@ impl Sched {
 
         let foot = w::modal_foot()
             .child(w::button("sched-cancel", "Cancel").on_click(cx.listener(|s, _, window, cx| s.close_in(window, cx))))
-            .child(w::primary("sched-save", "Save").on_click(cx.listener(|s, _, window, cx| s.save(window, cx))));
+            .child(w::disabled(w::primary("sched-save", if self.saving { "Saving\u{2026}" } else { "Save" }), self.saving).on_click(cx.listener(|s, _, window, cx| s.save(window, cx))));
         let me = cx.entity().downgrade();
         let head = w::modal_head("sched-x", if editing { "Edit schedule" } else { "New schedule" }, false, move |_, window, cx| { let _ = me.update(cx, |s, cx| s.close_in(window, cx)); });
         // The head and footer stay in view; the form scrolls (the web's
@@ -1062,7 +1114,7 @@ pub fn state(_: &Stores, _window: &mut Window, cx: &mut App) -> Value {
             put("hookUrl", json!(m.url)); put("hookSecret", json!(m.secret));
             put("kind", json!(ss(a, "kind"))); put("agent", json!((|| { let x = ss(a, "agent"); if x.is_empty() { "claude".to_string() } else { x } })()));
             put("model", json!(m.model)); put("effort", json!(m.effort)); put("mode", json!(ss(a, "mode")));
-            put("session", json!(ss(a, "session"))); put("sessionId", json!(v(&f.session_id))); put("provisioning", json!(s.provisioning));
+            put("session", json!(ss(a, "session"))); put("sessionId", json!(v(&f.session_id))); put("provisioning", json!(s.provisioning)); put("saving", json!(s.saving));
             put("prompt", json!(f.prompt.read(cx).value().to_string())); put("cwd", json!(v(&f.cwd))); put("cwdHint", json!(m.cwd_hint)); put("command", json!(v(&f.command)));
             put("services", json!(m.svcs)); put("hasServices", json!(m.has_services)); put("service", json!(m.si));
             put("op", json!((|| { let o = ss(a, "op"); if o.is_empty() { "start".to_string() } else { o } })()));
@@ -1112,10 +1164,12 @@ mod tests {
     /// subtask; `board` false: it does not load), and a schedule that points at
     /// a service, a card and a subtask that are gone.
     fn server(board: bool) -> testkit::Fake {
-        testkit::Fake::start(move |path, _| match path {
+        testkit::Fake::start(move |path, body| match path {
             "/api/kanban?project=demo" if !board => json!({ "error": "The disk is full" }),
             "/api/kanban?project=demo" => json!({ "ok": true, "board": { "statuses": ["todo", "done"], "tasks": [{ "id": "t1", "title": "Ship it", "todos": [{ "id": "d1", "text": "Tests pass" }] }] } }),
             "/api/kanban?project=other" => json!({ "ok": true, "board": { "statuses": ["todo", "done"], "tasks": [] } }),
+            "/api/schedules" if body["action"] == "add" => json!({ "ok": true, "schedule": { "id": "n1", "webhook": { "auth": "key", "key": "K1", "secret": "S1" } } }),
+            "/api/schedules" if body["action"] == "rotateHook" => json!({ "ok": true, "schedule": { "webhook": { "key": "K2", "secret": "S2" } } }),
             p if p.starts_with("/api/schedules") => json!({ "ok": true,
                 "services": [{ "key": "demo:web", "name": "web", "alias": "demo" }, { "key": "other:api", "name": "api", "alias": "other" }],
                 "schedules": [{
@@ -1181,7 +1235,8 @@ mod tests {
         let sent = f.posts("/api/schedules");
         assert_eq!((sent.len(), &sent[0]["schedule"]["action"]["serviceKey"]), (1, &json!("demo:web")));
         assert_eq!(sent[0]["schedule"]["conditions"][0], json!({ "type": "kanban", "taskId": "t1", "todoId": "", "status": "todo" }));
-        assert_eq!(sent[0]["schedule"]["conditions"][1], json!({ "type": "kanban", "taskId": "t1", "todoId": "d1", "status": "pending" }));
+        // B11: another subtask waits for "done" (the web's), whatever was picked before.
+        assert_eq!(sent[0]["schedule"]["conditions"][1], json!({ "type": "kanban", "taskId": "t1", "todoId": "d1", "status": "done" }));
     }
 
     // H11
@@ -1217,7 +1272,126 @@ mod tests {
         on(cx, |s, window, cx| { s.pick("project", 1, cx); s.seg("kind", "service", cx); s.add_cond("kanban", window, cx); });
         on(cx, |s, _, cx| { s.cond_pick(0, "task", 1, cx); s.cond_pick(0, "todo", 1, cx); });
         assert_eq!(chosen(cx), json!(["demo", "demo:web", [{ "type": "kanban", "taskId": "t1", "todoId": "d1", "status": "done" }]]));
+        // B11: back to the whole card, the board's first status (not the subtask's "done").
         on(cx, |s, _, cx| s.cond_pick(0, "todo", 0, cx));
-        assert_eq!(chosen(cx)[2][0], json!({ "type": "kanban", "taskId": "t1", "todoId": "", "status": "done" }));
+        assert_eq!(chosen(cx)[2][0], json!({ "type": "kanban", "taskId": "t1", "todoId": "", "status": "todo" }));
+        on(cx, |s, _, cx| { s.cond_pick(0, "status", 1, cx); s.cond_pick(0, "task", 0, cx); });
+        assert_eq!(chosen(cx)[2][0], json!({ "type": "kanban", "taskId": "", "todoId": "", "status": "todo" }), "another card: the first status again");
+    }
+
+    /// s1 made savable: a service that is there, a card and a subtask that are.
+    fn savable(cx: &mut VisualTestContext) {
+        on(cx, |s, _, cx| { s.pick("service", 0, cx); s.cond_pick(0, "task", 1, cx); s.cond_pick(1, "todo", 1, cx); });
+    }
+    /// Without waiting for answers (a press, then the next before anything comes back).
+    fn now(cx: &mut VisualTestContext, f: impl FnOnce(&mut Sched, &mut Window, &mut Context<Sched>)) {
+        cx.update(|window, cx| ensure(window, cx).update(cx, |s, cx| f(s, window, cx)));
+    }
+    fn toast(cx: &mut VisualTestContext) -> String { cx.update(|_, cx| w::toast_text(cx)).to_string() }
+
+    // A2: an answer is for the opening it was asked from.
+    #[gpui::test]
+    fn a_late_save_closes_only_its_own_dialog(cx: &mut TestAppContext) {
+        let f = server(true);
+        let cx = edit(cx, &f);
+        savable(cx);
+        // Save, then Esc and another one opened before the answer.
+        now(cx, |s, window, cx| { s.save(window, cx); s.close_in(window, cx); });
+        on(cx, |s, window, cx| s.act("add", "", window, cx));
+        let d = dialog(cx);
+        assert_eq!((d["title"].as_str(), d["draft"]["id"].is_null()), (Some("New schedule"), true), "{d}");
+        assert_eq!(f.posts("/api/schedules").len(), 1);
+    }
+
+    // A2: two quick presses make one.
+    #[gpui::test]
+    fn a_second_press_on_save_is_refused(cx: &mut TestAppContext) {
+        let f = server(true);
+        let cx = edit(cx, &f);
+        savable(cx);
+        now(cx, |s, window, cx| { s.save(window, cx); s.save(window, cx); });
+        assert_eq!(dialog(cx)["saving"], json!(true));
+        cx.run_until_parked();
+        assert_eq!(f.posts("/api/schedules").len(), 1);
+    }
+
+    // A2: words typed while it is on its way stay.
+    #[gpui::test]
+    fn what_is_typed_during_a_save_stays(cx: &mut TestAppContext) {
+        let f = server(true);
+        let cx = edit(cx, &f);
+        savable(cx);
+        on(cx, |s, window, cx| { s.save(window, cx); Sched::set(&s.f.name, "Nightly, later", window, cx); });
+        let d = dialog(cx);
+        assert_eq!((d["name"].as_str(), d["saving"].as_bool()), (Some("Nightly, later"), Some(false)), "{d}");
+        assert!(toast(cx).contains("not saved yet"), "{}", toast(cx));
+        // Saved again: nothing more since, so it closes.
+        on(cx, |s, window, cx| s.save(window, cx));
+        assert!(dialog(cx).is_null());
+        assert_eq!(f.posts("/api/schedules")[1]["schedule"]["name"], json!("Nightly, later"));
+    }
+
+    // A2: a new webhook's id and key go to it, not to the one open now.
+    #[gpui::test]
+    fn a_new_webhook_answer_does_not_adopt_another_draft(cx: &mut TestAppContext) {
+        let f = server(true);
+        let cx = edit(cx, &f);
+        on(cx, |s, window, cx| s.close_in(window, cx));
+        on(cx, |s, window, cx| s.act("add", "", window, cx));
+        on(cx, |s, window, cx| {
+            Sched::set(&s.f.name, "Hook", window, cx);
+            s.f.prompt.update(cx, |st, cx| st.set_value("Look", window, cx));
+            s.seg("whenmode", "webhook", cx);
+            s.seg("kind", "chat", cx);
+        });
+        now(cx, |s, window, cx| { s.save(window, cx); s.close_in(window, cx); });
+        on(cx, |s, window, cx| s.act("edit", "s1", window, cx));
+        let d = dialog(cx)["draft"].clone();
+        assert_eq!((d["id"].as_str(), d["webhook"]["key"].as_str()), (Some("s1"), None), "{d}");
+        // Its own: it stays open with its URL.
+        on(cx, |s, window, cx| s.close_in(window, cx));
+        on(cx, |s, window, cx| s.act("add", "", window, cx));
+        on(cx, |s, window, cx| {
+            Sched::set(&s.f.name, "Hook", window, cx);
+            s.f.prompt.update(cx, |st, cx| st.set_value("Look", window, cx));
+            s.seg("whenmode", "webhook", cx);
+            s.seg("kind", "chat", cx);
+        });
+        on(cx, |s, window, cx| s.save(window, cx));
+        let d = dialog(cx)["draft"].clone();
+        assert_eq!((d["id"].as_str(), d["webhook"]["key"].as_str()), (Some("n1"), Some("K1")), "{d}");
+    }
+
+    // A2: a new key for one schedule is not put in another.
+    #[gpui::test]
+    fn a_late_new_key_stays_with_its_schedule(cx: &mut TestAppContext) {
+        let f = server(true);
+        let cx = edit(cx, &f);
+        on(cx, |s, window, cx| super::webhook::rotate(s, window, cx));
+        cx.update(|window, cx| {
+            assert!(w::ask_answer(true, None, window, cx));
+            ensure(window, cx).update(cx, |s, cx| s.close_in(window, cx));
+        });
+        on(cx, |s, window, cx| s.act("add", "", window, cx));
+        assert_eq!(f.posts("/api/schedules").len(), 1, "the key was asked for");
+        let d = dialog(cx)["draft"].clone();
+        assert_eq!((d["id"].is_null(), d["webhook"]["key"].as_str()), (true, None), "{d}");
+    }
+
+    // B10: a list that has not loaded does not say the service is gone.
+    #[gpui::test]
+    fn lists_not_loaded_say_so(cx: &mut TestAppContext) {
+        let f = server(true);
+        let cx = edit(cx, &f);
+        let shown = |d: &Value| d["services"][d["service"].as_u64().unwrap() as usize].clone();
+        on(cx, |s, _, cx| { s.state = "loading"; cx.notify(); });
+        assert_eq!(shown(&dialog(cx)), json!("old"), "its own name");
+        on(cx, |s, _, cx| { if let Some(d) = s.draft.as_mut() { d["action"]["serviceKey"] = json!(""); } cx.notify(); });
+        assert_eq!(shown(&dialog(cx)), json!("Loading the services\u{2026}"));
+        on(cx, |s, _, cx| { s.state = "error"; cx.notify(); });
+        assert_eq!(shown(&dialog(cx)), json!("The services did not load"));
+        cx.update(|_, cx| crundi_shell::stores(cx).projects.update(cx, |p, cx| p.set_projects(vec![], cx)));
+        let d = dialog(cx);
+        assert_eq!(d["projects"][d["project"].as_u64().unwrap() as usize], json!("demo"));
     }
 }

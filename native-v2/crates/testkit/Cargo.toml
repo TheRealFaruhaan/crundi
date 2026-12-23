@@ -1,0 +1,21 @@
+[package]
+name = "crundi-testkit"
+description = "For the areas' screen tests only (a dev-dependency): a small server that answers as the test says, and a window with the shell's stores signed in to it"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+gpui.workspace = true
+gpui-component.workspace = true
+serde_json.workspace = true
+crundi-core.workspace = true
+crundi-theme.workspace = true
+crundi-widgets.workspace = true
+crundi-shell.workspace = true
+
+[features]
+# Everything is behind it, asked for by the dev-dependencies only: a build of
+# the whole workspace finds an empty crate and leaves GPUI's test support out.
+test-support = ["gpui/test-support"]

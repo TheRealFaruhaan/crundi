@@ -428,12 +428,15 @@ impl FilesView {
 
     /// /api/files/transfer: move or copy into a folder, then the list again.
     fn transfer(&mut self, op: &'static str, paths: Vec<String>, to: &str, cx: &mut Context<Self>) {
-        let body = json!({ "project": crundi_shell::project(cx), "op": op, "items": paths, "to": to });
+        let project = crundi_shell::project(cx);
+        let body = json!({ "project": project, "op": op, "items": paths, "to": to });
         let me = cx.entity().downgrade();
         crundi_shell::call(cx, move |api| api.post("/api/files/transfer", &body), move |r, cx| {
             match r {
                 Ok(d) => {
                     let did = d.get("done").and_then(|x| x.as_array()).cloned().unwrap_or_default();
+                    // Moved: the windows open on it, and the texts kept for it, follow (1f).
+                    if op == "move" { for e in &did { let (from, to) = (s(e, "from"), s(e, "to")); if !from.is_empty() && !to.is_empty() { wins::follow(&project, &from, &to, cx); } } }
                     let bad = d.get("failed").and_then(|x| x.as_array()).cloned().unwrap_or_default();
                     if let Some(first) = did.first() {
                         let what = if did.len() == 1 { s(first, "name") } else { format!("{} items", did.len()) };
@@ -463,13 +466,17 @@ impl FilesView {
         let name = base_name(p);
         let p = p.to_string();
         let me = cx.entity().downgrade();
-        let c = w::Confirm { title: "Delete".into(), message: format!("Delete \"{name}\"?\n\nThis permanently removes it from disk and cannot be undone.").into(), ok: "Delete".into(), danger: true };
+        // Open with text not saved: said (the web's note; review 18).
+        let project = crundi_shell::project(cx);
+        let unsaved = wins::unsaved_under(&project, std::slice::from_ref(&p), cx);
+        let note = match unsaved.len() { 0 => String::new(), 1 => format!("\n\n{} is open with changes that are not saved.", unsaved[0]), _ => format!("\n\n{} are open with changes that are not saved.", unsaved.join(", ")) };
+        let c = w::Confirm { title: "Delete".into(), message: format!("Delete \"{name}\"?\n\nThis permanently removes it from disk and cannot be undone.{note}").into(), ok: "Delete".into(), danger: true };
         w::confirm(window, cx, c, move |_, cx| {
-            let body = json!({ "project": crundi_shell::project(cx), "file": p });
-            let (me, name) = (me.clone(), name.clone());
+            let body = json!({ "project": project, "file": p });
+            let (me, name, project, p) = (me.clone(), name.clone(), project.clone(), p.clone());
             crundi_shell::call(cx, move |api| api.post("/api/files/delete", &body), move |r, cx| {
                 match r {
-                    Ok(v) if v.get("ok").is_some_and(truthy) => toast(cx, format!("Deleted {name}"), w::Toast::Success),
+                    Ok(v) if v.get("ok").is_some_and(truthy) => { wins::deleted(&project, &[p], cx); toast(cx, format!("Deleted {name}"), w::Toast::Success) }
                     Ok(v) => toast(cx, format!("Delete failed: {}", err_of(&v, "unknown")), w::Toast::Error),
                     Err(e) => toast(cx, format!("Delete failed: {e}"), w::Toast::Error),
                 }

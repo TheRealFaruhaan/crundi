@@ -27,3 +27,4 @@ base64.workspace = true
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
+crundi-testkit.workspace = true

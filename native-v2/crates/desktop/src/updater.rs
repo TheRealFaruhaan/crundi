@@ -291,10 +291,12 @@ fn act(u: Ui, window: &mut Window, cx: &mut App) {
             if let Some(c) = copy { cx.write_to_clipboard(gpui::ClipboardItem::new_string(c)); }
             w::ask_buttons(window, cx, &m, &d, &["OK"], 0, 0, |_, _, _| {});
         }
-        Ui::Quit(after) => {
-            with(|i| i.after_quit = Some(after));
+        // What is typed goes first (B12); Stay keeps this copy running, and
+        // nothing is done after a quit that did not come.
+        Ui::Quit(after) => crundi_shell::session::quit_then(cx, move |cx| {
+            with(|i| i.after_quit = Some(after.clone()));
             cx.quit();
-        }
+        }),
     }
 }
 

@@ -18,6 +18,10 @@ pub struct Saved {
     pub refresh_token: String,
     #[serde(default)]
     pub username: String,
+    /// Who that login is: "owner" or "collab:<name>" ("" from an older
+    /// client: the server is asked at start).
+    #[serde(default)]
+    pub who: String,
     /// The project and chat open when the client was closed.
     #[serde(default)]
     pub project: String,

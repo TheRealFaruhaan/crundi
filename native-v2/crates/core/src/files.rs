@@ -211,8 +211,11 @@ impl LineEnds {
         LineEnds { most, each: mixed.then_some(all) }
     }
 
-    /// `text`, its lines ending in "\n", with these ends.
+    /// `text` with these ends. Its lines end in "\n" (an editor's); any other
+    /// end in it (a paste keeps "\r\n" on X11 and Windows) is one too.
     pub fn put(&self, text: &str) -> String {
+        let lf = to_lf(text);
+        let text = lf.as_str();
         let Some(each) = &self.each else { return if self.most == Eol::Lf { text.to_string() } else { text.replace('\n', self.most.text()) } };
         let mut out = String::with_capacity(text.len() + each.len());
         for (i, line) in text.split('\n').enumerate() {
@@ -225,6 +228,7 @@ impl LineEnds {
     /// The ends after a change of `was` to `now`: a line that was not touched keeps its own, a new one has the usual.
     pub fn over(&self, was: &str, now: &str) -> LineEnds {
         let Some(e) = &self.each else { return self.clone() };
+        let (was, now) = (to_lf(was), to_lf(now));
         let (w, n) = (was.as_bytes(), now.as_bytes());
         let a = w.iter().zip(n).take_while(|(x, y)| x == y).count();
         let b = w[a..].iter().rev().zip(n[a..].iter().rev()).take_while(|(x, y)| x == y).count();
@@ -410,6 +414,15 @@ mod tests {
         // One kind only: what is typed ends as the file does.
         let e = LineEnds::of("a\r\nb");
         assert_eq!(e.over("a\nb", "a\nx\nb").put("a\nx\nb"), "a\r\nx\r\nb");
+    }
+
+    /// Review 2: a paste that brought "\r\n" in is written with the file's own ends, never "\r\r\n" or mixed.
+    #[test]
+    fn a_pasted_crlf_takes_the_files_ends() {
+        let paste = |file: &str, typed: &str| { let e = LineEnds::of(file); e.over(&to_lf(file), typed).put(typed) };
+        assert_eq!(paste("x\ny\n", "x\na\r\nb\ny\n"), "x\na\nb\ny\n", "an LF file stays LF");
+        assert_eq!(paste("x\r\ny\r\n", "x\na\r\nb\ny\n"), "x\r\na\r\nb\r\ny\r\n", "a CRLF file: no \\r\\r\\n");
+        assert_eq!(paste("x\r\ny\nz\r\n", "x\na\r\nb\ny\nz\n"), "x\r\na\r\nb\r\ny\nz\r\n", "a mixed one: the others keep theirs");
     }
 
     #[test]

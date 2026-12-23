@@ -79,7 +79,8 @@ impl Colours {
 pub struct Span { pub range: Range<usize>, pub syn: Option<Syn>, /** A changed word. */ pub word: bool }
 
 /// A line as it is drawn: its text with tabs as spaces to their stops, and its pieces that are not plain, in order and
-/// apart. Without a tab the text is the line's own, not a copy.
+/// apart. Without a tab the text is the line's own, not a copy. The stops count columns as they stand on screen (a wide
+/// letter takes two: review 19). The drawn text is for drawing only: a copy takes the line's own text (`Line::text`).
 pub fn drawn(l: &Line, colours: &[Run]) -> (Arc<str>, Vec<Span>) {
     let mut cuts: Vec<usize> = l.words.iter().chain(colours.iter().map(|c| &c.0)).flat_map(|r| [r.start, r.end]).collect();
     cuts.sort_unstable();
@@ -104,7 +105,7 @@ pub fn drawn(l: &Line, colours: &[Run]) -> (Arc<str>, Vec<Span>) {
             let n = rows::TAB - col % rows::TAB;
             text.extend(std::iter::repeat_n(' ', n));
             col += n;
-        } else { text.push(ch); col += ch.len_utf16(); }
+        } else { text.push(ch); col += unicode_width::UnicodeWidthChar::width(ch).unwrap_or(0); }
     }
     for e in ends { *e = text.len(); }
     (text.into(), spans)
@@ -254,6 +255,10 @@ mod tests {
         l.words = vec![1..3, 4..5];
         let (t, s) = drawn(&l, &[(0..4, Syn::Comment)]);
         assert_eq!(&*t, "    ab  c");
+        // A wide letter takes two columns: the tab after it goes to the stop on screen.
+        let mut w = l.clone();
+        (w.text, w.words) = ("日\tb".into(), vec![]);
+        assert_eq!(&*drawn(&w, &[]).0, "日  b");
         assert_eq!(s, [span(0..4, Some(Syn::Comment), false), span(4..6, Some(Syn::Comment), true), span(6..8, Some(Syn::Comment), false), span(8..9, None, true)]);
     }
 }

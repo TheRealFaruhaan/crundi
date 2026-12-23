@@ -127,13 +127,36 @@ pub struct SignedIn {
     pub base: String,
     pub tokens: Tokens,
     pub username: String,
+    /// Who signed in: "owner", "collab:<name>", or "" when the way in does
+    /// not say (the server is asked: `who_of`).
+    pub who: String,
+}
+
+/// Who a session is, from the server (GET /api/collab/me): "collab:<name>"
+/// for a collaborator, "owner" for anyone else (an owner's session is
+/// refused there; an older server has no collaborators), "" with no answer.
+pub fn who_of(base: &str, access: &str) -> String {
+    let a = agent(Some(Duration::from_secs(10)));
+    let r = a.get(&format!("{base}/api/collab/me")).header("Authorization", &format!("Bearer {access}")).call();
+    who_from(read(r))
+}
+
+fn who_from(r: (u16, ApiResult)) -> String {
+    match r {
+        (_, Ok(v)) => match v.get("name").and_then(|n| n.as_str()).filter(|n| !n.is_empty()) {
+            Some(n) if v.get("ok").and_then(|o| o.as_bool()) == Some(true) => format!("collab:{n}"),
+            _ => String::new(),
+        },
+        (400, _) | (404, _) => "owner".into(),
+        _ => String::new(),
+    }
 }
 
 /// Password and the authenticator's 6-digit code.
 pub fn password_login(base: &str, password: &str, code: &str) -> ApiResult<SignedIn> {
     let v = open_call(base, "POST", "/api/auth/password", Some(&json!({ "password": password, "code": code.trim() })))?;
     let tokens = Tokens::from_answer(&v).ok_or(ApiError::Status(0, "The server sent no session".into()))?;
-    Ok(SignedIn { base: base.to_string(), tokens, username: String::new() })
+    Ok(SignedIn { base: base.to_string(), tokens, username: String::new(), who: "owner".into() })
 }
 
 /// A pairing link from a signed-in device: "<server>/pair#<code>". Claims it
@@ -144,7 +167,7 @@ pub fn pair_claim(link: &str) -> ApiResult<SignedIn> {
     let v = open_call(&base, "POST", "/api/pair/claim", Some(&json!({ "code": code, "device": { "name": name, "platform": "desktop" } })))?;
     let tokens = v.pointer("/sessions/page").and_then(Tokens::from_answer).ok_or(ApiError::Status(0, "The server sent no session".into()))?;
     let username = v.get("username").and_then(|u| u.as_str()).unwrap_or("").to_string();
-    Ok(SignedIn { base, tokens, username })
+    Ok(SignedIn { base, tokens, username, who: String::new() })
 }
 
 pub fn split_pair_link(link: &str) -> Option<(String, String)> {
@@ -469,6 +492,17 @@ impl Api {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A1: who a session is, from /api/collab/me.
+    #[test]
+    fn who_a_session_is() {
+        assert_eq!(who_from((200, Ok(json!({ "ok": true, "name": "Sam" })))), "collab:Sam");
+        assert_eq!(who_from((400, Err(ApiError::Status(400, "Not a collaborator session".into())))), "owner");
+        assert_eq!(who_from((404, Err(ApiError::Status(404, String::new())))), "owner");
+        assert_eq!(who_from((0, Err(ApiError::Net("down".into())))), "");
+        assert_eq!(who_from((500, Err(ApiError::Status(500, String::new())))), "");
+        assert_eq!(who_from((200, Ok(json!({ "ok": true })))), "");
+    }
 
     #[test]
     fn bases_and_pair_links() {

@@ -29,8 +29,16 @@ pub struct Words { pub title: String, pub blocks: Vec<Value> }
 
 impl Words {
     fn name(&self) -> &str { if self.title.is_empty() { "Untitled" } else { &self.title } }
-    /// The server's page says exactly this.
-    fn is(&self, page: &Value) -> bool { page["title"].as_str() == Some(self.title.as_str()) && page["blocks"].as_array() == Some(&self.blocks) }
+    /// The server's page says exactly this (its title as the server keeps
+    /// it: trimmed, at most 200).
+    fn is(&self, page: &Value) -> bool { page["title"].as_str() == Some(cut(&self.title).as_str()) && page["blocks"].as_array() == Some(&self.blocks) }
+}
+
+/// A title as the server keeps it (notes-store.js: trimmed, then its first
+/// 200 UTF-16 units).
+pub fn cut(t: &str) -> String {
+    let mut n = 0;
+    t.trim().chars().take_while(|c| { n += c.len_utf16(); n <= 200 }).collect()
 }
 
 /// What the server said to a request.
@@ -43,6 +51,8 @@ pub enum Answer {
     Refused(String),
     /// Not reached: nobody knows whether it was saved.
     Offline,
+    /// The copy whose making was not answered, looked for: the page, or Null.
+    Found(Value),
 }
 
 impl Answer {
@@ -71,6 +81,9 @@ pub enum Out {
     Kept(String),
     /// The words are a page of their own now (its title): show the server's.
     Copied { title: String, theirs: Value },
+    /// The page was deleted for good elsewhere: the words are a page of
+    /// their own now (its title and id), to be shown in its place.
+    Rehomed { title: String, id: String },
 }
 
 /// The page the words of a clash went into.
@@ -78,7 +91,7 @@ pub enum Out {
 struct Made { id: String, version: i64, title: String }
 
 #[derive(Clone, Debug)]
-struct Run { words: Words, copy: bool }
+struct Run { words: Words, copy: bool, find: bool }
 
 #[derive(Clone, Debug, Default)]
 pub struct Line {
@@ -93,9 +106,14 @@ pub struct Line {
     theirs: Option<Value>,
     /// The copy, kept until the clash is over: a second try writes the same page.
     made: Option<Made>,
-    /// Sent, and the answer never came: if the server's page says just this,
-    /// it was saved, and no one else changed it.
-    lost: Option<Words>,
+    /// Sent, and the answer never came: if the server's page says one of
+    /// these, it was saved, and no one else changed it.
+    lost: Vec<Words>,
+    /// A copy was asked for and the answer never came: its title. It is
+    /// looked for before another is made.
+    lost_copy: Option<String>,
+    /// The page is not on the server any more (deleted for good elsewhere).
+    gone: bool,
     /// The page is in the trash: nothing is sent until it is opened again.
     resting: bool,
     turn: u64,
@@ -144,14 +162,19 @@ impl Line {
         if self.run.is_some() || self.stuck.is_some() || self.resting { return None; }
         let w = self.words.take()?;
         let copy = self.theirs.is_some();
-        let named = || format!("{} (your copy)", w.name());
+        // A page of its own: "(your copy)" beside theirs; under its own name
+        // when theirs is gone.
+        let named = || if self.gone { w.title.clone() } else { format!("{} (your copy)", w.name()) };
+        let find = copy && self.made.is_none() && self.lost_copy.is_some();
         let mut body = match (&self.made, copy) {
             (_, false) => json!({ "action": "save", "id": self.key.page, "title": w.title, "blocks": w.blocks, "baseVersion": self.base }),
+            // (Not a server action: the caller looks among the project's pages.)
+            (None, true) if find => json!({ "action": "find", "title": self.lost_copy.clone().unwrap_or_default(), "blocks": w.blocks }),
             (None, true) => json!({ "action": "create", "title": named(), "blocks": w.blocks }),
             (Some(m), true) => json!({ "action": "save", "id": m.id, "title": named(), "blocks": w.blocks, "baseVersion": m.version }),
         };
         body["project"] = json!(self.key.project);
-        self.run = Some(Run { words: w, copy });
+        self.run = Some(Run { words: w, copy, find });
         self.turn += 1;
         Some(body)
     }
@@ -160,8 +183,8 @@ impl Line {
     /// belongs in it, so the editor hands it over before `answer`.
     pub fn copies(&self, a: &Answer) -> bool {
         match (a, &self.run) {
-            (Answer::Clash(p), Some(r)) => r.copy || !self.lost.as_ref().is_some_and(|l| l.is(p)),
-            (Answer::Saved { .. }, Some(r)) => r.copy,
+            (Answer::Clash(p), Some(r)) => r.copy || !self.lost.iter().any(|l| l.is(p)),
+            (Answer::Saved { .. }, Some(r)) => r.copy && !r.find,
             _ => false,
         }
     }
@@ -169,28 +192,51 @@ impl Line {
     pub fn answer(&mut self, a: Answer) -> Out {
         let Some(run) = self.run.take() else { return Out::Saved };
         self.turn += 1;
+        if run.find {
+            match a {
+                Answer::Offline => { self.back(run); self.stuck = Some(Stuck::Offline); return Out::Offline; }
+                // Made after all: that one is written (it was changed elsewhere since? a clash says so).
+                Answer::Found(p) if p["id"].as_str().is_some_and(|i| !i.is_empty()) => {
+                    self.made = Some(Made { id: p["id"].as_str().unwrap_or("").into(), version: p["version"].as_i64().unwrap_or(1), title: p["title"].as_str().unwrap_or("a copy").into() });
+                }
+                // Not there (or not to be looked for): it is made.
+                _ => {}
+            }
+            self.lost_copy = None;
+            self.back(run);
+            return Out::More;
+        }
         match a {
             Answer::Saved { version, page } if run.copy => {
                 self.made = Some(match self.made.take() {
                     Some(m) => Made { version: version.unwrap_or(m.version + 1), ..m },
                     None => Made { id: page["id"].as_str().unwrap_or("").into(), version: version.unwrap_or(1), title: page["title"].as_str().filter(|t| !t.is_empty()).unwrap_or("a copy").into() },
                 });
+                self.lost_copy = None;
                 // Typed while it was sent: into the copy too.
                 if self.words.is_some() { return Out::More; }
                 let theirs = self.theirs.take().unwrap_or(Value::Null);
                 self.base = theirs["version"].as_i64().unwrap_or(self.base);
-                self.lost = None;
-                Out::Copied { title: self.made.take().map(|m| m.title).unwrap_or_default(), theirs }
+                self.lost.clear();
+                let m = self.made.take();
+                if std::mem::take(&mut self.gone) {
+                    let m = m.unwrap_or(Made { id: String::new(), version: 1, title: String::new() });
+                    return Out::Rehomed { title: if m.title == "a copy" { run.words.name().to_string() } else { m.title }, id: m.id };
+                }
+                Out::Copied { title: m.map(|m| m.title).unwrap_or_default(), theirs }
             }
             Answer::Saved { version, .. } => {
                 self.base = version.unwrap_or(self.base + 1);
-                (self.lost, self.made) = (None, None);
+                self.lost.clear();
+                self.made = None;
                 if self.words.is_some() { Out::More } else { Out::Saved }
             }
             // The copy itself was changed elsewhere: a new one.
             Answer::Clash(_) if run.copy => { self.made = None; self.back(run); Out::More }
+            // (Only a find is answered so.)
+            Answer::Found(_) => { self.back(run); Out::More }
             Answer::Clash(page) => {
-                if self.lost.take().is_some_and(|l| l.is(&page)) {
+                if std::mem::take(&mut self.lost).iter().any(|l| l.is(&page)) {
                     // Ours, from a save whose answer was lost.
                     self.base = page["version"].as_i64().unwrap_or(self.base);
                     if !run.words.is(&page) { self.back(run); }
@@ -200,18 +246,29 @@ impl Line {
                 self.back(run);
                 Out::More
             }
+            // Deleted for good elsewhere: the words become a page of their own.
+            Answer::Refused(e) if !run.copy && e == "Page not found" => {
+                (self.theirs, self.gone) = (Some(Value::Null), true);
+                self.back(run);
+                Out::More
+            }
             Answer::Refused(e) => {
                 let e = if run.copy { format!("it was changed elsewhere, and a copy of yours could not be saved: {e}") } else { e };
-                // The next try asks for their page anew.
-                (self.theirs, self.made) = (None, None);
+                // The next try asks for their page anew (a copy already made
+                // is written again, not made twice).
+                self.theirs = None;
+                self.gone = false;
                 self.back(run);
                 self.stuck = Some(Stuck::Refused(e.clone()));
                 Out::Kept(e)
             }
             Answer::Offline => {
-                // The first one lost is the one that may have arrived.
-                if !run.copy && self.lost.is_none() { self.lost = Some(run.words.clone()); }
+                // Any one of those lost may be the one that arrived.
+                if !run.copy && !self.lost.contains(&run.words) { self.lost.push(run.words.clone()); }
+                // A copy asked for may have been made: looked for first.
+                if run.copy && self.made.is_none() { self.lost_copy = Some(cut(&if self.gone { run.words.title.clone() } else { format!("{} (your copy)", run.words.name()) })); }
                 self.theirs = None;
+                self.gone = false;
                 self.back(run);
                 self.stuck = Some(Stuck::Offline);
                 Out::Offline
@@ -376,7 +433,7 @@ mod tests {
 
     #[test]
     fn a_copy_that_fails_loses_nothing_and_is_not_announced() {
-        for (a, out) in [(Answer::Refused("disk full".into()), Out::Kept("it was changed elsewhere, and a copy of yours could not be saved: disk full".into())), (Answer::Offline, Out::Offline)] {
+        for (a, out, find) in [(Answer::Refused("disk full".into()), Out::Kept("it was changed elsewhere, and a copy of yours could not be saved: disk full".into()), false), (Answer::Offline, Out::Offline, true)] {
             let mut l = line();
             l.hand(w("mine"));
             l.next();
@@ -388,6 +445,8 @@ mod tests {
             l.again();
             assert_eq!(sends(&mut l), save("mine", 3));
             assert_eq!(l.answer(Answer::Clash(page(8, "theirs, later"))), Out::More);
+            // (Offline, the copy may have been made: looked for first, B2.)
+            if find { assert_eq!(l.next().unwrap()["action"], "find"); assert_eq!(l.answer(Answer::Found(Value::Null)), Out::More); }
             assert_eq!(sends(&mut l).0, "create");
             let made = Answer::Saved { version: Some(1), page: json!({ "id": "c", "title": "mine (your copy)" }) };
             assert_eq!(l.answer(made), Out::Copied { title: "mine (your copy)".into(), theirs: page(8, "theirs, later") });
@@ -433,6 +492,93 @@ mod tests {
         l.next();
         assert_eq!(l.answer(Answer::Clash(page(5, "ab"))), Out::Saved);
         assert_eq!((l.base(), l.unsaved()), (5, false));
+    }
+
+    /// B1: every save sent without an answer counts, and the title is the
+    /// server's (cut at 200).
+    #[test]
+    fn any_save_whose_answer_was_lost_is_no_clash() {
+        let long = "x".repeat(250);
+        let mut l = line();
+        l.hand(w("a"));
+        l.next();
+        l.answer(Answer::Offline);
+        l.hand(w(&long));
+        l.again();
+        l.next();
+        l.answer(Answer::Offline);
+        l.again();
+        l.next();
+        // The second one arrived: the server has it, its title cut.
+        let mut theirs = page(4, &long);
+        theirs["title"] = json!(cut(&long));
+        assert_eq!(theirs["title"].as_str().map(|t| t.len()), Some(200));
+        let a = Answer::Clash(theirs);
+        assert!(!l.copies(&a), "no copy of one's own words");
+        assert_eq!(l.answer(a), Out::Saved);
+        assert_eq!(l.base(), 4);
+        assert_eq!(cut("  é\u{1F600}  "), "é\u{1F600}");
+    }
+
+    /// B2: a copy is made once: kept over a refusal, and looked for after a
+    /// lost create.
+    #[test]
+    fn a_copy_is_made_once() {
+        // Refused while writing into the copy: the next try writes the same one.
+        let mut l = line();
+        l.hand(w("mine"));
+        l.next();
+        l.answer(Answer::Clash(page(7, "theirs")));
+        l.next();
+        // Typed while the copy is made: it goes into the copy next.
+        l.hand(w("mine 2"));
+        assert_eq!(l.answer(Answer::Saved { version: Some(1), page: json!({ "id": "c", "title": "mine (your copy)" }) }), Out::More);
+        assert_eq!(sends(&mut l).1, "c");
+        assert!(matches!(l.answer(Answer::Refused("disk full".into())), Out::Kept(_)));
+        l.again();
+        l.next();
+        l.answer(Answer::Clash(page(7, "theirs")));
+        assert_eq!(sends(&mut l), ("save".into(), "c".into(), "mine 2 (your copy)".into(), 1), "not a second copy");
+        // A create with no answer: looked for first; found, it is written.
+        let mut l = line();
+        l.hand(w("mine"));
+        l.next();
+        l.answer(Answer::Clash(page(7, "theirs")));
+        assert_eq!(sends(&mut l).0, "create");
+        assert_eq!(l.answer(Answer::Offline), Out::Offline);
+        l.again();
+        l.next();
+        l.answer(Answer::Clash(page(7, "theirs")));
+        let b = l.next().unwrap();
+        assert_eq!((b["action"].as_str(), b["title"].as_str()), (Some("find"), Some("mine (your copy)")));
+        assert_eq!(l.answer(Answer::Found(json!({ "id": "c", "title": "mine (your copy)", "version": 1 }))), Out::More);
+        assert_eq!(sends(&mut l), ("save".into(), "c".into(), "mine (your copy)".into(), 1));
+        // Not found: made.
+        let mut l = line();
+        l.hand(w("mine"));
+        l.next();
+        l.answer(Answer::Clash(page(7, "theirs")));
+        l.next();
+        l.answer(Answer::Offline);
+        l.again();
+        l.next();
+        l.answer(Answer::Clash(page(7, "theirs")));
+        assert_eq!(l.next().unwrap()["action"], "find");
+        assert_eq!(l.answer(Answer::Found(Value::Null)), Out::More);
+        assert_eq!(sends(&mut l).0, "create");
+    }
+
+    /// B4: the page was deleted for good elsewhere: the words are a page of
+    /// their own, under their own title.
+    #[test]
+    fn words_for_a_page_gone_for_good_become_their_own() {
+        let mut l = line();
+        l.hand(w("mine"));
+        l.next();
+        assert_eq!(l.answer(Answer::Refused("Page not found".into())), Out::More);
+        assert_eq!(sends(&mut l), ("create".into(), "".into(), "mine".into(), 0));
+        assert_eq!(l.answer(Answer::Saved { version: Some(1), page: json!({ "id": "n", "title": "mine", "version": 1 }) }), Out::Rehomed { title: "mine".into(), id: "n".into() });
+        assert!(!l.unsaved());
     }
 
     #[test]

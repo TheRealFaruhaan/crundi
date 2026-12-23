@@ -44,7 +44,7 @@ export async function run(T_, t) {
   await T.until('a name first', (p) => /Give the schedule a name/.test(p.toast) && D(p));
   await T.act('schedule-type', 'name', 'Morning review');
   await T.act('schedule-save');
-  await T.until('then a prompt', (p) => /Agent needs a prompt/.test(p.toast));
+  await T.until('then a prompt', (p) => /The agent needs a prompt/.test(p.toast));
   await T.act('schedule-type', 'prompt', 'Review the open pull requests');
   await T.act('schedule-pick', 'model', '1');
   await T.act('schedule-seg', 'mode', 'skip');
@@ -82,18 +82,18 @@ export async function run(T_, t) {
   await T.act('schedule-type', 'time', '7:5');
   await T.act('schedule-save');
   await T.until('a date for a one-time run', (p) => /Pick a date for the one-time run/.test(p.toast) && D(p)?.when === 'once');
-  await T.act('schedule-type', 'date', '2026-12-01');
+  await T.act('schedule-type', 'date', '2099-12-01');
   await T.act('schedule-save');
   await T.until('a command', (p) => /Enter a command/.test(p.toast));
   await T.act('schedule-type', 'command', 'npm run build');
   await T.act('schedule-add-cond', 'usage-week');
   await T.act('schedule-add-cond', 'kanban');
   await T.act('schedule-cond-pick', '1', 'task', '1');
-  await T.until('a one-time command with its conditions', (p) => D(p).command === 'npm run build' && D(p).date === '2026-12-01'
+  await T.until('a one-time command with its conditions', (p) => D(p).command === 'npm run build' && D(p).date === '2099-12-01'
     && D(p).conds.map((c) => c.title).join() === 'Weekly usage,Kanban' && D(p).conds[1].statuses[D(p).conds[1].status] === 'Backlog');
   await sleep(300); await T.snap('planning', 'schedule-dialog-conditions');
   await T.act('schedule-save');
-  await T.until('saved: once, the time tidied', (p) => !D(p) && item(p, 'Release build')?.when === '2026-12-01 07:05' && item(p, 'Release build').summary === 'Run: npm run build'
+  await T.until('saved: once, the time tidied', (p) => !D(p) && item(p, 'Release build')?.when === '2099-12-01 07:05' && item(p, 'Release build').summary === 'Run: npm run build'
     && item(p, 'Release build').conds.join() === 'weekly usage below 50%,kanban task = backlog');
 
   // ── Service ──
@@ -105,6 +105,21 @@ export async function run(T_, t) {
   await T.until('Toggle picked', (p) => D(p).op === 'toggle');
   await T.act('schedule-close');
   await T.until('Cancel closes it', (p) => !D(p) && !modal(p));
+
+  // ── Opened and closed: nothing changes (no draft is written back, the
+  // card's status and the conditions stay as saved) ──
+  const saved = async () => JSON.stringify(((await T.api.http('GET', '/api/schedules?project=demo')).body?.schedules || [])
+    .map(({ lastRun, nextRun, lastRunAt, nextRunAt, updatedAt, ...x }) => x).sort((a, b) => String(a.id).localeCompare(String(b.id))));
+  const before = await saved();
+  for (const name of ['Morning review', 'Release build']) {
+    await T.act('schedule-act', 'edit', item(await T.props(), name).id);
+    await T.until(`${name} opens`, (p) => D(p)?.name === name);
+    await sleep(400);
+    await T.act('schedule-close');
+    await T.until(`${name} closes`, (p) => !D(p) && !modal(p));
+  }
+  await sleep(500);
+  t.check('opened and closed, the schedules are as they were', (await saved()) === before);
 
   // ── 4.6 Webhooks: the dialog's "When called" mode ──
   await webhooks(t);

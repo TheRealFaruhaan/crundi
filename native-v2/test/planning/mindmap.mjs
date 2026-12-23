@@ -122,6 +122,21 @@ export async function run(T_, t) {
   await server(t, 'Save keeps the notes', (ns) => ns.find((n) => n.text === 'Hotel')?.notes?.join('|') === 'Near the beach|Two towels');
   await T.until('and closes', (p) => !M(p).detail && node(p, 'Hotel').notes === 2 && !modal(p));
 
+  // Esc on typed words asks first (A8): Stay keeps them, Leave drops them.
+  await T.act('mindmap-detail', 'Hotel');
+  await T.act('mindmap-d-act', 'edit');
+  await T.until('editing again', (p) => M(p).detail?.editing && M(p).detail.text === 'Hotel');
+  await T.act('mindmap-d-text', 'Hotel by the sea');
+  await T.key('Escape');
+  await T.until('A8: Esc with typed words asks first', (p) => p.dialog?.title === 'Leave this page?' && p.dialog.message === 'What you changed here is not saved.' && JSON.stringify(p.dialog.buttons) === '["Leave","Stay"]');
+  await T.ui('dialog-answer', 'false');
+  await T.until('A8: Stay: the words are still there', (p) => !p.dialog && M(p).detail?.editing && M(p).detail.text === 'Hotel by the sea');
+  await T.key('Escape');
+  await T.until('asked again', (p) => p.dialog?.title === 'Leave this page?');
+  await T.ui('dialog-answer', 'true');
+  await T.until('A8: Leave closes it', (p) => !p.dialog && !M(p).detail && !modal(p));
+  t.check('A8: and nothing was saved', (await mm()).some((n) => n.text === 'Hotel'));
+
   // Link / scope: the picker, scope to the project.
   await T.act('mindmap-detail', 'Hotel');
   await T.act('mindmap-d-act', 'link');
@@ -163,9 +178,23 @@ export async function run(T_, t) {
   await T.act('mindmap-select', 'Flights');
   await T.until('the ring on it', (p) => M(p).sel === node(p, 'Flights')?.id);
   await T.key('\u007f');
-  await T.until('the first Delete warns', (p) => M(p).ring?.warn && M(p).ring.msg === 'Press Delete again to delete');
+  await T.until('the first Delete warns', (p) => M(p).ring?.warn && M(p).ring.msg === 'Press Delete again to delete it');
   await T.key('\u007f');
   await server(t, 'the second deletes it', (ns) => !ns.some((n) => n.text === 'Flights'));
+
+  // An idea typed under one deleted elsewhere keeps its words (H10): the
+  // box goes to the top with them, and Enter puts it on the map from there.
+  await T.act('mindmap-select', 'Socks');
+  await T.until('the ring on Socks', (p) => M(p).sel === node(p, 'Socks')?.id);
+  await T.key('Tab');
+  await T.until('a new idea under Socks', (p) => M(p).draft?.parent === node(p, 'Socks')?.id);
+  await T.key('Wool');
+  await mpost({ action: 'deleteNode', id: (await mm()).find((n) => n.text === 'Socks').id });
+  const h10 = await T.until('H10: Socks gone elsewhere, the words stay, at the top', (p) => !node(p, 'Socks') && M(p).draft && M(p).draft.parent === null && M(p).draft.text === 'Wool', 10000);
+  if (!h10) { const p = await T.props(); console.log('   H10:', JSON.stringify({ draft: M(p).draft, ideas: M(p).nodes.filter((n) => n.kind === 'node').map((n) => [n.text, n.unsaved]) })); }
+  await T.key('Return');
+  await server(t, 'H10: and go in from there', (ns) => ns.some((n) => n.text === 'Wool' && !n.parentId));
+  await T.key('Escape');
 
   // ── A press outside the map lets go of the ring (the web's document pointerdown) ──
   await T.act('mindmap-select', 'Hotel');
@@ -215,11 +244,14 @@ export async function run(T_, t) {
   await T.mouse('click', 300, 500);
   await T.until('a press outside the idea dialog closes it', (p) => !M(p).detail && !modal(p));
 
-  // ── A failed load says so ──
+  // ── A failed load over a map that is there keeps it (B6: an idea being
+  // typed and words not saved are on no server) ──
   await T.act('mindmap-load-path', '/api/mindmap-nope');
-  await T.until('the error line', (p) => M(p).state === 'error' && M(p).error.startsWith('Failed to load mindmap: '));
+  await sleep(1500);
+  let fl = await T.props();
+  t.check('B6: a failed load keeps the map that was loaded', M(fl).state === 'ok' && !!node(fl, 'Hotel'), { state: M(fl).state, error: M(fl).error });
   await T.act('mindmap-reload');
-  await T.until('and back', (p) => M(p).state === 'ok' && node(p, 'Hotel'));
+  await T.until('and a reload is as before', (p) => M(p).state === 'ok' && node(p, 'Hotel'));
 
   // ── v2: a big map draws only what is on screen; a pan redraws the map alone ──
   const root = (await mpost({ action: 'addNode', text: 'Big' }))?.node?.id;

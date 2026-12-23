@@ -289,15 +289,26 @@ fn detail(s: &M) -> Option<AnyElement> {
         ed = ed.child(w::dashed_button("mmd-add-note", "+ Add note").on_click(act("add-note")));
         col = col.child(ed);
     }
-    let first = if s.d_editing { w::primary("mmd-save", "Save").on_click(act("save")) } else { w::button("mmd-edit", "Edit").on_click(act("edit")) };
-    col = col.child(div().flex().gap(T::SP_8).pt(T::SP_4)
-        .child(first.flex_1())
-        .child(w::button("mmd-child", "+ Child").flex_1().on_click(act("child")))
-        .child(w::button("mmd-link", s.d_link_label.clone()).flex_1().on_click(act("link")))
-        .child(w::button("mmd-media", "Media").flex_1().on_click(act("media")))
-        .child(w::danger("mmd-delete", "Delete").flex_1().on_click(act("delete")))
-        .child(w::button("mmd-close", "Close").flex_1().on_click(act("close"))));
-    Some(col.track_focus(&u.d_focus).into_any_element())
+    // While editing: Cancel and Save only (the web's editor foot, A8).
+    col = if s.d_editing {
+        col.child(div().flex().justify_end().gap(T::SP_8).pt(T::SP_4)
+            .child(w::button("mmd-cancel", "Cancel").on_click(act("cancel")))
+            .child(w::primary("mmd-save", "Save").on_click(act("save"))))
+    } else {
+        col.child(div().flex().gap(T::SP_8).pt(T::SP_4)
+            .child(w::button("mmd-edit", "Edit").flex_1().on_click(act("edit")))
+            .child(w::button("mmd-child", "+ Child").flex_1().on_click(act("child")))
+            .child(w::button("mmd-link", s.d_link_label.clone()).flex_1().on_click(act("link")))
+            .child(w::button("mmd-media", "Media").flex_1().on_click(act("media")))
+            .child(w::danger("mmd-delete", "Delete").flex_1().on_click(act("delete")))
+            .child(w::button("mmd-close", "Close").flex_1().on_click(act("close"))))
+    };
+    // Esc closes it, and asks first when something typed is not saved (a
+    // text box's own Escape too).
+    Some(col.track_focus(&u.d_focus)
+        .capture_action(|_: &Escape, window, cx| { cx.stop_propagation(); super::d_act("esc", window, cx); })
+        .on_key_down(|e, window, cx| if e.keystroke.key == "escape" { cx.stop_propagation(); super::d_act("esc", window, cx); })
+        .into_any_element())
 }
 
 /// The link picker (#link-modal): the project, a search, "Scope to …", and
@@ -429,7 +440,7 @@ pub(crate) fn open_dialog(kind: Dlg, window: &mut Window, cx: &mut App) {
     let v = cx.new(|cx| DlgView { kind, store: store.clone(), _sub: cx.observe(&store, |_, _, cx| cx.notify()) });
     let width = if kind == Dlg::Help { T::DIALOG_W_XL } else { T::MINDMAP_DIALOG_W };
     w::modal(window, cx, width, v.into(), move |window, cx| match kind {
-        Dlg::Detail => super::d_act("close", window, cx),
+        Dlg::Detail => super::d_act("dismiss", window, cx),
         Dlg::Link => super::l_act("cancel", "", "", window, cx),
         Dlg::Help => super::h_act("close", window, cx),
     });

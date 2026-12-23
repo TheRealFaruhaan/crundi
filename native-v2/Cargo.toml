@@ -61,6 +61,8 @@ crundi-operations = { path = "crates/operations" }
 # The desktop area (the browser bridge, the drawer, the PC extras).
 crundi-webview = { path = "crates/webview" }
 crundi-desktop = { path = "crates/desktop" }
+# The areas' screen tests (a dev-dependency only).
+crundi-testkit = { path = "crates/testkit", features = ["test-support"] }
 
 # GPUI 0.3.12 with two cache fixes (vendor/gpui/PATCH.md, the owner's call
 # of 21 Nov): delete this table (and vendor/gpui) to go back to the

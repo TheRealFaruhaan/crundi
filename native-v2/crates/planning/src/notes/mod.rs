@@ -177,10 +177,9 @@ pub(crate) struct S {
     flying: HashMap<save::Key, std::sync::mpsc::Receiver<save::Answer>>,
     /// Who waits for a line to be saved, or stuck (the trash, quitting).
     waits: Vec<(save::Key, Wait)>,
-    /// Quitting was asked and answered (or is being asked).
-    quit_asked: bool,
-    quit_anyway: bool,
     font: i32,
+    /// A window was seen (none now: closed to the tray, not a test).
+    had_window: bool,
     places: Vec<Place>,
     tab: Tab,
     tab_project: bool,
@@ -370,8 +369,11 @@ pub fn init(cx: &mut App) {
         if name.is_empty() { return; }
         if view::key(&name, window, cx) { cx.stop_propagation(); }
     }).detach();
-    // Whatever ends the client: what is not saved is sent first, for 2 s at
-    // most. Asking first is `before_quit`, for whoever quits.
+    // Leaving (a quit, his own sign-out) waits for the server and asks
+    // first (B12: the shell's one gate).
+    crundi_shell::session::add_keeper(cx, keeper());
+    // Whatever else ends the client: what is not saved is sent, for 2 s at
+    // most, unless he chose to quit without it.
     cx.on_app_quit(|cx| { quit_send(cx); async {} }).detach();
 }
 
@@ -464,7 +466,9 @@ pub fn on_project(_: &Stores, alias: &str, cx: &mut App) {
 }
 
 pub fn on_signed_in(stores: &Stores, cx: &mut App) {
-    let me = crundi_shell::api(cx).map(|api| { let s = stores.session.read(cx); (format!("{}\n{}\n{}", api.base(), s.username, s.collab), api) });
+    // Whose lines: the server and who really signed in (A1: not the form's
+    // mode, not the last saved name).
+    let me = crundi_shell::api(cx).map(|api| (stores.session.read(cx).person(), api)).filter(|(who, _)| !who.is_empty());
     with(cx, |s| s.me = me);
     // What this person typed before a sign-out that could not be saved then.
     retry_offline(cx);
@@ -864,7 +868,10 @@ fn trash_act(a: &str, id: &str, cx: &mut App) {
     let id = id.to_string();
     let p = rd(cx, |s| s.tab.project.clone());
     match a {
-        "restore" => page_act(&p, "restore", &id, cx, |_, cx| tab_reload(cx)),
+        "restore" => {
+            let at = at_page(&p, &id, cx);
+            page_act(&p, "restore", &id, cx, move |d, cx| { if truthy(&d["ok"]) { restored(&at, cx); } tab_reload(cx); })
+        }
         "purge" => {
             let title = with(cx, |s| s.tab.pages.iter().find(|p| s_id(p) == id).map(|p| jstr(p, "title"))).unwrap_or_default();
             let msg = format!("Delete \u{201c}{}\u{201d} for good? This cannot be undone.", if title.is_empty() { "Untitled" } else { &title });
@@ -898,6 +905,13 @@ fn trash_page(p: &str, id: &str, cx: &mut App) {
             tab_reload(cx);
         });
     });
+}
+
+/// A page back from the trash (here or elsewhere, A7): every place on it
+/// opens it again, with the words it held.
+fn restored(at: &save::Key, cx: &mut App) {
+    let keys: Vec<String> = rd(cx, |s| s.places.iter().filter(|p| p.ed.as_ref().is_some_and(|e| e.at == *at)).map(|p| p.key.clone()).collect());
+    for k in keys { open_editor(&k, &at.page, false, cx); }
 }
 
 const IN_TRASH: &str = "This page is in the trash. Restore it from the Notes tab to edit it.";
@@ -979,12 +993,15 @@ fn on_loaded(key: &str, at: &save::Key, gen_n: u64, d: Value, cx: &mut App) {
     // it was typed on, and a clash makes a copy.
     if loaded && (dirty || rd(cx, |s| s.lines.get(at).is_some_and(|l| l.unsaved()))) { return; }
     if let Some(e) = d.get("__err").and_then(|e| e.as_str()) {
-        toast_error(cx, e);
-        // A page already here stays; without one there is nothing to type on.
+        // A page already here stays (and a toast says the read failed);
+        // without one the place itself says it, once (B5).
         // 4a: not_loaded, with Try again
-        if !loaded { no_page(key, NOT_LOADED, &format!("This page could not be loaded: {e}. Open it again to try again."), cx); }
+        if loaded { toast_error(cx, e); } else { no_page(key, NOT_LOADED, &format!("This page could not be loaded: {e}. Open it again to try again."), cx); }
         return;
     }
+    // A read that left before a save which is in by now (B3): older than
+    // what is shown, it is not put back.
+    if loaded && d["page"]["version"].as_i64().is_some_and(|v| rd(cx, |s| s.lines.get(at).is_some_and(|l| v < l.base()))) { return; }
     if !truthy(&d["ok"]) {
         let e = jstr(&d, "error");
         no_page(key, if e.is_empty() { "Not found" } else { &e }, if e.is_empty() { "This page could not be opened." } else { &e }, cx);
@@ -1101,6 +1118,7 @@ fn tell(at: &save::Key, state: &str, text: &str, tip: Option<&str>, cx: &mut App
 
 /// One request to the server, on a background thread.
 fn send(api: &Api, client: &str, mut body: Value) -> Result<save::Answer, ApiError> {
+    if body["action"] == "find" { return find_copy(api, &body); }
     body["clientId"] = json!(client);
     match api.post("/api/notes", &body) {
         Ok(v) => Ok(save::Answer::read(&v)),
@@ -1109,6 +1127,26 @@ fn send(api: &Api, client: &str, mut body: Value) -> Result<save::Answer, ApiErr
         Err(ApiError::Net(_) | ApiError::Status(408 | 429 | 502..=504, _)) => Ok(save::Answer::Offline),
         Err(e) => Ok(save::Answer::Refused(e.to_string())),
     }
+}
+
+/// A copy whose making was not answered (B2): among the project's pages,
+/// one with its title and just its blocks (the newest few looked at).
+fn find_copy(api: &Api, body: &Value) -> Result<save::Answer, ApiError> {
+    let read = |r: Result<Value, ApiError>| match r {
+        Ok(v) => Ok(Some(v)),
+        Err(ApiError::SignedOut) => Err(ApiError::SignedOut),
+        Err(ApiError::Net(_) | ApiError::Status(408 | 429 | 502..=504, _)) => Ok(None),
+        Err(_) => Ok(Some(Value::Null)),
+    };
+    let project = jstr(body, "project");
+    let Some(list) = read(api.get(&format!("/api/notes?project={}", enc(&project))))? else { return Ok(save::Answer::Offline) };
+    let title = jstr(body, "title");
+    let named: Vec<String> = list["pages"].as_array().into_iter().flatten().filter(|p| jstr(p, "title") == title).map(s_id).take(5).collect();
+    for id in named {
+        let Some(v) = read(api.get(&format!("/api/notes/page?project={}&id={}", enc(&project), enc(&id))))? else { return Ok(save::Answer::Offline) };
+        if v["page"]["blocks"] == body["blocks"] { return Ok(save::Answer::Found(v["page"].clone())); }
+    }
+    Ok(save::Answer::Found(Value::Null))
 }
 
 /// Send a line's next request, if there is one to send now. `quiet`: tried
@@ -1163,15 +1201,33 @@ fn on_answer(at: &save::Key, a: save::Answer, cx: &mut App) {
             toast_error(cx, &format!("This page was changed elsewhere. Your version was saved as \u{201c}{title}\u{201d}."));
             if let Some(k) = &open { show_page(k, &theirs, cx); }
         }
+        // Deleted for good elsewhere (B4): the words are a page of their own,
+        // shown where the old one was.
+        save::Out::Rehomed { title, id } => {
+            toast_error(cx, &format!("This page was deleted elsewhere. What you wrote was saved as \u{201c}{}\u{201d}.", if title.is_empty() { "Untitled" } else { &title }));
+            if let Some(k) = &open { open_editor(k, &id, false, cx); }
+            if rd(cx, |s| s.tab.project == at.project) { tab_reload(cx); }
+        }
     }
     with(cx, |s| if !s.places.iter().any(|p| p.ed.as_ref().is_some_and(|e| e.at == *at)) { s.lines.leave(at); });
     waited(at, cx);
 }
 
 /// The page is on screen now: the Notes tab's, or a pane's with the
-/// workbench on show.
-fn on_screen(at: &save::Key, cx: &App) -> bool {
-    place_at(at, cx).is_some_and(|k| util::current_tab(cx) == if k.is_empty() { "notes" } else { "workbench" })
+/// workbench on show, in a window that is shown (not minimised, not hidden
+/// to the tray, not closed to it: 6.2).
+fn on_screen(at: &save::Key, cx: &mut App) -> bool {
+    place_at(at, cx).is_some_and(|k| util::current_tab(cx) == if k.is_empty() { "notes" } else { "workbench" }) && window_shown(cx)
+}
+
+/// A window is shown. One that is being updated (its own event asks) is
+/// taken as shown; none at all (closed to the tray) is not, but for a
+/// client that never had one (the unit tests).
+fn window_shown(cx: &mut App) -> bool {
+    let ws = cx.windows();
+    if ws.is_empty() { return !rd(cx, |s| s.had_window); }
+    with(cx, |s| s.had_window = true);
+    ws.iter().any(|h| cx.update_window(*h, |_, w, _| w.is_visible()).unwrap_or(true))
 }
 
 /// Offline: once more after a while, soon only while the page is on screen.
@@ -1238,42 +1294,36 @@ fn hand_all(cx: &mut App) -> Vec<save::Key> {
     rd(cx, |s| s.me.as_ref().map(|m| s.lines.unsaved(&m.0).iter().map(|l| l.key.clone()).collect()).unwrap_or_default())
 }
 
-/// Before the client quits: send what is not saved, wait 2 s at most, and ask
-/// once if some of it is still not with the server. `then` quits. With
-/// nothing to save it runs at once. Whoever quits calls this (the tray, the
-/// window's close, an update); a shutdown of the PC does not.
-pub fn before_quit(cx: &mut App, then: impl Fn(&mut App) + 'static) {
-    if with(cx, |s| std::mem::replace(&mut s.quit_asked, true)) { return; }
-    let then: Rc<dyn Fn(&mut App)> = Rc::new(then);
-    let keys = hand_all(cx);
-    let left = Rc::new(std::cell::Cell::new(keys.len()));
-    let done = Rc::new(std::cell::Cell::new(false));
-    let ask: Rc<dyn Fn(&mut App)> = Rc::new({
-        let done = done.clone();
-        move |cx| {
-            if done.replace(true) { return; }
-            // (Asked again if it is quit again.)
-            with(cx, |s| s.quit_asked = false);
-            let words = rd(cx, |s| s.me.as_ref().and_then(|m| save::quit_words(&s.lines.unsaved(&m.0))));
-            let Some(words) = words else { then(cx); return };
-            let then = then.clone();
-            // 4a: the other button reads "Stay" once the ask can name it
-            confirm(cx, "Quit without saving?", &words, "Quit", true, move |cx| { with(cx, |s| s.quit_anyway = true); then(cx) });
-        }
-    });
-    if keys.is_empty() { ask(cx); return; }
-    let late = ask.clone();
-    after(cx, QUIT_WAIT.as_millis() as u64, move |cx| late(cx));
-    for k in keys {
-        let (left, ask) = (left.clone(), ask.clone());
-        settled(&k, cx, move |_, cx| { left.set(left.get() - 1); if left.get() == 0 { ask(cx); } });
+/// Notes' keeper for leaving (crundi_shell::session, B12): every page's
+/// typed words are handed over; done once the server has them or cannot
+/// take them; what is left in quit_words.
+fn keeper() -> crundi_shell::session::Keeper {
+    crundi_shell::session::Keeper {
+        send: Rc::new(|cx, done| {
+            let keys = hand_all(cx);
+            if keys.is_empty() { return false; }
+            let left = Rc::new(std::cell::Cell::new(keys.len()));
+            for k in keys {
+                let (left, done) = (left.clone(), done.clone());
+                settled(&k, cx, move |_, cx| { left.set(left.get() - 1); if left.get() == 0 { done(cx); } });
+            }
+            true
+        }),
+        left: Rc::new(|cx| rd(cx, |s| s.me.as_ref().and_then(|m| save::quit_words(&s.lines.unsaved(&m.0))))),
     }
+}
+
+/// Before the client quits (the shell's one gate, which every way of
+/// quitting goes through): sends, waits 2 s at most, asks once. For the
+/// test driver; `then` quits.
+pub fn before_quit(cx: &mut App, then: impl Fn(&mut App) + 'static) {
+    crundi_shell::session::before_leaving(cx, "Quit without saving?", "Quit", then);
 }
 
 /// The client is quitting: the window is going and nothing more is drawn. What
 /// is not saved is sent, each page's line on a thread, for 2 s at most.
 fn quit_send(cx: &mut App) {
-    if rd(cx, |s| s.quit_anyway) { return; }
+    if crundi_shell::session::let_go(cx) { return; }
     let keys = hand_all(cx);
     let jobs = with(cx, |s| {
         let Some((_, api)) = s.me.clone() else { return vec![] };
@@ -1296,6 +1346,13 @@ fn quit_send(cx: &mut App) {
 /// A save from elsewhere: reload when nothing here is unsaved.
 fn remote_change(key: &str, info: &Value, cx: &mut App) {
     let me = with(cx, |s| s.client_id.clone());
+    // Restored elsewhere: the place comes back to life (A7).
+    if jstr(info, "action") == "restore" && jstr(info, "by") != me {
+        // (Called for each place: this one opens it again, with what it held.)
+        let id = s_id(info);
+        if with(cx, |s| ed_mut(s, key, |e| e.page_id == id).unwrap_or(false)) { open_editor(key, &id, false, cx); }
+        return;
+    }
     let reload = with(cx, |s| ed_mut(s, key, |e| {
         if s_id(info) != e.page_id || jstr(info, "by") == me || e.dirty { return None; }
         let gone = matches!(jstr(info, "action").as_str(), "delete" | "purge");
