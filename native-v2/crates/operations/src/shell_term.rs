@@ -32,8 +32,9 @@ use std::{cell::Cell as StdCell, collections::HashMap, rc::Rc, sync::atomic::{At
 
 /// xterm.js's scrollback in the web's shells (`scrollback: 5000`).
 pub const SCROLLBACK: usize = 5000;
-/// A row's height, of the text's size (xterm.js floors it to a whole pixel).
-const LINE: f32 = 1.2;
+/// A row's height, of the text's size: 17 at 13, as the web's shells have with
+/// JetBrains Mono (xterm.js takes the font's own height, to a whole pixel).
+const LINE: f32 = 1.32;
 /// How many lines a wheel's notch scrolls.
 const WHEEL: i32 = 3;
 /// Dim text (SGR 2), and the ground of what is chosen: at this share.
@@ -352,7 +353,8 @@ pub struct ShellScreen {
     _sub: Subscription,
 }
 
-/// The shell's area: the caret under the screen's words, both cached.
+/// The shell's area: the caret under the screen's words, both cached. The room
+/// round it is its owner's (4 over and 8 before in Docker, 4 round a PC's).
 pub struct ShellViews { pub screen: Entity<ShellScreen>, caret: Entity<ShellCaret> }
 
 pub fn views(state: &Entity<ShellTerm>, window: &mut Window, cx: &mut App) -> ShellViews {
@@ -373,9 +375,6 @@ impl ShellViews {
     pub fn focused(&self, window: &Window, cx: &App) -> bool { self.screen.read(cx).focus.is_focused(window) }
 }
 
-/// The room round the cells (docker.css `.dk-term`: 4 over, 8 before).
-fn pad() -> Point<Pixels> { point(T::S_2, T::S_1) }
-
 impl ShellScreen {
     fn new(state: Entity<ShellTerm>, cx: &mut Context<Self>) -> Self {
         let _sub = cx.observe(&state, |_, _, cx| cx.notify());
@@ -384,7 +383,7 @@ impl ShellScreen {
 
     /// The (row, column) under a point, the row the line's own place; and the screen on show.
     fn at(&self, p: Point<Pixels>, cx: &App) -> ((usize, usize), u64) {
-        let o = self.origin.get() + pad();
+        let o = self.origin.get();
         let (cw, ch) = (self.cell.0.max(1.), self.cell.1.max(1.));
         let t = self.state.read(cx);
         let row = ((f32::from(p.y - o.y).max(0.) / ch) as usize).min(t.term.rows.saturating_sub(1));
@@ -448,13 +447,12 @@ impl Render for ShellScreen {
         let grid = canvas(
             move |bounds, _, cx| {
                 origin.set(bounds.origin);
-                let p = pad();
-                let (bw, bh) = (f32::from(bounds.size.width - p.x), f32::from(bounds.size.height - p.y));
+                let (bw, bh) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
                 let (c, r) = ((bw / cw.max(1.)).floor().max(2.) as usize, (bh / ch.max(1.)).floor().max(1.) as usize);
                 cx.defer(move |cx| { let _ = state.update(cx, |t, cx| t.size(c, r, cx)); });
             },
             move |bounds, _, window, cx| {
-                let o = bounds.origin + pad();
+                let o = bounds.origin;
                 let at = |col: usize, r: usize| point(o.x + px(col as f32 * cw), o.y + px(r as f32 * ch));
                 let cells = |r: usize, col: usize, n: usize| Bounds { origin: at(col, r), size: size(px(n as f32 * cw), px(ch)) };
                 window.paint_layer(bounds, |window| {
@@ -534,7 +532,7 @@ impl Render for ShellCaret {
         let (cw, ch) = self.state.read(cx).cell.get();
         let focused = self.focus.is_focused(window);
         div().size_full().children(self.drawn.map(|(x, y)| {
-            let c = div().absolute().top(pad().y + px(y as f32 * ch)).left(pad().x + px(x as f32 * cw)).w(px(cw)).h(px(ch));
+            let c = div().absolute().top(px(y as f32 * ch)).left(px(x as f32 * cw)).w(px(cw)).h(px(ch));
             if focused { c.bg(T::accent()) } else { c.border_1().border_color(T::accent()) }
         }))
     }
