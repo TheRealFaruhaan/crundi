@@ -6,8 +6,11 @@
 //! save.rs decides how a page is saved (one line of saves for each page, which
 //! outlives its editor) and lines.rs carries it out; store.rs holds the state,
 //! list.rs the lists, page.rs the page being written, blocks.rs, keys.rs,
-//! select.rs and menus.rs what is done to it, driver.rs is for the tests;
-//! view.rs draws it all.
+//! select.rs and menus.rs what is done to it, driver.rs is for the tests.
+//! Drawn by: frame.rs (the tab, the page's bar), list_view.rs (the lists),
+//! place_view.rs (a page, a pane's chooser), block_view.rs, float_view.rs and
+//! rich.rs (a block, what floats over it, its words); sizes.rs has what no
+//! token says.
 //!
 //! One place shows a page: the tab (key "") or a workbench pane (its key,
 //! panel:notes:<n>). A page is open in one place at a time ("one page, one
@@ -22,21 +25,27 @@
 //! and a pane's picker are virtualised lists (only what is on screen is
 //! drawn), spliced for the blocks an edit touched.
 
+mod block_view;
 mod blocks;
 #[allow(dead_code)]
 pub mod doc;
 mod driver;
+mod float_view;
+mod frame;
 mod keys;
 mod lines;
 mod list;
+mod list_view;
 mod menus;
 mod page;
+mod place_view;
+mod rich;
 pub mod save;
 mod select;
+mod sizes;
 mod store;
 #[cfg(test)]
 mod tests;
-mod view;
 
 pub use driver::{state, test_ui};
 use {blocks::*, keys::*, lines::*, list::*, menus::*, page::*, select::*, store::*};
@@ -44,6 +53,7 @@ use {blocks::*, keys::*, lines::*, list::*, menus::*, page::*, select::*, store:
 use crate::util;
 use crundi_core::{api::{Api, ApiError}, live::Event};
 use crundi_shell::Stores;
+use crundi_theme::IconName;
 use crundi_widgets as w;
 use doc::{Block, Mark, Run};
 use gpui::*;
@@ -55,10 +65,9 @@ use std::{collections::{HashMap, HashSet}, rc::Rc, time::{Duration, Instant}};
 
 /// At start: the store, the workbench pane kind (panel:notes:<n>), the keys.
 pub fn init(cx: &mut App) {
-    let font = prefs::get("crundi_notes_font").parse::<i32>().ok().filter(|f| (11..=26).contains(f)).unwrap_or(FONT_BASE);
+    let font = prefs::get("crundi_notes_font").parse::<i32>().ok().filter(|f| (FONT_LO..=FONT_HI).contains(f)).unwrap_or(FONT_BASE);
     let st = cx.new(|_| {
         let mut s = S { client_id: doc::gen_id(), font, ready: true, ..Default::default() };
-        s.tab.view = "pages".into();
         s.places.push(place_new("", ""));
         s
     });
@@ -68,7 +77,7 @@ pub fn init(cx: &mut App) {
         chat: false,
         make: Rc::new(|key, _, window, cx| {
             watch_workbench(cx);
-            let v = view::place_view(key, window, cx);
+            let v = place_view::place_view(key, window, cx);
             let (v2, v3) = (v.clone(), v.clone());
             let k = key.to_string();
             let st = store(cx);
@@ -80,13 +89,21 @@ pub fn init(cx: &mut App) {
             }
         }),
         close: None,
-        zoom: None,
+        zoom: Some(Rc::new(|_, d, cx| set_font(d, cx))),
     });
+    // A pane's head: the way back to its pages while one is open; the text size is all notes'.
+    crundi_workbench::register_head(cx, "panel:notes", crundi_workbench::KindHead::new().icon(IconName::FileText)
+        .extra(|key, cx| {
+            let open = rd(cx, |s| idx(s, key).is_some_and(|i| s.places[i].page.is_some()));
+            crundi_workbench::HeadExtra { buttons: if open { vec![crundi_workbench::HeadButton::icon("notes-pages", IconName::Files, "Pages: open another page here")] } else { vec![] }, ..Default::default() }
+        })
+        .on_action(|key, what, _, cx| if what == "notes-pages" { switch_to_picker(key, cx); })
+        .size(|_, cx| Some(crundi_workbench::TextSize { now: rd(cx, |s| s.font), base: FONT_BASE, lo: FONT_LO, hi: FONT_HI })));
     // The editor's keys come before the text box's own.
     cx.intercept_keystrokes(|e, window, cx| {
-        let name = view::key_name(&e.keystroke);
+        let name = place_view::key_name(&e.keystroke);
         if name.is_empty() { return; }
-        if view::key(&name, window, cx) { cx.stop_propagation(); }
+        if place_view::key(&name, window, cx) { cx.stop_propagation(); }
     }).detach();
     // Leaving (a quit, his own sign-out) waits for the server and asks
     // first (B12: the shell's one gate).
@@ -107,16 +124,19 @@ fn watch_workbench(cx: &mut App) {
 
 /// The Notes tab's view (a layout: the bar, the list and the page, cached).
 pub fn tab(_: &Stores, window: &mut Window, cx: &mut App) -> AnyView {
-    view::tab_view(window, cx).into()
+    frame::tab_view(window, cx).into()
 }
 
 /// A Notes pane for the workbench ("+" and an empty pane's chip): a new
 /// key each time (panel:notes:<n>, one more than the highest).
 pub fn add_pane(cx: &mut App) {
-    let Some(wb) = crundi_workbench::workbench(cx) else { return };
-    let keys = wb.update(cx, |w, _| w.keys());
+    if let Some(key) = next_pane(cx) { crate::place(cx, &key); }
+}
+
+fn next_pane(cx: &mut App) -> Option<String> {
+    let keys = crundi_workbench::workbench(cx)?.update(cx, |w, _| w.keys());
     let n = keys.iter().filter_map(|k| k.strip_prefix("panel:notes:").and_then(|n| n.parse::<u32>().ok())).max().unwrap_or(0) + 1;
-    crate::place(cx, &format!("panel:notes:{n}"));
+    Some(format!("panel:notes:{n}"))
 }
 
 pub fn on_batch(_: &Stores, batch: &[Event], cx: &mut App) {
@@ -181,6 +201,7 @@ pub fn on_project(_: &Stores, alias: &str, cx: &mut App) {
     }
     if util::current_tab(cx) == "notes" { load_tab(cx); }
     with(cx, |s| s.tab_project = !alias.is_empty());
+    frame_changed(cx);
     render_all(cx);
 }
 
@@ -206,7 +227,8 @@ pub fn on_signed_out(_: &Stores, cx: &mut App) {
     with(cx, |s| {
         s.me = None;
         for p in s.places.iter_mut() { let k = p.key.clone(); *p = place_new(&k, ""); }
-        s.tab = Tab { view: "pages".into(), ..Default::default() };
+        let (wide, small) = (s.tab.wide, s.tab.small);
+        s.tab = Tab { wide, small, ..Default::default() };
         s.project.clear();
         s.drag = None;
     });

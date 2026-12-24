@@ -12,16 +12,17 @@ pub(super) fn place_at(at: &save::Key, cx: &App) -> Option<String> {
 
 /// The save state shown on the page, drawn only when it is another. More
 /// typed since is still being edited, not saved.
-pub(super) fn tell(at: &save::Key, state: &str, text: &str, tip: Option<&str>, cx: &mut App) {
+pub(super) fn tell(at: &save::Key, state: &str, text: &str, cx: &mut App) {
     let Some(k) = place_at(at, cx) else { return };
     let changed = with(cx, |s| ed_mut(s, &k, |e| {
         if e.dirty && state != "err" { return false; }
-        if let Some(t) = tip { e.save_tip = t.into(); }
-        let c = e.save_state != state || e.save_text != text;
+        // Trying again takes nothing away: why it was refused goes with the next answer.
+        let told = state != "busy" && e.refused.take().is_some();
+        let c = told || e.save_state != state || e.save_text != text;
         set_save(e, state, text);
         c
     }).unwrap_or(false));
-    if changed { render(&k, cx); }
+    if changed { render_state(&k, cx); }
 }
 
 /// One request to the server, on a background thread.
@@ -67,7 +68,7 @@ pub(super) fn pump(at: &save::Key, quiet: bool, cx: &mut App) {
         Some((api, body, s.client_id.clone()))
     });
     let Some((api, body, client)) = next else { waited(at, cx); return };
-    if !quiet { tell(at, "busy", "Saving…", None, cx); }
+    if !quiet { tell(at, "busy", "Saving…", cx); }
     let (tx, rx) = std::sync::mpsc::channel();
     with(cx, |s| s.flying.insert(at.clone(), rx));
     let at = at.clone();
@@ -91,16 +92,16 @@ pub(super) fn pump(at: &save::Key, quiet: bool, cx: &mut App) {
 pub(super) fn on_answer(at: &save::Key, a: save::Answer, cx: &mut App) {
     // What was typed up to now goes into the copy too, before theirs is shown.
     if rd(cx, |s| s.lines.get(at).is_some_and(|l| l.copies(&a))) { if let Some(k) = place_at(at, cx) { hand_over(&k, cx); } }
-    let (out, name) = with(cx, |s| { s.flying.remove(at); let l = s.lines.line(at); let o = l.answer(a); (o, l.held().map(|w| w.title.clone()).unwrap_or_default()) });
+    let (out, name, gone) = with(cx, |s| { s.flying.remove(at); let l = s.lines.line(at); let gone = l.gone(); let o = l.answer(a); (o, l.held().map(|w| w.title.clone()).unwrap_or_default(), gone) });
     let open = place_at(at, cx);
     match out {
         save::Out::More => { pump(at, false, cx); return; }
-        save::Out::Saved => tell(at, "ok", "Saved", Some("Saved just now"), cx),
-        save::Out::Offline => { tell(at, "err", "Offline \u{2014} will retry", None, cx); retry_later(at, cx); }
+        save::Out::Saved => tell(at, "ok", "Saved", cx),
+        save::Out::Offline => { tell(at, "err", "Offline, kept here", cx); retry_later(at, cx); }
         save::Out::Kept(e) => {
-            tell(at, "err", &e, None, cx);
-            if open.is_some() { toast_error(cx, &e); }
-            else { toast_error(cx, &format!("Could not save \u{201c}{}\u{201d}: {e}. What you wrote is kept: open the page to try again.", if name.is_empty() { "Untitled" } else { &name })); }
+            // On the page: why, over it, with Retry. Left: a toast.
+            if let Some(k) = &open { with(cx, |s| ed_mut(s, k, |ed| { set_save(ed, "err", "Not saved"); ed.refused = Some(e); })); render_state(k, cx); }
+            else { toast_error(cx, &format!("Could not save \u{201c}{}\u{201d}: {e}. What you wrote is kept: {}", named(&name), if gone { "it is tried again when the notes are read next" } else { "open the page to try again" })); }
         }
         // Someone else saved this page since it was read. Nothing is thrown
         // away: what was typed here is a page of its own by now, and only so
@@ -112,7 +113,7 @@ pub(super) fn on_answer(at: &save::Key, a: save::Answer, cx: &mut App) {
         // Deleted for good elsewhere (B4): the words are a page of their own,
         // shown where the old one was.
         save::Out::Rehomed { title, id } => {
-            toast_error(cx, &format!("This page was deleted elsewhere. What you wrote was saved as \u{201c}{}\u{201d}.", if title.is_empty() { "Untitled" } else { &title }));
+            toast_error(cx, &format!("This page was deleted elsewhere. What you wrote is a page again: \u{201c}{}\u{201d}.", named(&title)));
             if let Some(k) = &open { open_editor(k, &id, false, cx); }
             if rd(cx, |s| s.tab.project == at.project) { tab_reload(cx); }
         }
@@ -157,6 +158,14 @@ pub(super) fn retry_later(at: &save::Key, cx: &mut App) {
 pub(super) fn retry(at: &save::Key, cx: &mut App) {
     with(cx, |s| if let Some(l) = s.lines.get_mut(at) { l.again(); });
     pump(at, true, cx);
+}
+
+/// Retry over a page the server refused to save.
+pub(super) fn save_again(key: &str, cx: &mut App) {
+    hand_over(key, cx);
+    let Some(at) = with(cx, |s| ed_mut(s, key, |e| e.at.clone())) else { return };
+    with(cx, |s| if let Some(l) = s.lines.get_mut(&at) { l.again(); });
+    pump(&at, false, cx);
 }
 
 /// The server is back, or the page is: every line that waits for it tries

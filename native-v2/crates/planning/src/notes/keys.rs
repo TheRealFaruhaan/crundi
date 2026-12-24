@@ -34,8 +34,16 @@ pub(super) fn text_key(key: &str, id: &str, name: &str, anchor: i32, caret: i32,
     let (prev, next) = neighbours(key, id, cx);
     if b.kind == "code" {
         return match name {
-            "tab" => { let mut t = b.text.clone(); let (lo, hi) = (a.min(c).min(t.len()), a.max(c).min(t.len())); t.replace_range(lo..hi, "  "); set_text(key, id, t, cx); changed(key, cx); render(key, cx); request_focus(key, id, -1, -1, lo + 2, lo + 2, cx); true }
-            "shift-enter" => { let n = insert_after(key, Some(id), Block::new("p", ""), cx); focus_block(key, &n, At::Start, cx); true }
+            "tab" | "shift-tab" => {
+                if let Some(e) = doc::code_shift(&b.text, a.min(c), a.max(c), name == "shift-tab") {
+                    set_text(key, id, e.apply(&b.text), cx);
+                    changed(key, cx);
+                    render(key, cx);
+                    request_focus(key, id, -1, -1, e.sel.0, e.sel.1, cx);
+                }
+                true
+            }
+            "shift-enter" | "ctrl-enter" => { let n = insert_after(key, Some(id), Block::new("p", ""), cx); focus_block(key, &n, At::Start, cx); true }
             "backspace" if b.text.is_empty() => { convert(key, id, "p", false, None, cx); focus_block(key, id, At::Start, cx); true }
             "up" if first && collapsed => { if let Some(p) = prev { focus_block(key, &p.id, At::End, cx); true } else { false } }
             "down" if last && collapsed => {

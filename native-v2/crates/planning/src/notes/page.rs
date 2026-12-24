@@ -10,6 +10,8 @@ pub(super) fn ed_mut<R>(s: &mut S, key: &str, f: impl FnOnce(&mut Ed) -> R) -> O
     s.places[i].ed.as_mut().map(f)
 }
 
+pub(super) const NOT_LOADED: &str = "Could not load";
+
 pub(super) fn set_save(ed: &mut Ed, state: &str, text: &str) { ed.save_state = state.into(); ed.save_text = text.into(); }
 
 /// Page `id` of project `p`, for the person signed in.
@@ -29,7 +31,7 @@ pub(super) fn open_editor(key: &str, id: &str, focus: bool, cx: &mut App) {
         p.ed = Some(ed);
         // No editor before there is a page to type on.
         p.mode = "msg".into();
-        p.msg = "Loading…".into();
+        p.say = Say::Loading;
         p.fresh = focus;
         p.title_gen += 1;
         p.cur_id.clear();
@@ -39,7 +41,7 @@ pub(super) fn open_editor(key: &str, id: &str, focus: bool, cx: &mut App) {
     match held {
         Some(w) => {
             show_page(key, &json!({ "title": w.title, "blocks": w.blocks }), cx);
-            with(cx, |s| ed_mut(s, key, |e| { set_save(e, "busy", "Saving…"); e.save_tip.clear(); }));
+            with(cx, |s| ed_mut(s, key, |e| set_save(e, "busy", "Saving…")));
             pump(&at, false, cx);
             place_caret(key, cx);
         }
@@ -52,12 +54,12 @@ pub(super) fn drop_ed(key: &str, cx: &mut App) {
     with(cx, |s| if let Some(ed) = idx(s, key).and_then(|i| s.places[i].ed.take()) { s.lines.leave(&ed.at); });
 }
 
-/// No page here to type on: `msg` in its place.
-pub(super) fn no_page(key: &str, state: &str, msg: &str, cx: &mut App) {
+/// No page here to type on: `what` in its place.
+pub(super) fn no_page(key: &str, state: &str, what: Say, cx: &mut App) {
     close_float_of(key, cx);
     with(cx, |s| {
-        ed_mut(s, key, |ed| { ed.loaded = false; ed.dirty = false; ed.blocks.clear(); ed.sel = None; set_save(ed, "err", state); });
-        if let Some(i) = idx(s, key) { s.places[i].mode = "msg".into(); s.places[i].msg = msg.into(); }
+        ed_mut(s, key, |ed| { ed.loaded = false; ed.dirty = false; ed.blocks.clear(); ed.sel = None; ed.refused = None; set_save(ed, "err", state); });
+        say(s, key, "msg", what);
     });
     render(key, cx);
 }
@@ -65,7 +67,7 @@ pub(super) fn no_page(key: &str, state: &str, msg: &str, cx: &mut App) {
 pub(super) fn load_page(key: &str, cx: &mut App) {
     let Some((at, gen_n, first)) = with(cx, |s| ed_mut(s, key, |e| { e.load_gen += 1; if !e.loaded { set_save(e, "busy", "Loading…"); } (e.at.clone(), e.load_gen, !e.loaded) })) else { return };
     if first {
-        with(cx, |s| if let Some(i) = idx(s, key) { s.places[i].mode = "msg".into(); s.places[i].msg = "Loading…".into(); });
+        with(cx, |s| say(s, key, "msg", Say::Loading));
         render(key, cx);
     }
     let path = format!("/api/notes/page?project={}&id={}", enc(&at.project), enc(&at.page));
@@ -81,8 +83,7 @@ pub(super) fn on_loaded(key: &str, at: &save::Key, gen_n: u64, d: Value, cx: &mu
     if let Some(e) = d.get("__err").and_then(|e| e.as_str()) {
         // A page already here stays (and a toast says the read failed);
         // without one the place itself says it, once (B5).
-        // 4a: not_loaded, with Try again
-        if loaded { toast_error(cx, e); } else { no_page(key, NOT_LOADED, &format!("This page could not be loaded: {e}. Open it again to try again."), cx); }
+        if loaded { toast_error(cx, &format!("Could not read the page again: {}", crundi_core::reach::reason_of(e))); } else { no_page(key, NOT_LOADED, Say::NotLoaded(e.to_string()), cx); }
         return;
     }
     // A read that left before a save which is in by now (B3): older than
@@ -90,13 +91,13 @@ pub(super) fn on_loaded(key: &str, at: &save::Key, gen_n: u64, d: Value, cx: &mu
     if loaded && d["page"]["version"].as_i64().is_some_and(|v| rd(cx, |s| s.lines.get(at).is_some_and(|l| v < l.base()))) { return; }
     if !truthy(&d["ok"]) {
         let e = jstr(&d, "error");
-        no_page(key, if e.is_empty() { "Not found" } else { &e }, if e.is_empty() { "This page could not be opened." } else { &e }, cx);
+        no_page(key, if e.is_empty() { "Not found" } else { &e }, Say::Gone(if e.is_empty() { "This page could not be opened.".into() } else { e.clone() }), cx);
         // A pane whose page is gone goes back to its picker (onMissing).
         if !key.is_empty() { switch_to_picker(key, cx); }
         return;
     }
     let page = &d["page"];
-    if page.get("deleted").and_then(|x| x.as_bool()).unwrap_or(false) { no_page(key, "In the trash", IN_TRASH, cx); return; }
+    if page.get("deleted").and_then(|x| x.as_bool()).unwrap_or(false) { no_page(key, "In the trash", Say::Trashed, cx); return; }
     with(cx, |s| s.lines.line(at).loaded(page["version"].as_i64().unwrap_or(1)));
     show_page(key, page, cx);
     place_caret(key, cx);
@@ -111,12 +112,11 @@ pub(super) fn place_caret(key: &str, cx: &mut App) {
 pub(super) fn show_page(key: &str, page: &Value, cx: &mut App) {
     let title = jstr(page, "title");
     let blocks = doc::blocks_from(&page["blocks"]);
-    let updated = jstr(page, "updatedAt");
     with(cx, |s| {
         if let Some(i) = idx(s, key) {
             let p = &mut s.places[i];
             p.mode = "editor".into();
-            p.msg.clear();
+            p.say = Say::Nothing;
             p.title_gen += 1;
             if let Some(ed) = p.ed.as_mut() {
                 ed.title = title.clone();
@@ -124,8 +124,8 @@ pub(super) fn show_page(key: &str, page: &Value, cx: &mut App) {
                 ed.loaded = true;
                 ed.dirty = false;
                 ed.sel = None;
+                ed.refused = None;
                 set_save(ed, "ok", "Saved");
-                ed.save_tip = crundi_core::time::parse_iso(&updated).map(|t| format!("Last edited {}", doc::ago(now(), t))).unwrap_or_default();
             }
         }
     });
@@ -148,11 +148,14 @@ pub(super) fn changed(key: &str, cx: &mut App) {
     let gen_n = with(cx, |s| ed_mut(s, key, |e| {
         if !e.loaded { return None; }
         e.dirty = true;
-        set_save(e, "busy", "Editing…");
+        // (What was refused stays over the page until it is saved.)
+        let new = e.save_text != "Saving…";
+        set_save(e, "busy", "Saving…");
         e.save_gen += 1;
-        Some(e.save_gen)
+        Some((e.save_gen, new))
     }).flatten());
-    let Some(gen_n) = gen_n else { return };
+    let Some((gen_n, new)) = gen_n else { return };
+    if new { render_state(key, cx); }
     schedule_save(key, gen_n, 700, cx);
 }
 
@@ -212,7 +215,7 @@ pub(super) fn request_focus_sel(key: &str, id: &str, r: i32, c: i32, a: usize, b
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn focus_req(key: &str, id: &str, r: i32, c: i32, a: usize, b: usize, fmt: bool, cx: &mut App) {
-    with(cx, |s| if let Some(i) = idx(s, key) { let p = &mut s.places[i]; p.focus = (id.to_string(), r, c, a as i32, b as i32); p.focus_gen += 1; p.focus_fmt = fmt; });
+    with(cx, |s| if let Some(i) = idx(s, key) { let p = &mut s.places[i]; p.focus = (id.to_string(), r, c, a as i32, b as i32); p.focus_gen += 1; p.focus_fmt = fmt; if let Some(e) = p.ed.as_mut() { e.spot = Some((id.to_string(), r, c, a, b)); } });
     render(key, cx);
 }
 
@@ -248,6 +251,14 @@ pub(super) fn focus_block(key: &str, id: &str, at: At, cx: &mut App) {
 pub(super) fn focus_title(key: &str, cx: &mut App) {
     let n = with(cx, |s| ed_mut(s, key, |e| e.title.len()).unwrap_or(0));
     request_focus(key, "title", -1, -1, n, n, cx);
+}
+
+/// The whole page as Markdown, its title as the first heading.
+pub(super) fn page_md(key: &str, cx: &mut App) -> String {
+    with(cx, |s| ed_mut(s, key, |e| {
+        let (t, body) = (e.title.trim(), doc::to_markdown(&e.blocks));
+        if t.is_empty() { body } else { format!("# {t}\n\n{body}") }
+    })).unwrap_or_default()
 }
 
 pub(super) fn focus_first(key: &str, cx: &mut App) {

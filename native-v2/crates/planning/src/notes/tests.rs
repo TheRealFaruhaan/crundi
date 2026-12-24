@@ -3,7 +3,7 @@
 //! each as it happened. What the line of saves decides is tested in save.rs.
 
 // (No glob: gpui's own `test` would come with it.)
-use super::{attach, before_quit, trash_page, edited, on_pick, init, item_menu, jstr, menu_pick, on_batch, on_project, on_signed_in, on_signed_out, remote_change, tab_open, tail, title_edited, with, ed_mut, Event, Stores};
+use super::{attach, before_quit, block_menu_do, block_rows, edited, ed_mut, init, item_do, item_rows, jstr, list_err_words, nest, on_batch, on_pick, on_project, on_signed_in, on_signed_out, page_md, rd, remote_change, request_focus, restore, save_again, search, set_view, tab_list, tab_open, tab_reload, tail, title_edited, toggle_fold, trash_count, trash_page, when_of, with, Event, Say, Stores};
 use crundi_core::api::{Api, Tokens};
 use gpui::TestAppContext;
 use serde_json::{json, Value};
@@ -225,7 +225,7 @@ fn a_clash_shows_theirs_only_once_the_copy_is_there(cx: &mut TestAppContext) {
 fn the_trash_saves_first(cx: &mut TestAppContext) {
     let mut t = start(cx);
     t.typed("last words");
-    t.cx.update(|cx| { item_menu("p1", 0., 0., cx); menu_pick(0, cx); });
+    t.cx.update(|cx| { item_do("p1", "trash", cx); });
     t.run();
     t.wait(800);
     assert_eq!(t.has("one", "p1"), Some(is("Plan", "last words")));
@@ -406,4 +406,109 @@ fn before_quitting_it_sends_and_then_asks(cx: &mut TestAppContext) {
     // Nothing more comes of the 2 s.
     t.wait(2_500);
     assert_eq!(quit.get(), 2);
+}
+
+/// NT5, NT17: what the page's state says, and why a refused save was refused,
+/// until it is saved.
+#[gpui::test]
+fn the_state_says_what_a_save_came_to(cx: &mut TestAppContext) {
+    let mut t = start(cx);
+    let refused = |t: &mut T| t.cx.update(|cx| with(cx, |s| ed_mut(s, "", |e| e.refused.clone()).flatten()));
+    assert_eq!(t.state(), is("ok", "Saved"));
+    t.mode(Mode::Refuse);
+    t.typed("hello!");
+    assert_eq!(t.state(), is("busy", "Saving\u{2026}"), "at the first letter");
+    t.wait(800);
+    assert_eq!((t.state(), refused(&mut t)), (is("err", "Not saved"), Some("too large".into())));
+    // Typing on does not take the reason away; Retry sends all of it.
+    t.typed("hello!!");
+    assert_eq!(refused(&mut t), Some("too large".into()));
+    t.mode(Mode::Up);
+    t.cx.update(|cx| save_again("", cx));
+    t.run();
+    assert_eq!((t.state(), refused(&mut t)), (is("ok", "Saved"), None));
+    assert_eq!(t.has("one", "p1"), Some(is("Plan", "hello!!")));
+    t.mode(Mode::Down);
+    t.typed("away");
+    t.wait(800);
+    assert_eq!((t.state(), refused(&mut t)), (is("err", "Offline, kept here"), None));
+}
+
+/// NT4, NT13, NT7: the list's words, the trash by when each page went there,
+/// and a search that is gone in another view.
+#[gpui::test]
+fn the_lists_say_what_they_hold(cx: &mut TestAppContext) {
+    let mut t = start(cx);
+    let list = |t: &mut T| t.cx.update(|cx| rd(cx, |s| { let (i, b) = tab_list(s); (i.into_iter().map(|i| i.id).collect::<Vec<_>>(), b.map(|b| b.words())) }));
+    assert_eq!(list(&mut t), (vec!["p1".to_string(), "p2".into()], None));
+    t.cx.update(|cx| search("", " Barnacle ", cx));
+    assert_eq!(list(&mut t), (vec![], Some("Nothing matches \u{201c}Barnacle\u{201d}".into())));
+    t.cx.update(|cx| set_view("trash", cx));
+    assert_eq!(list(&mut t), (vec![], Some("The trash is empty".into())), "the search went with the view");
+    t.server_page("p1", |p| { p["deleted"] = json!(true); p["deletedAt"] = json!("2026-12-01T10:00:00Z"); });
+    t.server_page("p2", |p| { p["deleted"] = json!(true); p["deletedAt"] = json!("2026-12-03T10:00:00Z"); });
+    t.cx.update(tab_reload);
+    t.run();
+    assert_eq!(list(&mut t), (vec!["p2".to_string(), "p1".into()], None), "the newest first");
+    assert_eq!(t.cx.update(|cx| rd(cx, trash_count)), 2);
+    // Back out of it.
+    t.cx.update(|cx| restore("p1", cx));
+    assert!(t.cx.update(|cx| rd(cx, |s| tab_list(s).0[1].waits)), "its row waits for the answer");
+    t.run();
+    assert_eq!(list(&mut t), (vec!["p2".to_string()], None));
+    t.cx.update(|cx| set_view("pages", cx));
+    assert_eq!(list(&mut t).0, ["p1"]);
+    t.project("none");
+    assert_eq!(list(&mut t), (vec![], Some("No pages yet".into())));
+    assert_eq!(t.cx.update(|cx| with(cx, |s| s.places[0].say.clone())), Say::NoPages);
+    assert_eq!(list_err_words("", false), "");
+    assert_eq!(list_err_words("Not supported by this server", false), "This server does not support notes");
+}
+
+/// NT4: a time that stays true while the screen stands.
+#[test]
+fn when_a_page_was_changed() {
+    let at = |now: &str| when_of(&chrono::Utc, &json!("2026-12-20T14:05:30Z"), chrono::DateTime::parse_from_rfc3339(now).unwrap().timestamp_millis());
+    assert_eq!(at("2026-12-20T23:00:00Z"), "14:05");
+    assert_eq!(at("2026-12-22T01:00:00Z"), "20 Dec");
+    assert_eq!(when_of(&chrono::Utc, &Value::Null, 0), "");
+}
+
+/// NT4: a page open in a pane is not opened a second time, and its row says so.
+#[gpui::test]
+fn a_page_in_a_pane_is_greyed_in_the_list(cx: &mut TestAppContext) {
+    let mut t = start(cx);
+    t.cx.update(|cx| { attach("panel:notes:1", cx); on_pick("panel:notes:1", "p2", "Other", false, cx); });
+    t.run();
+    let busy = |t: &mut T, id: &str| t.cx.update(|cx| item_rows(id, cx).iter().filter(|r| r.off).map(|r| (r.id.clone(), r.desc.to_string())).collect::<Vec<_>>());
+    let why = "It is open in a workbench pane".to_string();
+    assert_eq!(busy(&mut t, "p2"), [("open".into(), why.clone()), ("pane".into(), why)]);
+    assert!(busy(&mut t, "p1").is_empty());
+}
+
+/// NT8, NT16: the block's menu is whole, and a greyed row says why; the copy of
+/// a block takes the caret; folding over the caret puts it on the parent.
+#[gpui::test]
+fn the_blocks_menu_and_the_caret(cx: &mut TestAppContext) {
+    let mut t = start(cx);
+    let id = |t: &mut T, i: usize| t.cx.update(|cx| with(cx, |s| ed_mut(s, "", |e| e.blocks[i].id.clone()).unwrap()));
+    let focus = |t: &mut T| t.cx.update(|cx| with(cx, |s| s.places[0].focus.clone()));
+    let first = id(&mut t, 0);
+    let rows = |t: &mut T, id: &str| { let id = id.to_string(); t.cx.update(move |cx| block_rows("", &id, cx)) };
+    let r = rows(&mut t, &first);
+    let ids: Vec<_> = r.iter().skip(1).filter(|r| !r.id.starts_with("to:")).map(|r| r.id.as_str()).collect();
+    assert_eq!(ids, ["up", "down", "in", "out", "dup", "copy", "send", "del"]);
+    assert_eq!(r[1].label.as_ref(), "Turn into heading 1");
+    assert_eq!(r.iter().filter(|r| r.off).map(|r| r.desc.to_string()).collect::<Vec<_>>(), ["Nothing above it to go under", "It is not nested", "This project has no chat open"]);
+    // Duplicate, with the caret after "he".
+    t.cx.update(|cx| { request_focus("", &first, -1, -1, 2, 2, cx); block_menu_do("", &first, "dup", cx); });
+    let copy = id(&mut t, 1);
+    assert_eq!(focus(&mut t), (copy.clone(), -1, -1, 2, 2));
+    // The copy under the first, the caret in it, and the first folded.
+    t.cx.update(|cx| { nest("", &copy, false, cx); super::focused("", &copy, -1, -1, cx); toggle_fold("", &first, cx); });
+    assert_eq!(focus(&mut t).0, first);
+    let n = t.cx.update(|cx| with(cx, |s| s.places[0].focus_gen));
+    t.cx.update(|cx| toggle_fold("", &first, cx));
+    assert_eq!(t.cx.update(|cx| with(cx, |s| s.places[0].focus_gen)), n, "opened: the caret stays");
+    assert_eq!(t.cx.update(|cx| page_md("", cx)), "# Plan\n\nhello\n\n  hello");
 }

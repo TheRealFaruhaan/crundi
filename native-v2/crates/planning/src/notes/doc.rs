@@ -890,6 +890,79 @@ pub fn slash_items(q: &str) -> Vec<&'static (&'static str, &'static str, &'stati
     TYPES.iter().filter(|t| q.is_empty() || t.2.to_lowercase().contains(&q) || t.0.starts_with(&q)).collect()
 }
 
+// ─── Writing code ───
+
+/// One change to a block's code: `text` in the place of `range`, and what is
+/// selected then (byte offsets).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CodeEdit { pub range: std::ops::Range<usize>, pub text: String, pub sel: (usize, usize) }
+
+impl CodeEdit {
+    pub fn apply(&self, code: &str) -> String { format!("{}{}{}", &code[..self.range.start], self.text, &code[self.range.end..]) }
+}
+
+const CODE_INDENT: &str = "  ";
+
+/// Tab and Shift+Tab: the lines the selection touches, one step in or out.
+/// None: nothing moves.
+pub fn code_shift(code: &str, lo: usize, hi: usize, out: bool) -> Option<CodeEdit> {
+    let (lo, hi) = (lo.min(code.len()), hi.min(code.len()));
+    let from = code[..lo].rfind('\n').map_or(0, |i| i + 1);
+    // (A line with only its start in the selection is not in it.)
+    let last = if hi > lo && code[..hi].ends_with('\n') { hi - 1 } else { hi };
+    let to = code[last..].find('\n').map_or(code.len(), |i| last + i);
+    let (mut text, mut a, mut b) = (String::new(), lo, hi);
+    let mut at = from;
+    for (k, line) in code[from..to].split('\n').enumerate() {
+        if k > 0 { text.push('\n'); }
+        if out {
+            let less = if line.starts_with('\t') { 1 } else { line.bytes().take(CODE_INDENT.len()).take_while(|c| *c == b' ').count() };
+            text.push_str(&line[less..]);
+            a -= less.min(lo.saturating_sub(at));
+            b -= less.min(hi.saturating_sub(at));
+        } else {
+            text.push_str(CODE_INDENT);
+            text.push_str(line);
+            if lo >= at { a += CODE_INDENT.len(); }
+            if hi >= at { b += CODE_INDENT.len(); }
+        }
+        at += line.len() + 1;
+    }
+    (text != code[from..to]).then_some(CodeEdit { range: from..to, text, sel: (a, b) })
+}
+
+fn closer(c: char) -> Option<char> { Some(match c { '(' => ')', '[' => ']', '{' => '}', '\'' | '"' | '`' => c, _ => return None }) }
+
+/// A bracket or quote typed into code: it comes with its other half, goes round
+/// what is selected, or steps over the other half that already stands there.
+/// None: it is typed as any letter.
+pub fn code_typed(code: &str, lo: usize, hi: usize, c: char) -> Option<CodeEdit> {
+    let (lo, hi) = (lo.min(code.len()), hi.min(code.len()));
+    let (before, after) = (code[..lo].chars().next_back(), code[hi..].chars().next());
+    let n = c.len_utf8();
+    let over = || Some(CodeEdit { range: lo..lo, text: String::new(), sel: (lo + n, lo + n) });
+    if let Some(close) = closer(c) {
+        if lo < hi { return Some(CodeEdit { range: lo..hi, text: format!("{c}{}{close}", &code[lo..hi]), sel: (lo + n, hi + n) }); }
+        let room = after.is_none_or(|a| a.is_whitespace() || ")]}:;>,".contains(a));
+        if close == c {
+            // Inside a word's own quote (it's) it stands alone; at the end of a string it is stepped over.
+            let line = &code[code[..lo].rfind('\n').map_or(0, |i| i + 1)..lo];
+            if after == Some(c) { return if line.matches(c).count() % 2 == 1 { over() } else { None }; }
+            if !room || before.is_some_and(|b| b.is_alphanumeric() || b == '_' || b == c) || line.matches(c).count() % 2 == 1 { return None; }
+        }
+        return room.then(|| CodeEdit { range: lo..lo, text: format!("{c}{close}"), sel: (lo + n, lo + n) });
+    }
+    let open = match c { ')' => '(', ']' => '[', '}' => '{', _ => return None };
+    // Another one would close nothing.
+    (lo == hi && after == Some(c) && code.matches(open).count() <= code.matches(c).count()).then(over).flatten()
+}
+
+/// Backspace between two halves with nothing in them takes both.
+pub fn code_unpair(code: &str, at: usize) -> Option<CodeEdit> {
+    let (b, a) = (code.get(..at)?.chars().next_back()?, code[at..].chars().next()?);
+    (closer(b) == Some(a)).then(|| CodeEdit { range: at - b.len_utf8()..at + a.len_utf8(), text: String::new(), sel: (at - b.len_utf8(), at - b.len_utf8()) })
+}
+
 // ─── Code languages (the web's CM.langs) ───
 
 pub const LANGS: &[(&str, &str)] = &[
@@ -1451,4 +1524,40 @@ mod tests {
 
     #[test]
     fn ids() { let a = gen_id(); assert_eq!(a.len(), 16); assert_ne!(a, gen_id()); }
+
+    #[test]
+    fn code_lines_go_in_and_out() {
+        let go = |code: &str, lo, hi, out| code_shift(code, lo, hi, out).map(|e| (e.apply(code), e.sel));
+        // The caret's line, wherever the caret is in it.
+        assert_eq!(go("a\nbc", 3, 3, false), Some(("a\n  bc".into(), (5, 5))));
+        assert_eq!(go("a\nbc", 2, 2, false), Some(("a\n  bc".into(), (4, 4))));
+        // Every line a selection touches; not one it only ends at the start of.
+        assert_eq!(go("a\nb\nc", 0, 3, false), Some(("  a\n  b\nc".into(), (2, 7))));
+        assert_eq!(go("a\nb\nc", 0, 2, false), Some(("  a\nb\nc".into(), (2, 4))));
+        assert_eq!(go("  a\n b\n\tc", 3, 8, true), Some(("a\nb\nc".into(), (1, 4))));
+        assert_eq!(go("    x", 1, 1, true), Some(("  x".into(), (0, 0))));
+        assert_eq!(go("x", 0, 1, true), None);
+        assert_eq!(go("", 0, 0, false), Some(("  ".into(), (2, 2))));
+    }
+
+    #[test]
+    fn code_brackets_close() {
+        let go = |code: &str, lo, hi, c| code_typed(code, lo, hi, c).map(|e| (e.apply(code), e.sel));
+        assert_eq!(go("f", 1, 1, '('), Some(("f()".into(), (2, 2))));
+        assert_eq!(go("a = ", 4, 4, '"'), Some(("a = \"\"".into(), (5, 5))));
+        // Round what is selected.
+        assert_eq!(go("a b", 2, 3, '['), Some(("a [b]".into(), (3, 4))));
+        assert_eq!(go("a b", 2, 3, '\''), Some(("a 'b'".into(), (3, 4))));
+        // Over the half that is there; not over one that closes nothing.
+        assert_eq!(go("f()", 2, 2, ')'), Some(("f()".into(), (3, 3))));
+        assert_eq!(go("f(()", 3, 3, ')'), None);
+        assert_eq!(go("\"a\"", 2, 2, '"'), Some(("\"a\"".into(), (3, 3))));
+        // Before a word, and in one, it stands alone.
+        assert_eq!(go("ab", 0, 0, '('), None);
+        assert_eq!(go("it", 2, 2, '\''), None);
+        assert_eq!(go("x", 1, 1, 'y'), None);
+        assert_eq!(code_unpair("f()", 2).map(|e| (e.apply("f()"), e.sel)), Some(("f".into(), (1, 1))));
+        assert_eq!(code_unpair("f(a)", 2), None);
+        assert_eq!(code_unpair("", 0), None);
+    }
 }

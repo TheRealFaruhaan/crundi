@@ -45,12 +45,15 @@ pub(crate) fn toggle_fold(key: &str, id: &str, cx: &mut App) {
         let i = e.blocks.iter().position(|b| b.id == id)?;
         if !doc::has_kids(&e.blocks, i) && !e.blocks[i].folded { return None; }
         e.blocks[i].folded = !e.blocks[i].folded;
-        // A selection or the caret inside what folds away goes.
         let hid = doc::hidden(&e.blocks);
+        // A selection in what folds away goes; the caret goes to the parent.
         if e.sel.as_ref().is_some_and(|(a, f)| e.blocks.iter().enumerate().any(|(k, b)| hid[k] && (&b.id == a || &b.id == f))) { e.sel = None; }
-        Some(())
+        Some(e.focus.as_ref().is_some_and(|f| e.blocks.iter().enumerate().any(|(k, b)| hid[k] && b.id == *f)))
     }).flatten());
-    if ok.is_some() { changed(key, cx); render(key, cx); }
+    let Some(caret) = ok else { return };
+    changed(key, cx);
+    render(key, cx);
+    if caret { close_float_of(key, cx); focus_block(key, id, At::End, cx); }
 }
 
 /// Block `id` with its children removed (the menu's Delete, Ctrl+Shift+K).
@@ -226,8 +229,8 @@ pub(crate) fn add_below(key: &str, id: &str, at: Option<(f32, f32)>, cx: &mut Ap
     // (the "+" sits in the margin, its width to the left of the words).
     let place = with(cx, |s| idx(s, key).map(|i| {
         let p = &s.places[i];
-        let bottom = p.boxes.iter().find(|b| b.0 == id).map(|b| b.1 + b.2).unwrap_or(p.page_box.1 + f32::from(crundi_theme::T::SP_48));
-        let x = match at { Some((x, _)) => x + f32::from(crundi_theme::T::SP_40), None => p.page_box.0 + f32::from(crundi_theme::T::SP_48) };
+        let bottom = p.boxes.iter().find(|b| b.0 == id).map(|b| b.1 + b.2).unwrap_or(p.page_box.1 + f32::from(sizes::GUTTER_X));
+        let x = p.plus.iter().find(|b| b.0 == id).map(|b| b.1 + f32::from(sizes::GUTTER_X - sizes::HANDLE / 2.)).or(at.map(|a| a.0)).unwrap_or(p.page_box.0 + f32::from(sizes::PAGE_PL));
         (x, bottom)
     }));
     let n = insert_below(key, id, Block::new("p", ""), cx);
@@ -255,7 +258,7 @@ pub(super) fn code_act(key: &str, id: &str, a: &str, x: f32, y: f32, cx: &mut Ap
         "lang" => {
             close_float(cx);
             with(cx, |s| { s.float = Some(Float::Lang { key: key.into(), id: id.into(), query: String::new() }); s.menu.query.clear(); s.menu.gen_n += 1; });
-            draw_lang(x - f32::from(crundi_theme::T::NOTES_MENU_W), y, cx);
+            draw_lang(x, y, cx);
         }
         _ => {}
     }
@@ -264,12 +267,10 @@ pub(super) fn code_act(key: &str, id: &str, a: &str, x: f32, y: f32, cx: &mut Ap
 pub(super) fn draw_lang(x: f32, y: f32, cx: &mut App) {
     let Some(Float::Lang { key, id, query }) = with(cx, |s| s.float.clone()) else { return };
     let cur = cur_block(&key, &id, cx).map(|b| doc::norm_lang(&b.lang)).unwrap_or_else(|| "plain".into());
-    let items = doc::lang_items(&query);
-    let act = items.iter().position(|l| l.0 == cur).unwrap_or(0) as i32;
-    let rows: Vec<Mi> = items.iter().map(|l| mi(l.0, "", l.1, "", l.0 == cur, false, false)).collect();
-    with(cx, |s| s.menu_ids = items.iter().map(|l| l.0.to_string()).collect());
+    let rows: Vec<Mi> = doc::lang_items(&query).iter().map(|l| Mi { id: l.0.into(), name: l.1.into(), d: String::new(), check: l.0 == cur }).collect();
+    let act = if query.is_empty() { rows.iter().position(|r| r.check).unwrap_or(0) as i32 } else { 0 };
     let (x, y) = if x < 0.0 { with(cx, |s| (s.menu.x, s.menu.y)) } else { (x, y) };
-    show_menu(x, y, "", rows, if query.is_empty() { act } else { 0 }, true, &query, "No such language", cx);
+    show_menu(x, y, "", rows, act, Some(&query), format!("Nothing matches \u{201c}{}\u{201d}", query.trim()), cx);
 }
 
 // ─── Tables ───

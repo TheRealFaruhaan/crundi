@@ -2,40 +2,42 @@
 //! format bar.
 
 use super::*;
+use crundi_theme::IconName as I;
 
-// ─── Menus ───
+// ─── The "/" menu and the languages (drawn here: float_view.rs) ───
 
-pub(super) fn mi(id: &str, k: &str, name: &str, d: &str, check: bool, danger: bool, sep: bool) -> Mi {
-    Mi { id: id.into(), k: k.into(), name: name.into(), d: d.into(), check, danger, sep }
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(super) fn show_menu(x: f32, y: f32, label: &str, items: Vec<Mi>, act: i32, query_on: bool, query: &str, empty: &str, cx: &mut App) {
+pub(super) fn show_menu(x: f32, y: f32, label: &str, items: Vec<Mi>, act: i32, query: Option<&str>, empty: String, cx: &mut App) {
     with(cx, |s| {
+        s.menu_ids = items.iter().map(|i| i.id.clone()).collect();
         let m = &mut s.menu;
         m.x = x;
         m.y = y;
         m.label = label.into();
         m.items = items;
         m.act = act;
-        if !query_on { m.query.clear(); } else if m.query != query { m.query = query.into(); }
-        if !m.query_on && query_on { m.gen_n += 1; }
-        m.query_on = query_on;
-        m.empty = empty.into();
+        m.query = query.unwrap_or("").into();
+        if !m.query_on && query.is_some() { m.gen_n += 1; }
+        m.query_on = query.is_some();
+        m.empty = empty;
         m.open = true;
     });
     render_float(cx);
 }
 
+/// Whatever floats over a page goes (a menu of the shared kind too).
 pub(super) fn close_float(cx: &mut App) {
-    let k = with(cx, |s| { s.menu.open = false; s.menu.query_on = false; s.fmt.open = false; s.fmt.link = false; s.float.take().map(|f| f.key().to_string()) });
-    if let Some(k) = k { render(&k, cx); }
+    let f = with(cx, |s| { s.menu.open = false; s.menu.query_on = false; s.fmt.open = false; s.fmt.link = false; s.float.take() });
+    let Some(f) = f else { return };
+    if matches!(f, Float::Block { .. }) { cx.defer(|cx| if let Some(w) = cx.active_window() { let _ = w.update(cx, |_, window, cx| w::menu_close(window, cx)); }); }
+    render(f.key(), cx);
 }
 
 pub(super) fn close_float_of(key: &str, cx: &mut App) {
     let mine = with(cx, |s| s.float.as_ref().is_some_and(|f| f.key() == key));
     if mine { close_float(cx); }
 }
+
+fn nothing(q: &str) -> String { format!("Nothing matches \u{201c}{q}\u{201d}") }
 
 /// The slash menu ("/" typed, or the + button): turn into, or add.
 pub(super) fn open_slash(key: &str, id: &str, start: Option<usize>, cx: &mut App) {
@@ -46,14 +48,12 @@ pub(super) fn open_slash(key: &str, id: &str, start: Option<usize>, cx: &mut App
 
 pub(super) fn draw_slash(cx: &mut App) {
     let Some(Float::Slash { query, .. }) = with(cx, |s| s.float.clone()) else { return };
-    let items = doc::slash_items(&query);
-    with(cx, |s| s.menu_ids = items.iter().map(|t| t.0.to_string()).collect());
-    let rows: Vec<Mi> = items.iter().map(|t| mi(t.0, t.1, t.2, t.3, false, false, false)).collect();
+    let rows: Vec<Mi> = doc::slash_items(&query).iter().map(|t| Mi { id: t.0.into(), name: t.2.into(), d: t.3.into(), check: false }).collect();
     let label = if query.is_empty() { "Turn this into, or add".to_string() } else { format!("Blocks matching \u{201c}{query}\u{201d}") };
     let (x, y) = with(cx, |s| s.caret_xy);
-    let line = f32::from(crundi_theme::T::TEXT_15) * rd(cx, scale_of);
-    let act = with(cx, |s| s.menu.act).clamp(0, (rows.len() as i32 - 1).max(0));
-    show_menu(x, y + line * 1.6 + 6.0, &label, rows, if items.is_empty() { -1 } else { act }, false, "", "No such block", cx);
+    let line = f32::from(sizes::TEXT) * sizes::LH_TEXT * rd(cx, scale_of);
+    let act = with(cx, |s| s.menu.act).min(rows.len() as i32 - 1);
+    show_menu(x, y + line + sizes::MENU_GAP, &label, rows, act, None, nothing(&query), cx);
 }
 
 pub(super) fn choose_slash(t: &str, cx: &mut App) {
@@ -78,19 +78,115 @@ pub(super) fn choose_slash(t: &str, cx: &mut App) {
     else { focus_block(&key, &target, if t == "table" { At::Start } else { At::End }, cx); }
 }
 
-/// The grip's menu: Turn into, Move up, Move down, Duplicate, Delete.
-pub(super) fn block_menu(key: &str, id: &str, x: f32, y: f32, cx: &mut App) {
+// ─── The block's menu, the page's, a row's (the shared menu) ───
+
+/// The icon of a kind of block in a menu (the kit's set has none for a
+/// heading, a numbered list, a quote or a table: the nearest it has).
+fn kind_icon(t: &str) -> I {
+    match t { "todo" => I::SquareCheck, "bullet" | "number" => I::List, "quote" => I::ChevronRight, "code" => I::CodeXml, "table" => I::Rows2, "divider" => I::Minus, _ => I::Type }
+}
+
+/// The project's chats, for "Send to a chat": each one's id and name.
+fn chats(p: &str, cx: &App) -> Vec<(String, String)> {
+    let panes = |t: &&Value| match jstr(t, "kind").as_str() { "ui" => true, "parked" => t.get("paneKind").and_then(|k| k.as_str()).unwrap_or("ui") == "ui", _ => false };
+    crundi_shell::stores(cx).projects.read(cx).terminals.iter().filter(panes).filter(|t| jstr(t, "project").eq_ignore_ascii_case(p))
+        .map(|t| (jstr(t, "id"), { let n = jstr(t, "title"); if n.trim().is_empty() { "Chat".into() } else { n } })).collect()
+}
+
+/// What can be done with a block, from its grip.
+pub(super) fn block_rows(key: &str, id: &str, cx: &mut App) -> Vec<w::MenuRow> {
+    use w::MenuRow as M;
+    let Some(b) = cur_block(key, id, cx) else { return vec![] };
+    let ctrl = |k: &str| format!("{}+{k}", if cfg!(target_os = "macos") { "Cmd" } else { "Ctrl" });
+    let mut rows = vec![M::title("Block")];
+    for t in doc::TYPES.iter().filter(|t| t.0 != b.kind) {
+        let mut name = t.2.to_string();
+        name[..1].make_ascii_lowercase();
+        rows.push(M::item(format!("to:{}", t.0), format!("Turn into {name}")).icon(kind_icon(t.0)));
+    }
+    rows.push(M::item("up", "Move up").icon(I::ArrowUp).key("Alt+\u{2191}").sep());
+    rows.push(M::item("down", "Move down").icon(I::ArrowDown).key("Alt+\u{2193}"));
+    if doc::nesty(&b.kind) {
+        // (Tried on a copy: a greyed one says why.)
+        let can_in = with(cx, |s| ed_mut(s, key, |e| { let mut bs = e.blocks.clone(); bs.iter().position(|x| x.id == id).is_some_and(|i| doc::nest_at(&mut bs, i, false)) }).unwrap_or(false));
+        let (inn, out) = (M::item("in", "Indent").icon(I::ChevronRight).key("Tab"), M::item("out", "Outdent").icon(I::ChevronLeft).key("Shift+Tab"));
+        rows.push(if can_in { inn } else { w::cannot(inn, "Nothing above it to go under") });
+        rows.push(if b.level > 0 { out } else { w::cannot(out, "It is not nested") });
+    }
+    rows.push(M::item("dup", "Duplicate").icon(I::Copy).key(ctrl("D")));
+    rows.push(M::item("copy", "Copy as Markdown").icon(I::Clipboard));
+    let p = rd(cx, |s| if key.is_empty() { s.tab.project.clone() } else { idx(s, key).map(|i| s.places[i].project.clone()).unwrap_or_default() });
+    let (send, list) = (M::item("send", "Send to a chat").icon(I::Send), chats(&p, cx));
+    rows.push(if list.is_empty() { w::cannot(send, "This project has no chat open") } else {
+        send.more(std::iter::once(M::title("Send to a chat")).chain(list.into_iter().map(|(id, name)| M::item(format!("chat:{id}"), name).icon(I::MessageSquare))).collect())
+    });
+    rows.push(M::item("del", "Delete").icon(I::Trash).danger().key(ctrl("Shift+K")).sep());
+    rows
+}
+
+/// The grip's menu. Its block's handles stay while it is open.
+pub(super) fn block_menu(key: &str, id: &str, at: w::Placement, keyboard: bool, cx: &mut App) {
     close_float(cx);
-    let Some(b) = cur_block(key, id, cx) else { return };
-    let mut items = vec![];
-    let mut ids = vec![];
-    for t in doc::TYPES.iter().filter(|t| t.0 != b.kind) { items.push(mi(t.0, t.1, t.2, "", false, false, false)); ids.push(format!("to:{}", t.0)); }
-    items.push(mi("up", "\u{2191}", "Move up", "", false, false, true)); ids.push("up".into());
-    items.push(mi("down", "\u{2193}", "Move down", "", false, false, false)); ids.push("down".into());
-    items.push(mi("dup", "\u{2398}", "Duplicate", "", false, false, false)); ids.push("dup".into());
-    items.push(mi("del", "\u{2715}", "Delete", "", false, true, false)); ids.push("del".into());
-    with(cx, |s| { s.float = Some(Float::Block { key: key.into(), id: id.into() }); s.menu_ids = ids; });
-    show_menu(x, y, "Turn into", items, -1, false, "", "", cx);
+    let rows = block_rows(key, id, cx);
+    if rows.is_empty() { return; }
+    let (k, i) = (key.to_string(), id.to_string());
+    with(cx, |s| s.float = Some(Float::Block { key: k.clone(), id: i.clone() }));
+    render(key, cx);
+    let (kc, ic) = (k.clone(), i.clone());
+    // (After what closed the last menu, which is on its way.)
+    cx.defer(move |cx| w::open_menu(cx, at, rows, w::MenuOpts { keyboard, closed: Some(Rc::new(move |_, cx| {
+        if with(cx, |s| s.float.take_if(|f| matches!(f, Float::Block { key, id } if *key == kc && *id == ic)).is_some()) { render(&kc, cx); }
+    })), ..Default::default() }, move |what, window, cx| match what.strip_prefix("chat:") {
+        Some(chat) => send_block(&k, &i, chat, window, cx),
+        None => block_menu_do(&k, &i, &what, cx),
+    }));
+}
+
+/// The block (its children with it) as Markdown into a chat's message box: the
+/// workbench shows that chat, and nothing is sent.
+fn send_block(key: &str, id: &str, chat: &str, window: &mut Window, cx: &mut App) {
+    let Some((_, _, md)) = drag_what(key, id, cx) else { return };
+    let pane = format!("live:{chat}");
+    crate::place(cx, &pane);
+    let stores = crundi_shell::stores(cx);
+    stores.nav.update(cx, |n, cx| n.show_tab("workbench", cx));
+    if let Some(wb) = crundi_workbench::workbench(cx) { wb.update(cx, |w, cx| w.focus_key(&pane, cx)); }
+    // (A chat that was not on the workbench is made by its first frame there.)
+    window.on_next_frame(move |window, cx| if !crundi_chat::send_to_chat(&md, None, window, cx) { copy(&md, cx); toast_error(cx, "That chat is not here. The block was copied instead."); });
+}
+
+/// What can be done with the page on show, from its bar.
+pub(super) fn page_rows(cx: &App) -> Vec<w::MenuRow> {
+    use w::MenuRow as M;
+    let Some((title, small)) = rd(cx, |s| idx(s, "").and_then(|i| s.places[i].ed.as_ref()).map(|e| (named(&e.title), s.tab.small))) else { return vec![] };
+    let mut rows = vec![M::title(title), M::item("copy", "Copy as Markdown").icon(I::Clipboard)];
+    // (Its bar has no room for the text size.)
+    if small { rows.push(M::item("smaller", "Smaller text").icon(I::Minus).sep()); rows.push(M::item("larger", "Larger text").icon(I::Plus)); }
+    rows.push(M::item("reset", "Reset text size").icon(I::RotateCcw));
+    rows.push(M::item("trash", "Move to trash").icon(I::Trash).danger().sep());
+    rows
+}
+
+pub(super) fn page_do(what: &str, cx: &mut App) {
+    match what {
+        "copy" => { let md = page_md("", cx); copy_md(&md, cx); }
+        "smaller" | "larger" | "reset" => set_font(match what { "smaller" => -1, "larger" => 1, _ => 0 }, cx),
+        "trash" => if let Some((p, id)) = rd(cx, |s| s.tab.current.clone().map(|c| (s.tab.project.clone(), c))) { trash_page(&p, &id, cx); },
+        _ => {}
+    }
+}
+
+pub(super) fn page_menu(at: w::Placement, keyboard: bool, cx: &mut App) {
+    let rows = page_rows(cx);
+    if rows.is_empty() { return; }
+    close_float(cx);
+    w::open_menu(cx, at, rows, w::MenuOpts { keyboard, opener: Some("nt-more".into()), ..Default::default() }, |what, _, cx| page_do(&what, cx));
+}
+
+/// A row's "…" in the tab's list.
+pub(super) fn page_row_menu(it: &Item) -> w::RowMenu {
+    let (a, b) = (it.id.clone(), it.id.clone());
+    w::row_menu(ElementId::Name(format!("nt-row-{}", it.id).into()), &it.title, move |cx| item_rows(&a, cx), move |what, _, cx| item_do(&b, &what, cx)).tip(format!("More for {}", it.title))
 }
 
 pub(super) fn block_menu_do(key: &str, id: &str, what: &str, cx: &mut App) {
@@ -100,10 +196,15 @@ pub(super) fn block_menu_do(key: &str, id: &str, what: &str, cx: &mut App) {
             // With its children (doc::move_unit).
             if let Some(i) = pos_of(key, id, cx) { move_range(key, i, i, what == "up", cx); }
         }
+        "in" | "out" => { nest(key, id, what == "out", cx); focus_block(key, id, At::End, cx); }
         "dup" => {
+            // The caret goes into the copy, where it was in the block.
+            let spot = with(cx, |s| ed_mut(s, key, |e| e.spot.clone()).flatten()).filter(|s| s.0 == id);
             let Some(i) = pos_of(key, id, cx) else { return };
-            if let Some(n) = dup_range(key, i, i, cx).first() { focus_block(key, n, At::End, cx); }
+            let Some(n) = dup_range(key, i, i, cx).into_iter().next() else { return };
+            match spot { Some((_, r, c, a, b)) => request_focus(key, &n, r, c, a, b, cx), None => focus_block(key, &n, At::End, cx) }
         }
+        "copy" => if let Some((_, _, md)) = drag_what(key, id, cx) { copy_md(&md, cx); },
         "del" => {
             let (prev, next) = with(cx, |s| ed_mut(s, key, |e| {
                 // Focus goes to the block shown above, or the one after its children.
@@ -120,24 +221,15 @@ pub(super) fn block_menu_do(key: &str, id: &str, what: &str, cx: &mut App) {
     }
 }
 
-pub(super) fn menu_pick(i: i32, cx: &mut App) {
-    let f = with(cx, |s| s.float.clone());
-    let id = with(cx, |s| s.menu_ids.get(i.max(0) as usize).cloned());
-    let Some(id) = id else { return };
-    match f {
+/// Row `i` of the "/" menu or the languages.
+pub(super) fn float_pick(i: i32, cx: &mut App) {
+    let Some(id) = with(cx, |s| s.menu_ids.get(i.max(0) as usize).cloned()) else { return };
+    match with(cx, |s| s.float.clone()) {
         Some(Float::Slash { .. }) => choose_slash(&id, cx),
-        Some(Float::Block { key, id: bid }) => { close_float(cx); block_menu_do(&key, &bid, &id, cx); }
         Some(Float::Lang { key, id: bid, .. }) => {
             close_float(cx);
             edit_block(&key, &bid, cx, |b| b.lang = if id == "plain" { String::new() } else { id.clone() });
             focus_block(&key, &bid, At::End, cx);
-        }
-        Some(Float::Item { id: pid }) => {
-            close_float(cx);
-            if id == "trash" {
-                let p = rd(cx, |s| s.tab.project.clone());
-                trash_page(&p, &pid, cx);
-            }
         }
         _ => close_float(cx),
     }
@@ -156,7 +248,7 @@ pub(super) fn menu_key(name: &str, cx: &mut App) -> bool {
     match name {
         "down" => { with(cx, |s| s.menu.act = (act + 1).min(n - 1).max(0)); render_float(cx); true }
         "up" => { with(cx, |s| s.menu.act = (act - 1).max(0)); render_float(cx); true }
-        "enter" | "tab" => { if n > 0 { menu_pick(act.max(0), cx); } true }
+        "enter" | "tab" => { if n > 0 { float_pick(act.max(0), cx); } true }
         "escape" => {
             let f = with(cx, |s| s.float.clone());
             close_float(cx);
@@ -170,12 +262,13 @@ pub(super) fn menu_key(name: &str, cx: &mut App) -> bool {
 // ─── The format bar ───
 
 /// The caret or selection moved in a block (x, y: the caret, window px).
-#[allow(clippy::too_many_arguments)]
 /// `span`: the selection's start (x, y) and its end's x, when laid out.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn sel_moved(key: &str, id: &str, a: i32, c: i32, x: f32, y: f32, span: Option<(f32, f32, f32)>, cx: &mut App) {
     with(cx, |s| s.caret_xy = (x, y));
     let (a, c) = (a.max(0) as usize, c.max(0) as usize);
     let (r, cc) = with(cx, |s| ed_mut(s, key, |e| if cur_block_kind(e, id) == "table" { (e.cell.0 as i32, e.cell.1 as i32) } else { (-1, -1) }).unwrap_or((-1, -1)));
+    with(cx, |s| ed_mut(s, key, |e| e.spot = Some((id.to_string(), r, cc, a, c))));
     let kind = cur_block(key, id, cx).map(|b| b.kind).unwrap_or_default();
     if kind == "code" { return; }
     let fl = with(cx, |s| s.float.clone());
