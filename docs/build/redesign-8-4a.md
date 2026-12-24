@@ -462,6 +462,8 @@ Found by reading both sides. Each is closed in the section named; UAT ticks the 
 | 15 | Files: a file too large or not text shows an empty editor or an error toast | 12 |
 | 16 | "Uppercase" heads, old colours, buttons of their own in all four | DS |
 
+**From the web's last fault round (24 Dec), the PC client does the same.** Opening a run from anywhere over an editor with unsaved changes asks the leave question first; Stay keeps the editor. Export, Duplicate and Start save first; when the save is refused they say "Not exported", "Not copied" or "Not started" and the reason. A trigger whose factory is gone says "No longer there" and Save asks for another. A call that never reached the server says "The server cannot be reached. Check the connection and try again.", never the raw error (once, in core's `api`). For delivery 3's widgets: a tab, a fold or a calendar day kept in the store that was not saved says "Not saved: <reason>" with Retry; a field left with nothing typed sends nothing and shows what the store holds (job O's I17, I27).
+
 ## 14. What the PC client has and keeps
 
 - **Everywhere**: a card, subtask, changed file or folder row dragged onto a chat, a terminal or a note; the pane's own drop marks; every driver action and `rendered()` counter (renamed ones keep their old name until the suites are moved).
