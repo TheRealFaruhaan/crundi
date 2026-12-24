@@ -248,7 +248,8 @@ impl Render for Shell {
         let body = self.body(&tab, window, cx);
         let project = div().flex().flex_col().flex_1().min_w_0().min_h_0()
             .child(self.bar.clone().cached(StyleRefinement::default().w_full().h(T::SHL_TABS).flex_none()))
-            .child(crate::notices::strip(cx).cached(StyleRefinement::default().w_full().flex_none()))
+            // Not cached: a cached view is laid out at the style it is given, and the strip is as high as its notice, or nothing.
+            .child(crate::notices::strip(cx))
             .child(div().flex().flex_col().flex_1().min_h_0().child(body));
         let drawer = self.drawer.clone().filter(|_| drawer_open);
         let left = drawer.as_ref().is_some_and(|d| d.left);

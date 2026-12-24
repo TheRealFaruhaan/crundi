@@ -425,7 +425,16 @@ pub fn approvals_button(cx: &App) -> Option<AnyElement> {
     let (k, open) = rd(cx, |st| (st.items.len(), st.appr_open));
     if k == 0 { return None; }
     let tip = format!("{k} waiting on you");
-    Some(w::icon_count_toned("approvals-btn", IconName::Shield, k, tip, open, Some(T::warn())).on_click(|_, _, cx| appr_toggle(cx)).into_any_element())
+    // Where it is, for the panel under it (the web's getBoundingClientRect).
+    let at = canvas(|b, _, _| APPR_AT.with(|a| a.set(Some(b))), |_, _, _, _| {}).absolute().top_0().left_0().size_full();
+    Some(div().relative().flex_none()
+        .child(w::icon_count_toned("approvals-btn", IconName::Shield, k, tip, open, Some(T::warn())).on_click(|_, _, cx| appr_toggle(cx)))
+        .child(at).into_any_element())
+}
+
+thread_local! {
+    /// The button's place where it was last drawn.
+    static APPR_AT: std::cell::Cell<Option<Bounds<Pixels>>> = const { std::cell::Cell::new(None) };
 }
 
 /// The panel of things waiting on you (.shl-appr-panel): a dialog under its
@@ -469,7 +478,12 @@ pub fn approvals_panel(window: &mut Window, cx: &mut App) -> Option<AnyElement> 
                 .when(code, |d| d.font_family(T::MONO)).text_size(T::TX_META).line_height(relative(T::LH)).text_color(T::t2()).child(detail)))
             .child(acts));
     }
-    let panel = div().id("appr-panel").occlude().absolute().top(T::TOPBAR_H - T::S_1).right(T::S_2).w(pw)
+    // Under its button: 4 below it, its right edge at the button's, 8 from the window's at least (shlApprOpen).
+    let (top, right) = match APPR_AT.with(|a| a.get()) {
+        Some(b) => (b.bottom() + T::S_1, (vp.width - b.right()).max(T::S_2)),
+        None => (T::TOPBAR_H - T::S_1, T::S_2),
+    };
+    let panel = div().id("appr-panel").occlude().absolute().top(top).right(right).w(pw)
         .rounded(T::R_PANEL).border_1().border_color(T::line_2()).bg(T::bg2()).shadow(T::shadow_float()).overflow_hidden()
         .child(col);
     Some(deferred(anchored().position(point(px(0.), px(0.))).child(div().w(vp.width).h(vp.height).child(panel))).with_priority(2).into_any_element())

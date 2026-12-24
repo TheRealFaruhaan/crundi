@@ -96,6 +96,13 @@ const STATES = [
   }, () => ui('notice-update', '{}')]),
   // Too old for the server: every call refused (426), the cover over everything. Last: it stays.
   ['too-old', 'old', () => until('the cover', (s) => !!s.notices?.outdated, 20000), null],
+  // The same with a packaged client's updater that found the version: Install update, Check for update.
+  ['too-old-update', 'old', async () => {
+    await until('the cover', (s) => !!s.notices?.outdated, 20000);
+    await ui('notice-update', JSON.stringify({ packaged: true, checking: true }));
+    await ui('notice-update', JSON.stringify({ packaged: true, available: true, version: '1.23.1', channel: 'production' }));
+    await until('the update found', (s) => (s.notices?.outdated?.buttons || []).includes('install'), 5000);
+  }, null],
 ];
 
 for (const [name, sc, how, undo, keep] of STATES) {

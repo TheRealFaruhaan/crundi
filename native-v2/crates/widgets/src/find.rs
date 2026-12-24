@@ -226,6 +226,14 @@ pub fn find(want: &str, window: &Window) -> Option<Bounds<Pixels>> {
     best(want, live.iter().map(|m| Found { text: m.text.to_string(), label: m.label, bounds: m.seen.get().intersect(&win) }), window.viewport_size())
 }
 
+/// Where the marked controls on screen are (window coordinates, as last laid
+/// out), for what must not cover them (the toast's place).
+pub fn controls(window: &Window) -> Vec<Bounds<Pixels>> {
+    let win = Bounds::new(Point::default(), window.viewport_size());
+    MARKS.with(|v| v.borrow().0.iter().filter_map(|w| w.upgrade()).map(|m| m.seen.get().intersect(&win))
+        .filter(|b| b.size.width >= px(2.) && b.size.height >= px(2.)).collect())
+}
+
 /// How many marks are on screen (the driver's count).
 pub fn live() -> usize { MARKS.with(|v| v.borrow().0.iter().filter(|w| w.strong_count() > 0).count()) }
 
