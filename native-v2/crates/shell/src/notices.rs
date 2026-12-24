@@ -40,6 +40,12 @@ fn state(cx: &mut App) -> Entity<NoteState> {
     if let Some(h) = cx.try_global::<StateHandle>() { return h.0.clone(); }
     let e = cx.new(|_| NoteState::default());
     cx.set_global(StateHandle(e.clone()));
+    e
+}
+
+/// A refusal is heard from now on (once, as the window's cover is made: the
+/// hook is the process's, and each test has an app of its own).
+fn listen(e: &Entity<NoteState>, cx: &mut App) {
     // The first refusal, from whatever thread saw it: to the window once.
     let (tx, mut rx) = futures::channel::mpsc::unbounded::<()>();
     crundi_core::outdated::on_seen(move || { let _ = tx.unbounded_send(()); });
@@ -58,7 +64,6 @@ fn state(cx: &mut App) -> Entity<NoteState> {
         let pair = crundi_core::outdated::versions(&body, &crate::lifecycle::version());
         e.update(cx, |s, cx| { s.outdated = Some(pair); look(s, cx); });
     }
-    e
 }
 
 /// The cover's look for an update (its `look`): asked of the updater quietly.
@@ -159,6 +164,7 @@ impl Global for NoticesHandle {}
 pub fn layer(cx: &mut App) -> AnyView {
     if let Some(h) = cx.try_global::<NoticesHandle>() { return h.0.clone().into(); }
     let st = state(cx);
+    listen(&st, cx);
     let e = cx.new(|cx| Notices { _sub: cx.observe(&st, |_, _, cx| cx.notify()), st });
     cx.set_global(NoticesHandle(e.clone()));
     e.into()
