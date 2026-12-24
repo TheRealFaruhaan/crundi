@@ -80,7 +80,7 @@ await T.until('Esc goes back to the tree', (s) => !P(s).over && P(s).view === 't
 
 // ─── The canvas ───
 await panel('canvas');
-await T.until('Canvas draws the run\'s graph, following', (s) => P(s).view === 'canvas' && P(s).shown?.canvas);
+await T.until('Canvas draws the run\'s graph, fitted to the panel, following', (s) => P(s).view === 'canvas' && P(s).shown?.canvas?.follow && P(s).shown.canvas.zoom > 0 && P(s).shown.canvas.cards >= 5);
 const none = (await run(made.site)).view.tree.find((r) => r.target?.nodeId && !r.target?.chatId && r.kind !== 'ask');
 await panel('tree');
 await T.until('Tree is back, the canvas let go', (s) => P(s).view === 'tree' && !P(s).shown?.canvas);
