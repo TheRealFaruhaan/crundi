@@ -21,6 +21,8 @@ crundi-workbench.workspace = true
 crundi-workspace.workspace = true
 # The warm browser and the host's idle floor (panels/prefs.rs, 93a92872).
 crundi-webview.workspace = true
+# The native widgets drawn by the host (panels/host.rs, cloud job AL).
+crundi-native-widgets.workspace = true
 rfd.workspace = true
 open.workspace = true
 base64.workspace = true

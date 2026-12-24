@@ -37,6 +37,7 @@
 
 mod chip;
 mod frame;
+pub mod host;
 pub mod prefs;
 mod tab;
 mod view;

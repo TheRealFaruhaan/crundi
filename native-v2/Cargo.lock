@@ -2008,6 +2008,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "crundi-core",
+ "crundi-native-widgets",
  "crundi-shell",
  "crundi-testkit",
  "crundi-theme",
