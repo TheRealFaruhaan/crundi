@@ -40,6 +40,7 @@ pub const SECTIONS: &[(&str, &str, &str)] = &[
     ("rowmenu", "A row's menu", ""),
     ("live", "Time that counts, and asking again", ""),
     ("leaving", "A form with changes in it", ""),
+    ("pin", "PIN pad", ""),
 ];
 
 /// Those with something moving while they show: a live dot, a count.
@@ -66,6 +67,8 @@ pub(super) struct Parts {
     figs: [Entity<w::Figure>; 2], step: usize, watch: Option<w::Watch>, asked: usize, since: i64,
     keep: [Entity<w::InputState>; 2], warm: bool, ends: Entity<DatePickerState>,
     row: FocusHandle, search: [Entity<w::BarSearch>; 2], near: Pixels, last: usize, moving: Entity<w::ZoomView>, jobs: usize,
+    /// The PIN pads: typed in, refused, dead, the visible lock's strip, the kid screen's; the last takes any PIN.
+    pins: [Entity<w::PinPad>; 5],
 }
 
 const W400: Pixels = px(400.);
@@ -180,7 +183,13 @@ impl Parts {
             let kind = match i % 23 { 7 => w::LineKind::Bad, 11 => w::LineKind::Warn, _ => w::LineKind::Plain };
             w::LogLine::timed(&format!("{h:02}:{m:02}:04"), match kind { w::LineKind::Bad => "seat 14C: hold expired twice", w::LineKind::Warn => "seat 14C: slow answer, 2.1 s", _ => "GET /seats/lower 200 9 ms" }, kind)
         }), cx)));
+        let pin = |look: w::PinLook, keys: &[&str], cx: &mut Context<Gallery>| cx.new(|cx| { let mut p = w::PinPad::new(look, cx); for k in keys { p.press(k, cx); } p });
+        let pins = [pin(w::PinLook::Lock, &["1", "2", "3"], cx), pin(w::PinLook::Lock, &[], cx), pin(w::PinLook::Lock, &[], cx), pin(w::PinLook::Strip, &["1", "2"], cx), pin(w::PinLook::Kid, &["1", "2"], cx)];
+        pins[1].update(cx, |p, cx| p.say("That is not the PIN", cx));
+        pins[2].update(cx, |p, cx| p.dead_for(Duration::from_secs(3600), "Too many tries. Try again in 28 seconds.", cx));
+        for p in &pins { let said = Gallery::said(cx); cx.subscribe_in(p, window, move |_, p, ev: &w::PinEvent, wn, cx| if let w::PinEvent::Enter(_) = ev { said("a PIN to try".into(), wn, cx); p.update(cx, |p, cx| p.say("That is not the PIN", cx)); }).detach(); }
         Parts {
+            pins,
             tree: tree(run_rows(), "Departments and branches", cx), lit: tree(run_rows(), "Departments and branches, with the keys", cx), deep: tree(people_rows(), "People", cx), stacks: tree(stack_rows(Gallery::said(cx)), "Stacks", cx), low,
             outs: [out(cx), out(cx), cx.new(|cx| w::LogView::output("Log", cx).with("\u{1b}[32mok\u{1b}[0m 14 tests\n\u{1b}[31mfailed\u{1b}[0m seats/hold.test.js\n"))], log,
             code: [
@@ -296,6 +305,12 @@ impl Gallery {
             "log" => block(title, "Only the lines on the screen are made. A filter that marks what it finds, Follow (which lets go when it is scrolled up), wrap, times, Clear and Copy.", place(px(420.)).child(self.parts.log.clone())).into_any_element(),
             "tiles" => self.p_tiles(title, window, cx),
             "figure" => self.p_figure(title, cx),
+            "pin" => {
+                let one = |i: usize, words: &str| div().flex().flex_col().items_center().gap(T::S_3).child(cap(words)).child(self.parts.pins[i].clone());
+                block(title, "A dot for each digit, eight at most; Backspace, Enter and the digits work while it has the keys, and Tab stays in it. The words under it are the server's; after too many tries it is dead until the server takes a PIN again. The digits are in it and nowhere else.", div().flex().flex_col().gap(T::S_6)
+                    .child(div().flex().items_start().gap(T::S_8).child(one(0, "The lock's, three typed")).child(one(1, "Refused")).child(one(2, "Too many tries")).child(one(4, "The kid screen's")))
+                    .child(div().flex().child(one(3, "The visible lock's strip")))).into_any_element()
+            }
             "rowmenu" => self.p_menu(title, window, cx),
             "live" => self.p_live(title, window, cx),
             "leaving" => {

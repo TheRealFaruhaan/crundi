@@ -593,7 +593,8 @@ impl T {
     pub fn kid_wait() -> Hsla { rgb(0xb45309).into() }
     pub fn kid_heard_bg() -> Hsla { rgb(0xdbeafe).into() }
     pub fn kid_heard() -> Hsla { rgb(0x1e3a8a).into() }
-    pub fn kid_break() -> Hsla { rgba(0x0a0a0feb).into() }
+    /// The break's and the PIN pad's veil over the kid screen: `bg0` at 92% and 94%.
+    pub fn kid_break() -> Hsla { Self::bg0().opacity(0.92) }
     pub fn kid_break_text() -> Hsla { rgb(0xfde68a).into() }
     /// KID_PALETTE's first colours (crundi-voice.js:64): the mic's top layer
     /// while listening, thinking, speaking and waking.
@@ -601,6 +602,16 @@ impl T {
     pub fn kid_think() -> Hsla { rgb(0xa3e635).into() }
     pub fn kid_speak() -> Hsla { rgb(0xf472b6).into() }
     pub fn kid_start() -> Hsla { rgb(0x22d3ee).into() }
+    /// Waking's second colour (--crv-b; the others' are among the four above).
+    pub fn kid_start_2() -> Hsla { rgb(0xa78bfa).into() }
+    /// The sky's middle (45%), the four soft circles in it (amber, pink, green, violet), the
+    /// grown-ups' lock and the thinking dots, the bubbles' flat drops.
+    pub fn kid_sky_2() -> Hsla { rgb(0xe0f2fe).into() }
+    pub fn kid_spots() -> [Hsla; 4] { [rgba(0xfbbf2473).into(), rgba(0xf472b661).into(), rgba(0x34d39966).into(), rgba(0xa78bfa66).into()] }
+    pub fn kid_lock() -> Hsla { rgb(0x6366f1).into() }
+    pub fn kid_heard_drop() -> Hsla { rgba(0x1e3a8a1f).into() }
+    pub fn kid_reply_drop() -> Hsla { rgba(0x312e8126).into() }
+    pub fn kid_reply_shadow() -> Hsla { rgba(0x312e811f).into() }
     /// What went wrong or what to know, on the kid screen (.cv-ov.kid .cv-note).
     pub fn kid_note() -> Hsla { rgb(0xb45309).into() }
     /// The kid typing box's edge (.cv-ov.kid.kb .cv-type: 3px solid #a5b4fc).
@@ -1385,19 +1396,75 @@ impl T {
     pub const KID_PAD_W: Pixels = px(300.);
     pub const KID_BUBBLE_W: Pixels = px(900.);
     pub const KID_REPLY_R: Pixels = px(28.);
+    /// The kid screen's head (.crv-head: 18 28 0; the mark 44, "Cru" 24), the grown-ups' lock's icon.
+    pub const KID_HEAD_X: Pixels = px(28.);
+    pub const KID_HEAD_Y: Pixels = px(18.);
+    pub const KID_MARK: Pixels = px(44.);
+    pub const KID_NAME: Pixels = px(24.);
+    pub const KID_LOCK_O: f32 = 0.5;
+    pub const KID_LOCK_O_HOVER: f32 = 0.9;
+    /// Its words (.crv-words): at most 1100 and 92% of the window, 4 24 18 round them; what the child
+    /// said 17 to 26 (2% of the window's shorter side), radius 24, 10 20 round it, 4 of drop; Cru's
+    /// words 20 to 34 (2.4%), 16 26 round them, 6 of drop, a tail of 14; "Wait for me!" .6 of them.
+    pub const KID_WORDS_W: Pixels = px(1100.);
+    pub const KID_WORDS_VW: f32 = 0.92;
+    pub const KID_HEARD_TX: (f32, f32, f32) = (17., 0.02, 26.);
+    pub const KID_HEARD_R: Pixels = px(24.);
+    pub const KID_HEARD_PAD: (Pixels, Pixels) = (px(20.), px(10.));
+    pub const KID_HEARD_DROP: Pixels = px(4.);
+    pub const KID_REPLY_TX: (f32, f32, f32) = (20., 0.024, 34.);
+    pub const KID_REPLY_PAD: (Pixels, Pixels) = (px(26.), px(16.));
+    pub const KID_REPLY_DROP: Pixels = px(6.);
+    pub const KID_REPLY_BLUR: Pixels = px(30.);
+    pub const KID_REPLY_Y: Pixels = px(10.);
+    pub const KID_TAIL: Pixels = px(14.);
+    pub const KID_WAIT_EM: f32 = 0.6;
+    pub const LH_KID: f32 = 1.3;
+    pub const KID_NOTE_TX: Pixels = px(16.);
+    /// Its mic (110 to 170, 15% of the shorter side; the icon 44; muted .35), the row under it (6 24 20),
+    /// the typing box's edge and Send, the live screen's room at the sides (2% of the width), the break.
+    pub const KID_MIC_SIZE: (f32, f32, f32) = (110., 0.15, 170.);
+    pub const KID_MIC_IC: Pixels = px(44.);
+    pub const KID_MIC_OFF: f32 = 0.35;
+    pub const KID_SEND: Pixels = px(48.);
+    pub const KID_SCR_VW: f32 = 0.02;
+    pub const KID_BREAK_TX: Pixels = px(26.);
+    pub const KID_FACE: (Pixels, Pixels) = (px(160.), px(120.));
     /// The wake word training's level meter.
     pub const WAKE_METER_W: Pixels = px(160.);
     /// The kid screen's PIN pad (.cv-pin, .cv-pin-k button, .cv-pin-in).
     pub const KID_PIN_KEY_H: Pixels = px(56.);
     pub const KID_PIN_IN_W: Pixels = px(220.);
-    pub const KID_PIN_IN_TEXT: Pixels = px(26.);
+    /// Its box's height (26 mono, 8 round it), its keys' words and the space between them, its dots.
+    pub const KID_PIN_IN_H: Pixels = px(54.);
+    pub const KID_PIN_KEY_TX: Pixels = px(20.);
+    pub const KID_PIN_GAP: Pixels = px(10.);
+    pub const KID_PIN_DOT: Pixels = px(7.);
+    pub const KID_PIN_DOT_GAP: Pixels = px(19.);
+    /// The PIN pad on the lock (kid.css .kid-lock > .ds-field, .kid-pad, .kid-strip): the box and the
+    /// strip's, the keys (64 wide, KID_KEY), their words and icons, the dots, the line under it, and
+    /// the window's height from which the keys are low.
+    pub const PIN_FIELD_W: Pixels = px(208.);
+    pub const PIN_STRIP_W: Pixels = px(176.);
+    pub const PIN_KEY_H: Pixels = px(48.);
+    pub const PIN_KEY_TX: Pixels = px(17.);
+    pub const PIN_KEY_IC: Pixels = px(18.);
+    pub const PIN_DOT: Pixels = px(4.);
+    pub const PIN_DOT_GAP: Pixels = px(4.);
+    pub const PIN_WORDS_H: Pixels = px(19.);
+    pub const PIN_LOW: Pixels = px(560.);
+    /// The lock's clock (.kid-clock): 64 light, 40 on a window that low.
+    pub const PCL_CLOCK: Pixels = px(64.);
+    pub const PCL_CLOCK_LOW: Pixels = px(40.);
+    pub const PCL_CLOCK_LH: f32 = 1.1;
+    pub const PCL_CLOCK_W: FontWeight = FontWeight(300.);
     /// The "…" while Cru thinks (min width), the kid buttons' icon, the typing row's top,
     /// the buttons' flat drop (0 5px 0).
     pub const KID_DOTS_W: Pixels = px(90.);
     pub const KID_BTN_ICON: Pixels = px(28.);
     pub const KID_TYPE_TOP: Pixels = px(6.);
     pub const KID_BTN_DROP: Pixels = px(5.);
-    pub fn kid_pin_scrim() -> Hsla { rgba(0x0a0a0ff0).into() }
+    pub fn kid_pin_scrim() -> Hsla { Self::bg0().opacity(0.94) }
     pub fn kid_pin_key() -> Hsla { rgb(0x1a1a28).into() }
     /// The PC lock (src/webapp-html.js #pc-lock): the badge, the clock, the
     /// PIN box and its keypad, the full screen's night and the visible
