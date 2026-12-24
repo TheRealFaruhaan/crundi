@@ -522,12 +522,13 @@ impl Workbench {
         let Some(close) = close else { self.mosaic().close(leaf); return self.changed(cx); };
         let me = cx.entity().downgrade();
         let k2 = key.clone();
+        // (Deferred: a kind that closes at once answers inside this update.)
         close(&k2, cx, Box::new(move |ok, cx| if ok {
-            let _ = me.update(cx, |w, cx| {
+            cx.defer(move |cx| { let _ = me.update(cx, |w, cx| {
                 if let Some(l) = w.mosaic().leaf_of(&key) { w.mosaic().close(l); }
                 if w.full.as_deref() == Some(key.as_str()) { w.full = None; w.note_full(); }
                 w.changed(cx);
-            });
+            }); });
         }));
     }
 
