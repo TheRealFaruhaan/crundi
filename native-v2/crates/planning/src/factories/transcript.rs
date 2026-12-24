@@ -130,7 +130,7 @@ impl Talk {
             l.push(w::MenuRow::item("open", "Open in the workbench").icon(IconName::ExternalLink));
             l.push(w::MenuRow::item("pin", if self.pinned { "Unpin (its width is locked)" } else { "Pin its width" }).icon(IconName::Pin).on(self.pinned));
         }
-        if head.plan.is_some() { l.push(w::MenuRow::item("plan", "Show the plan").icon(IconName::ListChecks)); }
+        if head.plan.is_some() { l.push(w::MenuRow::item("plan", "Show the plan").icon(IconName::List)); }
         l.push(w::MenuRow::item("rename", "Rename").icon(IconName::Pencil));
         if let Some(n) = crundi_chat::composer::secrets_count(&self.who.chat, cx) { l.push(w::MenuRow::item("secrets", if n > 0 { format!("Secrets for this chat ({n})") } else { "Secrets for this chat".into() }).icon(IconName::Lock)); }
         l.push(w::MenuRow::item("stop", "Stop Claude").icon(IconName::Square).danger().sep().off(head.state != "working"));

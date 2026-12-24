@@ -193,7 +193,7 @@ pub fn files(text: &str) -> Vec<DiffFile> {
                     _ => { rows.push(json!({ "k": " ", "t": t, "o": o, "n": n })); (o, n, left_o, left_n) = (o + 1, n + 1, left_o.saturating_sub(1), left_n.saturating_sub(1)); }
                 }
             }
-            f.hunks.push(json!({ "id": f.hunks.len(), "oldStart": start_o, "oldLines": sizes.0, "newStart": start_n, "newLines": sizes.1, "head": head, "lines": rows }));
+            f.hunks.push(json!({ "id": f.hunks.len(), "oldStart": start_o, "oldLines": sizes.0, "newStart": start_n, "newLines": sizes.1, "head": head.get(2..).and_then(|h| h.split_once("@@")).map_or("", |h| h.1.trim()), "lines": rows }));
         }
         let v = json!({ "ok": true, "file": f.file, "from": f.from, "status": f.status, "binary": f.binary, "eol": "lf", "add": f.add, "del": f.del, "hunks": f.hunks });
         if let Ok(d) = DiffFile::read(&v) { out.push(d); }
@@ -252,6 +252,8 @@ mod tests {
         assert_eq!(h.lines.iter().map(|l| (l.old, l.new)).collect::<Vec<_>>(), [(Some(1), Some(1)), (Some(2), None), (None, Some(2)), (None, Some(3)), (Some(3), Some(4))]);
         assert_eq!((f[0].hunks[1].old_start, f[0].hunks[1].new_start, f[0].hunks[1].lines.len()), (10, 11, 3));
         assert_eq!(f[1].hunks[0].lines[0].text.to_string(), "--- not a head");
+        // (The place is said once, then git's function.)
+        assert_eq!((h.words(false).as_str(), f[0].hunks[1].words(false).as_str()), ("@@ -1,3 +1,4 @@ top", "@@ -10,1 +11,1 @@"));
         assert!(f[4].binary);
         assert_eq!(named(&f[3]).to_string(), "old.rs \u{2192} fresh.rs");
         assert!(files("").is_empty());

@@ -64,6 +64,7 @@ const STATES = [
   ['run-paused', 'ferry', 'ferry'],
   ['run-crashed', 'loom', 'loom'],
   ['run-finished', 'mill', 'mill'],
+  ['run-diff', 'mill', 'mill', async () => { await detail(); await run('press', 'diff'); await until('the diff', (s) => V(s).diff?.lines); }],
   ['run-pause-choice', 'orchard', 'site', () => run('pause')],
   ['run-replay', 'orchard', 'site', () => run('at', '34')],
   ['run-transcript', 'orchard', 'site', async () => { await run('press', await person('basketdev')); await until('the transcript', (s) => V(s).transcript); await sleep(1200); }],

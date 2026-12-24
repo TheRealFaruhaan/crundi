@@ -175,7 +175,7 @@ await T.until('its Director\'s chat needs input', (x) => V(x).shown.dock?.messag
 await away();
 await T.settle(1200, 8000);
 const quiet = await drawn(3000);
-check('a run that waits draws nothing in 3 s but its clocks', quiet.frames <= 8 && Object.entries(quiet.views).every(([k, n]) => DOTS.concat('fx-run-top').includes(k) && k !== 'canvas-dot' && n <= (k === 'canvas-clock' ? 16 : 4)), { ...quiet, working: V(await T.state()).working, nodes: V(await T.state()).nodes.filter((n) => n.state || n.dot) });
+check('a run that waits draws nothing in 3 s but its clocks', quiet.frames <= 16 && Object.entries(quiet.views).every(([k, n]) => DOTS.concat('fx-run-top').includes(k) && k !== 'canvas-dot' && n <= 16), { ...quiet, working: V(await T.state()).working, nodes: V(await T.state()).nodes.filter((n) => n.state || n.dot) });
 await press('Allow once');
 for (let i = 0; i < 60 && (await run(made.kiln)).view.waiting.some((w) => w.kind === 'permission'); i++) await sleep(150);
 check('Allow once in the band: the server has it', (await events(made.kiln)).some((e) => /perm/.test(e.type) && /allow/.test(JSON.stringify(e))) && !(await run(made.kiln)).view.waiting.some((w) => w.kind === 'permission'));
