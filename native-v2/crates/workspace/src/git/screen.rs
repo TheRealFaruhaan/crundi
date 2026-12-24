@@ -225,7 +225,7 @@ impl Git {
     }
     fn commit_form(&mut self, cx: &mut Context<Self>) {
         let wide = self.wide();
-        let form = if wide { Form { compact: true, tool: true, ..Default::default() } } else { Form { narrow: true, compact: true, tool: true, ..Default::default() } };
+        let form = if wide { Form { tool: true, ..Default::default() } } else { Form { narrow: true, compact: true, tool: true, ..Default::default() } };
         let d = self.of_commit.as_ref().map(|d| d.0.clone());
         if let Some(d) = &d { d.update(cx, |d, cx| d.set_form(form, cx)); }
         if let Some(c) = self.graph.as_ref().and_then(|g| g.0.read(cx).commit.clone()) { c.update(cx, |c, cx| c.set_diff(d.filter(|_| wide).map(AnyView::from), cx)); }
@@ -414,7 +414,7 @@ impl Git {
                     Some(d) => d.update(cx, |d, cx| d.open(t, cx)),
                     None => {
                         let at = self.over_at(repo, cx);
-                        let d = cx.new(|cx| DiffPane::new(at, t, Form { narrow: !self.wide(), compact: true, tool: true, ..Default::default() }, Self::has(), cx));
+                        let d = cx.new(|cx| DiffPane::new(at, t, Form { narrow: !self.wide(), compact: !self.wide(), tool: true, ..Default::default() }, Self::has(), cx));
                         let sub = cx.subscribe_in(&d, window, |g: &mut Git, d, e: &Wants, window, cx| g.wants(d.clone(), e.clone(), window, cx));
                         self.of_commit = Some((d, sub));
                     }

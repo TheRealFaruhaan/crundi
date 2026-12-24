@@ -308,8 +308,10 @@ impl Render for CommitView {
         if self.data.is_none() { return root.child(branches::reading("Reading the commit")); }
         let ring = self.focus.is_focused(window) && window.last_input_was_keyboard();
         let me = cx.weak_entity();
-        let files = list(self.list.clone(), move |i, _, cx| me.update(cx, |v, cx| v.item(i, ring, cx)).unwrap_or_else(|_| div().into_any_element())).size_full();
-        root.child(div().flex_1().min_h_0().pb(T::S_3).child(files))
+        let files = list(self.list.clone(), move |i, _, cx| me.update(cx, |v, cx| v.item(i, ring, cx)).unwrap_or_else(|_| div().into_any_element()));
+        // (Over a diff it is as high as its files, and gives way to the least a diff keeps: `.gt-cdwrap`.)
+        let files = if self.diff.is_some() { files.with_sizing_behavior(ListSizingBehavior::Infer).w_full().flex_initial().min_h_0().pb(T::S_3) } else { files.size_full().flex_1().min_h_0().pb(T::S_3) };
+        root.child(files)
             .when_some(self.diff.clone(), |d, v| d.child(div().flex_1().min_h(S::DIFF_MIN).border_t_1().border_color(T::line()).child(v.cached(StyleRefinement::default().size_full()))))
     }
 }
