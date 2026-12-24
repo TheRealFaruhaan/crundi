@@ -1221,33 +1221,42 @@ pub fn head_info(stores: &crundi_shell::Stores, id: &str, cx: &App) -> crundi_wo
     crundi_workbench::HeadInfo { title, long: String::new(), state: if st.is_empty() { "idle".into() } else { st } }
 }
 
-/// Start a terminal in a launcher's pane (the launcher's Empty Shell,
-/// Terminal and its Skip Permissions): Terminal asks the resume picker
-/// first, as the web's openSessionChooser.
-pub fn launch(key: &str, mode: &str, cx: &mut App) {
+/// Start a terminal in a launcher's pane (Empty shell or Terminal, on the
+/// launcher's Runs on): Terminal asks the resume picker first, as the web's
+/// openSessionChooser.
+pub fn launch(l: &crundi_workbench::launcher::Launch, cx: &mut App) {
+    use crundi_workbench::launcher::LaunchKind;
     let project = crundi_shell::project(cx);
     if project.is_empty() { return crate::toast(cx, "Select a project first".into(), w::Toast::Error); }
-    let key = key.to_string();
-    if mode == "shell" { return create(&key, false, true, "", "", cx); }
-    let skip = mode == "skip";
+    let (key, place) = (l.key.clone(), l.place.clone().unwrap_or_default());
+    if l.kind == LaunchKind::Shell { return create(&key, true, "", "", &place, cx); }
     if let Some(choose) = crundi_workbench::launcher::chooser(cx) {
-        let k = key.clone();
-        let go: Rc<dyn Fn(&'static str, String, &mut App)> = Rc::new(move |m, id, cx| create(&k, skip, false, m, &id, cx));
-        return choose(&project, skip, true, cx, go);
+        let (k, p) = (key.clone(), place.clone());
+        let go: Rc<dyn Fn(&'static str, String, &mut App)> = Rc::new(move |m, id, cx| create(&k, false, m, &id, &p, cx));
+        return choose(&project, false, true, cx, go);
     }
-    create(&key, skip, false, "new", "", cx);
+    create(&key, false, "new", "", &place, cx);
+}
+
+/// POST /api/terminals/create's body (the web's launchTerminal): the
+/// project, shell or Claude, the PC it runs on, the conversation (not for a
+/// shell). No `skipPermissions` and no `permissionMode` (9.6).
+pub fn create_body(project: &str, shell: bool, mode: &str, resume_id: &str, place: &str) -> Value {
+    let mut body = json!({ "project": project, "shell": shell });
+    if !place.is_empty() { body["where"] = json!(place); }
+    if !shell && !mode.is_empty() { body["sessionMode"] = json!(mode); body["resumeId"] = json!(resume_id); }
+    body
 }
 
 /// POST /api/terminals/create; the terminal takes the launcher's place;
 /// refused or failed, a toast.
-fn create(key: &str, skip: bool, shell: bool, mode: &str, resume_id: &str, cx: &mut App) {
+fn create(key: &str, shell: bool, mode: &str, resume_id: &str, place: &str, cx: &mut App) {
     let project = crundi_shell::project(cx);
-    let mut body = json!({ "project": project, "skipPermissions": skip, "shell": shell });
-    if !shell && !mode.is_empty() { body["sessionMode"] = json!(mode); body["resumeId"] = json!(resume_id); }
+    let body = create_body(&project, shell, mode, resume_id, place);
     let key = key.to_string();
     // The pressed button is busy until the server answers. (Deferred: a
     // click on it runs this inside the launcher's own update.)
-    let (k, busy) = (key.clone(), if shell { 3 } else if skip { 5 } else { 4 });
+    let (k, busy) = (key.clone(), if shell { 3 } else { 4 });
     cx.defer(move |cx| crundi_workbench::launcher::set_busy(cx, &k, busy));
     crundi_shell::call(cx, move |api| api.post("/api/terminals/create", &body), move |r, cx| {
         crundi_workbench::launcher::set_busy(cx, &key, 0);

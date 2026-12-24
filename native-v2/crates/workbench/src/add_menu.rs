@@ -18,6 +18,16 @@ pub(crate) const ITEMS: [(&str, &str, IconName, &str); 9] = [
     ("media", "Media", IconName::Images, ""), ("factory", "Factory", IconName::Factory, "This project's factory run"),
     ("widget", "Widget", IconName::LayoutGrid, "Open a widget Claude built"),
 ];
+/// A panel a collaborator is not offered (the web's wbHidden): one of a tab
+/// shell hides from him ("factory" is the Factories tab's); Terminal and
+/// Widget are no tab's.
+pub(crate) fn hidden(kind: &str, collab: bool) -> bool {
+    collab && match kind { "terminal" | "widget" | "panel" => false, "factory" => crundi_shell::collab_hidden("factories"), k => crundi_shell::collab_hidden(k) }
+}
+/// The "+" menu's items for this sign-in.
+pub(crate) fn items(collab: bool) -> Vec<(&'static str, &'static str, IconName, &'static str)> {
+    ITEMS.iter().copied().filter(|i| !hidden(i.0, collab)).collect()
+}
 /// A panel kind's icon ("git", "files", …), as the "+" menu draws it.
 pub(crate) fn icon_of(kind: &str) -> IconName {
     ITEMS.iter().find(|i| i.0 == kind).map(|i| i.2).unwrap_or(IconName::LayoutDashboard)
@@ -89,12 +99,14 @@ pub fn props(cx: &App) -> serde_json::Value {
     let row = f32::from(row_h());
     let first = y + 1. + 6.;
     let w = f32::from(T::MENU_MIN_W);
-    let mut items: Vec<serde_json::Value> = ITEMS.iter().enumerate().map(|(i, (id, label, _, _))| serde_json::json!({ "id": id, "label": label, "x": x + 7., "y": first + i as f32 * row, "w": w - 12., "h": row })).collect();
+    let shown = items(crundi_shell::collaborator(cx));
+    let n = shown.len() as f32;
+    let mut items: Vec<serde_json::Value> = shown.iter().enumerate().map(|(i, (id, label, _, _))| serde_json::json!({ "id": id, "label": label, "x": x + 7., "y": first + i as f32 * row, "w": w - 12., "h": row })).collect();
     let sep = sep_h();
-    items.push(serde_json::json!({ "id": "fit", "label": "Share the width out again", "x": x + 7., "y": first + 9. * row + sep, "w": w - 12., "h": row }));
-    items.push(serde_json::json!({ "id": "layout", "label": "Layout", "x": x + 7., "y": first + 10. * row + sep, "w": w - 12., "h": row }));
+    items.push(serde_json::json!({ "id": "fit", "label": "Share the width out again", "x": x + 7., "y": first + n * row + sep, "w": w - 12., "h": row }));
+    items.push(serde_json::json!({ "id": "layout", "label": "Layout", "x": x + 7., "y": first + (n + 1.) * row + sep, "w": w - 12., "h": row }));
     let sx = x + w + f32::from(T::SP_4);
-    let sub: Vec<serde_json::Value> = PRESETS.iter().enumerate().map(|(i, (id, label, _))| serde_json::json!({ "id": format!("layout:{id}"), "label": label, "x": sx + 7., "y": first + 10. * row + sep + i as f32 * row, "w": w - 12., "h": row })).collect();
+    let sub: Vec<serde_json::Value> = PRESETS.iter().enumerate().map(|(i, (id, label, _))| serde_json::json!({ "id": format!("layout:{id}"), "label": label, "x": sx + 7., "y": first + (n + 1.) * row + sep + i as f32 * row, "w": w - 12., "h": row })).collect();
     serde_json::json!({ "open": true, "x": x, "y": y, "layouts": m.drawn.1, "items": items, "sub": sub })
 }
 
@@ -123,7 +135,9 @@ impl Render for AddMenu {
         let at = self.at;
         let mut m = w::menu_panel("add-menu").absolute().left(at.x).top(at.y).w(T::MENU_MIN_W)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
-        for (id, label, icon, tip) in ITEMS {
+        let shown = items(crundi_shell::collaborator(cx));
+        let n = shown.len();
+        for (id, label, icon, tip) in shown {
             let it = w::menu_item(SharedString::from(format!("add-{id}")), icon, label, false, false)
                 .on_hover(cx.listener(|this, h: &bool, _, cx| if *h { this.sub(false, cx) }))
                 .on_click(cx.listener(move |this, _, window, cx| this.pick(id, window, cx)));
@@ -138,7 +152,7 @@ impl Render for AddMenu {
             .on_click(cx.listener(|this, _, _, cx| this.sub(true, cx))));
         // The submenu: 4px right of the menu, its first row level with Layout.
         let row = row_h();
-        let layout_top = at.y + px(1.) + T::SP_6 + row * (ITEMS.len() as f32 + 1.) + px(sep_h());
+        let layout_top = at.y + px(1.) + T::SP_6 + row * (n as f32 + 1.) + px(sep_h());
         let sub = self.layouts.then(|| {
             let mut s = w::menu_panel("add-layouts").absolute().left(at.x + T::MENU_MIN_W + T::SP_4).top(layout_top - T::SP_6 - px(1.)).w(T::MENU_MIN_W)
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());

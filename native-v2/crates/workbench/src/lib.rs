@@ -806,7 +806,7 @@ impl Workbench {
     fn empty_leaf(&self, id: u32, w: f32, open: &[String], cx: &mut Context<Self>) -> Div {
         // The chips wrap in a row at most 300 wide, centred (.me-chips).
         let mut chips = div().flex().flex_wrap().justify_center().gap(T::SP_6).max_w(T::LEAF_CHIPS_W).mb(T::SP_2);
-        for (k, label) in empty_chips(open) {
+        for (k, label) in empty_chips(open, crundi_shell::collaborator(cx)) {
             let icon = if k == "widget" { IconName::LayoutGrid } else { add_menu::icon_of(k) };
             let me = cx.entity();
             let tip = if k == "widget" { "Add a widget".to_string() } else { format!("Add {label}") };
@@ -860,11 +860,12 @@ impl Workbench {
 }
 
 /// An empty pane's chips (the web's emptyLeafHtml): Terminal, the panels not
-/// in the workbench yet (Notes always), Widget (the web's widgetsOn: always
-/// for the owner; v2 has no collaborator sign-in yet).
-fn empty_chips(open: &[String]) -> Vec<(&'static str, &'static str)> {
+/// in the workbench yet (Notes always), Widget (the web's widgetsOn); a
+/// collaborator is not offered the panels of the tabs he has no route to.
+fn empty_chips(open: &[String], collab: bool) -> Vec<(&'static str, &'static str)> {
     let mut items: Vec<(&'static str, &'static str)> = vec![("terminal", "Terminal")];
     for (k, l) in [("files", "Files"), ("git", "Git"), ("kanban", "Kanban"), ("notes", "Notes"), ("mindmap", "Mindmap"), ("media", "Media"), ("factory", "Factory")] {
+        if add_menu::hidden(k, collab) { continue; }
         if k == "notes" || !open.iter().any(|o| o == k) { items.push((k, l)); }
     }
     items.push(("widget", "Widget"));
@@ -884,6 +885,7 @@ pub fn add_pane(kind: &str, window: &mut Window, cx: &mut App) {
     if kind == "fit" { if let Some(wb) = wb { wb.update(cx, |w, cx| w.fit(window, cx)); } return; }
     if let Some(p) = kind.strip_prefix("layout:") { if let Some(wb) = wb { let p = p.to_string(); wb.update(cx, |w, cx| w.preset(&p, cx)); } return; }
     let kind = if kind == "panel" { "widget" } else { kind };
+    if add_menu::hidden(kind, stores.projects.read(cx).collaborator()) { return; }
     if kind == "terminal" {
         if !crundi_shell::run_action(&stores, "wb-chip:terminal", window, cx) { if let Some(wb) = wb { wb.update(cx, |w, cx| w.add_launcher(cx)); } }
         return;
@@ -1119,6 +1121,23 @@ pub fn init(cx: &mut App) {
             match name {
                 "add-menu" => { add_menu::set_open(s(0) != "false", window, cx); return Some(serde_json::json!({ "ok": true })); }
                 "add-pane" => { add_pane(&s(0), window, cx); return Some(serde_json::json!({ "ok": true })); }
+                // A launcher's buttons as pressed (its pane key: chat, shell,
+                // terminal) and its Runs on ("" this server, or a PC's where).
+                "launcher-press" | "launcher-place" => {
+                    let l = launcher::find(&s(0), cx)?;
+                    let what = s(1);
+                    l.update(cx, |l, cx| match (name, what.as_str()) {
+                        ("launcher-place", at) => l.pick_place(at, cx),
+                        (_, "chat") => l.chat(cx),
+                        (_, "shell") => l.terminal(launcher::LaunchKind::Shell, window, cx),
+                        _ => l.terminal(launcher::LaunchKind::Terminal, window, cx),
+                    });
+                    return Some(serde_json::json!({ "ok": true }));
+                }
+                // Bring changes back for chat (or terminal) s(0) on PC s(1).
+                "pull-open" => { pull::open(&s(0), &s(1), window, cx); return Some(serde_json::json!({ "ok": true })); }
+                // Its buttons: tick <i>:<true|false>, bring [all], cancel, again, close.
+                "pull-act" => { let ok = pull::act(&s(0), &s(1), window, cx); return Some(serde_json::json!({ "ok": ok })); }
                 _ => {}
             }
             let w = workbench(cx)?;
@@ -1151,7 +1170,8 @@ pub fn init(cx: &mut App) {
         .state(|stores, _, cx| {
             let add = add_menu::props(cx);
             let last = launcher::last_mode(&stores.projects.read(cx).open);
-            let Some(w) = workbench(cx) else { return serde_json::json!({ "addMenu": add, "launchLast": last }) };
+            let (launchers, pull) = (launcher::props(cx), pull::props(cx));
+            let Some(w) = workbench(cx) else { return serde_json::json!({ "addMenu": add, "launchLast": last, "launchers": launchers, "pull": pull }) };
             let (keys, focused, heads, head_props, leaves, full, drag, grid) = w.update(cx, |w, cx| {
                 let heads: serde_json::Map<String, serde_json::Value> = w.panes.iter().filter_map(|(k, p)| p.read(cx).head.read(cx).drawn_title().map(|t| (k.key.clone(), t.into()))).collect();
                 let props: serde_json::Map<String, serde_json::Value> = w.panes.iter().map(|(k, p)| (k.key.clone(), p.read(cx).head.read(cx).props(cx))).collect();
@@ -1175,8 +1195,10 @@ pub fn init(cx: &mut App) {
             // pane over the window; "drag": a pane being moved; "addMenu":
             // the "+" menu; "launchLast": the launcher's last-used mode;
             // "grid": the grid's box in the window, its sideways scroll and
-            // its most, and the edge ramp running (F181).
-            serde_json::json!({ "panes": keys, "focusedPane": focused, "heads": heads, "headProps": head_props, "leaves": leaves, "full": full, "drag": drag, "grid": grid, "addMenu": add, "launchLast": last })
+            // its most, and the edge ramp running (F181); "launchers": each
+            // launcher's Runs on, busy button and words; "pull": Bring changes
+            // back's dialog.
+            serde_json::json!({ "panes": keys, "focusedPane": focused, "heads": heads, "headProps": head_props, "leaves": leaves, "full": full, "drag": drag, "grid": grid, "addMenu": add, "launchLast": last, "launchers": launchers, "pull": pull })
         }));
 }
 
@@ -1185,10 +1207,25 @@ mod tests {
     use super::empty_chips;
     #[test]
     fn chips_leave_out_what_is_open() {
-        let chips = empty_chips(&["git".into(), "notes".into()]);
+        let chips = empty_chips(&["git".into(), "notes".into()], false);
         assert!(!chips.iter().any(|(k, _)| *k == "git"));
         assert!(chips.iter().any(|(k, _)| *k == "notes"));
         assert_eq!(chips.first().unwrap().1, "Terminal");
         assert_eq!(chips.last().unwrap().1, "Widget");
+    }
+
+    #[test]
+    fn a_collaborator_is_offered_by_shells_list() {
+        // Shell's list decides (cloud job R puts Notes in it, as the web's):
+        // a panel shows when its tab does; Factory is the Factories tab's.
+        let chips = empty_chips(&[], true);
+        let menu: Vec<&str> = crate::add_menu::items(true).iter().map(|i| i.0).collect();
+        for (kind, tab) in [("notes", "notes"), ("factory", "factories"), ("kanban", "kanban"), ("files", "files")] {
+            assert_eq!(chips.iter().any(|(k, _)| *k == kind), !crundi_shell::collab_hidden(tab), "{kind}'s chip");
+            assert_eq!(menu.contains(&kind), !crundi_shell::collab_hidden(tab), "{kind} in the menu");
+        }
+        assert!(!menu.contains(&"factory") && menu.contains(&"terminal") && menu.contains(&"widget"));
+        assert!(chips.iter().any(|(k, _)| *k == "terminal") && chips.iter().any(|(k, _)| *k == "widget"));
+        assert_eq!(crate::add_menu::items(false).len(), crate::add_menu::ITEMS.len());
     }
 }

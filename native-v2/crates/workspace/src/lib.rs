@@ -236,8 +236,8 @@ pub fn init(cx: &mut App) {
         zoom: Some(Rc::new(|key, d, cx| if let Some(p) = terms::find(cx, &terms::id_of(key)) { p.state.update(cx, |s, cx| s.set_zoom(d, cx)); })),
     });
     term_head::register(cx);
-    // The launcher's Empty Shell, Terminal and its Skip Permissions.
-    wb::launcher::set_terminal_launcher(cx, Rc::new(|key, mode, _, cx| terms::launch(key, mode, cx)));
+    // The launcher's Empty shell and Terminal.
+    wb::launcher::set_terminal_launcher(cx, Rc::new(|l, _, cx| terms::launch(l, cx)));
     let mut area = Area::new("workspace")
         .tab("git", |stores, window, cx| { watch_tab_switch(stores, cx); let v = git_view(window, cx); cx.new(|_| Tab(v)).into() })
         .tab("files", |stores, window, cx| { watch_tab_switch(stores, cx); let v = files_view(window, cx); cx.new(|_| Tab(v)).into() })
@@ -246,6 +246,10 @@ pub fn init(cx: &mut App) {
             terms::route(batch, cx);
             if batch.iter().any(|e| matches!(e, Event::Connected(true))) { caps::forget(); terms::resubscribe(cx); }
             if batch.iter().any(|e| matches!(e, Event::State(_))) { terms::sync(stores, cx); }
+            // The PCs came or went: the launchers' Runs on asks again.
+            if batch.iter().any(|e| matches!(e, Event::Ws(t, _) if t == "workers")) { wb::launcher::places_changed(cx); }
+            // Bring changes back, as it goes (from a PC's chat or terminal).
+            for e in batch { if let Event::Ws(t, v) = e { if t == "pc-pull" { wb::pull::event(v, cx); } } }
             // A repository moved: the Git on screen asks once, however many say so.
             let open = crundi_shell::project(cx);
             if batch.iter().any(|e| matches!(e, Event::Server(n, v) if n == "git" && v.get("project").and_then(|p| p.as_str()) == Some(open.as_str()))) {
@@ -272,6 +276,24 @@ pub fn init(cx: &mut App) {
         .on_signed_out(|_, cx| {
             if let Some(l) = wins::layer(cx) { l.update(cx, |l, cx| l.keep_now(cx)); }
             terms::clear(cx);
+        })
+        // Bring changes back's "Open the folder" (the web's openPcPullPlace):
+        // that folder in Files, in its project.
+        .action("pull-open-folder", |stores, _, cx| {
+            let d = wb::pull::dest(cx);
+            if d.path.is_empty() { return; }
+            let (s, path) = (stores.clone(), d.path.clone());
+            let open = move |cx: &mut App| {
+                s.nav.update(cx, |n, cx| n.show_tab("files", cx));
+                let path = path.clone();
+                cx.defer(move |cx| if let Some(f) = files::view(cx) { f.update(cx, |f, cx| f.load(Some(path), cx)); });
+            };
+            let here = stores.projects.read(cx).open.clone();
+            if !d.project.is_empty() && d.project != here {
+                if !stores.projects.read(cx).paths().iter().any(|(a, _)| *a == d.project) { return; }
+                stores.projects.update(cx, |p, cx| p.pick(&d.project, cx));
+                cx.defer(open);
+            } else { open(cx); }
         })
         // A path clicked in a chat: in the file viewer (the web's openPathFromChat).
         .action("open-path", |_, _, cx| {
@@ -315,12 +337,15 @@ fn test_ui(stores: &crundi_shell::Stores, name: &str, a: &[String], window: &mut
         "pick-next" => { crundi_core::driver::set_pick(Some(s(0).into())); return ok; }
         // An empty pane's chip, as clicked (git, files, media, terminal).
         "chip" => { chip(&s(0), cx); return ok; }
-        // A launcher's Empty Shell / Terminal / Skip Permissions: its pane key
-        // (else the first launcher), mode shell | normal | skip.
+        // A launcher's Empty shell / Terminal: its pane key (else the first
+        // launcher), mode shell | normal (the old "skip" is Terminal), and the
+        // PC it runs on ("worker:<id>"; none: the launcher's Runs on).
         "launch" => {
             let key = if s(0).starts_with("pend:") { s(0) } else { wb::workbench(cx)?.update(cx, |w, _| w.keys().into_iter().find(|k| k.starts_with("pend:")))? };
-            let mode = s(1);
-            terms::launch(&key, &mode, cx);
+            let kind = if s(1) == "shell" { wb::launcher::LaunchKind::Shell } else { wb::launcher::LaunchKind::Terminal };
+            let mut l = wb::launcher::launch_of(&key, kind, cx).unwrap_or(wb::launcher::Launch { key: key.clone(), kind, place: None, session: wb::launcher::LaunchSession::New });
+            if !s(2).is_empty() { l.place = Some(s(2)); }
+            terms::launch(&l, cx);
             return ok;
         }
         "open-path" => { files::open_path("", &s(0), cx); return ok; }

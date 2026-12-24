@@ -241,7 +241,7 @@ pub fn init(cx: &mut App) {
             "new-chat" => {
                 let project = stores.projects.read(cx).open.clone();
                 let s = stores.clone();
-                let body = crundi_core::resume::create_body(&project, false, "new", "");
+                let body = crundi_core::resume::create_body(&project, "new", "", "");
                 crundi_shell::call(cx, move |api| api.post("/api/ui-sessions/create", &body), move |r, cx| {
                     if let Some(id) = r.ok().and_then(|v| v.get("id").and_then(|i| i.as_str()).map(String::from)) {
                         let _ = store(cx, &id);
