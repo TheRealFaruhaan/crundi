@@ -71,6 +71,8 @@ pub struct Composer {
     /// The panel's height (the field grows to 40% of it).
     pub panel_h: Pixels,
     last_text: String,
+    /// The pane is parked: its draft is its own (9.1, `draftParked`).
+    parked: bool,
     /// What the field was last set to: submit on Enter, placeholder, disabled.
     shown: (Option<bool>, String, Option<bool>),
     pub(crate) slash: slash::State,
@@ -102,6 +104,8 @@ impl Composer {
             cx.observe_in(&stores.projects, window, |this: &mut Self, _, window, cx| {
                 let ex = exited_in(&this.stores, &this.id, cx);
                 if ex != this.exited { this.exited = ex; this.state_moved(cx); this.sync_box(window, cx); cx.notify(); }
+                let pk = crate::log::parked::item(cx, &this.id).is_some();
+                if pk != this.parked { this.parked = pk; drafts::set_parked(this, pk, window, cx); }
             }),
             cx.observe_in(&em, window, |this: &mut Self, e, window, cx| {
                 let c = e.read(cx).ctrl;
@@ -122,12 +126,14 @@ impl Composer {
         let chat = id.clone();
         cx.on_release(move |_, cx| drafts::release(cx, &chat)).detach();
         let exited = exited_in(&stores, &id, cx);
+        let parked = crate::log::parked::item(cx, &id).is_some();
         let meta = meta_e.read(cx).0.clone();
         let mut c = Composer {
             store, id, meta, input, stores, exited, ctrl, enter_hover, stop_armed: false, stop_gen: 0, height: px(96.), width: px(0.), origin: Point::default(), panel_h: px(0.),
-            last_text: String::new(), shown: (None, String::new(), None), slash: Default::default(), queue: Default::default(), attach: attach::State::new(),
+            last_text: String::new(), parked, shown: (None, String::new(), None), slash: Default::default(), queue: Default::default(), attach: attach::State::new(),
             later: Default::default(), menu: None, menu_at: Bounds::default(), ac_pending: None, _subs: subs,
         };
+        if parked { drafts::set_parked(&mut c, true, window, cx); }
         drafts::restore(&mut c, window, cx);
         c.sync_box(window, cx);
         // The server's lists, once a chat runs; this chat's scheduled rows.

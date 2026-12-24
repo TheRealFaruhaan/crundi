@@ -102,6 +102,23 @@ pub fn restore(c: &mut Composer, window: &mut Window, cx: &mut Context<Composer>
     }
 }
 
+/// The pane was parked, or is live again (9.1, `draftParked`): while
+/// parked its draft is its own, never the project's; a project draft it had
+/// adopted goes back (the box empties).
+pub fn set_parked(c: &mut Composer, on: bool, window: &mut Window, cx: &mut Context<Composer>) {
+    if crundi_shell::api(cx).is_none() { return; }
+    let chat = c.id.clone();
+    if !on { with(cx, |s| s.d.unparked(&chat)); return; }
+    let alias = alias_of(cx, &chat);
+    let text = c.input.read(cx).value().to_string();
+    let t = with(cx, |s| { s.dirty = true; s.d.parked(&chat, &alias, &text) });
+    write_soon(cx);
+    if t != text {
+        c.input.update(cx, |st, cx| st.set_value(t.clone(), window, cx));
+        c.last_text_set(t);
+    }
+}
+
 /// A composer gone (its pane closed, the project switched): its claim on
 /// the project's copy goes.
 pub fn release(cx: &mut App, chat: &str) {

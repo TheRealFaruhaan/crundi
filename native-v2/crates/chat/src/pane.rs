@@ -60,11 +60,19 @@ impl ChatPane {
         // system (the dashed outline) and a reference dragged from another
         // panel (w::ref_target); either goes in at the box's caret (2.7).
         let (c1, c2) = (self.composer.clone(), self.composer.clone());
+        // The panel's height, for the field's cap (40% of it, 9.1): told to
+        // the composer only when it changes.
+        let (c3, ph) = (self.composer.downgrade(), self.composer.read(cx).panel_h);
+        let measure = canvas(move |b, window, cx| if (b.size.height - ph).abs() > px(0.5) {
+            let c3 = c3.clone();
+            window.defer(cx, move |_, cx| { let _ = c3.update(cx, |c, cx| { c.panel_h = b.size.height; cx.notify(); }); });
+        }, |_, _, _, _| {}).absolute().size_full();
         let body = div().id(("chat-body", self.store.entity_id().as_u64() as usize)).relative().flex().flex_col().size_full().min_h_0().bg(T::bg())
             .child(self.log.clone().cached(StyleRefinement::default().w_full().flex_1().min_h_0()))
             .children(tail)
             .children(act)
             .when(!parked, |d| d.child(self.composer.clone().cached(StyleRefinement::default().w_full().h(h).flex_none())))
+            .child(measure)
             .drag_over::<ExternalPaths>(|s, _, _, _| s.border_2().border_dashed().border_color(T::accent()))
             // (Deferred, as the reference below: the composer's box is
             // reached through the window, which a drop's handler is inside.)

@@ -348,7 +348,7 @@ impl Render for NewChats {
 mod tests {
     use super::*;
 
-    #[test]
+    #[::core::prelude::v1::test]
     fn what_a_load_says() {
         assert_eq!(got_of(&Ok(json!({ "ok": true, "permissionMode": "plan", "autocompact": 300000 }))), Got::Ok { mode: "plan".into(), ac: "300000".into() });
         assert_eq!(got_of(&Err((404, String::new()))), Got::Off(m::NOT_SUPPORTED.into()));
