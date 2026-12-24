@@ -89,6 +89,9 @@ mod cef_app {
                         _ => cl.append_switch(Some(&CefString::from("use-fake-device-for-media-stream"))),
                     }
                     if let Ok(f) = std::env::var("CRUNDI_TEST_CAMERA_FILE") { cl.append_switch_with_value(Some(&CefString::from("use-file-for-fake-video-capture")), Some(&CefString::from(f.as_str()))); }
+                    // Nor its speakers: a page's sound (a video, a widget's
+                    // audio) is played to nobody.
+                    cl.append_switch(Some(&CefString::from("mute-audio")));
                 }
             }
         }
