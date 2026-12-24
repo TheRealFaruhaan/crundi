@@ -60,7 +60,15 @@ struct St {
     /// The Passwords panel: shown passwords by id, the login waiting for the PIN.
     revealed: HashMap<String, String>,
     pin_for: Option<String>,
+    /// The shown one hides again after 30 s, as a secret does (pwHide; BD8).
+    hide_timer: Option<u64>,
 }
+
+/// How long a shown password stays shown.
+const SHOWN: Duration = Duration::from_secs(30);
+
+/// Hide the shown password (its timer let go).
+fn hide_shown() { if let Some(t) = with(|s| { s.revealed.clear(); s.hide_timer.take() }) { crundi_webview::cancel(t); } }
 
 thread_local! { static S: RefCell<St> = RefCell::new(St::default()); }
 fn with<R>(f: impl FnOnce(&mut St) -> R) -> R { S.with(|s| f(&mut s.borrow_mut())) }
@@ -350,7 +358,7 @@ pub fn save(tab: &str, username: &str) {
     let tab = tab.to_string();
     kit::call(|api| api.get("/api/lock"), move |r| {
         if !matches!(&r, Ok(v) if kit::truthy(&v["pinSet"])) {
-            return kit::toast_error("Set your PIN first (Settings, Voice assistant, Your PIN): it protects your saved passwords.");
+            return kit::toast_error("Set your PIN first (Settings, PIN and PC lock): it protects your saved passwords.");
         }
         let Some(o) = with(|s| s.offers.remove(&offer)).filter(|o| o.at.elapsed() < OFFER) else { with(|s| s.bars.remove(&tab)); drawer::render(); return kit::toast_error("That offer has expired") };
         let user = if update { o.username.clone() } else { username.clone() };
@@ -437,7 +445,7 @@ pub fn revealed_all() -> Vec<(String, String)> { let mut v: Vec<_> = with(|s| s.
 
 /// Show (or hide) a password: at once while the PIN was given lately, else the PIN row.
 pub fn show(id: &str) {
-    if with(|s| s.revealed.remove(id).is_some()) { return drawer::render(); }
+    if with(|s| s.revealed.contains_key(id)) { hide_shown(); return drawer::render(); }
     if with(|s| s.unlocked.is_some_and(|t| t.elapsed() < UNLOCKED)) { return reveal(id); }
     with(|s| s.pin_for = Some(id.to_string()));
     drawer::render();
@@ -445,7 +453,12 @@ pub fn show(id: &str) {
 
 fn reveal(id: &str) {
     match store(|st| st.password(id)) {
-        Some(Ok((_, _, pw))) => { with(|s| { s.revealed.insert(id.to_string(), pw); s.pin_for = None; }); }
+        Some(Ok((_, _, pw))) => {
+            // One at a time: the one shown before is hidden again.
+            hide_shown();
+            let t = crundi_webview::later_id(SHOWN, || { with(|s| s.hide_timer = None); hide_shown(); drawer::render(); });
+            with(|s| { s.revealed.insert(id.to_string(), pw); s.pin_for = None; s.hide_timer = Some(t); });
+        }
         _ => kit::toast_error("Could not show it"),
     }
     drawer::render();
@@ -467,10 +480,19 @@ pub fn unlock(pin: &str) {
     });
 }
 
+/// Delete a login, asked first naming it ("<username> on <site>", as the web).
 pub fn remove(id: &str) {
     let id = id.to_string();
-    kit::confirm("Delete this saved password?", "Delete", true, move |ok| {
-        if ok { store(|st| st.remove(&id)); with(|s| { s.revealed.remove(&id); }); drawer::render(); }
+    let named = store(|st| st.list(None)).unwrap_or_default().into_iter().find(|l| l.id == id)
+        .map(|l| format!("{} on {}", if l.username.is_empty() { "(no username)" } else { &l.username }, host_of(&l.origin))).unwrap_or_default();
+    kit::on_app(move |win, cx| {
+        let id = id.clone();
+        crundi_widgets::ask(win, cx, crundi_widgets::Ask { title: "Delete this saved password?".into(), message: named.clone().into(), ok: "Delete".into(), danger: true, ..Default::default() }, move |r, _, _| {
+            if r.is_none() { return; }
+            store(|st| st.remove(&id));
+            if with(|s| s.revealed.contains_key(&id)) { hide_shown(); }
+            drawer::render();
+        });
     });
 }
 
@@ -478,7 +500,7 @@ pub fn unnever(origin: &str) { store(|st| st.unnever(origin)); drawer::render();
 
 /// The panel opened (nothing to do: drawn from the store) or closed (shown passwords hidden again).
 pub fn show_panel() {}
-pub fn panel_closed() { with(|s| { s.revealed.clear(); s.pin_for = None; }); }
+pub fn panel_closed() { hide_shown(); with(|s| s.pin_for = None); }
 
 /// Clear browsing data's "Saved passwords".
 pub fn clear_all() { store(|st| st.clear()); drawer::render(); }

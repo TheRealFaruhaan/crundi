@@ -226,11 +226,12 @@ pub fn ensure(id: &str) -> Option<usize> {
         tab_mut(id, |x| x.panel = None);
     } else if let Some(i) = t.panel { wake(id); return Some(i); }
     let url = if t.url.is_empty() { "about:blank".to_string() } else { t.url.clone() };
-    let i = browser::open_panel(&url, &t.network);
-    browser::with(|st| { let p = &mut st.panels[i]; p.tab = Some(id.to_string()); p.device = t.device.unwrap_or(0); p.custom = if t.device.is_none() { t.custom } else { None }; p.title = t.title.clone(); });
+    // Its device and size before its page is made (the page's first frame at
+    // its size; a phone's user agent once the host has the view).
+    let (tid, dev, custom, title) = (id.to_string(), t.device.unwrap_or(0), if t.device.is_none() { t.custom } else { None }, t.title.clone());
+    let i = browser::open_panel_with(&url, &t.network, move |p| { p.tab = Some(tid); p.device = dev; p.custom = custom; p.title = title; });
     tab_mut(id, |x| { x.panel = Some(i); x.diag.clear(); x.used = now(); x.sleeping = false; x.unloaded = false; });
     crate::passwords::attach(i);
-    if t.device != Some(0) { let i2 = i; later(Duration::from_millis(300), move || browser::apply_device(i2)); }
     Some(i)
 }
 
@@ -320,11 +321,21 @@ pub fn reload_panel(i: usize) -> bool {
     true
 }
 
-/// Close every tab of this project, then hide (VD closeAll).
+/// Close every tab of this project as it is, then hide (VD closeAll): one
+/// after another through `close_tab` would make each next tab's page (an
+/// unloaded one loaded only to be closed, BD14). The project by its key, in
+/// lower case, whatever capitals its name has.
 pub fn close_all() {
-    let ids: Vec<String> = with(|d| d.projects.get(&key(&d.project)).map(|ps| ps.tabs.iter().map(|t| t.id.clone()).collect()).unwrap_or_default());
-    for id in ids { close_tab(&id); }
+    let tabs: Vec<Tab> = with(|d| {
+        let p = key(&d.project);
+        let gone = d.projects.get_mut(&p).map(|ps| { ps.active = None; std::mem::take(&mut ps.tabs) }).unwrap_or_default();
+        if d.note.is_some_and(|(n, _)| gone.iter().any(|t| t.panel == Some(n))) { d.note = None; }
+        gone
+    });
+    for i in tabs.iter().filter_map(|t| t.panel) { browser::close_panel(i); }
+    persist();
     close();
+    show_active();
 }
 
 /// The project changed: its tabs, its active tab; annotating ends.
@@ -628,7 +639,7 @@ pub fn history_rows() -> (Vec<(String, String, String)>, &'static str) {
     let t = now();
     with(|d| {
         let rows = rules::query(&d.history, &d.hist_q, 200).iter().map(|h| (h.url.clone(), h.title.clone(), rules::ago(t, h.at))).collect();
-        (rows, if d.hist_q.trim().is_empty() { "No history yet." } else { "Nothing in the history matches." })
+        (rows, if d.hist_q.trim().is_empty() { "No history yet" } else { "Nothing in the history matches" })
     })
 }
 
@@ -796,7 +807,7 @@ pub fn tab_views() -> Vec<TabView> {
         let hp_bad = hp && !crate::hp_exit_up(&t.network);
         let title = rules::tab_title(&t.title, &t.url);
         let mut tip = format!("{}\n{}\nNetwork: {}", if t.title.is_empty() { &t.url } else { &t.title }, t.url, label(&t.network));
-        if t.unloaded { tip.push_str("\nUnloaded while not shown: loads again when shown or used"); } else if t.sleeping { tip.push_str("\nAsleep: wakes, as it was, when shown or used"); }
+        if t.unloaded { tip.push_str("\nUnloaded after an hour asleep: loads again when shown or used"); } else if t.sleeping { tip.push_str("\nAsleep: wakes, as it was, when shown or used"); }
         TabView {
             id: t.id.clone(), title, tip,
             badge: if t.network == "server" { "SRV" } else if hp { "HP" } else { "" },

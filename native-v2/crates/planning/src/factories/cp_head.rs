@@ -195,7 +195,7 @@ impl ChatHead {
             "secrets" => crundi_chat::composer::open_secrets(&self.id, window, cx),
             "stop" => self.store.update(cx, |s, cx| s.stop(cx)),
             // openMain('/chat/<id>'): the chat in Crundi itself.
-            "open" => { let id = self.id.clone(); cx.defer(move |cx| super::view::open_in_crundi(&id, cx)); }
+            "open" => { let id = self.id.clone(); cx.defer(move |cx| super::transcript::open_in_crundi(&id, cx)); }
             _ => {}
         }
     }
@@ -364,7 +364,7 @@ impl AskCards {
         // (After this update: the Factories tab, which keeps the server's
         // capabilities, may be the one making this card.)
         let w8 = cx.entity().downgrade();
-        cx.defer(move |cx| super::caps(cx, move |caps, cx| {
+        cx.defer(move |cx| super::parts::caps(cx, move |caps, cx| {
             let yes = caps.iter().any(|c| c == "chat-secret-preauth");
             let _ = w8.update(cx, |this, cx| if this.preauth != yes { this.preauth = yes; cx.notify(); });
         }));
@@ -442,7 +442,7 @@ impl AskCards {
                     crundi_shell::toast(cx, t, w::Toast::Success);
                     load_asks(cx);
                     // An old lock: offer to set a passphrase now, with the one just typed.
-                    if upgrade { super::dlg::upgrade(vec![(r.secret.clone(), r.name.clone(), r.lock.clone(), pin)], cx); }
+                    if upgrade { super::start::upgrade(vec![(r.secret.clone(), r.name.clone(), r.lock.clone(), pin)], cx); }
                 }
                 // A wrong PIN leaves the request waiting: the card says why,
                 // and the box is emptied for the next try (F217).

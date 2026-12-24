@@ -55,13 +55,22 @@ export async function run(T, t) {
   const mcp = mcpOf(T);
   const ev = async (tab, code) => (await evalTab(T, t, tab, code)).result;
   const press = (x, y, button = 'left', kind = 'click', ...mods) => T.act('page-button', x, y, button, kind, ...mods);
+  // The clipboard once it holds [want] (a copy goes page, browser host, the
+  // system's clipboard, the app: across processes, so it comes when it comes), or the last read.
+  // A tab loaded and drawn, not only loaded: a press is placed by what the
+  // page shows (a new tab's first frame can come seconds after its load).
+  const drawn = (id, title) => (p) => { const x = D(p).tabs.find((x) => x.id === id); return x?.title === title && !x.loading && x.frames > 0; };
+  const clipWhen = async (want, ms = 3000) => {
+    let c;
+    for (const end = Date.now() + ms; ; await t.sleep(150)) { c = await T.act('clipboard-get'); if (c.text === want || Date.now() > end) return c; }
+  };
 
   // ─── Copy and paste (389cbd68) ───
   if (!D(await T.state())?.open) await T.act('drawer', 'true');
   const r = await T.act('new-tab', `${P}/edit`);
   t.check('a tab with fields', r.ok, r);
   const tab = r.id;
-  await T.until('…loaded', (p) => D(p).tabs.find((x) => x.id === tab)?.title === 'edit', 30000);
+  await T.until('…loaded and drawn', drawn(tab, 'edit'), 30000);
   await t.sleep(800);
 
   await T.act('clipboard-set', 'from the app');
@@ -79,15 +88,13 @@ export async function run(T, t) {
 
   await ev(tab, "(function(){var f=document.getElementById('f');f.focus();f.setSelectionRange(0,4);return 1})()");
   await T.key('c', ['ctrl']);
-  await t.sleep(600);
-  let c = await T.act('clipboard-get');
+  let c = await clipWhen('from');
   t.check('Ctrl+C puts the page\'s selection on the clipboard', c.text === 'from', c);
   t.check('…through the page\'s copy event', /"t":"copy"/.test(await ev(tab, 'JSON.stringify(window.log)') || ''));
 
   await ev(tab, "(function(){var f=document.getElementById('f');f.focus();f.setSelectionRange(0,5);return 1})()");
   await T.key('x', ['ctrl']);
-  await t.sleep(600);
-  c = await T.act('clipboard-get');
+  c = await clipWhen('from ');
   t.check('Ctrl+X cuts: on the clipboard and out of the field', c.text === 'from ' && await ev(tab, "document.getElementById('f').value") === 'the app and more', c);
 
   // The page's text into the app's own field: the address bar.
@@ -142,7 +149,7 @@ export async function run(T, t) {
   // ─── A touch device (f17310621) ───
   const r2 = await T.act('new-tab', `${P}/touch`);
   const tt = r2.id;
-  await T.until('a touch page', (p) => D(p).tabs.find((x) => x.id === tt)?.title === 'touch', 30000);
+  await T.until('a touch page', drawn(tt, 'touch'), 30000);
   await t.sleep(600);
   // A desktop size first: the mouse stays a mouse.
   await press(100, 100, 'left', 'move');

@@ -62,6 +62,11 @@ pub struct Shell {
     modal: Entity<w::ModalLayer>,
     ask: AnyView,
     dragging: bool,
+    /// Where the split's drag started: the pointer's x and the drawer's width
+    /// then. The drag moves the width by the pointer's travel, never from the
+    /// window's edge: a window with client-side decorations (GNOME) has an
+    /// inset at each side that the viewport counts, so `width − x` was off by it.
+    drag_from: (Pixels, Pixels),
     /// The areas' layers over the window (`register_overlay`), read once here.
     overlays: Vec<AnyView>,
     /// The layers over the dialogs (`register_top_overlay`), read once here.
@@ -143,7 +148,7 @@ impl Shell {
         subs.push(cx.observe_window_activation(window, |_, window, cx| crate::presence::set_focused(window.is_window_active(), cx)));
         crate::presence::set_focused(window.is_window_active(), cx);
         cx.set_global(ShellHandle(cx.entity().downgrade()));
-        Shell { stores, top, side, bar, sign_in, widths, tabs: HashMap::new(), missing: HashMap::new(), drawer: None, modal, ask, dragging: false, press: BarPress::default(), overlays: cx.try_global::<crate::Overlays>().map(|o| o.0.clone()).unwrap_or_default(), top_overlays: cx.try_global::<crate::TopOverlays>().map(|o| o.0.clone()).unwrap_or_default(), notices: crate::notices::layer(cx), jump: cx.new(|cx| crate::jump::JumpView::new(stores2.clone(), cx)), root_focus: cx.focus_handle(), ptt_held: false, seen_focus: None, lay, _subs: subs }
+        Shell { stores, top, side, bar, sign_in, widths, tabs: HashMap::new(), missing: HashMap::new(), drawer: None, modal, ask, dragging: false, drag_from: (px(0.), px(0.)), press: BarPress::default(), overlays: cx.try_global::<crate::Overlays>().map(|o| o.0.clone()).unwrap_or_default(), top_overlays: cx.try_global::<crate::TopOverlays>().map(|o| o.0.clone()).unwrap_or_default(), notices: crate::notices::layer(cx), jump: cx.new(|cx| crate::jump::JumpView::new(stores2.clone(), cx)), root_focus: cx.focus_handle(), ptt_held: false, seen_focus: None, lay, _subs: subs }
     }
 
     /// The browser drawer's view (Desktop registers it).
@@ -263,7 +268,7 @@ impl Render for Shell {
         let split = w::col_split("drawer-split", self.dragging)
             .tooltip(w::tooltip("Drag to resize; double-click to reset"))
             .on_mouse_down(MouseButton::Left, cx.listener(|this, e: &MouseDownEvent, _, cx| {
-                if e.click_count >= 2 { this.stores.nav.update(cx, |n, cx| { n.drawer_w = T::DRAWER_W; cx.notify(); }); this.dragging = false; } else { this.dragging = true; }
+                if e.click_count >= 2 { this.stores.nav.update(cx, |n, cx| { n.drawer_w = T::DRAWER_W; cx.notify(); }); this.dragging = false; } else { this.dragging = true; this.drag_from = (e.position.x, this.stores.nav.read(cx).drawer_w); }
                 cx.notify();
             }));
         // The drawer's layout (Desktop's), cached here (F151): a notify of
@@ -289,9 +294,8 @@ impl Render for Shell {
                 if e.pressed_button != Some(MouseButton::Left) { this.dragging = false; cx.notify(); return; }
                 let total = window.viewport_size().width;
                 let left = this.drawer.as_ref().is_some_and(|d| d.left);
-                let nav = this.stores.nav.read(cx);
-                let side = if !nav.folded && total < T::RAIL_OVER_BELOW { T::SHL_RAIL } else { nav.sidebar_width().0 };
-                let wd = if left { e.position.x - side } else { total - e.position.x };
+                let (x0, w0) = this.drag_from;
+                let wd = if left { w0 + (e.position.x - x0) } else { w0 + (x0 - e.position.x) };
                 let wd = wd.clamp(T::DRAWER_MIN, (total - T::DRAWER_RESERVE).max(T::DRAWER_MIN));
                 this.stores.nav.update(cx, |n, cx| { n.drawer_w = wd; cx.notify(); });
             }))

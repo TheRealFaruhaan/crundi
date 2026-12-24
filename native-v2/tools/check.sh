@@ -3,8 +3,45 @@
 # no window.refresh() anywhere in native-v2 (both drop every view cache in
 # the window). CI runs this; tools/build.sh runs it before every build.
 # Comments don't count; code does, in any crate.
+#
+#   tools/check.sh                    every check below
+#   tools/check.sh --names <path...>  only this: the old names of the theme
+#     (crates/theme/src/lib.rs, all below "The names of before") used in the
+#     .rs files under the paths, as file:line:T::name. Fails when there are
+#     any: a rebuilt file holds none. A path is taken from where you stand, or
+#     else from native-v2.
 set -euo pipefail
+FROM=$PWD
 cd "$(dirname "$0")/.."
+
+if [ "${1:-}" = --names ]; then
+  shift
+  [ $# -gt 0 ] || { echo "usage: tools/check.sh --names <path...>" >&2; exit 2; }
+  # The names from the boundary comment to the end of its `impl`.
+  OLD=$(awk '/^ *\/\/ ═══ The names of before/ { on = 1 } on && /^}/ { exit } on && /^    pub (const fn|const|fn) / { n = $0; sub(/^    pub (const fn|const|fn) /, "", n); sub(/[^A-Za-z0-9_].*/, "", n); print n }' crates/theme/src/lib.rs | paste -sd'|' -)
+  [ -n "$OLD" ] || { echo "check: \"The names of before\" is not in crates/theme/src/lib.rs" >&2; exit 2; }
+  PATHS=()
+  for p in "$@"; do
+    if [ -e "$FROM/$p" ]; then PATHS+=("$(realpath --relative-to=. "$FROM/$p")")
+    elif [ -e "$p" ]; then PATHS+=("$p")
+    else echo "check: no such path: $p" >&2; exit 2; fi
+  done
+  # Whole-line comments don't count, as below.
+  HITS=$(grep -rnE "\bT::($OLD)\b" "${PATHS[@]}" -H --include='*.rs' | grep -vE '^[^:]+:[0-9]+:\s*//' \
+    | awk -v names="$OLD" 'BEGIN { split(names, a, "|"); for (i in a) old[a[i]] = 1 }
+        { at = $0; match(at, /^[^:]+:[0-9]+:/); at = substr(at, 1, RLENGTH); rest = substr($0, RLENGTH + 1)
+          while (match(rest, /(^|[^A-Za-z0-9_])T::[A-Za-z0-9_]+/)) {
+            n = substr(rest, RSTART, RLENGTH); sub(/^.*T::/, "", n); rest = substr(rest, RSTART + RLENGTH)
+            if (n in old) print at "T::" n } }' || true)
+  if [ -n "$HITS" ]; then
+    echo "$HITS"
+    echo "check: $(wc -l <<< "$HITS") uses of the theme's old names (take the names above \"The names of before\" in crates/theme/src/lib.rs)" >&2
+    exit 1
+  fi
+  echo "check: none of the theme's old names under $*"
+  exit 0
+fi
+
 HITS=$(grep -rnE '(\.refresh_windows\s*\(|\bwindow\s*\.\s*refresh\s*\(|\bcx\s*\.\s*refresh\s*\()' crates --include='*.rs' | grep -vE '^[^:]+:[0-9]+:\s*//' || true)
 if [ -n "$HITS" ]; then
   echo "native-v2 rule 2: no refresh_windows() / window.refresh() (notify the view that changed instead):" >&2
