@@ -139,7 +139,7 @@ impl Widget {
 
     pub fn props(&self, _: &App) -> Value {
         let st = self.live.st.borrow();
-        json!({ "muted": self.live.muted(), "playing": self.live.playing.borrow().as_ref().is_some_and(Playing::on), "goes": st.goes.len(), "project": self.project, "id": self.id, "state": format!("{:?}", self.state), "made": self.made, "loaded": st.loaded, "onScreen": self.on_screen, "copies": st.copies.iter().filter(|c| c.upgrade().is_some()).count(), "store": &*st.store })
+        json!({ "muted": self.live.muted(), "playing": self.live.playing.borrow().as_ref().is_some_and(Playing::on), "goes": st.goes.len(), "project": self.project, "id": self.id, "state": format!("{:?}", self.state), "made": self.made, "loaded": st.loaded, "onScreen": self.on_screen, "copies": st.copies.iter().filter(|c| c.upgrade().is_some()).count(), "store": &*st.store, "refused": st.refused })
     }
 }
 
@@ -203,6 +203,8 @@ struct St {
     /// What goes up or comes down.
     goes: HashMap<u64, Way>,
     count: u64,
+    /// Why the last thing asked was not done, for the driver.
+    refused: Option<String>,
     /// The last download, as the copies show it.
     down: Option<Down>,
     /// The copies on the screen: where a field is to be brought into view.
@@ -322,7 +324,14 @@ impl Live {
     fn call(&self, op: &str, args: Value, done: impl FnOnce(Result<Value, String>, &mut App) + 'static, cx: &mut App) {
         if !self.rate(cx) { return done(Err(SLOW_DOWN.into()), cx); }
         let (body, me) = (json!({ "project": self.project, "id": self.id, "op": op, "args": args }), self.me.clone());
-        crundi_shell::call(cx, move |api| api.post("/api/widgets/call", &body), move |r, cx| if me.upgrade().is_none_or(|m| !m.st.borrow().over) { done(answered(r), cx) });
+        crundi_shell::call(cx, move |api| api.post("/api/widgets/call", &body), move |r, cx| {
+            let out = answered(r);
+            if let Some(m) = me.upgrade() {
+                if m.st.borrow().over { return; }
+                m.st.borrow_mut().refused = out.as_ref().err().cloned();
+            }
+            done(out, cx)
+        });
     }
 
     // ─── Values ───

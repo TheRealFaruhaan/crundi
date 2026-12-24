@@ -65,6 +65,8 @@ enum Now {
     On { take: Take, since: i64, level: f32 },
     /// Ended; its file is being made.
     Making,
+    /// As it looks in the middle, with no microphone (the gallery).
+    Held,
 }
 
 /// What the field keeps beside its files.
@@ -131,17 +133,26 @@ impl Leaf {
                     .cancel(move |_, cx| { me.update(cx, |me, cx| me.cancel(cx)).ok(); })
                     .done(move |_, cx| { me2.update(cx, |me, cx| me.record_done(cx)).ok(); }).into_any_element()
             }
+            Now::Held => w::recorder("rec", 0).still(12_000).levels(bars(0.8)).into_any_element(),
             now => {
                 let off = m.off || !matches!(now, Now::Still);
                 crate::button::face("record", &"Record".into(), Ico::from_name("mic"), Kind::Default, Ctl::Normal, false, off).track_focus(&focus).on_click(cx.listener(|me, _: &ClickEvent, _, cx| me.record(cx))).into_any_element()
             }
         };
-        let rec = matches!(mic.now, Now::On { .. });
+        let rec = matches!(mic.now, Now::On { .. } | Now::Held);
         let files = self.files(m.off, cx);
         div().id("mic").w_full().flex().flex_col().items_start().gap(T::S_2)
             .child(div().when(rec, |d| d.w_full()).child(control))
             .children(why.map(|t| look::alert(Tone::Warn, t, None).w_full())).children(files)
             .into_any_element()
+    }
+
+    /// Shown as it looks while it records, or once there was no microphone:
+    /// none is asked (the gallery).
+    pub(crate) fn hold_mic(&mut self, refused: bool, cx: &mut Context<Self>) {
+        let Some(mic) = self.mic() else { return };
+        if refused { mic.why = Some(refusal("No microphone found")); } else { mic.now = Now::Held; }
+        self.changed(cx);
     }
 
     // ─── The recording ───
@@ -306,7 +317,7 @@ impl Leaf {
 impl Leaf {
     fn mic_says(&self) -> (&'static str, Option<String>, Option<String>) {
         let mic = &self.field.as_ref().unwrap().cap.as_ref().unwrap().mic;
-        let now = match mic.now { Now::Still => "still", Now::Opening => "opening", Now::On { .. } => "on", Now::Making => "making" };
+        let now = match mic.now { Now::Still => "still", Now::Opening => "opening", Now::On { .. } | Now::Held => "on", Now::Making => "making" };
         (now, mic.why.as_ref().map(|w| w.to_string()), mic.clips.iter().find(|c| c.1.on).map(|c| c.0.clone()))
     }
 }

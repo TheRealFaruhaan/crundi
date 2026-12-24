@@ -179,6 +179,13 @@ impl Host for Memory {
     }
 }
 
+/// The `mic` field `id` as it looks while it records, or once no microphone
+/// was found (`refused`). None is asked.
+pub fn hold_mic(n: &Entity<Native>, id: &str, refused: bool, cx: &mut App) {
+    let l = n.read(cx).leaf_of(id, "");
+    if let Some(l) = l { l.update(cx, |l, cx| l.hold_mic(refused, cx)); }
+}
+
 /// A file goes in so many steps of so long.
 const UPLOAD: (Duration, u32) = (Duration::from_millis(60), 5);
 /// How long every sound here is, in seconds.
