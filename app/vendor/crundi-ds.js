@@ -19,7 +19,9 @@
 //     item; Right on such an item opens it; a choice, a press outside both, Tab, a scroll or a resize closes both.
 //     Opened from the keyboard, focus goes to the first item and its ring shows; opened by a pointer or a tap, focus
 //     goes to the menu or sheet itself, which draws no ring, and Down (or Tab in a sheet) reaches the first item.
-//   CrundiDS.roving(group)        Left, Right, Home, End among a ds-seg's or ds-tabs' items
+//   CrundiDS.roving(group, items) Left, Right, Home, End among a ds-seg's or ds-tabs' items (items: another group's, a selector)
+//   CrundiDS.tabStop(group)       the group's one Tab stop: the item with focus, else the chosen one, else the first
+//   CrundiDS.unreached(err)       a fetch that never reached the server, with words that can be shown
 //
 // Phase 2, the shell's pieces (each explained where it is defined below):
 //   CrundiDS.pace(…)  CrundiDS.paceSentence(…)  CrundiDS.resetText(ms)   the usage pacing model, pure
@@ -492,19 +494,24 @@
 
   // ─── Segmented controls and tabs: the arrow keys move focus, never the selection ───
 
-  var GROUPS = '.ds-seg, .ds-tabs';
-  var ITEMS = '.ds-seg__item, .ds-tab';
+  // A group of its own (a native widget's stars, pills, swatches) names its items: data-ds-roving="<selector>".
+  var GROUPS = '.ds-seg, .ds-tabs, [data-ds-roving]';
+  function itemsOf(group) { return (group && group.getAttribute('data-ds-roving')) || '.ds-seg__item, .ds-tab'; }
 
   function groupItems(group) {
-    return list(group, ITEMS).filter(function (el) { return !el.disabled && !el.classList.contains('is-disabled'); });
+    return list(group, itemsOf(group)).filter(function (el) { return !el.disabled && !el.classList.contains('is-disabled'); });
   }
-  function selected(el) { return el.getAttribute('aria-checked') === 'true' || el.getAttribute('aria-selected') === 'true'; }
+  function selected(el) { return el.getAttribute('aria-checked') === 'true' || el.getAttribute('aria-selected') === 'true' || el.getAttribute('aria-pressed') === 'true'; }
   function setTabStop(group, stop) {
-    list(group, ITEMS).forEach(function (el) { el.setAttribute('tabindex', el === stop ? '0' : '-1'); });
+    list(group, itemsOf(group)).forEach(function (el) { el.setAttribute('tabindex', el === stop ? '0' : '-1'); });
   }
 
-  function roving(group) {
-    if (group) group.setAttribute('data-ds-roving', '');
+  function roving(group, items) {
+    if (group) group.setAttribute('data-ds-roving', items || '');
+  }
+  function tabStop(group) {
+    var items = groupItems(group);
+    setTabStop(group, items.indexOf(document.activeElement) >= 0 ? document.activeElement : items.filter(selected)[0] || items[0]);
   }
 
   function rove(group, from, key) {
@@ -557,8 +564,8 @@
       return;
     }
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End') {
-      var item = e.target && e.target.closest ? e.target.closest(ITEMS) : null;
-      var group = item ? item.closest(GROUPS) : null;
+      var group = e.target && e.target.closest ? e.target.closest(GROUPS) : null;
+      var item = group ? e.target.closest(itemsOf(group)) : null;
       if (group && (group.hasAttribute('data-ds-roving') || group.hasAttribute('data-ds-demo')) && rove(group, item, e.key)) e.preventDefault();
     }
   }, true);
@@ -568,7 +575,7 @@
     var group = e.target && e.target.closest ? e.target.closest(GROUPS) : null;
     if (!group || !(group.hasAttribute('data-ds-roving') || group.hasAttribute('data-ds-demo'))) return;
     if (e.relatedTarget && group.contains(e.relatedTarget)) return;
-    var sel = list(group, ITEMS).filter(selected)[0];
+    var sel = list(group, itemsOf(group)).filter(selected)[0];
     if (sel) setTabStop(group, sel);
   });
 
@@ -1613,7 +1620,17 @@
   //   no connection; 5xx; 413; 401 or 403; else the server's own message, its first sentence, without its full stop,
   //   any "Could not upload …:" or "Upload failed:" it starts with taken off so the reason is not said twice.
 
-  var NO_CONNECTION = /failed to fetch|networkerror|network error|network request failed|load failed|err_internet_disconnected|err_network|offline|timed out|timeout/i;
+  // A fetch that never reached the server says so in the browser's own words ("Failed to fetch", "Load failed"): never shown.
+  // Both pages' apiFetch throw this instead (still a TypeError, which is how the callers tell it), in Android's words (ErrorWords.OFFLINE).
+  var OFFLINE = 'The server cannot be reached. Check the connection and try again.';
+  function unreached(err) {
+    if (err && err.name && err.name !== 'TypeError' && err.name !== 'NetworkError') return err;
+    var e = new TypeError(OFFLINE);
+    e.offline = true;
+    return e;
+  }
+
+  var NO_CONNECTION = /server cannot be reached|failed to fetch|networkerror|network error|network request failed|load failed|err_internet_disconnected|err_network|offline|timed out|timeout/i;
   function firstSentence(s) {
     s = String(s || '').replace(/\s+/g, ' ').trim();
     var m = /^(.*?[.!?])(?:\s|$)/.exec(s);
@@ -4044,6 +4061,9 @@
     // One step back, as Esc: the top menu, popover or sheet; false when none is open. A form with words in it asks first.
     back: closeTop,
     roving: roving,
+    tabStop: tabStop,
+    OFFLINE: OFFLINE,
+    unreached: unreached,
     pace: pace,
     paceSentence: paceSentence,
     paceAge: paceAge,

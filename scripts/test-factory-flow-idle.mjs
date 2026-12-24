@@ -824,6 +824,10 @@ try {
         await until('the question', ask);
         out.ask = ask().textContent; out.asked = window.__left.length;
         press(/^Stay$/); await until('it closed', () => !ask()); out.stay = { left: window.__left.length, name: name.value };
+        // Export and Duplicate: not of the older version. The host's own question (a run opened from elsewhere) is the same one.
+        const more = async (re) => { document.querySelector('.ff-bar [aria-label^="More"]').click(); await until('the menu', () => [...document.querySelectorAll('.ds-mi')].some((x) => x.offsetParent && re.test(x.textContent))); [...document.querySelectorAll('.ds-mi')].find((x) => x.offsetParent && re.test(x.textContent)).click(); await sleep(400); return (document.querySelector('.ff-toast') || {}).textContent; };
+        const asked0 = window.__requests.length, saves0 = S.bases.length; out.export = await more(/^Export/); out.dup = await more(/^Duplicate/); out.sent = window.__requests.slice(asked0).filter((x) => /factories/.test(x)).length - (S.bases.length - saves0);
+        const go = window.__handle.leave(); await until('the question', ask); press(/^Stay$/); out.elsewhere = await go; await until('it closed', () => !ask());
         S.mode = ''; press(/^Factories$/); await until('it went', () => window.__left.length); out.back = { left: window.__left.join(), name: S.f.name, asked: !!ask() };
         S.mode = 'refuse'; put(name, 'Not kept'); press(/^Runs/); await until('the question', ask);
         press(/^Leave without saving$/); await until('it went', () => window.__left.length === 2); out.leave = window.__left.join() + ' ' + S.f.name;
@@ -843,6 +847,8 @@ try {
       ok(!r.thrown && r.rules === 'Bash(npm test)\nWebFetch \n' && r.rulesLeft === 'Bash(npm test)\nWebFetch', 'typing rules: new lines and spaces stand, tidied on leaving', JSON.stringify(r.thrown || r));
       ok(!r.thrown && r.asked === 0 && /Leave without saving\?/.test(r.ask) && /The disk is full/.test(r.ask) && r.stay.left === 0 && r.stay.name === 'Mine', 'Back on a refused save: it stays, says why, and Stay keeps the edits', JSON.stringify(r.thrown || r));
       ok(!r.thrown && r.back.left === 'back' && r.back.name === 'Mine' && !r.back.asked && r.leave === 'back,runs Mine', '  saved, Back goes without asking; Leave without saving goes and lets them go', JSON.stringify(r.thrown || r));
+      ok(!r.thrown && /^Not exported: your last changes/.test(r.export) && /^Not copied: your last changes/.test(r.dup) && r.sent === 0, 'Export and Duplicate: neither goes on with the version without the last edits, and each says so', JSON.stringify(r.thrown || r));
+      ok(!r.thrown && r.elsewhere === false, 'the host asks the same question before a run takes the editor\'s place', JSON.stringify(r.thrown || r));
       ok(!r.thrown && r.started === 0, 'Start a factory: no run starts from a version without the last edits', JSON.stringify(r.thrown || r));
       ok(!r.thrown && /Changed elsewhere/.test(r.conflict.word) && /Reload/.test(r.conflict.word) && r.conflict.more === 0 && r.conflict.name === 'Mine 2' && /changed elsewhere/.test(r.conflictAsk) && /^Saved/.test(r.reloaded) && /^Saved/.test(r.after),
         'a conflict: "Changed elsewhere" and Reload stay while typing goes on, nothing more is sent, Reload shows theirs', JSON.stringify(r.thrown || r));
