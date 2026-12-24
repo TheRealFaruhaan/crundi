@@ -50,14 +50,14 @@ pub struct CommitView {
 impl EventEmitter<Says> for CommitView {}
 
 /// A letter for how a file changed, its colour, and what it says.
-fn letter(status: &str) -> (&'static str, Hsla, &'static str) {
+pub fn letter(status: &str) -> (&'static str, Hsla, &'static str) {
     match status {
         "added" => ("A", T::ok(), "New"), "untracked" => ("U", T::ok(), "New, not tracked"), "deleted" => ("D", T::bad(), "Deleted"), "renamed" => ("R", T::t2(), "Renamed"),
         "copied" => ("C", T::t2(), "Copied"), "conflicted" => ("!", T::warn(), "Conflicts"), "typechange" => ("T", T::t2(), "Type changed"), _ => ("M", T::t2(), "Changed"),
     }
 }
 /// A path's last part and its folder.
-fn parts(p: &str) -> (&str, &str) { let p = p.trim_end_matches('/'); p.rsplit_once('/').map_or((p, ""), |(d, n)| (n, d)) }
+pub fn parts(p: &str) -> (&str, &str) { let p = p.trim_end_matches('/'); p.rsplit_once('/').map_or((p, ""), |(d, n)| (n, d)) }
 /// What stands after a file's name: where it is, and what it was called.
 fn place(f: &Changed) -> String {
     let dir = parts(&f.file).1;

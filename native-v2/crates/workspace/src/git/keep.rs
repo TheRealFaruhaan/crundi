@@ -18,6 +18,8 @@ pub struct Keep {
     pub whole: bool,
     /// By "project:repository", the one written last at the end.
     messages: Vec<(String, String)>,
+    /// What was folded or opened in the changes, by "project:what".
+    folds: Vec<(String, bool)>,
 }
 struct Held(Entity<Keep>);
 impl Global for Held {}
@@ -28,6 +30,7 @@ impl Keep {
             layout: match v["layout"].as_str() { Some("split") => Some(Layout::Split), Some("unified") => Some(Layout::Unified), _ => None },
             whole: v["whole"].as_bool().unwrap_or(false),
             messages: v["messages"].as_array().into_iter().flatten().filter_map(|m| Some((m[0].as_str()?.to_string(), m[1].as_str()?.to_string()))).collect(),
+            folds: v["folds"].as_array().into_iter().flatten().filter_map(|m| Some((m[0].as_str()?.to_string(), m[1].as_bool()?))).collect(),
         }
     }
     fn write(&self) -> Value {
@@ -35,6 +38,7 @@ impl Keep {
         if let Some(l) = self.layout { m.insert("layout".into(), json!(if l == Layout::Split { "split" } else { "unified" })); }
         m.insert("whole".into(), json!(self.whole));
         m.insert("messages".into(), json!(self.messages.iter().map(|(k, t)| json!([k, t])).collect::<Vec<_>>()));
+        m.insert("folds".into(), json!(self.folds.iter().map(|(k, on)| json!([k, on])).collect::<Vec<_>>()));
         Value::Object(m)
     }
     fn put(&mut self, key: &str, text: &str) -> bool {
@@ -85,6 +89,18 @@ pub fn message(project: &str, repo: &str, cx: &mut App) -> String {
 pub fn set_message(project: &str, repo: &str, text: &str, cx: &mut App) {
     let k = key(project, repo);
     entity(cx).update(cx, |e, cx| if e.put(&k, text) { save(e, cx); });
+}
+
+/// Whether this part of the changes was left open; None: as it is by itself.
+pub fn fold(project: &str, what: &str, cx: &mut App) -> Option<bool> { let k = key(project, what); entity(cx).read(cx).folds.iter().find(|f| f.0 == k).map(|f| f.1) }
+pub fn set_fold(project: &str, what: &str, open: bool, cx: &mut App) {
+    let k = key(project, what);
+    entity(cx).update(cx, |e, cx| {
+        e.folds.retain(|f| f.0 != k);
+        e.folds.push((k, open));
+        if e.folds.len() > MOST { e.folds.remove(0); }
+        save(e, cx);
+    });
 }
 
 #[cfg(test)]

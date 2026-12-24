@@ -751,7 +751,7 @@ fn merge(at: &At, from: &str, label: &str, into: Option<String>, cx: &mut App) {
 // ─── The server's words ───
 
 /// A preview as a question.
-fn asked(p: &Value) -> Question {
+pub fn asked(p: &Value) -> Question {
     let t = |k: &str| p[k].as_str().unwrap_or("").to_string();
     let act = t("act");
     // (Only what loses something has one.)

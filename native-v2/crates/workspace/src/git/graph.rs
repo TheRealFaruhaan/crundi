@@ -787,16 +787,16 @@ pub fn note(icon: Ico, warn: bool, words: impl Into<SharedString>) -> Div {
 }
 
 /// Nothing to show, and what that means.
-pub fn empty(icon: Ico, title: impl Into<SharedString>, words: impl Into<SharedString>) -> Div {
-    let words = words.into();
+pub fn empty(icon: Ico, title: impl Into<SharedString>, words: impl Into<w::Words>) -> Div {
+    let words: w::Words = words.into();
     div().flex_1().flex().flex_col().items_center().justify_center().gap(T::S_1).p(T::S_6).text_center().text_size(T::TX)
         .child(ico(icon, T::IC_EMPTY))
         .child(div().mt(T::S_1).font_weight(T::W_500).child(title.into()))
-        .when(!words.is_empty(), |d| d.child(div().max_w(S::EMPTY_MAX).text_size(T::TX_DESC).text_color(T::t2()).child(words)))
+        .when(!words.is_empty(), |d| d.child(div().max_w(S::EMPTY_MAX).text_size(T::TX_DESC).text_color(T::t2()).child(words.el(None))))
 }
 
 /// What could not be read, in the server's words, with Retry; or that the server has none of it.
-pub fn failed(id: &'static str, what: &str, f: &Fail, retry: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> AnyElement {
+pub fn failed(id: impl Into<ElementId>, what: &str, f: &Fail, retry: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> AnyElement {
     if f.code == "unsupported-server" { return empty(Ico::GitBranch, format!("This server does not support {what}"), "Update the server to use it.").into_any_element(); }
     let why = [if f.error == "Git could not do it" && !f.detail.is_empty() { "" } else { &f.error }, &f.detail].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(". ");
     div().p(T::S_3).child(w::alert_line(format!("Could not load {what}: {why}")).child(w::small_button(id, "Retry", Some(IconName::RefreshCw), w::Kind::Default).on_click(retry))).into_any_element()
