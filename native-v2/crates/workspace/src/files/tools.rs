@@ -63,7 +63,7 @@ fn rows(a: &About) -> Vec<w::MenuRow> {
     let path = item("path", "Copy the path", IconName::Copy);
     out.push(if !out.is_empty() { path.sep() } else { path });
     out.push(item("download", "Download", IconName::Download));
-    if !a.win { out.push(item("window", "Open in a window", IconName::Square)); } else if a.home { out.push(item("dock", "Put it back in the Files tab", IconName::Dock)); }
+    if !a.win { out.push(item("window", "Open in a window", IconName::Square)); } else if a.home { out.push(item("dock", "Put it back in the Files tab", IconName::Folder)); }
     out.push(item("again", "Read it again", IconName::RefreshCw));
     out
 }
