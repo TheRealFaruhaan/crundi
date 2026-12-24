@@ -126,7 +126,7 @@ impl Render for Bar {
 
 /// Refresh, by hand: the folder, the search, the repositories, and the file on show.
 pub(super) fn refresh_all(st: &Entity<FilesStore>, cx: &mut App) {
-    let p = st.update(cx, |s, cx| { s.busy = true; s.refresh(cx); s.project.clone() });
+    let p = st.update(cx, |s, cx| { s.refresh(cx); s.project.clone() });
     super::git_link::load(&p, true, cx);
     look_again(&p, cx);
 }
