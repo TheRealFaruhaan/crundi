@@ -3,7 +3,7 @@
 //! first when it is another one's, and a run that is gone says so where the
 //! person is. Every way in ends at `open_run`. The owner's only.
 
-use super::{answers::s, editor, list, run, store};
+use super::{answers::s, cards::Card, editor, list, run, store};
 use crate::util;
 use crundi_core::api::ApiError;
 use crundi_widgets as w;
@@ -19,16 +19,20 @@ fn turn(cx: &mut App) -> u64 { let a = cx.default_global::<Asked>(); a.0 += 1; a
 /// The run's screen, in its own project. One nobody here has heard of is
 /// asked for first; one that is gone, or not this person's to see, says so in
 /// the server's words, as on the web.
-pub fn open_run(id: &str, cx: &mut App) { find(id, None, cx); }
+pub fn open_run(id: &str, cx: &mut App) { find(id, None, None, cx); }
+
+/// The same with its Director's chat at a card of the band: what a chat's
+/// wait line on a factory opens (the web's chatWaitOpen, kind "factory").
+pub(crate) fn open_run_at_card(id: &str, card: Option<Card>, cx: &mut App) { find(id, None, card, cx); }
 
 /// `else_web`: the address it came with, another server's by its name; it is
 /// the browser's when this server has no such run.
-fn find(id: &str, else_web: Option<String>, cx: &mut App) {
+fn find(id: &str, else_web: Option<String>, card: Option<Card>, cx: &mut App) {
     if crundi_shell::api(cx).is_none() || !crundi_core::jump::run_id(id) { return; }
     let turn = turn(cx);
     let theirs = !crundi_shell::collaborator(cx);
     let project = if theirs { run::project_of(id, cx) } else { String::new() };
-    if !project.is_empty() { return go(id, &project, cx); }
+    if !project.is_empty() { return go(id, &project, card, cx); }
     let (path, id) = (format!("/api/factory-runs/get?id={id}"), id.to_string());
     // (Its own words for a 404 too, which `call` would lose.)
     crundi_shell::call(cx, move |api| match api.get(&path) {
@@ -37,7 +41,7 @@ fn find(id: &str, else_web: Option<String>, cx: &mut App) {
     }, move |r, cx| {
         if cx.default_global::<Asked>().0 != turn { return; }
         let why = match r {
-            Ok(v) if v["run"].is_object() => if theirs { return go(&id, &s(&v["run"], "project"), cx) } else { NOT_THEIRS.into() },
+            Ok(v) if v["run"].is_object() => if theirs { return go(&id, &s(&v["run"], "project"), card, cx) } else { NOT_THEIRS.into() },
             Ok(v) => s(&v, "error"),
             Err(e) => e,
         };
@@ -60,7 +64,7 @@ pub fn open_run_of_chat(chat: &str, other: impl FnOnce(&mut App) + 'static, cx: 
     crundi_shell::call(cx, |api| api.get("/api/factory-runs"), move |r, cx| {
         if cx.default_global::<Asked>().0 != turn { return; }
         let run = r.ok().and_then(|v| { let l = v["runs"].as_array()?; let r = l.iter().find(|r| s(r, "managerChatId") == chat)?; Some((s(r, "id"), s(r, "project"))) });
-        match run { Some((id, project)) if crundi_core::jump::run_id(&id) => go(&id, &project, cx), _ => other(cx) }
+        match run { Some((id, project)) if crundi_core::jump::run_id(&id) => go(&id, &project, None, cx), _ => other(cx) }
     });
 }
 
@@ -70,7 +74,7 @@ pub fn open_run_of_chat(chat: &str, other: impl FnOnce(&mut App) + 'static, cx: 
 pub(super) fn linked(id: &str, elsewhere: Option<&str>, cx: &mut App) -> bool {
     if crundi_shell::api(cx).is_none() || (elsewhere.is_some() && crundi_shell::collaborator(cx)) { return false; }
     let (id, link) = (id.to_string(), elsewhere.map(str::to_string));
-    cx.defer(move |cx| find(&id, link, cx));
+    cx.defer(move |cx| find(&id, link, None, cx));
     true
 }
 
@@ -79,14 +83,14 @@ fn of_chat(l: &[Value], chat: &str) -> Option<String> { l.iter().find(|r| s(r, "
 
 /// Its project, then its screen: once the factory that is being edited is
 /// saved or let go.
-fn go(id: &str, project: &str, cx: &mut App) {
+fn go(id: &str, project: &str, card: Option<Card>, cx: &mut App) {
     let (id, project) = (id.to_string(), project.to_string());
     editor::leave(cx, move |cx| {
         if let Some(st) = crundi_shell::try_stores(cx) { st.projects.update(cx, |p, cx| {
             // (A project that is not in the list any more: the run alone.)
             if let Some(alias) = p.list.iter().find(|x| x.alias.eq_ignore_ascii_case(&project)).map(|x| x.alias.clone()) { p.pick(&alias, cx); }
         }); }
-        list::open_run_at(&id, None, cx);
+        list::open_run_at(&id, card, cx);
     });
 }
 

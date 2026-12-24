@@ -102,6 +102,18 @@ pub fn go(id: &str, mode: &str, cx: &mut App, then: impl FnOnce(Result<String, S
     true
 }
 
+/// Something that changes chat `id` (a permission's answer, a choice in
+/// the model menu): live, it goes at once; parked (in Peek), the chat is
+/// resumed first and `f` hears the id it is live under, or None when the
+/// resume was refused (its words are in the card) or one is under way.
+pub fn live_then(id: &str, cx: &mut App, f: impl FnOnce(Option<String>, &mut App) + 'static) {
+    if item(cx, id).is_none() { return f(Some(id.to_string()), cx); }
+    let f = std::rc::Rc::new(std::cell::RefCell::new(Some(f)));
+    let f2 = f.clone();
+    let started = go(id, "resume", cx, move |r, cx| { if let Some(f) = f2.borrow_mut().take() { f(r.ok(), cx); } });
+    if !started { if let Some(f) = f.borrow_mut().take() { f(None, cx); } }
+}
+
 /// The card's words (None: clear them); words close Peek. Deferred: a
 /// resume may be asked from inside the log's own update (its driver, a key).
 fn told(id: &str, e: Option<String>, cx: &mut App) {

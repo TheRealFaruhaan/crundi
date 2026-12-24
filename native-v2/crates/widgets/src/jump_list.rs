@@ -19,9 +19,10 @@ use gpui_component::input::{Input, InputState};
 
 use std::rc::Rc;
 
-/// A row's lead: the group's icon, or a project's own picture.
+/// A row's lead: the group's icon, a project's own picture, or a chat's own
+/// icon (its name and colour, at 13: the web's chatIconEl(t, 13)).
 #[derive(Clone)]
-pub enum Lead { Icon(IconName), Pic { letters: SharedString, image: Option<ImageSource> }, None }
+pub enum Lead { Icon(IconName), Pic { letters: SharedString, image: Option<ImageSource> }, Chat { name: SharedString, color: SharedString }, None }
 
 /// One row (`.ds-jump__it`). `selected`: the keyboard's row.
 pub fn jump_row(id: impl Into<ElementId>, lead: Lead, title: impl Into<SharedString>, meta: impl Into<SharedString>, selected: bool) -> Stateful<Div> {
@@ -32,6 +33,7 @@ pub fn jump_row(id: impl Into<ElementId>, lead: Lead, title: impl Into<SharedStr
         .map(|d| match lead {
             Lead::Icon(i) => d.child(div().flex().flex_none().items_center().justify_center().size(T::JUMP_LEAD).text_color(T::t3()).child(crate::icon(i, T::IC_ROW))),
             Lead::Pic { letters, image } => d.child(project_pic(letters, image, Pic::S16)),
+            Lead::Chat { name, color } => d.child(div().flex().flex_none().items_center().justify_center().size(T::JUMP_LEAD).text_color(T::t3()).child(crate::chat_icon(&name, &color, 13))),
             Lead::None => d,
         })
         .child(div().flex_1().min_w_0().truncate().child(title.clone()))

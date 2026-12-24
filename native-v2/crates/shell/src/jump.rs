@@ -311,11 +311,31 @@ fn lead_of(stores: &Stores, it: &Item, cx: &App) -> crundi_widgets::Lead {
     let tab_icon = |t: &str| registry::TABS.iter().find(|x| x.0 == t).map(|x| x.2.clone());
     match &it.go {
         Go::Project(a) => Lead::Pic { letters: crundi_widgets::letters(&it.title), image: stores.projects.read(cx).icon_of(a).map(ImageSource::from) },
-        Go::Chat(_) => Lead::Icon(crundi_theme::IconName::MessageSquare),
+        Go::Chat(id) => chat_lead(stores, id, true, cx),
         Go::Card(_) => Lead::Icon(crundi_theme::IconName::SquareKanban),
-        Go::Panel(_) => Lead::Icon(crundi_theme::IconName::LayoutGrid),
+        // A panel: the icon its header draws (a chat's own, else its kind's).
+        Go::Panel(k) => match k.split_once(':') {
+            Some(("live", id)) => chat_lead(stores, id, true, cx),
+            Some(("term", id)) => chat_lead(stores, id, false, cx),
+            Some(("pend", _)) => Lead::Icon(crundi_theme::IconName::Plus),
+            Some(("panel", r)) => tab_icon(r.split(':').next().unwrap_or("")).map(Lead::Icon).unwrap_or(Lead::Icon(crundi_theme::IconName::LayoutGrid)),
+            _ => Lead::Icon(crundi_theme::IconName::LayoutGrid),
+        },
         Go::Tab(t) => tab_icon(t).map(Lead::Icon).unwrap_or(Lead::None),
     }
+}
+
+/// A chat's or terminal's lead: its own icon (`listed_icon`), else its kind's
+/// (a chat's message square, a terminal's prompt), as the web's chatIconEl
+/// or the kind's icon. `chat`: what to take it for when it is not listed.
+fn chat_lead(stores: &Stores, id: &str, chat: bool, cx: &App) -> crundi_widgets::Lead {
+    use crundi_widgets::Lead;
+    let p = stores.projects.read(cx);
+    let row = p.terminals.iter().find(|t| t.get("id").and_then(|i| i.as_str()) == Some(id));
+    if let Some((name, color)) = row.and_then(crundi_core::chat::listed_icon) { return Lead::Chat { name: name.into(), color: color.into() }; }
+    let kind = |t: &Value, k: &str| t.get(k).and_then(|x| x.as_str()) == Some("ui");
+    let is_chat = row.map_or(chat, |t| kind(t, "kind") || kind(t, "paneKind"));
+    Lead::Icon(if is_chat { crundi_theme::IconName::MessageSquare } else { crundi_theme::IconName::Terminal })
 }
 
 impl Render for JumpView {

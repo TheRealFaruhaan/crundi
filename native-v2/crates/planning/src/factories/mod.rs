@@ -178,6 +178,15 @@ pub fn init(cx: &mut App) {
     panel::init(cx);
     run::band::init(cx);
     crundi_shell::jump::on_run_link(cx, open::linked);
+    // A Director's or employee's chat waiting on the person (kind "factory",
+    // target {runId, id}): its wait line opens the run itself (its project
+    // first, a run that is gone saying so, as every way to a run: open.rs),
+    // the Director's chat at that card.
+    crundi_chat::log::wait::on_factory_open(cx, |wt, _, cx| {
+        let g = |k: &str| wt.target.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
+        let run_id = g("runId");
+        if !run_id.is_empty() { open::open_run_at_card(&run_id, Some(cards::Card(g("id"))), cx); }
+    });
     let badge = store::handles(cx).shown.badge;
     let b2 = badge.clone();
     crundi_shell::register_tab_badge(cx, "factories", &badge, move |_, cx| { let b = b2.read(cx).get().to_string(); (!b.is_empty()).then(|| w::tab_count(b).into_any_element()) });

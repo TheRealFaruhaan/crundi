@@ -117,10 +117,17 @@ pub(crate) fn post_chat(store: &Entity<ChatStore>, route: &str, body: Value, wha
     ok: impl FnOnce(&Value, &mut ChatStore, &mut Context<ChatStore>) + 'static, cx: &mut App) {
     let id = store.read(cx).id.clone();
     let st = store.downgrade();
-    post_raw(cx, "POST", format!("/api/ui-sessions/{id}/{route}"), body, move |r, cx| {
-        let _ = st.update(cx, |s, cx| match refusal(&r, what) {
-            None => { s.clear_alert(cx); if let Ok(v) = &r { ok(v, s, cx); } }
-            Some(e) => { undo(s, cx); s.alert(e, None, cx); }
+    let route = route.to_string();
+    // Parked (a choice in Peek: the model menu, the mode…): resumed first,
+    // then the choice goes to the chat it is live as (the web's peekFetch);
+    // refused, the card says why and the choice is taken back.
+    crate::log::parked::live_then(&id, cx, move |live, cx| {
+        let Some(live) = live else { let _ = st.update(cx, |s, cx| { undo(s, cx); cx.notify(); }); return };
+        post_raw(cx, "POST", format!("/api/ui-sessions/{live}/{route}"), body, move |r, cx| {
+            let _ = st.update(cx, |s, cx| match refusal(&r, what) {
+                None => { s.clear_alert(cx); if let Ok(v) = &r { ok(v, s, cx); } }
+                Some(e) => { undo(s, cx); s.alert(e, None, cx); }
+            });
         });
     });
 }

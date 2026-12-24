@@ -480,6 +480,13 @@ impl Composer {
         o
     }
 
+    /// What the head's "…" shows of it (the web's chatOwnRows): this chat's
+    /// scheduled messages, whether the bar folded the send-key hint and the
+    /// meter, and the meter's values.
+    pub(crate) fn head_rows(&self) -> HeadRows {
+        HeadRows { scheduled: self.later.items.len(), keys_folded: !self.shows_keys(), meter_folded: !self.shows_meter(), ctx: self.ctx(), ctrl: self.ctrl, exited: self.exited }
+    }
+
     /// The bar's content width (the web's container query on `cc-bar`: the
     /// box's 1 + 1 border and 12 + 6 padding off the composer's content).
     fn bar_w(&self) -> Pixels { (self.width - T::S_2 * 2. - px(20.)).max(px(0.)) }
@@ -561,12 +568,14 @@ impl Render for Composer {
         let field = if recording { voice::rec_box(self, cx) } else {
             // The field has no box of its own: the composer's card is its box (DS › Composer bar).
             // (`.cc-input`: 13/1.5, at least 36 high.)
-            let mbox = w::message_box(&self.input, fs).appearance(false).bg(gpui::transparent_black()).border_0().rounded_none().p_0()
-                .line_height(relative(T::LH)).min_h(T::COMPOSER_TEXT_MIN).max_h(self.field_max()).on_paste(attach::paste_handler(cx));
             // The text box pads itself (gpui-component's medium size): taken back,
-            // so the text stands where the card's padding puts it, as on the web.
+            // so the text stands where the card's padding puts it, as on the web
+            // (its most height is the text's, the padding added).
             let (fx, fy) = (gpui_component::Size::Medium.input_px(), gpui_component::Size::Medium.input_py());
-            div().flex_1().min_w_0().mx(-fx).my(-fy)
+            let mbox = w::message_box(&self.input, fs).appearance(false).bg(gpui::transparent_black()).border_0().rounded_none().p_0()
+                .line_height(relative(T::LH)).min_h(px(0.)).max_h(self.field_max() + fy * 2.).on_paste(attach::paste_handler(cx));
+            // (The least height on the wrapper: the text box centres a short text in a taller box.)
+            div().flex_1().min_w_0().min_h(T::COMPOSER_TEXT_MIN + fy * 2.).mx(-fx).my(-fy)
                 .capture_action(cx.listener(|this, a: &Enter, window, cx| {
                     if slash::enter(this, window, cx) { cx.stop_propagation(); return; }
                     // The Enter that would send, in a blank field: nothing (no send, no newline).
@@ -677,7 +686,7 @@ impl Render for Composer {
             .children(alert)
             .child(the_box)
             .child(measure);
-        div().w_full().bg(T::bg())
+        div().w_full()
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| if e.keystroke.key == "escape" && this.later.list_open { later::close_list(this, cx); cx.stop_propagation(); }))
             .child(col).children(list).children(sec)
     }
@@ -716,3 +725,6 @@ pub fn ref_drop(c: &Entity<Composer>, text: &str, cx: &mut App) {
     if let Some(wb) = crundi_workbench::workbench(cx) { wb.update(cx, |w, cx| w.focus_key(&key, cx)); }
     toast(cx, "Added to chat", false);
 }
+
+/// The composer's part of the head's "…" (`Composer::head_rows`).
+pub(crate) struct HeadRows { pub scheduled: usize, pub keys_folded: bool, pub meter_folded: bool, pub ctx: w::Ctx, pub ctrl: bool, pub exited: bool }

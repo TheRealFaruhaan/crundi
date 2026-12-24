@@ -127,6 +127,11 @@ pub struct HeadExtra {
     /// Under this width the buttons, Pin and Full screen go into "…": the
     /// pane's own parts (`KindHead::parts`) need the room.
     pub fold: Option<f32>,
+    /// Parked (the web's headHtmlParked): the kind's word (why it closed,
+    /// or the pressed button's echo while it comes back, "Resuming…") and
+    /// the hollow dot's tooltip (why and when); Close is "Close this pane
+    /// for good".
+    pub parked: Option<(String, String)>,
 }
 
 impl HeadExtra {
@@ -301,4 +306,44 @@ mod tests {
         assert_eq!((p.name.as_ref(), p.busy), ("Studio PC", true));
         assert!(super::pc_of(&json!({ "pc": { "name": "x" } })).is_none(), "no where: on the server");
     }
+}
+
+// ─── What a chat's and a terminal's heads share (redesign-8-2.md 8.1) ───
+
+/// The icon picker for chat or terminal `id` (the chat crate's popover,
+/// registered at start: the workspace's terminal head opens it too).
+type IconOpen = Rc<dyn Fn(&str, bool, &mut Window, &mut App)>;
+#[derive(Default)]
+struct IconHook(Option<IconOpen>);
+impl Global for IconHook {}
+
+/// The chat crate: how the picker opens (`terminal`: a terminal's icon).
+pub fn on_icon_picker(cx: &mut App, f: impl Fn(&str, bool, &mut Window, &mut App) + 'static) { cx.default_global::<IconHook>().0 = Some(Rc::new(f)); }
+
+/// Open the icon picker for `id` (nothing when no chat crate registered one).
+pub fn open_icon_picker(id: &str, terminal: bool, window: &mut Window, cx: &mut App) {
+    if let Some(f) = cx.try_global::<IconHook>().and_then(|h| h.0.clone()) { f(id, terminal, window, cx); }
+}
+
+/// "Let Claude name it" is offered (the web's tbyOffered): the person named
+/// it (or nobody knows), not a shell, not parked, not a collaborator's.
+pub fn name_offered(t: &Value, collab: bool) -> bool {
+    let s = |k: &str| t.get(k).and_then(|v| v.as_str()).unwrap_or("");
+    (s("titleBy") == "person" || s("titleBy") == "unknown") && !t.get("shellOnly").and_then(|v| v.as_bool()).unwrap_or(false) && s("kind") != "parked"
+        && !collab && t.get("collaborator").is_none_or(|c| c.is_null())
+}
+
+/// Let Claude name it (the web's letClaudeNameIt, `POST <base>/auto-title`,
+/// base `/api/ui-sessions/<id>` or `/api/terminals/<id>`): its three toasts.
+pub fn name_it(base: String, cx: &mut App) {
+    let path = format!("{base}/auto-title");
+    let s = |v: &Value, k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
+    crundi_shell::call(cx, move |api| api.post(&path, &serde_json::json!({})), move |r, cx| match r {
+        Ok(d) if d.get("ok").and_then(|o| o.as_bool()) == Some(true) => {
+            let words = if s(&d, "when") == "now" { format!("Claude named it: {}", if s(&d, "long").is_empty() { s(&d, "title") } else { s(&d, "long") }) } else { "Claude will name it when its next turn ends".to_string() };
+            crundi_shell::toast(cx, words, crundi_widgets::Toast::Success);
+        }
+        Ok(d) => crundi_shell::toast(cx, d.get("error").and_then(|e| e.as_str()).unwrap_or("Could not give the title back to Claude").to_string(), crundi_widgets::Toast::Error),
+        Err(e) => crundi_shell::toast(cx, format!("Could not give the title back to Claude: {e}"), crundi_widgets::Toast::Error),
+    });
 }

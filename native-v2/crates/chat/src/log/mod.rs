@@ -63,8 +63,11 @@ pub mod parked;
 pub mod driver;
 pub mod tail;
 pub mod activity;
-// The homepool card and the wait line (8.2, 8.3; N4).
+// The homepool card and the wait line (8.2, 8.3; N4); a PC command's card
+// and the cards' shared parts (8.3; N5).
 pub mod homepool;
+pub mod pc_job;
+pub mod kit;
 pub mod wait;
 pub mod days;
 pub mod band;
@@ -126,6 +129,10 @@ pub struct LogView {
     pub(crate) tail: tail::Tail,
     /// The wait line (its own view: a wait changing redraws it alone).
     wait: Entity<wait::WaitLine>,
+    /// Its pane is full screen (`.ds-pn--full .cc-root`): a code block on
+    /// `bg1` there, on `bg0` in a panel (`--cc-code`). (Going full screen moves
+    /// the log, which draws it again.)
+    full: bool,
     _subs: Vec<Subscription>,
 }
 
@@ -139,6 +146,8 @@ pub(crate) struct Ui {
     pub goal: goal::View,
     pub parked: parked::View,
     pub questions: questions::View,
+    pub pc: pc_job::View,
+    pub hp: homepool::View,
     pub md: md::Memo,
     /// Steps the reader closed (the newest to-do list opens by itself).
     pub shut: HashSet<String>,
@@ -201,7 +210,7 @@ impl LogView {
         let waits = head.read(cx).0.waiting_on.is_some();
         let st2 = store.clone();
         let wait = cx.new(|cx| wait::WaitLine::new(st2, cx));
-        let mut v = LogView { wait, store, list, open: Default::default(), zoom, focus, sel: None, drag: None, hits: Default::default(), mouse: Point::default(), edge: false, edge_task: None, over_link: false, range: None, laid: Default::default(), tables: Default::default(), hot: None, ui: Ui::default(), tail: Default::default(), _subs: subs };
+        let mut v = LogView { wait, store, list, open: Default::default(), zoom, focus, sel: None, drag: None, hits: Default::default(), mouse: Point::default(), edge: false, edge_task: None, over_link: false, range: None, laid: Default::default(), tables: Default::default(), hot: None, ui: Ui::default(), tail: Default::default(), full: false, _subs: subs };
         v.ui.jump.seen = seen;
         v.ui.waits = waits;
         v.ui.ended = activity::ended_of(&head.read(cx).0);
@@ -426,7 +435,7 @@ impl LogView {
     pub(crate) fn block(&self, ix: usize, r: &Row, fs: f32) -> Div {
         let Some(b) = &r.blk else { return div() };
         let body = T::TX * fs;
-        let base = |c: Hsla| Look { color: c, mono: false, bold: false, link: Some(T::accent()) };
+        let base = |c: Hsla| Look { color: c, mono: false, bold: false, head: false, link: Some(T::accent()) };
         let p0 = |look: Look| b.parts.first().map(|i| self.text(ix, 0, r, i, look)).unwrap_or_else(|| div().into_any_element());
         let lh = relative(T::LH);
         match &b.kind {
@@ -439,8 +448,8 @@ impl LogView {
                 .child(div().flex_none().w(T::MD_LIST_INDENT).flex().justify_end().pr(T::MD_MARKER_GAP * fs).text_color(T::text())
                     .child(if *ordered { SharedString::from(format!("{n}.")) } else { SharedString::from("\u{2022}") }))
                 .child(div().flex_1().min_w_0().child(p0(base(T::t1())))),
-            // `.cc-assistant pre`: 8 x 12 in, radius 8, on the log's code ground (`bg0` in a panel), no edge.
-            Kind::Code => div().child(div().id(("code", ix)).w_full().flex().rounded(T::R_CTL).bg(T::bg0())
+            // `.cc-assistant pre`: 8 x 12 in, radius 8, on the log's code ground (`bg0` in a panel, `bg1` full screen), no edge.
+            Kind::Code => div().child(div().id(("code", ix)).w_full().flex().rounded(T::R_CTL).bg(if self.full { T::bg1() } else { T::bg0() })
                 .px(T::S_3).py(T::S_2).overflow_x_scroll()
                 .child(div().flex_none().text_size(T::TX_META * fs).line_height(relative(T::LH)).whitespace_nowrap()
                     .child(p0(Look { mono: true, ..base(T::t1()) })))),
@@ -453,7 +462,7 @@ impl LogView {
                     let mut line = div().w_full().flex().when(y > 0, |d| d.border_t_1().border_color(T::line()));
                     for x in 0..*cols {
                         let k = y * cols + x;
-                        let cell = b.parts.get(k).map(|i| self.text(ix, k, r, i, Look { bold: y == 0, ..base(T::t1()) })).unwrap_or_else(|| div().into_any_element());
+                        let cell = b.parts.get(k).map(|i| self.text(ix, k, r, i, Look { head: y == 0, ..base(T::t1()) })).unwrap_or_else(|| div().into_any_element());
                         line = line.child(div().flex_1().min_w_0().px(T::S_2).py(T::S_1).when(x > 0, |d| d.border_l_1().border_color(T::line())).child(cell));
                     }
                     t = t.child(line);
@@ -523,6 +532,8 @@ impl LogView {
             "question" => questions::row(self, r, fs, window, cx),
             "goal-verdict" => goal::verdict(r, fs),
             "factory-result" => cards::row(self, r, fs, window, cx),
+            "worker-job" => pc_job::card(self, r, fs, cx),
+            "homepool" => homepool::card(self, r, fs, window, cx),
             _ => div().w_full().text_size(T::TEXT_12 * fs).text_color(T::text_secondary()).child(r.text.clone()).into_any_element(),
         };
         div().w_full().px(T::SP_16).pt(above).pb(below).child(el).into_any_element()
@@ -578,7 +589,7 @@ impl LogView {
         let sel = self.sel_in(ix, 0, text.len());
         let slot = self.laid.entry(Rc::as_ptr(&blk) as usize).or_default().clone();
         Some(BlockEl {
-            slot, blk, text, look: Look { color, mono: false, bold, link: Some(T::accent()) }, sel, fs, font_size, pad, left, edge, bar, rule,
+            slot, blk, text, look: Look { color, mono: false, bold, head: false, link: Some(T::accent()) }, sel, fs, font_size, pad, left, edge, bar, rule,
             marker, marker_right: edge + sn(T::MD_LIST_INDENT) - sn(T::MD_MARKER_GAP * fs), row: ix, hits: self.hits.clone(),
             hot: self.hot.as_ref().filter(|h| h.0 == ix && h.1 == 0).map(|h| h.2.clone()), caret,
         })
@@ -710,6 +721,8 @@ impl Render for LogView {
         // (Asked once here: the list's rows are made while it holds its state.)
         self.tail.drawn = self.tail_live(cx);
         self.tail.max_ix = 0;
+        let me = self.store.read(cx).id.clone();
+        self.full = crundi_workbench::workbench(cx).is_some_and(|w| w.read(cx).full().and_then(|k| k.strip_prefix("live:")) == Some(me.as_str()));
         match self.tail.drawn { Some(t) => self.hits.borrow_mut().retain(|h| h.row == t.ix), None => self.hits.borrow_mut().clear() }
         self.range = self.ordered(cx);
         days::sync(self, cx);
@@ -782,15 +795,20 @@ impl Render for LogView {
             .child(lst)
             .child(track)
             .children(over);
-        let key = cx.listener(|this, e: &KeyDownEvent, _, cx| {
+        let key = cx.listener(|this, e: &KeyDownEvent, window, cx| {
             let m = &e.keystroke.modifiers;
             if (m.control || m.platform) && e.keystroke.key == "c" && this.copy(cx) { cx.stop_propagation(); }
+            // A waiting question's keys (a digit picks, Esc skips) while the
+            // log or one of its choices has the keyboard, not a text box.
+            let plain = !(m.control || m.platform || m.alt || m.shift);
+            if plain && (this.focus.is_focused(window) || questions::on_choice(this, window)) && questions::key(this, &e.keystroke.key, window, cx) { cx.stop_propagation(); }
         });
         if !boxed {
-            return logbox.track_focus(&self.focus).size_full().min_h_0().bg(T::bg()).on_key_down(key).children(overlay).into_any_element();
+            return logbox.track_focus(&self.focus).size_full().min_h_0().on_key_down(key).children(overlay).into_any_element();
         }
         let logbox = parked::wrap(self, logbox.flex_1().min_h_0().w_full().overflow_hidden().into_any_element(), window, cx);
-        div().id("log").track_focus(&self.focus).relative().size_full().min_h_0().flex().flex_col().bg(T::bg())
+        // (No ground of its own: the panel's, `bg1`, or full screen `bg0`, as `.cc-root`.)
+        div().id("log").track_focus(&self.focus).relative().size_full().min_h_0().flex().flex_col()
             .on_key_down(key)
             .child(logbox)
             .when(waits, |d| d.child(self.wait.clone()))

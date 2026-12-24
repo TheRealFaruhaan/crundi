@@ -72,7 +72,9 @@ pub(crate) type Slot = Rc<RefCell<Option<Laid>>>;
 /// A text shaped for one width: its wrapped lines (shared with the hits),
 /// each hard line's decoration runs, its line height and its height.
 #[derive(Clone)]
-pub(crate) struct Lines { pub(crate) lines: Rc<Vec<WrappedLine>>, pub(crate) deco: Rc<Vec<Vec<Deco>>>, pub(crate) line_height: Pixels, pub(crate) h: Pixels }
+/// `code`: each hard line's code spans (byte ranges in it), drawn on their
+/// own padded box (`.cc-assistant code`: 1 × 4 in, radius 4, `bg3`).
+pub(crate) struct Lines { pub(crate) lines: Rc<Vec<WrappedLine>>, pub(crate) deco: Rc<Vec<Vec<Deco>>>, pub(crate) line_height: Pixels, pub(crate) h: Pixels, pub(crate) code: Rc<Vec<Vec<(usize, usize)>>>, pub(crate) font_size: Pixels }
 
 /// A line's decoration run (GPUI's DecorationRun, built the same way).
 #[derive(Clone, PartialEq)]
@@ -81,19 +83,44 @@ pub(crate) struct Deco { pub(crate) len: u32, pub(crate) color: Hsla, pub(crate)
 impl Lines {
     pub(crate) fn shape(text: &SharedString, inl: &Inline, look: Look, sel: Option<std::ops::Range<usize>>, hot: Hot, font_size: Pixels, width: Pixels, window: &mut Window) -> Lines {
         let line_height = window.pixel_snap(font_size * T::LH);
-        let runs = runs_hot(inl, look, sel, hot);
+        let mut runs = runs_hot(inl, look, sel, hot);
+        let code = Rc::new(code_spans(text, &mut runs));
         let lines: Vec<WrappedLine> = window.text_system().shape_text(text.clone(), font_size, &runs, Some(width), None).map(|l| l.into_iter().collect()).unwrap_or_default();
         let deco = Rc::new(decorations(text, &runs));
         // A measured text's height, rounded up to device pixels as GPUI's layout does.
         let h = lines.iter().map(|l| l.size(line_height).height).fold(px(0.), |a, b| a + b);
         let sf = window.scale_factor();
-        Lines { lines: Rc::new(lines), deco, line_height, h: px((f32::from(h) * sf).ceil() / sf) }
+        Lines { lines: Rc::new(lines), deco, line_height, h: px((f32::from(h) * sf).ceil() / sf), code, font_size }
     }
-    pub(crate) fn none() -> Lines { Lines { lines: Rc::new(vec![]), deco: Rc::new(vec![]), line_height: px(0.), h: px(0.) } }
+    pub(crate) fn none() -> Lines { Lines { lines: Rc::new(vec![]), deco: Rc::new(vec![]), line_height: px(0.), h: px(0.), code: Rc::new(vec![]), font_size: px(0.) } }
+    /// A line's code spans, each on its box: 4 either side of its glyphs, as
+    /// high as 12 at 1.25 and 1 above and below, centred on the row; one box
+    /// a row where a span wraps.
+    fn paint_code(&self, i: usize, line: &WrappedLine, o: Point<Pixels>, window: &mut Window) {
+        let Some(spans) = self.code.get(i).filter(|c| !c.is_empty()) else { return };
+        let lay = &line.unwrapped_layout;
+        let ends: Vec<usize> = line.wrap_boundaries.iter().map(|b| lay.runs[b.run_ix].glyphs[b.glyph_ix].index).chain([line.len()]).collect();
+        let hgt = self.font_size * (12. / 13.) * 1.25 + T::CODE_PAD_Y * 2.;
+        let top = (self.line_height - hgt) / 2.;
+        for &(a, b) in spans {
+            let mut rs = 0;
+            for (r, &re) in ends.iter().enumerate() {
+                let (sa, sb) = (a.max(rs), b.min(re));
+                if sa < sb {
+                    let x0 = lay.x_for_index(sa) - lay.x_for_index(rs);
+                    let x1 = lay.x_for_index(sb) - lay.x_for_index(rs);
+                    let at = point(o.x + x0 - T::CODE_PAD_X, o.y + self.line_height * r as f32 + top);
+                    window.paint_quad(fill(Bounds::new(at, size(x1 - x0 + T::CODE_PAD_X * 2., hgt)), T::bg3()).corner_radii(T::R_KEY));
+                }
+                rs = re;
+            }
+        }
+    }
     /// Backgrounds then glyphs, line by line (StyledText's paint).
     fn paint(&self, tb: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
         let mut o = tb.origin;
         for (i, line) in self.lines.iter().enumerate() {
+            self.paint_code(i, line, o, window);
             let deco = self.deco.get(i).map_or(&[][..], |d| &d[..]);
             if deco.iter().any(|d| d.bg.is_some()) {
                 // A background (a code span, the selection): GPUI's own two
@@ -106,6 +133,28 @@ impl Lines {
             o.y += line.size(self.line_height).height;
         }
     }
+}
+
+/// The code spans' runs lose their `bg3` (their padded box is painted
+/// apart, `Lines::paint_code`); each hard line's spans, in its own bytes.
+fn code_spans(text: &str, runs: &mut [TextRun]) -> Vec<Vec<(usize, usize)>> {
+    let mut abs = vec![];
+    let mut at = 0;
+    for r in runs.iter_mut() {
+        if r.background_color == Some(T::bg3()) {
+            r.background_color = None;
+            match abs.last_mut() { Some((_, e)) if *e == at => *e = at + r.len, _ => abs.push((at, at + r.len)) }
+        }
+        at += r.len;
+    }
+    let mut out = vec![];
+    let mut start = 0;
+    for line in text.split('\n') {
+        let end = start + line.len();
+        out.push(abs.iter().filter_map(|&(a, b)| { let (a, b) = (a.max(start), b.min(end)); (a < b).then(|| (a - start, b - start)) }).collect());
+        start = end + 1;
+    }
+    out
 }
 
 /// Each hard line's decoration runs, as GPUI's `shape_text` makes them (a
@@ -389,7 +438,7 @@ impl TableEl {
         let fresh = slot.as_ref().is_some_and(|l| Rc::ptr_eq(&l.blk, &self.blk) && l.fs == self.fs && l.sels == self.sels && l.hot == self.hot && l.width == tw);
         if !fresh {
             let body = T::TX_DESC * self.fs;
-            let look = |y: usize| Look { color: T::t1(), mono: false, bold: y == 0, link: Some(T::accent()) };
+            let look = |y: usize| Look { color: T::t1(), mono: false, bold: false, head: y == 0, link: Some(T::accent()) };
             // Each column's widest cell, unwrapped; past the row's width, shared out by those.
             let mut nat = vec![px(0.); cols];
             for y in 0..rows {
@@ -506,16 +555,20 @@ impl Element for TableEl {
 
 /// How a piece of text is drawn.
 #[derive(Clone, Copy)]
-pub(crate) struct Look { pub(crate) color: Hsla, pub(crate) mono: bool, pub(crate) bold: bool, pub(crate) link: Option<Hsla> }
+/// `head`: a table's head row, 500 (the web's `.cc-assistant th`); its bold words stay 600.
+pub(crate) struct Look { pub(crate) color: Hsla, pub(crate) mono: bool, pub(crate) bold: bool, pub(crate) head: bool, pub(crate) link: Option<Hsla> }
 
 pub(crate) fn font(mono: bool, bold: bool, italic: bool) -> Font {
     let mut f = crundi_theme::ui_font();
     if mono { f.family = T::MONO.into(); }
-    // (Claude's bold and a table's head: 600, the web's `.cc-assistant strong`.)
+    // (Claude's bold: 600, the web's `.cc-assistant strong`; a table's head 500: `head_font`.)
     if bold { f.weight = T::W_600; }
     if italic { f.style = FontStyle::Italic; }
     f
 }
+
+/// A table head's weight (500) on a font that is not bold.
+fn head_font(mut f: Font, head: bool) -> Font { if head { f.weight = T::W_500; } f }
 
 pub(crate) fn syn_color(s: Syn) -> Hsla {
     match s {
@@ -558,9 +611,9 @@ pub(crate) fn runs_hot(inl: &Inline, look: Look, sel: Option<std::ops::Range<usi
             }
         }
         if sel.as_ref().is_some_and(|r| r.start <= a && r.end >= b) { bg = Some(T::selection()); }
-        out.push(TextRun { len: b - a, font: font(look.mono || flags & webmd::CODE != 0, look.bold || flags & webmd::BOLD != 0, flags & webmd::ITALIC != 0), color, background_color: bg, underline, strikethrough: None });
+        out.push(TextRun { len: b - a, font: head_font(font(look.mono || flags & webmd::CODE != 0, look.bold || flags & webmd::BOLD != 0, flags & webmd::ITALIC != 0), look.head && !look.bold && flags & webmd::BOLD == 0), color, background_color: bg, underline, strikethrough: None });
     }
-    if out.is_empty() { out.push(TextRun { len, font: font(look.mono, look.bold, false), color: look.color, background_color: None, underline: None, strikethrough: None }); }
+    if out.is_empty() { out.push(TextRun { len, font: head_font(font(look.mono, look.bold, false), look.head && !look.bold), color: look.color, background_color: None, underline: None, strikethrough: None }); }
     out
 }
 

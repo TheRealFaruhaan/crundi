@@ -483,6 +483,13 @@ From `~/.cache/crundi-native-logs/builds.tsv` on the PC (`tools/pc-build.sh` wri
 | 24 Dec 11:05 to 11:28, N4 | 47cf5a14+ | client, four times (one refused: planning's `Ask` literals; the Settings slot fix; the popover's place) | 6 | 58 to 135 s | 1.8 GB | 6.3 to 7.5 GB | 0 (1 × 101) |
 | 24 Dec 12:30 to 13:51, N4 | bd9d66ad to 52024376+ | client, four times (the count's open look; again, the shared binary having been another tree's; the column centred; the transcript sheet). Waited 30 min for 8 GB first (four builders queued, the owner's work at 4.6 to 7 GB free) | 6 | 127 to 164 s | 2.3 GB | 5.9 to 6.9 GB | 0 |
 | 24 Dec 12:46 and 13:45, N4 | bd9d66ad+, 52024376+ | `test -p crundi-chat -p crundi-workbench`; `test -p crundi-core agents::` | 6 | 83 s, 9 s | 1.5 GB | 6.7 GB | 0 |
+| 24 Dec 14:05 to 14:24, N5 | 01038cd6, 01038cd6+ | `check` of chat, workbench, planning, workspace; `check -p crundi-chat` | 6 | 69 s, 47 s | 0.7 GB | 9.0 GB | 0 |
+| 24 Dec 14:30, N5 | 01038cd6+ | client (A1, the log's cards) | 6 | 164 s | 2.0 GB | 7.7 GB | 0 |
+| 24 Dec 14:40 and 14:50, N5 | 74c7665a+ | `check` of chat, workspace, workbench, planning, twice (A2 to A6) | 6 | 62 s, 62 s | 0.7 GB | 8.2 GB | 0 |
+| 24 Dec 14:56, N5 | 74c7665a+ | `test --lib` of core, chat, workspace, workbench, widgets | 6 | 124 s | 1.6 GB | 7.3 GB | 0 |
+| 24 Dec 15:02 to 16:14, N5 | 74c7665a+ | client, six times (part A; one refused: a second `kind_shown`; the parked head in the driver; the composer's height twice; the chat's ground). One started at 6 GB available, under the 8 GB rule, by mistake | 6 | 84 to 161 s | 2.4 GB | 5.1 to 7.6 GB | 0 (1 × 101) |
+| 24 Dec 16:53, N5 | e12be2b2+ (the run branch merged in) | `test --lib` of planning, shell, widgets (`open`, `jump`). Started at 7 GB available: the wait loop timed out with other builders holding the PC at 7 GB | 6 | 132 s | 1.9 GB | 6.6 GB | 0 |
+| 24 Dec 17:11, N5 | a834009f | client (joined AK and AL: open_run at a card, the jump list's icons), after waiting for 8 GB | 6 | 142 s | 2.4 GB | 6.1 GB | 0 |
 
 | 24 Dec 12:31, r7 (PC builder 2) | 80b772f3+77c1ca5d | client, the joined tree's first build (A; 24 min in the lock queue behind an 8 GB wait) | 6 | 147 s | 2.4 GB | 6.9 GB | 0 |
 | 24 Dec 12:5x, r7 | 80b772f3+ | `check -p crundi-shell -p crundi-desktop` (Escape anywhere) | 6 | 70 s | 0.8 GB | over 7 GB | 0 |

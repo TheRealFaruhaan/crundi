@@ -299,8 +299,7 @@ impl PaneHead {
 
     /// The kind's word as the header says it (the jump list's meta).
     pub(crate) fn kind_shown(&self, cx: &App) -> Option<String> {
-        let tags = self.last.as_ref().map(|(_, e)| e.tags.clone()).unwrap_or_else(|| self.extra(cx).tags);
-        kind_word(&self.key, self.kind.as_ref().and_then(|k| k.kind.as_deref()), &tags)
+        match &self.last { Some((_, e)) => self.kind_of(e), None => self.kind_of(&self.extra(cx)) }
     }
 
     /// "Sure?" is showing.
@@ -319,13 +318,19 @@ impl PaneHead {
     fn rows_all(&self, cx: &App) -> (Vec<MoreRow>, Vec<MenuRow>, Vec<MenuRow>) {
         let (_, e) = self.last.clone().unwrap_or_else(|| ((self.info)(cx), self.extra(cx)));
         let fo = folds_with(self.is_chat(), self.frame.w, &e);
-        let kind = kind_word(&self.key, self.kind.as_ref().and_then(|k| k.kind.as_deref()), &e.tags);
+        let kind = self.kind_of(&e);
         let plan = e.tags.iter().find_map(plan_of);
         let buttons: Vec<(String, String)> = self.buttons(&e).iter().map(|b| (b.action.to_string(), b.tip.to_string())).collect();
-        let size = self.zoom.then(|| self.size_of(cx).map(|s| format!("{} px", s.now)).unwrap_or_default());
+        // (A parked pane has no tools, as the web's headHtmlParked: no Text size.)
+        let size = (self.zoom && e.parked.is_none()).then(|| self.size_of(cx).map(|s| format!("{} px", s.now)).unwrap_or_default());
         let own = self.kind.as_ref().and_then(|k| k.more.clone()).map(|f| f(&self.key, cx)).unwrap_or_default();
         let top = self.kind.as_ref().and_then(|k| k.more_top.clone()).map(|f| f(&self.key, cx)).unwrap_or_default();
         (menu_rows_top(top.len(), fo, self.frame, kind.as_deref(), plan, e.secrets, &buttons, size, rename_path(&self.key).is_some(), own.len()), own, top)
+    }
+
+    /// The kind's word: a parked chat's why (the web's parkedHeadWord), else its kind.
+    fn kind_of(&self, e: &HeadExtra) -> Option<String> {
+        match e.parked.as_ref() { Some((k, _)) => Some(k.clone()), None => kind_word(&self.key, self.kind.as_ref().and_then(|k| k.kind.as_deref()), &e.tags) }
     }
 
     /// The driver's view of the head: its kind, state, tools, folds, "…"
@@ -334,8 +339,9 @@ impl PaneHead {
         let (i, e) = self.last.clone().unwrap_or_default();
         let fo = folds_with(self.is_chat(), self.frame.w, &e);
         let (more, own, top) = self.rows_all(cx);
-        let kind = kind_word(&self.key, self.kind.as_ref().and_then(|k| k.kind.as_deref()), &e.tags);
+        let kind = self.kind_of(&e);
         let (_, word, _) = shown_state(&i.state, &e);
+        let word = if e.parked.is_some() { "" } else { word };
         let b = self.bounds.get();
         serde_json::json!({
             "kind": if fo.kind { None } else { kind },
@@ -343,7 +349,8 @@ impl PaneHead {
             "tags": e.tags.iter().filter(|t| plan_of(t).is_some()).map(|t| t.text.to_string()).collect::<Vec<_>>(),
             "secrets": e.secrets, "secretsOpen": cx.try_global::<Spots>().and_then(|sp| sp.0.get(&self.key)).is_some_and(|s| s.open.get()), "buttons": self.buttons(&e).iter().map(|b| b.action).collect::<Vec<_>>(),
             "kindIcon": self.kind.as_ref().and_then(|k| k.icon).is_some(),
-            "size": self.zoom, "folds": { "kind": fo.kind, "word": fo.word, "size": fo.size, "controls": fo.controls, "secrets": fo.secrets, "tools": fo.tools },
+            "size": self.zoom && e.parked.is_none(), "folds": { "kind": fo.kind, "word": fo.word, "size": fo.size, "controls": fo.controls, "secrets": fo.secrets, "tools": fo.tools },
+            "parked": e.parked.as_ref().map(|(_, why)| why.clone()), "closeTip": if e.parked.is_some() { "Close this pane for good" } else { "Close" },
             "icon": e.icon, "waiting": e.waiting.as_ref().map(|w| w.1.clone()),
             "counts": e.counts.iter().map(|c| serde_json::json!({ "action": c.action, "n": c.n, "running": c.running, "tip": c.tip.to_string(), "open": c.open })).collect::<Vec<_>>(),
             "pc": e.pc.as_ref().map(|p| serde_json::json!({ "name": p.name.to_string(), "away": p.away, "busy": p.busy })),
@@ -567,7 +574,8 @@ impl Render for PaneHead {
             .icon_tip("Drag to move").on_icon_down(|_, _, _| {});
         // Its own icon at 15, in the words' colour (else the kind's).
         if let Some(n) = e.icon.as_deref().filter(|n| crundi_theme::Ico::from_name(n).is_some()) { head = head.icon_el(w::chat_icon(n, "", 15)); }
-        if let Some(k) = kind_word(&self.key, self.kind.as_ref().and_then(|k| k.kind.as_deref()), &e.tags) { head = head.kind(k); }
+        if let Some(k) = self.kind_of(&e) { head = head.kind(k); }
+        if e.parked.is_some() { head = head.close_tip("Close this pane for good"); }
         // The PC it runs on: its chip opens Bring changes back.
         if let Some(pc) = e.pc.clone() {
             let chip = div().id(SharedString::from(format!("{id}-pc"))).flex().flex_none().items_center().gap(T::S_1).max_w(px(170.)).overflow_hidden().rounded(T::R_CTL)
@@ -581,7 +589,10 @@ impl Render for PaneHead {
         }
         // The pencil after a title the person gave (or just gave here).
         if self.renaming.is_none() && (self.renamed.is_some() || named_by_person(self.projects.read(cx), &self.key)) { head = head.mark(true); }
-        if self.chat {
+        if let Some((_, why)) = e.parked.as_ref() {
+            // Parked: the hollow dot alone, why and when as its tooltip.
+            head = head.state("parked", "").state_tip(why.clone());
+        } else if self.chat {
             let (tone, word, live) = shown_state(&info.state, &e);
             head = head.state(tone, if fo.word { "" } else { word }).live(live);
             if let Some((_, words)) = e.waiting.as_ref().filter(|_| info.state != "exited") { head = head.state_tip(words.clone()); }
@@ -610,7 +621,7 @@ impl Render for PaneHead {
             let bid = SharedString::from(format!("{id}-count-{a}"));
             let anchor = w::Anchor::of(SharedString::from(format!("{bid}-at")), window, cx);
             let at = anchor.clone();
-            let b = w::icon_count_open(bid, c.icon, c.n, c.tip.clone(), true, c.open)
+            let b = w::icon_count_open(bid, c.icon, c.n, c.tip.clone(), false, c.open)
                 .when(c.running > 0, |b| b.child(w::status_dot("ok", true)))
                 .on_click(cx.listener(move |this, _, window, cx| { extra::set_anchor(cx, at.bounds()); this.run(a, window, cx); }));
             head = head.tool(div().relative().flex().flex_none().items_center().child(b).child(anchor.measure()));
@@ -633,10 +644,10 @@ impl Render for PaneHead {
         spot.1.set(false);
         if let (Some(n), false) = (e.secrets, fo.secrets) {
             spot.1.set(true);
-            head = head.tool(div().relative().flex_none().child(w::icon_count_open(SharedString::from(format!("{id}-secrets")), IconName::Key, n, "Secrets for this chat", n > 0, spot.2)
+            head = head.tool(div().relative().flex_none().child(w::icon_count_open(SharedString::from(format!("{id}-secrets")), IconName::Key, n, "Secrets for this chat", false, spot.2)
                 .on_click(cx.listener(|this, _, window, cx| this.run("chat-secrets", window, cx)))).child(spot.0.measure()));
         }
-        if self.zoom && !fo.size {
+        if self.zoom && !fo.size && e.parked.is_none() {
             let open = self.size_open;
             let b = w::word_button(SharedString::from(format!("{id}-size")), "Aa", "Text size");
             let b = if open { w::looks::look(b, w::Kind::Open) } else { b };

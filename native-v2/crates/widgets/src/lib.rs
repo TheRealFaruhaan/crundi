@@ -333,7 +333,7 @@ impl RenderOnce for Switch {
 /// The switch as drawn, nothing to press: the switch's own face, and the
 /// one a menu item that is the control draws (DS › Switch: "inside a menu
 /// item the row is the control and the switch is drawn").
-pub(crate) fn switch_face(on: bool, green: bool) -> Div {
+pub fn switch_face(on: bool, green: bool) -> Div {
     let track = if green { T::ok() } else { T::t1() };
     div().relative().flex_none().w(T::SWITCH_W).h(T::SWITCH_H).rounded(T::SWITCH_H / 2.)
         .bg(if on { track } else { T::bg3() })

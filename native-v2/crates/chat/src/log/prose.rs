@@ -28,7 +28,7 @@ pub fn bubble(v: &LogView, ix: usize, r: &Row, fs: f32) -> AnyElement {
         .rounded_tl(T::R_BUBBLE).rounded_tr(T::R_BUBBLE).rounded_bl(T::R_BUBBLE).rounded_br(T::S_1)
         .bg(T::bg3())
         .text_size(T::TX * fs).line_height(relative(T::LH))
-        .child(v.text(ix, 0, r, &inl, Look { color: T::t1(), mono: false, bold: false, link: None }));
+        .child(v.text(ix, 0, r, &inl, Look { color: T::t1(), mono: false, bold: false, head: false, link: None }));
     match by {
         Some(b) => div().flex().flex_col().items_end()
             .child(div().mr(T::S_1).mb(T::S_05).text_size(T::TX_META * fs).line_height(relative(T::LH)).text_color(T::t3()).child(b))
@@ -41,7 +41,7 @@ pub fn bubble(v: &LogView, ix: usize, r: &Row, fs: f32) -> AnyElement {
 pub fn plain(v: &LogView, ix: usize, r: &Row, fs: f32) -> AnyElement {
     let inl = r.plain.clone().unwrap_or_default();
     let notice = r.shown.kind == "notice";
-    let t = v.text(ix, 0, r, &inl, Look { color: if notice { T::t3() } else { T::bad() }, mono: false, bold: false, link: None });
+    let t = v.text(ix, 0, r, &inl, Look { color: if notice { T::t3() } else { T::bad() }, mono: false, bold: false, head: false, link: None });
     // (A notice wraps within the pane, each line centred, as the web's
     // .cc-notice: never one line wider than the pane, d25b0d2b.)
     if notice { div().w_full().min_w_0().text_center().text_size(T::TX_DESC * fs).line_height(relative(T::LH)).child(t).into_any_element() } else { error_box(fs).child(t).into_any_element() }

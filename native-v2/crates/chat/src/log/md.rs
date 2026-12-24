@@ -34,7 +34,7 @@ impl Memo {
     }
 }
 
-fn base(c: Hsla) -> Look { Look { color: c, mono: false, bold: false, link: Some(T::accent()) } }
+fn base(c: Hsla) -> Look { Look { color: c, mono: false, bold: false, head: false, link: Some(T::accent()) } }
 
 fn styled(inl: &webmd::Inline, look: Look) -> StyledText { StyledText::new(inl.text.clone()).with_runs(runs(inl, look, None)) }
 
@@ -66,7 +66,7 @@ pub fn draw(blocks: &[Block], fs: f32, color: Hsla) -> Vec<AnyElement> {
                     let mut line = div().w_full().flex().when(y > 0, |d| d.border_t_1().border_color(T::line()));
                     for x in 0..*cols {
                         let k = y * cols + x;
-                        let cell = b.parts.get(k).map(|i| styled(i, Look { bold: y == 0, ..base(color) }).into_any_element()).unwrap_or_else(|| div().into_any_element());
+                        let cell = b.parts.get(k).map(|i| styled(i, Look { head: y == 0, ..base(color) }).into_any_element()).unwrap_or_else(|| div().into_any_element());
                         line = line.child(div().flex_1().min_w_0().px(T::S_2).py(T::S_1).when(x > 0, |d| d.border_l_1().border_color(T::line())).child(cell));
                     }
                     t = t.child(line);

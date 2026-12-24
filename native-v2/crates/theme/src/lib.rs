@@ -333,6 +333,25 @@ impl T {
     /// The log's column (the web's `.cc-log` rows): 820 of text and the
     /// rows' 16 either side, centred in a wider pane.
     pub const LOG_COL_W: Pixels = px(852.);
+    /// A question's card (`.cc-q`): 20 in, radius 16; its title 20/600 at
+    /// 1.3; a choice's row 56 high, its key 32 square (14 mono); the label
+    /// 16/500 at 1.4, its words 14 at 1.45; a preview and a note 44 in.
+    pub const Q_PAD: Pixels = px(20.);
+    pub const Q_TITLE: Pixels = px(20.);
+    pub const Q_ROW_H: Pixels = px(56.);
+    pub const Q_KEY: Pixels = px(32.);
+    pub const Q_LABEL: Pixels = px(16.);
+    pub const Q_DESC: Pixels = px(14.);
+    pub const Q_INDENT: Pixels = px(44.);
+    /// A PC command's output (`.cc-wj__log`): at most 220 high, following its end.
+    pub const WJ_LOG_H: Pixels = px(220.);
+    /// A card's output box (`.cc-card__pre`): twelve lines of 1.5 and its 8 above and below.
+    pub const CARD_PRE_LINES: f32 = 12.;
+    /// The homepool card's daily cap field (`.cc-hp__cap`): at most 240.
+    pub const HP_CAP_W: Pixels = px(240.);
+    /// Inline code in Claude's text (`.cc-assistant code`): 1 above and below, 4 either side (radius `R_KEY`).
+    pub const CODE_PAD_Y: Pixels = px(1.);
+    pub const CODE_PAD_X: Pixels = px(4.);
     /// The pages before the app (sign-in, around.css `ar-`): a column 360 wide.
     pub const AR_COL: Pixels = px(360.);
 
@@ -706,7 +725,9 @@ impl T {
     pub fn launch_normal_bg() -> Hsla { rgba(0x6366f11a).into() }
     pub const TITLE_CAP: Pixels = px(160.);
     pub const COMPOSER_STACK: Pixels = px(520.);
-    pub const COMPOSER_MAX: Pixels = px(180.);
+    pub const COMPOSER_MAX: Pixels = px(150.);
+    /// The slash list's most (`.cc-slash`: 240).
+    pub const SLASH_MAX: Pixels = px(240.);
     /// The composer's field at its least (`.cc-input`, min-height 36: one line of 13/1.5 and room).
     pub const COMPOSER_TEXT_MIN: Pixels = px(36.);
     pub const DRAWER_W: Pixels = px(560.);
