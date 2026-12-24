@@ -297,7 +297,7 @@ pub(crate) fn painted(id: u64) {
     match owner(id) {
         Some(Owner::Panel(i)) => crate::engine::on_frame(i, id),
         Some(Owner::Frame(k)) => crate::frames::on_frame(&k, id),
-        None => {}
+        None => crate::page::stray(id, "no owner"),
     }
 }
 

@@ -187,6 +187,16 @@ pub fn import_voice_wake(electron: &Path, cfg: &Path) -> Vec<String> {
 // ─── Local mode ───
 
 /// Set up at the desktop's init (before the session starts): the import,
+/// The setup wizard's step 6 (rdp:status, rdp:setup, crate::rpa).
+fn rdp_status() -> Option<bool> {
+    let v = crate::rpa::status();
+    v["supported"].as_bool().unwrap_or(false).then(|| v["installed"].as_bool().unwrap_or(false))
+}
+fn rdp_setup() -> Result<(), String> {
+    let v = crate::rpa::setup();
+    if v["ok"].as_bool() == Some(true) { Ok(()) } else { Err(v["error"].as_str().unwrap_or_default().to_string()) }
+}
+
 /// the edition and mode, the shell's hooks; local mode starts its server.
 pub fn init(cx: &mut gpui::App) {
     let took = if import_allowed_for(crundi_core::driver::port().is_some(), &config_home(), &real_config_home()) {
@@ -197,7 +207,7 @@ pub fn init(cx: &mut gpui::App) {
     if !took.is_empty() { eprintln!("[lifecycle] Took from Electron's settings: {}", took.join(", ")); }
     let b = bundled();
     let active = b && crundi_shell::local::client_config(b).0 == "local";
-    crundi_shell::local::set_hooks(cx, crundi_shell::local::Hooks { start, stop, restart, save_setup, browse });
+    crundi_shell::local::set_hooks(cx, crundi_shell::local::Hooks { start, stop, restart, save_setup, browse, rdp_status, rdp_setup });
     crundi_shell::local::update(cx, |l| { l.bundled = b; l.active = active; });
     if active {
         let s = crundi_shell::stores(cx);

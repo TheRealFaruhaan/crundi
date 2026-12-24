@@ -50,7 +50,13 @@ export async function run(T, t) {
   await T.act('activate', tab);
   await T.until('the tab shown', (p) => T.D(p).drawerActive === panelOf(T, p, tab));
   // (Loaded and drawn too: its title and the end of its loading redraw the tabs row and the address.)
-  await T.until('…its page loaded and drawn', (p) => { const x = D(p).tabs.find((x) => x.id === tab); return x?.title === 'page /host' && !x.loading && x.frames > 0; }, 20000);
+  const seen = await T.until('…its page loaded and drawn', (p) => { const x = D(p).tabs.find((x) => x.id === tab); return x?.title === 'page /host' && !x.loading && x.frames > 0; }, 20000);
+  {
+    // Every frame its page texture took reached the panel's count too, in either mode (the Windows VM's drawer tab, 24 Dec: drawn, counted 0).
+    const x = seen && D(seen).tabs.find((x) => x.id === tab);
+    const mode = (seen && T.D(seen).browserHost?.gpu?.mode) || 'mode not said';
+    t.check(`…counted where the page took it (${mode} path: frames ${x?.frames}, drawn ${x?.drawn})`, !!x && x.view != null && x.drawn > 0 && x.frames >= x.drawn, x);
+  }
   // (And the drawer open: browser_point opens it unless show is false, and
   // a drawer opening draws its bars for the first time, the workbench round
   // it too. The check below is about a pin on a drawer already shown.)

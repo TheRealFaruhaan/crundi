@@ -45,6 +45,10 @@ pub(crate) struct Copy {
     pub keyboard: bool, pub voice_off: bool, pub chat_view: bool, pub more: bool, pub unavailable: String,
     pub menu: bool, pub confirm: bool, pub interim: String, pub heard: String, pub unread: bool, pub saying: String,
     pub att: Vec<cru::Att>, pub admin: bool,
+    /// The PC lock is on: no chat view, no chat or attach button (.crv.locked; the web's chatOn() is false then).
+    pub locked: bool,
+    /// The usage dialog her rings opened is over her (she is drawn under the dialogs till it closes).
+    pub under: bool,
     pub turns: Vec<Turn>, pub pending_len: usize,
     pub queued: String, pub hearing: String, pub can_cancel: bool, pub cancellable: bool,
     /// The words heard, as the header line under the field shows them (cru::words: in quotes, or the invitation).
@@ -84,7 +88,9 @@ impl Copy {
         let mut c = cru::with(|c| Copy {
             open: true, kid,
             phase: c.phase.clone(), reply: c.reply.clone(), detail: c.detail.clone(), notice: c.notice.clone(), question: !c.question.is_empty(),
-            keyboard: c.keyboard, voice_off: c.voice_off, chat_view: c.chat_view, more: c.more, unavailable: c.unavailable.clone(),
+            keyboard: c.keyboard, voice_off: c.voice_off, chat_view: c.chat_view && !crate::pclock::on(), more: c.more, unavailable: c.unavailable.clone(),
+            locked: crate::pclock::on(),
+            under: c.usage_over,
             menu: c.menu, confirm: c.confirm, interim: c.interim.clone(), heard: c.heard.clone(), unread: c.unread > 0, saying: c.saying.clone(),
             att: c.att.clone(), admin: c.settings.get("adminMode").and_then(|a| a.as_bool()) == Some(true),
             turns, pending_len: c.pending.len(),
@@ -148,6 +154,11 @@ pub struct CruScreen {
     frame_due: bool,
     /// The keyboard was on at the last pump (its box takes the keys as it turns on).
     kb: bool,
+    /// Full view's button and the header's Normal view, and whether the last picture was the full view: the keys move
+    /// from one to the other as it changes (the web's crv-scr-full and crv-fullx).
+    full_b: FocusHandle,
+    normal_b: FocusHandle,
+    was_full: bool,
     /// The window the boxes were made in (a window the tray's × closed and Open made again gets boxes of its own).
     win: Option<AnyWindowHandle>,
     _subs: Vec<Subscription>,
@@ -177,7 +188,7 @@ impl CruScreen {
             if this.copy.open { this.feed(cx); }
         });
         CruScreen { input: None, pin_in: None, frame, fieldv, micv, focus: cx.focus_handle(), shown: false, list: Self::chat_list(), row_sigs: vec![], count: 0, jump_new: false, scr_scroll: ScrollHandle::new(), scr_seen: Default::default(),
-            liquid: Default::default(), start: Instant::now(), prev: None, copy: Copy::default(), rings, level: 0., frame_due: false, win: None, kb: false, _subs: vec![sub] }
+            liquid: Default::default(), start: Instant::now(), prev: None, copy: Copy::default(), rings, level: 0., frame_due: false, win: None, kb: false, full_b: cx.focus_handle(), normal_b: cx.focus_handle(), was_full: false, _subs: vec![sub] }
     }
 
     /// The window opened: the typing box (Enter sends; Shift+Enter is a new line).
@@ -334,7 +345,7 @@ impl CruScreen {
         let head = div().flex().flex_none().items_center().gap(T::S_1).pb(T::S_2)
             .child(div().flex_1().min_w_0().truncate().text_size(T::TX).font_weight(T::W_500).text_color(T::t1()).child(title))
             .when(chat, |d| d.child(w::icon_button("cru-scr-min", IconName::ChevronUp, "Fold the panel").on_click(|_, _, _| cru_screen::fold())))
-            .when(!video, |d| d.child(w::icon_button("cru-full", IconName::Maximize2, "Full view: Cru's screen over the whole area").on_click(|_, _, _| cru_screen::full_view())))
+            .when(!video, |d| d.child(w::ico_button("cru-full", crundi_theme::Ico::Maximize, "Full view: Cru's screen over the whole area").track_focus(&self.full_b).on_click(|_, _, _| cru_screen::full_view())))
             .child(w::icon_button("cru-scr-x", IconName::X, "Close the panel").on_click(|_, _, _| cru_screen::close_screen()));
         // (.crv-scr: it fills the room in the voice view, Full view and docked (300 high there); in the chat view it is
         // as tall as it holds, 42vh at most. .crv-scr-b: the blocks in a box, 12 in, the line's edge, bg2, 13 at 1.5,
@@ -421,7 +432,7 @@ impl CruScreen {
             .when(c.voice_off, |d| d.child(div().id("cru-voff").flex().flex_none().text_color(T::t3()).child(w::icon(IconName::VolumeX, T::IC_ROW + px(1.)))
                 .child(w::find::label_mark("Cru's voice is off"))
                 .tooltip(w::tooltip("Cru's voice is off: she answers in writing. Turn it on in the menu"))))
-            .when(full, |d| d.child(w::small_button("cru-normal", "Normal view", None, w::Kind::Default).tooltip("Back to the normal view")
+            .when(full, |d| d.child(w::small_ico_button("cru-normal", "Normal view", crundi_theme::Ico::Minimize, w::Kind::Default).track_focus(&self.normal_b).tooltip("Back to the normal view")
                 .on_click(|_, _, _| cru_screen::normal_view())))
             // Dock or Float (dockButton): unavailable, with its reason, while there is no room.
             .child(w::ico_button("cru-dockb", dock_ico, dock_tip).when(!dock_ok, |b| b.opacity(T::O_OFF))
@@ -743,11 +754,14 @@ fn queued_line(c: &Copy) -> String {
 
 impl Render for CruScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // Floating, above every dialog (F212): the web's z-order, the deferred layer over overlay.rs (1) and ask.rs (2).
+        // Floating, above every dialog (F212): the web's z-order (crate::layer_at).
         // Docked, she fills the shell's column (cru_dock.rs).
         let body = self.body(window, cx);
         if self.copy.dock && self.copy.open { return body; }
-        crate::top_layer(window, body)
+        // Over the PC lock while it is up, and the kid screen over everything; under the usage dialog her rings opened, till it closes; else over the
+        // page's dialogs, menus and pictures and under a toast (the web's 1900).
+        let at = if self.copy.locked || self.copy.kid.is_some() { crate::LOCK_LAYER } else if self.copy.under { 0 } else { crate::CRU_LAYER };
+        crate::layer_at(window, body, at)
     }
 }
 
@@ -763,6 +777,11 @@ impl CruScreen {
         // "Normal view"), Cru's screen without its head, its latest words as a short line, and the bar.
         let vp = window.viewport_size();
         let full = c.full && c.screen.is_some() && vp.width >= T::CRU_FULL_MIN_W;
+        if full != self.was_full {
+            self.was_full = full;
+            let (from, to) = if full { (&self.full_b, &self.normal_b) } else { (&self.normal_b, &self.full_b) };
+            if from.is_focused(window) { let to = to.clone(); window.focus(&to, cx); }
+        }
         let (phase, keyboard) = (c.phase.clone(), c.keyboard);
         // Docked is always the chat (chatOn): no field, no words, no chat toggle, no "Chat view" in the menu.
         let dock = c.dock;
@@ -838,7 +857,7 @@ impl CruScreen {
             col = col.child(w::layer(chips));
         }
         // The bar (.crv-bot: 1fr auto 1fr; 8 12 16).
-        let att_btn = (!crate::pclock::on()).then(|| w::icon_button("cru-attach", IconName::Paperclip, "Attach a file, photo or video (or drop it here)").on_click(|_, _, _| cru::attach()));
+        let att_btn = (!c.locked).then(|| w::icon_button("cru-attach", IconName::Paperclip, "Attach a file, photo or video (or drop it here)").on_click(|_, _, _| cru::attach()));
         let bottom = if keyboard {
             let stop = phase == "think" && c.can_cancel;
             let send = w::icon_button("cru-send", if stop { IconName::Square } else { IconName::Send }, if stop { "Stop" } else { "Send" })
@@ -883,13 +902,13 @@ impl CruScreen {
             div().id("cru-bar").flex().flex_none().w_full().items_center().gap(T::S_2).pt(T::S_2).px(T::S_3).pb(T::S_4)
                 .child(w::layer(div().flex().flex_1().min_w_0().items_center().gap(T::S_1).children(att_btn).child(kb_btn)))
                 .child(self.micv.clone().cached(StyleRefinement::default().flex_none().size(T::CRV_MIC)))
-                .child(w::layer(div().flex().flex_1().min_w_0().items_center().justify_end().gap(T::S_1).when(!full && !dock, |d| d.child(chat_b)).child(sleep_b)))
+                .child(w::layer(div().flex().flex_1().min_w_0().items_center().justify_end().gap(T::S_1).when(!full && !dock && !c.locked, |d| d.child(chat_b)).child(sleep_b)))
                 .into_any_element()
         };
         col = col.child(bottom);
         // The menu over the screen, in her layer (the ask layer's would open under her).
         if c.menu {
-            let rows = menu_rows(&c.spend, chat_view, c.voice_off, c.unread, full || dock);
+            let rows = menu_rows(&c.spend, chat_view, c.voice_off, c.unread, full || dock || c.locked);
             col = col.child(div().absolute().top(T::CRV_HEAD_H + T::S_1).right(T::S_4)
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(w::menu_card("cru-menu", &rows, |id, _, _| match id {
@@ -903,9 +922,9 @@ impl CruScreen {
         let n_bubbles = if chat_view { c.turns.len() } else { 0 };
         let ui = serde_json::json!({
             "form": if dock { "dock" } else { "float" }, "left": f32::from(left), "top": f32::from(top), "w": f32::from(pw), "h": f32::from(ph), "viewportW": f32::from(vp.width),
-            "view": if chat_view { "chat" } else { "voice" }, "full": full, "folded": c.folded && chat_view, "mark": true, "name": "Cru", "word": word, "tone": tone,
+            "view": if chat_view { "chat" } else { "voice" }, "full": full, "keys": if self.full_b.is_focused(window) { "full-view" } else if self.normal_b.is_focused(window) { "normal-view" } else { "" }, "folded": c.folded && chat_view, "mark": true, "name": "Cru", "word": word, "tone": tone,
             "more": true, "close": true, "admin": c.admin, "voiceOffMark": c.voice_off,
-            "menuItems": if !c.menu { serde_json::json!([]) } else { serde_json::json!(menu_rows(&c.spend, chat_view, c.voice_off, c.unread, full || dock).iter().filter(|r| r.kind == w::RowKind::Item).map(|r| r.label.to_string()).collect::<Vec<_>>()) },
+            "menuItems": if !c.menu { serde_json::json!([]) } else { serde_json::json!(menu_rows(&c.spend, chat_view, c.voice_off, c.unread, full || dock || c.locked).iter().filter(|r| r.kind == w::RowKind::Item).map(|r| r.label.to_string()).collect::<Vec<_>>()) },
             "spend": c.spend,
             "replyCards": c.turns.iter().map(|t| t.media.iter().filter(|m| m["kind"] == "card").count()).sum::<usize>(),
             "attNames": c.att.iter().map(|a| a.name.clone()).collect::<Vec<_>>(),

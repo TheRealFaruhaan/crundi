@@ -405,6 +405,18 @@ await T.ui('composer-text', '');
 
 // ─── 345 and 299 wide: the folds, and every part still works ───
 const chat = (await T.state()).chat;
+// A chat's text size is kept, as a terminal's (the web's applyCellFont: crundi_term_font in terminals.json).
+{
+  const kept = () => { try { return JSON.parse(readFileSync(join(T.configDir, 'terminals.json'), 'utf8')).crundi_term_font?.[chat]; } catch { return undefined; } };
+  const keptBe = async (px) => { for (let i = 0; i < 30 && kept() !== px; i++) await t.sleep(100); return kept(); };
+  await T.ui('pane-size', `live:${chat}`);
+  await T.until('Aa: the chat\'s text size, 13 px', (s) => s.shellMenu?.items?.some((i) => i.label.startsWith('A+')), 4000);
+  await pick('A+');
+  t.check('…A+: 14 px, kept for the chat', (await keptBe(14)) === 14, kept());
+  await pick('Reset to 13 px');
+  t.check('…Reset: 13 px again', (await keptBe(13)) === 13, kept());
+  await T.key('Escape');
+}
 async function lay(width) {
   const gw = (await T.state()).grid?.w || 1100;
   const a = (100 * width) / (gw - 7);

@@ -180,6 +180,9 @@ struct Surface {
     imports: Option<Imports>,
     /// The set whose import failed and was told to the host (once a set).
     failed: Option<u32>,
+    /// Frames taken for this view, either path (the driver's `drawn`, beside
+    /// the owner's own count: the two part only if a frame reached no owner).
+    taken: u64,
 }
 
 type Read = Box<dyn FnOnce(Option<(Vec<u8>, u32, u32)>)>;
@@ -242,8 +245,8 @@ pub fn take(mut here: Option<&mut Window>, cx: &mut App) {
     for f in all {
         let id = f.id();
         // A closed view's or an older host's: nothing to give back.
-        if f.link() != link || !crate::client::has(id) { continue; }
-        let win = SURFACES.with(|s| s.borrow_mut().entry(id).or_default().window);
+        if f.link() != link || !crate::client::has(id) { stray(id, "the host does not hold it for the app now"); continue; }
+        let win = SURFACES.with(|s| { let mut s = s.borrow_mut(); let e = s.entry(id).or_default(); e.taken += 1; e.window });
         match win {
             // Not drawn anywhere yet: the newest is kept (its half or slot stays ours), the older given back.
             None => {
@@ -486,6 +489,16 @@ fn device_lost(id: u64) {
 }
 
 /// The texture view `id` has now, in whichever window (no window change).
+/// Frames taken for view `id` (either path), for the driver.
+pub fn taken(id: u64) -> u64 { SURFACES.with(|s| s.borrow().get(&id).map(|s| s.taken).unwrap_or(0)) }
+
+/// A frame that reaches no owner's count, said once a view (the Windows
+/// VM's drawer tab drawn with a count of 0, 24 Dec: which way it went).
+pub(crate) fn stray(id: u64, why: &str) {
+    thread_local! { static SAID: RefCell<std::collections::HashSet<u64>> = RefCell::new(std::collections::HashSet::new()); }
+    if SAID.with(|s| s.borrow_mut().insert(id)) { eprintln!("[browser] a frame of view {id} not counted: {why}"); }
+}
+
 pub fn current(id: u64) -> Option<PageTexture> { SURFACES.with(|s| s.borrow().get(&id).and_then(|s| s.texture.clone())) }
 
 /// View `id` went (closed, or its host): its texture and what it held.

@@ -55,3 +55,6 @@ for a canvas, a video or a scrolled text, but at the drawer's size a video
 costs more and a key shows about 6 ms later, so it stays off there until
 that is decided. macOS stays off until somebody with a Mac has seen it draw
 (O5). The mode and its reason are in the driver's `browserHost.gpu`.
+Windows was seen in the owner's VM (24 Dec, CI's build, `tools/win-check.mjs`):
+on its software graphics ("Microsoft Basic Render Driver") the check passed
+and the drawer's page drew in the GPU mode.

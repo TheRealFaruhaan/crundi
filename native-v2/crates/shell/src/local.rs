@@ -57,6 +57,11 @@ pub struct Hooks {
     pub save_setup: fn(Setup),
     /// The projects folder picker (setup:browse): the folder, or None.
     pub browse: fn() -> Option<String>,
+    /// The DisconnectRDP task (rdp:status): None where there is nothing to
+    /// set up (not Windows), else whether it is made. Slow: off the UI thread.
+    pub rdp_status: fn() -> Option<bool>,
+    /// rdp:setup: the task made (through the admin prompt), or why not. Waits for the prompt.
+    pub rdp_setup: fn() -> Result<(), String>,
 }
 struct HooksHandle(Hooks);
 impl Global for HooksHandle {}

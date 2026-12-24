@@ -29,6 +29,11 @@ pub struct LocalScreen {
     no_telegram: bool,
     auto_update: bool,
     auto_launch: bool,
+    /// Step 6's DisconnectRDP task: None until asked, Some(None) nothing to
+    /// set up here, Some(Some(made)); the setup running; why it failed.
+    rdp: Option<Option<bool>>,
+    rdp_busy: bool,
+    rdp_error: Option<String>,
     /// The step whose first box takes the keys on the next frame.
     focus_step: Option<usize>,
     /// The server's log (`.ds-pre`).
@@ -58,6 +63,7 @@ impl LocalScreen {
             tunnel_token: inp("eyJhIjoi...", window, cx),
             tunnel_url: inp("https://crundi.yourdomain.com", window, cx),
             step: 1, single: true, no_telegram: false, auto_update: true, auto_launch: true, focus_step: Some(1),
+            rdp: None, rdp_busy: false, rdp_error: None,
             _subs: vec![cx.observe(&local, |s: &mut Self, local, cx| {
                 let t = log_text(local.read(cx));
                 s.log.update(cx, |v, cx| v.set(&t, cx));
@@ -73,7 +79,29 @@ impl LocalScreen {
     pub fn show_step(&mut self, n: usize, cx: &mut Context<Self>) {
         self.step = n.clamp(1, SETUP_TOTAL);
         self.focus_step = Some(self.step);
+        if self.step == 6 && self.rdp.is_none() { self.load_rdp(cx); }
         cx.notify();
+    }
+
+    /// Step 6 asks whether the DisconnectRDP task is made (loadRdpInto).
+    fn load_rdp(&mut self, cx: &mut Context<Self>) {
+        let Some(h) = local::hooks(cx) else { return };
+        let me = cx.entity().downgrade();
+        crate::run(cx, move || (h.rdp_status)(), move |st, cx| if let Some(me) = me.upgrade() { me.update(cx, |s, cx| { s.rdp = Some(st); cx.notify(); }) });
+    }
+
+    /// "Set up now (requires admin)": the task made through Windows' admin
+    /// prompt, then asked again; a failure says why and the button comes back.
+    pub fn rdp_setup(&mut self, cx: &mut Context<Self>) {
+        let Some(h) = local::hooks(cx) else { return };
+        if self.rdp_busy { return; }
+        self.rdp_busy = true;
+        self.rdp_error = None;
+        cx.notify();
+        let me = cx.entity().downgrade();
+        crate::run(cx, move || ((h.rdp_setup)(), (h.rdp_status)()), move |(r, st), cx| if let Some(me) = me.upgrade() {
+            me.update(cx, |s, cx| { s.rdp_busy = false; s.rdp = Some(st); s.rdp_error = r.err(); cx.notify(); })
+        });
     }
 
     /// validateSetupStep: the alert's words, or None.
@@ -181,7 +209,10 @@ impl LocalScreen {
     pub fn props(&self, cx: &App) -> serde_json::Value {
         serde_json::json!({ "step": self.step, "single": self.single, "autoUpdate": self.auto_update, "autoLaunch": self.auto_launch,
             "token": Self::val(&self.token, cx), "username": Self::val(&self.username, cx), "projects": Self::val(&self.projects, cx),
-            "tunnelToken": Self::val(&self.tunnel_token, cx), "tunnelUrl": Self::val(&self.tunnel_url, cx) })
+            "tunnelToken": Self::val(&self.tunnel_token, cx), "tunnelUrl": Self::val(&self.tunnel_url, cx),
+            // Step 6: "checking", "elsewhere" (not Windows), "missing", "made"; the setup running; why it failed.
+            "rdp": match self.rdp { None => "checking", Some(None) => "elsewhere", Some(Some(false)) => "missing", Some(Some(true)) => "made" },
+            "rdpBusy": self.rdp_busy, "rdpError": self.rdp_error })
     }
 
     fn first_input(&self, n: usize) -> Option<Entity<w::InputState>> {
@@ -231,6 +262,12 @@ impl Render for LocalScreen {
             .child(div().id("local-status").flex().items_center().gap(T::S_2).text_size(T::TX).line_height(relative(T::LH)).text_color(T::t2())
                 .child(w::dot(color)).child(local::status_label(st)))
             .child(div().id("local-log").w_full().child(w::output_box(&self.log)))
+            // (Electron's line under the log: where crundi.log is.)
+            .child({
+                let line = format!("Log file: {}", crate::lifecycle::log_path().display());
+                div().id("local-logfile").relative().w_full().min_w_0().text_size(T::TX_META).line_height(relative(T::LH)).text_color(T::t3()).text_center()
+                    .child(line.clone()).child(w::find::mark(line))
+            })
             .child(w::disabled(wide(w::primary("local-start", "Start")), !(st == "stopped" || st == "error")).on_click(act(|h| h.start)))
             .child(w::disabled(wide(w::button("local-restart", "Restart")), st == "stopped").on_click(act(|h| h.restart)))
             .child(w::disabled(wide(w::ghost("local-stop", "Stop")), !(st == "running" || st == "starting")).on_click(act(|h| h.stop)));
@@ -301,12 +338,30 @@ impl LocalScreen {
                     "Open @BotFather \u{2192} send /setdomain (or /mybots \u{2192} your bot \u{2192} Bot Settings \u{2192} Domain).",
                     "Select your bot and send that full URL (e.g. https://crundi.yourdomain.com) as the domain."]))
                 .child(warn("setup-warn-domain", "Use only the bare domain/URL \u{2014} nothing else. Don't add a path, port, or trailing text, and don't enter http://localhost; Telegram rejects those and the login button won't appear. If you use a random quick tunnel, the URL changes every launch, so you'd have to re-run /setdomain each time \u{2014} a fixed custom domain (previous step) is strongly recommended for login.")),
-            6 => div().child(num("Step 6 of 7 \u{b7} optional")).child(h2("Locked-screen capture"))
-                .child(hint(if cfg!(windows) {
-                    "What this is: so Crundi can take screenshots and control the desktop even while the screen is locked, it uses a Windows scheduled task called DisconnectRDP (the tscon trick). It mainly matters when you connect to this PC over Remote Desktop. Creating the task needs administrator rights once."
-                } else {
-                    "Locked-screen capture uses a Windows-only trick (the DisconnectRDP scheduled task). This machine isn't Windows, so there's nothing to set up here."
-                })),
+            6 => {
+                // (rdpPanelHtml: what it is, its status, and the button while it is not made.)
+                const WHAT: &str = "What this is: so Crundi can take screenshots and control the desktop even while the screen is locked, it uses a Windows scheduled task called DisconnectRDP (the tscon trick). It mainly matters when you connect to this PC over Remote Desktop. Creating the task needs administrator rights once.";
+                const ELSEWHERE: &str = "Locked-screen capture uses a Windows-only trick (the DisconnectRDP scheduled task). This machine isn't Windows, so there's nothing to set up here.";
+                let d = div().child(num("Step 6 of 7 \u{b7} optional")).child(h2("Locked-screen capture"));
+                match self.rdp {
+                    None if !cfg!(windows) => d.child(hint(ELSEWHERE)),
+                    None => d.child(hint(WHAT)).child(hint("Checking\u{2026}")),
+                    Some(None) => d.child(hint(ELSEWHERE)),
+                    Some(Some(true)) => d.child(hint(WHAT)).child(w::notice("setup-rdp-ok", w::Tone::Done, "Configured: the DisconnectRDP task is set up. Nothing to do here.")),
+                    Some(Some(false)) => {
+                        let busy = self.rdp_busy;
+                        let failed = self.rdp_error.as_ref().map(|e| {
+                            let why = if e.trim().is_empty() { "You can retry, or run the app as administrator once.".to_string() } else { e.chars().take(200).collect() };
+                            w::notice("setup-rdp-failed", w::Tone::Bad, format!("Setup didn't complete. {why}"))
+                        });
+                        d.child(hint(WHAT))
+                            .child(warn("setup-rdp-warn", "Not set up yet. Locked-screen capture won't work until the task is created. You can ignore this and do it later."))
+                            .child(w::disabled(crate::signin::wide(w::button("setup-rdp", if busy { "Waiting for Windows admin prompt\u{2026}" } else { "Set up now (requires admin)" })), busy)
+                                .on_click(cx.listener(|this, _, _, cx| this.rdp_setup(cx))))
+                            .children(failed)
+                    }
+                }
+            }
             _ => {
                 let (u, la) = (self.auto_update, self.auto_launch);
                 let opt = |id: &'static str, on: bool, title: &'static str, sub: &'static str, which: bool| div().flex().flex_col().gap(T::S_1)
