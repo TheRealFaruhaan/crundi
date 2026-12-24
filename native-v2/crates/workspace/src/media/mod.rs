@@ -328,11 +328,11 @@ impl MediaView {
         }, |_, _, _| {});
     }
 
-    /// The driver's.
+    /// The driver's ("kind" is the one that narrows: of the files, else what they are linked to).
     pub fn props(&self) -> Value {
         let d = self.tiles.drawn.borrow();
         json!({
-            "state": self.said.0, "error": self.said.1, "kind": self.kind, "link": self.link, "scope": if self.all() { "all" } else { "project" }, "q": self.q,
+            "state": self.said.0, "error": self.said.1, "kind": if self.kind == "all" { &self.link } else { &self.kind }, "link": self.link, "scope": if self.all() { "all" } else { "project" }, "q": self.q,
             "cards": self.shown.iter().map(|c| { let id = s(c, "id"); let bx = d.at.get(&id).map(|b| [f32::from(b.origin.x), f32::from(b.origin.y), f32::from(b.size.width), f32::from(b.size.height)]);
                 json!({ "id": id, "name": name_of(c), "kind": s(c, "kind"), "box": bx, "thumb": d.pics.contains(&id), "link": match link_of(c) { None => "none", Some(l) if l.gone => "deleted", _ => "ok" } }) }).collect::<Vec<_>>(),
             "lightbox": self.lb.as_ref().map(name_of),
