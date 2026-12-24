@@ -226,6 +226,8 @@ fn a_code_until_a_pc_joins(cx: &mut TestAppContext) {
     let v = shown(cx);
     assert_eq!((v["adding"]["code"].clone(), v["waiting"].clone()), (json!("ABCD-1234"), json!([])));
     { let mut h = s.has.lock().unwrap(); h.codes.clear(); h.workers.push(pc("w-new", "New")); }
+    // (A list asked for within 5 ms of the code does not judge it.)
+    std::thread::sleep(std::time::Duration::from_millis(20));
     ui("load", &[], cx);
     let v = shown(cx);
     assert_eq!((v["adding"].clone(), v["rows"][2]["name"].clone()), (Value::Null, json!("New")));

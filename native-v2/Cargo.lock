@@ -2040,6 +2040,7 @@ dependencies = [
  "crundi-workspace",
  "gpui-component",
  "gpui-pre",
+ "iana-time-zone",
  "log",
  "rfd",
  "serde_json",
