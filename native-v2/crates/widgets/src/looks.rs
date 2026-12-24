@@ -19,10 +19,12 @@ use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 
 /// Which look.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Kind { Default, Primary, Ghost, Danger, Icon, IconOn, Open, Armed }
+pub enum Kind { Default, Primary, Ghost, Danger, Icon, IconOn, Open, Armed,
+    /// The DS's `ds-btn--ghost ds-btn--danger`: no fill or edge, `bad` words, `bg3` on hover (a bar's Delete).
+    GhostDanger }
 
 #[derive(Clone, Copy)]
-struct Looks { default: ButtonCustomVariant, primary: ButtonCustomVariant, ghost: ButtonCustomVariant, danger: ButtonCustomVariant, icon: ButtonCustomVariant, on: ButtonCustomVariant, open: ButtonCustomVariant, armed: ButtonCustomVariant }
+struct Looks { default: ButtonCustomVariant, primary: ButtonCustomVariant, ghost: ButtonCustomVariant, danger: ButtonCustomVariant, icon: ButtonCustomVariant, on: ButtonCustomVariant, open: ButtonCustomVariant, armed: ButtonCustomVariant, ghost_danger: ButtonCustomVariant }
 
 thread_local! { static LOOKS: std::cell::Cell<Option<Looks>> = const { std::cell::Cell::new(None) }; }
 
@@ -40,6 +42,7 @@ pub(crate) fn init(cx: &mut App) {
     let l = Looks {
         default: v(Kind::Default, cx), primary: v(Kind::Primary, cx), ghost: v(Kind::Ghost, cx), danger: v(Kind::Danger, cx),
         icon: v(Kind::Icon, cx), on: v(Kind::IconOn, cx), open: v(Kind::Open, cx), armed: v(Kind::Armed, cx),
+        ghost_danger: v(Kind::GhostDanger, cx),
     };
     LOOKS.with(|c| c.set(Some(l)));
 }
@@ -50,7 +53,7 @@ pub fn look(b: Button, k: Kind) -> Button {
     let Some(l) = LOOKS.with(|c| c.get()) else { return b };
     let v = match k {
         Kind::Default => l.default, Kind::Primary => l.primary, Kind::Ghost => l.ghost, Kind::Danger => l.danger,
-        Kind::Icon => l.icon, Kind::IconOn => l.on, Kind::Open => l.open, Kind::Armed => l.armed,
+        Kind::Icon => l.icon, Kind::IconOn => l.on, Kind::Open => l.open, Kind::Armed => l.armed, Kind::GhostDanger => l.ghost_danger,
     };
     let (fill, fg, _, edge) = colours(k);
     // The words' colour on the instance too: the kit's disabled state would
@@ -84,6 +87,7 @@ pub fn colours(k: Kind) -> (Hsla, Hsla, Hsla, Hsla) {
         Kind::IconOn => (none, T::t1(), T::bg3(), none),
         Kind::Open => (T::bg3(), T::t1(), T::bg3(), none),
         Kind::Armed => (T::bad_dim(), T::bad(), T::bad_dim(), none),
+        Kind::GhostDanger => (none, T::bad(), T::bg3(), none),
     }
 }
 

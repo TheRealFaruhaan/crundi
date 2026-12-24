@@ -8,6 +8,7 @@
 //! CRUNDI_WIDGET_GRACE_SECS and CRUNDI_WIDGET_PAGES override them for the
 //! tests.
 
+
 use crundi_theme::T;
 use crundi_widgets as w;
 use gpui::*;
@@ -122,6 +123,19 @@ pub fn set(p: Prefs, cx: &mut App) {
     crundi_webview::set_idle_floor(grace(cx));
     if was.warm != p.warm { crundi_webview::set_warm(p.warm); }
     crate::compat::settings_part_changed(cx);
+}
+
+// ─── Mute sounds ───
+
+/// Is a native widget's sound muted on this PC? Kept by its host
+/// (host/sound.rs, "widgetsMuted" in client.json, as the web's muteKey).
+pub fn muted(project: &str, id: &str, cx: &App) -> bool { super::host::muted(&super::alias_of(project, id, cx), id, cx) }
+
+/// Mute sounds on or off for a widget; its "…" and the tab's bar show it.
+pub fn toggle_mute(project: &str, id: &str, cx: &mut App) {
+    let on = !muted(project, id, cx);
+    super::host::set_muted(&super::alias_of(project, id, cx), id, on, cx);
+    super::bump(cx);
 }
 
 /// The driver's look.

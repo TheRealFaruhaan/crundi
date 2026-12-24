@@ -6,7 +6,7 @@
   "Check": "check", "ChevronDown": "chevron-down", "ChevronLeft": "chevron-left", "ChevronRight": "chevron-right",
   "ChevronUp": "chevron-up", "ChevronsLeft": "chevrons-left", "ChevronsRight": null,
   "Circle": "circle", "CircleAlert": "alert-circle", "CircleQuestionMark": "help-circle", "Clipboard": "clipboard", "ClipboardList": "clipboard",
-  "Calendar": "calendar", "Clock": "clock", "CodeXml": "code", "Columns2": "columns", "Columns3": "columns", "Container": "docker",
+  "Calendar": "calendar", "Clock": "clock", "ClockArrowLeft": "history", "CodeXml": "code", "Columns2": "columns", "Columns3": "columns", "Container": "docker",
   "Copy": "copy", "CornerDownLeft": "corner-down-left", "Crown": "crown", "Download": "download",
   "Ellipsis": "more", "EllipsisVertical": "more", "ExternalLink": "external-link", "Eye": "eye", "EyeOff": "eye-off",
   "Factory": "factory", "File": "file", "Files": "pages", "FileText": "file-text", "Film": "film", "Flag": "flag",
