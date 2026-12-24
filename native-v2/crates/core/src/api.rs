@@ -292,6 +292,9 @@ pub struct Api(Arc<Inner>);
 /// How long before its end the access token is refreshed (keep_fresh).
 const REFRESH_AHEAD: Duration = Duration::from_secs(300);
 
+/// How long before its end a token with `left` to live is refreshed: five minutes, half its life for a shorter one.
+fn refresh_ahead(left: Duration) -> Duration { REFRESH_AHEAD.min(left / 2) }
+
 impl Api {
     pub fn new(base: &str, tokens: Tokens, on_tokens: impl Fn(&Tokens) + Send + Sync + 'static) -> Api {
         Api(Arc::new(Inner {
@@ -319,19 +322,21 @@ impl Api {
     pub fn keep_fresh(&self) {
         if self.0.kept_fresh.swap(true, std::sync::atomic::Ordering::Relaxed) { return; }
         let weak = Arc::downgrade(&self.0);
-        std::thread::spawn(move || loop {
+        std::thread::spawn(move || { let (mut seen, mut ahead): (Option<String>, Duration) = (None, REFRESH_AHEAD); loop {
             let Some(inner) = weak.upgrade() else { return };
             let (access, left) = {
                 let t = inner.tokens.lock().unwrap_or_else(|p| p.into_inner());
                 (t.access.clone(), t.expires_at.saturating_duration_since(Instant::now()))
             };
-            if left > REFRESH_AHEAD { drop(inner); std::thread::sleep(left - REFRESH_AHEAD); continue; }
+            // How far ahead, once per token: five minutes, or half its life for a shorter one (never a refresh loop).
+            if seen.as_ref() != Some(&access) { seen = Some(access.clone()); ahead = refresh_ahead(left); }
+            if left > ahead { drop(inner); std::thread::sleep(left - ahead); continue; }
             match Api(inner).refresh_after(&access) {
                 Ok(()) => {}
                 Err(ApiError::SignedOut) => return,
                 Err(_) => std::thread::sleep(Duration::from_secs(30)),
             }
-        });
+        } });
     }
 
     /// A fresh access token if this one is near its end (for a socket about to connect).
@@ -588,6 +593,17 @@ impl Api {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_token_is_refreshed_ahead_and_a_short_one_never_in_a_loop() {
+        use super::refresh_ahead;
+        use std::time::Duration;
+        let s = Duration::from_secs;
+        assert_eq!(refresh_ahead(s(900)), s(300));
+        // A two-minute token: at half its life, so the next one is not refreshed at once.
+        assert_eq!(refresh_ahead(s(120)), s(60));
+        assert_eq!(refresh_ahead(s(0)), s(0));
+    }
+
     #[test]
     fn the_client_says_it_is_the_pc_app_but_a_development_build_does_not() {
         use super::tag_for;
