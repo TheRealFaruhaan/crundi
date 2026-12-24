@@ -20,6 +20,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { totpNow } from '../../src/auth-password.js';
 import { driver, sleep } from './lib.mjs';
+import { readPng } from './png.mjs';
 import { picture as pngOf } from './tools/shots-kit.mjs';
 
 const [FRONT, ...only] = process.argv.slice(2);
@@ -61,6 +62,10 @@ async function picture(file) {
   // strip of the root at the left of every picture and cut the window's right edge).
   const r = await d.send({ cmd: 'snapshot', path: join(DIR, `${file}.png`) });
   if (!r?.ok) throw new Error(`snapshot ${file}: ${r?.error || 'no answer'}`);
+  // The web's picture is the window's size: a window the virtual screen cuts (too small a screen, or the window off
+  // its corner) is no pair. (Run under a screen bigger than the window: -screen 0 1600x1000x24.)
+  const got = readPng(join(DIR, `${file}.png`));
+  if (got.w !== w.w || got.h !== w.h) throw new Error(`snapshot ${file}: ${got.w}x${got.h}, the window is ${w.w}x${w.h} (a bigger virtual screen)`);
   console.log(`ok    ${file}.png (${w.w}x${w.h})`);
   // SHOTS_IDLE: what the state redraws over 2 s once it is drawn (nothing, for a still screen).
   if (process.env.SHOTS_IDLE) {

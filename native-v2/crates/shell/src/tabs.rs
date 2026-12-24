@@ -22,7 +22,7 @@ pub fn available(project_open: bool, docker: Option<bool>, collab: bool) -> Vec<
 /// A tab's tooltip (its title in the web's .tab-bar).
 pub fn tab_title(id: &str, label: &'static str) -> &'static str {
     match id {
-        "panels" => "Panels built by Claude",
+        "panels" => "Widgets built by Claude",
         "factories" => "Factories: teams of Claude employees",
         "homepool" => "Homepool: where traffic leaves from",
         _ => label,

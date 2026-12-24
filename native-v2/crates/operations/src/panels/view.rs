@@ -219,7 +219,7 @@ fn picker(key: &str, cx: &App) -> AnyElement {
 }
 
 /// The inline card under a widget_open call (.wg-inline): a head with the
-/// title and "Open in the Panels tab", then the panel at its content's
+/// title and "Open in the Widgets tab", then the panel at its content's
 /// height (at most panels-inline-max). For the chat log: the chat's
 /// project, the call's input id, the chat's id.
 pub fn inline_card(project: &str, id: &str, chat: &str, window: &mut Window, cx: &mut App) -> AnyElement {
@@ -231,7 +231,7 @@ pub fn inline_card(project: &str, id: &str, chat: &str, window: &mut Window, cx:
         .child(div().flex().flex_none().items_center().gap(T::SP_6).pl(T::SP_10).pr(T::SP_6).py(T::SP_4).border_b_1().border_color(T::border_subtle())
             .child(div().text_color(T::text_secondary()).child(w::icon(IconName::LayoutDashboard, T::ICON_MD)))
             .child(div().flex_1().min_w_0().truncate().text_size(T::TEXT_12).font_weight(T::W_SEMIBOLD).text_color(T::text_secondary()).child(name))
-            .child(w::icon_button(SharedString::from(format!("wg-open-{chat}-{id}")), IconName::Maximize2, "Open in the Panels tab").on_click(move |_, _, cx| open_tab(&id2, cx))))
+            .child(w::icon_button(SharedString::from(format!("wg-open-{chat}-{id}")), IconName::Maximize2, "Open in the Widgets tab").on_click(move |_, _, cx| open_tab(&id2, cx))))
         .child(frame(&key, true, T::PANELS_INLINE_MAX, false, window, cx))
         .into_any_element()
 }
@@ -316,7 +316,7 @@ pub fn chips(_window: &mut Window, cx: &mut App) -> Option<AnyElement> {
             let value = values.get(&id).cloned().unwrap_or_default();
             let lv = if label.is_empty() || label == title { value } else if value.is_empty() { label } else { format!("{label} {value}") };
             let r = w::MenuRow::item(id, title).icon(IconName::LayoutGrid).value(lv);
-            if flag(wv, "needsGrant") { r.dot("warn") } else { r }
+            if flag(wv, "needsGrant") { r.tag("approve", "warn") } else { r }
         }).collect();
         let tip = if wait { "Widgets, one waiting for your approval" } else { "Widgets" };
         w::tip(fold_of("shl-chipfold")

@@ -474,6 +474,11 @@ fn run_event(d: &Value, cx: &mut App) {
     let loose = lib && p.is_empty();
     let (sub, view, mine, live) = with(cx, |s| (s.tab.sub.clone(), s.tab.view.clone(), s.panel.project.clone(), s.panel.active.clone()));
     let run = view::run_id(cx);
+    // A run of a kept project, its view put away: it follows in the background (no drawing).
+    if !lib && !p.is_empty() && p != mine {
+        let away = cx.try_global::<Away>().and_then(|a| a.0.with(&p, |x| x.and_then(|(_, r)| r.clone())));
+        if let Some(r) = away.filter(|r| id.is_empty() || r.read(cx).v.id() == id) { view::follow_away(&r, cx); }
+    }
     let due = Due {
         page: tab_visible(cx) && sub.is_empty() && ((view == "runs" && !loose) || (view == "library" && lib)),
         run: !lib && view::placed(cx) && (id.is_empty() || id == run),

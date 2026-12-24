@@ -226,17 +226,22 @@ impl Sched {
         crundi_shell::call(cx, move |api| api.get(&path), move |r, cx| {
             let _ = me.update(cx, |s, cx| {
                 if s.load_gen != generation { return; }
+                // (An answer the same as what is drawn draws nothing, and keeps the list where it is: 7.4.)
+                let (state, error) = (s.state, s.error.clone());
                 match r {
                     Err(e) => { s.error = format!("Error: {e}"); s.state = "error"; }
                     Ok(v) if !truthy(&v["ok"]) => { let e = ss(&v, "error"); s.error = if e.is_empty() { "Failed".into() } else { e }; s.state = "error"; }
                     Ok(v) => {
-                        s.schedules = v["schedules"].as_array().cloned().unwrap_or_default();
-                        let n = s.schedules.len();
-                        s.list.reset(n);
-                        s.services = v["services"].as_array().cloned().unwrap_or_default();
+                        let list = v["schedules"].as_array().cloned().unwrap_or_default();
+                        let services = v["services"].as_array().cloned().unwrap_or_default();
+                        if s.state == "ok" && list == s.schedules && services == s.services { return; }
+                        if list.len() != s.schedules.len() || s.state != "ok" { s.list.reset(list.len()); } else { s.list.splice(0..list.len(), list.len()); }
+                        s.schedules = list;
+                        s.services = services;
                         s.state = "ok";
                     }
                 }
+                if s.state == "error" && state == "error" && s.error == error { return; }
                 cx.notify();
             });
         });

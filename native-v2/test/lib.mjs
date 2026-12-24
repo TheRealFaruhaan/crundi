@@ -23,12 +23,13 @@
 //   kill $(cat /tmp/crundi-devtest-4880/server.pid)
 
 import net from 'node:net';
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { mkdtempSync, mkdirSync, createWriteStream, rmSync, existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { totpNow } from '../../src/auth-password.js';
 import { FrameMeter } from '../tools/frames.mjs';
+import { diffPixels } from './png.mjs';
 import { fileURLToPath } from 'node:url';
 
 const SCREENS = process.env.SCREENS_DIR || fileURLToPath(new URL('../screens/', import.meta.url));
@@ -228,12 +229,8 @@ export async function begin(name, { proxy: withProxy = false } = {}) {
     mouse: (kind, x, y, extra = {}) => d.send({ cmd: 'mouse', kind, x, y, ...extra }),
     /** How many pixels differ between two PNGs, optionally in a crop WxH+X+Y. */
     diff(a, b, crop) {
-      const c = crop ? ['-crop', crop, '+repage'] : [];
-      // (The crops go to the run's out folder, never beside the screens: F41.)
-      let side = 0;
-      const cut = (f) => { const o = join(OUT, `${f.split('/').pop()}.${side++ ? 'b' : 'a'}.${process.pid}.cut.png`); execFileSync('convert', [f, ...c, o]); return o; };
-      try { execFileSync('compare', ['-metric', 'AE', cut(a), cut(b), 'null:'], { stdio: ['ignore', 'ignore', 'pipe'] }); return 0; }
-      catch (e) { return Number(String(e.stderr).trim().split(/\s/)[0]) || -1; }
+      // (Node alone: the PC has no ImageMagick. -1: a picture that could not be read.)
+      try { return diffPixels(a, b, crop); } catch (e) { console.log(`(diff: ${e.message})`); return -1; }
     },
     /** A picture of the window into native-v2/screens/<area>/<file>.png (the latest only), for the UI reviewer. */
     async snap(area, file, { keepToast = false } = {}) {

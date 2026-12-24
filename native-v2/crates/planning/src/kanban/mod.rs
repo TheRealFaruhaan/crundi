@@ -261,22 +261,29 @@ pub fn load(cx: &mut App) {
     }, move |r, cx| {
         if with(cx, |k| k.load_gen != lg) || crundi_shell::project(cx) != p { return; }
         with(cx, |k| k.loaded_gen = lg);
-        match r {
-            Err(e) => with(cx, |k| { k.board = None; k.error = format!("Failed to load board: {e}"); k.state = "error".into(); }),
+        // (An answer the same as what is drawn draws nothing: redesign-8-2.md 7.4.)
+        let changed = match r {
+            Err(e) => with(cx, |k| { let e = format!("Failed to load board: {e}"); let c = k.board.is_some() || k.error != e || k.state != "error"; k.board = None; k.error = e; k.state = "error".into(); c }),
             Ok(v) => {
                 let b = &v["b"];
                 if !truthy(&b["ok"]) {
                     let e = s(b, "error");
-                    with(cx, |k| { k.error = if e.is_empty() { "Failed to load".into() } else { e }; k.state = "error".into(); });
+                    let e = if e.is_empty() { "Failed to load".into() } else { e };
+                    with(cx, |k| { let c = k.error != e || k.state != "error"; k.error = e; k.state = "error".into(); c })
                 } else {
                     let items = v["m"].get("items").and_then(|x| x.as_array()).cloned().unwrap_or_default();
                     let (bt, btd) = board::media_groups(&items);
-                    with(cx, |k| { k.board = Some(b["board"].clone()); k.media_task = bt; k.media_todo = btd; k.state = "ok".into(); });
+                    let c = with(cx, |k| {
+                        let c = k.state != "ok" || k.board.as_ref() != Some(&b["board"]) || k.media_task != bt || k.media_todo != btd;
+                        if c { k.board = Some(b["board"].clone()); k.media_task = bt; k.media_todo = btd; k.state = "ok".into(); }
+                        c
+                    });
                     load_thumbs(cx);
+                    c
                 }
             }
-        }
-        refresh(cx);
+        };
+        if changed { refresh(cx); }
     });
 }
 

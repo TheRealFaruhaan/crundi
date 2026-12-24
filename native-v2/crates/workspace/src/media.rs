@@ -121,12 +121,15 @@ impl MediaView {
         let me = cx.entity().downgrade();
         crundi_shell::call(cx, move |api| api.get(&path), move |r, cx| {
             let _ = me.update(cx, |m, cx| {
-                match r {
-                    Ok(v) if v.get("ok").is_some_and(truthy) => { m.items = v.get("items").and_then(|i| i.as_array()).cloned().unwrap_or_default(); m.state = "ok".into(); m.err.clear(); }
+                let (items, err) = match r {
+                    Ok(v) if v.get("ok").is_some_and(truthy) => (v.get("items").and_then(|i| i.as_array()).cloned().unwrap_or_default(), String::new()),
                     // A failed list is an empty one (fetchMedia), its reason kept for the driver.
-                    Ok(v) => { m.items.clear(); m.state = "ok".into(); m.err = s(&v, "error"); }
-                    Err(e) => { m.items.clear(); m.state = "ok".into(); m.err = e.to_string(); }
-                }
+                    Ok(v) => (vec![], s(&v, "error")),
+                    Err(e) => (vec![], e.to_string()),
+                };
+                // (An answer the same as what is drawn draws nothing: redesign-8-2.md 7.4.)
+                if m.state == "ok" && m.items == items && m.err == err { return; }
+                (m.items, m.err, m.state) = (items, err, "ok".into());
                 m.thumbs_wanted(cx);
                 m.derive(cx);
             });

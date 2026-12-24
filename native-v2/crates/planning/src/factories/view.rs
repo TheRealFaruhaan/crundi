@@ -97,6 +97,8 @@ pub(crate) struct V {
     fetching: bool,
     /// Something happened during the read: read once more after it.
     again: bool,
+    /// Put away, it read what is not built yet (built when it is put back).
+    stale: bool,
     moved: bool,
     base: String,
     // What it shows.
@@ -116,6 +118,7 @@ impl V {
     /// No longer the run on show.
     pub(crate) fn stop_timers(&mut self) { self.ticking = Default::default(); }
     pub(crate) fn project(&self) -> String { self.run.as_ref().map(|r| s(r, "project")).unwrap_or_default() }
+    pub(crate) fn id(&self) -> &str { &self.id }
     /// Its run still moves (nothing known of it yet: it may).
     fn moving(&self) -> bool { self.run.as_ref().is_none_or(super::going) }
 }
@@ -210,7 +213,10 @@ pub fn put_back(r: Entity<RunStore>, cx: &mut App) {
     let old = store::handles(cx).run;
     if old == r { return; }
     old.update(cx, |r, _| r.v.stop_timers());
+    let stale = r.update(cx, |r, _| std::mem::take(&mut r.v.stale));
     cx.global_mut::<store::Handles>().run = r;
+    // What it read while away, built now.
+    if stale { build(cx); }
 }
 
 /// The graph is on show, in a window the person has in front.
@@ -272,33 +278,61 @@ pub fn fetch(cx: &mut App) {
 /// The answer, put in; what differs is drawn, and an answer that changes
 /// nothing draws nothing. True: read once more.
 fn answered(ask: &Ask, res: Option<Value>, cx: &mut App) -> bool {
-    // Another run is on show since (or this one, opened again): late.
-    let Some(mut again) = with(cx, |v| { if v.id != ask.id || v.gn != ask.gn { return None; } v.fetching = false; let a = std::mem::take(&mut v.again); v.open.then_some(a) }) else { return false };
-    let Some(x) = res else { return again };
-    let (e, r) = (&x["e"], &x["r"]);
-    let changed = with(cx, |v| {
-        let mut changed = false;
-        if b(r, "ok") {
-            changed = v.state != "ok" || v.run.as_ref() != Some(&r["run"]);
-            if changed { v.run = Some(r["run"].clone()); v.state = "ok".into(); }
-        } else if v.run.is_none() {
-            let er = parts::err_text(r, "");
-            if !er.is_empty() && (v.state != "error" || v.error != er) { v.state = "error".into(); v.error = er; changed = true; }
-        }
-        if b(e, "ok") {
-            let evs = arr(e, "events");
-            if !evs.is_empty() && n(e, "from") as usize == v.events.len() { v.events.extend(evs.iter().cloned()); changed = true; }
-            // A shorter journal than the one held: from its start.
-            else if (n(e, "total") as usize) < v.events.len() { v.events.clear(); v.recs.clear(); again = true; changed = true; }
-        }
-        changed
-    });
+    let Some((changed, again)) = with(cx, |v| put_answer(v, ask, res)) else { return false };
     if changed {
         build(cx);
         super::publish(cx);
         sync_ticks(cx);
     }
     again
+}
+
+/// An answer put into `v`: (it changed what is known, read once more), or
+/// None when it is late (another run, or this one opened again, since).
+fn put_answer(v: &mut V, ask: &Ask, res: Option<Value>) -> Option<(bool, bool)> {
+    if v.id != ask.id || v.gn != ask.gn { return None; }
+    v.fetching = false;
+    let mut again = std::mem::take(&mut v.again);
+    if !v.open { return None; }
+    let Some(x) = res else { return Some((false, again)) };
+    let (e, r) = (&x["e"], &x["r"]);
+    let mut changed = false;
+    if b(r, "ok") {
+        changed = v.state != "ok" || v.run.as_ref() != Some(&r["run"]);
+        if changed { v.run = Some(r["run"].clone()); v.state = "ok".into(); }
+    } else if v.run.is_none() {
+        let er = parts::err_text(r, "");
+        if !er.is_empty() && (v.state != "error" || v.error != er) { v.state = "error".into(); v.error = er; changed = true; }
+    }
+    if b(e, "ok") {
+        let evs = arr(e, "events");
+        if !evs.is_empty() && n(e, "from") as usize == v.events.len() { v.events.extend(evs.iter().cloned()); changed = true; }
+        // A shorter journal than the one held: from its start.
+        else if (n(e, "total") as usize) < v.events.len() { v.events.clear(); v.recs.clear(); again = true; changed = true; }
+    }
+    Some((changed, again))
+}
+
+/// A run view put away (its project kept, not open; redesign-8-2.md 7.5)
+/// reads its journal on its run's events, as far as that costs no drawing:
+/// what comes is put in and built only when it is on show again (`put_back`).
+/// One read at a time for it, as for the one on show.
+pub fn follow_away(r: &Entity<RunStore>, cx: &mut App) {
+    let Some(ask) = r.update(cx, |r, _| begin(&mut r.v)) else { return };
+    let ep = format!("/api/factory-runs/events?id={}&from={}", parts::enc(&ask.id), ask.from);
+    let rp = format!("/api/factory-runs/get?id={}", parts::enc(&ask.id));
+    let weak = r.downgrade();
+    crundi_shell::call(cx, move |api| {
+        let e = api.get(&ep).unwrap_or_else(|e| json!({ "ok": false, "error": e.to_string() }));
+        let r = api.get(&rp).unwrap_or_else(|e| json!({ "ok": false, "error": e.to_string() }));
+        Ok(json!({ "e": e, "r": r }))
+    }, move |res, cx| {
+        let Some(r) = weak.upgrade() else { return };
+        // (Put back meanwhile: the answer is the one on show's, built as usual.)
+        if store::handles(cx).run == r { if answered(&ask, res.ok(), cx) { fetch(cx) } return; }
+        let again = r.update(cx, |r, _| put_answer(&mut r.v, &ask, res.ok()).map(|(changed, again)| { r.v.stale |= changed; again })).unwrap_or(false);
+        if again { follow_away(&r, cx) }
+    });
 }
 
 // ─── Building what it shows ───

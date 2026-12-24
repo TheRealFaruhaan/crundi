@@ -202,15 +202,17 @@ export async function run(T_, t) {
 
   // F135: a card held near the wide board's right or left edge scrolls it
   // sideways (the web's wbScrollTick). A narrower window makes the four
-  // columns wider than the board (not yet stacked).
-  await T.d.send({ cmd: 'resize', w: 1060, h: 860 });
-  const nb = await T.until('the board overflows sideways', (p) => { const cs = K(p)?.boxes?.cols ?? []; const d0 = cs.find((b) => b.status === 'done'); const b0 = cs.find((b) => b.status === 'backlog'); return d0 && b0 && cs.length === 4 && d0.x + d0.w > 1060 - 4 && b0.x > 0; });
+  // columns wider than the board (not yet stacked). (With the rail alone the
+  // board has the room of four columns down to about 990: under 960 it overflows.)
+  const NARROW = 920;
+  await T.d.send({ cmd: 'resize', w: NARROW, h: 860 });
+  const nb = await T.until('the board overflows sideways', (p) => { const cs = K(p)?.boxes?.cols ?? []; const d0 = cs.find((b) => b.status === 'done'); const b0 = cs.find((b) => b.status === 'backlog'); return d0 && b0 && cs.length === 4 && d0.x + d0.w > NARROW - 4 && b0.x > 0; });
   const bc = K(nb).boxes.cards.find((b) => b.status === 'backlog' && b.id !== second.id) ?? K(nb).boxes.cards.find((b) => b.status === 'todo');
   const back0 = K(nb).boxes.cols.find((b) => b.status === 'backlog').x;
   const ex = bc.x + bc.w / 2, ey = bc.y + 10;
   await T.mouse('move', ex, ey);
   await T.mouse('down', ex, ey);
-  for (let i = 1; i <= 6; i++) { await T.mouse('move', ex + (1060 - 20 - ex) * i / 6, ey); await t.sleep(30); }
+  for (let i = 1; i <= 6; i++) { await T.mouse('move', ex + (NARROW - 20 - ex) * i / 6, ey); await t.sleep(30); }
   const backX = (p) => K(p)?.boxes?.cols?.find((b) => b.status === 'backlog')?.x;
   const right = await T.until('held at the right edge, the board scrolls right', (p) => K(p).drag && backX(p) < back0 - 60);
   // (F225: a failure says where the drag and the board were, and the suite
@@ -218,7 +220,7 @@ export async function run(T_, t) {
   if (!right) { const p = await T.props(); console.log('  (edge scroll:', JSON.stringify({ held: K(p)?.held, gpuiDrag: K(p)?.gpuiDrag, drag: K(p)?.drag, back0, back: backX(p), card: bc, cols: K(p)?.boxes?.cols }), ')'); }
   t.check('…and the card is still held', !!right && !!K(right).drag, right && K(right).drag);
   if (right) {
-    for (let i = 1; i <= 6; i++) { await T.mouse('move', 1060 - 20 - (1060 - 20 - (back0 - 10)) * i / 6, ey); await t.sleep(30); }
+    for (let i = 1; i <= 6; i++) { await T.mouse('move', NARROW - 20 - (NARROW - 20 - (back0 - 10)) * i / 6, ey); await t.sleep(30); }
     await T.until('held at the left edge, it scrolls back', (p) => K(p).drag && Math.abs(backX(p) - back0) < 2);
   }
   await T.mouse('move', ex, ey);

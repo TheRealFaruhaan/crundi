@@ -278,6 +278,8 @@ pub struct Workbench {
     revealed: Option<(u32, (f32, f32))>,
     /// The window it is drawn in (what it says goes there).
     window: Option<AnyWindowHandle>,
+    /// Each project's place (session.json's `wb_place`, read once): written when it changes.
+    places: HashMap<String, store::WbPlace>,
 }
 
 /// The mosaic's rectangles for a project and an area (the grid's width,
@@ -289,7 +291,7 @@ impl Workbench {
         cx.set_global(Handle(cx.entity().downgrade()));
         let project = stores.projects.read(cx).open.clone();
         Workbench { stores, project, layouts: HashMap::new(), panes: HashMap::new(), out: HashSet::new(), full_focus: cx.focus_handle(), area: (0., 0.), focused: 0, full: None, gutter: None, scroll: ScrollHandle::new(), seeded: None, pend: 0, protect: HashMap::new(), chip_leaf: None,
-            origin: Rc::new(Cell::new((0., 0.))), press: None, drag: None, moved: false, ghost: None, edge: None, laid: None, sf: 1., revealed: None, window: None }
+            origin: Rc::new(Cell::new((0., 0.))), press: None, drag: None, moved: false, ghost: None, edge: None, laid: None, sf: 1., revealed: None, window: None, places: store::load().wb_place }
     }
 
     /// The open project's mosaic (loaded from the saved layouts the first
@@ -327,16 +329,54 @@ impl Workbench {
 
     fn changed(&mut self, cx: &mut Context<Self>) { self.save(); cx.notify(); }
 
-    /// Another project: its own layout.
+    /// Another project: its own layout, its panels as they stood (kept by
+    /// project: `render` keeps every kept project's), and its place: the
+    /// panel in focus, the grid's scroll and a full panel (redesign-8-2.md 7.3).
+    /// It never moves the keyboard's focus itself: what had it in a project
+    /// left is not drawn (keys reach only what is), and has it again there.
     pub fn set_project(&mut self, alias: &str, cx: &mut Context<Self>) {
         if self.project == alias { return; }
+        let o = self.scroll.offset();
+        self.place_set(|p| { p.left = (-f32::from(o.x)).max(0.).round(); p.top = (-f32::from(o.y)).max(0.).round(); });
         self.project = alias.to_string();
-        self.full = None;
         self.seeded = None;
         self.press = None;
         self.drag = None;
         self.ghost = None;
+        self.laid = None;
+        let at = self.places.get(alias).cloned().unwrap_or_default();
+        let m = self.mosaic_ro_mut();
+        let focused = (!at.focus.is_empty()).then(|| m.leaf_of(&at.focus)).flatten();
+        let full = (!at.full.is_empty() && m.leaf_of(&at.full).is_some()).then(|| at.full.clone());
+        if let Some(l) = focused { self.focused = l; }
+        self.full = full;
+        self.scroll.set_offset(point(px(-at.left), px(-at.top)));
+        self.revealed = Some((self.focused, self.area));
         cx.notify();
+    }
+
+    /// The open project's place changed (`f` changes it): written to
+    /// session.json only when it differs.
+    fn place_set(&mut self, f: impl FnOnce(&mut store::WbPlace)) {
+        if self.project.is_empty() { return; }
+        let p = self.project.clone();
+        let at = self.places.entry(p.clone()).or_default();
+        let before = at.clone();
+        f(at);
+        if *at == before { return; }
+        let v = at.clone();
+        store::update(|s| { s.wb_place.insert(p, v); });
+    }
+
+    /// The panel in focus, as the place keeps it.
+    fn note_focus(&mut self) {
+        let k = self.focused_key().unwrap_or_default();
+        self.place_set(|p| p.focus = k);
+    }
+
+    fn note_full(&mut self) {
+        let k = self.full.clone().unwrap_or_default();
+        self.place_set(|p| p.full = k);
     }
 
     /// Put a pane in the layout (the launcher put in for an empty
@@ -437,7 +477,7 @@ impl Workbench {
     }
 
     pub fn focus_key(&mut self, key: &str, cx: &mut Context<Self>) {
-        if let Some(l) = self.mosaic().leaf_of(key) { if self.focused != l { self.focused = l; cx.notify(); } }
+        if let Some(l) = self.mosaic().leaf_of(key) { if self.focused != l { self.focused = l; self.note_focus(); cx.notify(); } }
     }
 
     fn key_of(&mut self, leaf: u32) -> Option<String> {
@@ -459,7 +499,7 @@ impl Workbench {
 
     fn focus_pane(&mut self, leaf: u32, cx: &mut Context<Self>) {
         // (A press focuses what it is on where it is: the strip doesn't jump under the pointer.)
-        if self.focused != leaf { self.focused = leaf; self.revealed = Some((leaf, self.area)); cx.notify(); }
+        if self.focused != leaf { self.focused = leaf; self.revealed = Some((leaf, self.area)); self.note_focus(); cx.notify(); }
     }
 
     pub fn split(&mut self, leaf: u32, down: bool, cx: &mut Context<Self>) {
@@ -477,7 +517,7 @@ impl Workbench {
         close(&k2, cx, Box::new(move |ok, cx| if ok {
             let _ = me.update(cx, |w, cx| {
                 if let Some(l) = w.mosaic().leaf_of(&key) { w.mosaic().close(l); }
-                if w.full.as_deref() == Some(key.as_str()) { w.full = None; }
+                if w.full.as_deref() == Some(key.as_str()) { w.full = None; w.note_full(); }
                 w.changed(cx);
             });
         }));
@@ -486,6 +526,7 @@ impl Workbench {
     fn pane_full(&mut self, leaf: u32, window: &mut Window, cx: &mut Context<Self>) {
         let Some(key) = self.key_of(leaf) else { return };
         self.full = if self.full.as_deref() == Some(key.as_str()) { None } else { Some(key) };
+        self.note_full();
         self.press = None;
         // Esc leaves it (`full_esc`): the cover takes the focus, unless what
         // has it is in the panel (a chat's box), once it is drawn there.
@@ -502,6 +543,7 @@ impl Workbench {
     /// nearer the focus): only what is left reaches the cover.
     fn full_esc(&mut self, cx: &mut Context<Self>) -> bool {
         if self.full.take().is_none() { return false; }
+        self.note_full();
         cx.notify();
         true
     }
@@ -868,8 +910,12 @@ impl Render for Workbench {
         let open: Vec<String> = leaves.iter().filter_map(|l| l.key.as_deref()).filter_map(|k| k.strip_prefix("panel:").map(|r| r.split(':').next().unwrap_or("").to_string())).collect();
         // Panes no longer laid out drop their views.
         let keys: Vec<String> = leaves.iter().filter_map(|l| l.key.clone()).collect();
+        // (A kept project's panels stay as they stand, its layout's: redesign-8-2.md 7.2.
+        // A project let go drops them at once: `init`'s on_release.)
         let project = self.project.clone();
-        self.panes.retain(|k, _| k.project == project && keys.contains(&k.key));
+        let kept = crundi_shell::keep::kept(cx);
+        let layouts = &self.layouts;
+        self.panes.retain(|k, _| if k.project == project { keys.contains(&k.key) } else { kept.contains(&k.project) && layouts.get(&k.project).is_some_and(|m| m.leaf_of(&k.key).is_some()) });
         let me = cx.entity();
         let (me2, origin) = (me.downgrade(), self.origin.clone());
         let measure = canvas(
@@ -1024,6 +1070,8 @@ pub fn sideways(e: &ScrollEvent, window: &Window) -> bool {
 
 /// The workbench tab and its "+" (the area's registration).
 pub fn init(cx: &mut App) {
+    // A project let go: its panels' views go (its layout and place stay, in session.json).
+    crundi_shell::keep::on_release(cx, |p, cx| if let Some(w) = workbench(cx) { w.update(cx, |w, _| w.panes.retain(|k, _| k.project != p)); });
     // A new pane's launcher (F18): the workbench's own kind.
     register_kind(cx, PaneKind {
         prefix: "pend:",

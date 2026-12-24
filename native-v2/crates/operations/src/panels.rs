@@ -77,7 +77,7 @@ pub(crate) fn with_window(cx: &mut App, f: impl FnOnce(&mut Window, &mut App) + 
 // ─── Pure rules (unit-tested) ───
 
 /// The web's SLOT_LABEL.
-pub const SLOT_LABEL: [(&str, &str); 5] = [("dock", "Docked to chat"), ("cell", "Workbench pane"), ("tab", "Panels tab only"), ("inline", "Inline in chat"), ("chip", "Top bar chip")];
+pub const SLOT_LABEL: [(&str, &str); 5] = [("dock", "Docked to chat"), ("cell", "Workbench pane"), ("tab", "Widgets tab only"), ("inline", "Inline in chat"), ("chip", "Top bar chip")];
 /// Where a person may move a panel to.
 pub const MOVABLE: [&str; 4] = ["dock", "cell", "tab", "chip"];
 
@@ -143,7 +143,7 @@ pub fn tab_order(list: &[Value]) -> Vec<Value> {
 
 /// The chooser's line for a panel.
 pub fn pick_status(w: &Value, place: &str) -> &'static str {
-    if s(w, "state") != "open" { "closed" } else { match place { "cell" => "already open", "dock" => "docked to a chat", "chip" => "top bar", _ => "Panels tab" } }
+    if s(w, "state") != "open" { "closed" } else { match place { "cell" => "already open", "dock" => "docked to a chat", "chip" => "top bar", _ => "Widgets tab" } }
 }
 
 /// The tab bar's scope control: "local" (Make global), "global" (Global:
@@ -1373,7 +1373,7 @@ mod tests {
         assert_eq!(place_of(&w("tab", "", "open"), &live), "none");
         assert_eq!(place_of(&w("cell", "", "closed"), &live), "none");
         assert_eq!(pick_status(&w("cell", "", "open"), "cell"), "already open");
-        assert_eq!(pick_status(&w("tab", "", "open"), "none"), "Panels tab");
+        assert_eq!(pick_status(&w("tab", "", "open"), "none"), "Widgets tab");
         assert_eq!(pick_status(&w("tab", "", "closed"), "none"), "closed");
     }
 
