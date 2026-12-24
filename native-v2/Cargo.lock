@@ -1926,6 +1926,7 @@ dependencies = [
  "log",
  "nnnoiseless",
  "rodio",
+ "rustls",
  "serde",
  "serde_json",
  "syntect",
@@ -1933,6 +1934,7 @@ dependencies = [
  "tungstenite",
  "two-face",
  "ureq 3.5.2",
+ "webpki-roots 0.26.11",
  "windows-sys 0.59.0",
 ]
 

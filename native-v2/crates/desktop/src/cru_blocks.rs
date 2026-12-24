@@ -13,7 +13,8 @@ fn s(v: &Value, k: &str) -> String { v.get(k).map(|x| match x { Value::String(s)
 
 /// A tone's colour (TONE_COLOURS).
 pub fn tone(t: &str) -> Hsla {
-    match t { "ok" => T::green(), "warn" => T::yellow(), "bad" => T::red(), "muted" => T::text_muted(), _ => T::sky() }
+    // (.crv-b-ch: ok, warn, bad, muted t3, else info in Cru's listening colour.)
+    match t { "ok" => T::ok(), "warn" => T::warn(), "bad" => T::bad(), "muted" => T::t3(), _ => T::cru_listen() }
 }
 
 thread_local! {
@@ -61,17 +62,25 @@ pub fn blocks(list: &[Value], kid: bool) -> Div {
                 Some(l.into_any_element())
             }
             "table" => {
-                let mut t = div().flex().flex_col().rounded(T::R_CHIP).border_1().border_color(T::border()).text_size(T::TEXT_12);
-                if let Some(h) = b.get("headers").and_then(|x| x.as_array()) {
-                    let mut r = div().flex().bg(T::bg_tertiary()).font_weight(T::W_SEMIBOLD);
-                    for c in h { r = r.child(div().flex_1().min_w_0().px(T::SP_8).py(T::SP_4).child(match c { Value::String(s) => s.clone(), o => o.to_string() })); }
-                    t = t.child(r);
-                }
-                for row in b.get("rows").and_then(|x| x.as_array()).cloned().unwrap_or_default() {
-                    let mut r = div().flex().border_t_1().border_color(T::border_subtle());
-                    for c in row.as_array().cloned().unwrap_or_default() { r = r.child(div().flex_1().min_w_0().px(T::SP_8).py(T::SP_4).child(match c { Value::String(s) => s, o => o.to_string() })); }
-                    t = t.child(r);
-                }
+                // (.crv-b-tb: no frame, a line under each row, the header and the first column in t2; the columns as wide
+                // as their words, any room left shared out by the same measure, as a table's auto layout.)
+                let cell = |c: &Value| match c { Value::String(s) => s.clone(), o => o.to_string() };
+                let heads: Vec<String> = b.get("headers").and_then(|x| x.as_array()).map(|h| h.iter().map(cell).collect()).unwrap_or_default();
+                let rows: Vec<Vec<String>> = b.get("rows").and_then(|x| x.as_array()).cloned().unwrap_or_default().iter().map(|r| r.as_array().cloned().unwrap_or_default().iter().map(cell).collect()).collect();
+                let n = rows.iter().map(Vec::len).chain([heads.len()]).max().unwrap_or(0);
+                let chars: Vec<usize> = (0..n).map(|i| rows.iter().filter_map(|r| r.get(i)).chain(heads.get(i)).map(|t| t.chars().count()).max().unwrap_or(1).max(1)).collect();
+                let line = |cells: &[String], head: bool| {
+                    let mut r = div().flex().w_full().border_b_1().border_color(T::line()).when(head, |d| d.text_color(T::t2()).font_weight(T::W_500));
+                    for (i, w) in chars.iter().enumerate() {
+                        let t = cells.get(i).cloned().unwrap_or_default();
+                        r = r.child(div().flex_grow(*w as f32).flex_basis(T::CRU_TABLE_CH * *w as f32 + T::S_2 * 2.).min_w_0().px(T::S_2).py(T::S_1)
+                            .when(i == 0 && !head, |d| d.text_color(T::t2())).child(t));
+                    }
+                    r
+                };
+                let mut t = div().flex().flex_col().w_full();
+                if !heads.is_empty() { t = t.child(line(&heads, true)); }
+                for r in &rows { t = t.child(line(r, false)); }
                 Some(t.into_any_element())
             }
             "progress" => {
@@ -91,7 +100,8 @@ pub fn blocks(list: &[Value], kid: bool) -> Div {
                 let mut r = div().flex().flex_wrap().gap(T::SP_6);
                 for c in b.get("items").and_then(|x| x.as_array()).cloned().unwrap_or_default() {
                     let col = tone(&s(&c, "tone"));
-                    r = r.child(div().px(T::SP_8).py(T::SP_2).rounded(T::R_PILL).border_1().border_color(col.opacity(T::CHIP_EDGE)).bg(col.opacity(T::CHIP_FILL)).text_color(col).text_size(T::TEXT_12).child(s(&c, "text")));
+                    // (.crv-b-ch span: the tone in the words alone, on a line-2 edge, radius 6.)
+                    r = r.child(div().px(T::S_2).py(px(2.)).rounded(T::CRV_CELL_R).border_1().border_color(T::line_2()).text_color(col).text_size(T::TEXT_12).child(s(&c, "text")));
                 }
                 Some(r.into_any_element())
             }

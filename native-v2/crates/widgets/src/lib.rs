@@ -37,7 +37,7 @@ pub mod icon_count; pub use icon_count::{icon_count, icon_count_open, icon_count
 pub mod split_button; pub use split_button::{split, split_button, Split};
 pub mod pill; pub use pill::{count, plan_pill, pill, pill_box, select_pill, status_dot};
 pub mod seg;
-pub mod menu; pub use menu::{still_menu, sub_rows, Anchor, MenuOpts, MenuPic, MenuRow, Placement, RowKind};
+pub mod menu; pub use menu::{menu_card, still_menu, sub_rows, Anchor, MenuOpts, MenuPic, MenuRow, Placement, RowKind};
 pub use gpui_component::input::{Input, InputEvent, InputState};
 // One file per control (AREAS.md "A new control"), each once.
 pub mod modal; pub use modal::{modal, modal_asks, modal_layer, modal_leave, modal_open, modal_pinned, modal_pinned_edge, modal_top, ModalLayer};
@@ -615,7 +615,7 @@ pub fn tab(title: impl Into<SharedString>, on: bool) -> Div { tab_with(None, tit
 /// A tab with something before its title (the drawer's network badge), its
 /// title dimmed and in italics while `asleep` (.brd-tab.sleeping .brd-t).
 pub fn tab_with(lead: Option<AnyElement>, title: impl Into<SharedString>, on: bool, asleep: bool) -> Div {
-    let d = div().flex().items_center().gap(T::SP_6).h(T::CONTROL_SM).min_w(T::SP_48 + T::SP_16).max_w(T::DRAWER_W / 2.8).pl(T::SP_10).pr(T::SP_6)
+    let d = div().flex().items_center().gap(T::SP_6).h(T::CONTROL_SM).min_w(T::SP_48 + T::SP_16).max_w(T::DRAWER_TAB_MAX).pl(T::SP_10).pr(T::SP_6)
         .rounded_t(T::R_CONTROL).text_size(T::TEXT_11)
         .when_some(lead, |d, l| d.child(l))
         .child(div().flex_1().min_w_0().truncate().when(asleep, |t| t.opacity(0.5).italic()).child(title.into()));

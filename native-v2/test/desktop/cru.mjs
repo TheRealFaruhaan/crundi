@@ -65,32 +65,31 @@ export async function run(T, t) {
   await T.until('…and Esc closes it', (p) => !C(p).open);
   await T.act('cru');
   let p = await T.until('Cru\'s screen opens from the top bar\'s mark', (p) => C(p).open && U(p).w > 0 && C(p).unavailable !== undefined);
-  p = await T.until('…its settings read: a server with no Claude key says so (Unavailable, in red)', (p) => /no Claude API key/.test(C(p).unavailable) && U(p).word === 'Unavailable' && U(p).tone === 'problem');
-  t.check('…400 by 600', U(p).w === 400 && U(p).h === 600, U(p));
-  const an = U(p).anchor;
-  t.check('…under the mark, at its right', an && Math.abs(U(p).top - (an.bottom + 8)) < 1 && Math.abs((U(p).viewportW - U(p).right) - (an.right + 8)) < 1, U(p));
-  t.check('the header: the wordmark, ⋯ and close', U(p).wordmark && U(p).more && U(p).close, U(p));
-  p = await T.until('the usage line: Claude and Deepgram spent of their budgets', (p) => C(p).legend.some((x) => /^Claude \$\d+\.\d\d \/ \$\d/.test(x)) && C(p).legend.some((x) => /^Deepgram \$\d+\.\d\d \/ \$\d/.test(x)));
+  p = await T.until('…its settings read: a server with no Claude key says so (Unavailable)', (p) => /no Claude API key/.test(C(p).unavailable) && U(p).word === 'Unavailable' && U(p).tone === 'problem');
+  // Floating (redesign-8-3.md 6.1, cru.css .crv--float): 10 in from the left under the top bar, 400 x min(600, 100vh - 60).
+  t.check('…floating, 400 by 600, 10 in from the left, 52 down', U(p).form === 'float' && U(p).w === 400 && U(p).h === Math.min(600, 900 - 60) && U(p).left === 10 && U(p).top === 52, U(p));
+  t.check('the header: her mark, "Cru", the state, … and close', U(p).mark && U(p).name === 'Cru' && U(p).more && U(p).close, U(p));
+  p = await T.until('what she cost, for the menu: Claude and Deepgram of their budgets', (p) => /^Claude \$\d+\.\d\d(, no limit| of \$\d+(\.\d\d)?) · Deepgram \$\d+\.\d\d(, no limit| of \$\d+(\.\d\d)?)$/.test(C(p).spend || ''));
   t.check('the chat view is the default, empty: "No messages yet."', U(p).view === 'chat' && C(p).chatView && U(p).empty && U(p).bubbles === 0, U(p));
-  t.check('the hint', U(p).hint === 'Hold Ctrl+Space to talk · click the mic to keep this open', U(p).hint);
-  t.check('the liquid mic in the chat view (64)', U(p).mic && U(p).micBox === 64 && !U(p).typingBox, U(p));
-  t.check('it moves while open', U(p).animating, U(p));
+  t.check('…no hint in the chat view (as the web\'s)', U(p).hint === '', U(p).hint);
+  t.check('the bar: Attach, Keyboard, the mic (56), Chat view, Stop listening', U(p).mic && U(p).micBox === 56 && !U(p).typingBox && JSON.stringify(U(p).bar) === JSON.stringify(['attach', 'keyboard', 'mic', 'chat', 'sleep']), U(p));
   {
-    // v2: the mic's frames are capped (T::ANIM_FPS 24; the top bar's mark breathes on a timer of its own).
+    // C6: one gate. Open and idle (the chat view, asleep): no frame is asked for.
+    await t.sleep(800);
     const m = T.frames.mark(); const s0 = await T.state();
-    await t.sleep(2000);
+    await t.sleep(2500);
     const f = T.frames.since(m); const s1 = await T.state();
     const r = delta(s0.renders, s1.renders);
-    t.check(`…capped: ${f.frames} frames in 2 s, Cru rendered ${r.cru || 0} times`, f.frames > 10 && (r.cru || 0) <= 2 * 24 + 4, { f, r });
+    t.check('open and idle (chat view, asleep): still, no frames in 2.5 s', f.frames === 0 && !U(s1).animating, { f, r });
   }
   {
-    // F212: the panel draws over any dialog (the web's .cv-ov 9000 over .input-modal 210): a press
+    // F212: the panel draws over any dialog (the web's .crv 9000 over .input-modal 210): a press
     // on the panel with a dialog open is the panel's, not the dialog's scrim (which would dismiss it).
     await T.act('test-ask');
     p = await T.until('a dialog opened under Cru\'s panel', (p) => !!p.dialog && C(p).open, 5000);
     const u = U(p);
     await t.sleep(300);
-    await T.mouse('click', u.viewportW - u.right - u.w / 2, u.top + 40);
+    await T.mouse('click', u.left + u.w / 2, u.top + 90);
     await t.sleep(400);
     p = await T.state();
     t.check('…a press on the panel goes to the panel: the dialog under it stays, Cru stays open', !!p.dialog && C(p).open, { dialog: p.dialog, open: C(p).open });
@@ -105,9 +104,9 @@ export async function run(T, t) {
   await t.sleep(600);
   await snap('cru-chat-empty');
 
-  // The ⋯ menu.
+  // The … menu (drawMenu): what she cost (a note), Chat view (ticked), Cru's voice off (a switch), Compact.
   await T.act('cru-menu-open', 'true');
-  p = await T.until('the ⋯ menu: Voice view, Mute Cru\'s voice, Compact the conversation', (p) => JSON.stringify(U(p).menuItems) === JSON.stringify(['Voice view', 'Mute Cru\'s voice', 'Compact the conversation']));
+  p = await T.until('the … menu: Chat view, Cru\'s voice off, Compact the conversation', (p) => JSON.stringify(U(p).menuItems) === JSON.stringify(['Chat view', 'Cru\'s voice off', 'Compact the conversation']));
   await snap('cru-menu');
   await T.act('cru-menu-open', 'false');
   await T.act('cru-menu', 'compact');
@@ -115,11 +114,11 @@ export async function run(T, t) {
   await T.act('cru-menu', 'compact-no');
   await T.until('…Cancel', (p) => !C(p).confirm);
   await T.act('cru-menu', 'voice-off');
-  await T.until('Mute Cru\'s voice', (p) => C(p).voiceOff);
+  await T.until('Cru\'s voice off: its mark in the header', (p) => C(p).voiceOff && U(p).voiceOffMark);
   await T.act('cru-menu', 'voice-off');
-  await T.until('…and back', (p) => !C(p).voiceOff);
+  await T.until('…and back', (p) => !C(p).voiceOff && !U(p).voiceOffMark);
 
-  // The conversation as bubbles (Cru's history on the server).
+  // The conversation (Cru's history on the server): his on the right, hers across the column, a marker for the day.
   {
     const { DatabaseSync } = await import('node:sqlite');
     const db = new DatabaseSync(`/tmp/crundi-devtest-${new URL(T.SERVER).port}/data/voice-memory/index.db`);
@@ -132,30 +131,83 @@ export async function run(T, t) {
     db.close();
   }
   await T.act('cru-history');
-  p = await T.until('the chat view shows the conversation as bubbles', (p) => U(p).bubbles === 6 && !U(p).empty);
+  p = await T.until('the chat view shows the conversation', (p) => U(p).bubbles === 6 && !U(p).empty);
   await t.sleep(600);
   await snap('cru-chat');
 
-  // The voice view: the field with the projects as cells, the server's message in amber.
+  // The voice view: the field (the disc with the usage rings, the contours, the projects as still cells), the note.
   await T.act('cru-menu', 'chat-view');
-  p = await T.until('the voice view: the field (the head, the contours, the cells)', (p) => U(p).view === 'voice' && U(p).field && U(p).micBox === 112);
-  t.check('…the server\'s message in amber under it', /no Claude API key/.test(U(p).note) && U(p).noteColor === 'amber', U(p));
+  p = await T.until('the voice view: the field, the mic 56', (p) => !C(p).chatView && U(p).view === 'voice' && U(p).field && U(p).micBox === 56);
+  t.check('…the server\'s message under it', /no Claude API key/.test(U(p).note), U(p));
+  t.check('…the hint: Say Hey Cru, or hold the mic or Ctrl Space to talk', U(p).hint === 'Say Hey Cru, or hold the mic or Ctrl Space to talk', U(p).hint);
   await t.sleep(800);
   await snap('cru-voice');
-  await snap('cru-amber');
 
-  // The mic's states (MIC_COLORS) and the words at the right.
-  const words = { listen: '', think: '', speak: '', waking: 'Waking', ended: 'Asleep', offline: 'Offline', problem: 'Unavailable' };
+  // The header's word and the state's colours, as the web's (STATE_WORD; Ready in keyboard mode).
+  const words = { listen: 'Listening', think: 'Thinking', speak: 'Speaking', waking: 'Waking', ended: 'Asleep', offline: 'Offline', problem: 'Unavailable' };
   const tones = { listen: 'listen', think: 'think', speak: 'speak', waking: 'start', ended: 'ended', offline: 'offline', problem: 'problem' };
   for (const [ph, wd] of Object.entries(words)) {
     await T.act('cru-state', ph);
-    await T.until(`the mic ${ph}: ${tones[ph]}${wd ? `, "${wd}"` : ', no word'}`, (p) => U(p).tone === tones[ph] && U(p).word === wd);
+    await T.until(`${ph}: "${wd}", the colours of ${tones[ph]}`, (p) => U(p).tone === tones[ph] && U(p).word === wd);
+  }
+  {
+    // The one gate in the voice view: thinking moves (at most 30 a second), listening to silence and asleep do not.
+    const still = async (what, ph, moves) => {
+      await T.act('cru-state', ph);
+      await t.sleep(1200);
+      if (!moves) await T.settle(800, 4000);
+      const m = T.frames.mark(); const s0 = await T.state();
+      await t.sleep(2000);
+      const f = T.frames.since(m); const s1 = await T.state();
+      const r = delta(s0.renders, s1.renders);
+      if (moves) t.check(`${what}: the field moves, capped (${f.frames} frames in 2 s; the field ${r['cru-field'] || 0}, Cru ${r.cru || 0}: GPUI renders a view\'s parents with it)`, f.frames > 10 && (r['cru-field'] || 0) <= 2 * 30 + 4 && (r.cru || 0) <= (r['cru-field'] || 0) + 2, { f, r });
+      else t.check(`${what}: still, no frames in 2 s`, f.frames === 0 && !U(s1).animating, { f, r });
+    };
+    await still('thinking', 'think', true);
+    await snap('cru-thinking');
+    await still('listening to silence', 'listen', false);
+    await still('asleep', 'ended', false);
+  }
+
+  // Hold the mic (C8): 350 ms to listen while held, 80 px away cancels, a short press is a tap.
+  {
+    await T.act('cru-state', 'listen');
+    p = await T.until('the mic is in the bar', (p) => U(p).micAt);
+    const at = U(p).micAt;
+    await T.mouse('move', at.x, at.y);
+    await T.mouse('down', at.x, at.y);
+    p = await T.until('held: listening while held, the hint says what letting go does', (p) => U(p).hold === 'held' && C(p).ptt && U(p).hint === 'Listening while held: let go to send, slide away to cancel', 3000);
+    await snap('cru-held');
+    await T.mouse('move', at.x + 120, at.y - 40);
+    p = await T.until('…slid 80 px away: "Let go to cancel"', (p) => U(p).hold === 'cancel' && U(p).hint === 'Let go to cancel', 3000);
+    await snap('cru-slid');
+    await T.act('cru-hear', 'never mind this');
+    await T.mouse('up', at.x + 120, at.y - 40);
+    p = await T.until('…let go there: cancelled, what was heard dropped', (p) => U(p).hold === '' && !C(p).ptt && !C(p).interim, 3000);
+    const t0 = C(p).turns;
+    await T.mouse('down', at.x, at.y);
+    p = await T.until('held again', (p) => U(p).hold === 'held', 3000);
+    await T.act('cru-hear', 'what is running');
+    await T.mouse('up', at.x, at.y);
+    p = await T.until('…let go on the mic: what was heard is sent', (p) => U(p).hold === '' && !C(p).ptt && C(p).turns === t0 + 1, 6000);
+    await T.act('cru-state', 'listen');
+    await T.mouse('down', at.x, at.y);
+    await t.sleep(80);
+    await T.mouse('up', at.x, at.y);
+    await t.sleep(600);
+    p = await T.state();
+    t.check('a short press is a tap: never held', U(p).hold === '' && !C(p).ptt, { hold: U(p).hold, ptt: C(p).ptt });
+    await T.mouse('down', at.x, at.y);
+    await T.until('held, then Esc', (p) => U(p).hold === 'held', 3000);
+    await T.key('Escape');
+    p = await T.until('…Esc lets it go, cancelled; Cru stays', (p) => U(p).hold === '' && !C(p).ptt && C(p).open, 3000);
+    await T.mouse('up', at.x, at.y);
   }
 
   // The × by the words being heard (canCancel): they go.
   await T.act('cru-state', 'listen');
   await T.act('cru-hear', 'turn on the lights');
-  await T.until('words being heard: the × to cancel them by them', (p) => U(p).cancelX && C(p).canCancel);
+  p = await T.until('words being heard: in quotes, with the × to cancel them', (p) => U(p).cancelX && C(p).canCancel && U(p).heard === '“turn on the lights”');
   await T.act('cru-cancel');
   await T.until('…the × takes them back', (p) => !C(p).interim && !U(p).cancelX);
   // Said while Cru thinks: queued, "Queued, answered next", taken back with the turn.
@@ -198,16 +250,18 @@ export async function run(T, t) {
   await t.sleep(800);
   t.check('…another device shortcut: Ctrl+Space no longer opens it', !C(await T.state()).open);
   await key('k', ['ctrl', 'alt'], 'down');
-  p = await T.until('…Ctrl+Alt+K held opens it, the hint says so', (p) => C(p).open && C(p).ptt && U(p).hint === 'Hold Ctrl+Alt+K to talk · click the mic to keep this open');
+  p = await T.until('…Ctrl+Alt+K held opens it', (p) => C(p).open && C(p).ptt);
   await key('k', ['ctrl', 'alt'], 'up');
   await T.until('…let go', (p) => !C(p).ptt);
+  // (Cru opens in the view it was left in: the voice view.)
+  p = await T.until('…the voice view\'s hint names it', (p) => !C(p).chatView && U(p).view === 'voice' && U(p).hint === 'Say Hey Cru, or hold the mic or Ctrl Alt K to talk');
   rmSync(`${T.configDir}/ptt.json`, { force: true });
   // (Let go, what is heard goes 700 ms later, pttRelease: past it before hearing more.)
   await t.sleep(1000);
 
   // The keyboard: the typing box only while it is on (the chat view, as the web's picture).
   await T.act('cru-menu', 'chat-view');
-  await T.until('back to the chat view', (p) => U(p).view === 'chat' && U(p).bubbles > 0);
+  await T.until('back to the chat view', (p) => C(p).chatView && U(p).view === 'chat' && U(p).bubbles > 0);
   // The chat view's faded bubbles: queued, and being heard, each with its ×.
   await T.act('cru-state', 'think');
   await T.act('cru-utter', 'what about shop');
@@ -220,12 +274,21 @@ export async function run(T, t) {
   await T.act('cru-drop', 'hearing');
   await T.until('…its × drops them', (p) => !U(p).hearingBubble && !C(p).interim);
   await T.act('cru-keyboard', 'true');
-  p = await T.until('the keyboard on: the typing box and send take the mic\'s place, no hint', (p) => C(p).keyboard && U(p).typingBox && !U(p).mic && U(p).hint === '');
+  p = await T.until('the keyboard on: Back to voice, Attach, the typing box and Send; "Ready"; no hint', (p) => C(p).keyboard && U(p).typingBox && !U(p).mic && U(p).hint === '' && U(p).word === 'Ready' && JSON.stringify(U(p).bar) === JSON.stringify(['voice', 'attach', 'type', 'send']));
+  // C12: what is typed is kept, over a close.
+  await T.key('draft for cru');
+  p = await T.until('…typed', (p) => U(p).typed === 'draft for cru', 4000);
   await t.sleep(600);
   await snap('cru-keyboard');
+  await T.key('Escape');
+  await T.until('…closed with it unsent', (p) => !C(p).open);
+  await T.act('cru');
+  p = await T.until('…opened again: the draft is back in the box', (p) => C(p).open && U(p).typed === 'draft for cru', 6000);
+  for (let i = 0; i < 'draft for cru'.length; i++) await T.key('Backspace');
+  await T.until('…emptied', (p) => U(p).typed === '', 4000);
   {
-    // v2: keyboard mode, Cru asleep (the mark still, nothing animating): a change of Cru's
-    // (the ⋯ menu shown) re-renders Cru's view alone, and then nothing draws.
+    // v2: keyboard mode, Cru asleep (nothing moving): a change of Cru's (the … menu shown) re-renders Cru's view
+    // alone, not the field or the mic, and then nothing draws.
     await T.ui('tab', 'inbox');
     await T.act('cru-state', 'ended');
     await t.sleep(3000);
@@ -234,7 +297,7 @@ export async function run(T, t) {
     const s1 = await T.state();
     t.check('keyboard mode, asleep: still (no frames)', T.frames.since(m0).frames === 0, { f: T.frames.since(m0), r: delta(s0.renders, s1.renders) });
     await T.act('cru-menu-open', 'true');
-    await T.until('…the ⋯ menu shows', (p) => U(p).menuItems?.length === 3);
+    await T.until('…the … menu shows', (p) => U(p).menuItems?.length === 3);
     await t.sleep(500);
     const s2 = await T.state();
     const r = delta(s1.renders, s2.renders);
@@ -243,6 +306,18 @@ export async function run(T, t) {
     t.check('…it re-rendered Cru\'s view, and no other (but the tab\'s layout root)', r.cru >= 1 && Object.keys(r).every((k) => k === 'cru' || k === 'inbox'), r);
     await T.act('cru-menu-open', 'false');
     await T.ui('tab', 'workbench');
+  }
+  // Workings (C10): a turn's steps under his words, folded to "N steps"; the running one with its spinner.
+  {
+    await T.act('cru-keyboard', 'false');
+    await T.act('cru-turns', JSON.stringify([{ at: Date.now() - 60000, said: 'what is on the board', speak: 'Two cards.', key: 'w1', workings: [{ tool: 'kanban_list', what: 'Read the board', ok: true, ms: 1200 }, { tool: 'web_fetch', what: 'Looked it up', ok: false, ms: 300 }] }]));
+    p = await T.until('a finished turn: its Workings row, folded', (p) => U(p).workings === 1 && U(p).workingsOpen === 0, 6000);
+    await T.act('cru-workings', 'w1');
+    p = await T.until('…opened: a row per step', (p) => U(p).workingsOpen === 1, 4000);
+    await t.sleep(400);
+    await snap('cru-workings');
+    await T.act('cru-workings', 'w1');
+    await T.act('cru-turns', '[]');
   }
   // A kanban card, a file row… dropped on Cru: a chip, sent with the next turn as a reference (addRef).
   await T.act('cru-ref', '[Kanban  Task ID: 42]');
@@ -407,6 +482,30 @@ export async function run(T, t) {
     t.check('…each once', !seen.slice(1).includes('One.') && seen.filter((s) => s === 'Three.').length <= 1, seen);
     await t.sleep(9000);
     t.check('…an ordinary opening does not close by itself', C(await T.state()).open);
+    await T.key('Escape');
+    await T.until('Esc closes it', (p) => !C(p).open);
+  }
+  // Lines she says during a turn (say_now: update on her socket), as the web's sayUpdate: a
+  // spoken turn's line is said, the server told, the answer its own message after it; a typed
+  // turn's line only shown. (No voice here, so "said" ends at once.)
+  {
+    await T.act('cru');
+    await T.until('Cru open, listening (keyboard mode)', (p) => C(p).open && C(p).phase === 'listen', 8000);
+    const line = async (typed, id, words) => {
+      const t0 = C(await T.state()).turns;
+      await T.act(typed ? 'cru-type' : 'cru-utter', 'what is running');
+      const q = await T.until(`${typed ? 'a typed' : 'a spoken'} turn runs`, (p) => C(p).phase === 'think' && C(p).requestId, 8000);
+      if (!q) return;
+      await T.act('cru-event', JSON.stringify({ type: 'update', id, requestId: C(q).requestId, speak: words }));
+      await T.act('cru-event', JSON.stringify({ type: 'update', id, requestId: C(q).requestId, speak: words }));
+      const how = typed ? 'shown' : 'said';
+      const r = await T.until(`…its line is ${how}, once, and the server told`, (p) => (C(p).updAcks || []).some(([i, h]) => i === id && h === how), 8000);
+      t.check('…acked once', r && C(r).updAcks.filter(([i]) => i === id).length === 1, r && C(r).updAcks);
+      const a = await T.until('…then the answer, as a message of its own after the line', (p) => C(p).phase === 'listen' && C(p).reply && C(p).reply !== words && !C(p).held, 30000);
+      t.check('…his words, the line, the answer', a && C(a).turns === t0 + 3, a && { before: t0, after: C(a).turns });
+    };
+    await line(false, 'u-said', 'Looking now.');
+    await line(true, 'u-shown', 'One moment.');
     await T.key('Escape');
     await T.until('Esc closes it', (p) => !C(p).open);
     await T.api.http('POST', '/api/voice/settings', { brain: 'api' });
