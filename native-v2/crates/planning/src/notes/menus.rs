@@ -158,8 +158,8 @@ fn send_block(key: &str, id: &str, chat: &str, window: &mut Window, cx: &mut App
 /// What can be done with the page on show, from its bar.
 pub(super) fn page_rows(cx: &App) -> Vec<w::MenuRow> {
     use w::MenuRow as M;
-    let Some((title, small)) = rd(cx, |s| idx(s, "").and_then(|i| s.places[i].ed.as_ref()).map(|e| (named(&e.title), s.tab.small))) else { return vec![] };
-    let mut rows = vec![M::title(title), M::item("copy", "Copy as Markdown").icon(I::Clipboard)];
+    let Some(small) = rd(cx, |s| idx(s, "").and_then(|i| s.places[i].ed.as_ref()).map(|_| s.tab.small)) else { return vec![] };
+    let mut rows = vec![M::item("copy", "Copy as Markdown").icon(I::Clipboard)];
     // (Its bar has no room for the text size.)
     if small { rows.push(M::item("smaller", "Smaller text").icon(I::Minus).sep()); rows.push(M::item("larger", "Larger text").icon(I::Plus)); }
     rows.push(M::item("reset", "Reset text size").icon(I::RotateCcw));

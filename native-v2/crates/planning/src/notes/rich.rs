@@ -18,7 +18,14 @@ pub(super) type Marks = Vec<(Range<usize>, HighlightStyle)>;
 /// A code block's text as it is, coloured by its language (`core::syntax`).
 pub(super) fn parse_code(src: &str, lang: &str) -> Rich {
     use crundi_core::syntax::{highlight, Syn};
-    let hl = highlight(lang, src).into_iter().map(|(r, k)| {
+    // As the web's, signs ("=>") and a name being given a value have the
+    // words' own colour.
+    let plain = |r: &Range<usize>, k: &Syn| match k {
+        Syn::Keyword => !src[r.clone()].contains(char::is_alphabetic),
+        Syn::Function => { let after = src[r.end..].trim_start(); after.starts_with('=') || after.starts_with(':') }
+        _ => false,
+    };
+    let hl = highlight(lang, src).into_iter().filter(|(r, k)| !plain(r, k)).map(|(r, k)| {
         // (The web's code colours: `codeLook`.)
         let c = match k {
             Syn::Comment => T::t3(), Syn::Function => T::series(0), Syn::Number => T::series(1), Syn::Type => T::series(2),

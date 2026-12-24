@@ -12,11 +12,10 @@
 //! screen are built, and a change splices only the rows whose content changed (a
 //! signature per row). block_view.rs draws a block, float_view.rs what floats.
 
-use super::{block_view::grip, doc, list_view::{bare, list_bar, list_failed, loading, new_page_button, page_row, sig, splice_diff, Rows, FIRST_PAGE}, rich::{code_lang, decorations, Rich}, sizes, store::{Say, S}, PlaceRow};
+use super::{block_view::{bare_box, grip}, doc, list_view::{bare, first_page_button, list_bar, list_failed, loading, new_page_button, page_row, sig, splice_diff, Rows, FIRST_PAGE}, rich::{code_lang, decorations, Rich}, sizes, store::{Say, S}, PlaceRow};
 use crundi_theme::{Ico, IconName, T};
 use crundi_widgets::{self as w, InputEvent, InputState, TextareaState};
 use gpui::{prelude::FluentBuilder as _, *};
-use gpui_component::Sizable as _;
 use std::{cell::Cell, collections::HashMap, rc::Rc};
 
 pub(super) fn sid(s: impl Into<String>) -> ElementId { ElementId::Name(SharedString::from(s.into())) }
@@ -55,6 +54,9 @@ pub(crate) struct PlaceView {
     /// generation, the active item): a menu opens at its current item.
     pub(super) menu_scroll: ScrollHandle,
     pub(super) menu_shown: Cell<(u64, i32)>,
+    /// Where the "/" menu of a "/" typed here stands: at the caret, known once
+    /// a frame has laid the "/" out.
+    pub(super) slash_at: Cell<Option<(f32, f32)>>,
     /// The format bar's size as last laid out (it centres on the selection).
     pub(super) fmt_size: Rc<Cell<(f32, f32)>>,
     /// The block (row, column for a cell; -2 a divider) the text box serves.
@@ -139,7 +141,7 @@ impl PlaceView {
         ];
         PlaceView {
             key, store, title_in, edit_in, search, query_in, link_in, sel_focus: cx.focus_handle(), div_focus: cx.focus_handle().tab_index(0).tab_stop(true),
-            applied_focus: 0, applied_title: -1, menu_gen: 0, fmt_gen: 0, menu_scroll: ScrollHandle::new(), menu_shown: Cell::new((u64::MAX, -1)), fmt_size: Rc::new(Cell::new((0., 0.))),
+            applied_focus: 0, applied_title: -1, menu_gen: 0, fmt_gen: 0, menu_scroll: ScrollHandle::new(), menu_shown: Cell::new((u64::MAX, -1)), slash_at: Cell::new(None), fmt_size: Rc::new(Cell::new((0., 0.))),
             edit: None, edit_src: String::new(), edit_lang: None, edit_done: false, edit_wrap: true, code_scroll: HashMap::new(), editing: false, last_sel: (0, 0),
             page: ListState::new(0, ListAlignment::Top, T::H_ROW * 8.), page_sigs: vec![], pick: Rows::new(),
             mode: String::new(), shown_page: String::new(), rich: HashMap::new(), tsel: None, dspot: None, _subs: subs,
@@ -416,7 +418,7 @@ impl Render for PlaceView {
 
 /// What stands where the page would be.
 fn instead(p: &PlaceRow) -> AnyElement {
-    let new = || new_page_button(sid(format!("nt-new-here-{}", p.key)), &p.key, p.new_busy).into_any_element();
+    let new = || first_page_button(sid(format!("nt-new-here-{}", p.key)), &p.key, p.new_busy).into_any_element();
     match &p.say {
         Say::Nothing => div().flex_1().into_any_element(),
         Say::Loading => loading(),
@@ -470,7 +472,7 @@ impl PlaceView {
                     let (k, id, keys) = (key.clone(), it.id.clone(), this.pick.keys_of(&it.id, cx));
                     let row = page_row(sid(format!("nt-pi-{key}-{id}")), &it, false).off(it.busy).keys(&keys);
                     let row = if it.busy { row } else { row.on(move |_, cx| super::pick(&k, &id, cx)) };
-                    div().w_full().max_w(sizes::PICK_MAX + T::S_4 * 2.).mx_auto().px(T::S_4).when(i + 1 == n, |d| d.pb(T::S_4)).child(row).into_any_element()
+                    div().w_full().flex().justify_center().child(div().w_full().max_w(sizes::PICK_MAX + T::S_4 * 2.).px(T::S_4).when(i + 1 == n, |d| d.pb(T::S_4)).child(row)).into_any_element()
                 })).size_full();
                 div().relative().flex_1().min_h_0().child(rows).child(list_bar("nt-pick-y", &self.pick.list)).into_any_element()
             }
@@ -499,22 +501,23 @@ impl PlaceView {
         let p2 = p.clone();
         let page_list = list(self.page.clone(), cx.processor(move |this: &mut PlaceView, i: usize, window, cx| {
             let p = &p2;
-            let col = div().w_full().max_w(m.col()).mx_auto();
+            let col = div().w_full().max_w(m.col());
+            // (A row of a list takes no margins of its own.)
+            let mid = |c: Div| div().w_full().flex().justify_center().child(c).into_any_element();
             let words = || div().relative().ml(m.left).mr(m.right);
             if i == 0 {
                 let fs = sizes::TITLE * k;
                 let empty = this.title_in.read(cx).value().is_empty();
-                return col.pt(m.top).pb(T::S_4).child(words().line_height(relative(sizes::LH_TITLE)).text_size(fs).font_weight(T::W_600).min_h(fs * sizes::LH_TITLE)
+                return mid(col.pt(m.top).pb(T::S_4).child(words().line_height(relative(sizes::LH_TITLE)).text_size(fs).font_weight(T::W_600).min_h(fs * sizes::LH_TITLE)
                         .when(empty, |d| d.child(div().absolute().left_0().top_0().text_color(T::t3()).child("Untitled")))
-                        .child(div().mx(-T::S_1).child(w::textarea(&this.title_in).appearance(false).xsmall().text_size(fs).line_height(relative(sizes::LH_TITLE)).font_weight(T::W_600).text_color(T::t1()))))
-                    .into_any_element();
+                        .child(div().mx(-T::S_1).child(bare_box(&this.title_in).text_size(fs).line_height(relative(sizes::LH_TITLE)).font_weight(T::W_600).text_color(T::t1())))));
             }
             if i == nb + 1 {
                 let kt = p.key.clone();
-                return col.pb(m.foot).child(words().id(sid(format!("nt-tail-{}", p.key))).h(sizes::TAIL).cursor_text().on_click(move |_, _, cx| super::tail(&kt, cx))).into_any_element();
+                return mid(col.pb(m.foot).child(words().id(sid(format!("nt-tail-{}", p.key))).h(sizes::TAIL).cursor_text().on_click(move |_, _, cx| super::tail(&kt, cx))));
             }
             let Some(b) = p.blocks.get(i - 1) else { return div().into_any_element() };
-            col.child(this.block(p, i - 1, b, &m, k, window, cx)).into_any_element()
+            mid(col.child(this.block(p, i - 1, b, &m, k, window, cx)))
         })).size_full();
         let (kb, km, ku) = (key.clone(), key.clone(), key.clone());
         // Anything held near the page's top or bottom scrolls it (the web's wbAutoScroll).

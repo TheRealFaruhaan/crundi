@@ -107,6 +107,12 @@ pub(super) const FIRST_PAGE: &str = "Start this project\u{2019}s first page.";
 pub(super) fn loading() -> AnyElement { div().flex_1().w_full().min_h_0().flex().items_center().justify_center().p(T::S_6).child(w::spinner(T::SPIN)).into_any_element() }
 
 /// "New page", greyed while one is made.
+/// The same where there are no pages: as high as an empty place's buttons are.
+pub(super) fn first_page_button(id: impl Into<ElementId>, key: &str, busy: bool) -> impl IntoElement {
+    let k = key.to_string();
+    w::disabled(w::looks::look(w::icon_label_button(id, IconName::Plus, "New page"), w::Kind::Primary).tooltip("Start a new page"), busy).on_click(move |_, _, cx| new_page(&k, cx))
+}
+
 pub(super) fn new_page_button(id: impl Into<ElementId>, key: &str, busy: bool) -> impl IntoElement {
     let k = key.to_string();
     w::disabled(w::small_button(id, "New page", Some(IconName::Plus), w::Kind::Primary).tooltip("Start a new page"), busy).on_click(move |_, _, cx| new_page(&k, cx))
@@ -157,7 +163,7 @@ impl Render for SideView {
             .when(trash, |d| d.child(w::icon_button("nt-pages", IconName::ArrowLeft, "Back to the pages").on_click(|_, _, cx| set_view("pages", cx))))
             .when(trash || !wide, |d| d.child(div().flex_none().text_size(T::TX_BAR).line_height(relative(T::LH)).font_weight(T::W_500).text_color(T::t1()).child(if trash { "Trash" } else { "Notes" })))
             .when(!wide, |d| d.child(w::bar_space()))
-            .child(if wide { div().flex_1().min_w_0().flex().child(div().w_full().flex().flex_col().child(w::bar_search(&self.search, false))).into_any_element() } else { w::bar_search(&self.search, narrow).into_any_element() })
+            .child(if wide { div().flex_1().min_w_0().grid().grid_cols(1).child(w::bar_search(&self.search, false)).into_any_element() } else { w::bar_search(&self.search, narrow).into_any_element() })
             .when(!trash, |d| d.child(new_page_button("nt-new", "", busy)));
 
         let n = self.rows.items.len();
@@ -167,7 +173,7 @@ impl Render for SideView {
             .map(|d| if wide { d.px(T::S_2).pt(T::S_2) } else { d.p(T::S_3) }).child(list_failed("", &err.0, err.1)));
         // (Beside the page's place, that place says there are none: once is enough.)
         let why = why.filter(|b| !(wide && *b == Bare::Pages));
-        let body = if let Some(b) = &why { bare(b, Some(new_page_button("nt-new-first", "", busy).into_any_element())) } else {
+        let body = if let Some(b) = &why { bare(b, Some(first_page_button("nt-new-first", "", busy).into_any_element())) } else {
             let me = cx.weak_entity();
             let rows = list(self.rows.list.clone(), move |i, window, cx| {
                 let Some((it, keys)) = me.update(cx, |v, cx| { let it = v.rows.items.get(i).cloned()?; let k = v.rows.keys_of(&it.id, cx); Some((it, k)) }).ok().flatten() else { return div().into_any_element() };

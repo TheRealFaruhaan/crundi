@@ -54,15 +54,15 @@ export async function run(T, t) {
   p = await T.until('(the caret in the paragraph)', (p) => E(p).on && E(p).id === blocks(p)[0].id, 3000);
   t.check('T13: out of the code, the box wraps again (other blocks)', E(p).softWrap === true, E(p));
 
-  // The wrap button (shown on hover, at the block's top right): a real click.
+  // The wrap button (in the block's head, which is always there): a real click.
   const toggle = async () => {
     await T.mouse('move', c0.left + c0.w / 2, bx.y + bx.h / 2);
     await t.sleep(150);
-    // Its head: right 6 px, padding 2, then lang (96), wrap (24), copy (24) side by side.
+    // Its head, over the code: 6 at its right, Copy (25), 6 between, Wrap (25).
     const right = c0.left + c0.w;
     const p0 = await T.state();
     const top = (p0 && tabPage(p0).boxes.find((x) => x.id === id)?.y) ?? bx.y;
-    await T.mouse('click', right - 6 - 2 - 24 - 12, top + 4 + 2 + 11);
+    await T.mouse('click', right - 6 - 25 - 6 - 12, top + 6 + 1 + 11);
   };
   await toggle();
   p = await T.until('T13: a click on Wrap long lines wraps the block', (p) => blocks(p)[1].wrap, 3000);

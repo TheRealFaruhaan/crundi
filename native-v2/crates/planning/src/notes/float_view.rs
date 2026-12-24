@@ -1,7 +1,7 @@
 //! What floats over a page: the "/" menu and the languages, the format bar, and
 //! what is in hand while a block is dragged.
 
-use super::{block_view::grip, place_view::PlaceView, sizes, store::{scale_of, Mi}};
+use super::{block_view::grip, place_view::PlaceView, sizes, store::{scale_of, Float, Mi}};
 use crundi_theme::{Ico, T};
 use crundi_widgets as w;
 use gpui::{prelude::FluentBuilder as _, *};
@@ -16,14 +16,35 @@ fn sign(id: &str) -> AnyElement {
 }
 
 impl PlaceView {
+    /// The caret's place as just laid out: the "/" menu goes there.
+    fn slash_follow(&mut self, line: f32, cx: &mut Context<Self>) {
+        let Some((b, _)) = self.edit_in.read(cx).cursor_layout() else { return };
+        let to = (f32::from(b.origin.x), f32::from(b.origin.y) + line + sizes::MENU_GAP);
+        if self.slash_at.get() == Some(to) { return; }
+        self.slash_at.set(Some(to));
+        self.store.update(cx, |s, _| (s.menu.x, s.menu.y) = to);
+        cx.notify();
+    }
+
     pub(super) fn floats(&self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let (mine, menu, fmt, scale) = { let s = self.store.read(cx); (s.float.as_ref().is_some_and(|f| f.key() == self.key), s.menu.clone(), s.fmt.clone(), scale_of(s)) };
+        let typed = matches!(&self.store.read(cx).float, Some(Float::Slash { key, start: Some(_), .. }) if *key == self.key);
+        if !typed { self.slash_at.set(None); }
+        let (mine, mut menu, fmt, scale) = { let s = self.store.read(cx); (s.float.as_ref().is_some_and(|f| f.key() == self.key), s.menu.clone(), s.fmt.clone(), scale_of(s)) };
         if !mine { return vec![]; }
         let mut out = vec![];
         let win = window.viewport_size();
         // The height of a line, for what stands under it or over it.
         let line = f32::from(sizes::TEXT) * sizes::LH_TEXT * scale;
-        if menu.open {
+        // The menu of a "/" typed follows the caret as each frame lays it out.
+        if typed {
+            let me = cx.entity().downgrade();
+            out.push(canvas(|_, _, _| {}, move |_, _, window, _| {
+                let me = me.clone();
+                window.on_next_frame(move |_, cx| { let _ = me.update(cx, |v, cx| v.slash_follow(line, cx)); });
+            }).absolute().size_0().into_any_element());
+        }
+        if let Some((x, y)) = self.slash_at.get() { (menu.x, menu.y) = (x, y); }
+        if menu.open && !(typed && self.slash_at.get().is_none()) {
             let x = menu.x.min(f32::from(win.width - T::MENU_W)).max(sizes::FLOAT_GAP);
             // The active item in view (the language menu opens at the current one).
             if menu.act >= 0 && self.menu_shown.get() != (menu.gen_n, menu.act) {

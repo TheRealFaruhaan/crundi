@@ -3,7 +3,7 @@
 
 use super::{doc, place_view::{sid, Margins, PlaceView}, rich::{caret_near, code_lang, parse_code, parse_rich, with_sel}, sizes, BlockRow, PlaceRow};
 use crundi_theme::{Ico, IconName, T};
-use crundi_widgets::{self as w, look, Kind};
+use crundi_widgets::{self as w, look, Kind, TextareaState};
 use gpui::{prelude::FluentBuilder as _, *};
 use gpui_component::Sizable as _;
 use std::rc::Rc;
@@ -21,6 +21,13 @@ struct Text<'a> {
     /// Code: its language, and whether its long lines scroll instead of wrapping.
     lang: Option<&'a str>,
     nowrap: bool,
+}
+
+/// The box the words are typed in, with no look of its own: the words stand
+/// where they stand at rest. (`appearance(false)` leaves the text area's
+/// ground and padding, which are taken off here; the kit's 4 at each side stay.)
+pub(super) fn bare_box(state: &Entity<TextareaState>) -> w::Textarea {
+    w::textarea(state).appearance(false).xsmall().w_full().p_0().rounded_none().bg(gpui::transparent_black())
 }
 
 impl PlaceView {
@@ -138,10 +145,10 @@ impl PlaceView {
             // The box at its smallest size pads its words by 4 px each side and
             // none above or below: pulled out by as much, the words stay
             // exactly where they are drawn at rest.
-            let t = w::textarea(&self.edit_in).appearance(false).xsmall().w_full().text_size(fs).font_weight(weight).text_color(ink).line_height(relative(line));
+            let t = bare_box(&self.edit_in).text_size(fs).font_weight(weight).text_color(ink).line_height(relative(line));
             // Something dragged over the box: its caret follows the pointer.
             let (ein, k, i, src_s) = (self.edit_in.clone(), key.to_string(), id.to_string(), src.to_string());
-            return div().relative().w_full().children(hint).on_drag_move::<w::RefDrag>(move |e, _, cx| {
+            return div().relative().w_full().min_h(fs * line).children(hint).on_drag_move::<w::RefDrag>(move |e, _, cx| {
                 if e.drag(cx).kind == "note" && super::drag_key(cx).as_deref() == Some(k.as_str()) { return; }
                 let p = e.event.position;
                 if !e.bounds.contains(&p) { return super::drop_over(&k, &i, r, c, None, cx); }
@@ -186,7 +193,7 @@ impl PlaceView {
         let lay_c = layout.clone();
         // (T13: not wrapped, the words are as wide as their longest line, at
         // least the box's: its sideways scroll has that to go through.)
-        div().id(sid(format!("nt-t-{key}-{id}-{r}-{c}"))).relative().when(!nowrap, |d| d.w_full()).when(nowrap, |d| d.flex_none().min_w_full()).cursor_text().font_weight(weight).text_color(ink)
+        div().id(sid(format!("nt-t-{key}-{id}-{r}-{c}"))).relative().when(!nowrap, |d| d.w_full()).when(nowrap, |d| d.flex_none().min_w_full()).min_h(fs * line).cursor_text().font_weight(weight).text_color(ink)
             .on_drag_move::<w::RefDrag>(move |e, _, cx| {
                 if e.drag(cx).kind == "note" && super::drag_key(cx).as_deref() == Some(k_g.as_str()) { return; }
                 let p = e.event.position;
