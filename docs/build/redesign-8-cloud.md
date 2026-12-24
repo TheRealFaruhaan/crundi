@@ -1,7 +1,7 @@
 # Phase 8: jobs for cloud sessions
 
-Jobs A to X, Z, AA, AB, AC, AE, AF, AG and AI are done and joined (24 Dec).
-Out: Y, AD, AH, AJ. Read "For
+Jobs A to AC, AE, AF, AG, AI and AJ are done and joined (24 Dec).
+Out: AD, AH. Read "For
 every job" first, then the second batch's rules, then the third batch's, then
 wave two's: a later rule wins over an earlier one.
 
