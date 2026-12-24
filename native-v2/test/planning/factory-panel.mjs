@@ -33,9 +33,11 @@ const open = async (alias, px = 560) => {
   await T.until(`${alias} is open, and its own panel`, (s) => s.project === alias && P(s)?.project === alias);
   await wide(px);
 };
+// Beside it the project's running chat (the Director's), as the workbench keeps it: a layout without it
+// would have it put back a moment later (chat::sync), moving the Director's band under a later check.
 const wide = async (px) => {
-  const one = (100 * px) / (((await T.state()).grid?.w || 1360) - 7);
-  await T.ui('wb-layout', JSON.stringify({ root: { t: 'split', _id: 1, dir: 'row', sizes: [one, 100 - one], kids: [{ t: 'leaf', _id: 2, key: 'panel:factory' }, { t: 'leaf', _id: 3, key: null }] }, next_id: 4 }));
+  const s = await T.state(), one = (100 * px) / ((s.grid?.w || 1360) - 7), chat = (s.panes || []).find((k) => k.startsWith('live:')) || null;
+  await T.ui('wb-layout', JSON.stringify({ root: { t: 'split', _id: 1, dir: 'row', sizes: [one, 100 - one], kids: [{ t: 'leaf', _id: 2, key: 'panel:factory' }, { t: 'leaf', _id: 3, key: chat }] }, next_id: 4 }));
   await sleep(400);
 };
 const live = (id) => (s) => P(s).state === 'live' && P(s).run?.id === id && P(s).run.came;
