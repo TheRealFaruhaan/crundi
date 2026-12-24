@@ -895,8 +895,8 @@ fn radix36(mut n: u64) -> String {
     String::from_utf8(v).unwrap_or_default()
 }
 
-/// The tabs that need no project (GLOBAL_TABS).
-const GLOBAL_TABS: [&str; 8] = ["media", "mindmap", "widgets", "docker", "homepool", "info", "secrets", "settings"];
+/// A tab as the server names it (the web's ids), as the shell names it.
+fn native_tab(tab: String) -> String { if tab == "widgets" { "panels".into() } else { tab } }
 
 /// What the window shows, for Cru's "looking at" (cruUiWhere).
 pub fn ui_where() -> String {
@@ -935,9 +935,11 @@ pub fn ui_go(d: &Value) {
         kit::select_project(&project);
     }
     let has_project = !project.is_empty() || !c.project.is_empty();
-    let tab = kit::s(d, "tab");
+    // The server names tabs as the web does: its "widgets" is the Panels tab here.
+    let tab = native_tab(kit::s(d, "tab"));
     if !tab.is_empty() {
-        if !has_project && !GLOBAL_TABS.contains(&tab.as_str()) && tab != "inbox" { return ack(json!({ "ok": false, "error": "No project is open on the page: say which project" })); }
+        // The tabs that need no project: the shell's one list (GLOBAL_TABS).
+        if !has_project && !crundi_shell::nav::GLOBAL_TABS.contains(&tab.as_str()) && tab != "inbox" { return ack(json!({ "ok": false, "error": "No project is open on the page: say which project" })); }
         if tab != c.tab { kit::show_tab(&tab); }
     }
     let note = kit::s(d, "note");
@@ -1041,6 +1043,14 @@ fn poll<R: 'static>(ms: u64, f: impl Fn(&mut gpui::Window, &mut gpui::App) -> Op
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_webs_widgets_tab_is_the_panels_tab_and_needs_no_project() {
+        assert_eq!(native_tab("widgets".into()), "panels");
+        assert_eq!(native_tab("git".into()), "git");
+        assert!(crundi_shell::nav::GLOBAL_TABS.contains(&native_tab("widgets".into()).as_str()));
+        assert!(!crundi_shell::nav::GLOBAL_TABS.contains(&"git"));
+    }
 
     #[test]
     fn calling_over_a_video() {

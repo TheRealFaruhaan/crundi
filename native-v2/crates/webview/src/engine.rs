@@ -156,6 +156,10 @@ pub struct Panel {
     /// Hidden by its owner although a view holds it (a widget panel whose
     /// box is not drawn).
     pub parked: bool,
+    /// Its device (a phone, a custom size) is told to the page once the host
+    /// has made its view (the first `Loading`): CDP before that has no browser
+    /// to reach. The size itself went with `Open`.
+    device_pending: bool,
 }
 
 impl Panel {
@@ -270,7 +274,8 @@ pub(crate) fn on_event(i: usize, id: u64, ev: crate::ipc::Ev) {
     if view_of(i) != Some(id) { return; }
     match ev {
         Ev::Loading { loading, back, fwd, .. } => {
-            with(|st| { let p = &mut st.panels[i]; p.loading = loading; p.can_back = back; p.can_fwd = fwd; if loading { p.crashed = false; } });
+            let device = with(|st| { let p = &mut st.panels[i]; p.loading = loading; p.can_back = back; p.can_fwd = fwd; if loading { p.crashed = false; } std::mem::take(&mut p.device_pending) });
+            if device { apply_device(i); }
             sync(i);
             if loading { with(|st| { let p = &mut st.panels[i]; p.load_error = None; p.net_failed = false; }); }
             else {
@@ -421,7 +426,7 @@ pub fn crashed(i: usize) -> bool { with(|st| st.panels.get(i).is_some_and(|p| p.
 /// when the host went away, the page made again (a drawer tab by the
 /// desktop area, else in place), starting the host.
 pub fn reload(i: usize) {
-    let Some((alive, url, network, sized)) = with(|st| st.panels.get(i).filter(|p| !p.closed).map(|p| (p.browser.is_some(), p.url.clone(), p.network.clone(), p.device != 0 || p.custom.is_some()))) else { return };
+    let Some((alive, url, network)) = with(|st| st.panels.get(i).filter(|p| !p.closed).map(|p| (p.browser.is_some(), p.url.clone(), p.network.clone()))) else { return };
     if alive {
         with(|st| { let p = &mut st.panels[i]; p.crashed = false; p.load_error = None; });
         to_view(i, |id| Cmd::History { id, h: 0 });
@@ -432,19 +437,17 @@ pub fn reload(i: usize) {
     let url = if url.is_empty() { "about:blank".to_string() } else { url };
     with(|st| { let p = &mut st.panels[i]; p.crashed = false; p.load_error = None; p.frames = 0; });
     create_on(i, &url, &network);
-    if sized { crate::later(std::time::Duration::from_millis(300), move || apply_device(i)); }
     sync(i);
 }
 
 /// Try a page's network again (its proxy was not set up: Try again): the
 /// page made again on it, so the host sets its proxy again first.
 pub fn retry_network(i: usize) {
-    let Some((url, network, sized)) = with(|st| st.panels.get(i).filter(|p| !p.closed).map(|p| (p.url.clone(), p.network.clone(), p.device != 0 || p.custom.is_some()))) else { return };
+    let Some((url, network)) = with(|st| st.panels.get(i).filter(|p| !p.closed).map(|p| (p.url.clone(), p.network.clone()))) else { return };
     if let Some(id) = with(|st| st.panels[i].browser.take()) { client::close_view(id); }
     with(|st| { let p = &mut st.panels[i]; p.load_error = None; p.net_failed = false; p.frames = 0; p.crashed = false; });
     let url = if url.is_empty() { "about:blank".to_string() } else { url };
     create_on(i, &url, &network);
-    if sized { crate::later(std::time::Duration::from_millis(300), move || apply_device(i)); }
     sync(i);
 }
 
@@ -470,17 +473,25 @@ pub fn create_on(index: usize, url: &str, network: &str) {
     let id = client::open_view(Owner::Panel(index), move |id| Cmd::Open { id, url: u, frame: false, network: n, proxy, origin: String::new(), w, h, dpr });
     // Loading from now (the Reload arrow turns, .brd-loading), not from the
     // host's first word: the first page waits for the host to start.
-    with(|st| { let p = &mut st.panels[index]; p.browser = id; p.sent = (w, h, dpr); p.crashed = false; p.hidden_sent = None; p.loading = id.is_some(); });
+    with(|st| { let p = &mut st.panels[index]; p.browser = id; p.sent = (w, h, dpr); p.crashed = false; p.hidden_sent = None; p.loading = id.is_some(); p.device_pending = id.is_some() && (p.device != 0 || p.custom.is_some()); });
     if id.is_none() { eprintln!("[native] panel {index}: no browser (the browser host can't start)"); }
 }
 
 /// A new panel (a drawer tab's page or a hidden browser) at [url] on
 /// [network]: a closed slot again, a spare (made at start, never used), or
 /// a new one. Returns its index.
-pub fn open_panel(url: &str, network: &str) -> usize {
+pub fn open_panel(url: &str, network: &str) -> usize { open_panel_with(url, network, |_| {}) }
+
+/// `open_panel`, with what the panel is (its tab or key, device, custom
+/// size) set by [init] before its browser is made, so the page is made at
+/// its own size and device from its first frame, never at the drawer's
+/// first and then resized (a hidden browser of 1000 that came up 584 wide).
+pub fn open_panel_with(url: &str, network: &str, init: impl FnOnce(&mut Panel)) -> usize {
     let spare = with(|st| st.panels.iter().position(|p| !p.closed && p.tab.is_none() && p.key.is_none() && p.browser.is_some() && p.network.is_empty() && (network == "client")));
     if let Some(i) = spare {
-        with(|st| { let p = &mut st.panels[i]; p.network = network.to_string(); p.ann.clear(); p.console.clear(); p.title.clear(); });
+        let sized = with(|st| { let p = &mut st.panels[i]; p.network = network.to_string(); p.ann.clear(); p.console.clear(); p.title.clear(); init(p); p.device != 0 || p.custom.is_some() });
+        // A spare's browser is there: its device now, then the address.
+        if sized { apply_device(i); }
         navigate(i, url, Box::new(|| {}));
         return i;
     }
@@ -489,7 +500,7 @@ pub fn open_panel(url: &str, network: &str) -> usize {
         Some(i) => { with(|st| { let size = (st.panels[i].stage_w, st.panels[i].stage_h); st.panels[i] = Panel::default(); st.panels[i].stage_w = size.0; st.panels[i].stage_h = size.1; }); i }
         None => with(|st| { st.panels.push(Panel::default()); st.panels.len() - 1 }),
     };
-    with(|st| { let s = if st.stage.0 > 0.0 { st.stage } else { default_stage() }; let p = &mut st.panels[i]; p.network = network.to_string(); p.url = url.to_string(); if p.stage_w <= 0.0 { p.stage_w = s.0; p.stage_h = s.1; } });
+    with(|st| { let s = if st.stage.0 > 0.0 { st.stage } else { default_stage() }; let p = &mut st.panels[i]; p.network = network.to_string(); p.url = url.to_string(); if p.stage_w <= 0.0 { p.stage_w = s.0; p.stage_h = s.1; } init(p); });
     sync(i);
     create_on(i, url, network);
     i
@@ -548,8 +559,10 @@ pub fn cdp(i: usize, method: &str, params: Value, reply: CdpReply) {
     // A screenshot of a hidden panel: shown in the host until it is taken
     // (a hidden page draws nothing to capture). A touch event too: a hidden
     // renderer never acknowledges it, so its answer would never come.
-    // A wheel tick as well (browserWheel: a smooth scroll runs on frames).
-    let wake = matches!(method, "Page.captureScreenshot" | "Input.dispatchTouchEvent") || (method == "Input.dispatchMouseEvent" && params.get("type").and_then(|t| t.as_str()) == Some("mouseWheel"));
+    // A wheel tick as well (browserWheel: a smooth scroll runs on frames),
+    // and every mouse and key event: a hidden page's widget drops them, so a
+    // chat's real click on a drawer tab nobody shows did nothing.
+    let wake = matches!(method, "Page.captureScreenshot" | "Input.dispatchTouchEvent" | "Input.dispatchMouseEvent" | "Input.dispatchKeyEvent" | "Input.insertText");
     let reply: CdpReply = if wake {
         Box::new(move |ok, v| { with(|st| if let Some(p) = st.panels.get_mut(i) { p.waking = p.waking.saturating_sub(1); p.unshown_at = Some(std::time::Instant::now()); }); reply(ok, v) })
     } else { reply };
@@ -903,6 +916,13 @@ pub fn set_note(i: usize, n: usize, text: &str) {
 }
 
 // ─── What the server asks (server.rs) ───
+
+/// [done] when panel [i]'s load under way ends (or at once, with no browser
+/// to load in): the address it was opened at, without loading it again.
+pub fn when_loaded(i: usize, done: Box<dyn FnOnce()>) {
+    let now = with(|st| { let p = &mut st.panels[i]; if p.browser.is_none() || p.closed { return Some(done); } p.load_waiters.push(done); None });
+    if let Some(done) = now { done(); }
+}
 
 pub fn navigate(i: usize, url: &str, done: Box<dyn FnOnce()>) {
     let b = with(|st| { let p = &mut st.panels[i]; p.load_waiters.push(done); p.browser });
