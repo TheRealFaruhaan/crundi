@@ -113,6 +113,9 @@ pub fn register_settings_part(cx: &mut App, slot: &'static str, f: impl Fn(&mut 
 /// owner calls this, as a part's state is its own, not Settings').
 pub fn settings_part_changed(cx: &mut App) { crate::settings::parts_changed(cx); }
 
+/// Has somebody filled `slot`?
+pub fn has_settings_part(cx: &App, slot: &str) -> bool { cx.try_global::<SettingsParts>().is_some_and(|p| p.0.iter().any(|(s, _)| *s == slot)) }
+
 /// What the parts put in `slot`, drawn now.
 pub fn settings_parts(window: &mut Window, cx: &mut App, slot: &str) -> Vec<AnyElement> {
     let fs: Vec<SettingsPart> = cx.try_global::<SettingsParts>().map(|p| p.0.iter().filter(|(s, _)| *s == slot).map(|(_, f)| f.clone()).collect()).unwrap_or_default();
