@@ -9,6 +9,15 @@ use gpui::*;
 use serde_json::Value;
 
 /// A field as text ("" missing; numbers and booleans as written).
+/// The action's icon on a question or a form, as the web's (`okIcon`,
+/// `ask`'s `icon`): Delete and Remove a trash can, Publish a globe, Register
+/// a tick. The seam for Native's: once `w::form::Form` carries the action's
+/// icon, it is set here, and the four take it with no other change.
+pub fn with_icon(f: w::form::Form, icon: crundi_theme::IconName) -> w::form::Form {
+    let _ = icon;
+    f
+}
+
 pub fn s(v: &Value, k: &str) -> String {
     match v.get(k) {
         Some(Value::String(x)) => x.clone(),
@@ -129,20 +138,6 @@ pub fn open_url(cx: &mut App, url: &str) -> String {
     let full = if url.starts_with('/') { format!("{}{}", base(cx), url) } else { url.to_string() };
     if std::env::var_os("CRUNDI_TEST_PORT").is_none() { cx.open_url(&full); }
     full
-}
-
-/// A text box over an InputState, made once (needs the window).
-pub fn input(window: &mut Window, cx: &mut App, placeholder: &str) -> Entity<w::InputState> {
-    let ph = placeholder.to_string();
-    cx.new(|cx| w::InputState::new(window, cx).placeholder(ph))
-}
-
-pub fn value(i: &Option<Entity<w::InputState>>, cx: &App) -> String {
-    i.as_ref().map(|i| i.read(cx).value().to_string()).unwrap_or_default()
-}
-
-pub fn set_value(i: &Option<Entity<w::InputState>>, v: &str, window: &mut Window, cx: &mut App) {
-    if let Some(i) = i { let v = v.to_string(); i.update(cx, |s, cx| s.set_value(v, window, cx)); }
 }
 
 #[cfg(test)]

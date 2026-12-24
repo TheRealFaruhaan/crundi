@@ -33,7 +33,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
@@ -42,31 +41,23 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import mv.obitech.crundi.api.ApiException
-import mv.obitech.crundi.api.errorText
 import mv.obitech.crundi.api.model.KanbanBoard
 import mv.obitech.crundi.api.model.MediaItem
 import mv.obitech.crundi.api.model.LinkInfo
 import mv.obitech.crundi.api.model.MindMap
 import mv.obitech.crundi.api.model.MindNode
-import mv.obitech.crundi.api.model.Pane
-import mv.obitech.crundi.ui.chats.ChatDrafts
 import mv.obitech.crundi.ui.ds.DsFormLeave
 import mv.obitech.crundi.ui.ds.DsLeave
 import mv.obitech.crundi.ui.ds.DsFoot
-import mv.obitech.crundi.ui.ds.DsBottomSheet
 import mv.obitech.crundi.ui.ds.DsButton
 import mv.obitech.crundi.ui.ds.DsButtonVariant
 import mv.obitech.crundi.ui.ds.DsDialog
-import mv.obitech.crundi.ui.ds.DsEmpty
 import mv.obitech.crundi.ui.ds.DsFailed
 import mv.obitech.crundi.ui.ds.DsFieldError
 import mv.obitech.crundi.ui.ds.DsFieldLabel
 import mv.obitech.crundi.ui.ds.DsIcon
 import mv.obitech.crundi.ui.ds.DsIconButton
 import mv.obitech.crundi.ui.ds.DsKeycap
-import mv.obitech.crundi.ui.ds.DsListRow
-import mv.obitech.crundi.ui.ds.DsLoading
 import mv.obitech.crundi.ui.ds.DsMenuItem
 import mv.obitech.crundi.ui.ds.DsNote
 import mv.obitech.crundi.ui.ds.DsOption
@@ -78,13 +69,10 @@ import mv.obitech.crundi.ui.ds.DsTreeItem
 import mv.obitech.crundi.ui.ds.DsTreeRow
 import mv.obitech.crundi.ui.ds.dsFieldHeight
 import mv.obitech.crundi.ui.ds.dsPhone
-import mv.obitech.crundi.ui.nav.LocalNavigator
-import mv.obitech.crundi.ui.shell.LocalAppServices
 import mv.obitech.crundi.ui.shell.ProjectSummary
 import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.DsDimens
 import mv.obitech.crundi.ui.theme.DsType
-import mv.obitech.crundi.ui.workbench.PaneDrop
 import mv.obitech.crundi.ui.workspace.media.MediaStrip
 
 /*
@@ -214,7 +202,8 @@ internal fun IdeaDetails(ctx: MindDetailsCtx, n: MindNode, phone: Boolean = dsPh
                     if (folded) ctx.collapsed.remove(n.id) else ctx.collapsed.add(n.id)
                 }, icon = if (folded) "eye" else "eye-off", tick = false)
             }
-            DsMenuItem("Send to a chat", { cb.onSend(n) }, icon = "send", tick = false)
+            val noChat = cb.sendWhy(n)
+            DsMenuItem("Send to a chat", { cb.onSend(n) }, icon = "send", tick = false, description = noChat, unavailable = noChat != null)
             DsMenuItem("Delete", { ctx.go(MindPopup.Delete(n.id)) }, icon = "trash", tick = false, danger = true)
         }
     }
@@ -372,40 +361,6 @@ internal fun MovePickerBody(m: MindMap, n: MindNode, cb: MindMapCallbacks, close
         if (places.isEmpty()) Text("No other idea to put it under", style = DsType.Desc.copy(color = DsColors.T3))
         else Column(Modifier.fillMaxWidth().semantics { contentDescription = "Put it under" }) {
             for (r in rows) DsTreeRow(r, onOpen = { m.nodes.firstOrNull { it.id == r.key }?.let { cb.onMove(n, it.id, null) }; close() })
-        }
-    }
-}
-
-// ─── Send to a chat ───
-
-/** Send to a chat: the project's chats; the idea's reference goes into the chosen one's message box, and it opens. */
-@Composable
-internal fun MindSendSheet(n: MindNode, onDone: () -> Unit) {
-    val api = LocalAppServices.current.api
-    val nav = LocalNavigator.current
-    val ctx = LocalContext.current
-    var chats by remember { mutableStateOf<Load<List<Pane>>>(Load.Loading) }
-    val project = n.effectiveProject
-    LaunchedEffect(project) {
-        chats = try { Load.Ready(api.chats.list().filter { project == null || it.project.equals(project, true) }) } catch (e: ApiException) { Load.Failed(errorText(e)) }
-    }
-    val text = PaneDrop.formatRef("mindmap", n.id)
-    DsBottomSheet(onDone, title = "Send to a chat", description = "It goes into the chat's message box, to send from there.") {
-        when (val c = chats) {
-            is Load.Loading -> DsLoading(fill = false)
-            is Load.Failed -> DsFailed(c.message, null)
-            is Load.Ready -> if (c.value.isEmpty()) DsEmpty(if (project == null) "No chats" else "No chats in this project", icon = "message-square", fill = false)
-            else for (p in c.value) DsListRow(
-                p.title.ifBlank { "Chat" }, lead = { DsIcon("message-square", size = DsDimens.IconRow, tint = DsColors.T3) },
-                onClick = {
-                    val host = runCatching { java.net.URI(api.transport.baseUrl).host }.getOrNull().orEmpty()
-                    val box = ChatDrafts.of(ctx, host).Composer(p.id)
-                    val had = box.load()
-                    box.save(if (had.isBlank()) text else had.trimEnd() + " " + text)
-                    onDone()
-                    nav.chat(p.id)
-                },
-            )
         }
     }
 }

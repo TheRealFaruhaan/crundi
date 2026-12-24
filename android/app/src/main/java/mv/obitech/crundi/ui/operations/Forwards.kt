@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.AnnotatedString
 import mv.obitech.crundi.api.model.DockerForward
 import mv.obitech.crundi.api.model.Forward
+import mv.obitech.crundi.ui.ds.DsAct
 import mv.obitech.crundi.ui.ds.DsActItem
 import mv.obitech.crundi.ui.ds.DsActionMenu
 import mv.obitech.crundi.ui.ds.DsAsk
@@ -94,10 +95,8 @@ fun ForwardsGroup(state: InfoState, events: InfoEvents, modifier: Modifier = Mod
 @Composable
 private fun ForwardRow(f: Forward, d: DockerForward?, state: InfoState, events: InfoEvents) {
     var menu by remember { mutableStateOf(false) }
-    var pick by remember { mutableStateOf(false) }
     var ask by remember { mutableStateOf(false) }
     val busy = state.busy == f.host
-    val wait = if (busy) "Working on it…" else null
     val ill = d?.container?.health == "unhealthy"
     val kind = when (fwdState(d)) { "container" -> if (ill) DsDotKind.Warn else DsDotKind.Ok; "stopped" -> DsDotKind.Bad; "orphaned" -> DsDotKind.Warn; else -> DsDotKind.Idle }
     DsListRow(
@@ -114,23 +113,43 @@ private fun ForwardRow(f: Forward, d: DockerForward?, state: InfoState, events: 
             }
         },
         trailing = {
-            Box {
-                DsIconButton("more", "What to do with ${f.host}", { menu = true }, row = true, open = menu)
-                DsActionMenu(menu, { menu = false }, title = f.host, alignEnd = true, items = dsActs(
-                    listOf(
-                        DsActItem("Open", icon = "external-link", why = if (f.url.isEmpty()) "It has no address yet" else null) { events.onOpenUrl(f.url) },
-                        DsActItem("Copy the address", icon = "copy", why = if (f.url.isEmpty()) "It has no address yet" else null) { events.onCopy(f.url) },
-                        DsActItem(if (f.watch) "Stop warning" else "Warn me if it goes down", icon = "bell", why = wait) { events.onWatch(f, !f.watch) },
-                        DsActItem("Project", icon = "folder", value = f.project.ifEmpty { null }?.let(state::projectName) ?: "None", why = wait) { pick = true },
-                    ),
-                    listOf(DsActItem("Remove", icon = "trash", danger = true, why = wait) { ask = true }),
-                ))
-                DsActionMenu(pick, { pick = false }, title = "Which project does ${f.host} serve?", alignEnd = true, items = dsActs(
-                    listOf(DsActItem("None", icon = "minus", ticked = f.project.isEmpty()) { events.onForwardProject(f, "") }),
-                    state.projects.map { p -> DsActItem(p.label, icon = "folder", ticked = p.alias == f.project, description = "Its outside collaborators can open it") { events.onForwardProject(f, p.alias) } },
-                ))
-            }
+            ForwardMenu(
+                f, menu, { menu = it }, f.project.ifEmpty { null }?.let(state::projectName), state.projects.map { it.alias to it.label }, busy,
+                onOpenUrl = events.onOpenUrl, onCopy = events.onCopy, onWatch = { events.onWatch(f, it) }, onProject = { events.onForwardProject(f, it) }, onRemove = { ask = true },
+            )
         },
     )
     if (ask) DsAsk(InfoAsks.removeForward(f), onOk = { ask = false; events.onRemoveForward(f) }, onCancel = { ask = false }, icon = "trash")
+}
+
+/** What a forward's "…" offers, in Info and in Docker's Forwards alike; without an address there is nothing to open or copy. */
+fun forwardActs(f: Forward, projectName: String?, busy: Boolean, onOpenUrl: (String) -> Unit, onCopy: (String) -> Unit, onWatch: (Boolean) -> Unit, onPickProject: () -> Unit, onRemove: () -> Unit): List<DsAct> {
+    val none = if (f.url.isEmpty()) "It has no address yet" else null
+    val wait = if (busy) "Working on it…" else null
+    return dsActs(
+        listOf(
+            DsActItem("Open", icon = "external-link", why = none) { onOpenUrl(f.url) },
+            DsActItem("Copy the address", icon = "copy", why = none) { onCopy(f.url) },
+            DsActItem(if (f.watch) "Stop warning" else "Warn me if it goes down", icon = "bell", why = wait) { onWatch(!f.watch) },
+            DsActItem("Project", icon = "folder", value = projectName ?: "None", why = wait) { onPickProject() },
+        ),
+        listOf(DsActItem("Remove", icon = "trash", danger = true, why = wait) { onRemove() }),
+    )
+}
+
+/** A forward's "…" and its menu ([forwardActs]), then the project it serves out of [projects] (alias to name). */
+@Composable
+internal fun ForwardMenu(
+    f: Forward, open: Boolean, onOpen: (Boolean) -> Unit, projectName: String?, projects: List<Pair<String, String>>, busy: Boolean,
+    onOpenUrl: (String) -> Unit, onCopy: (String) -> Unit, onWatch: (Boolean) -> Unit, onProject: (String) -> Unit, onRemove: () -> Unit, noProject: String = "None",
+) {
+    var pick by remember { mutableStateOf(false) }
+    Box {
+        DsIconButton("more", "What to do with ${f.host}", { onOpen(true) }, row = true, open = open)
+        DsActionMenu(open, { onOpen(false) }, title = f.host, alignEnd = true, items = forwardActs(f, projectName, busy, onOpenUrl, onCopy, onWatch, { pick = true }, onRemove))
+        DsActionMenu(pick, { pick = false }, title = "Which project does ${f.host} serve?", alignEnd = true, items = dsActs(
+            listOf(DsActItem(noProject, icon = "minus", ticked = f.project.isEmpty()) { onProject("") }),
+            projects.map { (alias, name) -> DsActItem(name, icon = "folder", ticked = alias == f.project, description = "Its outside collaborators can open it") { onProject(alias) } },
+        ))
+    }
 }

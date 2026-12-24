@@ -447,6 +447,8 @@ pub fn revealed_all() -> Vec<(String, String)> { let mut v: Vec<_> = with(|s| s.
 pub fn show(id: &str) {
     if with(|s| s.revealed.contains_key(id)) { hide_shown(); return drawer::render(); }
     if with(|s| s.unlocked.is_some_and(|t| t.elapsed() < UNLOCKED)) { return reveal(id); }
+    // BD8's seam: the PIN row becomes a form with Native's secret digits field
+    // (w::form, its name to come), asking for `pin_for` and answered by `unlock`.
     with(|s| s.pin_for = Some(id.to_string()));
     drawer::render();
 }

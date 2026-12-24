@@ -339,6 +339,8 @@ class DockerEvents(
     /** A container by its name (an image's, a volume's, a network's, a forward's). */
     val onOpenName: (String) -> Unit = {},
     val onOpenUrl: (String) -> Unit = {},
+    /** Copy a forward's address. */
+    val onCopy: (String) -> Unit = {},
     val onAct: (Container, String) -> Unit = { _, _ -> },
     val onStack: (DockerStack, String) -> Unit = { _, _ -> },
     /** Pull an image; [done] says whether it started (the field keeps its words until then: F28). */
@@ -368,6 +370,7 @@ fun DockerRoute() {
     val nav = LocalNavigator.current
     val host = LocalHost.current
     val shell by app.shell.state.collectAsStateWithLifecycle()
+    val clip = androidx.compose.ui.platform.LocalClipboardManager.current
     val actions = rememberActions()
     val scope = rememberCoroutineScope()
     var view by rememberSaveable { mutableStateOf(DockerView.Containers) }
@@ -437,6 +440,7 @@ fun DockerRoute() {
             onOpen = { c -> nav.to(DockerRoutes.container(c.id)) },
             onOpenName = { n -> nav.to(DockerRoutes.container(n)) },
             onOpenUrl = host::openExternal,
+            onCopy = { t -> clip.setText(AnnotatedString(t)); actions.note = Actions.Note("Copied", false) },
             onAct = { c, verb -> actions.run(c.id, "${verbs[verb] ?: verb} ${c.name}", containers::reload) { dk { api.docker.act(c.id, verb) } } },
             onStack = { s, a -> follow("${s.name}: compose $a") { api.docker.stackAction(s.name, a) } },
             onPull = { ref, done -> follow("Pull $ref", done) { api.docker.pull(ref) } },
@@ -1015,7 +1019,6 @@ private fun ForwardsView(state: DockerState, events: DockerEvents, onAdd: () -> 
 @Composable
 private fun ForwardRow(f: Forward, d: DockerForward?, state: DockerState, events: DockerEvents) {
     var menu by remember { mutableStateOf(false) }
-    var pick by remember { mutableStateOf(false) }
     var ask by remember { mutableStateOf(false) }
     val busy = state.busy == f.host
     val kind = when (fwdState(d)) { "container" -> DsDotKind.Ok; "stopped" -> DsDotKind.Bad; "orphaned" -> DsDotKind.Warn; "other" -> DsDotKind.Info; else -> DsDotKind.Idle }
@@ -1033,20 +1036,10 @@ private fun ForwardRow(f: Forward, d: DockerForward?, state: DockerState, events
             }
         },
         trailing = {
-            Box {
-                RowMenu(f.host, menu, { menu = true }, { menu = false }, dsActs(
-                    listOf(
-                        DsActItem("Open", icon = "external-link", why = if (f.url.isEmpty()) "It has no address yet" else null) { events.onOpenUrl(f.url) },
-                        DsActItem(if (f.watch) "Stop warning" else "Warn me if it goes down", icon = "bell", why = if (busy) "Working on it…" else null) { events.onWatch(f, !f.watch) },
-                        DsActItem("Project", icon = "folder", value = if (f.project.isEmpty()) "none" else projectName(f.project), why = if (busy) "Working on it…" else null) { pick = true },
-                    ),
-                    listOf(DsActItem("Remove", icon = "trash", danger = true, why = if (busy) "Working on it…" else null) { ask = true }),
-                ))
-                DsActionMenu(pick, { pick = false }, title = "Which project does ${f.host} serve?", alignEnd = true, items = dsActs(
-                    listOf(DsActItem("No project", icon = "minus", ticked = f.project.isEmpty()) { events.onProject(f, "") }),
-                    state.projects.map { p -> DsActItem(projectName(p), icon = "folder", ticked = p == f.project, description = "Its outside collaborators can open it") { events.onProject(f, p) } },
-                ))
-            }
+            ForwardMenu(
+                f, menu, { menu = it }, f.project.ifEmpty { null }?.let { projectName(it) }, state.projects.map { it to projectName(it) }, busy,
+                onOpenUrl = events.onOpenUrl, onCopy = events.onCopy, onWatch = { events.onWatch(f, it) }, onProject = { events.onProject(f, it) }, onRemove = { ask = true }, noProject = "No project",
+            )
         },
     )
     if (ask) DsAsk(

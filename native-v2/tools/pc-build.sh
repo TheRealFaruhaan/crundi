@@ -32,9 +32,14 @@ if [ $KIND = joined ] && [ -z "${CRUNDI_JOINED:-}" ]; then echo "--workspace and
 if [ $KIND = full ] && [ -z "${CRUNDI_FULL:-}${CRUNDI_JOINED:-}" ]; then echo "the whole client: once a step, when your work is ready to try (CRUNDI_FULL=\"why\"). Use check or test -p <your crate>." >&2; exit 5; fi
 LOGS="$HOME/.cache/crundi-native-logs"; mkdir -p "$LOGS"
 exec 8>/tmp/crundi-build.lock
-flock -n 8 || { echo "waiting for the build lock" >&2; flock 8; }
-for _ in $(seq 60); do [ "$(mem MemAvailable)" -ge 8000 ] && break; echo "waiting: $(mem MemAvailable) MB available, 8000 needed" >&2; sleep 20; done
-[ "$(mem MemAvailable)" -ge 8000 ] || { echo "under 8 GB available for 20 minutes: not started" >&2; exit 4; }
+# (The lock is let go while there is too little memory: a build that waits for that holds nobody up.)
+for i in $(seq 61); do
+  flock -n 8 || { echo "waiting for the build lock" >&2; flock 8; }
+  [ "$(mem MemAvailable)" -ge 8000 ] && break
+  flock -u 8
+  [ "$i" = 61 ] && { echo "under 8 GB available for 20 minutes: not started" >&2; exit 4; }
+  echo "waiting: $(mem MemAvailable) MB available, 8000 needed" >&2; sleep 20
+done
 UNIT="crundi-build-$$"; OUT=$(mktemp)
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 S=$(date +%s)

@@ -31,6 +31,9 @@ mod cru_blocks;
 mod cru_field;
 mod cru_frame;
 mod cru_kid;
+mod cru_kid_ui;
+mod cru_mic;
+mod cru_news;
 mod cru_screen;
 mod cru_ui;
 mod downloads;
@@ -42,6 +45,7 @@ mod hosts;
 mod hotkeys;
 mod hpdrawer;
 mod idle;
+mod kid_card;
 mod inbox;
 mod kidlock;
 // Local mode, the edition, the setup wizard, Electron's settings taken over, this PC as a worker.
@@ -57,6 +61,7 @@ mod pointer;
 mod pwstore;
 mod rpa;
 pub mod rules;
+mod sizes;
 mod tray;
 pub mod updater;
 mod ui;
@@ -114,6 +119,8 @@ pub fn init(cx: &mut App) {
     kidlock::restore_left_over();
     // The kid screen and the PC lock: nobody is there (the shell's presence report).
     crundi_shell::presence::register_away(cx, |_| cru_kid::on() || pclock::on());
+    // The server is told this is the PC app, at this build's version (D11).
+    crundi_core::api::set_version(&crundi_shell::lifecycle::version());
     // Electron's settings taken over (once) before anything reads its own;
     // the edition, local mode and its server; the worker.
     local::init(cx);
@@ -149,7 +156,7 @@ pub fn init(cx: &mut App) {
     crundi_operations::register_settings_part(cx, "voice-device", wake::settings_part);
     crundi_operations::register_settings_busy(cx, "voice-device", |_| wake::training());
     // Settings › Claude › New chats (the chat crate's rows, 9.8).
-    crundi_operations::register_settings_part(cx, "new-chats", crundi_chat::settings::part);
+    crundi_operations::register_settings_part(cx, "chats", crundi_chat::settings::part);
     // Settings › This PC as a worker (the PC client only).
     crundi_operations::register_settings_part(cx, "pc-worker", local::worker_part);
     // Settings › PIN and PC lock: which keys lock this PC.
@@ -170,6 +177,8 @@ pub fn init(cx: &mut App) {
     cx.set_global(CruView(cru_view, lock_view));
     // Cru's ring and the chat's flash (show_in_crundi), over everything.
     cru_spot::init(cx);
+    // Kid mode's card in the side bar (kid_card.rs).
+    kid_card::register(cx);
     // The PC lock's keys while the window has them (app/main.js wirePcLockKeys):
     // Ctrl+Shift+L the visible lock, Super+Shift+L the full one.
     cx.bind_keys([KeyBinding::new("ctrl-shift-l", LockVisible, None), KeyBinding::new("super-shift-l", LockFull, None)]);
@@ -201,11 +210,15 @@ pub fn init(cx: &mut App) {
         .on_signed_out(|_, _| { drawer::close(); inbox::signed_out(); })
         .on_batch(|_, batch, _| {
             for e in batch { match e {
-                Event::Connected(true) => { drawer::render(); hpdrawer::refresh(); inbox::load(); cru::load_unread(); tray::set_online(true); }
+                Event::Connected(true) => { drawer::render(); hpdrawer::refresh(); inbox::load(); cru::load_unread(); cru::keep_settings(); cru::resend_waiting(); tray::set_online(true); }
                 Event::Connected(false) => tray::set_online(false),
                 Event::Ws(t, v) if t == "voice-report" => cru::report(v),
                 // Cru moving this window (show_in_crundi): only the page the owner talked from acts.
                 Event::Server(t, v) if t == "cru-ui" => cru::ui_go(v),
+                // Cru's settings changed (5.4 step 4: the last known, for an opening that never waits).
+                Event::Server(t, _) if t == "voice-settings" => cru::keep_settings(),
+                // Cru's unread messages (C15): the dot, read only when her chat view shows them.
+                Event::Server(t, v) if t == "voice-unread" => cru::set_unread(v.get("count").and_then(|n| n.as_i64()).unwrap_or(0)),
                 Event::Server(t, v) | Event::Ws(t, v) if t == "voice-kid" => cru_kid::state(v),
                 // The PC lock: the event stream's state, the desktop socket's { lock }.
                 Event::Server(t, v) if t == "pc-lock" => pclock::apply(v),
@@ -288,7 +301,7 @@ pub fn init_window(shell: &Entity<crundi_shell::Shell>, window: &mut Window, cx:
         if LAST_TAB.with(|t| t.replace(tab.clone())) == "settings" && tab != "settings" { wake::left_settings(); }
         let w = f32::from(nav.read(cx).drawer_w);
         if (drawer::with(|d| d.width) - w).abs() < 0.5 { return; }
-        drawer::with(|d| d.width = w);
+        drawer::with(|d| { d.width = w; d.width_chosen = true; });
         WIDTH_SEQ.with(|s| s.set(s.get() + 1));
         let seq = WIDTH_SEQ.with(|s| s.get());
         web::later(Duration::from_millis(500), move || if WIDTH_SEQ.with(|s| s.get()) == seq { drawer::persist(); });
@@ -661,6 +674,9 @@ fn test_ui(name: &str, args: &[String]) -> Option<Value> {
         // The ⋯ menu shown or hidden; words as the microphone hears them; the mic tapped; the history again.
         "cru-menu-open" => { cru::with(|c| c.menu = a(0) != "false"); cru::render(); ok() }
         "cru-hear" => { cru::test_hear(&a(0)); ok() }
+        // The owner's "Hey Cru" heard; a message for him, as /ws's voice-report and her socket's report bring it (5.2).
+        "wake-heard" => { wake::test_heard(); ok() }
+        "cru-report" => { cru::report(&serde_json::from_str(&a(0)).unwrap_or_default()); ok() }
         // A state as the microphone and the server would bring it (the blocked notice cleared).
         "cru-state" => { cru::test_state(&a(0)); ok() }
         "cru-mic" => { cru::mic(); ok() }

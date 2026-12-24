@@ -335,6 +335,8 @@ class VoiceApi internal constructor(private val rpc: Rpc, private val transport:
 
     companion object {
         const val CAPABILITY = "voice-assistant"
+        /** A monthly limit this high is no limit: the most the server takes, it has no word for none. */
+        const val NO_LIMIT_USD = 100_000.0
         const val TTS_STREAM = "voice-tts-stream"
         /** The notebook and its search (Phase 2). */
         const val MEMORY = "voice-memory"

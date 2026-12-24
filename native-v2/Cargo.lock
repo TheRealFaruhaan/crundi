@@ -2040,6 +2040,7 @@ dependencies = [
  "crundi-workspace",
  "gpui-component",
  "gpui-pre",
+ "iana-time-zone",
  "log",
  "rfd",
  "serde_json",
@@ -2126,6 +2127,7 @@ dependencies = [
 name = "crundi-workbench"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "crundi-core",
  "crundi-shell",
  "crundi-theme",

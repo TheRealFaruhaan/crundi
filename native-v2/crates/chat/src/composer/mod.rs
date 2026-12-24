@@ -73,6 +73,8 @@ pub struct Composer {
     last_text: String,
     /// The pane is parked: its draft is its own (9.1, `draftParked`).
     parked: bool,
+    /// Its model from its row while parked (the pill in Peek).
+    pub(crate) pk_model: String,
     /// What the field was last set to: submit on Enter, placeholder, disabled.
     shown: (Option<bool>, String, Option<bool>),
     pub(crate) slash: slash::State,
@@ -126,6 +128,8 @@ impl Composer {
                 if ex != this.exited { this.exited = ex; this.state_moved(cx); this.sync_box(window, cx); cx.notify(); }
                 let pk = crate::log::parked::item(cx, &this.id).is_some();
                 if pk != this.parked { this.parked = pk; drafts::set_parked(this, pk, window, cx); }
+                let pm = if pk { parked_model(cx, &this.id) } else { String::new() };
+                if pm != this.pk_model { this.pk_model = pm; cx.notify(); }
             }),
             cx.observe_in(&em, window, |this: &mut Self, e, window, cx| {
                 let c = e.read(cx).ctrl;
@@ -147,10 +151,11 @@ impl Composer {
         cx.on_release(move |_, cx| drafts::release(cx, &chat)).detach();
         let exited = exited_in(&stores, &id, cx);
         let parked = crate::log::parked::item(cx, &id).is_some();
+        let pk_model = if parked { parked_model(cx, &id) } else { String::new() };
         let meta = meta_e.read(cx).0.clone();
         let mut c = Composer {
             store, id, meta, input, stores, exited, ctrl, enter_hover, stop_armed: false, stop_gen: 0, height: px(96.), width: px(0.), origin: Point::default(), panel_h: px(0.),
-            last_text: String::new(), parked, shown: (None, String::new(), None), slash: Default::default(), queue: Default::default(), attach: attach::State::new(),
+            last_text: String::new(), parked, pk_model, shown: (None, String::new(), None), slash: Default::default(), queue: Default::default(), attach: attach::State::new(),
             later: Default::default(), menu: None, menu_rows: Default::default(), menu_gen: 0, anchors: Default::default(), held_cmd: None, ac_pending: None, sec_shown: false, _subs: subs,
         };
         if parked { drafts::set_parked(&mut c, true, window, cx); }
@@ -256,6 +261,9 @@ impl Composer {
     pub fn send_text(&mut self, text: String, cx: &mut Context<Self>) {
         let text = text.trim_end().to_string();
         if text.trim().is_empty() { return; }
+        // Parked (a send in Peek): the chat is resumed first and then it goes
+        // (the web's peekFetch); refused, the card says why and the words come back.
+        if self.parked { return self.send_resumed(text, cx); }
         match self.state_now().as_str() {
             "needs-input" => queue::hold(self, text, cx),
             "working" => self.post(text, true, cx),
@@ -267,6 +275,23 @@ impl Composer {
             }
         }
         cx.notify();
+    }
+
+    /// A send while parked: Resume, then the message to the chat it is live
+    /// as (its id may be new). One resume at a time: a second send while it
+    /// comes back is given back.
+    fn send_resumed(&mut self, text: String, cx: &mut Context<Self>) {
+        let me = cx.entity().downgrade();
+        let (id, t) = (self.id.clone(), text.clone());
+        let started = crate::log::parked::go(&id.clone(), "resume", cx, move |r, cx| match r {
+            Ok(live) if live == id => { let _ = me.update(cx, |c, cx| { c.parked = false; c.post(t, false, cx); }); }
+            Ok(live) => {
+                let path = format!("/api/ui-sessions/{live}/send");
+                crundi_shell::call(cx, move |api| api.post(&path, &json!({ "text": t })), |_, _| {});
+            }
+            Err(_) => { let _ = me.update(cx, |c, cx| c.give_back(&t, cx)); }
+        });
+        if !started { self.give_back(&text, cx); }
     }
 
     /// POST /send. Handed over, its slot shows at once; the answer gives it
@@ -469,9 +494,21 @@ impl Composer {
     }
 }
 
-/// The chat is listed as ended (or parked) by the event stream.
+/// The chat is listed as ended by the event stream (a parked one is not:
+/// in Peek its composer is the live one's, as the web's applyHistory
+/// `running`, and a send resumes it first).
 fn exited_in(stores: &Stores, id: &str, cx: &App) -> bool {
-    stores.projects.read(cx).terminals.iter().find(|t| t.get("id").and_then(|i| i.as_str()) == Some(id)).is_some_and(|t| head::chat_state(t) == "exited")
+    stores.projects.read(cx).terminals.iter().find(|t| t.get("id").and_then(|i| i.as_str()) == Some(id))
+        .is_some_and(|t| head::chat_state(t) == "exited" && t.get("kind").and_then(|k| k.as_str()) != Some("parked"))
+}
+
+/// A parked chat's model, from its row (the web's `gauge.model || model`):
+/// the model pill in Peek, before any live session says it.
+fn parked_model(cx: &App, id: &str) -> String {
+    crate::log::parked::item(cx, id).map(|r| {
+        let g = r.get("gauge").and_then(|g| g.get("model")).and_then(|v| v.as_str()).unwrap_or("");
+        if g.is_empty() { r.get("model").and_then(|v| v.as_str()).unwrap_or("").to_string() } else { g.to_string() }
+    }).unwrap_or_default()
 }
 
 /// Something in the first window (a give-back, a toast) from a callback with only the App.
@@ -655,14 +692,25 @@ pub fn test_ui_for(c: &Entity<Composer>, name: &str, args: &[String], window: &m
 
 /// Files dropped from the system on a chat pane (the pane's body).
 pub fn os_drop(c: &Entity<Composer>, paths: Vec<std::path::PathBuf>, cx: &mut App) {
+    if parked_shut(c, cx) { return; }
     attach::drop_files(c, paths, false, cx);
+}
+
+/// A drop on a parked pane's card (not peeking): "Resume this pane first,
+/// then drop it in" (the web's); peeking, the chat takes it.
+fn parked_shut(c: &Entity<Composer>, cx: &mut App) -> bool {
+    use crundi_workbench::parked::DROP_PARKED;
+    let id = c.read(cx).id.clone();
+    let shut = crate::log_of(cx, &id).is_some_and(|l| l.read(cx).hides_composer());
+    if shut { toast(cx, DROP_PARKED, false); }
+    shut
 }
 
 /// A reference dragged from another panel ("[File Path: …]") dropped on a
 /// chat pane: in at the box's caret, spaced; the pane takes the focus and a
 /// toast says "Added to chat" (the web's insertRefToTarget → insertText).
 pub fn ref_drop(c: &Entity<Composer>, text: &str, cx: &mut App) {
-    if text.is_empty() { return; }
+    if text.is_empty() || parked_shut(c, cx) { return; }
     attach::insert_text(c, text, cx);
     let key = format!("live:{}", c.read(cx).id);
     if let Some(wb) = crundi_workbench::workbench(cx) { wb.update(cx, |w, cx| w.focus_key(&key, cx)); }

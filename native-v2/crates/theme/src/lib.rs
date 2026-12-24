@@ -223,6 +223,8 @@ impl T {
     /// Two columns: the list 300 (a page's own navigation 240), both from 760 of their own width.
     pub const COLS_LIST: Pixels = px(300.);
     pub const COLS_NAV: Pixels = px(240.);
+    /// A wider list (Services', Workers': `flex-basis: 340px`).
+    pub const COLS_WIDE: Pixels = px(340.);
     pub const COLS_MIN: Pixels = px(760.);
     /// A list row (44), a setting row's select (200), the search in a bar (220).
     pub const LROW_H: Pixels = px(44.);
@@ -328,6 +330,9 @@ impl T {
     pub const PH_CHAT_FOLD_SECRETS: f32 = 439.;
     /// Full screen: a chat's column at most 820, centred (Panels).
     pub const FULL_CHAT_W: Pixels = px(820.);
+    /// The log's column (the web's `.cc-log` rows): 820 of text and the
+    /// rows' 16 either side, centred in a wider pane.
+    pub const LOG_COL_W: Pixels = px(852.);
     /// The pages before the app (sign-in, around.css `ar-`): a column 360 wide.
     pub const AR_COL: Pixels = px(360.);
 
@@ -366,6 +371,10 @@ impl T {
     /// over 400 lines "Show all".
     pub const R_DIFF: Pixels = px(10.);
     pub const DIFF_MAX_H: Pixels = px(420.);
+    /// An opened step's input and its result scroll past this (.cc-tdetail__in/out max-height).
+    pub const TDETAIL_MAX_H: Pixels = px(340.);
+    /// An opened thought scrolls past this (`.cc-think-body` max-height).
+    pub const THINK_MAX_H: Pixels = px(320.);
     pub const DIFF_GUTTER: Pixels = px(12.);
     /// Upload row (`.cc-up`): 24 high, its bar at least 40, 4 high.
     pub const UP_ROW_H: Pixels = px(24.);
@@ -381,6 +390,23 @@ impl T {
     pub const PK_MAX_W: Pixels = px(820.);
     /// A line that shows whole or not at all (the when, the hint): 18.
     pub const PK_LINE_H: Pixels = px(18.);
+    /// What is behind a parked card (`.ds-pk-log`): at 45%, its last 48
+    /// fading to the panel's ground.
+    pub const PK_BEHIND: f32 = 0.45;
+    pub const PK_FADE_H: Pixels = px(48.);
+    /// The still ghost lines until it is there (`.pk-ghost`): 10 high, round 5,
+    /// 92%, 64% and 78% wide.
+    pub const PK_GHOST_H: Pixels = px(10.);
+    pub const PK_GHOST_R: Pixels = px(5.);
+    /// The resume chooser's rows (`.shl-cr__row`): the icon 14 in a 16 slot.
+    pub const CR_LEAD: Pixels = px(16.);
+    pub const CR_IC: Pixels = px(14.);
+    /// The chooser's dialog: 560 wide.
+    pub const CR_W: Pixels = px(560.);
+    /// The resume chooser's top, a share of the window down (the web's 15vh).
+    pub const CR_TOP: f32 = 0.15;
+    /// A parked terminal's last screen: the terminal's lines (1.2).
+    pub const PK_SCREEN_LH: f32 = 1.2;
     /// The six chat icon tints, for a colour the person chose (O8).
     pub fn tint(name: &str) -> Option<Hsla> {
         let c = match name.to_ascii_lowercase().as_str() {
@@ -1379,10 +1405,10 @@ impl T {
     /// round, its arrow 18, its dot 10), the copy button on code and links
     /// (24 x 22, its icon 13), an open thinking block's height before it
     /// scrolls (260), the floating dock's widest (the web's 420).
-    pub const LOG_JUMP: Pixels = px(38.);
-    pub const LOG_JUMP_ICON: Pixels = px(18.);
+    pub const LOG_JUMP: Pixels = px(32.);
+    pub const LOG_JUMP_ICON: Pixels = px(14.);
     pub const LOG_COPY_W: Pixels = px(24.);
-    pub const LOG_COPY_H: Pixels = px(22.);
+    pub const LOG_COPY_H: Pixels = px(24.);
     pub const LOG_COPY_ICON: Pixels = px(13.);
     pub const LOG_THINK_MAX: Pixels = px(260.);
     pub const LOG_DOCK_MAX_W: Pixels = px(420.);

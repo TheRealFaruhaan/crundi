@@ -71,6 +71,7 @@ fun DsSmallField(
     /** With [multiline]: this high at least (a secret's value, 3). */
     minLines: Int = 1,
 ) {
+    @Suppress("NAME_SHADOWING") val readOnly = readOnly || LocalDsReadOnly.current
     val src = remember { MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()
     val small = height != null && height < DsPlanningDimens.Field32

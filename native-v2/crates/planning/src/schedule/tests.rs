@@ -433,7 +433,7 @@ fn the_pages_keys(cx: &mut TestAppContext) {
     let cx = tab(cx, &f);
     act(cx, "act", &["add"]);
     act(cx, "type", &["name", "Keys"]);
-    cx.simulate_keystrokes("ctrl-enter");
+    cx.simulate_keystrokes("secondary-enter");
     cx.run_until_parked();
     assert_eq!(page(cx)["errors"], json!({ "prompt": "The agent needs a prompt" }), "from the name's box");
     // (The prompt has the keys now: Ctrl+Enter there is no new line.)
@@ -446,7 +446,7 @@ fn the_pages_keys(cx: &mut TestAppContext) {
     act(cx, "remove-cond", &["9"]);
     act(cx, "add-cond", &["terminals"]);
     act(cx, "remove-cond", &["0"]);
-    cx.simulate_keystrokes("ctrl-enter");
+    cx.simulate_keystrokes("secondary-enter");
     cx.run_until_parked();
     assert!(page(cx).is_null(), "from a button");
     let sent = saves(&f);

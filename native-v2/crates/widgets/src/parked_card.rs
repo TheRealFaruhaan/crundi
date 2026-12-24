@@ -146,6 +146,38 @@ impl RenderOnce for PeekStrip {
     }
 }
 
+/// What is behind a parked card (`.ds-pk-log`): `content` (the transcript,
+/// the terminal's last screen) at 45% with its last 48 fading to `ground`,
+/// the panel's; until it is there (or with none), the still ghost lines. It
+/// reads nothing: a layer over it takes the presses and hides its words from
+/// Find (`find::cover`, as under a dialog); the wheel stops there, but a
+/// sideways one nothing took goes on to the workbench's strip (T7, V3).
+/// Nothing in it moves.
+pub fn parked_behind(id: impl Into<ElementId>, content: Option<AnyElement>, ground: Hsla) -> Stateful<Div> {
+    let bar = |w: f32| div().flex_none().h(T::PK_GHOST_H).w(relative(w)).rounded(T::PK_GHOST_R).bg(T::bg3());
+    let inner = match content {
+        Some(c) => div().absolute().size_full().flex().flex_col().opacity(T::PK_BEHIND).child(c),
+        // The web's five: 92%, then every 2nd 64%, every 3rd 78%.
+        None => div().absolute().size_full().child(div().flex().flex_col().gap(T::S_3).w_full().max_w(T::PK_MAX_W).mx_auto().p(T::S_4)
+            .children([0.92, 0.64, 0.78, 0.64, 0.92].map(bar))),
+    };
+    div().id(id).relative().flex_1().min_h_0().w_full().overflow_hidden()
+        .child(inner)
+        .child(div().absolute().bottom_0().left_0().w_full().h(T::PK_FADE_H)
+            .bg(linear_gradient(180., linear_color_stop(ground.opacity(0.), 0.), linear_color_stop(ground, 1.))))
+        .child(div().id("pk-veil").absolute().size_full().block_mouse_except_scroll()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_scroll(|e: &ScrollEvent, window, cx| if !sideways(e, window) || window.claimed_x() { cx.stop_propagation(); })
+            .child(crate::find::cover()))
+}
+
+/// A sideways scroll (Shift and the wheel, or more across than down), as the workbench reads it.
+fn sideways(e: &ScrollEvent, window: &Window) -> bool {
+    let d = e.delta.pixel_delta(window.line_height());
+    if e.modifiers.shift && d.x == px(0.) { return d.y != px(0.); }
+    d.x.abs() > d.y.abs()
+}
+
 #[cfg(test)]
 mod tests {
     use super::fold;

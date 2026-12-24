@@ -343,6 +343,26 @@ fn an_unchanged_poll_draws_nothing(cx: &mut TestAppContext) {
     assert_eq!(all.get(), 0, "the same list");
 }
 
+/// Its start read again a little nearer the truth (the words are whole
+/// seconds) draws nothing; a new start does (the uptime leaf's once a minute).
+#[gpui::test]
+fn a_nearer_start_draws_nothing(cx: &mut TestAppContext) {
+    let s = Srv::new(vec![]);
+    let cx = testkit::window(cx, &s.fake);
+    ui("services-load", &[], cx);
+    push("running", 7, "40s", true, cx);
+    let told = Rc::new(Cell::new(0));
+    let _sub = cx.update(|_, cx| { let (n, e) = (told.clone(), store::ent(cx)); cx.observe(&e, move |_, _| n.set(n.get() + 1)) });
+    let since = |cx: &mut VisualTestContext| cx.update(|_, cx| store::ent(cx).read(cx).since["demo:web"]);
+    let first = since(cx);
+    push("running", 7, "43s", true, cx);
+    assert_eq!(told.get(), 0, "three seconds nearer: nothing drawn");
+    assert!(since(cx) < first, "the start held is the earliest read");
+    push("running", 7, "2s", true, cx);
+    assert_eq!(told.get(), 1, "started again: drawn");
+    assert!(since(cx) > first + 30_000);
+}
+
 /// An outside collaborator: another's service they start and stop, no more;
 /// the forwards no service shows are the owner's.
 #[gpui::test]
@@ -365,4 +385,86 @@ fn what_a_collaborator_may(cx: &mut TestAppContext) {
     ui("services-act", &["start", "demo:web"], cx);
     assert_eq!(shown(cx)["cards"][1]["status"], "Starting");
     assert_eq!(Act::of("start"), Some(Act::Start));
+}
+
+/// A move never takes a working address down (`forward-replace`): each case
+/// against a server that answers as told, and what it was asked.
+#[test]
+fn a_move_keeps_the_working_address() {
+    use super::reach::{self, How, Standing};
+    use crundi_core::api::{Api, Tokens};
+    #[derive(Default)]
+    struct Fw { hosts: Vec<Value>, answer: &'static str, did: Vec<String> }
+    let run = |answer: &'static str, how: How, had_public: bool, body: Value| {
+        let mut web = forward("web", "path");
+        web["public"] = json!(had_public);
+        let has = Arc::new(Mutex::new(Fw { hosts: vec![web.clone()], answer, ..Default::default() }));
+        let h = has.clone();
+        let fake = testkit::Fake::start(move |path, b| {
+            let mut h = h.lock().unwrap();
+            if let Some(host) = path.strip_prefix("/api/forwards/") { h.did.push(format!("drop {host}")); h.hosts.retain(|f| f["host"] != host); return json!({ "ok": true }); }
+            let name = b["name"].as_str().unwrap_or("").to_string();
+            let replace = b["replace"] == true;
+            // The put-back of the old one is always taken.
+            let back = b["mode"] == "path" && !h.hosts.iter().any(|f| f["host"] == name.as_str()) && h.did.iter().any(|d| d == &format!("drop {name}"));
+            if !back {
+                match h.answer { "202" => { h.did.push(format!("asked {name}")); return waits(); } "400" => { h.did.push(format!("refused {name}")); return json!({ "ok": false, "error": "That name is reserved" }); } _ => {} }
+            }
+            if !replace && h.hosts.iter().any(|f| f["host"] == name.as_str()) { return json!({ "ok": false, "error": format!("{name} is taken") }); }
+            h.hosts.retain(|f| f["host"] != name.as_str());
+            let f = json!({ "host": name, "port": b["port"], "mode": b["mode"], "public": b["public"], "url": format!("/tunnel/{name}/") });
+            h.did.push(format!("{} {name}", if replace { "replaced" } else if back { "back" } else { "add" }));
+            h.hosts.push(f.clone());
+            json!({ "ok": true, "forward": f })
+        });
+        let api = Api::new(&fake.base, Tokens::from_answer(&json!({ "token": "t", "refreshToken": "r" })).unwrap(), |_| {});
+        let at = Standing { key: "demo:web".into(), port: 3000, tunnel: false, fwd: Some(Fwd::of(&web)) };
+        let sent = reach::send(&api, Some(&at), &body, false, how).unwrap();
+        let h = has.lock().unwrap();
+        let hosts: Vec<String> = h.hosts.iter().map(|f| format!("{}:{}", f["host"].as_str().unwrap_or(""), f["mode"].as_str().unwrap_or(""))).collect();
+        (sent, h.did.clone(), hosts)
+    };
+    let to = |name: &str, mode: &str, public: bool| json!({ "name": name, "port": 3000, "mode": mode, "public": public, "project": "demo" });
+    let now = How { replace: true, guest: false };
+    let old = How { replace: false, guest: false };
+    // With forward-replace, the same name: one POST with `replace`, never a DELETE.
+    let (s, did, hosts) = run("200", now, false, to("web", "subdomain", false));
+    assert_eq!((did, hosts, s.refused), (vec!["replaced web".to_string()], vec!["web:subdomain".to_string()], None), "changed in one step");
+    let (s, did, hosts) = run("202", now, false, to("web", "subdomain", true));
+    assert!(kit::waits(&s.answer));
+    assert_eq!((did, hosts), (vec!["asked web".to_string()], vec!["web:path".to_string()]), "waiting for the owner: the old one still stands");
+    let (s, did, hosts) = run("400", now, false, to("web", "subdomain", false));
+    assert_eq!((did, hosts, s.refused.as_deref()), (vec!["refused web".to_string()], vec!["web:path".to_string()], Some("That name is reserved")), "refused: the old one still stands");
+    // Another name: the new one first; waiting, the old one is left up.
+    let (_, did, hosts) = run("202", now, false, to("shop", "subdomain", true));
+    assert_eq!((did, hosts), (vec!["asked shop".to_string()], vec!["web:path".to_string()]));
+    let (_, did, hosts) = run("200", old, false, to("shop", "subdomain", false));
+    assert_eq!((did, hosts), (vec!["add shop".to_string(), "drop web".to_string()], vec!["shop:subdomain".to_string()]), "made, then the old one goes");
+    // An older server, the same name: it goes first, and comes back when refused or waiting.
+    let (s, did, hosts) = run("400", old, false, to("web", "subdomain", false));
+    assert_eq!((did, hosts, s.refused.is_some()), (vec!["drop web".to_string(), "refused web".to_string(), "back web".to_string()], vec!["web:path".to_string()], true));
+    let (s, did, hosts) = run("202", old, false, to("web", "subdomain", true));
+    assert!(kit::waits(&s.answer));
+    assert_eq!((did, hosts), (vec!["drop web".to_string(), "asked web".to_string(), "back web".to_string()], vec!["web:path".to_string()]), "put back while the owner decides");
+    // There, a collaborator's public address for a new public one of its name: not taken down at all.
+    let (s, did, hosts) = run("202", How { replace: false, guest: true }, true, to("web", "subdomain", true));
+    assert_eq!((did, hosts, s.refused), (vec![], vec!["web:path".to_string()], Some(reach::would_drop("web"))));
+    assert_eq!(reach::would_drop("web"), "This server would take web down until the owner answers. Give the new address another name.");
+    // With forward-replace the collaborator's goes in one step, and waits with the old one up.
+    let (_, did, hosts) = run("202", How { replace: true, guest: true }, true, to("web", "subdomain", true));
+    assert_eq!((did, hosts), (vec!["asked web".to_string()], vec!["web:path".to_string()]));
+}
+
+/// The owner's note waits for the new address: the old public one of the same name, still standing, does not end it.
+#[test]
+fn the_note_waits_for_the_new_address() {
+    let mut s = store::Store::default();
+    let mut f = forward("web", "path");
+    f["public"] = json!(true);
+    s.forwards = vec![Fwd::of(&f)];
+    let u = store::Until::Public { host: "web".into(), mode: "subdomain".into(), port: 3000 };
+    assert!(!s.waited_for(&u), "the old one of that name is not it");
+    f["mode"] = json!("subdomain");
+    s.forwards = vec![Fwd::of(&f)];
+    assert!(s.waited_for(&u));
 }

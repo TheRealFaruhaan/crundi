@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -26,6 +27,7 @@ import mv.obitech.crundi.api.FakeTransport
 import mv.obitech.crundi.api.KidApi
 import mv.obitech.crundi.api.KidStatus
 import mv.obitech.crundi.api.SseFrame
+import mv.obitech.crundi.api.VoiceSettings
 import mv.obitech.crundi.api.model.ServerSettings
 import mv.obitech.crundi.api.model.UpdateStatus
 import mv.obitech.crundi.screens.FakeApi
@@ -35,6 +37,10 @@ import mv.obitech.crundi.ui.shell.LocalAppServices
 import mv.obitech.crundi.ui.shell.ShellData
 import mv.obitech.crundi.ui.shell.StaticShellSource
 import mv.obitech.crundi.ui.theme.DsTheme
+import mv.obitech.crundi.voice.CruLimits
+import mv.obitech.crundi.voice.CruSettingsEvents
+import mv.obitech.crundi.voice.CruSettingsScreen
+import mv.obitech.crundi.voice.CruSettingsUi
 import mv.obitech.crundi.voice.CruWords
 import mv.obitech.crundi.voice.KidPageRoute
 import mv.obitech.crundi.voice.PinPageRoute
@@ -255,5 +261,26 @@ class SettingsPagesTest {
         val voices = listOf(DeepgramVoice("a", "A", "British", "masculine"), DeepgramVoice("b", "B", "British", "feminine"), DeepgramVoice("c", "C", "American", "masculine"), DeepgramVoice("d", "D"))
         assertEquals(listOf("a", "d"), CruWords.voices(voices, british = true, male = true).map { v -> v.model })
         assertEquals(4, CruWords.voices(voices, british = false, male = false).size)
+    }
+
+    // ─── Cru's spending limits ───
+
+    @Test fun anEmptyLimitIsNoLimit() {
+        assertEquals("", CruWords.limitField(100_000.0)); assertEquals("0", CruWords.limitField(0.0)); assertEquals("12.5", CruWords.limitField(12.5))
+        assertEquals(100_000.0, CruWords.limitOf("")!!, 0.0); assertEquals(0.0, CruWords.limitOf("0")!!, 0.0); assertNull(CruWords.limitOf("."))
+        val sent = mutableListOf<CruLimits>()
+        val server = VoiceSettings(monthlyLimitUsd = 100_000.0, deepgramLimitUsd = 200.0, billingDay = 20, periodStart = "2026-11-20", deepgramBillingDay = 1, deepgramNextReset = "2027-01-01")
+        rule.setContent { DsTheme { CruSettingsScreen(CruSettingsUi(server = server), ev = CruSettingsEvents(onLimits = { l, _ -> sent += l })) } }
+        // Saved as none: an empty box that says so. The other is emptied; saved, both are none.
+        rule.onNodeWithText("No limit").performScrollTo().assertIsDisplayed()
+        rule.onNode(hasText("200") and hasSetTextAction()).performScrollTo().performTextReplacement("")
+        rule.onAllNodesWithText("No limit").assertCountEquals(2)
+        rule.onNodeWithText("Save limits").performScrollTo().performClick()
+        rule.runOnIdle { assertEquals(listOf(CruLimits(100_000.0, 20, 100_000.0, 1)), sent); sent.clear() }
+        // An empty billing day is still refused.
+        rule.onNode(hasText("20") and hasSetTextAction()).performScrollTo().performTextReplacement("")
+        rule.onNodeWithText("Save limits").performScrollTo().performClick()
+        rule.onNodeWithText("1 to 31").performScrollTo().assertIsDisplayed()
+        rule.runOnIdle { assertTrue(sent.isEmpty()) }
     }
 }

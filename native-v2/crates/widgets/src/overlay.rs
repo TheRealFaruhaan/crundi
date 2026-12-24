@@ -4,7 +4,7 @@
 //! hovers) and closes the dialog when pressed (the web's `e.target ===
 //! modal` click); the card centred, `width` wide, never closer than sp-16
 //! to the window's edges and at most 90% of the window tall (the web's
-//! `max-height: 90vh`). Esc does not close it (the web's dialogs ignore
+//! `max-height: 90vh`). Tab and Shift+Tab go round inside the card. Esc does not close it (the web's dialogs ignore
 //! it); a dialog that does (Add project, a help sheet) says so in its own
 //! `on_key`.
 //!
@@ -17,6 +17,7 @@
 
 use crundi_theme::T;
 use gpui::{prelude::FluentBuilder as _, *};
+use gpui_component::FocusTrapElement as _;
 use std::rc::Rc;
 
 thread_local! { static HELD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
@@ -41,14 +42,17 @@ fn max_h(window: &Window) -> Pixels {
     (vp.height * 0.9).min(vp.height - T::SP_16 * 2.).max(px(0.))
 }
 
-fn frame(m: Modal, window: &Window, padded: bool, inner: AnyElement) -> impl IntoElement { frame_in(m, window, padded, inner, None) }
+fn frame(m: Modal, window: &Window, padded: bool, inner: AnyElement) -> impl IntoElement { frame_in(m, window, padded, inner, None, None) }
 
 /// `edge`: the least room to the window's edges, the card as tall as that leaves (the usage history's
 /// `calc(100vh - 40px)`); None: the dialogs' 90%, sp-16 from the edges.
-fn frame_in(m: Modal, window: &Window, padded: bool, inner: AnyElement, edge: Option<Pixels>) -> impl IntoElement {
+/// `top`: its top that share of the window down, whatever it holds, and at
+/// most 70% tall (the web's resume chooser: `top: 15vh; max-height: 70vh`);
+/// None: in the middle.
+fn frame_in(m: Modal, window: &Window, padded: bool, inner: AnyElement, edge: Option<Pixels>, top: Option<f32>) -> impl IntoElement {
     let vp = window.viewport_size();
     let w = m.width.min(vp.width - edge.unwrap_or(T::SP_16) * 2.);
-    let tall = match edge { Some(e) => (vp.height - e * 2.).max(px(0.)), None => max_h(window) };
+    let tall = match (edge, top) { (Some(e), _) => (vp.height - e * 2.).max(px(0.)), (None, Some(_)) => vp.height * 0.7, (None, None) => max_h(window) };
     let (close, key) = (m.on_close.clone(), m.on_key.clone());
     let card = div().id((m.id, 1usize)).track_focus(&m.focus).on_key_down(move |e, window, cx| if !keys_held() { key(e, window, cx) })
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -59,10 +63,13 @@ fn frame_in(m: Modal, window: &Window, padded: bool, inner: AnyElement, edge: Op
         .shadow(T::shadow_float());
     let card = if padded { card.pt(T::S_3).px(T::S_2).pb(T::S_4) } else { card };
     deferred(anchored().position(point(px(0.), px(0.))).child(
-        div().id((m.id, 0usize)).occlude().w(vp.width).h(vp.height).bg(T::scrim()).flex().items_center().justify_center()
+        div().id((m.id, 0usize)).occlude().w(vp.width).h(vp.height).bg(T::scrim()).flex()
+            .map(|d| match top { Some(f) => d.flex_col().items_center().justify_start().pt(vp.height * f), None => d.items_center().justify_center() })
             .on_mouse_down(MouseButton::Left, move |_, window, cx| close(window, cx))
             // What is under the scrim is out of sight (the toast's place).
-            .child(card.child(inner).child(crate::find::cover())),
+            // Tab and Shift+Tab stay in the card and reach each field and
+            // button (the window's root moves the keys; the trap holds them).
+            .child(card.child(inner).child(crate::find::cover()).focus_trap((m.id, 4usize), &m.focus)),
     )).with_priority(1)
 }
 
@@ -70,6 +77,12 @@ fn frame_in(m: Modal, window: &Window, padded: bool, inner: AnyElement, edge: Op
 pub fn overlay_modal(m: Modal, window: &Window, children: Vec<AnyElement>) -> impl IntoElement {
     let inner = div().id((m.id, 2usize)).flex().flex_col().w_full().min_h_0().overflow_y_scroll().track_scroll(&m.scroll).children(children).into_any_element();
     frame(m, window, true, inner)
+}
+
+/// `overlay_modal` with its top `top` of the window down (`modal_top`).
+pub(crate) fn overlay_modal_at(m: Modal, window: &Window, children: Vec<AnyElement>, top: f32) -> impl IntoElement {
+    let inner = div().id((m.id, 2usize)).flex().flex_col().w_full().min_h_0().overflow_y_scroll().track_scroll(&m.scroll).children(children).into_any_element();
+    frame_in(m, window, true, inner, None, Some(top))
 }
 
 /// The web's pinned dialog: `head` (`modal_head`) on top, `body` scrolling
@@ -81,7 +94,7 @@ pub fn overlay_dialog(m: Modal, window: &Window, head: impl IntoElement, body: i
 
 /// The pinned layer's card around a view that draws `dialog(…)` itself.
 pub(crate) fn overlay_dialog_view(m: Modal, window: &Window, inner: AnyElement, edge: Option<Pixels>) -> impl IntoElement {
-    frame_in(m, window, false, inner, edge)
+    frame_in(m, window, false, inner, edge, None)
 }
 
 /// A view's own body for `modal_pinned` (the view draws its head, body and

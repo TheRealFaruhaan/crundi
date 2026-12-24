@@ -78,21 +78,22 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import mv.obitech.crundi.api.ApiException
 import mv.obitech.crundi.api.errorText
 import mv.obitech.crundi.api.model.NoteSummary
-import mv.obitech.crundi.api.model.Pane
 import mv.obitech.crundi.api.str
-import mv.obitech.crundi.ui.chats.ChatDrafts
 import mv.obitech.crundi.ui.components.Highlighter
 import mv.obitech.crundi.ui.ds.DsActItem
 import mv.obitech.crundi.ui.ds.DsActionMenu
@@ -420,6 +421,8 @@ private fun TrashRow(p: NoteSummary, cb: NotesListCallbacks, now: Long, divider:
 class NotePageHooks(
     val onCopy: (String) -> Unit = {},
     val onSend: (String) -> Unit = {},
+    /** Why there is no chat to send to; null when there is one. */
+    val sendWhy: () -> String? = { null },
 )
 
 @Composable
@@ -499,10 +502,16 @@ fun NotePageRoute(
         }
     }
 
-    val hooks = remember {
+    val noChat = remember(api, project) { api.events.state.map { SendToChat.why(it, project) }.distinctUntilChanged() }
+        .collectAsStateWithLifecycle(SendToChat.why(api.events.lastState, project))
+    val hooks = remember(noChat) {
         NotePageHooks(
             onCopy = { md -> if (md.isNotEmpty()) { clipboard.setText(AnnotatedString(md)); toast("Copied as Markdown") } },
-            onSend = { md -> if (md.isNotEmpty()) sendText = md },
+            onSend = { md ->
+                val why = noChat.value
+                when { md.isBlank() -> toast("Nothing to send: it is empty"); why != null -> toast(why); else -> sendText = md }
+            },
+            sendWhy = { noChat.value },
         )
     }
     NotePageScreen(
@@ -519,7 +528,7 @@ fun NotePageRoute(
         // A refused save keeps the words; Retry sends them again (F45).
         onRetrySave = { editor?.let { e -> scope.launch { try { saveNow(e) } catch (_: ApiException) {} } } },
     )
-    sendText?.let { md -> SendToChatSheet(project, md) { sendText = null } }
+    sendText?.let { md -> SendToChatSheet(project, md, "\n\n") { sendText = null } }
 }
 
 /** The page: its bar (title, saved state, text size, "…"), then the editor in a 720 column. */
@@ -592,36 +601,6 @@ private fun textSizeActs(phone: Boolean, font: Int, onFont: (Int) -> Unit): List
         DsActItem("Smaller text", "zoom-out", why = if (font <= NotesFont.MIN) "The smallest size" else null, keepOpen = true) { onFont(NotesFont.step(font, -1)) },
         DsActItem("Larger text", "zoom-in", why = if (font >= NotesFont.MAX) "The largest size" else null, keepOpen = true) { onFont(NotesFont.step(font, 1)) },
     ) else emptyList()) + DsActItem("Reset text size", "rotate-ccw", value = "$font", keepOpen = true) { onFont(NotesFont.step(font, 0)) }
-
-/** Send to a chat: the project's chats; the Markdown goes into the chosen one's message box, and it opens. */
-@Composable
-private fun SendToChatSheet(project: String, markdown: String, onDone: () -> Unit) {
-    val api = LocalAppServices.current.api
-    val nav = LocalNavigator.current
-    val ctx = LocalContext.current
-    var chats by remember { mutableStateOf<Load<List<Pane>>>(Load.Loading) }
-    LaunchedEffect(project) {
-        chats = try { Load.Ready(api.chats.list().filter { it.project.equals(project, true) }) } catch (e: ApiException) { Load.Failed(errorText(e)) }
-    }
-    DsBottomSheet(onDone, title = "Send to a chat", description = "It goes into the chat's message box, to send from there.") {
-        when (val c = chats) {
-            is Load.Loading -> DsLoading(fill = false)
-            is Load.Failed -> DsFailed(c.message, null)
-            is Load.Ready -> if (c.value.isEmpty()) DsEmpty("No chats in this project", icon = "message-square", fill = false)
-            else for (p in c.value) DsListRow(
-                p.title.ifBlank { "Chat" }, lead = { DsIcon("message-square", size = DsDimens.IconRow, tint = DsColors.T3) },
-                onClick = {
-                    val host = runCatching { java.net.URI(api.transport.baseUrl).host }.getOrNull().orEmpty()
-                    val box = ChatDrafts.of(ctx, host).Composer(p.id)
-                    val had = box.load()
-                    box.save(if (had.isBlank()) markdown else had.trimEnd() + "\n\n" + markdown)
-                    onDone()
-                    nav.chat(p.id)
-                },
-            )
-        }
-    }
-}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -786,7 +765,7 @@ private fun BlockMenu(ed: NoteEditor, id: String, open: Boolean, onDismiss: () -
             ),
             listOf(
                 DsActItem("Copy as Markdown", "clipboard") { hooks.onCopy(ed.markdownOf(id)) },
-                DsActItem("Send to a chat", "send") { hooks.onSend(ed.markdownOf(id)) },
+                DsActItem("Send to a chat", "send", why = hooks.sendWhy()) { hooks.onSend(ed.markdownOf(id)) },
                 DsActItem("Select", "check-square") { ed.toggleSelect(id) },
             ),
             listOf(DsActItem("Delete", "trash", danger = true) { ed.delete(id) }),

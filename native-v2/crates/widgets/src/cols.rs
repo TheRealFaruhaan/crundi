@@ -16,15 +16,17 @@ pub fn cols<A: IntoElement, B: IntoElement>(
     key: impl Into<ElementId>, open: bool, scroll: &ScrollHandle,
     list: impl FnOnce(bool, &mut Window, &mut App) -> A + 'static, main: impl FnOnce(bool, &mut Window, &mut App) -> B + 'static,
 ) -> Cols {
-    Cols { key: key.into(), open, nav: false, own: false, scroll: scroll.clone(), bar: None, back_to: None, list: Box::new(move |b, w, cx| list(b, w, cx).into_any_element()), main: Box::new(move |b, w, cx| main(b, w, cx).into_any_element()) }
+    Cols { key: key.into(), open, nav: false, width: None, own: false, scroll: scroll.clone(), bar: None, back_to: None, list: Box::new(move |b, w, cx| list(b, w, cx).into_any_element()), main: Box::new(move |b, w, cx| main(b, w, cx).into_any_element()) }
 }
 
 #[derive(IntoElement)]
-pub struct Cols { key: ElementId, open: bool, nav: bool, own: bool, scroll: ScrollHandle, bar: Option<AnyElement>, back_to: Option<FocusHandle>, list: Side, main: Side }
+pub struct Cols { key: ElementId, open: bool, nav: bool, width: Option<Pixels>, own: bool, scroll: ScrollHandle, bar: Option<AnyElement>, back_to: Option<FocusHandle>, list: Side, main: Side }
 
 impl Cols {
     /// The list 240 (Settings' pages).
     pub fn nav(mut self) -> Self { self.nav = true; self }
+    /// The list this wide side by side (Services' and Workers' 340, `T::COLS_WIDE`).
+    pub fn list_w(mut self, w: Pixels) -> Self { self.width = Some(w); self }
     /// The list scrolls itself (a `uniform_list`, which makes only the rows on
     /// the screen): it gets the side's whole box, without the 8 in, and brings
     /// its own bar (`bar_over_list`). `scroll` is not used then.
@@ -45,7 +47,7 @@ struct Detail { keys: FocusHandle, alone: bool }
 
 impl RenderOnce for Cols {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        let Cols { key, open, nav, own, scroll, bar, back_to, list, main } = self;
+        let Cols { key, open, nav, width, own, scroll, bar, back_to, list, main } = self;
         div().id(key).flex_1().w_full().min_w_0().min_h_0().child(container_query(move |s, window, cx| {
             let both = cols_beside(s.width);
             let detail = window.use_keyed_state("detail", cx, |_, cx| Detail { keys: cx.focus_handle(), alone: false });
@@ -54,7 +56,7 @@ impl RenderOnce for Cols {
             // It is gone from this frame, and the keys were in it: its row takes them.
             if was && !open && keys.contains_focused(window, cx) && let Some(row) = back_to { window.defer(cx, move |window, cx| row.focus(window, cx)); }
             let side = (both || !open).then(|| div().relative().flex().flex_col().min_w_0().min_h_0().h_full()
-                .map(|d| if both { d.flex_none().w(if nav { T::COLS_NAV } else { T::COLS_LIST }).border_r_1().border_color(T::line()).bg(T::bg1()) } else { d.flex_1() })
+                .map(|d| if both { d.flex_none().w(width.unwrap_or(if nav { T::COLS_NAV } else { T::COLS_LIST })).border_r_1().border_color(T::line()).bg(T::bg1()) } else { d.flex_1() })
                 .map(|d| if own { d.child(list(both, window, cx)) } else {
                     d.child(div().id("list").flex().flex_col().size_full().min_h_0().overflow_y_scroll().track_scroll(&scroll).p(T::S_2).child(list(both, window, cx))).child(crate::bar_over("list-y", &scroll))
                 }));

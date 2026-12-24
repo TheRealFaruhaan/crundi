@@ -270,8 +270,8 @@ pub fn backoff(n: u32) -> Duration { Duration::from_secs((1u64 << n.min(5)).min(
 /// the link's thread forever, FINDINGS T14).
 const CONNECT_WITHIN: Duration = Duration::from_secs(10);
 
-/// /ws's connect, the TCP connect and the handshake each bounded.
-fn connect(url: &str) -> Result<WebSocket<MaybeTlsStream<TcpStream>>, tungstenite::Error> {
+/// /ws's connect (and the voice socket's), the TCP connect and the handshake each bounded.
+pub(crate) fn connect(url: &str) -> Result<WebSocket<MaybeTlsStream<TcpStream>>, tungstenite::Error> {
     use std::net::ToSocketAddrs;
     let uri: tungstenite::http::Uri = url.parse().map_err(|_| tungstenite::Error::Url(tungstenite::error::UrlError::NoHostName))?;
     let host = uri.host().ok_or(tungstenite::Error::Url(tungstenite::error::UrlError::NoHostName))?.trim_start_matches('[').trim_end_matches(']').to_string();

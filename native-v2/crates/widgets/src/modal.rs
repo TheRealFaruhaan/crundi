@@ -29,6 +29,8 @@ struct Open {
     edge: Option<Pixels>,
     /// What of its fields is changed (`modal_asks`).
     dirty: Option<Rc<dyn Fn(&App) -> Dirty>>,
+    /// Its top that share of the window down (`modal_top`); None: in the middle.
+    top: Option<f32>,
 }
 
 /// The modal layer (v2): one view, over the window, that draws the open
@@ -45,6 +47,18 @@ pub fn modal_layer(cx: &mut App) -> Entity<ModalLayer> {
     if let Some(h) = cx.try_global::<Host>() { return h.0.clone(); }
     let e = cx.new(|_| ModalLayer::default());
     cx.set_global(Host(e.clone()));
+    // Tab with the keys outside the open modal (nothing took them when it
+    // opened, or a press behind let them go): they go to its card first, so
+    // the window's root moves them inside it (overlay.rs traps them there).
+    let weak = e.downgrade();
+    cx.intercept_keystrokes(move |ev, window, cx| {
+        if ev.keystroke.key != "tab" || ev.keystroke.modifiers.control || ev.keystroke.modifiers.alt || ev.keystroke.modifiers.platform { return; }
+        let Some(l) = weak.upgrade() else { return };
+        let Some(f) = l.read(cx).0.as_ref().map(|o| o.focus.clone()) else { return };
+        // A question over it has the keys (ask.rs), and the lock holds them.
+        if crate::overlay::keys_held() || crate::ask::asking(cx) || f.contains_focused(window, cx) { return; }
+        f.focus(window, cx);
+    }).detach();
     e
 }
 
@@ -64,10 +78,18 @@ pub fn modal_pinned_edge(_window: &mut Window, cx: &mut App, width: Pixels, edge
     open_in(cx, width, body, Rc::new(on_close), true, Some(edge));
 }
 
+/// `modal` with its top `top` of the window down whatever it holds, so a
+/// dialog whose steps differ in height does not move (the web's resume
+/// chooser: 15vh).
+pub fn modal_top(_window: &mut Window, cx: &mut App, width: Pixels, top: f32, body: AnyView, on_close: impl Fn(&mut Window, &mut App) + 'static) {
+    open_in(cx, width, body, Rc::new(on_close), false, None);
+    modal_layer(cx).update(cx, |l, _| if let Some(o) = l.0.as_mut() { o.top = Some(top); });
+}
+
 fn open(cx: &mut App, width: Pixels, body: AnyView, on_close: Rc<dyn Fn(&mut Window, &mut App)>, pinned: bool) { open_in(cx, width, body, on_close, pinned, None) }
 
 fn open_in(cx: &mut App, width: Pixels, body: AnyView, on_close: Rc<dyn Fn(&mut Window, &mut App)>, pinned: bool, edge: Option<Pixels>) {
-    let open = Open { width, body, on_close, focus: cx.focus_handle(), scroll: ScrollHandle::new(), pinned, edge, dirty: None };
+    let open = Open { width, body, on_close, focus: cx.focus_handle(), scroll: ScrollHandle::new(), pinned, edge, dirty: None, top: None };
     modal_layer(cx).update(cx, |l, cx| { l.0 = Some(open); cx.notify(); });
 }
 
@@ -117,6 +139,7 @@ impl Render for ModalLayer {
             let body = div().flex().flex_col().w_full().min_h_0().max_h_full().child(h.body.clone());
             return overlay_dialog_view(m, window, body.into_any_element(), h.edge).into_any_element();
         }
+        if let Some(top) = h.top { return crate::overlay::overlay_modal_at(m, window, vec![h.body.clone().into_any_element()], top).into_any_element(); }
         overlay_modal(m, window, vec![h.body.clone().into_any_element()]).into_any_element()
     }
 }

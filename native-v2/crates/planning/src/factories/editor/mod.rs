@@ -97,7 +97,7 @@ pub(super) fn with_window(cx: &mut App, f: impl FnOnce(&mut Window, &mut App) + 
 
 /// A question; `yes` when it is answered so.
 pub(super) fn confirm(title: String, message: &str, ok: &'static str, danger: bool, cx: &mut App, yes: impl FnOnce(&mut App) + 'static) {
-    let a = w::Ask { title: title.into(), message: message.to_string().into(), ok: ok.into(), danger, prompt: None, placeholder: "".into() };
+    let a = w::Ask { title: title.into(), message: message.to_string().into(), ok: ok.into(), danger, ..Default::default() };
     let yes = std::cell::RefCell::new(Some(yes));
     with_window(cx, move |window, cx| w::ask_confirm(window, cx, a, move |ok, _, cx| { if ok && let Some(f) = yes.borrow_mut().take() { f(cx); } crate::factories::publish(cx); }));
 }

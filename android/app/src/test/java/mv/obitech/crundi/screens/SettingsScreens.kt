@@ -218,6 +218,9 @@ class SettingsScreens : ScreenshotTest() {
 
     @Test fun voice() = both("voice", SettingsPage.Voice, tall = 3900, wideTall = 3300) { CruSettingsScreen(cru) }
 
+    /** No spending limit: empty boxes that say so. */
+    @Test fun voiceNoLimit() = both("voice-no-limit", SettingsPage.Voice, tall = 3900, wideTall = 3300) { CruSettingsScreen(cru.copy(server = voice.copy(monthlyLimitUsd = 100_000.0, deepgramLimitUsd = 100_000.0))) }
+
     @Test fun voiceFile() = both("voice-file", SettingsPage.Voice, tall = 3900, wideTall = 3300) { CruSettingsScreen(cru, file = "user.md") }
 
     /** An older server: no brain, no screen-close time, no Admin key flag. Those rows are left out. */

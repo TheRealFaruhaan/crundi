@@ -17,6 +17,7 @@ pub mod files;
 pub mod frames;
 pub mod git;
 pub mod media;
+pub mod parked_screen;
 // A terminal's header (8.1; N4).
 pub mod term_head;
 pub mod terms;
@@ -240,6 +241,8 @@ pub fn init(cx: &mut App) {
         zoom: Some(Rc::new(|key, d, cx| if let Some(p) = terms::find(cx, &terms::id_of(key)) { p.state.update(cx, |s, cx| s.set_zoom(d, cx)); })),
     });
     term_head::register(cx);
+    // A parked terminal's last screen behind its card (P2e).
+    parked_screen::init(cx);
     // The launcher's Empty shell and Terminal.
     wb::launcher::set_terminal_launcher(cx, Rc::new(|l, _, cx| terms::launch(l, cx)));
     let mut area = Area::new("workspace")

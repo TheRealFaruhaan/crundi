@@ -36,6 +36,14 @@ pub enum Ctl {
     Said,
 }
 
+/// A microphone already running, handed over (the wake worker's, at
+/// "Hey Cru"; redesign-8-3.md 5.4): the sound it kept, then its blocks, at
+/// `rate`. Its sender stops when this is dropped (the receiver gone).
+pub struct Given { pub rate: u32, pub kept: Vec<f32>, pub rx: mpsc::Receiver<Vec<f32>> }
+
+/// Where a listen session's sound comes from.
+enum Source { None, Device, Given(Given) }
+
 /// One recording: the microphone and its socket, until dropped.
 pub struct Listen {
     tx: mpsc::Sender<Ctl>,
@@ -46,15 +54,37 @@ impl Listen {
     /// `url` is worked out on the socket's thread (a fresh token may need
     /// the network); None: the socket "closed".
     pub fn start(url: impl FnOnce() -> Option<String> + Send + 'static, on: impl Fn(Ev) + Send + Sync + 'static) -> Listen {
+        Listen::start_with(url, true, on, |_| {})
+    }
+
+    /// `start`, with or without the microphone (`mic`: Cru's keyboard mode
+    /// holds the socket for what it carries, `?keyboard=1` in `url`), and
+    /// Cru's own messages to `events` (voice::Event): one socket for all of
+    /// them (redesign-8-3.md 3.1). A kind nobody knows is logged once.
+    pub fn start_with(url: impl FnOnce() -> Option<String> + Send + 'static, mic: bool, on: impl Fn(Ev) + Send + Sync + 'static, events: impl Fn(voice::Event) + Send + 'static) -> Listen {
+        Listen::begin(url, if mic { Source::Device } else { Source::None }, on, events)
+    }
+
+    /// `start_with`, the sound from a microphone already running (`given`):
+    /// what it kept goes first, so words said right after the trigger are
+    /// not lost, and no second capture of the device is opened.
+    pub fn start_given(url: impl FnOnce() -> Option<String> + Send + 'static, given: Given, on: impl Fn(Ev) + Send + Sync + 'static, events: impl Fn(voice::Event) + Send + 'static) -> Listen {
+        Listen::begin(url, Source::Given(given), on, events)
+    }
+
+    fn begin(url: impl FnOnce() -> Option<String> + Send + 'static, src: Source, on: impl Fn(Ev) + Send + Sync + 'static, events: impl Fn(voice::Event) + Send + 'static) -> Listen {
         let (tx, rx) = mpsc::channel::<Ctl>();
         let stop = Arc::new(AtomicBool::new(false));
         let (atx, arx) = mpsc::channel::<(u32, Vec<f32>)>();
         let on = Arc::new(on);
-        let (s1, on1) = (stop.clone(), on.clone());
-        thread::spawn(move || capture(atx, s1, move |e| on1(e)));
+        match src {
+            Source::None => {}
+            Source::Device => { let (s1, on1) = (stop.clone(), on.clone()); thread::spawn(move || capture(atx, s1, move |e| on1(e))); }
+            Source::Given(g) => { let s1 = stop.clone(); thread::spawn(move || relay(g, atx, s1)); }
+        }
         let s2 = stop.clone();
         thread::spawn(move || match url() {
-            Some(u) => socket(u, rx, arx, s2, move |e| on(e)),
+            Some(u) => socket(u, rx, arx, s2, move |e| on(e), events),
             None => { if !s2.load(Ordering::Relaxed) { on(Ev::Closed); } }
         });
         Listen { tx, stop }
@@ -64,6 +94,21 @@ impl Listen {
 
 impl Drop for Listen {
     fn drop(&mut self) { self.stop.store(true, Ordering::Relaxed); }
+}
+
+/// A handed-over microphone's sound into the session: what it kept (in
+/// blocks of about 85 ms), then each block, until the session stops or the
+/// microphone ends.
+fn relay(g: Given, out: mpsc::Sender<(u32, Vec<f32>)>, stop: Arc<AtomicBool>) {
+    let block = (g.rate as usize / 1000 * 85).max(1);
+    for c in g.kept.chunks(block) { if out.send((g.rate, c.to_vec())).is_err() { return; } }
+    while !stop.load(Ordering::Relaxed) {
+        match g.rx.recv_timeout(Duration::from_millis(50)) {
+            Ok(b) => { if out.send((g.rate, b)).is_err() { return; } }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(_) => return,
+        }
+    }
 }
 
 /// The microphone: blocks of mono samples at the device's rate.
@@ -101,7 +146,7 @@ fn capture(out: mpsc::Sender<(u32, Vec<f32>)>, stop: Arc<AtomicBool>, on: impl F
 }
 
 /// The socket: frames out (kept while it opens), messages in.
-fn socket(url: String, rx: mpsc::Receiver<Ctl>, audio: mpsc::Receiver<(u32, Vec<f32>)>, stop: Arc<AtomicBool>, on: impl Fn(Ev)) {
+fn socket(url: String, rx: mpsc::Receiver<Ctl>, audio: mpsc::Receiver<(u32, Vec<f32>)>, stop: Arc<AtomicBool>, on: impl Fn(Ev), events: impl Fn(voice::Event)) {
     let mut down: Option<(u32, voice::Down)> = None;
     let mut frame: Vec<u8> = Vec::new();
     let mut kept: Vec<Vec<u8>> = Vec::new();
@@ -119,13 +164,14 @@ fn socket(url: String, rx: mpsc::Receiver<Ctl>, audio: mpsc::Receiver<(u32, Vec<
     // Connecting: the audio is kept (up to 40 frames).
     let (tx_conn, rx_conn) = mpsc::channel();
     let u = url.clone();
-    thread::spawn(move || { let _ = tx_conn.send(tungstenite::connect(u.as_str())); });
+    // Bounded as /ws's is (live.rs): a half-open origin never holds Cru at "Starting".
+    thread::spawn(move || { let _ = tx_conn.send(crate::live::connect(u.as_str())); });
     let mut ws = loop {
         if stop.load(Ordering::Relaxed) { return; }
         take(&mut kept, &on);
         if kept.len() > voice::BUFFER_FRAMES { kept.drain(..kept.len() - voice::BUFFER_FRAMES); }
         match rx_conn.recv_timeout(Duration::from_millis(20)) {
-            Ok(Ok((ws, _))) => break ws,
+            Ok(Ok(ws)) => break ws,
             Ok(Err(e)) => { eprintln!("[native] voice: cannot connect: {e}"); if !stop.load(Ordering::Relaxed) { on(Ev::Closed); } return; }
             Err(mpsc::RecvTimeoutError::Timeout) => continue,
             Err(_) => return,
@@ -154,13 +200,44 @@ fn socket(url: String, rx: mpsc::Receiver<Ctl>, audio: mpsc::Receiver<(u32, Vec<
         take(&mut out, &on);
         for f in out.drain(..) { if !paused { let _ = ws.send(Message::binary(f)); } }
         match ws.read() {
-            Ok(Message::Text(t)) => { let m = voice::parse(t.as_str()); if m != Msg::Other { on(Ev::Msg(m)); } }
+            Ok(Message::Text(t)) => {
+                let m = voice::parse(t.as_str());
+                if m != Msg::Other { on(Ev::Msg(m)); } else if let Some(e) = voice::parse_event(t.as_str()) { events(e); } else { unknown_once(&voice::kind_of(t.as_str())); }
+            }
             Ok(Message::Close(f)) => { eprintln!("[native] voice: the server closed the socket: {f:?}"); if !stop.load(Ordering::Relaxed) { on(Ev::Closed); } return; }
             Ok(_) => {}
             Err(tungstenite::Error::Io(e)) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
             Err(e) => { eprintln!("[native] voice: the socket failed: {e}"); if !stop.load(Ordering::Relaxed) { on(Ev::Closed); } return; }
         }
     }
+}
+
+#[cfg(test)]
+mod given_tests {
+    use super::*;
+
+    #[test]
+    fn a_handed_microphone_gives_what_it_kept_first_then_its_blocks_and_ends_with_it() {
+        let (tx, rx) = mpsc::channel();
+        let (otx, orx) = mpsc::channel();
+        tx.send(vec![9.0; 10]).unwrap();
+        drop(tx);
+        relay(Given { rate: 16_000, kept: vec![1.0; 16_000 * 3 / 2], rx }, otx, Arc::new(AtomicBool::new(false)));
+        let got: Vec<(u32, Vec<f32>)> = orx.try_iter().collect();
+        let kept: usize = got.iter().filter(|(_, b)| b[0] == 1.0).map(|(_, b)| b.len()).sum();
+        assert_eq!(kept, 24_000, "the 1.5 s kept, all of it");
+        assert!(got.iter().all(|(r, b)| *r == 16_000 && b.len() <= 1360));
+        assert_eq!(got.last().map(|(_, b)| b[0]), Some(9.0), "then the running microphone's blocks");
+    }
+}
+
+/// A message kind the client does not know: logged the first time, then dropped.
+fn unknown_once(kind: &str) {
+    static SEEN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+    let mut s = SEEN.lock().unwrap();
+    if s.iter().any(|k| k == kind) { return; }
+    s.push(kind.to_string());
+    eprintln!("[native] voice: a message of a kind this client does not know, dropped: {kind:?}");
 }
 
 // ─── The speaker ───

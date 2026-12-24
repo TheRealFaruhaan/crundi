@@ -116,7 +116,7 @@ fun DsPill(
         if (onRemove != null) Box(
             Modifier.offset(x = DsPlanningDimens.PillXPull).size(DsPlanningDimens.PillX)
                 .clip(androidx.compose.foundation.shape.RoundedCornerShape(DsDimens.RKbd))
-                .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = removeLabel, onClick = onRemove)
+                .clickable(enabled = dsEnabled(true), role = androidx.compose.ui.semantics.Role.Button, onClickLabel = removeLabel, onClick = onRemove)
                 .semantics { contentDescription = "$removeLabel $text" },
             contentAlignment = Alignment.Center,
         ) { DsIcon("x", size = DsPlanningDimens.PillIcon, tint = DsColors.T3) }
@@ -223,7 +223,7 @@ fun DsSegmented(
         options.forEachIndexed { i, text ->
             val off = disabled.getOrElse(i) { false }
             val ok = able && !off
-            DsSegItem(text, on = i == selected, able = ok, source = itemSource(i), count = counts.getOrNull(i), icon = icons.getOrNull(i), tall = tall, iconOnly = iconOnly && icons.getOrNull(i) != null, modifier = Modifier.alpha(if (off && enabled) dsFade(false) else 1f)) { src ->
+            DsSegItem(text, on = i == selected, able = ok, source = itemSource(i), count = counts.getOrNull(i), icon = icons.getOrNull(i), tall = tall, iconOnly = iconOnly && icons.getOrNull(i) != null, modifier = Modifier.alpha(if (off && enabled && !LocalDsReadOnly.current) dsFade(false) else 1f)) { src ->
                 selectable(selected = i == selected, interactionSource = src, indication = null, enabled = ok, role = Role.RadioButton, onClick = { if (ok) onSelect(i) })
             }
         }
