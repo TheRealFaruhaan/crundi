@@ -1,7 +1,7 @@
 # Phase 8: jobs for cloud sessions
 
-Jobs A to AJ are done and joined (24 Dec). Out: AK
-and AL, at the end of this file. Read "For
+Jobs A to AL are done and joined (24 Dec). Out: AM,
+at the end of this file. Read "For
 every job" first, then the second batch's rules, then the third batch's, then
 wave two's: a later rule wins over an earlier one.
 
@@ -1559,3 +1559,47 @@ at this moment: he builds the frames that show your host's widgets.
 and a slow first answer; `nativewidgets.mjs` on the stub server shows the four examples from
 the server, a form saved and seen in a second copy, an action, a refused grant; a widget that
 shows, and one that plays while hidden, draw nothing for 3 s beyond what 9.11 allows.
+
+## Job AM (24 Dec): the child's screen, the PIN pad and the lock
+
+The rules of "Jobs AK and AL" hold: start from `factory/crundi-redesign-director-517113` as it
+is on GitHub when you start. Android developer 2 works on Cru's other forms at the same time
+(`desktop/src/{cru,cru_ui,cru_field,cru_bar,cru_blocks,cru_screen,cru_spot,cru_mic}.rs`,
+`shell/src/{slots,views}.rs`, `core/src/voiceio.rs`): change none of those; if you need a line
+there, name it in your report. The kid mode card is done (job AK) and stays.
+
+**Files:** `crates/desktop/src/{cru_kid,cru_kid_ui,pclock,kidlock,idle}.rs`, and in
+`passwords.rs` and `tray.rs` the words only; new `crates/widgets/src/pin_pad.rs` with its `mod`
+and `pub use` line in `lib.rs` and its page in the gallery; in `operations/src/extras.rs` the
+words of the kid approvals; in `theme/src/lib.rs` the sizes you add, beside the `kid_*` ones;
+`test/desktop/{kid,lock,pin}.mjs`.
+
+**Spec:** `docs/build/redesign-8-3.md` 4.2 (K1 to K4, K6, K7), 7.1, 7.3, 7.4, 6.2 for what may
+move, 10 for what must stay, 11.2 rows 17 to 22; `docs/design-system.md` on the lock and on the
+child's palette. The web: `KID_CSS` and `render` in `app/vendor/crundi-voice.js`, `lock` and the
+keypad in `app/vendor/crundi-kid.js`, `src/design-system/kid.css`.
+
+1. **`w::pin_pad`**: the web's keypad as one shared control: digits, the left key (Back or a
+   chevron), the right key (OK or a check), a filled dot for each digit typed, words under it,
+   dead while a time runs. Typing digits, Backspace and Enter work without a click; Tab stays
+   inside; the digits are never logged, never in the driver's state, never in a picture's name.
+   Used by the kid screen and the lock, and by nothing of its own kind beside them any more.
+2. **The kid screen** (7.1): the mark 44 and "Cru" bold 24, the grown-ups' lock at the right,
+   words big in the middle, Talk to Cru, "Wait for me!", the way back from a game, the PIN pad
+   with its 60 s, the break. The palette, the font, the cursor and the background stay.
+   It moves only as 7.1 says; at rest, on a break and with the pad open it draws nothing.
+3. **The lock** (7.3): the clock 24 h with the date, the keypad, "Say Hey Cru to talk to Cru"
+   when it is on, a wrong PIN by words and no shake, too many tries with until when. The glows,
+   the badge, the wordmark and the animation go. One timer, for the next full minute. The
+   visible lock: the strip with Locked, the PIN field and Unlock.
+4. **Nothing gets weaker.** Every way out that is shut today stays shut: keys, focus, other
+   windows and displays, a restart while locked, the tries counted by the server and kept over
+   a restart. If you find a way round the lock that exists today, do not write it into a commit
+   message or a public file: say in your last message only that there is one, and in which file.
+5. **Words** (7.4): "Settings, PIN and PC lock", wherever these files still say another place.
+
+**Done when:** unit tests for the pad (typing, too many digits, dead time) and the clock's timer;
+the suites `kid`, `kidcard`, `lock` and `pin` pass; the kid screen at rest, the break and the lock
+draw nothing for 3 s but the minute; pictures of rows 17 to 22, native beside web, 1440 x 900 and
+those with * at 1024 x 700 too, all with invented names. Say what was not tried: two displays,
+system-wide keys, Windows and macOS.

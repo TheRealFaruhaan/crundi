@@ -22,12 +22,13 @@ fn live(project: &str, id: &str, file: &str, cx: &mut App) -> (Entity<Bench>, En
     (b, r)
 }
 /// The panel drawn in a window.
-fn drawn<'a>(b: &Entity<Bench>, cx: &'a mut TestAppContext) -> (Entity<PanelView>, &'a mut VisualTestContext) {
+fn drawn<'a>(b: &Entity<Bench>, cx: &'a mut TestAppContext) -> (Entity<PanelView>, &'a mut VisualTestContext) { drawn_at(b, 560., cx) }
+fn drawn_at<'a>(b: &Entity<Bench>, width: f32, cx: &'a mut TestAppContext) -> (Entity<PanelView>, &'a mut VisualTestContext) {
     let b = b.clone();
     let cx = cx.add_empty_window();
     let v = cx.update(|window, cx| PanelView::new(&b, window, cx));
     let v2 = v.clone();
-    cx.draw(gpui::point(gpui::px(0.), gpui::px(0.)), gpui::size(gpui::AvailableSpace::Definite(gpui::px(560.)), gpui::AvailableSpace::Definite(gpui::px(760.))), move |_, _| gpui::div().size_full().child(v2));
+    cx.draw(gpui::point(gpui::px(0.), gpui::px(0.)), gpui::size(gpui::AvailableSpace::Definite(gpui::px(width)), gpui::AvailableSpace::Definite(gpui::px(760.))), move |_, _| gpui::div().size_full().child(v2));
     cx.run_until_parked();
     (v, cx)
 }
@@ -212,4 +213,20 @@ fn what_comes_after_a_finish_stands_in_its_department(cx: &mut TestAppContext) {
             assert!(after.iter().all(|a| !tree.read(cx).ids(cx).iter().any(|id| *id == a.id)), "{file}");
         });
     }
+}
+
+#[gpui::test]
+fn at_440_the_time_stands_over_its_limit_and_the_tiles_are_told(cx: &mut TestAppContext) {
+    cx.update(|cx| { crundi_shell::init(cx); gpui_component::init(cx); });
+    let (b, r) = cx.update(|cx| live("demo", "r7", "r7-running", cx));
+    let (v, vcx) = drawn_at(&b, 440., cx);
+    vcx.update(|_, cx| assert!(v.read(cx).live.clone().unwrap().read(cx).tiles().read(cx).narrow()));
+    // (They are placed cached: a width that crosses 480 notifies them, once.)
+    let t = vcx.update(|_, cx| crate::factories::run_tree::Tiles::new(&r, cx));
+    let told = Rc::new(Cell::new(0));
+    let n = told.clone();
+    let _sub = vcx.update(|_, cx| cx.observe(&t, move |_, _| n.set(n.get() + 1)));
+    vcx.update(|_, cx| t.update(cx, |t, cx| { t.set_narrow(true, cx); t.set_narrow(true, cx); }));
+    vcx.run_until_parked();
+    assert_eq!(told.get(), 1);
 }

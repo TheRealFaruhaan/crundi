@@ -18,11 +18,12 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { totpNow } from '../../src/auth-password.js';
 import { driver, sleep } from './lib.mjs';
+import { virtualOnly } from './virtual.mjs';
 
 const [FRONT, ...only] = process.argv.slice(2);
 const PORT = Number(process.env.CRUNDI_TEST_PORT || 0), BIN = process.env.NATIVE_BIN;
 if (!FRONT || !PORT || !BIN) { console.error('usage: CRUNDI_TEST_PORT=… NATIVE_BIN=… node test/media-shots.mjs <front> [name …]'); process.exit(2); }
-if (!process.env.DISPLAY || process.env.DISPLAY === ':0') { console.error('Run under xvfb-run.'); process.exit(2); }
+virtualOnly();
 const seed = (await (await fetch(`${FRONT}/__shots`)).json()).session;
 const DIR = process.env.SHOTS_OUT || fileURLToPath(new URL('../screens/redesign-8/cloud/V/', import.meta.url));
 mkdirSync(DIR, { recursive: true });

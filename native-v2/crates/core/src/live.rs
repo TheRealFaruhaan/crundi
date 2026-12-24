@@ -270,6 +270,23 @@ pub fn backoff(n: u32) -> Duration { Duration::from_secs((1u64 << n.min(5)).min(
 /// the link's thread forever, FINDINGS T14).
 const CONNECT_WITHIN: Duration = Duration::from_secs(10);
 
+/// One TLS configuration for every socket of this client (5.4 step 5): a
+/// second connection to the server (Cru's voice socket beside /ws) resumes
+/// the first one's session from the configuration's own store instead of a
+/// whole new handshake (tungstenite's client_tls makes a new one each time).
+pub(crate) fn tls() -> Arc<rustls::ClientConfig> {
+    static TLS: std::sync::OnceLock<Arc<rustls::ClientConfig>> = std::sync::OnceLock::new();
+    TLS.get_or_init(|| {
+        let roots = rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+        let cfg = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+            .with_safe_default_protocol_versions()
+            .expect("the ring provider has the default TLS versions")
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+        Arc::new(cfg)
+    }).clone()
+}
+
 /// /ws's connect (and the voice socket's), the TCP connect and the handshake each bounded.
 pub(crate) fn connect(url: &str) -> Result<WebSocket<MaybeTlsStream<TcpStream>>, tungstenite::Error> {
     use std::net::ToSocketAddrs;
@@ -285,7 +302,7 @@ pub(crate) fn connect(url: &str) -> Result<WebSocket<MaybeTlsStream<TcpStream>>,
     tcp.set_read_timeout(Some(CONNECT_WITHIN))?;
     tcp.set_write_timeout(Some(CONNECT_WITHIN))?;
     let _ = tcp.set_nodelay(true);
-    match tungstenite::client_tls(url, tcp) {
+    match tungstenite::client_tls_with_config(url, tcp, None, Some(tungstenite::Connector::Rustls(tls()))) {
         Ok((ws, _)) => Ok(ws),
         Err(tungstenite::HandshakeError::Failure(e)) => Err(e),
         Err(tungstenite::HandshakeError::Interrupted(_)) => Err(tungstenite::Error::Io(std::io::Error::new(std::io::ErrorKind::TimedOut, "handshake timed out"))),
@@ -760,5 +777,13 @@ mod tests {
         // Silence, then the read slice, then a connect: well under the CR's 45 s.
         assert!(SILENT_FOR + READ_SLICE + Duration::from_secs(5) < Duration::from_secs(45));
         assert!(PING_EVERY * 2 <= SILENT_FOR);
+    }
+}
+
+#[cfg(test)]
+mod tls_tests {
+    #[test]
+    fn every_socket_shares_one_tls_configuration() {
+        assert!(std::sync::Arc::ptr_eq(&super::tls(), &super::tls()), "one configuration, so a second connection can resume the first's session");
     }
 }

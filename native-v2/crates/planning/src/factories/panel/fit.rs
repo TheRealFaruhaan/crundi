@@ -32,7 +32,14 @@ pub fn frame<V: Fits>(el: impl IntoElement, cx: &mut Context<V>) -> Div {
 
 fn measured<V: Fits>(v: &mut V, h: Pixels, cx: &mut Context<V>) {
     let f = v.fit();
-    if !f.cached { f.height = Some(h); return; }
+    if !f.cached {
+        let new = f.height.is_none();
+        f.height = Some(h);
+        // Measured for a change: placed cached at once, so its cache is filled now and not on
+        // whatever frame comes next (a clock beside it), which would draw it then.
+        if new { let me = cx.entity(); cx.defer(move |cx| me.update(cx, |_, cx| cx.notify())); }
+        return;
+    }
     if f.height.is_some_and(|was| (was - h).abs() <= px(0.5)) { return; }
     // Not the height it was placed at (its width changed, a box in it grew): measured again.
     f.height = None;

@@ -270,12 +270,13 @@ impl Details {
 fn media_strip(at: &At, id: &str, cx: &mut App) -> Entity<Strip> {
     let link = json!({ "type": "node", "nodeId": id });
     let strip = media::strip(link.clone(), cx);
+    let project = super::place::project_of(at, cx);
     let (at, id) = (at.downgrade(), id.to_string());
     strip.update(cx, |s, _| s.on_attach(move |_, cx| {
         let over = at.upgrade().filter(|at| detail_of(at, cx).is_some_and(|d| d.read(cx).sheet));
         let id = id.clone();
         let back = over.map(|at| { close_detail(&at, cx); Rc::new(move |window: &mut Window, cx: &mut App| open_detail(&at, &id, window, cx)) as crate::media::Back });
-        crate::media::open("Idea media", crate::media::Scope::linked(link.clone(), None), None, back, cx);
+        crate::media::open(&project, "Idea media", crate::media::Scope::linked(link.clone(), None), None, back, cx);
     }));
     strip
 }

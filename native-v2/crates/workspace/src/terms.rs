@@ -173,7 +173,8 @@ impl TermState {
     /// A picture's bytes to /api/clipboard/paste-image (in the open
     /// project); the path it was saved at goes to the terminal.
     pub fn paste_image(&mut self, bytes: Vec<u8>, cx: &mut Context<Self>) {
-        let project = crundi_shell::project(cx);
+        // (Its own project: a terminal of another project's panel saves there.)
+        let project = self.project.clone();
         if project.is_empty() { return; }
         use base64::Engine;
         let body = json!({ "project": project, "data": base64::engine::general_purpose::STANDARD.encode(&bytes) });
@@ -1003,7 +1004,7 @@ impl TermInput {
     /// Attach: the system's picker, then the file uploads.
     pub fn attach(&mut self, cx: &mut Context<Self>) {
         if self.up.busy { return; }
-        if crundi_shell::project(cx).is_empty() { return; }
+        if self.state.read(cx).project.is_empty() { return; }
         let me = cx.entity().downgrade();
         crundi_shell::run(cx, || crundi_core::driver::take_pick().or_else(|| rfd::FileDialog::new().pick_file()), move |p, cx| {
             let Some(path) = p else { return };
@@ -1022,7 +1023,7 @@ impl TermInput {
     /// "N files added"); otherwise each uploads. `upload_anyway`: as from
     /// another machine (the driver's).
     pub fn drop_files(&mut self, paths: Vec<std::path::PathBuf>, upload_anyway: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if paths.is_empty() || crundi_shell::project(cx).is_empty() { return; }
+        if paths.is_empty() || self.state.read(cx).project.is_empty() { return; }
         let local = crundi_shell::api(cx).is_some_and(|a| rules::is_local(a.base()));
         if local && !upload_anyway {
             let joined = paths.iter().map(|p| p.to_string_lossy().to_string()).collect::<Vec<_>>().join(" ");
@@ -1039,7 +1040,7 @@ impl TermInput {
         let me = cx.entity().downgrade();
         move |item, window, cx| {
             let Some(t) = me.upgrade() else { return false };
-            if crundi_shell::project(cx).is_empty() { return false; }
+            if t.read(cx).state.read(cx).project.is_empty() { return false; }
             if let Some(img) = clip_image(item) { t.update(cx, |t, cx| t.upload("image.png".into(), img, cx)); return true; }
             if item.text().is_none_or(|x| x.is_empty()) {
                 let paths: Vec<String> = item.entries().iter().filter_map(|e| if let ClipboardEntry::ExternalPaths(p) = e { Some(p.paths().iter().map(|x| x.to_string_lossy().to_string()).collect::<Vec<_>>()) } else { None }).flatten().collect();
@@ -1052,7 +1053,7 @@ impl TermInput {
     /// An upload to /api/attachments/upload in the project (the strip shows
     /// its progress), its path into the box, "Attached: <name>".
     pub fn upload(&mut self, name: String, bytes: Vec<u8>, cx: &mut Context<Self>) {
-        let project = crundi_shell::project(cx);
+        let project = self.state.read(cx).project.clone();
         if project.is_empty() { return; }
         let me = cx.entity().downgrade();
         let Some(api) = crundi_shell::api(cx) else { return };

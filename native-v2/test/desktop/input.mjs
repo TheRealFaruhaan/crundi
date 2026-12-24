@@ -25,7 +25,7 @@ async function pages() {
 <textarea id=t style="position:absolute;left:20px;top:80px;width:300px;height:60px"></textarea>
 <p id=s style="position:absolute;left:20px;top:160px;margin:0">Selectable words here</p>
 <img id=i src="/pic.png" width=40 height=40 style="position:absolute;left:20px;top:200px">
-<div id=pz contenteditable style="position:absolute;left:400px;top:20px;width:200px;height:60px;border:1px solid #888"></div>
+<div id=pz contenteditable style="position:absolute;left:80px;top:200px;width:200px;height:40px;border:1px solid #888"></div>
 <script>window.log=[];document.addEventListener('paste',function(e){var d=e.clipboardData;window.log.push({t:'paste',text:d.getData('text/plain'),files:Array.from(d.files).map(function(f){return f.type+':'+f.size})});if(e.target&&e.target.id==='pz'&&d.files.length){e.preventDefault();e.target.textContent='image '+d.files[0].type;}});
 document.addEventListener('copy',function(e){window.log.push({t:'copy'})});</script>`);
     if (req.url.startsWith('/pic.png')) {
@@ -108,7 +108,9 @@ export async function run(T, t) {
 
   // An image as a file: the page's own paste handler takes it.
   await T.act('clipboard-set-image');
-  await press(500, 50);
+  // (On the box where the page has it: the drawer may be narrower than the page's fields' row.)
+  const box = JSON.parse(await ev(tab, "JSON.stringify(document.getElementById('pz').getBoundingClientRect())") || '{}');
+  await press(Math.round(box.x + box.width / 2), Math.round(box.y + box.height / 2));
   await T.key('v', ['ctrl']);
   await t.sleep(800);
   const pz = await ev(tab, "document.getElementById('pz').textContent");

@@ -80,7 +80,9 @@ pub fn view(this: &mut CruScreen, window: &mut Window, cx: &mut Context<CruScree
         if muted { T::kid_mute_on() } else { T::white() }, if muted { T::kid_mute_on_fg() } else { T::kid_button() }, Some(flat.clone()))
         .tooltip(w::tooltip(if muted { "Turn the microphone back on" } else { "Mute the microphone" }))
         .on_click(|_, _, _| cru_kid::mute());
-    this.next_frame(window, cx);
+    // Moving only through the one gate (cru_field::moving): his voice, she thinks or speaks.
+    let gate = crate::cru_field::Gate { shown: !crate::ctx::hidden(), still: cx.reduce_motion(), phase: &phase, speaking: phase == "speak", mic: level, lvl: level, ..Default::default() };
+    if crate::cru_field::moving(&gate) { this.next_frame(window, cx); }
     // The keyboard button (.cv-ov.kid .cv-kbb): white with the indigo icon, indigo while on.
     let kb = c.keyboard;
     let kbb = w::round_solid("kid-kb", IconName::Keyboard, T::KID_BTN, T::KID_BTN_ICON, if kb { T::kid_button() } else { T::white() }, if kb { T::white() } else { T::kid_button() }, Some(flat))

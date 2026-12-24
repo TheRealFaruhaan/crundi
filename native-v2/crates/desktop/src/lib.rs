@@ -28,6 +28,7 @@ mod browsers;
 mod ctx;
 mod cru;
 mod cru_blocks;
+mod cru_bar;
 mod cru_field;
 mod cru_frame;
 mod cru_kid;
@@ -229,6 +230,8 @@ pub fn init(cx: &mut App) {
                 // Cru's settings changed (5.4 step 4: the last known, for an opening that never waits).
                 Event::Server(t, _) if t == "voice-settings" => cru::keep_settings(),
                 // Cru's unread messages (C15): the dot, read only when her chat view shows them.
+                // A step of the turn she is answering (C10, capability cru-workings): her Workings row moves on.
+                Event::Server(t, v) if t == "voice-step" => cru::step_event(v),
                 Event::Server(t, v) if t == "voice-unread" => cru::set_unread(v.get("count").and_then(|n| n.as_i64()).unwrap_or(0)),
                 Event::Server(t, v) | Event::Ws(t, v) if t == "voice-kid" => cru_kid::state(v),
                 // The PC lock: the event stream's state, the desktop socket's { lock }.
@@ -499,6 +502,8 @@ fn refresh(cx: &mut App) {
 
 fn signed_in(s: &Stores, cx: &mut App) {
     let base = s.session.read(cx).server.clone();
+    // The token refreshed ahead, never on the way to a socket (Cru's wake, 5.4).
+    if let Some(api) = s.session.read(cx).api.as_ref() { api.keep_fresh(); }
     let local = base.contains("://localhost") || base.contains("://127.0.0.1") || base.contains("://[::1]");
     web::net::set_local(local);
     // A frame's https or loopback page carries the server's origin as its referrer.
@@ -679,6 +684,7 @@ fn test_ui(name: &str, args: &[String]) -> Option<Value> {
         "cru-keyboard" => { cru::set_keyboard(a(0) != "false"); ok() }
         "cru-send" => { cru::utter(&a(0), true); ok() }
         "cru-utter" => { cru::utter(&a(0), false); ok() }
+        "cru-type" => { cru::utter(&a(0), true); ok() }
         "cru-cancel" => { cru::cancel_words(); ok() }
         "cru-drop" => { cru::drop_live(&a(0)); ok() }
         "cru-menu" => { cru::menu_pick(&a(0)); ok() }
@@ -687,10 +693,22 @@ fn test_ui(name: &str, args: &[String]) -> Option<Value> {
         "cru-hear" => { cru::test_hear(&a(0)); ok() }
         // The owner's "Hey Cru" heard; a message for him, as /ws's voice-report and her socket's report bring it (5.2).
         "wake-heard" => { wake::test_heard(); ok() }
+        // Any message as her voice socket brings it (update, screen, game-command, kid, say, report…).
+        "cru-event" => { cru::test_event(&a(0)); ok() }
         "cru-report" => { cru::report(&serde_json::from_str(&a(0)).unwrap_or_default()); ok() }
         // A state as the microphone and the server would bring it (the blocked notice cleared).
         "cru-state" => { cru::test_state(&a(0)); ok() }
         "cru-mic" => { cru::mic(); ok() }
+        // A step of the turn under way, as the event stream's voice-step brings it; a Workings row opened or folded.
+        "cru-step" => { cru::step_event(&serde_json::from_str(&a(0)).unwrap_or_default()); ok() }
+        "cru-workings" => { cru::toggle_workings(&a(0)); ok() }
+        // A step of a Workings row opened ("<key>:<i>"); Stop listening; her Details unfolded.
+        "cru-step-open" => { cru::toggle_step(&a(0)); ok() }
+        "cru-sleep" => { cru::stop_listening(); ok() }
+        "cru-details" => { cru::detail_toggle(); ok() }
+        "cru-reset" => { cru::test_reset(); ok() }
+        // The field held still at "level,spin" for a picture (as the web's test page), or let go ("").
+        "cru-freeze" => { let v: Vec<f32> = a(0).split(',').filter_map(|x| x.trim().parse().ok()).collect(); crate::cru_field::freeze((v.len() == 2).then(|| (v[0], v[1]))); cru::render(); ok() }
         "cru-attach" => { cru::attach(); ok() }
         // A reference dropped on Cru (a card, a row…), a chip taken off, and a show_in_crundi move for this window.
         "cru-ref" => { cru::add_ref(&a(0)); ok() }
@@ -740,8 +758,6 @@ fn test_ui(name: &str, args: &[String]) -> Option<Value> {
         "power" => Some(json!({ "ok": true, "onBattery": wake::read_power(), "locked": wake::read_locked() })),
         "rdp-status" => Some(rpa::status()),
         "rdp-setup" => Some(rpa::setup()),
-        // Cru's live screen: an event as the voice socket brings it ({type: "screen", screen}).
-        "cru-event" => { if let Ok(v) = serde_json::from_str::<Value>(&a(0)) { cru_screen::event(&v); } ok() }
         "cru-screen-close" => { cru_screen::close_screen(); ok() }
         "cru-screen-full" => { cru_screen::full_view(); ok() }
         "cru-screen-normal" => { cru_screen::normal_view(); ok() }

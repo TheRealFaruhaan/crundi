@@ -730,7 +730,8 @@ impl T {
     pub const SLASH_MAX: Pixels = px(240.);
     /// The composer's field at its least (`.cc-input`, min-height 36: one line of 13/1.5 and room).
     pub const COMPOSER_TEXT_MIN: Pixels = px(36.);
-    pub const DRAWER_W: Pixels = px(560.);
+    /// The browser drawer's width (DS › Side panels: "browser drawer (480 default)"; the web's DEFAULT_W).
+    pub const DRAWER_W: Pixels = px(480.);
     pub const DRAWER_MIN: Pixels = px(320.);
     pub const DRAWER_RESERVE: Pixels = px(420.);
     pub const DIVIDER: Pixels = px(5.);
@@ -1242,6 +1243,41 @@ impl T {
     pub const INBOX_MSG_W: Pixels = px(760.);
     pub const INBOX_PIC_H: Pixels = px(240.);
     pub const INBOX_TINT: f32 = 0.3;
+    /// Cru as the design system draws her (src/design-system/cru.css; redesign-8-3.md 6). Floating: 10 in from
+    /// the left, 52 down, 400 x min(600, 100vh - 60); 580 x 760 with a live screen; Full view min(1000, 100vw - 20).
+    pub const CRV_FLOAT_X: Pixels = px(10.);
+    pub const CRV_FLOAT_Y: Pixels = px(52.);
+    pub const CRV_ROOM_Y: Pixels = px(60.);
+    pub const CRV_ROOM_X: Pixels = px(20.);
+    pub const CRV_W: Pixels = px(400.);
+    pub const CRV_H: Pixels = px(600.);
+    pub const CRV_W_SCR: Pixels = px(580.);
+    pub const CRV_H_SCR: Pixels = px(760.);
+    pub const CRV_W_FULL: Pixels = px(1000.);
+    /// The header (48; 12 16 0 16): the mark 20, "Cru" 13/500, the state's dot 6 and word 12 `t2`.
+    pub const CRV_HEAD_H: Pixels = px(48.);
+    pub const CRV_MARK: Pixels = px(20.);
+    /// The field's least height; in the chat view under a live screen it is not there.
+    pub const CRV_FIELD_MIN: Pixels = px(220.);
+    /// The disc's head; a cell (28 x 20, radius 6, mono 10).
+    pub const CRU_DISC_MARK: Pixels = px(48.);
+    pub const CRU_CELL_W: Pixels = px(28.);
+    pub const CRU_CELL_H: Pixels = px(20.);
+    pub const CRV_CELL_R: Pixels = px(6.);
+    pub const CRU_CELL_TEXT: Pixels = px(10.);
+    /// The mic: 56 round, its icon 22, two soft rings 6 and 12 out.
+    pub const CRV_MIC: Pixels = px(56.);
+    pub const CRV_MIC_ICON: Pixels = px(22.);
+    pub const CRV_MIC_R1: Pixels = px(6.);
+    pub const CRV_MIC_R2: Pixels = px(12.);
+    /// The words: at most 40% of Cru's height; the reply 16 at 1.5, four lines.
+    pub const CRV_WORDS_SHARE: f32 = 0.4;
+    pub const CRV_REPLY: Pixels = px(16.);
+    pub const CRV_REPLY_LINES: usize = 4;
+    /// Hold the mic: 350 ms to hold, 80 px away to cancel, sent 700 ms after the last sound.
+    pub const CRV_HOLD_MS: u64 = 350;
+    pub const CRV_SLIDE: Pixels = px(80.);
+    pub const CRV_HOLD_SEND_MS: u64 = 700;
     /// Cru's screen (crundi-voice.js .cv-ov on a wide window): 400 by 600
     /// under the top bar's mark, 580 by 760 with Cru's live screen up; the
     /// room it leaves under the window (100vh - 70); the field's least height.
@@ -1262,6 +1298,8 @@ impl T {
     pub const CRU_BUBBLE_R: Pixels = px(16.);
     /// A card in a reply (.cv-card): 560px at most, 14px corners.
     pub const CRU_CARD_MAX_W: Pixels = px(560.);
+    /// A card table's measure: about one character of 13px text, for a column as wide as its words.
+    pub const CRU_TABLE_CH: Pixels = px(8.);
     pub const CRU_CARD_R: Pixels = px(14.);
     pub const CRU_BUBBLE_TAIL: Pixels = px(5.);
     pub const CRU_SAY_ROOM: Pixels = px(40.);
