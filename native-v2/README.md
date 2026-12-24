@@ -29,3 +29,29 @@ each in a capped group (`tools/pc-run.sh`), against
 bare server's `claude` is the owner's own CLI, and its chats would run real
 turns on the owner's account (F142); see `test/lib.mjs`. The same for
 `tools/measure-pc.mjs`.
+
+## Web pages: their textures and the GPU path
+
+Every web page (the drawer, chats' frames, panels, Cru's screen) draws from
+a texture of its own (`vendor/gpui/PATCH.md` (h)), which the browser host
+fills in one of two ways (`docs/build/redesign-8-gpu.md`):
+
+- **The CPU path**, what everybody gets: Chromium composites in software
+  into a view's two shared halves, and only the changed rectangles are
+  written into the texture.
+- **The GPU path**: Chromium draws on the GPU, the host copies each frame on
+  the GPU into one of the view's three slots, and the app copies the slot
+  into the page's texture; nothing goes through the processor. Linux by
+  dma-bufs (Vulkan, X11 or Xwayland only), Windows by NT handles
+  (Direct3D 11), macOS by IOSurfaces and a mach port (Metal). A check at the
+  host's start (one picture made, shared, copied and read back) decides
+  whether it works on this machine, and anything that fails later falls
+  back without reloading a page.
+
+`CRUNDI_BROWSER_GPU=1` asks for the GPU path, `0` for the CPU path; unset,
+it is on on Windows and off on Linux and macOS. On Linux it was measured
+(`perf/pages-2026-12-24.md`): at 1920x1080 it costs the processor far less
+for a canvas, a video or a scrolled text, but at the drawer's size a video
+costs more and a key shows about 6 ms later, so it stays off there until
+that is decided. macOS stays off until somebody with a Mac has seen it draw
+(O5). The mode and its reason are in the driver's `browserHost.gpu`.

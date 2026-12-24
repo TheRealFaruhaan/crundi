@@ -397,6 +397,15 @@ inside theirs.
   every clean leaf (scene, hitboxes, element states, text layouts) and
   presenting it all; keeping the dirty leaves small (the tail, a block per
   element, the map's paint) is what is left to us without a fork.
+- **Web pages** (PATCH.md (h), docs/build/redesign-8-gpu.md): a page
+  is not painted primitive by primitive. Each view of the browser host has
+  a texture of its own per window, and the page element draws it as one
+  sprite, so a page costs a frame the same whatever it shows, and a page
+  that did not change is replayed like any clean view. What changes is
+  only the texture: the changed rectangles written from the host's
+  segment (the CPU path) or a slot copied into it on the GPU (the GPU
+  path). A frame notifies only the view that drew the page; a still or
+  hidden page sends no frame, so nothing is drawn for it.
 - **Wide clips** (PATCH.md (e), F213, F247): a clip that things move
   under (a scroll, a pan) whose views draw what they hold whatever is in
   view is a wide clip (`.wide_clip(margin)` on the element with the
