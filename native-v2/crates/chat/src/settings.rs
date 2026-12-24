@@ -7,7 +7,7 @@
 //! refused, the row goes back and says why under it. Every unavailable state
 //! keeps the row and names the reason. Changes made elsewhere (another client,
 //! a chat's model menu) arrive as the `chat-defaults` and
-//! `claude-autocompact` events. Drawn by Settings through its "new-chats"
+//! `claude-autocompact` events. Drawn by Settings through its "chats"
 //! slot (Desktop registers `part`, as the chat crate does not know Settings).
 
 use crate::composer::menus;
@@ -302,10 +302,10 @@ impl NewChats {
                 card.into_any_element()
             }
         };
-        div().flex().flex_col().gap(T::SP_8)
+        div().flex().flex_col().gap(T::S_2)
             .child(w::sect("nc-ac-sect", "Auto-compact"))
             .child(body)
-            .child(div().text_size(T::TEXT_12).text_color(T::text_muted()).child("How full the context gets before Claude Code compacts it. Kept in Claude Code\u{2019}s own settings: every chat and terminal of that model uses it, and a running chat can change it at once in its model menu."))
+            .child(div().text_size(T::TX_META).line_height(relative(T::LH)).text_color(T::t2()).child("How full the context gets before Claude Code compacts it. Kept in Claude Code\u{2019}s own settings: every chat and terminal of that model uses it, and a running chat can change it at once in its model menu."))
             .into_any_element()
     }
 
@@ -337,7 +337,7 @@ impl Render for NewChats {
         };
         let card = self.defaults_card(own, cx);
         let models = if own { Some(self.models_part(cx)) } else { None };
-        div().id("new-chats").flex().flex_col().gap(T::SP_12)
+        div().id("new-chats").flex().flex_col().gap(T::S_3)
             .children(lost)
             .children(card)
             .children(models)
