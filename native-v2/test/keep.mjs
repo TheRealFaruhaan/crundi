@@ -32,12 +32,17 @@ t.check('the chat left is held, hidden', held(away, chat)?.shown === false, away
 t.check('its pane is not on this workbench', !away?.panes?.includes(`live:${chat}`), away?.panes);
 
 // A message to it while away: the hidden store follows (its batches) and cuts no rows.
+const r0 = (await T.state()).renders || {};
 const sent = await T.api.http('POST', `/api/ui-sessions/${chat}/send`, { text: 'Reply with the word two.' });
 t.check('a message sent to it from elsewhere', sent.status < 300, sent.body);
 const followed = await T.until('the hidden chat follows its stream', (s) => (held(s, chat)?.batches ?? 0) > before.batches && held(s, chat)?.shown === false, 60000);
 // (Its reply streams in: some seconds for the stub's.)
 await t.sleep(4000);
 const hidden = held(await T.state(), chat);
+const r1 = (await T.state()).renders || {};
+// (Only a chat pane draws these: none is on this project's workbench.)
+const drew = ['log', 'composer'].filter((k) => (r1[k] ?? 0) !== (r0[k] ?? 0));
+t.check('silent while hidden: its log and composer draw nothing', drew.length === 0, { drew, r0: { log: r0.log, composer: r0.composer }, r1: { log: r1.log, composer: r1.composer } });
 t.check('no rows cut while hidden', hidden?.rows === before.rows, { before, hidden, followed: held(followed ?? {}, chat) });
 
 // Back: the same store (its batches went on, never from 1), shown, what came cut once, its pane placed again.
