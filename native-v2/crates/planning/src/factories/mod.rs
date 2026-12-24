@@ -54,6 +54,7 @@ mod cp_head;
 mod journal;
 mod panel;
 mod cards;
+mod run_store;
 mod run_tree;
 mod canvas;
 #[cfg(test)]
