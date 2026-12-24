@@ -30,84 +30,88 @@ mod idea_el;
 mod keys;
 mod layout;
 mod map;
+mod place;
 mod save;
+mod sizes;
 mod store;
 pub(crate) mod tree;
 #[cfg(test)]
 pub(crate) mod testkit;
 #[cfg(test)]
 mod review_tests;
+#[cfg(test)]
+mod walk_tests;
 
 use bar::*;
-use crate::util::{after, in_window};
 use crundi_core::live::Event;
 use crundi_shell::Stores;
+use crundi_workbench as wb;
 use details::*;
 use dialogs::*;
 use drag::*;
 pub use driver::{state, test_ui};
 use edit::*;
 use gpui::*;
-use help::{h_act, h_toggle, help_sheet, open_help};
+use help::open_help;
 use keys::*;
 use layout::*;
 use map::*;
+use place::*;
 use save::Kept;
-pub use store::reload;
+use std::rc::Rc;
 use store::*;
 use tree::Node;
 
-/// At start: the store, the map's keys, the workbench pane kind (panel:mindmap).
+/// The workbench's pane kind.
+const PANEL: &str = "panel:mindmap";
+
+/// At start: the ideas' one copy, the map's keys, the workbench's pane.
 pub fn init(cx: &mut App) {
-    let m = cx.new(|cx| M { state: "loading".into(), zoom: 1.0, pan: Some(cx.new(|_| Pan::default())), ..Default::default() });
-    cx.set_global(Handle(m));
+    let d = cx.new(|_| Data::default());
+    cx.set_global(Handle(d));
     cx.bind_keys([KeyBinding::new("tab", MapTab, Some(MAP_CONTEXT)), KeyBinding::new("shift-tab", MapBackTab, Some(MAP_CONTEXT))]);
-    crundi_workbench::register_kind(cx, crundi_workbench::PaneKind {
-        prefix: "panel:mindmap",
+    wb::register_kind(cx, wb::PaneKind {
+        prefix: PANEL,
         chat: false,
-        make: std::rc::Rc::new(|_, _, window, cx| {
-            let host = host(true, window, cx);
+        make: Rc::new(|_, _, window, cx| {
+            // (The panel is its project's for as long as it lives.)
+            let project = crundi_shell::project(cx);
+            let host = Host::new(make(Some(project), window, cx), cx);
             // The map again as the pane opens, as the tab's (its events are
             // let go while it is not on show; a pane opened on the
             // workbench changes no tab, F260).
             load(cx);
-            crundi_workbench::PaneParts {
-                body: std::rc::Rc::new(move |cx| host.body(cx)),
-                info: std::rc::Rc::new(|_| crundi_workbench::HeadInfo { title: "Mindmap".into(), long: String::new(), state: "idle".into() }),
+            wb::PaneParts {
+                body: Rc::new(move |cx| host.body(cx)),
+                info: Rc::new(|_| wb::HeadInfo { title: "Mindmap".into(), long: String::new(), state: "idle".into() }),
                 watch: Box::new(|_| vec![]),
             }
         }),
         close: None,
         zoom: None,
     });
-    // The pane's head as the web's headHtmlPanel: its icon, "?" (the
-    // shortcuts), Refresh.
-    crundi_workbench::register_head(cx, "panel:mindmap", crundi_workbench::KindHead::new().icon(crundi_theme::IconName::Network)
-        .button(crundi_workbench::HeadButton::text("mm-help", "?", "Mindmap shortcuts"))
-        .button(crundi_workbench::HeadButton::icon("refresh", crundi_theme::IconName::RefreshCw, "Refresh"))
+    wb::register_head(cx, PANEL, wb::KindHead::new().icon(crundi_theme::IconName::Network)
+        .button(wb::HeadButton::text("mm-help", "?", "Mindmap shortcuts"))
+        .button(wb::HeadButton::icon("refresh", crundi_theme::IconName::RefreshCw, "Refresh"))
         .on_action(|_, action, window, cx| match action { "mm-help" => open_help(window, cx), "refresh" => load(cx), _ => {} }));
-}
-
-/// A place the map shows (the tab, a pane): its views; loads the map the
-/// first time it shows (a pane restored with the layout).
-fn host(embedded: bool, window: &mut Window, cx: &mut App) -> Host {
-    ensure(window, cx);
-    let signed_in = crundi_shell::stores(cx).session.read(cx).signed_in();
-    if with(cx, |s| !s.loaded && s.load_gen == 0 && s.state == "loading") && signed_in { load(cx); }
-    Host::new(embedded, window, cx)
 }
 
 /// The Mindmap tab's view (layout: its body places the cached parts).
 pub fn tab(_: &Stores, window: &mut Window, cx: &mut App) -> AnyView {
-    let h = host(false, window, cx);
+    let at = tab_place(window, cx);
+    shown(&at, window, cx);
     load(cx);
+    let h = Host::new(at, cx);
     cx.new(|_| Tab(h)).into()
 }
 
 /// Whether the map is on show: its tab, or a pane on the workbench.
-fn visible(cx: &mut App) -> bool {
-    let tab = crate::util::current_tab(cx);
-    tab == "mindmap" || (tab == "workbench" && crate::util::pane_shown(cx, "panel:mindmap"))
+fn visible(cx: &mut App) -> bool { crate::util::current_tab(cx) == "mindmap" || places(cx).iter().any(|at| on_show(at, cx)) }
+
+/// Back on its tab, or its panel: what changed meanwhile, and the map again.
+pub fn reload(cx: &mut App) {
+    for at in places(cx) { if on_show(&at, cx) { soon(&at, cx, shown); } }
+    load(cx);
 }
 
 pub fn on_batch(_: &Stores, batch: &[Event], cx: &mut App) {
@@ -115,76 +119,55 @@ pub fn on_batch(_: &Stores, batch: &[Event], cx: &mut App) {
     if again && visible(cx) { load(cx); }
 }
 
-pub fn on_project(_: &Stores, _alias: &str, cx: &mut App) {
-    if with(cx, |s| s.loaded) { in_window(cx, render); }
-}
+/// The open project changed: what a place shows of the projects' names.
+pub fn on_project(_: &Stores, _alias: &str, cx: &mut App) { if of(cx, |d| d.loaded) { change(cx, |_| ()); } }
 
 /// Signed in: what this person typed before a sign-in that ended comes
 /// back, and is sent once the map has loaded (B7).
-pub fn on_signed_in(_: &Stores, cx: &mut App) {
-    let me = owner(cx).unwrap_or_default();
-    let back = with(cx, |s| { s.me = me.clone(); s.held.remove(&me) });
-    if let Some(h) = back {
-        with(cx, |s| { s.nodes = h.ideas; s.kept = h.kept; s.send_held = true; });
-        load(cx);
-        return;
-    }
-    if visible(cx) { load(cx); }
-}
+pub fn on_signed_in(_: &Stores, cx: &mut App) { if !signed_in(cx) && visible(cx) { load(cx); } }
 
 pub fn on_signed_out(_: &Stores, cx: &mut App) {
-    with(cx, |s| {
-        // What the server has not taken stays with the person who typed it:
-        // the new ideas (the one on its way too) and the words over ideas it
-        // has (refused, or still on their way).
-        if !s.me.is_empty() {
-            let mut ideas: Vec<Node> = s.nodes.iter().filter(|n| n.pending).cloned().collect();
-            for n in &mut ideas { if n.unsaved.is_empty() { n.unsaved = SIGNED_OUT.into(); } }
-            let mut kept = std::mem::take(&mut s.kept);
-            for (id, newest) in std::mem::take(&mut s.text_busy) {
-                let text = newest.or_else(|| s.nodes.iter().find(|n| n.id == id).map(|n| n.text.clone()));
-                if let Some(text) = text { kept.insert(id, Kept { text, why: SIGNED_OUT.into() }); }
-            }
-            if !ideas.is_empty() || !kept.is_empty() { let me = std::mem::take(&mut s.me); s.held.insert(me, Held { ideas, kept }); }
-        }
-        s.me.clear(); s.text_busy.clear(); s.flying = None; s.send_held = false;
-        s.nodes.clear(); s.loaded = false; s.draft = None; s.edit = None; s.sel.clear(); s.anchor.clear(); s.drop = None; s.target = None;
-        s.queue.clear(); s.kept.clear(); s.sent.clear(); s.saving = 0; s.busy = false; s.detail = None; s.heights.clear(); s.zoom_init = false; s.pics.clear();
-        s.state = "loading".into(); s.d_open = false; s.l_open = false; s.h_shown = false; s.load_gen = 0;
-        s.draft_on = false; s.edit_on = false; s.hover = None; s.ring_on = false; s.drag_id.clear(); s.rows.clear(); s.press = None;
-    });
-    redraw(cx);
+    for at in places(cx) { forget_place(&at, cx); }
+    signed_out(cx);
 }
 
-/// Is the idea on this project's mind map? None: not loaded yet. Added by
-/// Desktop (Cru's show_in_crundi, F150).
-pub fn has_node(id: &str, cx: &mut App) -> Option<bool> { with(cx, |s| s.loaded.then(|| s.nodes.iter().any(|n| n.id == id))) }
+/// Is the idea on the mind map? None: not loaded yet. (Cru's
+/// show_in_crundi, F150.)
+pub fn has_node(id: &str, cx: &mut App) -> Option<bool> { of(cx, |d| d.loaded.then(|| d.nodes.iter().any(|n| n.id == id))) }
 
-/// Show an idea: unfold what hides it, put the ring on it and flash it;
-/// `open` opens its details too. For the Media "jump to source".
+/// Show an idea: unfold what hides it, choose it, bring it into view and
+/// flash it; `open` opens its details too. For the Media "jump to source".
 pub fn flash_node(id: &str, open: bool, window: &mut Window, cx: &mut App) {
-    let id = id.to_string();
-    let go = move |window: &mut Window, cx: &mut App| {
-        with(cx, |s| {
-            let mut cur = s.nodes.iter().find(|n| n.id == id).and_then(|n| n.parent.clone());
-            let mut hops = 0;
-            while let Some(p) = cur { s.collapsed.remove(&p); hops += 1; if hops > s.nodes.len() { break; } cur = s.nodes.iter().find(|n| n.id == p).and_then(|n| n.parent.clone()); }
-        });
-        let g_ = with(cx, |s| { s.flash = id.clone(); s.flash_gen += 1; s.flash_gen });
-        render(window, cx);
-        if with(cx, |s| s.lay.get(&id).is_some()) { select(&id, true, window, cx); }
-        after(cx, 2400, move |window, cx| { if with(cx, |s| s.flash_gen == g_) { with(cx, |s| s.flash.clear()); render(window, cx); } });
-        if open { open_detail(&id, window, cx); }
-    };
-    if with(cx, |s| s.loaded) { go(window, cx); } else {
+    if !of(cx, |d| d.loaded) {
         crate::util::show_tab(cx, "mindmap");
-        after(cx, 600, go);
+        let (at, id) = (tab_place(window, cx), id.to_string());
+        after(&at, cx, 600, move |at, window, cx| flash_at(at, &id, open, window, cx));
+        return;
     }
+    let at = front(window, cx);
+    flash_at(&at, id, open, window, cx);
+}
+
+fn flash_at(at: &At, id: &str, open: bool, window: &mut Window, cx: &mut App) {
+    if node(id, cx).is_none() { return; }
+    let mine = with(at, cx, |s| {
+        let up: Vec<String> = std::iter::successors(s.d.nodes.iter().find(|n| n.id == id), |n| s.d.nodes.iter().find(|x| Some(&x.id) == n.parent.as_ref())).skip(1).take(s.d.nodes.len()).map(|n| n.id.clone()).collect();
+        for p in up { s.m.collapsed.remove(&p); }
+        // Of a hidden project, or finished: all are shown again.
+        if !tree::shown(&s.d.nodes, &s.m.hide).contains(id) { s.m.hide = Default::default(); }
+        s.m.flash = id.to_string();
+        s.m.flash_gen += 1;
+        s.m.flash_gen
+    });
+    render_still(at, window, cx);
+    select(at, id, true, window, cx);
+    after(at, cx, 2400, move |at, _, cx| if at.read(cx).flash_gen == mine { at.update(cx, |m, _| m.flash.clear()); marked(at, cx); });
+    if open { open_detail(at, id, window, cx); }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{d_act, draft_commit, end_draft, ensure, finish_edit, init, load, open_detail, set_area, start_draft, start_edit, state, testkit, with};
+    use super::{front, init, load, of, review_tests::{d_act, draft_commit, end_draft, finish_edit, open_detail, start_draft, start_edit, write, Area}, state, testkit};
     use gpui::{App, TestAppContext, VisualTestContext, Window};
     use serde_json::{json, Value};
     use std::sync::{atomic::{AtomicBool, Ordering}, Arc, Mutex};
@@ -217,7 +200,7 @@ mod tests {
     }
     fn open<'a>(cx: &'a mut TestAppContext, f: &testkit::Fake) -> &'a mut VisualTestContext {
         let cx = testkit::window(cx, f);
-        cx.update(|window, cx| { init(cx); ensure(window, cx); load(cx); });
+        cx.update(|window, cx| { init(cx); crundi_shell::stores(cx).nav.update(cx, |n, cx| n.show_tab("mindmap", cx)); front(window, cx); load(cx); });
         cx.run_until_parked();
         cx
     }
@@ -230,11 +213,6 @@ mod tests {
         nodes.iter().map(|n| (words(&n["id"]), words(&n["parent"]), n["unsaved"].as_str().unwrap_or("").to_string())).collect()
     }
     fn is(a: &str, b: &str, c: &str) -> (String, String, String) { (a.into(), b.into(), c.into()) }
-    fn write(area: fn(&super::Ui) -> &gpui::Entity<crundi_widgets::TextareaState>, text: &str, window: &mut Window, cx: &mut App) {
-        let e = with(cx, |s| s.ui.as_ref().map(|u| area(u).clone()));
-        set_area(e, text, window, cx);
-    }
-
     // H10
     #[gpui::test]
     fn a_refused_idea_stays_with_everything_under_it(cx: &mut TestAppContext) {
@@ -242,9 +220,9 @@ mod tests {
         let cx = open(cx, &f);
         at(cx, |window, cx| {
             start_draft(Some("trip".into()), None, window, cx);
-            write(|u| &u.draft, "Flights", window, cx);
+            write(Area::Draft, "Flights", window, cx);
             draft_commit("nested", window, cx);
-            write(|u| &u.draft, "Window seat", window, cx);
+            write(Area::Draft, "Window seat", window, cx);
             draft_commit("next", window, cx);
             end_draft(window, cx);
         });
@@ -258,17 +236,17 @@ mod tests {
         // Written again, all of them are sent, the parent first.
         no.store(false, Ordering::SeqCst);
         let id = with_id("Flights", cx);
-        at(cx, |window, cx| { start_edit(&id, window, cx); write(|u| &u.edit, "Flights, both ways", window, cx); finish_edit(true, window, cx); });
+        at(cx, |window, cx| { start_edit(&id, window, cx); write(Area::Edit, "Flights, both ways", window, cx); finish_edit(true, window, cx); });
         assert_eq!(sorted(ideas(cx)), sorted(vec![is("Trip", "", ""), is("Flights, both ways", "Trip", ""), is("Window seat", "Flights, both ways", "")]));
     }
-    fn with_id(text: &str, cx: &mut VisualTestContext) -> String { cx.update(|_, cx| with(cx, |s| s.nodes.iter().find(|n| n.text == text).map(|n| n.id.clone()))).unwrap_or_default() }
+    fn with_id(text: &str, cx: &mut VisualTestContext) -> String { cx.update(|_, cx| of(cx, |d| d.nodes.iter().find(|n| n.text == text).map(|n| n.id.clone()))).unwrap_or_default() }
 
     // H10
     #[gpui::test]
     fn a_refused_edit_is_kept(cx: &mut TestAppContext) {
         let (f, no) = server();
         let cx = open(cx, &f);
-        at(cx, |window, cx| { start_edit("trip", window, cx); write(|u| &u.edit, "Trip to Rome", window, cx); finish_edit(true, window, cx); });
+        at(cx, |window, cx| { start_edit("trip", window, cx); write(Area::Edit, "Trip to Rome", window, cx); finish_edit(true, window, cx); });
         assert_eq!(ideas(cx), [is("Trip to Rome", "", "The disk is full")]);
         at(cx, |_, cx| load(cx));
         assert_eq!(ideas(cx), [is("Trip to Rome", "", "The disk is full")], "a load does not take it away");
@@ -278,27 +256,29 @@ mod tests {
         assert_eq!(ideas(cx), [is("Trip to Rome", "", "")]);
         // Thrown away, the idea reads as the server has it.
         no.store(true, Ordering::SeqCst);
-        at(cx, |window, cx| { start_edit("trip", window, cx); write(|u| &u.edit, "Trip to Oslo", window, cx); finish_edit(true, window, cx); });
+        at(cx, |window, cx| { start_edit("trip", window, cx); write(Area::Edit, "Trip to Oslo", window, cx); finish_edit(true, window, cx); });
         at(cx, |window, cx| { start_edit("trip", window, cx); finish_edit(false, window, cx); });
         assert_eq!(ideas(cx), [is("Trip to Rome", "", "")]);
     }
 
     // H10
     #[gpui::test]
-    fn details_close_only_when_the_save_was_accepted(cx: &mut TestAppContext) {
+    fn the_editor_closes_only_when_the_save_was_accepted(cx: &mut TestAppContext) {
         let (f, no) = server();
         let cx = open(cx, &f);
         at(cx, |window, cx| {
             open_detail("trip", window, cx);
             d_act("edit", window, cx);
-            write(|u| &u.d_text, "A long trip", window, cx);
+            write(Area::Detail, "A long trip", window, cx);
             d_act("save", window, cx);
         });
         let d = st(cx)["detail"].clone();
         assert_eq!((&d["editing"], &d["text"]), (&json!(true), &json!("A long trip")), "refused, it is as it was");
+        assert_eq!(d["why"], "Could not save the idea: The disk is full");
         no.store(false, Ordering::SeqCst);
         at(cx, |window, cx| d_act("save", window, cx));
-        assert!(st(cx)["detail"].is_null());
+        let d = st(cx)["detail"].clone();
+        assert_eq!((&d["editing"], &d["title"]), (&json!(false), &json!("A long trip")), "taken: the idea reads as it was saved");
         assert_eq!(ideas(cx), [is("A long trip", "", "")]);
     }
 
@@ -309,13 +289,15 @@ mod tests {
         let cx = open(cx, &f);
         let view = cx.update(|window, cx| { let s = crundi_shell::stores(cx); super::tab(&s, window, cx) });
         testkit::show(cx, view);
-        at(cx, |window, cx| { start_edit("trip", window, cx); write(|u| &u.edit, "Trip to Rome", window, cx); finish_edit(true, window, cx); });
+        at(cx, |window, cx| { start_edit("trip", window, cx); write(Area::Edit, "Trip to Rome", window, cx); finish_edit(true, window, cx); });
+        // (It glides to its place first.)
+        std::thread::sleep(crundi_theme::T::ENTER);
         let map = st(cx);
         assert_eq!(map["drawn"], json!(["trip"]));
-        let b = map["nodes"][0]["box"].clone();
+        let b = map["nodes"][0]["tags"][0]["box"].clone();
         let n = |k: &str| b[k].as_f64().unwrap() as f32;
-        let tag = gpui::point(gpui::px(n("x") + 30.), gpui::px(n("y") + n("h") - 14.));
-        assert_eq!(cx.update(|_, cx| super::hit_name(f32::from(tag.x), f32::from(tag.y), cx)), "retry:trip");
+        let tag = gpui::point(gpui::px(n("x") + n("w") / 2.), gpui::px(n("y") + n("h") / 2.));
+        assert_eq!(cx.update(|_, cx| super::hit_name(&super::of(cx, |d| d.tab.clone()).unwrap(), f32::from(tag.x), f32::from(tag.y), cx)), "retry:trip");
         cx.simulate_click(tag, gpui::Modifiers::default());
         cx.run_until_parked();
         assert_eq!(ideas(cx), [is("Trip to Rome", "", "The disk is full")], "refused again");

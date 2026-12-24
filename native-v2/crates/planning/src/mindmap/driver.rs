@@ -1,112 +1,138 @@
-//! What the test driver does on the map and reads of it.
+//! What the test driver does on the map and reads of it: on the place that
+//! is on the screen (`front`).
 
 use super::*;
 use crundi_shell::Stores;
-use crundi_theme::T;
 use gpui::*;
 use serde_json::{json, Value};
 
-pub(super) fn row_json(r: &Row) -> Value {
+fn row_json(r: &Row) -> Value {
     // Key by key (one json! of all of them reaches the macro's recursion limit).
-    let pairs: Vec<(&str, Value)> = vec![("id", json!(r.id)), ("kind", json!(r.kind)), ("parent", json!(r.parent)), ("x", json!(r.x)), ("y", json!(r.y)), ("h", json!(r.h)),
-        ("text", json!(r.text)), ("root", json!(r.root)), ("linked", json!(r.linked)), ("scoped", json!(r.scoped)), ("pending", json!(r.pending)), ("unsaved", json!(r.unsaved)),
-        ("chip", json!(r.chip)), ("chipText", json!(r.chip_text)), ("todo", json!(r.todo)), ("notes", json!(r.notes)), ("kids", json!(r.kids)), ("collapsed", json!(r.collapsed)),
-        ("hit", json!(r.hit)), ("dim", json!(r.dim)), ("hidden", json!(r.hidden)), ("lifted", json!(r.lifted)), ("target", json!(r.target)), ("flash", json!(r.flash))];
+    let pairs: Vec<(&str, Value)> = vec![("id", json!(r.id)), ("kind", json!(r.kind)), ("parent", json!(r.parent)), ("x", json!(r.x)), ("y", json!(r.y)), ("w", json!(r.w)), ("h", json!(r.h)),
+        ("text", json!(r.text)), ("root", json!(r.root)), ("done", json!(r.done)), ("pending", json!(r.sending || (!r.unsaved.is_empty() && r.id.starts_with("tmp")))), ("unsaved", json!(r.unsaved)),
+        ("tags", json!(r.tags.iter().map(|t| json!({ "text": t.text, "tip": t.tip, "tone": match t.tone { Tone::Plain => "", Tone::Link => "link", Tone::Bad => "bad", Tone::Above => "above" } })).collect::<Vec<_>>())),
+        ("kids", json!(r.kids)), ("collapsed", json!(r.collapsed)), ("sel", json!(r.sel)), ("open", json!(r.open)), ("del", json!(r.del)),
+        ("hit", json!(r.hit)), ("dim", json!(r.dim)), ("lifted", json!(r.lifted)), ("target", json!(r.target)), ("flash", json!(r.flash))];
     Value::Object(pairs.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
 }
 
-/// The driver's "planning:<name>" actions (the Slint client's names).
+/// The driver's "planning:<name>" actions.
 pub fn test_ui(_: &Stores, name: &str, args: &[String], window: &mut Window, cx: &mut App) -> Option<Value> {
-    if !name.starts_with("mindmap-") { return None; }
-    ensure(window, cx);
+    let name = name.strip_prefix("mindmap-")?;
+    let at = &front(window, cx);
     let a = |i: usize| args.get(i).cloned().unwrap_or_default();
-    let id_of = |text: &str, cx: &mut App| with(cx, |s| s.nodes.iter().find(|n| n.text == text).map(|n| n.id.clone())).unwrap_or_default();
+    let n = |i: usize| a(i).parse::<f32>().unwrap_or(0.);
+    let id_of = |text: &str, cx: &App| of(cx, |d| d.nodes.iter().find(|n| n.text == text).map(|n| n.id.clone())).unwrap_or_default();
+    let ok = json!({ "ok": true });
+    let with_id = |id: String| json!({ "ok": true, "id": id });
+    let boxes = |cx: &App| detail_of(at, cx).and_then(|d| d.read(cx).boxes());
     Some(match name {
-        "mindmap-act" => { act(&a(0), &a(1), window, cx); json!({ "ok": true }) }
-        "mindmap-reload" => { load(cx); json!({ "ok": true }) }
-        "mindmap-load-path" => { load_from(&a(0), cx); json!({ "ok": true }) }
-        "mindmap-search" => { set_search(&a(0), window, cx); json!({ "ok": true }) }
-        "mindmap-click" => { let id = id_of(&a(0), cx); node_click(&id, 1, window, cx); json!({ "ok": true, "id": id }) }
-        "mindmap-detail" => { let id = id_of(&a(0), cx); open_detail(&id, window, cx); json!({ "ok": true, "id": id }) }
-        "mindmap-select" => { let id = id_of(&a(0), cx); select(&id, true, window, cx); json!({ "ok": true, "id": id }) }
-        "mindmap-canvas-press" => { canvas_press(window, cx); json!({ "ok": true }) }
-        "mindmap-d-act" => { d_act(&a(0), window, cx); json!({ "ok": true }) }
-        "mindmap-d-text" => { let e = with(cx, |s| s.ui.as_ref().map(|u| u.d_text.clone())); set_area(e, &a(0), window, cx); json!({ "ok": true }) }
-        "mindmap-d-note" => {
-            let i: usize = a(0).parse().unwrap_or(0);
-            let e = with(cx, |s| { if let Some(n) = s.d_notes.get_mut(i) { *n = a(1); } s.ui.as_ref().and_then(|u| u.d_notes.get(i).cloned()) });
-            set_area(e, &a(1), window, cx);
-            json!({ "ok": true })
+        "act" => { act(at, &a(0), &a(1), window, cx); ok }
+        "reload" => { load(cx); ok }
+        "load-path" => { load_from(&a(0), cx); ok }
+        "search" => { let s = at.read(cx).ui.search.clone(); s.update(cx, |s, cx| s.set_value(&a(0), window, cx)); set_query(at, &a(0), window, cx); if !a(0).is_empty() { go_to_match(at, cx); } ok }
+        "click" => { let id = id_of(&a(0), cx); node_click(at, &id, 1, window, cx); with_id(id) }
+        "detail" => { let id = id_of(&a(0), cx); open_detail(at, &id, window, cx); with_id(id) }
+        "select" => { let id = id_of(&a(0), cx); select(at, &id, true, window, cx); with_id(id) }
+        "canvas-press" => { canvas_press(at, window, cx); ok }
+        "d-act" => { d_act(at, &a(0), window, cx); ok }
+        "d-text" => { let (t, _) = boxes(cx)?; set_area(&t, &a(0), window, cx); ok }
+        "d-note" => { let (_, notes) = boxes(cx)?; set_area(notes.get(n(0) as usize)?, &a(1), window, cx); ok }
+        "m-act" => { let Some(Dlg::Move(m)) = of(cx, |d| d.dialog.clone()) else { return Some(json!({ "ok": false })) }; if a(0) == "cancel" { close_dialog(window, cx); } else { m.update(cx, |m, cx| m.go(&a(0), &a(1), cx)); } ok }
+        "l-act" => {
+            let Some(Dlg::Link(l)) = of(cx, |d| d.dialog.clone()) else { return Some(json!({ "ok": false })) };
+            match a(0).as_str() {
+                "cancel" => close_dialog(window, cx),
+                "scope" => l.update(cx, |l, cx| l.scope(cx)),
+                "project" => l.update(cx, |l, cx| l.choose(n(1) as usize, cx)),
+                _ => l.update(cx, |l, cx| l.link(&a(1), &a(2), cx)),
+            }
+            ok
         }
-        "mindmap-l-act" => { l_act(&a(0), &a(1), &a(2), window, cx); json!({ "ok": true }) }
-        "mindmap-l-search" => { let e = with(cx, |s| s.ui.as_ref().map(|u| u.l_search.clone())); set_line(e, &a(0), window, cx); link_list(cx); json!({ "ok": true }) }
-        "mindmap-h-toggle" => { h_toggle(a(0).parse().unwrap_or(0), cx); json!({ "ok": true }) }
-        "mindmap-h-act" => { h_act(&a(0), window, cx); json!({ "ok": true }) }
-        "mindmap-zoom" => { let (vw, vh) = with(cx, |s| (s.view_w, s.view_h)); set_zoom(a(0).parse().unwrap_or(1.0), vw / 2.0, vh / 2.0, window, cx); json!({ "ok": true }) }
-        "mindmap-wheel" => { wheel_zoom(a(0).parse().unwrap_or(0.0), a(1).parse().unwrap_or(0.0), a(2).parse().unwrap_or(0.0), window, cx); json!({ "ok": true }) }
+        "l-search" => { let Some(Dlg::Link(l)) = of(cx, |d| d.dialog.clone()) else { return Some(json!({ "ok": false })) }; let q = l.read(cx).search(); q.update(cx, |q, cx| q.set_value(a(0), window, cx)); l.update(cx, |l, cx| l.narrow(cx)); ok }
+        "h-toggle" | "h-act" => {
+            let Some(Dlg::Help(h)) = of(cx, |d| d.dialog.clone()) else { return Some(json!({ "ok": false })) };
+            match (name, a(0).as_str()) { ("h-act", "all") => h.update(cx, |h, cx| h.toggle_all(cx)), ("h-act", _) => close_dialog(window, cx), _ => h.update(cx, |h, cx| h.toggle(n(0) as usize, cx)) }
+            ok
+        }
+        "zoom" => { let (w, h) = { let m = at.read(cx); (m.view_w, m.view_h) }; set_zoom(at, a(0).parse().unwrap_or(1.), w / 2., h / 2., cx); ok }
+        "wheel" => { wheel_zoom(at, n(0), n(1), n(2), cx); ok }
         // The canvas's place is measured as it is drawn (every frame here).
-        "mindmap-measure" => json!({ "ok": true }),
-        // Pan by (dx, dy) canvas pixels (+: further right, further down).
-        "mindmap-all-div" => { let on = a(0) == "true"; with(cx, |s| s.all_div = on); redraw(cx); json!({ "ok": true }) }
+        "measure" => ok,
         // What the map's own hit test finds at a window point (F260).
-        "mindmap-hit" => { let (x, y) = (a(0).parse().unwrap_or(0.0), a(1).parse().unwrap_or(0.0)); json!({ "hit": super::hit_name(x, y, cx) }) }
-        "mindmap-pan" => { scroll_by(-a(0).parse().unwrap_or(0.0), -a(1).parse().unwrap_or(0.0), cx); json!({ "ok": true }) }
-        "mindmap-flash" => { let id = id_of(&a(0), cx); flash_node(&id, a(1) == "true", window, cx); json!({ "ok": true }) }
+        "hit" => json!({ "hit": hit_name(at, n(0), n(1), cx) }),
+        // Pan by (dx, dy) canvas pixels (+: further right, further down).
+        "pan" => { scroll_by(at, -n(0), -n(1), cx); ok }
+        "flash" => { let id = id_of(&a(0), cx); flash_node(&id, a(1) == "true", window, cx); ok }
         _ => return None,
     })
 }
 
-/// This screen's state for the driver (planningArea.mindmap; native-gpui's names).
-pub fn state(_: &Stores, _window: &mut Window, cx: &mut App) -> Value {
-    let (dt, et, d_text, l_q) = (draft_text(cx), edit_text(cx), cx.try_global::<Handle>().map(|h| h.0.read(cx)).and_then(|s| s.ui.as_ref()).map(|u| u.d_text.read(cx).value().to_string()).unwrap_or_default(),
-        cx.try_global::<Handle>().map(|h| h.0.read(cx)).and_then(|s| s.ui.as_ref()).map(|u| u.l_search.read(cx).value().to_string()).unwrap_or_default());
-    let _ = l_q;
-    let help_rows: Vec<Value> = help::rows().into_iter().enumerate().map(|(i, r)| match r {
-        help::Row::Head(h) => json!({ "head": h, "text": "", "dia": false, "open": false }),
-        help::Row::Item { text, dia, .. } => json!({ "head": "", "text": text, "dia": dia.is_some(), "open": cx.try_global::<Handle>().map(|h| h.0.read(cx)).and_then(|s| s.h_open.get(i).copied()).unwrap_or(false) }),
-    }).collect();
-    let Some(s) = cx.try_global::<Handle>().map(|h| h.0.read(cx)) else { return json!({}) };
-    let drawn: Vec<String> = s.drawn.borrow().clone();
-    let (z, (sx, sy)) = (s.zoom, { let p = s.pan().read(cx); (-p.x, -p.y) });
-    let nw = dims().node;
+fn detail_json(d: &Details, cx: &App) -> Value {
+    let (text, notes) = d.boxes().map(|(t, n)| (t.read(cx).value().to_string(), n.iter().map(|n| n.read(cx).value().to_string()).collect::<Vec<_>>())).unwrap_or_default();
+    let line = d.said.line.as_ref().map(|l| json!({ "words": l.words, "open": l.open.is_some(), "bad": l.tone == Tone::Bad }));
+    let (none, why) = d.says().unwrap_or_default();
+    json!({ "id": d.id, "title": d.said.text, "sheet": d.sheet, "line": line, "notes": d.said.notes, "kids": d.said.kids, "unlink": d.said.unlink, "when": d.when(),
+        "editing": d.editing(), "text": text, "editNotes": notes, "none": none, "why": why, "thumbs": d.strip.read(cx).names().len() })
+}
+
+/// This screen's state for the driver (planningArea.mindmap).
+pub fn state(_: &Stores, window: &mut Window, cx: &mut App) -> Value {
+    if cx.try_global::<Handle>().is_none() { return json!({}); }
+    let at = &front(window, cx);
+    if at.read(cx).stale { render_still(at, window, cx); }
+    let (st, dt, et) = (state_of(at, cx), draft_text(at, cx), edit_text(at, cx));
+    let detail = detail_of(at, cx).map(|d| detail_json(d.read(cx), cx)).unwrap_or(Value::Null);
+    let dialog = of(cx, |d| d.dialog.clone());
+    let (mut mv, mut link, mut help) = (Value::Null, Value::Null, Value::Null);
+    match &dialog {
+        Some(Dlg::Move(m)) => { let m = m.read(cx); mv = json!({ "title": m.title, "up": m.up, "down": m.down, "top": m.top, "why": m.why, "rows": m.ids(cx) }); }
+        Some(Dlg::Link(l)) => {
+            let l = l.read(cx);
+            let rows: Vec<Value> = l.rows.iter().map(|r| json!({ "task": r.task, "todo": r.todo, "text": r.text, "status": r.status, "done": r.done })).collect();
+            link = json!({ "names": l.projects.iter().map(|p| p.1.clone()).collect::<Vec<_>>(), "sel": l.on, "locked": l.locked, "lockedText": if l.locked { l.locked_words() } else { String::new() }, "scope": l.scope_words(), "loading": l.loading(), "why": l.why, "rows": rows });
+        }
+        Some(Dlg::Help(h)) => help = h.read(cx).state(),
+        None => {}
+    }
+    let (saving, error, again) = of(cx, |d| (d.saving, d.failed.as_ref().map(|e| format!("{e:?}")).unwrap_or_default(), d.again.is_some()));
+    let m = at.read(cx);
+    let (z, (sx, sy)) = (m.zoom, { let p = m.pan.read(cx); (-p.x, -p.y) });
     // Each box in window coordinates (for a real drag in the test).
-    let nodes: Vec<Value> = s.rows.iter().map(|r| {
+    let nodes: Vec<Value> = m.rows.iter().map(|r| {
         let mut v = row_json(r);
-        let top = (r.y - r.h / 2.0).max(f32::from(T::SP_4));
-        v["box"] = json!({ "x": s.canvas_x + sx + r.x * z, "y": s.canvas_y + sy + top * z, "w": nw * z, "h": r.h * z });
+        // (Where it is now, on its way to its place.)
+        let (rx, ry) = place_now(m, r);
+        v["box"] = json!({ "x": m.canvas_x + sx + rx * z, "y": m.canvas_y + sy + f32::from(top_of(ry, px(r.h * z), z)), "w": r.w * z, "h": r.h * z });
+        // Its tags and its fold as drawn (a press is on them, not near them).
+        if let Some((_, l)) = m.ideas.borrow().get(&r.id) {
+            let (x, y) = (m.canvas_x + sx + rx * z, m.canvas_y + sy + f32::from(top_of(ry, l.h, z)));
+            let at = |b: &Bounds<Pixels>| json!({ "x": x + f32::from(b.origin.x), "y": y + f32::from(b.origin.y), "w": f32::from(b.size.width), "h": f32::from(b.size.height) });
+            for (i, t) in l.tags.iter().enumerate() { v["tags"][i]["box"] = at(&t.0); }
+            if let Some(f) = &l.fold { v["fold"] = at(f); }
+        }
         v
     }).collect();
-    let draft = s.draft.as_ref().map(|d| json!({ "parent": d.parent, "after": d.after, "on": s.draft_on, "text": dt }));
-    let edit = s.edit.as_ref().map(|e| json!({ "id": e, "on": s.edit_on, "text": et }));
-    let ring = if s.ring_on { json!({ "warn": s.ring_warn, "msg": s.ring_msg }) } else { Value::Null };
-    let detail = if s.d_open {
-        let pairs: Vec<(&str, Value)> = vec![("id", json!(s.detail)), ("title", json!(s.d_title)), ("linkKind", json!(s.d_link_kind)), ("linkMain", json!(s.d_link_main)), ("linkText", json!(s.d_link_text)),
-            ("linkSt", json!(s.d_link_st)), ("linkLabel", json!(s.d_link_label)), ("notes", json!(s.d_view_notes)), ("editing", json!(s.d_editing)), ("text", json!(d_text)), ("editNotes", json!(s.d_notes)), ("thumbs", json!(s.d_thumbs.len()))];
-        Value::Object(pairs.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
-    } else { Value::Null };
-    let rows: Vec<Value> = s.l_rows.iter().map(|r| json!({ "task": r.task, "todo": r.todo, "text": r.text, "status": r.status, "done": r.done })).collect();
-    let names: Vec<String> = s.l_names.iter().map(|t| t.to_string()).collect();
-    let link = if s.l_open { json!({ "names": names, "sel": s.l_sel, "locked": s.l_locked, "lockedText": s.l_locked_text, "scope": s.l_scope_label, "loading": s.l_loading, "rows": rows }) } else { Value::Null };
-    let help = if s.h_shown { json!({ "all": s.h_all, "rows": help_rows }) } else { Value::Null };
-    let chips: Vec<Value> = s.chips.iter().map(|c| json!({ "key": c.key, "label": c.label, "off": c.off })).collect();
-    let mut m = serde_json::Map::new();
-    let mut put = |k: &str, v: Value| { m.insert(k.to_string(), v); };
-    put("state", json!(s.state)); put("error", json!(s.error)); put("search", json!(s.search));
-    put("bar", json!(s.bar)); put("hiddenCount", json!(s.hidden_count)); put("chips", json!(chips));
-    put("nodes", json!(nodes)); put("edges", json!(s.edges)); put("baseW", json!(s.base_w)); put("baseH", json!(s.base_h));
-    put("zoom", json!(z)); put("scroll", json!([sx, sy])); put("view", json!([s.view_w, s.view_h])); put("canvas", json!([s.canvas_x, s.canvas_y]));
-    put("draft", json!(draft)); put("edit", json!(edit));
-    put("sel", json!(s.sel)); put("anchor", json!(s.anchor)); put("saving", json!(s.saving));
-    put("collapsed", json!(s.collapsed.iter().collect::<Vec<_>>())); put("hidden", json!(s.hidden.iter().collect::<Vec<_>>()));
-    put("ring", ring); put("hover", s.hover.as_ref().map(|h| json!(h.id)).unwrap_or(Value::Null));
-    // (x, y: the clone's top-left in the window, drawn over every pane.)
-    put("drag", if s.drag_id.is_empty() { Value::Null } else { json!({ "id": s.drag_id, "x": s.drag_wx - s.grab_x * s.zoom, "y": s.drag_wy - s.grab_y * s.zoom }) });
-    put("detail", detail); put("link", link); put("help", help);
-    put("dialogOpen", json!(s.d_open || s.l_open || s.h_shown));
-    put("relayouts", json!(s.relayouts));
+    let mut out = serde_json::Map::new();
+    let mut put = |k: &str, v: Value| { out.insert(k.to_string(), v); };
+    put("state", json!(st)); put("error", json!(error)); put("again", json!(again)); put("search", json!(m.query)); put("found", json!(found_words(m)));
+    put("projects", json!(m.projects.iter().map(|p| json!({ "key": p.key, "name": p.name, "off": p.off })).collect::<Vec<_>>()));
+    put("hiddenCount", json!(m.out)); put("finished", json!(!m.hide.finished)); put("panel", json!(m.project));
+    put("nodes", json!(nodes)); put("edges", json!([m.lay.curves.len(), m.lay.dash_curves.len()])); put("baseW", json!(m.base_w)); put("baseH", json!(m.base_h));
+    put("zoom", json!(z)); put("scroll", json!([sx, sy])); put("view", json!([m.view_w, m.view_h])); put("canvas", json!([m.canvas_x, m.canvas_y]));
+    put("draft", json!(m.draft.as_ref().map(|d| json!({ "parent": d.parent, "after": d.after, "on": m.draft_on, "text": dt }))));
+    put("edit", json!(m.edit.as_ref().map(|e| json!({ "id": e, "text": et }))));
+    put("sel", json!(m.sel)); put("anchor", json!(m.anchor)); put("saving", json!(saving)); put("collapsed", json!(m.collapsed.iter().collect::<Vec<_>>()));
+    put("ring", if m.sel.is_empty() { Value::Null } else { json!({ "warn": !m.del_armed.is_empty(), "msg": m.del_msg }) });
+    // The idea drawn open under the pointer.
+    put("hover", json!(m.opened.borrow().as_ref().map(|o| o.0.clone())));
+    // (x, y: the clone's top left in the window, drawn over every pane.)
+    put("drag", if m.drag_id.is_empty() { Value::Null } else { json!({ "id": m.drag_id, "x": m.drag_x - m.grab_x * z, "y": m.drag_y - m.grab_y * z }) });
+    put("dialogOpen", json!(dialog.is_some())); put("gliding", json!(gliding(m)));
+    put("detail", detail); put("link", link); put("move", mv); put("help", help);
+    put("relayouts", json!(m.relayouts)); put("lays", json!(m.lay_gen));
     // The ideas the map drew in its last frame (it draws only those on screen).
-    put("drawn", json!(drawn));
-    put("drags", json!(s.drags));
-    put("lastPress", s.last_press.borrow().as_ref().map(|(x, y, h)| json!({ "x": x, "y": y, "hit": h })).unwrap_or(Value::Null));
-    Value::Object(m)
+    put("drawn", json!(m.drawn.borrow().clone())); put("drags", json!(m.drags));
+    put("lastPress", m.last_press.borrow().as_ref().map(|(x, y, h)| json!({ "x": x, "y": y, "hit": h })).unwrap_or(Value::Null));
+    Value::Object(out)
 }

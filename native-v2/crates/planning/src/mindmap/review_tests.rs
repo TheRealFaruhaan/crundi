@@ -2,10 +2,10 @@
 //! on the code before the fix. Their own small server (testkit's answers one
 //! request at a time and keeps no map of its own).
 
-use super::{d_act, delete_key, delete_words, draft_commit, end_draft, ensure, finish_edit, init, load, on_signed_in, on_signed_out, open_detail, select, set_area, start_draft, start_edit, state, with};
+use super::{delete_words, detail_of, front, init, load, on_signed_in, on_signed_out, set_area, state};
 use crundi_core::api::{Api, Tokens};
 use crundi_widgets as w;
-use gpui::{div, App, Context, IntoElement, Render, Styled as _, TestAppContext, VisualTestContext, Window};
+use gpui::{div, App, Context, IntoElement, ParentElement as _, Render, Styled as _, TestAppContext, VisualTestContext, Window};
 use serde_json::{json, Value};
 use std::{
     io::{BufRead, BufReader, Read, Write},
@@ -15,13 +15,13 @@ use std::{
 
 /// The server's map and how it answers.
 #[derive(Default)]
-struct Map { nodes: Vec<Value>, refuse: bool, fail_get: bool, posts: Vec<Value>, seq: usize }
+pub(super) struct Map { pub(super) nodes: Vec<Value>, pub(super) refuse: bool, fail_get: bool, pub(super) posts: Vec<Value>, seq: usize }
 
-struct Srv { base: String, m: Arc<Mutex<Map>> }
+pub(super) struct Srv { base: String, pub(super) m: Arc<Mutex<Map>> }
 
 impl Srv {
     /// A map with one idea, Trip.
-    fn start() -> Srv {
+    pub(super) fn start() -> Srv {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", l.local_addr().unwrap());
         let m = Arc::new(Mutex::new(Map { nodes: vec![json!({ "id": "trip", "text": "Trip", "parentId": null, "notes": [] })], ..Default::default() }));
@@ -31,7 +31,8 @@ impl Srv {
             let mut r = BufReader::new(c);
             let mut line = String::new();
             if r.read_line(&mut line).is_err() || line.is_empty() { continue; }
-            let method = line.split_whitespace().next().unwrap_or("").to_string();
+            let mut words = line.split_whitespace().map(str::to_string);
+            let (method, path) = (words.next().unwrap_or_default(), words.next().unwrap_or_default());
             let mut len = 0;
             loop {
                 let mut h = String::new();
@@ -41,23 +42,25 @@ impl Srv {
             let mut body = vec![0; len];
             let _ = r.read_exact(&mut body);
             let body: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
-            let a = answer(&mut m2.lock().unwrap(), &method, &body);
+            let a = answer(&mut m2.lock().unwrap(), &method, &path, &body);
             let code = if a.get("error").is_some() { "400 Bad Request" } else { "200 OK" };
             let a = a.to_string();
             let _ = write!(r.get_mut(), "HTTP/1.1 {code}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{a}", a.len());
         });
         Srv { base, m }
     }
-    fn set(&self, f: impl FnOnce(&mut Map)) { f(&mut self.m.lock().unwrap()); }
-    fn texts(&self) -> Vec<String> { self.m.lock().unwrap().nodes.iter().map(|n| n["text"].as_str().unwrap_or("").to_string()).collect() }
+    pub(super) fn set(&self, f: impl FnOnce(&mut Map)) { f(&mut self.m.lock().unwrap()); }
+    pub(super) fn texts(&self) -> Vec<String> { self.m.lock().unwrap().nodes.iter().map(|n| n["text"].as_str().unwrap_or("").to_string()).collect() }
     /// The words of every updateNode, in turn.
     fn updates(&self) -> Vec<String> {
         self.m.lock().unwrap().posts.iter().filter(|b| b["action"] == "updateNode").map(|b| b["text"].as_str().unwrap_or("").to_string()).collect()
     }
 }
 
-fn answer(m: &mut Map, method: &str, body: &Value) -> Value {
+fn answer(m: &mut Map, method: &str, path: &str, body: &Value) -> Value {
     if method != "POST" {
+        if path.starts_with("/api/kanban") { return json!({ "ok": true, "board": { "tasks": [{ "id": "k1", "title": "Winter lines", "status": "in_progress", "todos": [{ "id": "t1", "text": "Berth 7" }] }] } }); }
+        if path != "/api/mindmap" { return json!({ "ok": true, "items": [] }); }
         return if m.fail_get { json!({ "ok": false, "error": "The server is restarting" }) } else { json!({ "ok": true, "mindmap": { "nodes": m.nodes } }) };
     }
     m.posts.push(body.clone());
@@ -73,6 +76,14 @@ fn answer(m: &mut Map, method: &str, body: &Value) -> Value {
             if let Some(n) = m.nodes.iter_mut().find(|n| n["id"] == body["id"]) { n["text"] = body["text"].clone(); }
             json!({ "ok": true })
         }
+        Some("moveNode") => {
+            let Some(i) = m.nodes.iter().position(|n| n["id"] == body["id"]) else { return json!({ "ok": false, "error": "Node not found" }) };
+            let mut n = m.nodes.remove(i);
+            n["parentId"] = body["parentId"].clone();
+            let at = body["index"].as_u64().and_then(|k| m.nodes.iter().enumerate().filter(|(_, x)| x["parentId"] == body["parentId"]).nth(k as usize).map(|(i, _)| i)).unwrap_or(m.nodes.len());
+            m.nodes.insert(at, n);
+            json!({ "ok": true })
+        }
         Some("deleteNode") => {
             let mut gone = vec![body["id"].clone()];
             while let Some(more) = m.nodes.iter().find(|n| gone.contains(&n["parentId"]) && !gone.contains(&n["id"])).map(|n| n["id"].clone()) { gone.push(more); }
@@ -83,9 +94,9 @@ fn answer(m: &mut Map, method: &str, body: &Value) -> Value {
     }
 }
 
-struct Host;
-impl Render for Host {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement { div().size_full() }
+pub(super) struct Shown(pub(super) Option<gpui::AnyView>);
+impl Render for Shown {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement { div().size_full().children(self.0.clone()) }
 }
 
 fn sign_in(srv: &Srv, who: &str, cx: &mut App) {
@@ -97,7 +108,7 @@ fn sign_in(srv: &Srv, who: &str, cx: &mut App) {
 }
 
 /// The map, signed in to `srv` as "ann", loaded.
-fn open<'a>(cx: &'a mut TestAppContext, srv: &Srv) -> &'a mut VisualTestContext {
+pub(super) fn open<'a>(cx: &'a mut TestAppContext, srv: &Srv) -> &'a mut VisualTestContext {
     cx.update(|cx| {
         gpui_component::init(cx);
         crundi_theme::init(cx);
@@ -105,14 +116,14 @@ fn open<'a>(cx: &'a mut TestAppContext, srv: &Srv) -> &'a mut VisualTestContext 
         crundi_shell::init(cx);
         sign_in(srv, "ann", cx);
     });
-    let cx = cx.add_window_view(|_, _| Host).1;
-    cx.update(|window, cx| { init(cx); ensure(window, cx); let s = crundi_shell::stores(cx); on_signed_in(&s, cx); load(cx); });
+    let cx = cx.add_window_view(|_, _| Shown(None)).1;
+    cx.update(|window, cx| { init(cx); crundi_shell::stores(cx).nav.update(cx, |n, cx| n.show_tab("mindmap", cx)); front(window, cx); let s = crundi_shell::stores(cx); on_signed_in(&s, cx); load(cx); });
     cx.run_until_parked();
     cx
 }
-fn at(cx: &mut VisualTestContext, f: impl FnOnce(&mut Window, &mut App)) { cx.update(f); cx.run_until_parked(); }
-fn st(cx: &mut VisualTestContext) -> Value { cx.update(|window, cx| { let s = crundi_shell::stores(cx); state(&s, window, cx) }) }
-fn ask(cx: &mut VisualTestContext) -> Value { cx.update(|_, cx| w::ask_props(cx)) }
+pub(super) fn at(cx: &mut VisualTestContext, f: impl FnOnce(&mut Window, &mut App)) { cx.update(f); cx.run_until_parked(); }
+pub(super) fn st(cx: &mut VisualTestContext) -> Value { cx.update(|window, cx| { let s = crundi_shell::stores(cx); state(&s, window, cx) }) }
+pub(super) fn ask(cx: &mut VisualTestContext) -> Value { cx.update(|_, cx| w::ask_props(cx)) }
 /// The ideas on the map: their words, their parent's words, and why they are not saved.
 fn ideas(cx: &mut VisualTestContext) -> Vec<(String, String, String)> {
     let nodes: Vec<Value> = st(cx)["nodes"].as_array().unwrap().iter().filter(|n| n["kind"] == "node").cloned().collect();
@@ -122,15 +133,22 @@ fn ideas(cx: &mut VisualTestContext) -> Vec<(String, String, String)> {
     v
 }
 fn is(a: &str, b: &str, c: &str) -> (String, String, String) { (a.into(), b.into(), c.into()) }
-fn write(area: fn(&super::Ui) -> &gpui::Entity<w::TextareaState>, text: &str, window: &mut Window, cx: &mut App) {
-    let e = with(cx, |s| s.ui.as_ref().map(|u| area(u).clone()));
-    set_area(e, text, window, cx);
+/// What is done on the place on show (the tab's).
+macro_rules! here { ($($name:ident($($a:ident: $t:ty),*);)*) => { $(pub(super) fn $name($($a: $t,)* window: &mut Window, cx: &mut App) { let at = front(window, cx); super::$name(&at, $($a,)* window, cx); })* } }
+here! { start_draft(parent: Option<String>, after: Option<String>); draft_commit(mode: &str); end_draft(); start_edit(id: &str); finish_edit(save: bool); open_detail(id: &str); d_act(a: &str); select(id: &str, follow: bool); delete_key(); open_move(id: &str); open_link(id: &str); }
+/// The boxes words are typed in.
+#[derive(Clone, Copy)]
+pub(super) enum Area { Draft, Edit, Detail }
+pub(super) fn write(area: Area, text: &str, window: &mut Window, cx: &mut App) {
+    let at = front(window, cx);
+    let e = match area { Area::Draft => at.read(cx).ui.draft.clone(), Area::Edit => at.read(cx).ui.edit.clone(), Area::Detail => detail_of(&at, cx).and_then(|d| d.read(cx).boxes()).unwrap().0 };
+    set_area(&e, text, window, cx);
 }
 /// A new idea under Trip, typed and committed.
 fn add_under_trip(text: &'static str, cx: &mut VisualTestContext) {
     at(cx, move |window, cx| {
         start_draft(Some("trip".into()), None, window, cx);
-        write(|u| &u.draft, text, window, cx);
+        write(Area::Draft, text, window, cx);
         draft_commit("next", window, cx);
         end_draft(window, cx);
     });
@@ -161,11 +179,11 @@ fn a_refused_delete_puts_back_the_unsaved_ideas_under_it(cx: &mut TestAppContext
 fn a_failed_refresh_keeps_the_new_idea_box(cx: &mut TestAppContext) {
     let srv = Srv::start();
     let cx = open(cx, &srv);
-    at(cx, |window, cx| { start_draft(Some("trip".into()), None, window, cx); write(|u| &u.draft, "Half typ", window, cx); });
+    at(cx, |window, cx| { start_draft(Some("trip".into()), None, window, cx); write(Area::Draft, "Half typ", window, cx); });
     srv.set(|m| m.fail_get = true);
     at(cx, |_, cx| load(cx));
     let m = st(cx);
-    assert_eq!((&m["state"], &m["draft"]["text"]), (&json!("ok"), &json!("Half typ")), "{m}");
+    assert_eq!((&m["state"], &m["draft"]["text"]), (&json!("map"), &json!("Half typ")), "{m}");
     assert_eq!(ideas(cx), vec![is("Trip", "", "")]);
 }
 
@@ -177,7 +195,7 @@ fn refused_words_are_kept_over_a_sign_in(cx: &mut TestAppContext) {
     srv.set(|m| m.refuse = true);
     let cx = open(cx, &srv);
     add_under_trip("Flights", cx);
-    at(cx, |window, cx| { start_edit("trip", window, cx); write(|u| &u.edit, "Trip to Rome", window, cx); finish_edit(true, window, cx); });
+    at(cx, |window, cx| { start_edit("trip", window, cx); write(Area::Edit, "Trip to Rome", window, cx); finish_edit(true, window, cx); });
     assert_eq!(ideas(cx), vec![is("Flights", "Trip to Rome", "The disk is full"), is("Trip to Rome", "", "The disk is full")]);
     let out = |cx: &mut VisualTestContext| at(cx, |_, cx| {
         let s = crundi_shell::stores(cx);
@@ -204,7 +222,7 @@ fn quick_edits_of_one_idea_go_one_after_another(cx: &mut TestAppContext) {
     let cx = open(cx, &srv);
     at(cx, |window, cx| for t in ["One", "Two", "Three"] {
         start_edit("trip", window, cx);
-        write(|u| &u.edit, t, window, cx);
+        write(Area::Edit, t, window, cx);
         finish_edit(true, window, cx);
     });
     assert_eq!(srv.updates(), ["One", "Three"], "Two waited, and Three took its place");
@@ -223,7 +241,16 @@ fn the_delete_question_counts_what_goes(cx: &mut TestAppContext) {
     add_under_trip("Flights", cx);
     at(cx, |window, cx| { open_detail("trip", window, cx); d_act("delete", window, cx); });
     let a = ask(cx);
-    assert_eq!((&a["title"], &a["message"], &a["ok"], &a["danger"]), (&json!("Delete idea"), &json!("Delete this idea and the 1 idea under it?"), &json!("Delete"), &json!(true)), "{a}");
+    assert_eq!((&a["title"], &a["intro"], &a["ok"], &a["danger"]), (&json!("Delete idea"), &json!("Delete this idea and the 1 idea under it?"), &json!("Delete"), &json!(true)), "{a}");
+    // Refused: the question stays, and says why. Accepted: it goes, and the details with their idea.
+    srv.set(|m| m.refuse = true);
+    at(cx, |window, cx| { assert!(w::ask_answer(true, None, window, cx)); });
+    assert!(ask(cx).to_string().contains("The disk is full"), "{}", ask(cx));
+    assert_eq!(ideas(cx).len(), 2);
+    srv.set(|m| m.refuse = false);
+    at(cx, |window, cx| { assert!(w::ask_answer(true, None, window, cx)); });
+    assert!(ask(cx).is_null() && st(cx)["detail"].is_null());
+    assert_eq!((ideas(cx), srv.texts()), (vec![], vec![]));
 }
 
 // A8: the details' editor does not throw away what is typed without asking.
@@ -231,26 +258,23 @@ fn the_delete_question_counts_what_goes(cx: &mut TestAppContext) {
 fn the_details_ask_before_dropping_what_is_typed(cx: &mut TestAppContext) {
     let srv = Srv::start();
     let cx = open(cx, &srv);
-    let edit = |text: &'static str, cx: &mut VisualTestContext| at(cx, move |window, cx| { open_detail("trip", window, cx); d_act("edit", window, cx); write(|u| &u.d_text, text, window, cx); });
+    let edit = |text: &'static str, cx: &mut VisualTestContext| at(cx, move |window, cx| { open_detail("trip", window, cx); d_act("edit", window, cx); write(Area::Detail, text, window, cx); });
     let detail = |cx: &mut VisualTestContext| st(cx)["detail"].clone();
-    // Nothing typed: Esc closes.
+    // Nothing typed: closed.
     edit("Trip", cx);
-    at(cx, |window, cx| d_act("esc", window, cx));
+    at(cx, |window, cx| d_act("close", window, cx));
     assert!(detail(cx).is_null() && ask(cx).is_null());
-    // Typed: Esc asks; Stay keeps it all.
+    // Typed: it asks; Stay keeps it all.
     edit("Trip to Rome", cx);
-    at(cx, |window, cx| d_act("esc", window, cx));
+    at(cx, |window, cx| d_act("close", window, cx));
     let a = ask(cx);
-    assert_eq!((&a["title"], &a["message"], &a["buttons"]), (&json!("Leave this page?"), &json!("What you changed here is not saved."), &json!(["Leave", "Stay"])), "{a}");
-    at(cx, |window, cx| { assert!(w::ask_pick("Stay", window, cx)); });
+    assert_eq!((&a["title"], &a["intro"], &a["ok"], &a["cancel"]), (&json!("Leave this page?"), &json!("What you changed here is not saved."), &json!("Leave"), &json!("Stay")), "{a}");
+    at(cx, |window, cx| { assert!(w::ask_answer(false, None, window, cx)); });
     assert_eq!((&detail(cx)["editing"], &detail(cx)["text"]), (&json!(true), &json!("Trip to Rome")));
-    // The scrim (the dialog closes first): it comes back, and asks; Leave closes.
-    at(cx, |window, cx| { w::close_dialog(window, cx); });
-    assert_eq!(ask(cx)["title"], "Leave this page?");
-    assert!(cx.update(|_, cx| w::modal_open(cx)), "the details are back under the question");
-    at(cx, |window, cx| { assert!(w::ask_pick("Leave", window, cx)); });
+    // Leave closes.
+    at(cx, |window, cx| d_act("close", window, cx));
+    at(cx, |window, cx| { assert!(w::ask_answer(true, None, window, cx)); });
     assert!(detail(cx).is_null());
-    assert!(!cx.update(|_, cx| w::modal_open(cx)));
     assert_eq!(srv.updates(), Vec::<String>::new(), "nothing was saved");
     // Cancel: back to the idea as it is.
     edit("Trip to Oslo", cx);
@@ -264,7 +288,7 @@ fn the_details_ask_before_dropping_what_is_typed(cx: &mut TestAppContext) {
 fn a_new_idea_under_one_deleted_elsewhere_keeps_its_words(cx: &mut TestAppContext) {
     let srv = Srv::start();
     let cx = open(cx, &srv);
-    at(cx, |window, cx| { start_draft(Some("trip".into()), None, window, cx); write(|u| &u.draft, "Visa", window, cx); });
+    at(cx, |window, cx| { start_draft(Some("trip".into()), None, window, cx); write(Area::Draft, "Visa", window, cx); });
     srv.set(|m| m.nodes.clear());
     at(cx, |_, cx| load(cx));
     let d = st(cx)["draft"].clone();
@@ -279,7 +303,7 @@ fn a_new_idea_under_one_deleted_elsewhere_keeps_its_words(cx: &mut TestAppContex
 fn an_edit_of_an_idea_deleted_elsewhere_keeps_its_words(cx: &mut TestAppContext) {
     let srv = Srv::start();
     let cx = open(cx, &srv);
-    at(cx, |window, cx| { start_edit("trip", window, cx); write(|u| &u.edit, "Trip to Rome", window, cx); });
+    at(cx, |window, cx| { start_edit("trip", window, cx); write(Area::Edit, "Trip to Rome", window, cx); });
     srv.set(|m| m.nodes.clear());
     at(cx, |_, cx| load(cx));
     assert!(st(cx)["draft"].is_object(), "a box with the words");

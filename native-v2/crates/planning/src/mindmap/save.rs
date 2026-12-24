@@ -30,16 +30,21 @@ pub fn again(nodes: &[Node]) -> Vec<String> { waiting(nodes).into_iter().filter(
 
 /// The server's ideas (`list`) with what it has not taken laid over them:
 /// refused words over its own, and the new ideas where they hang on the map
-/// as it is (`now`). One whose parent is gone moves to the top level, its
-/// words with it. Refused words for an idea that is gone are let go.
+/// as it is (`now`). One whose parent is gone hangs from the nearest above
+/// that is still there, else it stands at the top, its words with it.
+/// Refused words for an idea that is gone are let go.
 pub fn over(mut list: Vec<Node>, now: &[Node], kept: &mut HashMap<String, Kept>) -> Vec<Node> {
     kept.retain(|id, _| list.iter().any(|n| n.id == *id));
     for n in &mut list { if let Some(k) = kept.get(&n.id) { n.text = k.text.clone(); n.unsaved = k.why.clone(); } }
     for w in waiting(now) {
         let mut n = w.clone();
-        let above = n.parent.as_ref().and_then(|p| list.iter().find(|x| x.id == *p));
-        n.eff = above.map(|p| p.eff.clone()).unwrap_or_default();
-        if above.is_none() { n.parent = None; }
+        let mut hops = 0;
+        while let Some(p) = n.parent.clone() {
+            if let Some(up) = list.iter().find(|x| x.id == p) { n.eff = up.eff.clone(); break; }
+            hops += 1;
+            n.parent = if hops > now.len() { None } else { now.iter().find(|x| x.id == p).and_then(|x| x.parent.clone()) };
+        }
+        if n.parent.is_none() { n.eff.clear(); }
         // Beside the idea it was beside: after the one before it, else before the one after it.
         let sibs: Vec<&str> = now.iter().filter(|x| x.parent == w.parent).map(|x| x.id.as_str()).collect();
         let me = sibs.iter().position(|id| *id == w.id).unwrap_or(0);
@@ -99,6 +104,9 @@ mod tests {
         let l = over(vec![n("b", None)], &[n("a", None), new("t1", Some("a"), "no"), new("t2", Some("t1"), ABOVE), n("b", None)], &mut HashMap::new());
         assert_eq!(ids(&l), ["b", "t1", "t2"]);
         assert_eq!((l[1].parent.as_deref(), l[2].parent.as_deref()), (None, Some("t1")));
+        // The nearest above that is still there takes it.
+        let now = [n("a", None), n("b", Some("a")), n("c", Some("b")), new("t", Some("c"), "no")];
+        assert_eq!(over(vec![n("a", None)], &now, &mut HashMap::new())[1].parent.as_deref(), Some("a"));
     }
 
     #[test]
