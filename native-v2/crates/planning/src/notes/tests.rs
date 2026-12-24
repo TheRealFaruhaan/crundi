@@ -529,3 +529,25 @@ fn the_blocks_menu_and_the_caret(cx: &mut TestAppContext) {
     assert_eq!(t.cx.update(|cx| with(cx, |s| s.places[0].focus_gen)), n, "opened: the caret stays");
     assert_eq!(t.cx.update(|cx| page_md("", cx)), "# Plan\n\nhello\n\n  hello");
 }
+
+/// W-C: two panes of two projects side by side. A note event of one
+/// project reloads that project's pane alone, and a pane keeps the page it
+/// showed under its own project.
+#[gpui::test]
+fn each_pane_hears_its_own_projects_notes(cx: &mut TestAppContext) {
+    let mut t = start(cx);
+    t.cx.update(|cx| { attach("pa", cx); with(cx, |s| s.places.push(super::store::place_new("pb", "two"))); super::list::reload_picker("pb", cx); });
+    t.run();
+    let count = |t: &mut T, k: &str| t.cx.update(|cx| rd(cx, |s| s.places.iter().find(|p| p.key == k).map(|p| (p.project.clone(), p.pages.len())).unwrap()));
+    assert_eq!((count(&mut t, "pa"), count(&mut t, "pb")), (("one".into(), 2), ("two".into(), 1)));
+    // A page more in each project on the server; the event is two's alone.
+    let page = |id: &str| json!({ "id": id, "title": id, "version": 1, "deleted": false, "blocks": [] });
+    { let mut s = t.srv.lock().unwrap(); s.pages.insert(("one".into(), "p3".into()), page("p3")); s.pages.insert(("two".into(), "q2".into()), page("q2")); }
+    t.cx.update(|cx| super::on_notes(&json!({ "project": "two", "action": "create", "id": "q2", "by": "someone" }), cx));
+    t.run();
+    assert_eq!((count(&mut t, "pa").1, count(&mut t, "pb").1), (2, 2));
+    // What pb shows is kept under two, not under the open project.
+    t.cx.update(|cx| super::store::save_pane("pb", Some(("q2", "q2")), cx));
+    assert_eq!(t.cx.update(|cx| super::store::saved_pane("pb", cx)), Some(("q2".into(), "q2".into())));
+    assert!(!super::prefs::get(&super::store::panes_key("one")).contains("\"pb\""));
+}

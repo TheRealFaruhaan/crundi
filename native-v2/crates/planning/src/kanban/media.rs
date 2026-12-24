@@ -11,7 +11,8 @@ fn media_open(st_: &Entity<KStore>, title: &str, st: crate::media::Scope, cx: &m
     if with(st_, cx, |k| k.clip.take().is_some()) { refresh(st_, cx); }
     let board = st_.clone();
     // An upload or a delete there shows on the board's strips (loadKanban).
-    crate::media::open(title, st, Some(std::rc::Rc::new(move |cx: &mut App| load_store(&board, cx))), None, cx);
+    let p = st_.read(cx).project.clone();
+    crate::media::open(&p, title, st, Some(std::rc::Rc::new(move |cx: &mut App| load_store(&board, cx))), None, cx);
 }
 
 /// The toolbar's Media: the project's Kanban media.

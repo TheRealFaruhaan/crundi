@@ -21,6 +21,7 @@ import { join } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
 import { driver, sleep, check } from './lib.mjs';
 import { FrameMeter } from '../tools/frames.mjs';
+import { virtualOnly } from './virtual.mjs';
 
 const BIN = process.env.FLOOR_BIN || join(homedir(), '.cache/crundi-native-target/debug/crundi-v2-floor');
 const PORT = Number(process.env.CRUNDI_TEST_PORT || 4885);
@@ -32,7 +33,7 @@ async function start(mode) {
   const env = { ...process.env, CRUNDI_TEST_PORT: String(PORT), CRUNDI_CONFIG_DIR: config, CRUNDI_OPEN_URL_FILE: join(config, '..', `open-url-${process.pid}.txt`), ZED_MEASUREMENTS: '1' };
   // Only on the virtual display: never a Wayland session the shell carries.
   delete env.WAYLAND_DISPLAY;
-  if (!env.DISPLAY || env.DISPLAY === ':0') { console.error('Run under xvfb-run (DISPLAY is not a virtual display).'); process.exit(2); }
+  virtualOnly(env);
   const app = spawn(BIN, [mode], { env, stdio: ['ignore', 'ignore', 'pipe'] });
   let dead = false;
   app.on('exit', () => { dead = true; });

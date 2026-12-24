@@ -17,6 +17,7 @@ import { join } from 'node:path';
 import { totpNow } from '../../../src/auth-password.js';
 import { FrameMeter } from '../../tools/frames.mjs';
 import * as t from '../lib.mjs';
+import { virtualOnly } from '../virtual.mjs';
 
 const { sleep, check } = t;
 const T = await start();
@@ -250,7 +251,7 @@ await T.end();
 async function start() {
   const { CRUNDI_TEST_SERVER: SERVER, NATIVE_BIN: BIN, DISPLAY } = process.env, PORT = Number(process.env.CRUNDI_TEST_PORT || 0);
   if (!SERVER || !PORT || !BIN) { console.error('Set CRUNDI_TEST_SERVER, CRUNDI_TEST_PORT and NATIVE_BIN'); process.exit(2); }
-  if (!DISPLAY || DISPLAY === ':0') { console.error('Run under xvfb-run.'); process.exit(2); }
+  virtualOnly();
   const OUT = process.env.DRIVE_OUT || join(tmpdir(), 'crundi-v2-factory-run-out');
   mkdirSync(OUT, { recursive: true });
   const api = t.client(SERVER), password = 'factory-run-' + Math.random().toString(36).slice(2, 10);

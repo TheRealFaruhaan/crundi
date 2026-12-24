@@ -158,14 +158,15 @@ pub fn on_batch(_: &Stores, batch: &[Event], cx: &mut App) {
 }
 
 fn on_notes(v: &Value, cx: &mut App) {
-    let p = project(cx).to_lowercase();
-    if p.is_empty() || jstr(v, "project").to_lowercase() != p { return; }
-    let keys: Vec<(String, bool)> = rd(cx, |s| s.places.iter().map(|x| (x.key.clone(), x.ed.is_some())).collect());
+    // Each pane hears its own project's notes; the tab, the open project's.
+    let ev = jstr(v, "project").to_lowercase();
+    if ev.is_empty() { return; }
+    let keys: Vec<(String, bool)> = rd(cx, |s| s.places.iter().filter(|x| x.project.to_lowercase() == ev).map(|x| (x.key.clone(), x.ed.is_some())).collect());
     for (k, has_ed) in keys {
         if k.is_empty() { continue; }
         if has_ed { remote_change(&k, v, cx); } else { reload_picker(&k, cx); }
     }
-    if rd(cx, |s| s.tab.open) {
+    if project(cx).to_lowercase() == ev && rd(cx, |s| s.tab.open) {
         if jstr(v, "action") == "create" && !jstr(v, "id").is_empty() {
             let id = jstr(v, "id");
             with(cx, |s| if s.tab.current.is_none() && s.tab.arrived.is_none() { s.tab.arrived = Some(id); });

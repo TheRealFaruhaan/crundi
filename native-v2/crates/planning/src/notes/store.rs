@@ -355,8 +355,10 @@ pub(super) fn idx(s: &S, key: &str) -> Option<usize> { s.places.iter().position(
 
 pub(super) fn panes_key(project: &str) -> String { format!("notes_panes_{}", project.to_lowercase()) }
 
+/// The page a pane showed last, kept under its own project.
 pub(super) fn saved_pane(key: &str, cx: &App) -> Option<(String, String)> {
-    let v: Value = serde_json::from_str(&prefs::get(&panes_key(&project(cx)))).unwrap_or(Value::Null);
+    let own = rd(cx, |s| idx(s, key).map(|i| s.places[i].project.clone()))?;
+    let v: Value = serde_json::from_str(&prefs::get(&panes_key(&own))).unwrap_or(Value::Null);
     let p = v.get(key)?;
     let id = jstr(p, "id");
     (!id.is_empty()).then(|| (id, jstr(p, "title")))
@@ -364,7 +366,9 @@ pub(super) fn saved_pane(key: &str, cx: &App) -> Option<(String, String)> {
 
 pub(super) fn save_pane(key: &str, page: Option<(&str, &str)>, cx: &App) {
     if key.is_empty() { return; }
-    let k = panes_key(&rd(cx, |s| idx(s, key).map(|i| s.places[i].project.clone())).unwrap_or_else(|| project(cx)));
+    // (Under its own project; a key with no place has nothing to keep.)
+    let Some(own) = rd(cx, |s| idx(s, key).map(|i| s.places[i].project.clone())) else { return };
+    let k = panes_key(&own);
     let mut v: Value = serde_json::from_str(&prefs::get(&k)).unwrap_or(json!({}));
     if !v.is_object() { v = json!({}); }
     match page { Some((id, t)) => v[key] = json!({ "id": id, "title": t }), None => { if let Some(o) = v.as_object_mut() { o.remove(key); } } }

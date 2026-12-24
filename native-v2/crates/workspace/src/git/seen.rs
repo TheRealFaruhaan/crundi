@@ -68,6 +68,10 @@ pub fn panel(project: &str, cx: &App) -> bool {
     }
 }
 pub const KEY: &str = "panel:git";
+/// Its project is on show: the main window's (its tab, its workbench), or one
+/// whose Git panel has a window of its own (redesign-8-windows 3.6: a panel
+/// asks its own project, never only the open one).
+pub fn project_shown(project: &str, cx: &App) -> bool { crundi_shell::project(cx) == project || matches!(wb::place_of(cx, project, KEY), wb::Place::Window(_)) }
 
 #[cfg(test)]
 mod tests {

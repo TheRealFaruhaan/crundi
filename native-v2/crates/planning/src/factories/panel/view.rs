@@ -217,6 +217,8 @@ impl LiveView {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn tiles(&self) -> Entity<Tiles> { self.tiles.clone() }
     /// The card under the canvas's wait line; the same one again shuts it.
     fn open_card(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         let same = self.card.as_ref().is_some_and(|(k, _)| k == key);
@@ -246,13 +248,12 @@ impl LiveView {
                 .child(div().relative().flex_1().min_h_0().w_full().children(self.canvas.as_ref().map(|d| d.view.clone())))
                 .into_any_element();
         }
-        self.tiles.update(cx, |t, _| t.set_narrow(self.narrow));
         let me = cx.entity().downgrade();
         let was = self.narrow;
         div().id("factory-tree").flex_1().min_h_0().w_full().overflow_y_scroll().track_scroll(&self.scroll)
             .child(div().relative().w_full().min_w_0().flex().flex_col().p(T::S_3)
                 // (Its width, for the tiles: the layout is drawn again only when it crosses the step.)
-                .child(canvas(move |b, _, cx| { let narrow = b.size.width - T::S_3 * 2. < px(z::TILES_STACK); if narrow != was { let me = me.clone(); cx.defer(move |cx| { let _ = me.update(cx, |v, cx| { v.narrow = narrow; cx.notify(); }); }); } }, |_, _, _, _| {}).absolute().inset_0())
+                .child(canvas(move |b, _, cx| { let narrow = b.size.width - T::S_3 * 2. < px(z::TILES_STACK); if narrow != was { let me = me.clone(); cx.defer(move |cx| { let _ = me.update(cx, |v, cx| { v.narrow = narrow; v.tiles.update(cx, |t, cx| t.set_narrow(narrow, cx)); cx.notify(); }); }); } }, |_, _, _, _| {}).absolute().inset_0())
                 .child(fit::place(&self.waiting, cx)).child(fit::place(&self.tiles, cx)).child(fit::place(&self.tree, cx)).child(fit::place(&self.extra, cx)))
             .into_any_element()
     }

@@ -14,11 +14,12 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { totpNow } from '../../src/auth-password.js';
 import { driver, sleep } from './lib.mjs';
+import { virtualOnly } from './virtual.mjs';
 
 const [SESSION, ...only] = process.argv.slice(2);
 const PORT = Number(process.env.CRUNDI_TEST_PORT || 0), BIN = process.env.NATIVE_BIN;
 if (!SESSION || !PORT || !BIN) { console.error('usage: CRUNDI_TEST_PORT=… NATIVE_BIN=… node test/editor-shots.mjs <session.json> [name …]'); process.exit(2); }
-if (!process.env.DISPLAY || process.env.DISPLAY === ':0') { console.error('Run under xvfb-run.'); process.exit(2); }
+virtualOnly();
 const seed = JSON.parse(readFileSync(SESSION, 'utf8')), FRONT = seed.front;
 const DIR = process.env.SHOTS_DIR || fileURLToPath(new URL('../screens/redesign-8/cloud/AB/', import.meta.url));
 mkdirSync(DIR, { recursive: true });

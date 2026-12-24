@@ -50,7 +50,7 @@ pub struct At {
 impl At {
     pub fn now(&self, cx: &App) -> Now { Now::of(self.store.read(cx), &self.repo) }
     fn pass(&self, s: Says, cx: &mut App) { let p = self.pass.clone(); crate::with_window(cx, move |window, cx| p(s, window, cx)); }
-    fn same_project(&self, cx: &App) -> bool { self.store.read(cx).project == crundi_shell::project(cx) }
+    fn same_project(&self, cx: &App) -> bool { super::seen::project_shown(&self.store.read(cx).project, cx) }
     /// What is asked here is still what is on show.
     pub fn here(&self, cx: &App) -> bool { self.same_project(cx) && (self.shows)(cx) }
     /// Its project, and its repository when it is not the project's own.
@@ -1338,6 +1338,29 @@ mod tests {
     fn confirm(act: &str) -> Value { let mut v = fixture("do-confirm"); v["preview"]["act"] = json!(act); v }
     fn no_refs(at: &At, cx: &mut VisualTestContext) { at.store.update(cx, |s, _| *s = { let mut n = GitStore::new("demo"); (n.caps, n.list) = (s.caps, s.list.clone()); n }); }
     fn all_refs() -> Value { let mut v = fixture("refs"); v["ok"] = json!(true); v }
+
+    /// Two projects' Git side by side in one window: what an act of one says
+    /// goes to its own screen, never to the other's; one whose project is not
+    /// on show is named in a toast. Which is on show is its store's project.
+    #[gpui::test]
+    fn two_projects_side_by_side_each_hears_its_own(cx: &mut TestAppContext) {
+        let (demo, cx) = window(cx);
+        let other = At { store: cx.update(|_, cx| cx.new(|_| { let mut s = filled(json!([]), |_| {}); s.project = "other".into(); s })), ..demo.clone() };
+        let got: Rc<RefCell<Vec<String>>> = Rc::default();
+        let sink = |name: &'static str| { let g = got.clone(); let f: Rc<dyn Fn(Failure, &mut App)> = Rc::new(move |f: Failure, _: &mut App| g.borrow_mut().push(format!("{name}: {}", f.fail.error))); Some(f) };
+        let (demo, other) = (At { failed: sink("demo"), ..demo }, At { failed: sink("other"), ..other });
+        let f = Fail { error: "It did not go".into(), ..Default::default() };
+        cx.update(|_, cx| { tell(&demo, "push", &f, None, cx); tell(&other, "push", &f, None, cx); });
+        assert_eq!(*got.borrow(), ["demo: It did not go"]);
+        assert_eq!(toast(cx), "other: It did not go");
+        cx.update(|_, cx| assert!(demo.here(cx) && !other.here(cx)));
+        // The other project opened: the same acts, the other way round.
+        open_project("other", cx);
+        cx.update(|_, cx| { tell(&demo, "push", &f, None, cx); tell(&other, "push", &f, None, cx); });
+        assert_eq!(*got.borrow(), ["demo: It did not go", "other: It did not go"]);
+        assert_eq!(toast(cx), "demo: It did not go");
+        cx.update(|_, cx| assert!(!demo.here(cx) && other.here(cx)));
+    }
 
     /// While a yes is under way neither Esc nor a press outside closes its question, so what the server says to it is heard.
     #[gpui::test]

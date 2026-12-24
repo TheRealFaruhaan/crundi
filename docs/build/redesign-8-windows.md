@@ -250,6 +250,15 @@ A kind is done when its view takes `PanelId.project`, its store is by project, a
 
 One line for each of those owners, from now on: **a store is found by project, a view is given its project, nothing under a panel calls `shell::project(cx)`.**
 
+### 6.1 Where W-C stands (24 Dec, round 8, PC builder 2)
+
+The `crundi_shell::project(cx)` calls left in `workspace` and `planning` (52 outside tests), each sorted:
+
+- **Stay (35)**: they are the open project's tab, the main window or its wins layer, a project switch or sign-in, the driver (Git's tab, `seen::tab`, the Workbench branch of `seen::panel`, Files' and Media's tab views and stores, Media's "Go to the card", Kanban's `store()` and `seen()`, Mindmap's `project_of` for the tab, Notes' tab list, Schedule's `ensure`, the factory lists' fallbacks).
+- **Done this round (10)**: `At::same_project` in `git/asks.rs` asks the store's own project (`seen::project_shown`: the main window's, or one whose Git panel has a window of its own); a terminal pastes, drops, attaches and uploads into its own project (`terms.rs`, five); a Notes pane keeps its page and hears note events under its own project (`saved_pane`, `save_pane`, `on_notes`); the media dialog is given the board's or the map's project (`planning/media.rs`). Unit tests put two projects side by side: Git's acts (`two_projects_side_by_side_each_hears_its_own`), Notes' panes (`each_pane_hears_its_own_projects_notes`); the factory panel had one already (`two_projects_panels_each_with_its_own_run`).
+- **Blocked on the workbench (Native's `workbench/src/lib.rs`)**: `MakePane` passes the key, not the `PanelId`, and so do `register_head`'s `on_action` and `launcher::Launch`. Behind it: Git's panel and its Refresh (`workspace/src/lib.rs:148, 214`), a terminal's launch and create (`terms.rs:1342, 1367`), Kanban's panel and Refresh (`kanban/mod.rs:250, 267`), Mindmap's and Notes' new panes (`mindmap/mod.rs:78`, `notes/store.rs:377`), the factory panel's `make` (`panel/view.rs:19`). Files and Media need more: their panel is the tab's one global view, so each needs a view of its own per project before a project can be given to it. `files/mod.rs:190` (a chat's path link) waits for `crundi_shell::OpenPath` to carry the chat's project.
+- **Stores**: by project already for Git, Kanban, the factory benches, terminals and Media's lists; one for all for Files, the Media view, Notes (`S`, with a project per place), Schedule (no panel kind) and the Mindmap's `Data` (every project's ideas in one). Notes' `on_project` still moves every pane to the project opened: right while panes are the open project's, wrong once a window holds another's.
+
 ## 7. Done when
 
 | The card | Shown by |
