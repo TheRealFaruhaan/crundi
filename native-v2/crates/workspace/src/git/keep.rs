@@ -16,6 +16,8 @@ pub struct Keep {
     /// None: by the width.
     pub layout: Option<Layout>,
     pub whole: bool,
+    /// How wide the changes are: of one repository, and of several.
+    lists: [Option<f32>; 2],
     /// By "project:repository", the one written last at the end.
     messages: Vec<(String, String)>,
     /// What was folded or opened in the changes, by "project:what".
@@ -29,6 +31,7 @@ impl Keep {
         Keep {
             layout: match v["layout"].as_str() { Some("split") => Some(Layout::Split), Some("unified") => Some(Layout::Unified), _ => None },
             whole: v["whole"].as_bool().unwrap_or(false),
+            lists: [v["list"].as_f64().map(|x| x as f32), v["lists"].as_f64().map(|x| x as f32)],
             messages: v["messages"].as_array().into_iter().flatten().filter_map(|m| Some((m[0].as_str()?.to_string(), m[1].as_str()?.to_string()))).collect(),
             folds: v["folds"].as_array().into_iter().flatten().filter_map(|m| Some((m[0].as_str()?.to_string(), m[1].as_bool()?))).collect(),
         }
@@ -37,10 +40,12 @@ impl Keep {
         let mut m = Map::new();
         if let Some(l) = self.layout { m.insert("layout".into(), json!(if l == Layout::Split { "split" } else { "unified" })); }
         m.insert("whole".into(), json!(self.whole));
+        for (k, x) in ["list", "lists"].into_iter().zip(self.lists) { if let Some(x) = x { m.insert(k.into(), json!(x)); } }
         m.insert("messages".into(), json!(self.messages.iter().map(|(k, t)| json!([k, t])).collect::<Vec<_>>()));
         m.insert("folds".into(), json!(self.folds.iter().map(|(k, on)| json!([k, on])).collect::<Vec<_>>()));
         Value::Object(m)
     }
+    pub fn list(&self, several: bool) -> Option<Pixels> { self.lists[several as usize].map(px) }
     fn put(&mut self, key: &str, text: &str) -> bool {
         let at = self.messages.iter().position(|(k, _)| k == key);
         if at.map_or(text.is_empty(), |i| self.messages[i].1 == text) { return false; }
@@ -79,6 +84,8 @@ fn save(k: &Keep, cx: &App) {
 
 pub fn set_layout(l: Layout, cx: &mut App) { entity(cx).update(cx, |k, cx| if k.layout != Some(l) { k.layout = Some(l); save(k, cx); cx.notify(); }); }
 pub fn set_whole(on: bool, cx: &mut App) { entity(cx).update(cx, |k, cx| if k.whole != on { k.whole = on; save(k, cx); cx.notify(); }); }
+
+pub fn set_list(several: bool, x: Pixels, cx: &mut App) { entity(cx).update(cx, |k, cx| if k.lists[several as usize] != Some(f32::from(x)) { k.lists[several as usize] = Some(f32::from(x)); save(k, cx); }); }
 
 fn key(project: &str, repo: &str) -> String { format!("{project}:{repo}") }
 /// The message typed for this repository.

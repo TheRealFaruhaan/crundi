@@ -1241,6 +1241,7 @@ pub mod tests {
     impl GitStore {
         /// It turns out to be an older server's, with these changes.
         pub fn older_for_tests(&mut self, info: Value) { self.caps = Some(Caps::default()); self.took_older(Ok(info)); told(self); }
+        pub fn ticks_for_tests(&self) -> bool { self.timer.is_some() }
         pub fn set_info_for_tests(&mut self, repo: &str, v: Value) { self.place(repo).info = Some(Rc::new(v)); }
         pub fn set_conflicts_for_tests(&mut self, repo: &str, v: Value) { self.place(repo).conflicts.held = v.is_object().then(|| Rc::new(Conflicts::read(&v))); }
         /// The branches were not read yet.

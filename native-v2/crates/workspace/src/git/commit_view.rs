@@ -44,7 +44,7 @@ pub struct CommitView {
     head: bool,
     diff: Option<AnyView>,
     list: ListState,
-    focus: FocusHandle,
+    pub focus: FocusHandle,
     _sub: Subscription,
 }
 impl EventEmitter<Says> for CommitView {}
@@ -257,7 +257,7 @@ impl Render for CommitView {
         let me = cx.weak_entity();
         let files = list(self.list.clone(), move |i, _, cx| me.update(cx, |v, cx| v.item(i, ring, cx)).unwrap_or_else(|_| div().into_any_element())).size_full();
         root.child(div().flex_1().min_h_0().pb(T::S_3).child(files))
-            .when_some(self.diff.clone(), |d, v| d.child(div().flex_1().min_h(S::DIFF_MIN).border_t_1().border_color(T::line()).child(v)))
+            .when_some(self.diff.clone(), |d, v| d.child(div().flex_1().min_h(S::DIFF_MIN).border_t_1().border_color(T::line()).child(v.cached(StyleRefinement::default().size_full()))))
     }
 }
 
@@ -275,7 +275,6 @@ pub struct Screens {
     place: Bounds<Pixels>,
     /// Where this screen is, for a list that the keys open.
     area: Bounds<Pixels>,
-    shown: bool,
     /// Shows what failed, with its detail and its ways on.
     failed: Option<Rc<dyn Fn(Failure, &mut App)>>,
     subs: Vec<Subscription>,
@@ -287,23 +286,12 @@ impl Screens {
         let graph = cx.new(|cx| GraphView::new(store.clone(), repo, true, window, cx));
         let subs = vec![
             cx.subscribe_in(&graph, window, |v: &mut Screens, _, e: &Says, window, cx| v.said(e.clone(), window, cx)),
-            cx.subscribe(&store, |v: &mut Screens, _, n: &News, cx| if n.kind == Kind::Conflicts { v.conflicts(cx) }),
-            cx.observe_window_activation(window, |v: &mut Screens, window, cx| v.watch(window.is_window_active(), cx)),
         ];
-        Screens { store, repo: repo.into(), graph, commit: None, width: px(0.), place: Default::default(), area: Default::default(), shown: false, failed: None, subs }
+        Screens { store, repo: repo.into(), graph, commit: None, width: px(0.), place: Default::default(), area: Default::default(), failed: None, subs }
     }
-    /// It is on the screen, or no more: only then the server is asked by itself.
-    pub fn set_shown(&mut self, on: bool, window: &Window, cx: &mut Context<Self>) { if self.shown != on { self.shown = on; self.watch(window.is_window_active(), cx); self.conflicts(cx); } }
     /// Who shows what failed (the bands over the changes): the act's words, git's own, and what can be done about it, Try
     /// again among them. With none, a question says it.
     pub fn set_failed(&mut self, f: Option<Rc<dyn Fn(Failure, &mut App)>>) { self.failed = f; }
-    /// Conflicts an act left after its own screen was gone, in any repository of the project: this screen's to show.
-    fn conflicts(&mut self, cx: &mut Context<Self>) {
-        if !self.shown { return; }
-        let (s, me) = (self.store.clone(), cx.weak_entity());
-        cx.defer(move |cx| if let Some(repo) = s.update(cx, |s, _| s.take_conflicts()) { let _ = me.update(cx, |_, cx| cx.emit(Says::Do(Do::Conflicts(repo)))); });
-    }
-    fn watch(&self, active: bool, cx: &mut Context<Self>) { let (s, on) = (self.store.clone(), self.shown); cx.defer(move |cx| GitStore::show(&s, on, active, cx)); }
     fn wide(&self) -> bool { self.width >= S::WIDE }
 
     /// What Git's acts need to know, said to this screen's listeners.
@@ -403,108 +391,8 @@ impl Render for Screens {
                 .child(div().flex_none().w(S::DETAIL.min(self.width * 0.62)).h_full().border_l_1().border_color(T::line()).child(AnyView::from(c).cached(full()))),
             Some(c) => root.flex_col().child(self.back_bar(&c, cx)).child(div().flex_1().min_h_0().w_full().child(AnyView::from(c).cached(full()))),
         };
-        root.child(branches::layer(cx))
+        root
     }
-}
-
-// ─── For the driver ───
-
-/// Git's screens in a tab of their own, until Git's tab is put together from them ("workspace:git-show").
-struct Try { screens: Entity<Screens>, project: String, said: Vec<String>, _subs: Vec<Subscription> }
-struct Tried(Entity<Try>);
-impl Global for Tried {}
-const TAB: &str = "git-screens";
-
-impl Try {
-    fn new(repo: &str, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let project = crundi_shell::project(cx);
-        let store = super::store::of(&project, cx);
-        let screens = cx.new(|cx| Screens::new(store, repo, window, cx));
-        let nav = crundi_shell::stores(cx).nav.clone();
-        let subs = vec![
-            cx.observe_in(&nav, window, |v: &mut Try, nav, window, cx| { let on = nav.read(cx).tab == TAB; v.screens.update(cx, |s, cx| s.set_shown(on, window, cx)); }),
-            cx.subscribe(&screens, |v: &mut Try, _, e: &Says, _| v.said.push(format!("{e:?}"))),
-        ];
-        Try { screens, project, said: vec![], _subs: subs }
-    }
-}
-impl Render for Try {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement { div().size_full().child(AnyView::from(self.screens.clone()).cached(StyleRefinement::default().size_full())) }
-}
-
-/// `git-show graph [repo]`, then `commit <hash or place>`, `stash <place>`, `close`, `branches`, `stashes`, `remotes`, `tags`,
-/// `width <n>`, `ask <what> [commit or name]`, `search <words>`, `props`: shows it, and answers how it is.
-pub fn driver(a: &[String], window: &mut Window, cx: &mut App) -> Value {
-    let s = |i: usize| a.get(i).map(String::as_str).unwrap_or("");
-    let project = crundi_shell::project(cx);
-    let repo = if s(0) == "graph" { s(1).to_string() } else { cx.try_global::<Tried>().map(|t| t.0.read(cx).screens.read(cx).repo.clone()).unwrap_or_default() };
-    if cx.try_global::<Tried>().is_none() {
-        let v = cx.new(|cx| Try::new(&repo, window, cx));
-        cx.set_global(Tried(v.clone()));
-        crundi_shell::registry::register(cx, crundi_shell::registry::Area::new(TAB).tab(TAB, move |_, _, _| v.clone().into()));
-    }
-    let v = cx.global::<Tried>().0.clone();
-    if v.read(cx).project != project || v.read(cx).screens.read(cx).repo != repo {
-        // (The one before asks no more; this one is on the screen where that one was.)
-        v.update(cx, |v, cx| { v.screens.update(cx, |s, cx| s.set_shown(false, window, cx)); *v = Try::new(&repo, window, cx); cx.notify(); });
-        if crundi_shell::stores(cx).nav.read(cx).tab == TAB { v.update(cx, |v, cx| v.screens.update(cx, |s, cx| s.set_shown(true, window, cx))); }
-    }
-    let screens = v.read(cx).screens.clone();
-    crundi_shell::stores(cx).nav.update(cx, |n, cx| if n.tab != TAB { n.tab = TAB.into(); cx.notify(); });
-    let (store, at) = (screens.read(cx).store.clone(), { let place = Bounds { origin: window.viewport_size().center() - point(S::POP / 2., px(200.)), size: Default::default() }; screens.update(cx, |s, cx| { s.place = place; s.at(cx) }) });
-    let row = |x: &str, cx: &App| { let g = store.read(cx).graph(&repo)?; let i: Option<usize> = x.parse().ok().filter(|_| x.len() < 5); g.rows.iter().enumerate().find(|(k, r)| i == Some(*k) || i.is_none() && r.hash.starts_with(x)).map(|(_, r)| r.clone()) };
-    let name = |i: usize, or: &str| if s(i).is_empty() { or.to_string() } else { s(i).to_string() };
-    match s(0) {
-        "commit" => if let Some(r) = row(s(1), cx) { screens.update(cx, |v, cx| v.show(Open::Commit(r.hash.clone()), window, cx)) },
-        "stash" => {
-            let l = store.read(cx).stashes(&repo).and_then(|r| r.held.clone());
-            match l { Some(l) => if let Some(x) = l.get(s(1).parse().unwrap_or(0)) { screens.update(cx, |v, cx| v.show(Open::Stash(x.clone()), window, cx)) }, None => GitStore::run(&store, cx, |x| x.read_stashes(&repo)) }
-        }
-        "close" => screens.update(cx, |v, cx| v.close(window, cx)),
-        "branches" => branches::open(&at, window, cx),
-        "stashes" => super::stashes::open(&at, window, cx),
-        "remotes" => asks::go(Do::Remotes, &at, window, cx),
-        "tags" => asks::go(Do::Tags, &at, window, cx),
-        "pop-close" => branches::pop_close(cx),
-        "search" => { let q = s(1).to_string(); GitStore::run(&store, cx, |x| x.search_graph(&repo, &q)) }
-        "pick" => if let Some(r) = row(s(1), cx) { screens.read(cx).graph.clone().update(cx, |g, cx| g.pick(&r.hash, cx)) },
-        "menu" => { let k = s(1).parse().unwrap_or(0); screens.read(cx).graph.clone().update(cx, |g, cx| g.menu_at(k, true, cx)) }
-        "ask" => {
-            let (n, r) = (Now::of(store.read(cx), &repo), row(&name(2, "1"), cx).unwrap_or_default());
-            let d = match s(1) {
-                "new-branch" => Do::NewBranch { at: r.hash.clone(), label: r.short.clone() },
-                "merge" => Do::Merge { from: name(2, ""), label: String::new(), into: None },
-                "reset" => Do::Reset(r),
-                "revert" => Do::Revert(r),
-                "cherry-pick" => Do::CherryPick(vec![r]),
-                "new-tag" => Do::NewTag { at: r.hash.clone(), label: r.short.clone() },
-                "rename" => Do::Rename(name(2, n.branch())),
-                "upstream" => Do::Upstream { branch: name(2, n.branch()), now: n.info(&name(2, n.branch())).and_then(|b| b.upstream.clone()).unwrap_or_default() },
-                "delete" => Do::DeleteBranch { name: name(2, ""), upstream: n.info(&name(2, "")).and_then(|b| b.upstream.clone()).unwrap_or_default() },
-                "delete-tag" => Do::TagDelete { name: name(2, ""), remote: s(3).into() },
-                "delete-remote" => Do::DeleteRemote(name(2, "")),
-                "rebase" => Do::Rebase { onto: name(2, ""), label: String::new(), branch: None },
-                "push" => Do::Push(Default::default()),
-                "force" => Do::Push(super::acts::Push { force: true, ..Default::default() }),
-                "pull" => Do::Pull { how: "" },
-                "push-to" => Do::PushTo,
-                "checkout" => Do::Checkout(name(2, "")),
-                "checkout-hash" => Do::CheckoutHash { hash: r.hash.clone(), name: String::new() },
-                "stash-branch" | "stash-drop" => {
-                    let h = store.read(cx).stashes(&repo).and_then(|l| l.held.clone()).and_then(|l| l.first().map(|s| s.hash.clone())).unwrap_or_default();
-                    if s(1) == "stash-drop" { Do::StashDrop(h) } else { Do::StashBranch(h) }
-                }
-                _ => return json!({ "error": "no such question" }),
-            };
-            asks::go(d, &at, window, cx);
-        }
-        _ => {}
-    }
-    let st = store.read(cx);
-    json!({ "ok": true, "screens": screens.read(cx).props(cx), "said": v.read(cx).said, "ask": asks::props(cx), "error": st.error.as_ref().map(|e| e.error.clone()),
-        "repos": st.list.iter().flat_map(|l| &l.repos).map(|r| json!({ "repo": r.repo, "branch": r.head.branch, "files": r.counts.files, "stashes": r.stashes })).collect::<Vec<_>>(),
-        "ops": st.ops.iter().map(|o| json!([o.act, o.state, o.said])).collect::<Vec<_>>(),
-        "refs": st.refs(&repo).and_then(|r| r.held.as_ref()).map(|r| json!({ "branches": r.branches.iter().map(|b| b.name.clone()).collect::<Vec<_>>(), "tags": r.tags.len() })) })
 }
 
 #[cfg(test)]

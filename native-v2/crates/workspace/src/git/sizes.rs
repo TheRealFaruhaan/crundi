@@ -115,3 +115,10 @@ pub const BOX_P: Pixels = px(6.);
 pub const BOX_TEXT: Pixels = px(28.);
 /// `@container` of the commit box: under it the reason stands on a line of its own.
 pub const BOX_NARROW: Pixels = px(480.);
+
+// ── The bar and the bands (`.gt-bar`, `.gt-branch`, `.gt-words`) ──
+pub const BRANCH_MAX: Pixels = px(320.);
+/// Git's own words under a failure stand under its words.
+pub const WORDS_PL: Pixels = px(43.);
+/// The list's width can be moved: it keeps this much, and so does what is beside it.
+pub const LIST_MIN: Pixels = px(280.);

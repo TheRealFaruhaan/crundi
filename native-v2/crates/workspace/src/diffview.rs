@@ -55,7 +55,7 @@ impl DiffWin {
             Ok(d) if d.get("ok").and_then(|o| o.as_bool()).unwrap_or(false) => {
                 crate::toast(cx, format!("Chunk {} staged", chunk + 1), w::Toast::Success);
                 let _ = me.update(cx, |w, cx| { w.staged.insert(chunk); cx.notify(); });
-                if let Some(g) = crate::git::view(cx) { g.update(cx, |g, cx| g.load(cx)); }
+                let p = crundi_shell::project(cx); crate::git::refresh(&p, cx);
             }
             Ok(d) => { let e = d.get("error").and_then(|e| e.as_str()).unwrap_or("unknown").to_string(); crate::toast(cx, format!("Stage failed: {e}"), w::Toast::Error) }
             Err(e) => crate::toast(cx, format!("Error: {e}"), w::Toast::Error),
