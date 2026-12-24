@@ -10,11 +10,9 @@
 //! screen has the keys). A line is shaped once when it changes or comes into
 //! view (kept by line id), not per frame.
 
-use crundi_theme::T;
 use crundi_workspace::{terms, vt};
-use gpui::{prelude::FluentBuilder as _, *};
-use serde_json::json;
-use std::{cell::Cell as StdCell, collections::HashMap, rc::Rc, time::Duration};
+use super::*;
+use std::cell::Cell as StdCell;
 
 /// xterm.js's scrollback in the web's shell (scrollback: 5000).
 const SCROLLBACK: usize = 5000;
@@ -408,6 +406,92 @@ impl Render for ShellCursor {
         let focused = self.focus.is_focused(window);
         let c = div().absolute().top(p.y + px(y as f32 * ch)).left(p.x + px(x as f32 * cw)).w(px(cw)).h(px(ch));
         root.child(if focused { c.when(self.blink_on, |d| d.bg(T::accent_edge())) } else { c.border_1().border_color(T::accent()) })
+    }
+}
+
+// ─── The session ───
+
+pub(super) fn open_shell(cx: &mut App) {
+    let Some((id, live)) = rd(cx, |s| s.detail.as_ref().map(|d| (d.id.clone(), running(&d.data["container"])))) else { return };
+    close_shell(cx);
+    upd(cx, |s| s.detail.as_mut().unwrap().shell_msg = None);
+    if let Some(t) = rd(cx, |s| s.shell.clone()) { t.update(cx, |t, cx| t.clear(cx)); }
+    if !live { return; }
+    if !rd(cx, |s| s.connected) {
+        upd(cx, |s| s.detail.as_mut().unwrap().shell_msg = Some("No connection to the server right now.".into()));
+        return;
+    }
+    let r = next_ref("s", cx);
+    upd(cx, |s| s.detail.as_mut().unwrap().shell_ref = Some(r.clone()));
+    let t = shell_term(cx);
+    t.update(cx, |t, cx| t.open(r, id, cx));
+}
+
+pub(super) fn close_shell(cx: &mut App) {
+    let r = upd(cx, |s| s.detail.as_mut().and_then(|d| d.shell_ref.take()));
+    if let Some(t) = rd(cx, |s| s.shell.clone()) { t.update(cx, |t, cx| { t.close(); cx.notify(); }); }
+    if let Some(r) = r { crundi_shell::ws_send(cx, &json!({ "type": "docker-shell-close", "ref": r })); }
+}
+
+/// The shell's emulator (one for the tab, made on first use).
+pub(super) fn shell_term(cx: &mut App) -> Entity<ShellTerm> {
+    if let Some(t) = rd(cx, |s| s.shell.clone()) { return t; }
+    let t = cx.new(|_| ShellTerm::new());
+    hush(cx, |s| s.shell = Some(t.clone()));
+    t
+}
+
+/// The shell's end: the screen keeps what it showed; nothing more is sent.
+pub(super) fn shell_ended(msg: String, cx: &mut App) {
+    upd(cx, |s| { let d = s.detail.as_mut().unwrap(); d.shell_ref = None; d.shell_msg = Some(msg); });
+    if let Some(t) = rd(cx, |s| s.shell.clone()) { t.update(cx, |t, cx| { t.close(); cx.notify(); }); }
+}
+
+pub(super) fn shell_input(data: &str, cx: &mut App) {
+    if let Some(t) = rd(cx, |s| s.shell.clone()) { t.read(cx).input(data, cx); }
+}
+
+pub(super) fn shell_key(k: &str, cx: &mut App) {
+    let data = match k {
+        "ctrl-c" => "\u{3}".to_string(),
+        "ctrl-d" => "\u{4}".to_string(),
+        "ctrl-l" => "\u{c}".to_string(),
+        "ctrl-z" => "\u{1a}".to_string(),
+        "up" => "\u{1b}[A".to_string(),
+        "down" => "\u{1b}[B".to_string(),
+        _ => match k.strip_prefix("tab:") { Some(t) => format!("{t}\t"), None => return },
+    };
+    shell_input(&data, cx);
+}
+
+/// The shell's bar and button: (words, "New shell" / "Open again" / "").
+pub(super) fn shell_bar(d: &Detail) -> (String, &'static str) {
+    let live = running(&d.data["container"]);
+    match (&d.shell_msg, live) {
+        (Some(m), r) => (m.clone(), if r { "Open again" } else { "" }),
+        (None, false) => ("Start the container to open a shell in it.".to_string(), ""),
+        (None, true) => (format!("A shell inside {} (bash when the image has it, else sh)", ss(&d.data["container"], "name")), "New shell"),
+    }
+}
+
+/// The bar's words, with the container's name in bold (the web's `<b>`).
+pub(super) fn bar_text(bar: String, name: String) -> StyledText {
+    const LEAD: &str = "A shell inside ";
+    let hl = (!name.is_empty() && bar.starts_with(LEAD) && bar[LEAD.len()..].starts_with(&name))
+        .then(|| (LEAD.len()..LEAD.len() + name.len(), HighlightStyle { font_weight: Some(T::W_BOLD), ..Default::default() }));
+    StyledText::new(bar).with_highlights(hl)
+}
+
+impl Docker {
+    pub(super) fn render_shell(&self, d: &Detail) -> Div {
+        let (bar, btn) = shell_bar(d);
+        div().flex().flex_col().flex_1().min_w_0().min_h_0()
+            .child(div().flex().flex_none().items_center().gap(T::SP_8).px(T::SP_12).h(T::CONTROL + T::SP_8).border_b_1().border_color(T::border_subtle())
+                .child(div().flex_1().min_w_0().truncate().text_size(T::TEXT_12).text_color(T::text_secondary()).child(bar_text(bar, ss(&d.data["container"], "name"))))
+                .when(!btn.is_empty(), |x| x.child(w::button("dk-shell-again", btn).icon(if btn == "New shell" { IconName::RotateCcw } else { IconName::Terminal }).on_click(|_, _, cx| open_shell(cx)))))
+            // The terminal (xterm.js in the web): the screen and its cursor,
+            // cached leaves: output redraws them, never this tab.
+            .children(self.shell_views.as_ref().map(|v| v.element()))
     }
 }
 
