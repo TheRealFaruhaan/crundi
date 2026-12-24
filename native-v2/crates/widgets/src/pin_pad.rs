@@ -215,7 +215,7 @@ impl PinPad {
             .when(off, |d| d.opacity(T::O_OFF))
             .when(!off, |d| d.cursor_pointer().hover(move |s| s.bg(hover)).active(move |s| s.bg(hover)))
             .on_click(cx.listener(move |p, _, window, cx| { cx.stop_propagation(); window.focus(&p.focus, cx); p.press(key, cx); }))
-            .child(face)
+            .child(crate::find::label_mark(key)).child(face)
     }
 
     fn words_line(&self) -> Stateful<Div> {

@@ -166,11 +166,15 @@ fn wrong(err: String) {
 fn clear_error() { if with(|l| !l.err.is_empty() || l.until.is_some()) { with(|l| { l.err.clear(); l.until = None; }); ctx::dirty(); } }
 
 pub fn props() -> Value {
-    with(|l| json!({ "on": l.on, "mode": l.mode, "error": l.err, "tries": l.tries, "dead": l.until.is_some_and(|t| t > Instant::now()), "auto": { "on": l.auto.on, "minutes": l.auto.minutes, "mode": l.auto.mode }, "idleWatch": crate::idle::watching(),
+    let typed = TYPED.get();
+    with(|l| json!({ "on": l.on, "mode": l.mode, "error": l.err, "tries": l.tries, "dead": l.until.is_some_and(|t| t > Instant::now()), "auto": { "on": l.auto.on, "minutes": l.auto.minutes, "mode": l.auto.mode }, "idleWatch": crate::idle::watching(), "pinLen": typed,
         "pinSet": l.pin_set, "since": l.since, "by": l.by, "autoMinutes": l.auto_minutes }))
 }
 
 // ─── The lock screen (#pc-lock) ───
+
+// How many digits stand on its pad, for the driver (never which).
+thread_local! { static TYPED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
 
 /// The clock: 13:40, on every PC (the web's DS.dateText), and the date under it: "Wednesday 23 December".
 fn clock_words(t: &DateTime<Local>) -> (String, String) { (t.format("%H:%M").to_string(), t.format("%A %-d %B").to_string()) }
@@ -196,9 +200,12 @@ pub struct PcLockScreen {
 impl PcLockScreen {
     pub fn new(cx: &mut Context<Self>) -> Self {
         let pad = cx.new(|cx| w::PinPad::new(w::PinLook::Lock, cx));
-        cx.subscribe(&pad, |_, _, ev: &w::PinEvent, _| match ev {
-            w::PinEvent::Enter(pin) => try_pin(pin.digits()),
-            w::PinEvent::Typed | w::PinEvent::Alive => clear_error(),
+        cx.subscribe(&pad, |_, pad, ev: &w::PinEvent, cx| {
+            TYPED.set(pad.read(cx).len());
+            match ev {
+                w::PinEvent::Enter(pin) => try_pin(pin.digits()),
+                w::PinEvent::Typed | w::PinEvent::Alive => clear_error(),
+            }
         }).detach();
         PcLockScreen { copy: Lock::default(), pad, time: Default::default(), clock: None, hey: false, win: None, _subs: vec![] }
     }
@@ -241,6 +248,7 @@ impl PcLockScreen {
             if turned { p.clear(cx); }
             if refused { match until { Some(t) => p.dead_for(t.saturating_duration_since(Instant::now()), err, cx), None => p.say(err, cx) } }
         });
+        TYPED.set(self.pad.read(cx).len());
         if clock && !had { self.tick(cx); } else if !clock { self.clock = None; }
         cx.notify();
     }

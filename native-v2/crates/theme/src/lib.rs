@@ -1410,6 +1410,8 @@ impl T {
     pub const KID_WORDS_VW: f32 = 0.92;
     pub const KID_HEARD_TX: (f32, f32, f32) = (17., 0.02, 26.);
     pub const KID_HEARD_R: Pixels = px(24.);
+    /// The line kept for what is heard while there is none (.crv-heard).
+    pub const KID_HEARD_LINE: Pixels = px(19.5);
     pub const KID_HEARD_PAD: (Pixels, Pixels) = (px(20.), px(10.));
     pub const KID_HEARD_DROP: Pixels = px(4.);
     pub const KID_REPLY_TX: (f32, f32, f32) = (20., 0.024, 34.);
@@ -1460,7 +1462,7 @@ impl T {
     pub const PCL_CLOCK_W: FontWeight = FontWeight(300.);
     /// The "…" while Cru thinks (min width), the kid buttons' icon, the typing row's top,
     /// the buttons' flat drop (0 5px 0).
-    pub const KID_DOTS_W: Pixels = px(90.);
+    pub const KID_DOTS_W: Pixels = px(72.);
     pub const KID_BTN_ICON: Pixels = px(28.);
     pub const KID_TYPE_TOP: Pixels = px(6.);
     pub const KID_BTN_DROP: Pixels = px(5.);

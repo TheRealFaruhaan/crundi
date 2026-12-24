@@ -194,8 +194,8 @@ fn ground(vp: Size<Pixels>) -> Div {
         .child(div().absolute().inset_0().bg(linear_gradient(175., linear_color_stop(sun.opacity(0.), 0.45), linear_color_stop(sun, 1.))))
         .children(AT.iter().zip(T::kid_spots()).map(|(&(x, y, r), c)| {
             let far = ((vw * x.max(1. - x)).powi(2) + (vh * y.max(1. - y)).powi(2)).sqrt();
-            // Its edge fades over half a percent of that way.
-            let (r, soft) = (far * (r + 0.0025), far * 0.005);
+            // Its edge fades over half a percent of that way (the blur is the bell's width, two and a half to a fade).
+            let (r, soft) = (far * (r + 0.0025), far * 0.002);
             div().absolute().left(px(vw * x - r)).top(px(vh * y - r)).size(px(2. * r)).rounded_full()
                 .shadow(vec![BoxShadow { color: c, offset: point(px(0.), px(0.)), blur_radius: px(soft), spread_radius: px(0.), inset: false }])
         }))
@@ -270,20 +270,28 @@ fn of_before(s: &mut CruScreen, window: &mut Window, cx: &mut Context<CruScreen>
 // ─── The screen ───
 
 /// Cru thinking: three dots that rise and fall together, once a second (.crv-reply.think::after, crv-kdots).
-fn dots(moves: bool) -> AnyElement {
+fn dots(moves: bool, line: Pixels) -> AnyElement {
     let row = || div().flex().gap(T::KID_DOTS_GAP).h(T::KID_DOTS_H).items_center().justify_center().children((0..3).map(|_| div().flex_none().size(T::KID_DOT).rounded_full().bg(T::kid_lock())));
     let row = if moves {
         row().with_animation("kid-dots", Animation::new(Duration::from_secs(1)).repeat().with_max_fps(T::ANIM_FPS),
             |d, t| { let k = (1. - (std::f32::consts::TAU * t).cos()) / 2.; d.opacity(0.35 + 0.65 * k).relative().top(px(-T::KID_DOTS_RISE * k)) }).into_any_element()
     } else { row().into_any_element() };
-    div().id("kid-dots").min_w(T::KID_DOTS_W).child(row).into_any_element()
+    div().id("kid-dots").flex().items_center().justify_center().w(T::KID_DOTS_W).h(line).child(row).into_any_element()
 }
 
 /// A flat drop under a box (0 `y` 0).
 fn drop(y: Pixels, color: Hsla) -> BoxShadow { BoxShadow { color, offset: point(px(0.), y), blur_radius: px(0.), spread_radius: px(0.), inset: false } }
 
-/// The kid screen's face: Comic Sans, or what the PC has in its place.
-fn face() -> Font { Font { family: T::KID_FONT.into(), features: Default::default(), fallbacks: Some(FontFallbacks::from_fonts(vec!["Chalkboard SE".into(), T::SANS.into()])), weight: T::W_BOLD, style: FontStyle::Normal } }
+/// The kid screen's family: Comic Sans, else Chalkboard, else the app's own (the first the PC has, looked for
+/// once; a family it lacks would come out in whichever face the system gives, and thin).
+fn family(cx: &App) -> SharedString {
+    static FAMILY: std::sync::OnceLock<SharedString> = std::sync::OnceLock::new();
+    FAMILY.get_or_init(|| {
+        let has = cx.text_system().all_font_names();
+        [T::KID_FONT, "Chalkboard SE"].into_iter().find(|f| has.iter().any(|n| n.eq_ignore_ascii_case(f))).unwrap_or(T::SANS).into()
+    }).clone()
+}
+fn face(cx: &App) -> Font { Font { family: family(cx), features: Default::default(), fallbacks: Some(FontFallbacks::from_fonts(vec![T::SANS.into()])), weight: T::W_BOLD, style: FontStyle::Normal } }
 
 /// The grown-ups' lock (.crv-lock): calm until it is pointed at. Over a break too: the PIN is the grown-ups' way out.
 fn lock() -> Stateful<Div> {
@@ -327,14 +335,15 @@ pub fn view(this: &mut CruScreen, window: &mut Window, cx: &mut Context<CruScree
         .child(div().flex_1())
         .when(!paused, |d| d.child(lock()));
 
-    // The words, in the middle: what the child said (not while she speaks), her answer or the dots, what to know.
+    // The words, in the middle: what the child says (while she thinks, only what was added), her answer or the dots, what to know.
     let mut words = div().flex().flex_none().flex_col().items_center().w_full().max_w(T::KID_WORDS_W.min(vp.width * T::KID_WORDS_VW)).mx_auto().px(T::S_6).pt(T::S_1).pb(T::KID_HEAD_Y).text_center();
-    let heard = if phase == "speak" { String::new() } else if c.interim.is_empty() || (phase == "think" && !c.heard.is_empty()) { c.heard.clone() } else { c.interim.clone() };
+    let heard = match phase.as_str() { "speak" => String::new(), "think" => cru::with(|c| c.pending.clone()), _ if c.interim.is_empty() => c.heard.clone(), _ => c.interim.clone() };
     if !heard.is_empty() {
         let (x, y) = T::KID_HEARD_PAD;
         words = words.child(div().id("kid-heard").max_w_full().px(x).py(y).rounded(T::KID_HEARD_R).bg(T::kid_heard_bg()).text_color(T::kid_heard())
             .shadow(vec![drop(T::KID_HEARD_DROP, T::kid_heard_drop())]).text_size(clamp(T::KID_HEARD_TX, vmin)).line_height(relative(T::LH_KID)).child(heard));
     }
+    else { words = words.child(div().flex_none().h(T::KID_HEARD_LINE)); }
     let think = phase == "think";
     if think || !c.reply.is_empty() {
         let (x, y) = T::KID_REPLY_PAD;
@@ -348,8 +357,8 @@ pub fn view(this: &mut CruScreen, window: &mut Window, cx: &mut Context<CruScree
             .shadow(vec![BoxShadow { color: T::kid_reply_shadow(), offset: point(px(0.), T::KID_REPLY_Y), blur_radius: T::KID_REPLY_BLUR, spread_radius: px(0.), inset: false }, drop(T::KID_REPLY_DROP, T::kid_reply_drop())])
             .text_size(size).line_height(relative(T::LH_KID))
             .when(wait, |d| d.child(div().mb(T::S_1).text_size(size * T::KID_WAIT_EM).text_color(T::kid_wait()).child("Wait for me!")))
-            .child(if think { dots(!paused && !pin && !crate::ctx::hidden() && !cx.reduce_motion()) } else { div().child(c.reply.clone()).into_any_element() })
-            .child(tail));
+            .child(if think { dots(!paused && !pin && !crate::ctx::hidden() && !cx.reduce_motion(), size * T::LH_KID) } else { div().child(c.reply.clone()).into_any_element() })
+            .when(!think, |d| d.child(tail)));
     }
     let note = if un { c.unavailable.clone() } else { c.notice.clone() };
     if !note.is_empty() {
@@ -376,7 +385,7 @@ pub fn view(this: &mut CruScreen, window: &mut Window, cx: &mut Context<CruScree
         let words = this.input.as_ref().map(|i| {
             let fh = i.read(cx).focus_handle(cx);
             w::text_box(&fh, w::message_box(i, 1.).appearance(false).bg(transparent_black()).border_0().rounded_none().text_color(T::kid_text()).text_size(T::KID_TYPE_TEXT)
-                .font_weight(T::W_BOLD).font_family(T::KID_FONT).on_paste(paste_files), window, cx)
+                .font_weight(T::W_BOLD).font_family(family(cx)).on_paste(paste_files), window, cx)
         });
         bottom.gap(T::S_3).child(kbb).child(div().id("kid-type").flex().flex_1().min_w_0().items_center().gap(T::S_2).pl(T::S_2).pr(T::S_2).py(T::S_2)
             .rounded(T::KID_TYPE_R).bg(T::white()).border_3().border_color(T::kid_type_border()).child(div().flex_1().min_w_0().children(words)).child(send))
@@ -398,7 +407,7 @@ pub fn view(this: &mut CruScreen, window: &mut Window, cx: &mut Context<CruScree
         None => div().flex_1().min_h_0().child(field.cached(StyleRefinement::default().size_full())),
     };
 
-    let mut root = div().id("kid-screen").absolute().inset_0().occlude().flex().flex_col().font(face()).text_color(T::kid_text())
+    let mut root = div().id("kid-screen").absolute().inset_0().occlude().flex().flex_col().font(face(cx)).text_color(T::kid_text())
         .track_focus(&this.focus)
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(ground(vp))
