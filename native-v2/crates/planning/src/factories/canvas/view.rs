@@ -56,6 +56,8 @@ const DRAG_AT: f32 = 3.0;
 pub enum CanvasEvent {
     /// A step or a connection was chosen, or nothing (its panel opens).
     Picked(Option<Pick>),
+    /// A still press on the empty ground, also with nothing chosen before it.
+    Ground,
     /// A step was pressed twice: in a run, its person's transcript.
     Open(String),
     /// A sentence that says why something was not done, or what else was (toasted here too).
@@ -173,13 +175,18 @@ impl CanvasView {
             };
             (f, s.validation.clone(), live)
         };
+        let mut says_as_before = true;
         if !self.says_of.as_ref().is_some_and(|(f, v)| Arc::ptr_eq(f, &factory) && Arc::ptr_eq(v, &validation)) {
-            self.says = scene::says(&factory, &validation);
+            let says = scene::says(&factory, &validation);
+            says_as_before = says == self.says;
+            self.says = says;
             self.says_of = Some((factory.clone(), validation.clone()));
         }
         let sizes = scene::sizes(&factory, &self.says, &live, &mut Measured { ruler: &mut self.ruler, cx });
         let input = SceneIn { closed: self.closed.clone(), validation: (*validation).clone(), tokens: vec![], sizes };
-        if self.made.as_ref().is_some_and(|(f, i)| Arc::ptr_eq(f, &factory) && *i == input) {
+        if self.made.as_ref().is_some_and(|(f, i)| *i == input && (Arc::ptr_eq(f, &factory) || (says_as_before && scene::drawn_alike(f, &factory)))) {
+            // (Words that no card shows: the drawing stays, and goes with the factory as it is now.)
+            if let Some(m) = &mut self.made { m.0 = factory; }
             // (Its scene may still be on its way: then it takes the news of then with it.)
             if self.build.is_none() { self.take_live(live, cx); }
             return;
@@ -403,6 +410,25 @@ impl CanvasView {
         if self.stage.read(cx).scene.as_ref().is_none_or(|s| s.rect(id).is_none()) { return; }
         self.select(Some(Pick::Node(id.to_string())), cx);
         self.reveal(id, cx);
+    }
+    /// A problem's step, chosen and in the middle of the view, near enough to read (the web's pickIssue).
+    pub fn go_to(&mut self, id: &str, cx: &mut Context<Self>) {
+        let s = self.stage.read(cx);
+        let Some(r) = s.scene.as_ref().and_then(|c| c.rect(id)) else { return };
+        let (zoom, size) = (s.zoom.max(z::GO_TO_ZOOM), s.size);
+        self.select(Some(Pick::Node(id.to_string())), cx);
+        self.auto = false;
+        self.glide_to(zoom, (size.0 / 2.0 - r.cx() as f32 * zoom, size.1 / 2.0 - (r.y as f32 + z::GO_TO_DOWN) * zoom), 300, cx);
+    }
+    /// Another mode of the same canvas, where it stands: the editor's Dry run, and back.
+    pub fn set_mode(&mut self, mode: Mode, cx: &mut Context<Self>) {
+        if self.mode == mode { return; }
+        self.let_go(cx);
+        (self.mode, self.auto) = (mode, false);
+        self.stage.update(cx, |s, _| s.mode = mode);
+        self.bar.update(cx, |b, cx| b.set_mode(mode, cx));
+        self.sync(cx);
+        cx.notify();
     }
     /// Pan as little as brings it into view.
     fn reveal(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -714,7 +740,10 @@ impl CanvasView {
             Grab::Press { hit, from } => if !far(at, from) || self.hit(at, cx) == hit {
                 match hit { Hit::Toggle(id) => { let close = !self.is_closed(&id); self.fold(&[id], close, cx); } h => self.select(h.pick(), cx) }
             },
-            Grab::Pan { press, moved, .. } => if !moved && let Some(h) = press { self.select(h.pick(), cx); },
+            Grab::Pan { press, moved, .. } => if !moved && let Some(h) = press {
+                self.select(h.pick(), cx);
+                if h == Hit::Ground { cx.emit(CanvasEvent::Ground); }
+            },
             Grab::Step { id, at: stood, by, moved, .. } => {
                 if !moved { self.select(Some(Pick::Node(id)), cx); return; }
                 self.auto = false;
@@ -730,8 +759,8 @@ impl CanvasView {
         }
     }
 
-    /// Nothing in hand: what was lifted is where it stood.
-    fn let_go(&mut self, cx: &mut Context<Self>) {
+    /// Nothing in hand: what was lifted is where it stood. (The editor's, before it reads the factory again.)
+    pub fn let_go(&mut self, cx: &mut Context<Self>) {
         self.grab = None;
         self.panning(false, cx);
         self.stage.update(cx, |s, _| { s.hand = Hand::None; s.lifted = None; s.connect = None; });

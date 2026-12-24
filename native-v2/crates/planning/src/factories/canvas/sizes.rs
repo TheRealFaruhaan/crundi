@@ -113,6 +113,9 @@ pub const ZOOM_MIN: f32 = 0.15;
 pub const ZOOM_MAX: f32 = 2.0;
 /// A press on the strip's buttons (React Flow's zoomIn).
 pub const ZOOM_BY: f32 = 1.2;
+/// A problem gone to: at least this near, its step's top this far over the middle (Editor.jsx pickIssue).
+pub const GO_TO_ZOOM: f32 = 0.9;
+pub const GO_TO_DOWN: f32 = 40.0;
 /// Words lower than this on the screen are left out.
 pub const WORDS_MIN: f32 = 4.0;
 /// Under this width the legend and the Out now card are folded and there is no minimap (canvas.jsx NARROW).

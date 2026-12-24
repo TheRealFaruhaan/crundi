@@ -50,6 +50,7 @@ impl Bar {
         self.shown = s;
         cx.notify();
     }
+    pub fn set_mode(&mut self, mode: Mode, cx: &mut Context<Self>) { self.mode = mode; cx.notify(); }
     pub fn rows(live: &Live) -> (Vec<Out>, Vec<Back>, bool) { (live.out.clone(), live.returns.clone(), live.still) }
     /// Whether its card takes the canvas's bottom right (a fit keeps clear of it).
     pub fn has_out(&self) -> bool { !self.shown.out.is_empty() }

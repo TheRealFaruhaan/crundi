@@ -668,3 +668,60 @@ fn a_fit_is_as_react_flows() {
     let (z, (_, y)) = view::framed(&crundi_core::flow::model::Rect { x: 0.0, y: 0.0, w: 400.0, h: 1000.0 }, (1200.0, 800.0), [24.0, 216.0, 190.0, 216.0], 1.0);
     assert!((z - 0.586).abs() < 0.001 && (y - 24.0).abs() < 0.01, "{z} {y}");
 }
+
+/// What the editor asks of it (job AB): words no card shows make no new drawing, a press on the ground is told, a
+/// problem's step comes to the middle, and its Dry run is the same canvas.
+#[gpui::test]
+fn words_no_card_shows_make_no_new_drawing(cx: &mut TestAppContext) {
+    let mut b = Bench::new(Source::of_factory(dept()), Mode::Edit, cx);
+    let write = |b: &mut Bench, f: &dyn Fn(&mut Value)| { let mut v = b.factory(); f(&mut v); let s = b.source.clone(); b.cx.update(|_, cx| s.update(cx, |s, cx| { s.change(v, Some("k"), cx); })); };
+    let (_, made) = b.drew(|b| write(b, &|f| { f["roster"][1]["persona"] = json!("Careful"); f["settings"]["rules"] = json!(["Read"]); }));
+    assert_eq!(made, Made::default());
+    assert_eq!(b.factory()["roster"][1]["persona"], "Careful");
+    // A name is on the card: that is made again, and what was typed before it is still there.
+    let (_, made) = b.drew(|b| write(b, &|f| f["roster"][1]["name"] = json!("Somebody else")));
+    assert!(made != Made::default());
+    assert_eq!(b.factory()["roster"][1]["persona"], "Careful");
+}
+
+#[gpui::test]
+fn the_editor_hears_of_the_ground_and_goes_to_a_step(cx: &mut TestAppContext) {
+    let mut b = Bench::new(Source::of_factory(chain(12)), Mode::Edit, cx);
+    let heard = std::rc::Rc::new(std::cell::RefCell::new(vec![]));
+    let (v, h) = (b.view.clone(), heard.clone());
+    b.cx.update(|_, cx| cx.subscribe(&v, move |_, e: &CanvasEvent, _| h.borrow_mut().push(e.clone())).detach());
+    let id = first_person(&b.factory());
+    b.act(|v, _, cx| v.go_to(&id, cx));
+    for _ in 0..40 { b.cx.executor().advance_clock(Duration::from_millis(16)); std::thread::sleep(Duration::from_millis(10)); b.draw(); }
+    b.still();
+    assert!(b.look().0 > 0.89, "{:?}", b.look());
+    let at = b.at(&id, "");
+    assert!((f32::from(at.x) - 600.).abs() < 3., "{at:?}");
+    assert!(matches!(&heard.borrow()[..], [CanvasEvent::Picked(Some(Pick::Node(n)))] if *n == id));
+    heard.borrow_mut().clear();
+    let empty = point(px(40.), px(200.));
+    b.press(empty); b.let_go(empty);
+    b.press(empty); b.let_go(empty);
+    assert!(matches!(&heard.borrow()[..], [CanvasEvent::Picked(None), CanvasEvent::Ground, CanvasEvent::Ground]), "{:?}", heard.borrow());
+}
+
+#[gpui::test]
+fn the_dry_run_is_the_same_canvas(cx: &mut TestAppContext) {
+    let mut b = Bench::new(Source::of_factory(dept()), Mode::Edit, cx);
+    let id = first_person(&b.factory());
+    b.act(|v, _, cx| v.zoom_by(1.2, cx));
+    b.still();
+    let (was, look) = (b.factory(), b.look());
+    b.act(|v, _, cx| v.set_mode(Mode::Dry, cx));
+    b.still();
+    assert_eq!(b.look(), look, "it stands where it stood");
+    let at = b.at(&id, "");
+    b.drag(at, at + point(px(120.), px(0.))); b.let_go(at + point(px(120.), px(0.)));
+    b.key("delete");
+    assert_eq!(b.factory(), was, "nothing in it can be edited");
+    b.act(|v, _, cx| v.set_mode(Mode::Edit, cx));
+    b.still();
+    let at = b.at(&id, "");
+    b.drag(at, at + point(px(120.), px(0.))); b.let_go(at + point(px(120.), px(0.)));
+    assert_ne!(b.factory(), was);
+}

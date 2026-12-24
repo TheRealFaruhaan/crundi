@@ -77,6 +77,22 @@ impl SceneIn {
     }
 }
 
+/// What a person has that no card, frame or line shows.
+const UNSEEN: [&str; 9] = ["persona", "model", "effort", "memory", "tools", "skills", "presets", "runsOn", "autocompact"];
+
+/// Two factories that are drawn the same, as long as their cards say the same (`says`, compared by whoever asks): the
+/// steps and the connections are the same, and so is what a frame shows of the people. A text that nobody sees on the
+/// canvas (a persona, a rule) costs no drawing.
+pub fn drawn_alike(a: &Value, b: &Value) -> bool {
+    let people = |f: &Value| tree::roster(f).len();
+    let same = |x: &Value, y: &Value| {
+        let (Some(x), Some(y)) = (x.as_object(), y.as_object()) else { return x == y };
+        let shown = |k: &&String| !UNSEEN.contains(&k.as_str());
+        x.keys().filter(shown).chain(y.keys().filter(shown)).all(|k| x.get(k) == y.get(k))
+    };
+    a.get("name") == b.get("name") && a.get("nodes") == b.get("nodes") && a.get("edges") == b.get("edges") && people(a) == people(b) && tree::roster(a).iter().zip(tree::roster(b)).all(|(x, y)| same(x, y))
+}
+
 /// Each step's words, before anything is placed: what its size is measured from.
 pub fn says(f: &Value, validation: &Value) -> HashMap<String, Rc<Say>> {
     let mut wired: HashMap<&str, HashSet<&str>> = HashMap::new();
