@@ -355,6 +355,11 @@ export async function run(T_, t) {
   await T.act('factories-node-click', 'e', E(twe).nodes.find((n) => n.kind === 'employee').id);
   await fe('ed', 'label', 'Gone elsewhere');
   await T.until('the server\'s refusal is shown whole', (p) => E(p).saveLabel === 'Not saved' && E(p).toast === 'Factory not found', 10000);
+  // Export and Duplicate save first: refused, they say so, and why.
+  await fx('export', tw.id);
+  await T.until('Export says Not exported, with the reason', (p) => /Not exported: .*Factory not found/.test(JSON.stringify(p.toast || '')), 8000);
+  await fx('copy', tw.id);
+  await T.until('Duplicate says Not copied, with the reason', (p) => /Not copied: .*Factory not found/.test(JSON.stringify(p.toast || '')), 8000);
   // Back closes only what is saved: it says why it is not, and offers to stay.
   await fx('e-back');
   await T.until('Back asks before it lets go of an edit', (p) => F(p).sub === 'editor' && DLG(p)?.title === 'Leave without saving?' && /Factory not found/.test(DLG(p).intro) && DLG(p).ok === 'Leave without saving' && DLG(p).cancel === 'Stay');
