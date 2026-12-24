@@ -125,11 +125,14 @@ impl Recorder {
                 let _ = ready_tx.send(Ok(()));
                 let mut c = Clean::new(rate);
                 let block = rate as usize / 20;
-                let mut i = 0;
+                let (mut i, began) = (0, std::time::Instant::now());
                 while !s2.load(Ordering::Relaxed) {
-                    let b: Vec<f32> = if i < s.len() { s[i..(i + block).min(s.len())].to_vec() } else { vec![0.0; block] };
-                    i += block;
-                    feed(&mut c, &b, &g2);
+                    // By the clock: a busy machine sleeps longer than asked, and a microphone does not wait for it.
+                    while i <= (began.elapsed().as_secs_f64() * rate as f64) as usize {
+                        let b: Vec<f32> = if i < s.len() { s[i..(i + block).min(s.len())].to_vec() } else { vec![0.0; block] };
+                        i += block;
+                        feed(&mut c, &b, &g2);
+                    }
                     std::thread::sleep(std::time::Duration::from_millis(50));
                 }
                 let _ = done_tx.send(());
