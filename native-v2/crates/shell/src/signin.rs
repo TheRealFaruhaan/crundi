@@ -88,6 +88,10 @@ impl SignIn {
                 this.failed_seen = failed;
                 let f = if collab { this.collab_pass.clone() } else { this.code_input.clone() };
                 f.update(cx, |i, cx| { i.set_value("", window, cx); i.focus(window, cx); });
+                // Its edge says it was the one (the web's wrong(true)), until typed in.
+                let n = if collab { "collab-pass" } else { "code" };
+                this.wrong.retain(|(k, _)| *k != n);
+                this.wrong.push((n, String::new()));
             }
             cx.notify();
         })];
@@ -194,7 +198,8 @@ pub fn check_fields(what: Submit, pw: &str, code: &str, name: &str, pass: &str, 
             if name.trim().is_empty() { f.push(("collab-name", "Enter the name you were given".to_string())); }
             if pass.is_empty() { f.push(("collab-pass", "Enter the passcode".to_string())); }
         }
-        Submit::Setup if setup.chars().count() < 12 => return Some((vec![], "The password needs at least 12 characters".into())),
+        // The line says it; the field's edge marks it (the web's pw.wrong(true)).
+        Submit::Setup if setup.chars().count() < 12 => return Some((vec![("setup-pw", String::new())], "The password needs at least 12 characters".into())),
         _ => {}
     }
     (!f.is_empty()).then_some((f, String::new()))
@@ -225,7 +230,7 @@ impl SignIn {
 
 /// One column of 360 in the middle (`.ar-col`, around.css). A size of the
 /// pages before the app the theme does not have yet (reported to N).
-const AR_COL: Pixels = px(360.);
+pub(crate) const AR_COL: Pixels = px(360.);
 
 /// Which screen of the pages before the app is up (the driver's "view").
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -263,11 +268,11 @@ pub fn boot_note(slow: bool, late: bool) -> &'static str {
 }
 
 /// The screen's name (`.ar-t`), 15/500.
-fn ar_title(t: &str) -> Div { div().text_size(T::TX_BAR).font_weight(T::W_500).line_height(relative(1.4)).text_color(T::t1()).child(t.to_string()) }
+pub(crate) fn ar_title(t: &str) -> Div { div().text_size(T::TX_BAR).font_weight(T::W_500).line_height(relative(1.4)).text_color(T::t1()).child(t.to_string()) }
 /// A line of words (`.ar-p`), 13/1.5 `t2`.
-fn ar_p(t: &str) -> Div { div().text_size(T::TX).line_height(relative(T::LH)).text_color(T::t2()).child(t.to_string()) }
+pub(crate) fn ar_p(t: &str) -> Div { div().text_size(T::TX).line_height(relative(T::LH)).text_color(T::t2()).child(t.to_string()) }
 /// A button as wide as the column, 40 high (`.ar-col .ds-btn`).
-fn wide(b: gpui_component::button::Button) -> gpui_component::button::Button { Styled::h(b.w_full(), T::H_FIELD) }
+pub(crate) fn wide(b: gpui_component::button::Button) -> gpui_component::button::Button { Styled::h(b.w_full(), T::H_FIELD) }
 /// "or" between two hairlines (`.ar-or`).
 fn ar_or() -> Div {
     let line = || div().flex_1().h(px(1.)).bg(T::line());
@@ -278,14 +283,15 @@ impl SignIn {
     /// A named field (`.ar-f`): its label, the 40 box, what it needs, and
     /// what is not right with it.
     fn ar_field(&self, name: &'static str, label: &str, state: &Entity<w::InputState>, desc: Option<&str>) -> Div {
+        let ring = self.wrong.iter().any(|(k, _)| *k == name);
         let wrong = self.wrong.iter().find(|(k, _)| *k == name).map(|(_, t)| t.clone()).filter(|t| !t.is_empty());
-        // ds-label: 8 over its field.
+        // ds-label: 8 over its field; a wrong one its edge in `bad` (as the shared form's).
         div().flex().flex_col().gap(T::S_2).min_w_0()
             .child(w::field_label(label.to_string()))
             .child(if matches!(name, "password" | "collab-pass" | "setup-pw") {
                 // A secret with its eye, at the column's 40.
-                Styled::h(w::secret_field(state), T::H_FIELD).px(T::S_3).text_size(T::TX).w_full()
-            } else { w::field(state).w_full() })
+                Styled::h(w::secret_field(state), T::H_FIELD).px(T::S_3).text_size(T::TX).w_full().when(ring, |i| i.border_color(T::bad()))
+            } else { w::field(state).w_full().when(ring, |i| i.border_color(T::bad())) })
             .when_some(desc, |d, t| d.child(div().text_size(T::TX_META).line_height(relative(T::LH)).text_color(T::t3()).child(t.to_string())))
             .when_some(wrong, |d, t| d.child(div().text_size(T::TX_META).line_height(relative(T::LH)).text_color(T::bad()).child(t)))
     }
@@ -444,7 +450,7 @@ impl Render for SignIn {
             said.note = boot_note(boot_slow, boot_late).into();
             SAID.with(|x| *x.borrow_mut() = said);
             return page.child(div().flex().flex_col().flex_1().items_center().justify_center().gap(T::S_4)
-                .child(w::boot_mark())
+                .child(w::boot_mark_live(true, cx))
                 .child(div().id("boot-note").min_h(T::S_5).px(T::S_4).text_size(T::TX).line_height(relative(T::LH)).text_color(T::t2()).text_center()
                     .child(boot_note(boot_slow, boot_late))))
                 .child(bar)

@@ -19,6 +19,7 @@ pub mod md;
 pub mod media;
 pub mod mosaic;
 pub mod netwatch;
+pub mod outdated;
 pub mod questions;
 pub mod reach;
 pub mod resume;

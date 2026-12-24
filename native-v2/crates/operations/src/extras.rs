@@ -254,8 +254,8 @@ fn add_form(window: &mut Window, cx: &mut App, kept: Option<(String, String, Str
         let (a, p, n) = kept.unwrap_or_default();
         let ph = if cfg!(windows) { "C:\\Projects\\my-project" } else { "/home/me/my-project" };
         w::Form { title: "Add project".into(), ok: "Add".into(), fields: vec![
-            w::FormField::new("alias", "Alias", a).placeholder("my-project").required().desc("Letters, numbers, _ and -"),
-            w::FormField::new("path", "Folder", p).placeholder(ph).required(),
+            w::FormField::new("alias", "Alias", a).placeholder("my-project").required().mono().desc("Letters, numbers, _ and -"),
+            w::FormField::new("path", "Folder", p).placeholder(ph).required().mono(),
             w::FormField::new("name", "Name", n).placeholder("My project").desc("What it is called on screen. Empty: the alias."),
         ], ..Default::default() }
     };
@@ -425,7 +425,7 @@ pub fn approvals_button(cx: &App) -> Option<AnyElement> {
     let (k, open) = rd(cx, |st| (st.items.len(), st.appr_open));
     if k == 0 { return None; }
     let tip = format!("{k} waiting on you");
-    Some(w::icon_count("approvals-btn", IconName::Shield, k, tip, open).text_color(T::warn()).on_click(|_, _, cx| appr_toggle(cx)).into_any_element())
+    Some(w::icon_count_toned("approvals-btn", IconName::Shield, k, tip, open, Some(T::warn())).on_click(|_, _, cx| appr_toggle(cx)).into_any_element())
 }
 
 /// The panel of things waiting on you (.shl-appr-panel): a dialog under its

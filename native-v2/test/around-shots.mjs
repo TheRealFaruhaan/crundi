@@ -85,6 +85,17 @@ const STATES = [
   ['toast-info', 'base', () => ui('toast', 'info', 'Nothing new to show for this version.'), () => ui('toasts-clear'), true],
   ['toast-success', 'base', () => ui('toast', 'success', 'Project added'), () => ui('toasts-clear'), true],
   ['toast-error', 'base', () => ui('toast', 'error', 'Could not reach the server'), () => ui('toasts-clear'), true],
+  // A new app version: the updater's states (updater.rs), in the strip between the tab bar and the page.
+  ...[['new-version', { available: true, version: '1.23.1', channel: 'production' }],
+    ['new-version-downloading', { available: true, downloading: true, percent: 42, version: '1.23.1', channel: 'production' }],
+    ['new-version-ready', { available: true, downloaded: true, version: '1.23.1', channel: 'production' }],
+    ['new-version-failed', { available: true, failed: 'sha512 checksum mismatch', version: '1.23.1', channel: 'production' }],
+  ].map(([name, u]) => [name, 'base', async () => {
+    await ui('notice-update', JSON.stringify({ packaged: true, ...u }));
+    await until('the notice', (s) => !!s.notices?.update, 5000);
+  }, () => ui('notice-update', '{}')]),
+  // Too old for the server: every call refused (426), the cover over everything. Last: it stays.
+  ['too-old', 'old', () => until('the cover', (s) => !!s.notices?.outdated, 20000), null],
 ];
 
 for (const [name, sc, how, undo, keep] of STATES) {
@@ -95,7 +106,7 @@ for (const [name, sc, how, undo, keep] of STATES) {
   await sleep(600);
   await picture(name, !keep);
   if (undo) { await undo(); await sleep(300); }
-  if (sc !== 'base') { await scene('base'); await until('connected again', (s) => s.online, 20000); }
+  if (sc !== 'base' && sc !== 'old') { await scene('base'); await until('connected again', (s) => s.online, 20000); }
 }
 await scene('base');
 try { app.kill(); } catch { /* gone */ }

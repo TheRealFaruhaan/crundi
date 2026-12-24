@@ -236,6 +236,7 @@ impl Render for Shell {
         let l = self.lay.clone();
         if !l.signed_in || l.server_over {
             return root.child(self.sign_in.clone().cached(StyleRefinement::default().size_full()))
+                .child(self.notices.clone().cached(StyleRefinement::default().absolute().top_0().left_0().size_full()))
                 .child(self.modal.clone())
                 .child(self.ask.clone())
                 .into_any_element();
@@ -247,6 +248,7 @@ impl Render for Shell {
         let body = self.body(&tab, window, cx);
         let project = div().flex().flex_col().flex_1().min_w_0().min_h_0()
             .child(self.bar.clone().cached(StyleRefinement::default().w_full().h(T::SHL_TABS).flex_none()))
+            .child(crate::notices::strip(cx).cached(StyleRefinement::default().w_full().flex_none()))
             .child(div().flex().flex_col().flex_1().min_h_0().child(body));
         let drawer = self.drawer.clone().filter(|_| drawer_open);
         let left = drawer.as_ref().is_some_and(|d| d.left);

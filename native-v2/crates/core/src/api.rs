@@ -95,6 +95,8 @@ fn read(resp: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> (u16, Ap
             if (200..300).contains(&status) {
                 (status, Ok(v))
             } else {
+                // This client too old for the server: the window is covered (outdated.rs).
+                if crate::outdated::is_refusal(status, &v) { crate::outdated::seen(&v); }
                 let msg = v.get("error").and_then(|e| e.as_str()).unwrap_or("").to_string();
                 (status, Err(ApiError::Status(status, msg)))
             }
