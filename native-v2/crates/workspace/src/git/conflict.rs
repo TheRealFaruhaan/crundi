@@ -48,6 +48,8 @@ pub struct ConflictPane {
     pub repo: String,
     pub file: String,
     narrow: bool,
+    /// The pane's own width (a canvas measures it; told again only when it changed): the head folds by it, as `@container gt-dh`.
+    width: Pixels,
     kept: Kept,
     data: Option<Rc<Conflict>>,
     error: Option<Fail>,
@@ -79,7 +81,7 @@ fn first_big(t: &str) -> String { t.strip_prefix("the ").map_or(t.to_string(), |
 impl ConflictPane {
     pub fn new(at: At, file: &str, narrow: bool, kept: Kept, cx: &mut Context<Self>) -> Self {
         let mut p = ConflictPane {
-            store: at.store.clone(), repo: at.repo.clone(), file: file.into(), narrow, kept, data: None, error: None, load: 0, resolved: false, picks: Default::default(), base: Default::default(), edit: false, text: None, editor: None, tints: Default::default(), busy: false,
+            store: at.store.clone(), repo: at.repo.clone(), file: file.into(), narrow, width: px(0.), kept, data: None, error: None, load: 0, resolved: false, picks: Default::default(), base: Default::default(), edit: false, text: None, editor: None, tints: Default::default(), busy: false,
             rows: Default::default(), list: ListState::new(0, ListAlignment::Top, S::LINE * 10.), area: w::CodeArea::new(cx), focus: branches::stop(cx),
             _sub: cx.subscribe(&at.store, |p: &mut ConflictPane, _, n: &News, cx| if n.repo == p.repo && n.kind == Kind::Changes { p.follow(cx) }), at,
         };
@@ -293,17 +295,19 @@ impl ConflictPane {
                 .children(self.how(cx));
         }
         let n = self.data.as_ref().filter(|_| self.text_shape() && !self.edit).map_or(0, |d| d.count());
+        // Narrower, Choose | Edit goes (616), then the folder (560): the web's `@container gt-dh`.
+        let measured = self.width > px(0.);
         let step = |id: &'static str, icon: IconName, tip: &'static str, on: bool, cx: &mut Context<Self>| w::row_icon_button(id, icon, tip).on_click(cx.listener(move |p, _, _, cx| p.step(on, cx)));
         div().flex().flex_none().items_center().gap(T::S_2).h(S::SUB).pl(T::S_4).pr(T::S_2).border_b_1().border_color(T::line()).text_size(T::TX).overflow_hidden()
             .child(div().min_w_0().truncate().font_weight(T::W_500).text_color(T::t1()).child(name.to_string()))
-            .when(!dir.is_empty(), |d| d.child(div().min_w_0().truncate().text_size(T::TX_META).text_color(T::t3()).child(dir.to_string())))
+            .when(!dir.is_empty() && !(measured && self.width <= S::HEAD_WORDS), |d| d.child(div().min_w_0().truncate().text_size(T::TX_META).text_color(T::t3()).child(dir.to_string())))
             .children(count.map(|c| div().flex_none().text_size(T::TX_META).text_color(T::t2()).child(c)))
             .child(div().flex_1())
             .when(n > 1, |d| d.child(div().flex().flex_none().items_center().gap(T::S_1)
                 .child(step("conflict-prev", IconName::ChevronUp, "Previous conflict", false, cx))
                 .child(div().text_size(T::TX_META).font_family(T::MONO_DS).text_color(T::t2()).child(format!("{}/{n}", n - self.left())))
                 .child(step("conflict-next", IconName::ChevronDown, "Next conflict", true, cx))))
-            .children(self.how(cx).map(|d| d.flex_none())).children(self.end(false, cx))
+            .children(self.how(cx).filter(|_| !(measured && self.width <= S::HEAD_SEG)).map(|d| d.flex_none())).children(self.end(false, cx))
     }
 
     fn look(&self) -> w::CodeLook { w::CodeLook { digits: self.rows.iter().rev().find_map(|r| match r { Row::Line { n, .. } | Row::Done { n, .. } | Row::Two { n, .. } | Row::One { n, .. } => Some(n.to_string().len()), _ => None }).unwrap_or(1), pane: false, compact: true } }
@@ -351,11 +355,12 @@ impl ConflictPane {
             Row::Foot { c } => {
                 let was = clash(c).is_some_and(|x| x.2.is_some());
                 let shown = self.base.contains(&c);
-                bottom(div().border_t_1().p(T::S_1).flex().items_center().gap(T::S_1).when(self.narrow, |x| x.flex_wrap())
+                // (The line above the choices on a child: bottom's border_t_0 would take it away.)
+                bottom(div().child(div().border_t_1().border_color(edge).p(T::S_1).flex().items_center().gap(T::S_1).when(self.narrow, |x| x.flex_wrap())
                     .child(self.chooser("conflict-ab", c, Pick::Ab, &d, w::Kind::Ghost, cx)).child(self.chooser("conflict-ba", c, Pick::Ba, &d, w::Kind::Ghost, cx))
                     .when(!self.narrow, |x| x.child(div().flex_1()))
                     .when(was, |x| x.child(button(("conflict-was", c), Face { icon: Some(Ico::Eye), words: if shown { "Hide how it was" } else { "As it was before" }.into(), ..Default::default() }, w::Kind::Ghost)
-                        .tooltip("Show the lines as they were before either changed them").on_click(cx.listener(move |p, _, _, cx| p.show_base(c, cx))))), edge)
+                        .tooltip("Show the lines as they were before either changed them").on_click(cx.listener(move |p, _, _, cx| p.show_base(c, cx)))))), edge)
             }
             Row::DoneHead { c } => {
                 let k = self.picks.get(&c).copied().unwrap_or(Pick::A);
@@ -437,7 +442,7 @@ impl ConflictPane {
 
     pub fn props(&self) -> Value {
         let d = self.data.as_ref();
-        json!({ "file": self.file, "repo": self.repo, "narrow": self.narrow, "resolved": self.resolved, "error": self.error.as_ref().map(|e| e.error.clone()), "reading": d.is_none() && !self.resolved && self.error.is_none(), "busy": self.busy, "edit": self.edit,
+        json!({ "file": self.file, "repo": self.repo, "narrow": self.narrow, "width": f32::from(self.width), "resolved": self.resolved, "error": self.error.as_ref().map(|e| e.error.clone()), "reading": d.is_none() && !self.resolved && self.error.is_none(), "busy": self.busy, "edit": self.edit,
             "count": d.map(|d| d.count()), "left": self.left(), "words": self.count(), "shape": d.map(|d| format!("{:?}", d.shape)), "kind": d.map(|d| d.kind.clone()), "ready": self.edit || self.ready(), "picks": self.picks.iter().map(|(c, k)| json!([c, k.wire()])).collect::<Vec<_>>(),
             "use": d.map(|d| Side::BOTH.map(|s| d.use_label(s))), "rows": self.rows.len(), "text": d.filter(|d| d.shape == Shape::Text).and_then(|_| self.now()) })
     }
@@ -473,7 +478,9 @@ impl Render for ConflictPane {
             None => self.body(window, cx),
         };
         let foot = self.narrow.then(|| self.end(true, cx)).flatten();
-        div().id("git-conflict").track_focus(&self.focus).on_key_down(cx.listener(Self::press)).relative().size_full().min_w_0().flex().flex_col().child(self.head(cx)).children(self.at.under.clone().filter(|_| self.narrow))
+        let me = cx.weak_entity();
+        let measure = canvas(move |b, _, cx| { let me = me.clone(); cx.defer(move |cx| { let _ = me.update(cx, |p, cx| if p.width != b.size.width { p.width = b.size.width; cx.notify(); }); }); }, |_, _, _, _| {}).absolute().inset_0();
+        div().id("git-conflict").child(measure).track_focus(&self.focus).on_key_down(cx.listener(Self::press)).relative().size_full().min_w_0().flex().flex_col().child(self.head(cx)).children(self.at.under.clone().filter(|_| self.narrow))
             .child(div().flex_1().min_h_0().w_full().flex().flex_col().child(body))
             .children(foot.map(|b| div().flex_none().w_full().flex().py(T::S_2).px(T::S_3).border_t_1().border_color(T::line()).bg(T::bg1()).child(b)))
     }

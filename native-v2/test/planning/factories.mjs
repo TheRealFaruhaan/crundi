@@ -6,11 +6,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Factories (run by test/planning.mjs), ported from
 // native-gpui/test/planning/factories.mjs. The Factories tab (one screen:
 // the start form, the saved factories with their templates, the runs and the
-// triggers; Cleanup and a trigger over it), the editor and the live graph
-// (tab and panel), the panel's earlier runs and triggers. A run is
-// started for real: start the test server with tools/stub-server.sh (its
-// `claude` is the stand-in, so the Manager's chat opens and no real Claude
-// is spent). Without it the run's checks are skipped.
+// triggers; Cleanup and a trigger over it), triggers, import and export. A run
+// is started for real and stopped: start the test server with
+// tools/stub-server.sh (its `claude` is the stand-in, so no real Claude is
+// spent). Without it the run's checks are skipped. The editor is
+// factory-editor.mjs'; the run's graph, timeline, replay and transcripts
+// factory-run.mjs'; the project's Factory panel factory-panel.mjs'.
 
 let T;
 const F = (p) => p.planningArea?.factories;
@@ -77,138 +78,8 @@ export async function run(T_, t) {
   await fx('st-go', 'anyway');
   const started = await T.until('the run starts and its live graph opens', (p) => !D(p).start.open && F(p).sub === 'viewer' && V(p)?.state === 'ok' && V(p).nodes.length >= 5, 40000);
   if (!started) { const p = await T.props(); console.log('start form:', JSON.stringify(D(p)?.start), 'sub:', F(p)?.sub, 'viewer:', JSON.stringify(V(p))?.slice(0, 400), 'toast:', JSON.stringify(p.toast)); t.check('(the run could not start: is the server started with tools/stub-server.sh?)', false); return; }
-  t.check('the graph has the Manager at work (or starting)', V(started).nodes.some((n) => n.kind === 'manager'), V(started).nodes.map((n) => n.kind));
-  await T.until('the timeline has the start', (p) => V(p).timeline.some((x) => x.main === 'Started'), 20000);
-  await T.until('the run pane lists the task and the branch', (p) => V(p).kv.some((x) => x[0] === 'Task' && x[1].includes('Add a health check')) && V(p).kv.some((x) => x[0] === 'Branch'));
-  await sleep(300); await T.snap('planning', 'factories-run');
-  // A step's pane, the timeline tab.
-  await T.act('factories-node-click', 'v', V(started).nodes.find((n) => n.kind === 'manager').id);
-  await T.until('the step pane', (p) => V(p).sel && /working|not reached|done|waiting|deciding/.test(V(p).now));
-  await fx('v-tab', 'timeline');
-  await T.until('the timeline tab', (p) => V(p).tab === 'timeline');
-  // The replay slider: to the first event, then back to live.
-  const ev = V(await T.props()).events;
-  if (ev > 1) {
-    await T.act('factories-slider', '1');
-    const r1 = await T.until('the slider replays the first event', (p) => !V(p).live && V(p).at === 1);
-    // The run as it was then (the journal folded): the token still at Start, none invented.
-    const act1 = V(r1).nodes.filter((n) => n.active);
-    t.check('at the first event the one token is at Start', act1.length === 1 && act1[0].kind === 'start', V(r1).nodes.map((n) => [n.kind, n.active, n.token]));
-    const begin = V(r1).timeline.find((x) => x.main === 'The Manager got the task');
-    if (begin) {
-      await T.act('factories-slider', String(begin.i));
-      const r2 = await T.until('replayed to the Manager getting the task', (p) => V(p).at === begin.i);
-      t.check('then the Manager has it, and Start does not', V(r2).nodes.find((n) => n.kind === 'manager')?.active && !V(r2).nodes.find((n) => n.kind === 'start')?.active, V(r2).nodes.map((n) => [n.kind, n.active, n.token]));
-    }
-    // (Its end now: the run may have logged more since.)
-    await T.act('factories-slider', String(V(await T.props()).events));
-    await T.until('at its end it is live again', (p) => V(p).live);
-  }
-  await fx('v-tab', 'run');
-  await fx('v-unselect');
-
-  // A person's transcript is their live chat (the web's chat page in a
-  // frame): the conversation from the server's replay on subscribe, live as
-  // it changes, and its message box.
-  const rid = V(await T.props()).runId;
-  const got = await T.api.http('GET', `/api/factory-runs/get?id=${encodeURIComponent(rid)}`);
-  const mchat = got.body?.run?.managerChatId;
-  t.check('the run has the Manager\'s chat', !!mchat, got.body);
-  if (mchat) {
-    const TR = (p) => V(p).transcript;
-    await T.act('factories-transcript', mchat, 'Manager', 'sheet');
-    const s1 = await T.until('the transcript shows the chat, its history', (p) => TR(p).open && TR(p).stores?.[0]?.id === mchat && TR(p).stores[0].rows > 0, 20000);
-    if (s1) {
-      const rows0 = TR(s1).stores[0].rows;
-      await T.act('factories-transcript-send', 'Hello from the graph');
-      await T.until('a message from its box, and the reply, show live', (p) => TR(p).stores[0].rows >= rows0 + 2 && TR(p).stores[0].state !== 'working', 30000);
-      await sleep(300); await T.snap('planning', 'factories-transcript');
-      // The page's header (#cp-head, F188): the chat's mark (its initials on
-      // the project's colours, or the project's icon), ⋯ with Rename chat,
-      // Stop Claude (only while it works) and Open in Crundi; renaming in the head.
-      const H = (p) => TR(p).stores[0].head;
-      const h0 = H(await T.props());
-      t.check('the header has the chat\'s mark', h0 && (h0.icon || /^[A-Z0-9]{1,2}$/.test(h0.mark)), h0);
-      await T.act('factories-transcript-head', 'menu');
-      const mn = await T.until('⋯ opens the page\'s menu', (p) => p.planningArea?.menu?.items?.length >= 3);
-      const ids = (mn?.planningArea.menu.items || []).map((i) => i.id);
-      t.check('…with Rename chat, Stop Claude and Open in Crundi', ['rename', 'stop', 'open'].every((x) => ids.includes(x)), mn?.planningArea.menu);
-      t.check('…Stop Claude off while Claude is not working', mn?.planningArea.menu.items.find((i) => i.id === 'stop')?.enabled === (H(mn).state === 'working'), mn?.planningArea.menu);
-      await T.ui('menu-pick', 'none');
-      await T.act('factories-transcript-head', 'rename', 'Renamed in the head');
-      await T.until('a rename in the head renames the chat', (p) => H(p).title === 'Renamed in the head', 15000);
-      await T.act('factories-transcript-head', 'rename-escape', 'Not this');
-      await sleep(800);
-      t.check('…Escape keeps the name', H(await T.props()).title === 'Renamed in the head');
-      t.check('no secret requests: no approval cards', (H(await T.props()).asks?.cards || []).length === 0, H(await T.props()).asks);
-      // F210: each card starts with an empty box, its word from the lock; a
-      // PIN typed for one request never stays for the next.
-      {
-        const rq = (id, lock, name) => ({ id, lock, secretName: name, secretId: 's-' + id, kind: 'read', reason: 'test', project: '', sessionId: '' });
-        const A = (p) => H(p).asks || {};
-        await T.act('factories-transcript-head', 'ask-set', JSON.stringify([rq('rqa', 'pin', 'Alpha')]));
-        const a1 = await T.until('a secret request: its card, armed, the box saying PIN', (p) => A(p).cards?.[0]?.armed && A(p).placeholder === 'PIN', 6000);
-        t.check('…the box empty', A(a1).pin === '', A(a1));
-        // F216: the cards are drawn, with their height (not 0 px).
-        await T.until('…the card drawn with its height', (p) => A(p).h > 40, 6000);
-        // F224: the whole card shows (its PIN box, Approve, Reject), not cut off.
-        await T.until('…the whole card shows, not cut off', (p) => A(p).clipped === false && A(p).h > 100, 6000);
-        await sleep(300); await T.snap('planning', 'factories-transcript-ask-1');
-        // F222: the PIN box takes 6 characters at most.
-        await T.act('factories-transcript-head', 'ask-type', '1234567');
-        await sleep(300);
-        t.check('…the PIN box takes no more than 6 characters', A(await T.props()).pin === '', A(await T.props()));
-        await T.act('factories-transcript-head', 'ask-type', '123456');
-        await T.until('…the PIN typed', (p) => A(p).pin === '123456');
-        // F217: a wrong PIN says why and empties the box for the next try.
-        await T.act('factories-transcript-head', 'ask-approve');
-        const aw = await T.until('a wrong PIN: the card says why', (p) => A(p).error && A(p).cards?.[0]?.armed, 8000);
-        t.check('…and the box is empty', A(aw).pin === '', A(aw));
-        // Two requests: both cards drawn, taller than one.
-        const h1 = A(aw).h;
-        await T.act('factories-transcript-head', 'ask-set', JSON.stringify([rq('rqa', 'pin', 'Alpha'), rq('rqc', 'pin', 'Gamma')]));
-        await T.until('two requests: both cards drawn, taller than one', (p) => A(p).cards?.length === 2 && A(p).h > h1 + 40, 6000);
-        await T.until('…both whole, the second not cut off', (p) => A(p).cards?.length === 2 && A(p).clipped === false, 6000);
-        await sleep(300); await T.snap('planning', 'factories-transcript-ask-2');
-        await T.act('factories-transcript-head', 'ask-type', '123456');
-        await T.until('…the PIN typed', (p) => A(p).pin === '123456');
-        await T.act('factories-transcript-head', 'ask-set', JSON.stringify([rq('rqb', 'passphrase', 'Beta')]));
-        const a2 = await T.until('the next request armed by itself', (p) => A(p).cards?.[0]?.id === 'rqb' && A(p).cards[0].armed, 6000);
-        t.check('…its box empty: the PIN typed before is gone', A(a2).pin === '', A(a2));
-        t.check('…saying Passphrase for a passphrase lock', A(a2).placeholder === 'Passphrase', A(a2));
-        await T.act('factories-transcript-head', 'ask-type', 'a passphrase');
-        await T.act('factories-transcript-head', 'ask-reject', 'rqb');
-        const a3 = await T.until('Reject empties the box', (p) => A(p).pin === '', 6000);
-        t.check('…the box empty after Reject', A(a3).pin === '', A(a3));
-        // F229: after an approve the next card is armed, whichever comes
-        // first, the server's push or the POST's answer.
-        // (The server's own list, loaded a moment late, can replace the one set here:
-        // set again until it holds.)
-        const two = (p) => A(p).cards?.length === 2 && A(p).cards[0].id === 'rqd' && A(p).cards[0].armed;
-        for (let i = 0; i < 3; i++) {
-          await T.act('factories-transcript-head', 'ask-set', JSON.stringify([rq('rqd', 'pin', 'Delta'), rq('rqe', 'pin', 'Epsilon')]));
-          await sleep(500);
-          if (two(await T.props())) break;
-        }
-        await T.until('two requests, the first armed', two, 6000);
-        await T.act('factories-transcript-head', 'ask-set', JSON.stringify([rq('rqe', 'pin', 'Epsilon')]));
-        await T.until('the push first: the next card armed', (p) => A(p).cards?.[0]?.id === 'rqe' && A(p).cards[0].armed, 6000);
-        await T.act('factories-transcript-head', 'ask-approved', 'rqd');
-        await sleep(300);
-        t.check('…the approve\'s answer after it leaves the next card armed', A(await T.props()).cards?.[0]?.armed === true, A(await T.props()));
-        await T.act('factories-transcript-head', 'ask-set', JSON.stringify([rq('rqd', 'pin', 'Delta'), rq('rqe', 'pin', 'Epsilon')]));
-        await T.until('again two requests, the first armed', (p) => A(p).cards?.length === 2 && A(p).cards.some((c) => c.armed), 6000);
-        await T.act('factories-transcript-head', 'ask-approved', 'rqd');
-        await T.act('factories-transcript-head', 'ask-set', JSON.stringify([rq('rqe', 'pin', 'Epsilon')]));
-        const a5 = await T.until('the answer first, then the push: the next card armed', (p) => A(p).cards?.length === 1 && A(p).cards[0].id === 'rqe' && A(p).cards[0].armed, 6000);
-        t.check('…its box empty, saying PIN', A(a5).pin === '' && A(a5).placeholder === 'PIN', A(a5));
-        await T.act('factories-transcript-head', 'ask-set', '[]');
-        await T.until('…no requests: no cards', (p) => (A(p).cards || []).length === 0);
-      }
-    }
-    await fx('chat-close');
-    await T.until('closed, the transcript lets go of the chat', (p) => !TR(p).open && TR(p).views.length === 0);
-  }
+  // The graph, a step's pane, the timeline, the replay slider and the transcripts: factory-run.mjs and factory-panel.mjs.
+  const rid = V(started).runId;
 
   // The list while the run goes on: the project's form says so and opens it.
   await fx('v-back');
@@ -220,23 +91,14 @@ export async function run(T_, t) {
   await fx('st-open-active', rid);
   await T.until('Open it shows the run', (p) => F(p).sub === 'viewer' && V(p)?.runId === rid);
 
-  // The project's Factory panel: the live graph, Follow and Details.
-  await T.act('open-pane', 'factory');
-  await T.ui('tab', 'workbench');
-  await fx('v-drawer');
-  await T.until('Details opens the drawer', (p) => V(p).drawer);
-  await T.until('the graph is fitted to the panel', (p) => V(p).zoom > 0 && V(p).nodes.length >= 5);
-  await sleep(300); await T.snap('planning', 'factories-panel-live');
-  await fx('v-drawer');
-
-  // Stop it: asked first; the panel then offers a new start, the earlier run, triggers.
+  // Stop it: asked first (the project's Factory panel is factory-panel.mjs').
   await fx('v-stop');
   await T.until('Stop asks first', (p) => /Stop this factory/.test(DLG(p)?.message || ''));
   await answer(true);
-  const idle = await T.until('stopped: the panel shows the start, the earlier run and Triggers', (p) => F(p).panel.state === 'idle' && F(p).panel.earlier.length === 1 && F(p).panel.earlier[0].chip === 'Stopped', 30000);
-  t.check('the earlier run is the one stopped', F(idle)?.panel.earlier[0].task.includes('Add a health check'), F(idle)?.panel);
 
-  // A trigger: when a card enters To do.
+  // A trigger, from the tab: when a card enters To do.
+  await fx('v-back');
+  await T.until('the library', (p) => F(p).sub === '');
   await fx('trigger', '');
   const tr = await T.until('New trigger: kanban, To do, the card\'s title as the CR\'s', (p) => D(p).trigger.open && !D(p).trigger.loading && D(p).trigger.title === 'New trigger' && D(p).trigger.crTitle === '{{card.title}}'
     && D(p).trigger.sections.some((s) => s.id === 'goal' && s.value === '{{card.description}}'), 20000);
@@ -244,12 +106,9 @@ export async function run(T_, t) {
   await fe('trig', 'name', 'Cards to the team');
   await sleep(300); await T.snap('planning', 'factories-trigger');
   await fx('tr-save');
-  await T.until('saved: the panel lists it, Triggers open', (p) => !D(p).trigger.open && F(p).panel.triggersOpen && F(p).panel.triggers.some((x) => x.name === 'Cards to the team' && x.task === 'When a card enters To do'), 20000);
-  await sleep(300); await T.snap('planning', 'factories-panel');
+  await T.until('saved, the form closes', (p) => !D(p).trigger.open, 20000);
 
-  // Back in the tab: Runs lists the stopped run; Cleanup its worktree.
-  await T.ui('tab', 'factories');
-  await fx('v-back');
+  // Runs lists the stopped run; Cleanup its worktree.
   await fx('view', 'runs');
   await T.until('Runs lists the run, stopped', (p) => F(p).runs.items.length === 1 && F(p).runs.items[0].chip === 'Stopped' && /^Today \d\d:\d\d · \d/.test(F(p).runs.items[0].meta));
   await theTriggers(t, pair);
@@ -285,39 +144,11 @@ export async function run(T_, t) {
   await T.until('Export says Not exported, with the reason', (p) => /Not exported: .*Factory not found/.test(JSON.stringify(p.toast || '')), 8000);
   await fx('copy', tw.id);
   await T.until('Duplicate says Not copied, with the reason', (p) => /Not copied: .*Factory not found/.test(JSON.stringify(p.toast || '')), 8000);
-  // Back closes only what is saved: it says why it is not, and offers to stay.
+  // Leaving what could not be saved (asked: factory-editor.mjs checks the question).
   await fx('e-back');
-  await T.until('Back asks before it lets go of an edit', (p) => F(p).sub === 'editor' && DLG(p)?.title === 'Leave without saving?' && /Factory not found/.test(DLG(p).intro) && DLG(p).ok === 'Leave without saving' && DLG(p).cancel === 'Stay');
-  await sleep(300); await T.snap('planning', 'factories-editor-leave');
-  await answer(false);
-  await T.until('Stay keeps the editor and the words', (p) => !DLG(p) && F(p).sub === 'editor' && E(p).saveLabel === 'Not saved' && E(p).nodes.some((n) => n.title === 'Gone elsewhere'));
-  await fx('e-back');
-  await T.until('…asked again', (p) => !!DLG(p));
+  await T.until('Back asks before it lets go of an edit', (p) => !!DLG(p));
   await answer(true);
   await T.until('Leave without saving shows the library', (p) => F(p).sub === '' && F(p).view === 'library' && F(p).library.factories.length === 1);
-  // Saved by someone else meanwhile: nothing of it is sent until it is reloaded.
-  const own = F(await T.props()).library.factories[0];
-  await fx('edit', own.id);
-  await T.until('the other factory opens', (p) => F(p).sub === 'editor' && E(p)?.state === 'ok' && E(p).id === own.id);
-  const srv = await T.api.http('GET', `/api/factories/get?id=${own.id}`);
-  await T.api.http('POST', '/api/factories', { action: 'save', id: own.id, definition: { ...srv.body.factory, name: 'Named elsewhere' }, baseVersion: srv.body.factory.version });
-  await fe('ed', 'name', 'Named here');
-  await T.until('it says Changed elsewhere', (p) => E(p).saveLabel === 'Changed elsewhere', 10000);
-  await fe('ed', 'name', 'Named here too');
-  await sleep(1600);
-  const cf = E(await T.props());
-  t.check('…and stays so while the typing goes on', cf.saveLabel === 'Changed elsewhere' && cf.name === 'Named here too', cf);
-  await sleep(300); await T.snap('planning', 'factories-editor-conflict');
-  await fx('e-reload');
-  await T.until('Reload shows the other version', (p) => E(p).saveLabel === 'Saved' && E(p).name === 'Named elsewhere', 10000);
-  // Another place opened while an edit waits: saved first.
-  await fe('ed', 'name', 'Named last');
-  await fx('view', 'library');
-  await fx('edit', own.id);
-  await T.until('opened again, the edit is in it', (p) => E(p)?.state === 'ok' && E(p).name === 'Named last' && E(p).saveLabel === 'Saved', 10000);
-  await fx('e-back');
-  await T.until('…and Back closes it', (p) => F(p).sub === '' && !DLG(p));
-  await fx('view', 'library');
 }
 
 /** Nothing is drawn, and no view's count moves, for three seconds. */
@@ -333,7 +164,7 @@ async function heldStill(t, what) {
 async function theTriggers(t, pair) {
   await fx('view', 'library');
   const row = (p, name) => F(p).triggers.items.find((x) => x.name === name);
-  await T.until('the trigger made in the panel is in the tab\'s list too', (p) => row(p, 'Cards to the team')?.on && /when a card enters To do/.test(row(p, 'Cards to the team').sub));
+  await T.until('the trigger made in the tab is in its list', (p) => row(p, 'Cards to the team')?.on && /when a card enters To do/.test(row(p, 'Cards to the team').sub));
 
   // At a time of day.
   await fx('trigger', '');

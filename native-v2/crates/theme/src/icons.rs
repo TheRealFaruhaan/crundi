@@ -667,6 +667,7 @@ pub const LUCIDE: &[(&str, Ico)] = &[
     ("icons/refresh-cw.svg", Ico::Refresh),
     ("icons/repeat.svg", Ico::Loop),
     ("icons/rotate-ccw.svg", Ico::RotateCcw),
+    ("icons/rotate-ccw-clock.svg", Ico::History),
     ("icons/route.svg", Ico::Route),
     ("icons/rows-2.svg", Ico::Rows),
     ("icons/scissors.svg", Ico::Scissors),
@@ -817,6 +818,7 @@ mod tests {
         assert_eq!(IconName::RefreshCw.path().as_ref(), "icons/refresh-cw.svg");
         assert_eq!(IconName::Repeat.path().as_ref(), "icons/repeat.svg");
         assert_eq!(IconName::RotateCcw.path().as_ref(), "icons/rotate-ccw.svg");
+        assert_eq!(IconName::RotateCcwClock.path().as_ref(), "icons/rotate-ccw-clock.svg");
         assert_eq!(IconName::Route.path().as_ref(), "icons/route.svg");
         assert_eq!(IconName::Rows2.path().as_ref(), "icons/rows-2.svg");
         assert_eq!(IconName::Scissors.path().as_ref(), "icons/scissors.svg");

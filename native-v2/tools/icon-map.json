@@ -14,7 +14,7 @@
   "Globe": "globe", "Grid2x2": "grid", "GripVertical": "grip", "HardDrive": "hard-drive", "Hexagon": null,
   "House": "homepool", "Image": "image", "Images": "images", "Info": "info", "Kanban": "kanban", "Key": "key", "Keyboard": "keyboard",
   "Layers": "layers", "LayoutDashboard": "layout", "LayoutGrid": "grid", "LayoutPanelLeft": "split-right",
-  "LayoutPanelTop": "split-down", "Link": "link", "List": "list", "ListOrdered": "list-ordered", "ListIndentIncrease": "indent", "ListIndentDecrease": "outdent", "Quote": "quote", "Table": "table", "Lock": "lock", "Mail": "mail",
+  "LayoutPanelTop": "split-down", "Link": "link", "List": "list", "ListOrdered": "list-ordered", "RotateCcwClock": "history", "ListIndentIncrease": "indent", "ListIndentDecrease": "outdent", "Quote": "quote", "Table": "table", "Lock": "lock", "Mail": "mail",
   "Maximize": "maximize", "Maximize2": "max", "Menu": "menu", "MessageCircle": "message-circle",
   "MessageCircleQuestionMark": "ask", "MessageSquare": "message-square", "Mic": "mic", "MicOff": "mic-off",
   "Minus": "minus", "Monitor": "workers", "MousePointer2": null, "MoveHorizontal": "move", "Music": "music", "Network": "network",

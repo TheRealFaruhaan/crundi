@@ -123,7 +123,9 @@ impl Git {
             let on = if r.head.detached { &r.head.short } else { &r.head.branch };
             let desc = if r.error.is_empty() { [if r.repo != n { r.repo.as_str() } else { "" }, on].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", ") } else { r.error.clone() };
             let v = [(r.behind > 0).then(|| format!("↓{}", r.behind)), (r.ahead > 0).then(|| format!("↑{}", r.ahead)), (r.counts.files > 0).then(|| r.counts.files.to_string())].into_iter().flatten().collect::<Vec<_>>().join(" ");
-            w::MenuRow::item(i.to_string(), if r.kind == "submodule" { format!("{n} (submodule)") } else { n }).desc(desc).value(v).on(r.repo == self.repo)
+            let row = w::MenuRow::item(i.to_string(), n).desc(desc).value(v).on(r.repo == self.repo);
+            // (The web's ds-tag after the name; the shared menu puts a tag at the row's end.)
+            if r.kind == "submodule" { row.tag("submodule", "") } else { row }
         }).collect();
         if l.truncated { rows.push(w::MenuRow::note("Only the first 50 are shown")); }
         let (me, at) = (cx.weak_entity(), self.spots.repo.get());
