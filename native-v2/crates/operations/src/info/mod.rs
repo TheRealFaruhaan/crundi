@@ -101,8 +101,9 @@ impl Render for Screen {
         } else {
             let el = |p: Part| self.parts.el(PARTS.iter().position(|x| *x == p).unwrap_or(0));
             let side = |l: &[Part]| div().flex().flex_col().flex_1().min_w_0().gap(T::S_6).children(l.iter().map(|p| el(*p)));
+            // One column as wide as the page (the web's .ds-page--wide lifts .inf-col's 880); two at most WIDE together.
             let two = self.wide.get() >= sizes::TWO_FROM;
-            let col = if two { div().flex().items_start().gap(T::S_6).max_w(sizes::WIDE).child(side(&[Part::Now, Part::Log])).child(side(&[Part::Server, Part::Reclaim, Part::People, Part::Forwards])) } else { div().flex().max_w(T::PAGE_COL).child(side(&PARTS)) };
+            let col = if two { div().flex().items_start().gap(T::S_6).max_w(sizes::WIDE).child(side(&[Part::Now, Part::Log])).child(side(&[Part::Server, Part::Reclaim, Part::People, Part::Forwards])) } else { div().flex().child(side(&PARTS)) };
             let page = w::view_page("info-page").wide().scroll(&s.scroll).bar(w::page_bar().child(w::bar_meta(vec![vec![s.up.as_str().into()]]))).section(col.w_full().mx_auto());
             if s.online { page } else { page.notice(w::failed("info-offline", "Not connected to the server: these figures may be out of date.", Some(w::act(|_, cx| store::load(cx))))) }
         };

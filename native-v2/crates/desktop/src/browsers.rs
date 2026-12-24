@@ -419,8 +419,8 @@ impl BrowsersList {
         let devices: Vec<SharedString> = DEVICES.iter().map(|(n, dw, dh)| SharedString::from(format!("{n} {dw}\u{d7}{dh}"))).collect();
         let open_btn = if c.opening { w::busy("br-open", "Open", w::Kind::Primary, w::Ctl::Small).into_any_element() }
             else { w::small_button("br-open", "Open", Some(IconName::Plus), w::Kind::Primary).on_click(cx.listener(|this, _, _, cx| open(&this.url.read(cx).value()))).into_any_element() };
+        // (No name before the address: the web's .ds-bar__t shows only on a phone, as on every tab.)
         w::page_bar().gap(T::S_2)
-            .child(div().flex_none().font_weight(T::W_500).child("Browsers"))
             .child(div().flex_1().min_w(px(120.)).child(w::invalid(w::input(&self.url).h(T::H_SM).font_family(T::MONO_DS), c.bad_url)))
             .when(c.two, |d| d.child(w::tip(div().id("br-on").flex_none().w(px(140.)).child(w::select("br-place", PLACES.iter().map(|p| SharedString::from(p.1)).collect(), Some(c.place), "Runs anywhere", false, |i, _, _| { with(|s| s.place = i); kit::dirty(); })),
                 "This server reaches its own localhost, the desktop app reaches your network")))
@@ -442,9 +442,10 @@ impl BrowsersList {
             .map(|d| if s.busy { d.child(w::spinner(T::IC)) }
                 else if !s.err.is_empty() {
                     let words = format!("No picture: {}", s.err);
-                    if s.image.is_some() { d.child(corner().text_color(T::bad()).child(words)) } else { d.child(div().px(T::S_4).text_color(T::bad()).text_center().child(words)) }
+                    if s.image.is_some() { d.child(w::layer(corner().text_color(T::bad()).child(words))) } else { d.child(div().px(T::S_4).text_color(T::bad()).text_center().child(words)) }
                 }
-                else if s.image.is_some() { d.child(corner().font_family(T::MONO_DS).child(s.at.clone())) }
+                // Over the picture: a layer of its own (the page is one layer, where a picture draws over every fill and word).
+                else if s.image.is_some() { d.child(w::layer(corner().font_family(T::MONO_DS).child(s.at.clone()))) }
                 else { d.child(w::icon(IconName::Image, T::IC_EMPTY)).child("Take a picture") });
         let body = div().flex().flex_col().pt(T::S_2).pr(T::S_2).pb(T::S_3).pl(T::S_3)
             .child(div().flex().items_center().gap(T::S_2).min_h(T::H_SM)

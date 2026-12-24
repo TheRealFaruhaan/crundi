@@ -76,6 +76,9 @@ pub struct ProjectBar {
     _subs: Vec<Subscription>,
 }
 
+/// A tab under the web's name (our Panels tab is its "widgets").
+fn web_name(t: &str) -> &str { if t == "panels" { "widgets" } else { t } }
+
 impl ProjectBar {
     pub(crate) fn new(stores: Stores, cx: &mut Context<Self>) -> Self {
         // (The nav store also notifies when a project opens or none is: sync_scope.)
@@ -104,10 +107,13 @@ impl ProjectBar {
             // Each piece in the row takes its gap after it too (and "This server" its margins), or
             // the row overflows by them and the clipped bar cuts More's chevron.
             let gap = f32::from(T::S_05);
-            let tabs: Vec<fit::TabW> = ids.iter().filter(|t| **t != "workbench").map(|t| fit::TabW { key: t.to_string(), w: m.tabs.get(t).copied().unwrap_or(96.0) + gap, server: registry::server_tab(t) }).collect();
+            // The fold's order is the web's, by its names: our Panels tab is its "widgets"
+            // (else it never folded, and Media and Mindmap went in its place).
+            let tabs: Vec<fit::TabW> = ids.iter().filter(|t| **t != "workbench").map(|t| fit::TabW { key: web_name(t).to_string(), w: m.tabs.get(t).copied().unwrap_or(96.0) + gap, server: registry::server_tab(t) }).collect();
             let part = |k: &str, d: f32| m.parts.get(k).copied().unwrap_or(d);
             let fixed = m.tabs.get("workbench").copied().unwrap_or(120.0) + gap + part("plus", 28.0) + gap + if drawer_open { 0.0 } else { part("browser", 96.0) };
-            fit::fold_tabs(&tabs, fit::TabsRoom { fixed, group: part("group", 110.0) + gap + f32::from(T::S_3 + T::MK_GAP), more: part("more", 84.0) + gap, room: m.room }, &active)
+            let f = fit::fold_tabs(&tabs, fit::TabsRoom { fixed, group: part("group", 110.0) + gap + f32::from(T::S_3 + T::MK_GAP), more: part("more", 84.0) + gap, room: m.room }, web_name(&active));
+            fit::TabsFold { folded: f.folded.into_iter().map(|k| if k == "widgets" { "panels".to_string() } else { k }).collect(), ..f }
         };
         drop(m);
         FOLD.with(|f| *f.borrow_mut() = json!({ "folded": fold.folded, "more": fold.more, "group": fold.group, "room": self.measured.borrow().room }));
@@ -235,6 +241,15 @@ mod tests {
         assert!(none.contains(&"workers") && server_tab("workers"));
         let theirs = available(true, None, true);
         assert!(theirs.contains(&"git") && !theirs.contains(&"notes") && !theirs.contains(&"workers"));
+    }
+
+    #[test]
+    fn every_tab_but_the_workbench_folds_in_the_webs_order() {
+        // Under the web's names (Panels is its "widgets"): a tab missing from the order never folds.
+        for t in available(true, Some(true), false).into_iter().filter(|t| *t != "workbench") {
+            assert!(crundi_core::fit::FOLD_ORDER.contains(&super::web_name(t)), "{t} is not in the fold's order");
+        }
+        assert_eq!(super::web_name("panels"), "widgets");
     }
 
     fn web() -> String {
