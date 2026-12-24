@@ -1,51 +1,87 @@
-//! Kanban's toolbar: + Add task; Board, Trash (n), History, Media. It folds
-//! in a narrow host.
+//! Kanban's toolbar: Add task, then Trash with its count, History and Media,
+//! then Board | List at the right. It folds by its own width and never cuts
+//! Board | List: under 480 the three are icon buttons with their counts,
+//! under 360 Board | List is its two icons, under 300 Add task is its plus.
 
-use super::{act, KStore};
+use super::{act, sizes::*, Here};
 use crundi_core::driver::rendered;
-use crundi_theme::T;
-use crundi_widgets::{self as w, IconName};
-use gpui::*;
+use crundi_theme::{Ico, T};
+use crundi_widgets::{self as w, IconName, Kind};
+use gpui::{prelude::FluentBuilder as _, *};
 
-pub struct Toolbar { store: Entity<KStore>, view: String, trash: usize, fold: bool, pub height: Pixels, _sub: Subscription }
+pub struct Toolbar { here: Here, shows: String, trash: usize, width: Pixels, _sub: Subscription }
+
+/// How far it is folded at a width: (the three as icons, Board | List as
+/// icons, Add task as its plus).
+pub(super) fn folds(w: Pixels) -> (bool, bool, bool) { (w < BAR_ICONS, w < BAR_SEG, w < BAR_PLUS) }
 
 impl Toolbar {
-    pub(super) fn new(store: Entity<KStore>, cx: &mut Context<Self>) -> Self {
-        let sub = cx.observe(&store, |this: &mut Self, s, cx| {
+    pub(super) fn new(here: Here, cx: &mut Context<Self>) -> Self {
+        let sub = cx.observe(&here.st, |this: &mut Self, s, cx| {
             let k = s.read(cx);
-            let (v, n) = (k.view.clone(), k.trash.0.len());
-            if v != this.view || n != this.trash { this.view = v; this.trash = n; cx.notify(); }
+            let (v, n) = (k.shows().to_string(), k.trash.0.len());
+            if v != this.shows || n != this.trash { this.shows = v; this.trash = n; cx.notify(); }
         });
-        Toolbar { store, view: "board".into(), trash: 0, fold: false, height: T::BTN_H + T::SP_10 * 2. + px(1.), _sub: sub }
+        let (shows, trash) = { let k = here.st.read(cx); (k.shows().to_string(), k.trash.0.len()) };
+        Toolbar { here, shows, trash, width: px(0.), _sub: sub }
     }
-    pub(super) fn set_fold(&mut self, f: bool, cx: &mut Context<Self>) { if f != self.fold { self.fold = f; cx.notify(); } }
+    pub(super) fn set_width(&mut self, w: Pixels, cx: &mut Context<Self>) { let was = folds(self.width); self.width = w; if folds(w) != was { cx.notify(); } }
 }
 
 impl Render for Toolbar {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         rendered("kanban-toolbar");
-        let _ = &self.store;
-        let (fold, view) = (self.fold, self.view.clone());
-        let vb = |id: &'static str, label: String, on: bool| w::toggled(id, label, on).on_click(move |_, window, cx| act(id, "", "", window, cx));
-        let media = if fold { w::icon_button("kanban-media", IconName::Images, "Media") } else { w::button("kanban-media", "Media").icon(IconName::Images) };
-        let me = cx.entity().downgrade();
-        let bar = div().flex().flex_none().items_center()
-            .gap(if fold { T::SP_4 } else { T::SP_8 })
-            .px(if fold { T::SP_8 } else { T::SP_12 }).py(if fold { T::SP_6 } else { T::SP_10 })
-            .border_b_1().border_color(T::border())
-            .child(w::primary("kanban-add", "+ Add task").on_click(|_, window, cx| act("add-task", "", "", window, cx)))
-            .child(div().flex_1())
-            .child(vb("view-board", "Board".into(), view == "board"))
-            .child(vb("view-trash", format!("Trash ({})", self.trash), view == "trash"))
-            .child(vb("view-history", "History".into(), view == "history"))
-            .child(media.on_click(|_, window, cx| act("media", "", "", window, cx)))
-            // Cached at the height it laid out at (a fold changes it).
-            .child(canvas(move |b, _, cx| {
-                let h = b.size.height;
-                if let Some(me) = me.upgrade() { if (me.read(cx).height - h).abs() > px(0.5) { cx.defer(move |cx| me.update(cx, |t, cx| { t.height = h; cx.notify(); })); } }
-            }, |_, _, _, _| {}).absolute().top_0().left_0().size_full());
+        let (icons, seg_icons, plus) = folds(self.width);
+        let (trash, history) = (self.shows == "trash", self.shows == "history");
+        let go = |a: &'static str| { let h = self.here.clone(); move |_: &ClickEvent, window: &mut Window, cx: &mut App| act(&h, a, "", "", window, cx) };
+        // Trash and History pressed again go back to the board.
+        let page = |a: &'static str, on: bool| go(if on { "view-board" } else { a });
+        let ghost = |on: bool| if on { Kind::Open } else { Kind::Ghost };
+        let lit = |b: gpui_component::button::Button, on: bool| if on { b.bg(T::bg3()) } else { b };
+        let add = if plus {
+            // (Its label stays for a screen reader: the tip.)
+            w::sized(w::look(gpui_component::button::Button::new("kanban-add"), Kind::Primary), None, Some(IconName::Plus), false, w::Ctl::Small).tooltip("Add task")
+        } else { w::small_button("kanban-add", "Add task", Some(IconName::Plus), Kind::Primary) };
+        let tools = if icons {
+            vec![
+                lit(w::icon_count("view-trash", IconName::Trash, self.trash, "Trash", trash), trash).on_click(page("view-trash", trash)),
+                lit(w::ico_button("view-history", Ico::History, "History"), history).on_click(page("view-history", history)),
+                w::icon_button("kanban-media", IconName::Image, "Media").on_click(go("media")),
+            ]
+        } else {
+            let n = self.trash;
+            vec![
+                w::small_button("view-trash", "Trash", Some(IconName::Trash), ghost(trash))
+                    .when(n > 0, |b| b.child(div().font_family(T::MONO_DS).text_size(T::TX_META).text_color(T::t3()).child(n.to_string()))).on_click(page("view-trash", trash)),
+                // (Its icon is Crundi's own: no IconName has it, so it goes
+                // in before the label by hand.)
+                w::look(gpui_component::button::Button::new("view-history"), ghost(history)).h(T::BTN_H_SM).px(T::BTN_PAD_X_SM).gap(T::BTN_GAP).rounded(T::BTN_RADIUS).flex_none()
+                    .child(w::find::mark("History")).child(w::ico(Ico::History, T::BTN_ICON)).child(div().whitespace_nowrap().text_size(T::BTN_TEXT_SM).font_weight(T::BTN_WEIGHT).child("History")).on_click(page("view-history", history)),
+                w::small_button("kanban-media", "Media", Some(IconName::Image), Kind::Ghost).on_click(go("media")),
+            ]
+        };
+        // On Trash and History neither is chosen.
+        let on = match self.shows.as_str() { "board" => 0, "list" => 1, _ => usize::MAX };
+        let h = self.here.clone();
+        let pick = move |i: &usize, window: &mut Window, cx: &mut App| act(&h, "layout", "", if *i == 1 { "list" } else { "board" }, window, cx);
+        let seg = if seg_icons { w::segmented_icons("kanban-layout", &[&[IconName::Kanban], &[IconName::List]], on, pick) } else { w::segmented("kanban-layout", &["Board", "List"], on, pick) };
         // One paint layer (w::layer): the bar is replayed every frame.
-        w::layer(div().w_full().child(bar.relative()))
+        w::layer(div().w_full().p(T::S_3).child(div().w_full().h(T::H_SM).flex().items_center().gap(T::S_2).min_w_0()
+            .child(add.on_click(go("add-task"))).children(tools).child(div().flex_1().min_w_0()).child(seg)))
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core::prelude::v1::test;
+
+    #[test]
+    fn folds_as_the_webs_container_queries() {
+        assert_eq!(folds(px(480.)), (false, false, false));
+        assert_eq!(folds(px(479.)), (true, false, false));
+        assert_eq!(folds(px(360.)), (true, false, false));
+        assert_eq!(folds(px(359.)), (true, true, false));
+        assert_eq!(folds(px(299.)), (true, true, true));
+    }
+}
