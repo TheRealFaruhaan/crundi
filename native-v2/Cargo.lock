@@ -2018,11 +2018,13 @@ dependencies = [
  "crundi-workspace",
  "gpui-component",
  "gpui-pre",
+ "image",
  "log",
  "open",
  "rfd",
  "serde",
  "serde_json",
+ "ureq 3.5.2",
 ]
 
 [[package]]

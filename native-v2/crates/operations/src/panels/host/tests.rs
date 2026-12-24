@@ -2,11 +2,41 @@
 //! two copies of one widget hear of the answers.
 
 use super::*;
-use crundi_native_widgets::{Host as _, Native};
+use crundi_core::voiceio::Out;
+use crundi_native_widgets::{Action, Do, Export, Host as _, Native, Pick, Play, Played, Player, Track, Upload};
 use crundi_testkit::{show, window, Fake};
-use std::{cell::Cell, rc::Rc, sync::{Arc, Mutex}};
+use std::{cell::{Cell, RefCell}, io::{BufRead, BufReader, Read, Write}, net::TcpListener, rc::Rc, sync::{mpsc, Arc, Mutex}};
 use super::widget::State;
 use core::prelude::v1::test;
+
+/// A server that answers with any bytes: `answer(path, head, body)` gives
+/// the status, the kind and the body. (The testkit's speaks JSON only.)
+fn raw(answer: impl Fn(&str, &str, &[u8]) -> (u16, &'static str, Vec<u8>) + Send + 'static) -> Fake {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", l.local_addr().unwrap());
+    std::thread::spawn(move || for s in l.incoming() {
+        let Ok(s) = s else { return };
+        let mut r = BufReader::new(s);
+        let (mut line, mut head) = (String::new(), String::new());
+        if r.read_line(&mut line).is_err() || line.is_empty() { continue; }
+        let path = line.split_whitespace().nth(1).unwrap_or("").to_string();
+        loop {
+            let mut h = String::new();
+            if r.read_line(&mut h).is_err() || h.trim().is_empty() { break; }
+            head += &h.to_lowercase();
+        }
+        let len = head.lines().find_map(|h| h.strip_prefix("content-length:")).and_then(|n| n.trim().parse().ok()).unwrap_or(0);
+        let mut body = vec![0; len];
+        if r.read_exact(&mut body).is_err() { continue; }
+        let (code, kind, a) = answer(&path, &head, &body);
+        let w = r.get_mut();
+        write!(w, "HTTP/1.1 {code} OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", a.len()).ok();
+        w.write_all(&a).ok();
+    });
+    let mut f = Fake::start(|_, _| Value::Null);
+    f.base = base;
+    f
+}
 
 /// What the server has: the document's answer, the values and the store.
 #[derive(Clone)]
@@ -171,4 +201,353 @@ fn closed_and_signed_out_it_ends(cx: &mut TestAppContext) {
     cx.update(|_, cx| signed_out(cx));
     assert_eq!(cx.update(|_, cx| w.read(cx).state.clone()), State::Ended);
     assert!(cx.update(|_, cx| every(cx)).is_empty());
+}
+
+// ─── Its files (9.13, 9.14) ───
+
+/// What was asked, with the sign-in it carried; and what the server has.
+#[derive(Clone, Default)]
+struct Files(Arc<Mutex<(Vec<(String, bool)>, Vec<Value>)>>);
+impl Files {
+    fn asked(&self, what: &str) -> Vec<(String, bool)> { self.0.lock().unwrap().0.iter().filter(|(p, _)| p.contains(what)).cloned().collect() }
+    fn posted(&self) -> Vec<Value> { self.0.lock().unwrap().1.clone() }
+}
+/// A second of sound.
+fn wav(seconds: f64) -> Vec<u8> { crundi_core::capture::wav16(&vec![0.25; (48_000. * seconds) as usize]) }
+const PNG: &[u8] = include_bytes!("../../../../app/assets/icon-256.png");
+
+fn full(view: Value) -> (Fake, Files) {
+    let log = Files::default();
+    let to = log.clone();
+    let f = raw(move |path, head, body| {
+        to.0.lock().unwrap().0.push((path.into(), head.contains("authorization:")));
+        let js = |c: u16, v: Value| (c, "application/json", v.to_string().into_bytes());
+        let body: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
+        let p = path.split('?').next().unwrap();
+        if p == "/api/widgets/upload" || p == "/api/widgets/call" { to.0.lock().unwrap().1.push(body.clone()); }
+        match p {
+            "/api/widgets/doc" => js(200, json!({ "ok": true, "kind": "native", "view": view, "voice": true, "widget": { "id": "w", "project": "demo" } })),
+            "/api/widgets/data" => js(200, json!({ "ok": true, "data": {}, "store": {} })),
+            "/api/widgets/upload" if body["name"] == "large.bin" => js(413, json!({ "ok": false, "error": "it is larger than 20 MB" })),
+            "/api/widgets/upload" => js(200, json!({ "ok": true, "file": { "ref": "files/1-a.txt", "name": "a.txt", "size": 3 } })),
+            "/api/voice/speak" if body["text"] == "no" => js(400, json!({ "ok": false, "error": "the limit is reached" })),
+            "/api/voice/speak" => (200, "audio/L16; rate=16000; channels=1", vec![1; 32_000]),
+            "/web.wav" => (200, "audio/wav", wav(2.)),
+            "/api/widgets/file" => match path.split("path=").nth(1).unwrap().split('&').next().unwrap() {
+                "chime.wav" => (200, "audio/wav", wav(10.)),
+                "one.wav" => (200, "audio/wav", wav(1.)),
+                "old.mp3" => (200, "audio/mpeg", b"ID3\x04 and so on".to_vec()),
+                ".%2Fp.png" => (200, "image/png", PNG.to_vec()),
+                "report.txt" => (200, "text/plain", b"all of it".to_vec()),
+                _ => js(404, json!({ "ok": false, "error": "No such file" })),
+            },
+            _ => js(200, json!({ "ok": true })),
+        }
+    });
+    (f, log)
+}
+
+/// What came of something, in order.
+type Heard<T> = Rc<RefCell<Vec<T>>>;
+fn heard<T>() -> Heard<T> { Rc::default() }
+fn wait(ms: u64, cx: &mut VisualTestContext) { cx.executor().advance_clock(Duration::from_millis(ms)); cx.run_until_parked(); }
+fn live(cx: &mut VisualTestContext) -> Rc<widget::Live> { let w = the(cx); cx.update(|_, cx| w.read(cx).live.clone()) }
+fn act(live: &Rc<widget::Live>, what: Do, cx: &mut VisualTestContext) -> Heard<Result<Value, String>> {
+    let (said, press) = (heard(), true);
+    let to = said.clone();
+    cx.update(|_, cx| live.act(Action { what, press, done: Box::new(move |r, _| to.borrow_mut().push(r)) }, cx));
+    said
+}
+
+#[gpui::test]
+fn pictures_come_from_the_widgets_address_once_for_both_copies(cx: &mut TestAppContext) {
+    let (f, log) = full(json!([{ "type": "image", "src": "./p.png" }, { "type": "image", "src": "./gone.png", "height": 50 }, { "type": "image", "src": "https://elsewhere.example/p.png", "height": 50 }, { "type": "download", "style": "row", "label": "Report", "from": { "path": "report.txt" } }]));
+    let cx = window(cx, &f);
+    two(cx);
+    wait(0, cx);
+    let live = live(cx);
+    assert_eq!(log.asked("path=.%2Fp.png"), [("/api/widgets/file?project=demo&id=w&path=.%2Fp.png".to_string(), true)]);
+    assert_eq!(log.asked("path=.%2Fgone.png").len(), 1);
+    assert!(log.asked("elsewhere").is_empty());
+    assert_eq!(live.file("report.txt").size, Some(9));
+    // It is here: the source answers with it.
+    let Some(ImageSource::Custom(source)) = live.file("./p.png").image else { panic!() };
+    let size = Rc::new(Cell::new(None));
+    let (to, seen) = (size.clone(), source.clone());
+    let v = cx.new(|_| Draws(Rc::new(move |window, cx| to.set(Some(seen(window, cx).unwrap().unwrap().size(0).width.0)))));
+    show(cx, v.into());
+    assert_eq!(size.get(), Some(256));
+    assert_eq!(log.asked("path=.%2Fp.png").len(), 1);
+}
+struct Draws(Rc<dyn Fn(&mut Window, &mut App)>);
+impl Render for Draws { fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement { (self.0)(window, cx); div() } }
+
+/// The driver's answer for the dialogs is one for the whole process.
+static PICKS: Mutex<()> = Mutex::new(());
+
+#[gpui::test]
+fn a_download_is_saved_where_the_person_says(cx: &mut TestAppContext) {
+    let _g = PICKS.lock().unwrap_or_else(|e| e.into_inner());
+    let (f, log) = full(json!([]));
+    let cx = window(cx, &f);
+    two(cx);
+    let live = live(cx);
+    let d = std::env::temp_dir().join(format!("crundi-nwd-{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    let get = |from: Export, name: &str, cx: &mut VisualTestContext| {
+        crundi_core::driver::set_pick(Some(d.join(name)));
+        let said = act(&live, Do::Download { name: name.into(), from }, cx);
+        wait(0, cx);
+        said.borrow_mut().pop().unwrap()
+    };
+    assert_eq!(get(Export::File("report.txt".into()), "r.txt", cx), Ok(Value::Null));
+    assert_eq!(std::fs::read_to_string(d.join("r.txt")).unwrap(), "all of it");
+    assert_eq!(log.asked("path=report.txt").last().unwrap(), &("/api/widgets/file?project=demo&id=w&path=report.txt&download=1".to_string(), true));
+    assert_eq!(get(Export::Made(Rc::new(b"a,b".to_vec())), "t.csv", cx), Ok(Value::Null));
+    assert_eq!(std::fs::read_to_string(d.join("t.csv")).unwrap(), "a,b");
+    assert_eq!(get(Export::File("gone.txt".into()), "g.txt", cx), Err("No such file".into()));
+    assert_eq!(std::fs::read_dir(&d).unwrap().count(), 2, "nothing half done is left");
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+#[gpui::test]
+fn the_dialog_gives_the_files_that_were_chosen(cx: &mut TestAppContext) {
+    let _g = PICKS.lock().unwrap_or_else(|e| e.into_inner());
+    let (f, _) = full(json!([]));
+    let cx = window(cx, &f);
+    two(cx);
+    let (live, got) = (live(cx), heard());
+    crundi_core::driver::set_pick(Some("/tmp/a.pdf".into()));
+    let to = got.clone();
+    cx.update(|_, cx| live.pick(Pick { many: true, endings: vec!["pdf".into()], done: Box::new(move |p, _| to.borrow_mut().push(p)) }, cx));
+    assert!(got.borrow().is_empty(), "off the window's thread");
+    wait(0, cx);
+    assert_eq!(*got.borrow(), [vec![std::path::PathBuf::from("/tmp/a.pdf")]]);
+}
+
+#[derive(Debug, PartialEq)]
+enum Went { Part(f32), Done(Result<Value, String>) }
+fn upload(live: &Rc<widget::Live>, name: &str, cx: &mut VisualTestContext) -> (crundi_native_widgets::UploadId, Heard<Went>) {
+    let went = heard();
+    let (a, b) = (went.clone(), went.clone());
+    let id = cx.update(|_, cx| live.upload(Upload { name: name.into(), mime: "text/plain".into(), bytes: Rc::new(b"abc".to_vec()), progress: Box::new(move |p, _| a.borrow_mut().push(Went::Part(p))), done: Box::new(move |r, _| b.borrow_mut().push(Went::Done(r))) }, cx));
+    (id, went)
+}
+
+#[gpui::test]
+fn uploads_go_up_are_refused_and_are_stopped(cx: &mut TestAppContext) {
+    let (f, log) = full(json!([]));
+    let cx = window(cx, &f);
+    two(cx);
+    let w = the(cx);
+    let live = live(cx);
+    let (_, went) = upload(&live, "a.txt", cx);
+    assert!(cx.update(|_, cx| w.read(cx).busy()));
+    wait(0, cx);
+    assert_eq!(*went.borrow(), [Went::Part(1.), Went::Done(Ok(json!({ "ok": true, "file": { "ref": "files/1-a.txt", "name": "a.txt", "size": 3 } })))]);
+    assert_eq!(log.posted(), [json!({ "project": "demo", "id": "w", "name": "a.txt", "mime": "text/plain", "data": "YWJj" })]);
+    let (_, went) = upload(&live, "large.bin", cx);
+    wait(0, cx);
+    assert_eq!(*went.borrow(), [Went::Done(Err("it is larger than 20 MB".into()))]);
+    // Stopped, and cut off by the widget's end: neither is told anything.
+    let (id, went) = upload(&live, "b.txt", cx);
+    cx.update(|_, cx| live.stop_upload(id, cx));
+    let (_, other) = upload(&live, "c.txt", cx);
+    cx.update(|_, cx| w.update(cx, |w, cx| w.end(cx)));
+    wait(500, cx);
+    assert!(went.borrow().is_empty() && other.borrow().is_empty());
+    assert!(!cx.update(|_, cx| w.read(cx).busy()));
+    assert_eq!(log.posted().len(), 2, "nothing of them was sent");
+}
+
+// ─── Its sounds (9.7, 9.14) ───
+
+/// What a speaker was given: `(begin or not, its rate, its samples)`.
+#[derive(Clone, Default)]
+struct Ears(Rc<RefCell<Vec<mpsc::Receiver<Out>>>>);
+impl Ears {
+    /// No speaker: each opening is kept here. `deaf`: it is through at once, as a PC without one.
+    fn listen(deaf: bool, cx: &mut VisualTestContext) -> Ears {
+        let e = Ears::default();
+        let to = e.clone();
+        cx.update(|_, cx| cx.set_global(sound::Speakers(Rc::new(move |done| {
+            let (tx, rx) = mpsc::channel();
+            to.0.borrow_mut().push(rx);
+            if deaf { (1..9).for_each(|n| done(n)); done(1); }
+            tx
+        }))));
+        e
+    }
+    fn opened(&self) -> usize { self.0.borrow().len() }
+    /// The seconds the last speaker was given since it was asked.
+    fn given(&self) -> f64 {
+        let (mut rate, mut s) = (1, 0.);
+        for o in self.0.borrow().last().unwrap().try_iter() { match o { Out::Begin(_, r) => rate = r, Out::Pcm(_, p) => s += p.len() as f64 / rate as f64, _ => {} } }
+        (s * 100.).round() / 100.
+    }
+    /// The last speaker is closed: nothing more is heard of it.
+    fn closed(&self) -> bool { loop { match self.0.borrow().last().unwrap().try_recv() { Err(e) => return e == mpsc::TryRecvError::Disconnected, Ok(_) => {} } } }
+}
+fn play(live: &Rc<widget::Live>, track: Track, looped: bool, cx: &mut VisualTestContext) -> (Rc<dyn Player>, Heard<Played>) {
+    let told = heard();
+    let to = told.clone();
+    let p = cx.update(|_, cx| live.play(Play { track, looped, told: Rc::new(move |p, _| to.borrow_mut().push(p)) }, cx));
+    cx.run_until_parked();
+    (p, told)
+}
+fn file(p: &str) -> Track { Track::File(p.into()) }
+
+#[gpui::test]
+fn a_player_plays_seeks_pauses_and_ends(cx: &mut TestAppContext) {
+    let (f, log) = full(json!([]));
+    let cx = window(cx, &f);
+    two(cx);
+    let (live, w, ears) = (live(cx), the(cx), Ears::listen(false, cx));
+    let (p, told) = play(&live, file("chime.wav"), false, cx);
+    assert_eq!(*told.borrow(), [Played::Length(10.)]);
+    assert_eq!((ears.opened(), ears.given()), (1, 10.));
+    let asked = log.asked("").len();
+    wait(3000, cx);
+    assert_eq!((p.at(), log.asked("").len()), (3., asked), "from memory");
+    cx.update(|_, cx| p.seek(8., cx));
+    assert_eq!((p.at(), ears.given()), (8., 2.));
+    cx.update(|_, cx| p.pause(cx));
+    assert!(ears.closed(), "a paused one holds no speaker");
+    assert!(!cx.update(|_, cx| w.read(cx).busy()));
+    wait(5000, cx);
+    assert_eq!(p.at(), 8.);
+    cx.update(|_, cx| p.play(cx));
+    wait(1999, cx);
+    assert_eq!(told.borrow().len(), 1);
+    wait(1, cx);
+    assert_eq!((told.borrow().last().unwrap(), p.at()), (&Played::Ended, 10.));
+    wait(400, cx);
+    assert!(ears.closed());
+    // Let go in the middle of it, it is silent and says nothing more.
+    let (p, told) = play(&live, file("chime.wav"), true, cx);
+    assert_eq!(ears.given(), 60., "one that goes round is given a minute of it at once");
+    wait(12_000, cx);
+    assert_eq!(p.at(), 2.);
+    drop(p);
+    cx.run_until_parked();
+    assert!(ears.closed());
+    wait(90_000, cx);
+    assert_eq!(*told.borrow(), [Played::Length(10.)]);
+}
+
+#[gpui::test]
+fn one_sound_a_widget(cx: &mut TestAppContext) {
+    let (f, _) = full(json!([]));
+    let cx = window(cx, &f);
+    two(cx);
+    let (live, ears) = (live(cx), Ears::listen(false, cx));
+    let (a, heard_a) = play(&live, file("chime.wav"), false, cx);
+    wait(1000, cx);
+    let (_b, heard_b) = play(&live, file("chime.wav"), false, cx);
+    assert_eq!(heard_a.borrow().last(), Some(&Played::Paused));
+    // The first again: now the second hears it.
+    cx.update(|_, cx| a.play(cx));
+    assert_eq!((heard_b.borrow().last(), a.at()), (Some(&Played::Paused), 1.));
+    // A sound of the widget's own pauses it too, and is over by itself.
+    act(&live, Do::Sound { name: Some("chime".into()), file: String::new(), seconds: 10. }, cx);
+    assert_eq!((heard_a.borrow().last(), ears.given()), (Some(&Played::Paused), 0.62));
+    assert!(cx.update(|_, cx| the_busy(cx)));
+    wait(620, cx);
+    assert!(!cx.update(|_, cx| the_busy(cx)));
+    // At most so many seconds of a file.
+    act(&live, Do::Sound { name: None, file: "chime.wav".into(), seconds: 2.5 }, cx);
+    cx.run_until_parked();
+    assert_eq!(ears.given(), 2.5);
+}
+fn the_busy(cx: &App) -> bool { find("demo", "w", cx).unwrap().read(cx).busy() }
+
+#[gpui::test]
+fn why_a_sound_cannot_play(cx: &mut TestAppContext) {
+    let (f, log) = full(json!([]));
+    let web = format!("{}/web.wav", f.base);
+    let cx = window(cx, &f);
+    two(cx);
+    let live = live(cx);
+    let _ears = Ears::listen(false, cx);
+    let mut why = |t: Track| play(&live, t, false, cx).1.borrow_mut().pop().unwrap();
+    assert_eq!(why(file("gone.wav")), Played::Failed("No such file".into()));
+    assert_eq!(why(file("old.mp3")), Played::Failed("this PC cannot play MP3 files".into()));
+    assert_eq!(why(Track::Web(web.clone() + ".gone")), Played::Failed("it is not a sound this PC knows".into()));
+    // Ours goes with the sign-in, another's without it.
+    assert_eq!(why(Track::Web(web)), Played::Length(2.));
+    assert_eq!(log.asked("/web.wav").iter().map(|a| a.1).collect::<Vec<_>>(), [false, false]);
+    assert!(log.asked("path=old.mp3")[0].1);
+}
+
+#[gpui::test]
+fn without_a_sound_device(cx: &mut TestAppContext) {
+    let (f, log) = full(json!([]));
+    let cx = window(cx, &f);
+    two(cx);
+    let live = live(cx);
+    let _ears = Ears::listen(true, cx);
+    let (_p, told) = play(&live, file("chime.wav"), false, cx);
+    wait(200, cx);
+    assert_eq!(told.borrow().last(), Some(&Played::Failed("no sound device was found".into())));
+    act(&live, Do::Sound { name: Some("chime".into()), file: String::new(), seconds: 10. }, cx);
+    wait(200, cx);
+    assert_eq!(log.posted().last().unwrap()["args"], json!({ "name": "$sound-skipped", "payload": { "reason": "no sound device was found" } }));
+}
+
+#[gpui::test]
+fn crundis_voice(cx: &mut TestAppContext) {
+    let (f, log) = full(json!([]));
+    let cx = window(cx, &f);
+    two(cx);
+    let (live, ears) = (live(cx), Ears::listen(false, cx));
+    act(&live, Do::Speak { text: "The build is done".into() }, cx);
+    cx.run_until_parked();
+    assert_eq!((ears.given(), log.posted().len()), (1., 0));
+    wait(3000, cx);
+    assert!(ears.closed() && !cx.update(|_, cx| the_busy(cx)));
+    act(&live, Do::Speak { text: "no".into() }, cx);
+    cx.run_until_parked();
+    assert_eq!(log.posted().last().unwrap()["args"]["payload"]["reason"], "the limit is reached");
+}
+
+#[gpui::test]
+fn muted_it_is_silent_and_its_time_goes_on(cx: &mut TestAppContext) {
+    // (The only test of this crate that sets it.)
+    let d = std::env::temp_dir().join(format!("crundi-nwm-{}", std::process::id()));
+    unsafe { std::env::set_var("CRUNDI_CONFIG_DIR", &d); }
+    let (f, _) = full(json!([]));
+    let cx = window(cx, &f);
+    two(cx);
+    let (live, ears) = (live(cx), Ears::listen(false, cx));
+    let mute = |on: bool, cx: &mut VisualTestContext| cx.update(|_, cx| set_muted("demo", "w", on, cx));
+    let (p, told) = play(&live, file("chime.wav"), false, cx);
+    wait(1000, cx);
+    mute(true, cx);
+    assert!(ears.closed());
+    wait(3000, cx);
+    act(&live, Do::Sound { name: Some("tick".into()), file: String::new(), seconds: 10. }, cx);
+    act(&live, Do::Speak { text: "Hello".into() }, cx);
+    cx.run_until_parked();
+    assert_eq!((p.at(), ears.opened(), told.borrow().len()), (4., 1, 1), "neither heard nor in the way");
+    assert!(sound::is_muted("demo/w") && cx.update(|_, cx| muted("demo", "w", cx) && !muted("demo", "x", cx)));
+    mute(false, cx);
+    assert_eq!((ears.opened(), ears.given(), p.at()), (2, 6., 4.));
+    assert!(!sound::is_muted("demo/w"));
+    unsafe { std::env::remove_var("CRUNDI_CONFIG_DIR"); }
+    std::fs::remove_dir_all(&d).ok();
+}
+
+#[gpui::test]
+fn closed_or_signed_out_its_sound_ends(cx: &mut TestAppContext) {
+    let (f, _) = full(json!([]));
+    let cx = window(cx, &f);
+    two(cx);
+    let (live, w, ears) = (live(cx), the(cx), Ears::listen(false, cx));
+    let (p, told) = play(&live, file("chime.wav"), false, cx);
+    cx.update(|_, cx| signed_out(cx));
+    assert!(ears.closed());
+    cx.update(|_, cx| p.play(cx));
+    wait(20_000, cx);
+    assert_eq!((told.borrow().len(), ears.opened()), (1, 1), "nothing more is told, and it does not begin again");
+    assert!(!cx.update(|_, cx| w.read(cx).busy()));
 }

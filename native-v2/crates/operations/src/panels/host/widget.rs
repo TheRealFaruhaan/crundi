@@ -4,10 +4,12 @@
 //! (so one change is one change in every copy, `when.rs`).
 
 use crundi_core::api::ApiError;
-use crundi_native_widgets::{Action, Do, Doc, Done, FileRef, Host, Native, Pick, Play, Played, Player, Upload, UploadId};
+use crundi_native_widgets::{Action, Do, Doc, Done, FileRef, Host, Native, Pick, Play, Player, Upload, UploadId};
+use super::files::{self, Down, Pic, Way};
+use super::sound::{self, Playing};
 use gpui::*;
 use serde_json::{json, Map, Value};
-use std::{cell::RefCell, collections::{BTreeSet, HashMap}, rc::{Rc, Weak}, time::{Duration, Instant}};
+use std::{cell::{Cell, RefCell}, collections::{BTreeSet, HashMap}, rc::{Rc, Weak}, time::{Duration, Instant}};
 
 /// How it stands, as a copy draws it.
 #[derive(Clone, Debug, PartialEq)]
@@ -38,9 +40,10 @@ pub struct Widget {
 
 impl Widget {
     pub fn new(project: &str, id: &str, cx: &mut Context<Self>) -> Widget {
-        let live = Rc::new_cyclic(|live| Live { me: live.clone(), project: project.into(), id: id.into(), st: RefCell::default() });
+        let live = Rc::new_cyclic(|live| Live { me: live.clone(), project: project.into(), id: id.into(), playing: RefCell::default(), muted: Cell::new(sound::is_muted(&mute_key(project, id))), st: RefCell::default() });
         // Its last copy went: what it still does ends.
         cx.on_release(|w: &mut Widget, cx| w.live.end(cx)).detach();
+        live.st.borrow_mut().widget = Some(cx.weak_entity());
         let mut w = Widget { project: project.into(), id: id.into(), state: State::Loading, made: 0, live, on_screen: 0 };
         w.load(cx);
         w
@@ -51,7 +54,7 @@ impl Widget {
         if self.state == State::Ended { self.state = State::Loading; self.live.st.borrow_mut().over = false; }
         let turn = { let mut st = self.live.st.borrow_mut(); st.turn += 1; st.turn };
         if matches!(self.state, State::Failed(_) | State::Refused(_)) { self.state = State::Loading; cx.notify(); }
-        let (doc, data) = (self.live.path("doc", ""), self.live.path("data", ""));
+        let (doc, data, file) = (self.live.path("doc", ""), self.live.path("data", ""), self.live.path("file", "&path="));
         let me = cx.weak_entity();
         crundi_shell::call(cx, move |api| {
             let doc = match api.get(&doc) {
@@ -63,7 +66,9 @@ impl Widget {
             let drawn = doc["kind"] == "native" && !doc["view"].is_null();
             // Values that did not come leave it with none: the next event brings them.
             let data = if drawn { match api.get(&data) { Err(ApiError::SignedOut) => return Err(ApiError::SignedOut), r => r.unwrap_or(Value::Null) } } else { Value::Null };
-            Ok(json!({ "doc": doc, "data": data }))
+            // A download's row says its file's size from its first drawing on.
+            let sizes: Map<String, Value> = if drawn { named(&doc["view"]).into_iter().filter_map(|p| { let n = files::size(api, &format!("{file}{}", super::super::enc(&p)))?; Some((p, n.into())) }).collect() } else { Map::new() };
+            Ok(json!({ "doc": doc, "data": data, "sizes": sizes }))
         }, move |r, cx| { me.update(cx, |w, cx| w.read(turn, r, cx)).ok(); });
     }
 
@@ -86,6 +91,8 @@ impl Widget {
             let doc = Doc::of_answer(format!("{}/{}", super::super::pkey(&scope), self.id), d);
             let new = { let mut st = self.live.st.borrow_mut(); st.voice = d["voice"] == true; !(self.made > 0 && had == State::Ready && same(&st.doc, &doc)) || { st.doc_meta(&doc); false } };
             if new { self.live.st.borrow_mut().doc = Rc::new(doc); }
+            self.live.st.borrow_mut().sizes = r["sizes"].as_object().into_iter().flatten().filter_map(|(k, v)| Some((k.clone(), v.as_u64()?))).collect();
+            self.live.forget_pics(new, cx);
             self.live.take(data, None, cx);
             if new { self.made += 1; self.live.st.borrow_mut().there = true; }
         }
@@ -132,9 +139,30 @@ impl Widget {
 
     pub fn props(&self, _: &App) -> Value {
         let st = self.live.st.borrow();
-        json!({ "project": self.project, "id": self.id, "state": format!("{:?}", self.state), "made": self.made, "loaded": st.loaded, "onScreen": self.on_screen, "copies": st.copies.iter().filter(|c| c.upgrade().is_some()).count(), "store": &*st.store })
+        json!({ "muted": self.live.muted(), "playing": self.live.playing.borrow().as_ref().is_some_and(Playing::on), "goes": st.goes.len(), "project": self.project, "id": self.id, "state": format!("{:?}", self.state), "made": self.made, "loaded": st.loaded, "onScreen": self.on_screen, "copies": st.copies.iter().filter(|c| c.upgrade().is_some()).count(), "store": &*st.store })
     }
 }
+
+/// The files its downloads' rows name outright (one named by its data is
+/// known once that is worked out, and its row says no size).
+fn named(view: &Value) -> Vec<String> {
+    fn go(v: &Value, out: &mut Vec<String>) {
+        match v {
+            Value::Array(a) => a.iter().for_each(|v| go(v, out)),
+            Value::Object(o) => {
+                if v["type"] == "download" && v["style"] == "row" && let Some(p) = v["from"]["path"].as_str().map(str::trim) && !p.is_empty() && !p.contains("{{") && !p.contains("://") && !out.iter().any(|x| x == p) && out.len() < 8 { out.push(p.into()); }
+                o.values().for_each(|v| go(v, out));
+            }
+            _ => {}
+        }
+    }
+    let mut out = vec![];
+    go(view, &mut out);
+    out
+}
+
+/// What its mute is kept under.
+pub fn mute_key(project: &str, id: &str) -> String { format!("{}/{id}", super::super::pkey(project)) }
 
 /// The same to draw: only what is said round it is another.
 fn same(a: &Doc, b: &Doc) -> bool { Doc { meta: Value::Null, ..a.clone() } == Doc { meta: Value::Null, ..b.clone() } }
@@ -142,7 +170,10 @@ fn same(a: &Doc, b: &Doc) -> bool { Doc { meta: Value::Null, ..a.clone() } == Do
 // ─── What its copies ask ───
 
 /// The host the copies have (`crundi_native_widgets::Host`).
-pub struct Live { me: Weak<Live>, project: String, id: String, st: RefCell<St> }
+pub struct Live { me: Weak<Live>, project: String, id: String, playing: RefCell<Option<Playing>>, muted: Cell<bool>, st: RefCell<St> }
+
+/// The most pictures that are kept of a widget; the first asked go first.
+const PICS: usize = 64;
 
 #[derive(Default)]
 struct Source { value: Option<Rc<Value>>, rev: Option<u64>, error: Option<Rc<Value>> }
@@ -166,6 +197,18 @@ struct St {
     kept: Lane,
     saves: HashMap<String, Saves>,
     calls: Vec<Instant>,
+    sizes: HashMap<String, u64>,
+    /// The pictures asked for, in that order, by their paths.
+    pics: Vec<(String, Pic)>,
+    /// What goes up or comes down.
+    goes: HashMap<u64, Way>,
+    count: u64,
+    /// The last download, as the copies show it.
+    down: Option<Down>,
+    /// The copies on the screen: where a field is to be brought into view.
+    brings: Vec<WeakEntity<super::copy::Copy>>,
+    /// Which widget this is the host of, to draw its copies again.
+    widget: Option<WeakEntity<Widget>>,
 }
 impl St { fn doc_meta(&mut self, doc: &Doc) { if self.doc.meta != doc.meta { self.doc = Rc::new(Doc { meta: doc.meta.clone(), ..(*self.doc).clone() }); } } }
 
@@ -183,7 +226,7 @@ fn answered(r: Result<Value, String>) -> Result<Value, String> {
     if v["ok"] == true { Ok(v) } else { Err(Some(super::super::s(&v, "error")).filter(|e| !e.is_empty()).unwrap_or_else(|| "it did not work".into())) }
 }
 
-const SLOW_DOWN: &str = "Too many requests; slow down";
+pub const SLOW_DOWN: &str = "Too many requests; slow down";
 
 impl Live {
     fn path(&self, what: &str, more: &str) -> String { format!("/api/widgets/{what}?project={}&id={}{more}", super::super::enc(&self.project), super::super::enc(&self.id)) }
@@ -194,6 +237,9 @@ impl Live {
         all.retain(|c| c.upgrade().is_some());
         all.push(n.downgrade());
     }
+    /// The copies' places on the screen, for `Do::Focus`.
+    pub fn brings(&self) -> Vec<WeakEntity<super::copy::Copy>> { self.st.borrow().brings.clone() }
+    pub fn brought_by(&self, c: WeakEntity<super::copy::Copy>) { let all = &mut self.st.borrow_mut().brings; all.retain(|c| c.upgrade().is_some()); all.push(c); }
     #[cfg(test)]
     pub fn natives(&self) -> Vec<Entity<Native>> { self.st.borrow().copies.iter().filter_map(|c| c.upgrade()).collect() }
     fn tell(&self, cx: &mut App, f: impl Fn(&mut Native, &mut Context<Native>)) {
@@ -201,8 +247,69 @@ impl Live {
         for c in all { c.update(cx, &f).ok(); }
     }
 
+    pub fn playing(&self) -> &RefCell<Option<Playing>> { &self.playing }
+    pub fn muted(&self) -> bool { self.muted.get() }
+    pub fn set_muted(&self, on: bool) { self.muted.set(on) }
+    /// The server has a voice.
+    pub fn voiced(&self) -> bool { self.st.borrow().voice }
+    pub fn emit(&self, name: &str, payload: Value, cx: &mut App) { self.call("emit", json!({ "name": name, "payload": payload }), |_, _| {}, cx); }
+    pub fn me(&self) -> Weak<Live> { self.me.clone() }
+    pub fn over(&self) -> bool { self.st.borrow().over }
+    pub fn names(&self) -> Value { json!({ "project": self.project, "id": self.id }) }
+    pub fn file_url(&self, path: &str, whole: bool) -> String { self.path("file", &format!("&path={}{}", super::super::enc(path), if whole { "&download=1" } else { "" })) }
+
+    // ─── What goes up and comes down ───
+
+    pub fn begin(&self, _: &mut App) -> (u64, Way) {
+        let mut st = self.st.borrow_mut();
+        st.count += 1;
+        let (n, way) = (st.count, Way::default());
+        st.goes.insert(n, way.clone());
+        (n, way)
+    }
+    pub fn goes(&self, n: u64) -> bool { self.st.borrow().goes.contains_key(&n) }
+    /// It is over; false: it was stopped before.
+    pub fn finish(&self, n: u64) -> bool { self.st.borrow_mut().goes.remove(&n).is_some() }
+    /// Not wanted any more: nothing is told of it.
+    pub fn stop(&self, n: u64) { if let Some(w) = self.st.borrow_mut().goes.remove(&n) { w.stop(); } }
+    /// A download nobody wants any more: its file is not there, and the row that asked says so.
+    pub fn stop_down(&self, n: u64, cx: &mut App) { let w = self.st.borrow().goes.get(&n).cloned(); if let Some(w) = w { w.stop(); } self.show_down(None, cx); }
+    pub fn show_down(&self, d: Option<Down>, cx: &mut App) {
+        let w = {
+            let mut st = self.st.borrow_mut();
+            if st.down == d { return; }
+            st.down = d;
+            st.widget.clone()
+        };
+        // (Not while the widget is at work itself.)
+        cx.defer(move |cx| if let Some(w) = w { w.update(cx, |_, cx| cx.notify()).ok(); });
+    }
+    pub fn down(&self) -> Option<Down> { self.st.borrow().down.clone() }
+    /// Its line goes after a while.
+    pub fn forget_down(&self, n: u64, cx: &mut App) {
+        let me = self.me();
+        cx.spawn(async move |cx: &mut AsyncApp| {
+            cx.background_executor().timer(Duration::from_secs(12)).await;
+            cx.update(|cx| if let Some(me) = me.upgrade().filter(|m| m.down().is_some_and(|d| d.n == n)) { me.show_down(None, cx); });
+        }).detach();
+    }
+
+    /// Another view: its pictures are asked anew. The same one read again:
+    /// only those that did not come.
+    fn forget_pics(&self, all: bool, cx: &mut App) {
+        let had = std::mem::take(&mut self.st.borrow_mut().pics);
+        let mut kept = vec![];
+        for (path, p) in had {
+            if all || matches!(cx.fetch_asset::<files::Pictures>(&p), Some(Err(_))) { p.forget(cx); } else { kept.push((path, p)); }
+        }
+        let over = kept.len().saturating_sub(PICS);
+        for (_, p) in kept.drain(..over) { p.forget(cx); }
+        self.st.borrow_mut().pics = kept;
+    }
+    fn fewer_pics(&self, cx: &mut App) { if self.st.borrow().pics.len() > PICS { self.forget_pics(false, cx); } }
+
     /// At most 40 calls in 10 s from one widget.
-    fn rate(&self, cx: &App) -> bool {
+    pub fn rate(&self, cx: &App) -> bool {
         let now = cx.background_executor().now();
         let calls = &mut self.st.borrow_mut().calls;
         calls.retain(|t| now.saturating_duration_since(*t) < Duration::from_secs(10));
@@ -243,6 +350,7 @@ impl Live {
         }
         for name in &told { self.tell(cx, |n, cx| n.data_changed(name, cx)); }
         if a["store"].is_object() { self.take_store(&a["store"], cx); }
+        self.fewer_pics(cx);
         self.st.borrow_mut().loaded = true;
     }
 
@@ -347,15 +455,19 @@ impl Live {
         }, cx);
     }
 
-    fn end(&self, _: &mut App) {
+    fn end(&self, cx: &mut App) {
+        self.forget_pics(true, cx);
+        self.quiet();
         let mut st = self.st.borrow_mut();
+        for (_, w) in st.goes.drain() { w.stop(); }
+        st.down = None;
         st.over = true;
         st.turn += 1;
         (st.data, st.kept) = Default::default();
         st.saves.clear();
         st.copies.clear();
     }
-    fn busy(&self) -> bool { false }
+    fn busy(&self) -> bool { !self.st.borrow().goes.is_empty() || self.playing.borrow().as_ref().is_some_and(Playing::on) }
 }
 
 impl Host for Live {
@@ -373,29 +485,41 @@ impl Host for Live {
         self.save_next(key, cx);
     }
     fn act(&self, a: Action, cx: &mut App) {
-        let Action { what, done, .. } = a;
+        let Action { what, press, done } = a;
         match what {
             Do::Prompt { text, attach } => self.call("prompt", if attach.is_empty() { json!({ "text": text }) } else { json!({ "text": text, "attach": attach }) }, done, cx),
             Do::Run { name, params } => self.call("action", json!({ "name": name, "params": params }), done, cx),
             Do::Event { name, payload } => self.call("emit", json!({ "name": name, "payload": payload }), done, cx),
             Do::Open { url } => done(crundi_shell::session::open_url(&url).map(|_| Value::Null), cx),
             Do::Toast { text } => { crundi_shell::toast(cx, text.chars().take(200).collect::<String>(), crundi_widgets::Toast::Info); done(Ok(Value::Null), cx) }
-            // Next commits of this job.
-            Do::Download { .. } => done(Err("downloads are not there yet".into()), cx),
-            Do::Focus { .. } | Do::Sound { .. } | Do::Speak { .. } => done(Ok(Value::Null), cx),
+            Do::Download { name, from } => self.download(name, from, done, cx),
+            Do::Focus { at } => { for c in self.brings() { c.update(cx, |c, cx| c.bring(at, cx)).ok(); } done(Ok(Value::Null), cx) }
+            // Heard or not, it is no failure of a press.
+            Do::Sound { name, file, seconds } => { self.sound(name, file, seconds, press, cx); done(Ok(Value::Null), cx) }
+            Do::Speak { text } => { self.speak(text, cx); done(Ok(Value::Null), cx) }
         }
     }
-    fn file(&self, _: &str) -> FileRef { FileRef::default() }
-    fn upload(&self, f: Upload, cx: &mut App) -> UploadId { cx.defer(move |cx| (f.done)(Err("uploads are not there yet".into()), cx)); UploadId(0) }
-    fn stop_upload(&self, _: UploadId, _: &mut App) {}
-    fn pick(&self, p: Pick, cx: &mut App) { cx.defer(move |cx| (p.done)(vec![], cx)); }
-    fn play(&self, p: Play, cx: &mut App) -> Rc<dyn Player> { cx.defer(move |cx| (p.told)(Played::Failed("the player is not there yet".into()), cx)); Rc::new(Silent) }
-}
-
-struct Silent;
-impl Player for Silent {
-    fn play(&self, _: &mut App) {}
-    fn pause(&self, _: &mut App) {}
-    fn seek(&self, _: f64, _: &mut App) {}
-    fn at(&self) -> f64 { 0. }
+    fn file(&self, path: &str) -> FileRef {
+        let mut st = self.st.borrow_mut();
+        let size = st.sizes.get(path).copied();
+        if path.is_empty() || st.over { return FileRef::default(); }
+        let pic = match st.pics.iter().find(|p| p.0 == path) {
+            Some((_, p)) => p.clone(),
+            None => {
+                st.count += 1;
+                let ext = path.rsplit(['/', '\\']).next().and_then(|n| n.rsplit_once('.')).map_or("", |(_, e)| e);
+                let p = Pic { url: self.file_url(path, false), ext: ext.into(), turn: st.count };
+                st.pics.push((path.into(), p.clone()));
+                p
+            }
+        };
+        FileRef { image: Some(pic.source()), size }
+    }
+    fn upload(&self, f: Upload, cx: &mut App) -> UploadId { self.send(f, cx) }
+    fn stop_upload(&self, id: UploadId, _: &mut App) { self.stop(id.0); }
+    fn pick(&self, p: Pick, cx: &mut App) {
+        let Pick { many, endings, done } = p;
+        crundi_shell::run(cx, move || files::pick(many, &endings), done);
+    }
+    fn play(&self, p: Play, cx: &mut App) -> Rc<dyn Player> { self.play_track(p, cx) }
 }

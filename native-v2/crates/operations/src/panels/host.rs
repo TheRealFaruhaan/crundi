@@ -11,11 +11,16 @@
 //! - `Widget` (`host/widget.rs`): one per widget, not per copy. Its document,
 //!   its values with their revisions, its store; the copies are told after
 //!   the values are taken in.
+//! - `files` (`host/files.rs`): its pictures, downloads and uploads.
+//! - `sound` (`host/sound.rs`): its player, its built-in sounds, its speech,
+//!   and its mute.
 //! - `Copy` (`host/copy.rs`): one place it is drawn at. It knows whether it is
 //!   on the screen (`Native::set_seen`), and is kept for a while when it is
 //!   not, with what was typed and folded in it.
 
 mod copy;
+mod files;
+mod sound;
 mod widget;
 
 use crundi_core::live::Event;
@@ -40,6 +45,23 @@ pub fn reload(project: &str, id: &str, cx: &mut App) {
     if let Some(w) = find(project, id, cx) { w.update(cx, |w, cx| w.load(cx)); }
 }
 
+/// Its "Mute sounds": sounds and speech of this widget, off on this PC.
+pub fn muted(project: &str, id: &str, cx: &App) -> bool {
+    match find(project, id, cx) { Some(w) => w.read(cx).live.muted(), None => sound::is_muted(&widget::mute_key(project, id)) }
+}
+pub fn set_muted(project: &str, id: &str, on: bool, cx: &mut App) {
+    if !sound::keep_muted(&widget::mute_key(project, id), on) { super::toast_error(cx, "The setting could not be saved"); }
+    if let Some(w) = find(project, id, cx) { let live = w.read(cx).live.clone(); live.mute(on, cx); }
+}
+
+/// What scrolls the widget at this place, for the frame to say once: a form
+/// sent with a field that is not right yet brings that field into view.
+pub fn scrolls(project: &str, id: &str, place: Place, by: &ScrollHandle, cx: &mut App) {
+    wire(cx);
+    cx.global_mut::<Hosts>().scrolls.insert((key(project, id), format!("{place:?}")), by.clone());
+}
+fn scroll_of(project: &str, id: &str, place: Place, cx: &App) -> Option<ScrollHandle> { cx.global::<Hosts>().scrolls.get(&(key(project, id), format!("{place:?}"))).cloned() }
+
 // ─── The widgets that are drawn somewhere ───
 
 type Key = (String, String);
@@ -47,7 +69,7 @@ type Key = (String, String);
 /// The widgets there are, by project and id; the copies hold them. Hooks and
 /// handles only: what changes is in the entities (ARCHITECTURE.md rule 1).
 #[derive(Default)]
-struct Hosts { all: HashMap<Key, WeakEntity<Widget>>, watch: Option<Task<()>> }
+struct Hosts { all: HashMap<Key, WeakEntity<Widget>>, scrolls: HashMap<(Key, String), ScrollHandle>, watch: Option<Task<()>> }
 impl Global for Hosts {}
 
 fn key(project: &str, id: &str) -> Key { (super::pkey(project), id.to_string()) }
@@ -103,6 +125,7 @@ fn signed_out(cx: &mut App) {
     copy::forget_all(cx);
     let h = cx.global_mut::<Hosts>();
     h.all.clear();
+    h.scrolls.clear();
     h.watch = None;
 }
 

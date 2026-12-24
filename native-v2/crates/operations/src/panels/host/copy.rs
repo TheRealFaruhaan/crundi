@@ -1,12 +1,13 @@
 //! One place a widget is drawn at.
 
-use super::widget::{State, Widget};
+use super::files::{going_words, Down, DownAt};
+use super::widget::{Live, State, Widget};
 use crundi_core::driver::rendered;
 use crundi_native_widgets::{Native, Place};
 use crundi_theme::T;
 use crundi_widgets as w;
 use gpui::*;
-use std::time::Duration;
+use std::{cell::Cell, rc::Rc, time::Duration};
 
 /// How long a copy that is not drawn is kept: a tab or a pane that is back
 /// within it shows what was typed, folded and picked in it.
@@ -94,6 +95,8 @@ pub struct Copy {
     in_view: bool,
     shown: bool,
     seen: bool,
+    /// Where it stood in the last frame.
+    at: Rc<Cell<Bounds<Pixels>>>,
     _subs: [Subscription; 2],
 }
 
@@ -103,7 +106,8 @@ impl Copy {
             cx.observe(&widget, |c, _, cx| { c.follow(cx); cx.notify(); }),
             cx.observe_window_visibility(window, |c, _, window, cx| { c.shown = window.is_visible(); c.look(cx); }),
         ];
-        let mut c = Copy { widget, place, window: window.window_handle(), native: None, drawn: false, in_view: false, shown: window.is_visible(), seen: false, _subs: subs };
+        let mut c = Copy { widget, place, window: window.window_handle(), native: None, drawn: false, in_view: false, shown: window.is_visible(), seen: false, at: Rc::default(), _subs: subs };
+        c.widget.read(cx).live.brought_by(cx.weak_entity());
         c.follow(cx);
         c
     }
@@ -122,6 +126,20 @@ impl Copy {
         self.native = Some((made, n));
     }
 
+    /// Bring what is at this place of the window into view, if it is one of this copy's.
+    pub fn bring(&mut self, at: Bounds<Pixels>, cx: &mut Context<Self>) {
+        if !self.seen || !self.at.get().intersects(&at) { return; }
+        let w = self.widget.read(cx);
+        let Some(s) = super::scroll_of(&w.project, &w.id, self.place, cx) else { return };
+        let (room, mut to) = (s.bounds(), s.offset());
+        let by = brings(at.top() - T::S_3, at.bottom() + T::S_3, room.top(), room.bottom());
+        if by == px(0.) { return; }
+        to.y = (to.y + by).clamp(-s.max_offset().y, px(0.));
+        s.set_offset(to);
+        // The frame that scrolls is drawn with what is in it.
+        cx.notify();
+    }
+
     /// Is it on the screen? Told once when that changes.
     fn look(&mut self, cx: &mut Context<Self>) {
         let on = self.drawn && self.in_view && self.shown;
@@ -134,6 +152,8 @@ impl Copy {
 impl Render for Copy {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         rendered("nw:body");
+        let live = self.widget.read(cx).live.clone();
+        let down = live.down().map(|d| draw_down(d, live));
         let inner = match (&self.widget.read(cx).state, &self.native) {
             (State::Failed(why), _) => {
                 let widget = self.widget.downgrade();
@@ -146,15 +166,45 @@ impl Render for Copy {
             _ => None,
         };
         // Laid out: is any of it inside what it is clipped to?
-        let (me, was) = (cx.weak_entity(), self.in_view);
+        let (me, was, at) = (cx.weak_entity(), self.in_view, self.at.clone());
         let eye = canvas(move |b, window, cx| {
+            at.set(b);
             let (mask, w) = (window.content_mask().bounds, b.size.width > px(0.));
             let on = w && b.left() < mask.right() && b.right() > mask.left() && b.top() < mask.bottom() && b.bottom() >= mask.top();
             if on != was { cx.defer(move |cx| { me.update(cx, |c, cx| { c.in_view = on; c.look(cx); }).ok(); }); }
         }, |_, _, _, _| {}).absolute().inset_0();
-        div().relative().w_full().min_w_0().flex_none().child(eye).children(inner)
+        div().relative().w_full().min_w_0().flex_none().child(eye).children(inner).children(down)
     }
 }
 
 /// ": No such widget", its full stop left out as the web does.
 fn because(why: &str) -> String { let w = why.trim().trim_end_matches('.'); if w.is_empty() { String::new() } else { format!(": {w}") } }
+
+/// The line of the last download: how far it is, or where it is now.
+fn draw_down(d: Down, live: Rc<Live>) -> AnyElement {
+    let n = d.n;
+    let line = match d.at {
+        DownAt::Going(done, of) => w::notice("nw-down", w::Tone::Info, going_words(&d.name, done, of)).action("Cancel", None, move |_, cx| live.stop_down(n, cx)).into_any_element(),
+        DownAt::Saved(to) => {
+            let show = to.clone();
+            let line = w::notice("nw-down", w::Tone::Done, format!("Saved {}", to.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()))
+                .action("Open", None, move |_, cx| opened(&to, true, cx)).close(move |_, cx| live.show_down(None, cx));
+            div().w_full().flex().flex_wrap().items_center().gap(T::S_2).child(div().flex_1().min_w(px(200.)).child(line))
+                .child(w::small_button("nw-folder", "Show in folder", Some(w::IconName::Folder), w::Kind::Default).on_click(move |_, _, cx| opened(&show, false, cx))).into_any_element()
+        }
+    };
+    div().w_full().p(T::S_2).child(line).into_any_element()
+}
+
+/// A saved file in the system's app for it, or its folder (under the test
+/// driver neither).
+fn opened(at: &std::path::Path, open: bool, cx: &App) {
+    if crundi_core::driver::port().is_some() { return; }
+    if open { cx.open_with_system(at) } else { cx.reveal_path(at) }
+}
+
+/// How far what stands between `top` and `end` has to move to be seen between
+/// `from` and `to`: not at all, or as little as does it, its top first.
+fn brings(top: Pixels, end: Pixels, from: Pixels, to: Pixels) -> Pixels {
+    if top < from { from - top } else if end > to { (to - end).max(from - top) } else { px(0.) }
+}

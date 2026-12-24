@@ -21,6 +21,10 @@ crundi-workbench.workspace = true
 crundi-workspace.workspace = true
 # Native widgets (panels/host.rs).
 crundi-native-widgets.workspace = true
+# A widget's pictures made as small as they are drawn; a sound at an https
+# address, fetched without the sign-in (panels/host/).
+image.workspace = true
+ureq.workspace = true
 # The warm browser and the host's idle floor (panels/prefs.rs, 93a92872).
 crundi-webview.workspace = true
 rfd.workspace = true
