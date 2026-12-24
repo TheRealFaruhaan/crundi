@@ -97,6 +97,8 @@ impl Memory {
         if self.keeps_failing.get() { return self.fail.borrow().as_ref().filter(|f| f.0 == kind).map(|f| f.1.clone()); }
         self.fail.borrow_mut().take_if(|f| f.0 == kind).map(|f| f.1)
     }
+    /// A file it has from the start.
+    pub fn keep(&self, to: &str, mime: &str, bytes: Vec<u8>) { self.files.borrow_mut().insert(to.into(), (mime.into(), Rc::new(bytes))); }
     pub fn stored(&self, key: &str) -> Option<Value> { self.store.borrow().get(key).cloned() }
 }
 

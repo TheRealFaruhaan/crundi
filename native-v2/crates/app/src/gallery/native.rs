@@ -23,7 +23,7 @@ const GROUPS: &[(&str, &str, &[&str])] = &[
     ("lists", "Lists", &["list", "table", "checklist", "timeline", "calendar", "heatmap"]),
     ("inputs", "Inputs", &["input", "choice", "date", "slider", "switch", "stepper", "rating", "color", "file", "draw", "button", "download", "form"]),
     ("charts", "Charts", &["chart", "graph", "svg"]),
-    ("states", "States", &["failed-rows", "own-row", "folds", "groups", "tall-rows", "long-rows", "long-words", "wide", "form-states"]),
+    ("states", "States", &["failed-rows", "own-row", "folds", "groups", "tall-rows", "long-rows", "long-words", "wide", "form-states", "sounds", "files", "files-going"]),
     ("examples", "Whole widgets", &["dashboard-sidebar", "one-line-status", "release-builds", "task-progress"]),
 ];
 /// States the shared samples do not show, of this client's own: rows whose
@@ -75,6 +75,20 @@ fn state(name: &str) -> Option<Value> {
         "form-states" => (json!([{ "type": "form", "id": "f", "reset": true, "submit": { "label": "Send" }, "children": [
             { "type": "input", "id": "name", "label": "Name", "maxLength": 12, "required": true }, { "type": "slider", "id": "size", "label": "Size", "min": 0, "max": 100 },
         ] }, { "type": "download", "label": "Get the file", "from": { "path": "out/report.pdf" } }]), json!({}), json!({})),
+        // Play any of them: none can. The last has nothing to play.
+        "sounds" => (json!([
+            { "type": "audio", "src": "./chime.mp3", "title": "Chime" }, { "type": "audio", "src": "./long.mp3", "title": words(3) }, { "type": "audio", "src": "./none.mp3" }, { "type": "audio", "src": "store.memo", "title": "Nothing here yet" },
+        ]), json!({}), json!({})),
+        // A picture, a sound, a film and a page that are kept. What is chosen
+        // in "files" does not get there, in "files-going" it stops on its way.
+        "files" | "files-going" => {
+            let file = |n: usize, name: &str, mime: &str, size: u64| json!({ "ref": format!("files/{n}-{name}"), "name": name, "mime": mime, "size": size });
+            (json!([
+                { "type": "file", "id": "many", "label": "Several files", "multiple": true, "maxSize": 5_242_880 },
+                { "type": "file", "id": "doc", "label": "Attach a document", "accept": ".pdf,.txt,image/*", "required": true },
+                { "type": "draw", "id": "sketch", "label": "Sketch", "ratio": "3:1" },
+            ]), json!({}), json!({ "many": [file(1, "sunset.png", "image/png", 48_210), file(2, "memo.m4a", "audio/mp4", 182_113), file(3, "clip.mp4", "video/mp4", 7_340_032), file(4, "a_report_with_a_name_that_is_longer_than_its_row_has_room_for.pdf", "application/pdf", 1_258_291)] }))
+        }
         _ => return None,
     };
     let sources: serde_json::Map<String, Value> = data.as_object()?.keys().map(|k| (k.clone(), json!({}))).collect();
@@ -85,7 +99,9 @@ fn host_of(name: &str, file: &Value, own: bool) -> Rc<Memory> {
     let host = Memory::sample(name, file);
     if own {
         host.keeps_failing.set(true);
-        host.fail_on(if name == "form-states" { "download" } else { "run" }, "the server cannot be reached");
+        host.fail_on(match name { "form-states" => "download", "sounds" => "sound", "files" => "upload", _ => "run" }, if name == "sounds" { "" } else { "the server cannot be reached" });
+        if name == "files-going" { host.stuck.set(Some(0.4)); }
+        if name.starts_with("files") { host.keep("files/1-sunset.png", "image/png", include_bytes!("../../assets/icon-256.png").to_vec()); }
         host.delay.set(1000);
     }
     host
