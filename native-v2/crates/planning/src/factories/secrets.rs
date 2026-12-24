@@ -60,6 +60,7 @@ impl Typed for Unlock {
     fn entered(&mut self, _: &str, _: &mut Window, cx: &mut Context<Self>) { self.unlock(cx); }
 }
 impl Sheet for Unlock {
+    fn keys(&self) -> FocusHandle { self.trap.clone() }
     fn gone(&mut self, cx: &mut Context<Self>) { self.finish(None, cx); }
 }
 
@@ -157,6 +158,7 @@ impl Typed for NewLock {
     fn entered(&mut self, _: &str, _: &mut Window, cx: &mut Context<Self>) { self.save(cx); }
 }
 impl Sheet for NewLock {
+    fn keys(&self) -> FocusHandle { self.trap.clone() }
     fn busy(&self) -> bool { self.busy }
     fn gone(&mut self, cx: &mut Context<Self>) {
         (self.queue, self.boxes) = (VecDeque::new(), Boxes::default());

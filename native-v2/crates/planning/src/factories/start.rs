@@ -13,7 +13,7 @@ mod look;
 #[cfg(test)]
 mod tests;
 
-pub(super) use boxes::{area, line, Boxes, Typed};
+pub(super) use boxes::{area, area_box, line, Boxes, Typed};
 pub(super) use form::{Form, MERGE};
 pub(super) use look::MERGE_WORDS;
 pub(super) use frame::{field, frame, hint, pair, put_up, words, Sheet};
@@ -36,6 +36,8 @@ pub struct Forms {
     pub(super) cleanup: Option<Entity<cleanup::Form>>,
     pub(super) unlock: Option<Entity<secrets::Unlock>>,
     pub(super) lock: Option<Entity<secrets::NewLock>>,
+    /// What had the keys when a question was put over it all (`list::ask`).
+    pub(super) asked_from: Option<FocusHandle>,
 }
 
 pub(super) fn forms<R>(cx: &mut App, f: impl FnOnce(&mut Forms) -> R) -> R { store::handles(cx).forms.update(cx, |d, _| f(d)) }
@@ -45,7 +47,7 @@ pub fn modal_open(cx: &mut App) -> bool { forms(cx, |d| d.dialog.is_some() || d.
 
 /// Signed out: a form for that server is no more, and nothing typed in one stays.
 pub fn close_all(cx: &mut App) {
-    let old = forms(cx, |d| Forms { column: d.column.clone(), dialog: d.dialog.take(), trigger: d.trigger.take(), cleanup: d.cleanup.take(), unlock: d.unlock.take(), lock: d.lock.take() });
+    let old = forms(cx, |d| Forms { asked_from: None, column: d.column.clone(), dialog: d.dialog.take(), trigger: d.trigger.take(), cleanup: d.cleanup.take(), unlock: d.unlock.take(), lock: d.lock.take() });
     if old.dialog.is_some() || old.trigger.is_some() || old.cleanup.is_some() || old.unlock.is_some() || old.lock.is_some() { close_layer(cx); }
     if let Some(f) = &old.column { f.update(cx, |f, cx| f.reset(cx)); }
     fwith(cx, |f| { f.chat_open = false; f.chat = None; });

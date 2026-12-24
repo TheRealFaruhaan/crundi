@@ -4,7 +4,7 @@
 //! dialog has the button at its foot.
 
 use super::super::{act, model::{b, s}, sizes as z, store};
-use super::{boxes::{area, line}, draft_words, form::{sec_key, section_hint, Form, Say}, frame::{field, frame, hint, words}};
+use super::{boxes::{area, area_box, line}, draft_words, form::{sec_key, section_hint, Form, Say}, frame::{field, frame, hint, words}};
 use crundi_theme::{Ico, IconName, T};
 use crundi_widgets as w;
 use gpui::{prelude::FluentBuilder as _, *};
@@ -52,8 +52,11 @@ impl Form {
         let mut fields = vec![self.sought("title", field("Title", true, "", w::invalid(w::input(&title).on_paste(paste.clone()).disabled(busy), self.wrong == "title")), window, cx)];
         for sec in self.template() {
             let k = sec_key(&sec);
-            let e = area(self, &k, if b(&sec, "list") { 3 } else { 2 }, &section_hint(&sec), window, cx);
-            fields.push(self.sought(&k, field(s(&sec, "label"), b(&sec, "required"), "", w::invalid(w::textarea(&e).on_paste(paste.clone()).disabled(busy), self.wrong == k)), window, cx));
+            let e = area(self, &k, if b(&sec, "list") { 3 } else { 2 }, window, cx);
+            let bad = self.wrong == k;
+            let label = s(&sec, "label");
+            let e = area_box(&e, &label, &section_hint(&sec), false, cx, |e| w::invalid(e.on_paste(paste.clone()).disabled(busy), bad));
+            fields.push(self.sought(&k, field(label, b(&sec, "required"), "", e), window, cx));
         }
         let drop = cx.weak_entity();
         div().id("request").flex().flex_col().gap(T::S_3).p(T::S_3).rounded(T::R_CARD).border_1().border_color(T::line())

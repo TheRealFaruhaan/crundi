@@ -41,6 +41,7 @@ pub struct Form {
 }
 
 impl Sheet for Form {
+    fn keys(&self) -> FocusHandle { self.trap.clone() }
     fn busy(&self) -> bool { self.working }
     fn gone(&mut self, cx: &mut Context<Self>) {
         // (A number typed and not left yet is kept too.)
@@ -145,7 +146,7 @@ impl Render for Form {
         let days = self.days_box(window, cx);
         let say = |t: &'static str| div().text_size(T::TX_DESC).line_height(relative(z::LH_META)).text_color(T::t2()).child(t);
         let mut body = vec![words(INTRO).into_any_element()];
-        body.push(div().flex().flex_wrap().items_center().gap(T::S_2).child(say("Delete leftovers older than")).child(div().flex_none().w(z::DAYS_W).child(w::number_input(&days).disabled(self.items.is_none()).font_family(T::MONO_DS)))
+        body.push(div().flex().flex_wrap().items_center().gap(T::S_2).child(say("Delete leftovers older than")).child(div().flex_none().w(z::DAYS_W).child(w::input(&days).disabled(self.items.is_none()).font_family(T::MONO_DS)))
             .child(say("days automatically (0 = never; never one with uncommitted work, never a kept branch)")).into_any_element());
         let note = |t: &'static str| div().py(T::S_2).px(T::S_1).text_size(T::TX_DESC).line_height(relative(z::LH_LEDE)).text_color(T::t2()).child(t).into_any_element();
         body.push(if !self.failed.is_empty() {

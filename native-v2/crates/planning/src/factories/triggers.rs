@@ -135,6 +135,7 @@ impl Typed for Form {
     fn typed(&mut self, _: &str, _: &mut Context<Self>) {}
 }
 impl Sheet for Form {
+    fn keys(&self) -> FocusHandle { self.trap.clone() }
     fn busy(&self) -> bool { self.work == "save" }
     /// What was changed, by the fields as they are sent.
     fn dirty(&self, cx: &App) -> w::Dirty {
@@ -185,7 +186,9 @@ impl Form {
     }
 
     fn take_lists(&mut self, cx: &mut Context<Self>) {
-        let list = store::handles(cx).lists.read(cx).factories.clone();
+        let (list, now) = { let l = store::handles(cx).lists.read(cx); (l.factories.clone(), l.triggers.clone()) };
+        // (What it did since, as the server keeps it; its fields stay the person's.)
+        if let Some(t) = &mut self.saved { if let Some(is) = now.iter().flat_map(|l| l.iter()).find(|x| s(x, "id") == s(t, "id")) { for k in ["history", "lastFired", "queue"] { t[k] = is[k].clone(); } } }
         self.failed = if list.is_none() { fwith(cx, |f| f.tab.failed.factories.clone()) } else { String::new() };
         let Some(list) = list else { return };
         let was = self.factories.is_none();
@@ -347,7 +350,6 @@ pub(super) fn on_edit(form: &str, k: &str, v: &str, cx: &mut App) -> bool {
             "enabled" => f.on = v == "1",
             "auth" => f.signed = i == 1,
             "project" => if let Some(p) = f.projects.get(i) { f.project = p.0.clone() },
-            // (A project's name, by which a driver knows it.)
             _ => f.boxes.put(k, v, cx),
         }
         cx.notify();

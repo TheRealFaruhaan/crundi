@@ -101,6 +101,7 @@ impl Typed for Form {
 }
 
 impl Sheet for Form {
+    fn keys(&self) -> FocusHandle { self.trap.clone() }
     fn busy(&self) -> bool { !self.work.is_empty() }
     fn gone(&mut self, cx: &mut Context<Self>) {
         self.keep(cx);

@@ -313,7 +313,15 @@ fn delete_factory(id: &str, cx: &mut App) {
 /// A question with one yes, red where something is lost. Refused, it stays and says why.
 pub(super) fn ask(cx: &mut App, title: String, body: impl Into<SharedString>, yes: &'static str, danger: bool, go: impl Fn(w::FormReply, &mut App) + 'static) {
     let f = w::Form { title: title.into(), intro: body.into(), ok: yes.into(), danger, ..Default::default() };
-    store::window(cx, move |window, cx| w::form(window, cx, f, move |_, reply, _, cx| go(reply, cx), |_, _, _| {}));
+    store::window(cx, move |window, cx| {
+        let from = window.focused(cx);
+        start::forms(cx, |d| d.asked_from = from);
+        w::form(window, cx, f, move |_, reply, _, cx| go(reply, cx), |_, window, cx| keys_back(window, cx));
+    });
+}
+/// The question is gone: the keys go where they were before it.
+fn keys_back(window: &mut Window, cx: &mut App) {
+    if let (Some(h), false) = (start::forms(cx, |d| d.asked_from.take()), w::keys_held()) { h.focus(window, cx); }
 }
 /// The answer to what an `ask` did.
 pub(super) fn answered(reply: w::FormReply, r: store::Said, or: &str, cx: &mut App, then: impl FnOnce(Value, &mut App) + 'static) {

@@ -3,7 +3,7 @@
 
 use super::{did_what, placeholders, Form, Preview, DOTS, KINDS};
 use super::super::{act, list::when, model::{arr, now_ms, s, COLUMNS, DAYS}, sizes as z};
-use super::super::start::{area, field, frame, hint, line, pair, words, MERGE_WORDS};
+use super::super::start::{area, area_box, field, frame, hint, line, pair, words, MERGE_WORDS};
 use crundi_theme::{IconName, T};
 use crundi_widgets as w;
 use gpui::{prelude::FluentBuilder as _, *};
@@ -69,8 +69,8 @@ impl Form {
         let title = self.box_("title", false, "", window, cx);
         let mut out = vec![hint(placeholders(KINDS[self.kind])).into_any_element(), field("Title", true, "", title).into_any_element()];
         for sec in self.sections.clone() {
-            let e = area(self, &format!("sec:{}", s(&sec, "id")), 2, &s(&sec, "hint"), window, cx);
-            out.push(field(s(&sec, "label"), false, "", w::textarea(&e)).into_any_element());
+            let e = area(self, &format!("sec:{}", s(&sec, "id")), 2, window, cx);
+            out.push(field(s(&sec, "label"), false, "", area_box(&e, &s(&sec, "label"), &s(&sec, "hint"), false, cx, |e| e)).into_any_element());
         }
         group(w::sect("tr-request", "Change request"), out)
     }
@@ -102,10 +102,11 @@ impl Form {
         out.push(field("Idempotency key: a call with a key already seen is not processed again", false, "", idem).into_any_element());
         let mut sample = div().flex().flex_col().child(w::sect("tr-sample", "Try it with a sample payload").folds(self.sample_open, |_, cx| act("tr-sample", "", "", cx)));
         if self.sample_open {
-            let e = area(self, "sample", 4, "{\"messageId\": \"a1\", \"message\": \"CPU above 90% on web-1\"}", window, cx);
+            let e = area(self, "sample", 4, window, cx);
+            let e = area_box(&e, "Payload (JSON)", "{\"messageId\": \"a1\", \"message\": \"CPU above 90% on web-1\"}", true, cx, |e| e);
             let me = cx.weak_entity();
             sample = sample.child(div().flex().flex_col().gap(T::S_2)
-                .child(field("Payload (JSON)", false, "", w::textarea(&e).font_family(T::MONO_DS).text_size(T::TX_META)))
+                .child(field("Payload (JSON)", false, "", e))
                 .child(div().flex().child(w::small_button("tr-preview", "Preview", Some(IconName::Play), w::Kind::Default).on_click(move |_, _, cx| { let _ = me.update(cx, |f, cx| f.show_preview(cx)); })))
                 .children(self.previewed()));
         }

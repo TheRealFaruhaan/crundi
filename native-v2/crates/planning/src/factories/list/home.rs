@@ -234,7 +234,7 @@ fn saved_row(x: &Saved, _: &mut Window, _: &mut App) -> AnyElement {
             .child(div().pl(z::OPEN_IN).pr(T::S_3).pb(T::S_3)
                 .when(!x.desc.is_empty(), |d| d.child(div().mb(T::S_2).text_size(T::TX_DESC).line_height(relative(z::LH_DESC)).text_color(T::t2()).child(x.desc.clone())))
                 .child(div().flex().flex_wrap().gap(T::S_1).mb(T::S_3)
-                    .children(x.departments.iter().enumerate().map(|(i, n)| w::pill(("dept", i), n.clone()).bg(transparent_black()).border_1().border_dashed().border_color(T::line_2())))
+                    .children(x.departments.iter().enumerate().map(|(i, n)| w::pill(("dept", i), n.clone()).bg(transparent_black()).border_1().border_dashed().border_color(T::accent().opacity(z::DASH))))
                     .child(w::pill_box("ready").bg(transparent_black()).border_1().border_color(T::line_2()).text_color(if x.ready { T::t1() } else { T::warn() })
                         .child(div().flex_none().text_color(if x.ready { T::ok() } else { T::warn() }).child(w::ico(if x.ready { Ico::Check } else { Ico::AlertTriangle }, T::IC_CHEV)))
                         .child(if x.ready { "Ready".to_string() } else { format!("Draft · {} to fix", x.to_fix) })))
@@ -295,7 +295,7 @@ fn chips(x: &Chips, _: &mut Window, _: &mut App) -> AnyElement {
         .when_some(x.factory.clone(), |d, n| d.child(w::tip(chip("of".into(), true), "Show every factory's runs").child(w::find::mark(n.clone())).child(n).child(w::ico(Ico::X, T::IC_CHEV)).on_click(|_, _, cx| act("runs-of", "", "", cx))))
         .children(x.states.iter().map(|(k, words, n, on)| {
             let k = *k;
-            chip(ElementId::Name(k.into()), *on).gap_0().child(w::find::mark(*words)).child(*words).child(div().ml(z::DOT_GAP).font_family(T::MONO_DS).text_color(T::t3()).child(n.to_string())).on_click(move |_, _, cx| act("run-filter", k, "", cx))
+            chip(ElementId::Name(k.into()), *on).gap(z::DOT_GAP).text_color(T::t1()).child(w::find::mark(*words)).child(*words).child(div().ml(z::DOT_GAP).font_family(T::MONO_DS).text_color(T::t3()).child(n.to_string())).on_click(move |_, _, cx| act("run-filter", k, "", cx))
         })).into_any_element()
 }
 

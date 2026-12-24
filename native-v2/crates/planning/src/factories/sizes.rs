@@ -30,6 +30,8 @@ pub const OPEN_IN: Pixels = px(36.);
 pub const DOT_GAP: Pixels = px(6.);
 /// `.fac-fld__req`: its letters.
 pub const REQ: Pixels = px(11.);
+/// `.ds-pill--dash`: a department's edge, of the accent.
+pub const DASH: f32 = 0.4;
 /// `.fac-lfoot`.
 pub const FOOT_H: Pixels = px(40.);
 /// `.fac-ltools`: the filter's own line.
@@ -42,6 +44,10 @@ pub const CHIP_W: Pixels = px(220.);
 pub const ERR_H: Pixels = px(18.);
 /// `.fac-clean__days`.
 pub const DAYS_W: Pixels = px(96.);
+/// `.ds-area`: 12 in, of which the kit's box has 10 and 8 of its own.
+pub const AREA_PX: Pixels = px(2.);
+pub const AREA_PY: Pixels = px(4.);
+pub const AREA_H: Pixels = px(72.);
 /// A text area grows to so many lines, then scrolls (the web's `grow`: 320 high).
 pub const ROWS_MAX: usize = 14;
 /// `.fac-dlg__body`, `.fac-chat__box` aside: a dialog's own gaps are the theme's.

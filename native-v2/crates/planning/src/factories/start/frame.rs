@@ -10,6 +10,8 @@ use gpui_component::FocusTrapElement as _;
 
 /// A form that stands in it.
 pub trait Sheet: Render + Sized + 'static {
+    /// What holds the keys in it when none of its fields does.
+    fn keys(&self) -> FocusHandle;
     /// It works: nothing closes it.
     fn busy(&self) -> bool { false }
     /// What would be lost by closing it.
@@ -29,13 +31,14 @@ pub fn put_up<S: Sheet>(sheet: &Entity<S>, width: Pixels, back: Option<FocusHand
         if let Some(b) = &back { window.focus(b, cx); }
         cx.defer(super::super::publish);
     });
+    if !w::keys_held() { sheet.read(cx).keys().focus(window, cx); }
     w::modal_asks(cx, move |cx| asked.upgrade().filter(|s| !s.read(cx).busy()).map(|s| s.read(cx).dirty(cx)).unwrap_or_default());
 }
 
 /// The dialog as drawn. `foot`: what stands at its left, and at its right.
 pub fn frame(id: &'static str, title: impl Into<SharedString>, trap: &FocusHandle, scroll: Option<&ScrollHandle>, body: Vec<AnyElement>, foot: Option<(Vec<AnyElement>, Vec<AnyElement>)>) -> impl IntoElement {
     let title = title.into();
-    div().id(id).relative().flex().flex_col().w_full().min_h_0().max_h_full().pt(T::S_3).pb(T::S_4)
+    div().id(id).relative().flex().flex_col().w_full().min_h_0().max_h_full().pt(T::S_2).pb(T::S_4)
         .child(div().flex().flex_none().items_center().gap(T::S_2).pl(T::S_2).pr(T::S_3)
             .child(div().flex_1().min_w_0().pt(T::S_1).px(T::S_3).pb(T::S_2).text_size(T::TX).line_height(relative(T::LH)).font_weight(T::W_500).text_color(T::t1()).child(w::find::mark(title.clone())).child(title))
             .child(w::row_icon_button("close", w::IconName::X, "Close").on_click(|_, window, cx| window.defer(cx, w::modal_leave))))
