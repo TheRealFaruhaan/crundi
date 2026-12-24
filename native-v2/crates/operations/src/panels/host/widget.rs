@@ -4,7 +4,7 @@
 //! (so one change is one change in every copy, `when.rs`).
 
 use crundi_core::api::ApiError;
-use crundi_native_widgets::{Action, Do, Doc, Done, FileRef, Host, Native, Pick, Play, Player, Upload, UploadId};
+use crundi_native_widgets::{Action, ChipFace, Do, Doc, Done, FileRef, Host, Native, Pick, Play, Player, Upload, UploadId};
 use super::files::{self, Down, Pic, Way};
 use super::sound::{self, Playing};
 use gpui::*;
@@ -192,6 +192,8 @@ struct St {
     /// Which reading of the document is the last one asked.
     turn: u64,
     copies: Vec<WeakEntity<Native>>,
+    /// Its faces in the top bar's chips (`host::chip_face`), told as the copies are.
+    faces: Vec<WeakEntity<ChipFace>>,
     /// The sources with something new; "" is all of them.
     data: Lane,
     kept: Lane,
@@ -239,6 +241,12 @@ impl Live {
         all.retain(|c| c.upgrade().is_some());
         all.push(n.downgrade());
     }
+    /// A face in a chip hears of changes from now on.
+    pub fn face(&self, f: &Entity<ChipFace>) {
+        let all = &mut self.st.borrow_mut().faces;
+        all.retain(|c| c.upgrade().is_some());
+        all.push(f.downgrade());
+    }
     /// The copies' places on the screen, for `Do::Focus`.
     pub fn brings(&self) -> Vec<WeakEntity<super::copy::Copy>> { self.st.borrow().brings.clone() }
     pub fn brought_by(&self, c: WeakEntity<super::copy::Copy>) { let all = &mut self.st.borrow_mut().brings; all.retain(|c| c.upgrade().is_some()); all.push(c); }
@@ -247,6 +255,15 @@ impl Live {
     fn tell(&self, cx: &mut App, f: impl Fn(&mut Native, &mut Context<Native>)) {
         let all = self.st.borrow().copies.clone();
         for c in all { c.update(cx, &f).ok(); }
+    }
+    /// A source or a key is new: the copies and the faces hear it.
+    fn tell_all(&self, data: Option<&str>, key: Option<&str>, cx: &mut App) {
+        if let Some(n) = data { self.tell(cx, |c, cx| c.data_changed(n, cx)); }
+        if let Some(k) = key { self.tell(cx, |c, cx| c.store_changed(k, cx)); }
+        let faces = self.st.borrow().faces.clone();
+        for f in faces {
+            f.update(cx, |f, cx| { if let Some(n) = data { f.data_changed(n, cx); } if let Some(k) = key { f.store_changed(k, cx); } }).ok();
+        }
     }
 
     pub fn playing(&self) -> &RefCell<Option<Playing>> { &self.playing }
@@ -357,7 +374,7 @@ impl Live {
                 for k in gone { st.sources.remove(&k); told.push(k); }
             }
         }
-        for name in &told { self.tell(cx, |n, cx| n.data_changed(name, cx)); }
+        for name in &told { self.tell_all(Some(name), None, cx); }
         if a["store"].is_object() { self.take_store(&a["store"], cx); }
         self.fewer_pics(cx);
         self.st.borrow_mut().loaded = true;
@@ -380,7 +397,7 @@ impl Live {
             if !told.is_empty() { st.store = Rc::new(Value::Object(next)); }
             told
         };
-        for k in &told { self.tell(cx, |n, cx| n.store_changed(k, cx)); }
+        for k in &told { self.tell_all(None, Some(k), cx); }
     }
 
     /// Something is new on the server: a source ("": any of them), or the store (None).
@@ -457,7 +474,7 @@ impl Live {
             let last = { let mut st = me.st.borrow_mut(); st.saves.get_mut(&key).is_none_or(|s| { s.busy = false; if r.is_err() { s.again = true; } s.waiting.is_empty() }) };
             if r.is_ok() && last {
                 { let mut st = me.st.borrow_mut(); let mut all = st.store.as_object().cloned().unwrap_or_default(); all.insert(key.clone(), sent); st.store = Rc::new(Value::Object(all)); }
-                me.tell(cx, |n, cx| n.store_changed(&key, cx));
+                me.tell_all(None, Some(&key), cx);
             }
             done(r, cx);
             me.save_next(&key, cx);
@@ -475,6 +492,7 @@ impl Live {
         (st.data, st.kept) = Default::default();
         st.saves.clear();
         st.copies.clear();
+        st.faces.clear();
     }
     fn busy(&self) -> bool { !self.st.borrow().goes.is_empty() || self.playing.borrow().as_ref().is_some_and(Playing::on) }
 }

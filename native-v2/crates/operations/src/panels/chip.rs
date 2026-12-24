@@ -61,8 +61,16 @@ struct ChipsG {
     fold_at: Option<Bounds<Pixels>>,
     focus: HashMap<String, FocusHandle>,
     fold_focus: Option<FocusHandle>,
+    /// A native face's width when it was drawn last, for the fold's measure.
+    face_w: HashMap<String, f32>,
 }
 impl Global for ChipsG {}
+
+/// A chip whose face changed (a native widget read, or read anew): that
+/// chip alone is drawn again.
+pub(crate) fn redraw(id: &str, cx: &mut App) {
+    if let Some(v) = cx.try_global::<ChipsG>().and_then(|g| g.views.get(id).cloned()) { v.update(cx, |_, cx| cx.notify()); }
+}
 
 /// At the screen's init: the bar's signal and the popover's layer.
 pub(crate) fn init(cx: &mut App) {
@@ -176,14 +184,15 @@ pub(crate) fn close_pop(cx: &mut App) {
 
 /// What a chip shows: a status dot of its tone, the label `t3`, the value
 /// mono `t1`, "approve" while it waits; or a face (a complex widget's
-/// `data-chip` page, 24 high, 16 to 238 wide).
+/// `data-chip` page, 24 high, 16 to 238 wide; a native widget's face, as
+/// wide as it is: its width is given as less than 0).
 fn chip_el(base: SharedString, wv: &Value, v: &ChipVal, open: bool, face: Option<(AnyElement, f32)>) -> Stateful<Div> {
     let id = s(wv, "id");
     let grant = flag(wv, "needsGrant");
     let label = wv.get("chip").map(|c| s(c, "label")).filter(|l| !l.is_empty()).unwrap_or_else(|| s(wv, "title"));
     let tip = format!("{}{}", s(wv, "title"), if grant { ", waiting for your approval" } else { "" });
     let dot = |c: Hsla| div().flex_none().size(T::CHIP_DOT).rounded_full().bg(c);
-    let shown_face = face.as_ref().is_some_and(|(_, w)| *w > 0.);
+    let shown_face = face.as_ref().is_some_and(|(_, w)| *w != 0.);
     let d = div().id(base).relative().flex().flex_none().items_center().gap(T::GAP_6).max_w(T::CHIP_MAX).h(T::H_SM)
         .px(if shown_face { T::S_2 } else { T::CHIP_PX })
         .rounded(T::R_CTL).border_1().border_color(T::line()).text_size(T::TX_META).text_color(T::t2()).whitespace_nowrap().cursor_pointer()
@@ -200,7 +209,9 @@ fn chip_el(base: SharedString, wv: &Value, v: &ChipVal, open: bool, face: Option
     };
     let _ = id;
     // The face: shown when it said its width; else kept out of sight, 16 wide, to say it.
-    d.when_some(face, |d, (el, w)| if w > 0. {
+    d.when_some(face, |d, (el, w)| if w < 0. {
+        d.child(div().relative().flex_none().h(T::CHIP_FACE_H).max_w(T::CHIP_FACE_MAX).overflow_hidden().child(el))
+    } else if w > 0. {
         d.child(div().relative().flex_none().h(T::CHIP_FACE_H).w(px(w.clamp(f32::from(T::PANELS_FACE_MIN), f32::from(T::CHIP_FACE_MAX)))).overflow_hidden().child(el))
     } else {
         d.child(div().absolute().top_0().left_0().w(T::PANELS_FACE_MIN).h(T::CHIP_FACE_H).invisible().overflow_hidden().child(el))
@@ -210,8 +221,18 @@ fn chip_el(base: SharedString, wv: &Value, v: &ChipVal, open: bool, face: Option
 /// The face of a complex widget (its `data-chip` page): one of the five
 /// pages, as long as it is in the bar and not folded.
 fn face_of(wv: &Value, project: &str, cx: &mut App) -> Option<(AnyElement, f32)> {
-    if !flag(wv, "chipLive") || flag(wv, "needsGrant") || is_native(wv) { return None; }
+    if !flag(wv, "chipLive") || flag(wv, "needsGrant") { return None; }
     let id = s(wv, "id");
+    // A native widget's face (`doc.chip_view`): drawn by crundi-native-widgets
+    // over the widget's one host; it takes no press, the chip does.
+    if is_native(wv) {
+        let face = super::host::chip_face(&alias_of(project, &id, cx), &id, cx)?;
+        let i = id.clone();
+        let el = div().relative().h_full().flex().items_center().child(face)
+            .child(canvas(move |b, _, cx| { cx.default_global::<ChipsG>().face_w.insert(i.clone(), f32::from(b.size.width)); }, |_, _, _, _| {}).absolute().inset_0())
+            .into_any_element();
+        return Some((el, -1.));
+    }
     let key = key_of("chip", project, &id, cx);
     let page = ensure_view(&key, cx)?;
     let w = rd(cx, |st| st.views.get(&key).map(|v| v.chip_w).unwrap_or(0.));
@@ -281,8 +302,13 @@ pub fn chips(_window: &mut Window, cx: &mut App) -> Option<AnyElement> {
     crundi_core::driver::rendered("widget-chips");
     let (p, pop, pop_list) = rd(cx, |st| (st.project.clone(), st.pop.clone(), st.pop_list));
     let chips = chip_list(cx);
-    if chips.is_empty() { crundi_shell::fold_saves(1, px(0.), cx); return None; }
+    if chips.is_empty() { super::host::faces_kept(&[], cx); crundi_shell::fold_saves(1, px(0.), cx); return None; }
     let folded = crundi_shell::top_fold(cx).chips;
+    // The native faces the bar shows: folded, none; the rest let go of their widgets.
+    let natives: Vec<(String, String)> = if folded { vec![] } else {
+        chips.iter().filter(|w| is_native(w) && flag(w, "chipLive") && !flag(w, "needsGrant")).map(|w| { let id = s(w, "id"); (alias_of(&p, &id, cx), id) }).collect()
+    };
+    super::host::faces_kept(&natives, cx);
     // Folded: their faces run nothing.
     if folded {
         let faces: Vec<String> = rd(cx, |st| st.views.iter().filter(|(_, v)| v.frame == "chip").map(|(k, _)| k.clone()).collect());
@@ -316,8 +342,9 @@ pub fn chips(_window: &mut Window, cx: &mut App) -> Option<AnyElement> {
     let mut mrow = div().flex().flex_none().items_center().gap(T::GAP_6);
     for wv in &chips {
         let id = s(wv, "id");
-        let fw = rd(cx, |st| st.views.get(&key_of("chip", &p, &id, cx)).map(|v| v.chip_w).unwrap_or(0.));
-        let face = (flag(wv, "chipLive") && !flag(wv, "needsGrant") && !is_native(wv) && fw > 0.).then(|| (div().into_any_element(), fw));
+        let fw = if is_native(wv) { cx.try_global::<ChipsG>().and_then(|g| g.face_w.get(&id).copied()).unwrap_or(0.) }
+            else { rd(cx, |st| st.views.get(&key_of("chip", &p, &id, cx)).map(|v| v.chip_w).unwrap_or(0.)) };
+        let face = (flag(wv, "chipLive") && !flag(wv, "needsGrant") && fw > 0.).then(|| (div().into_any_element(), fw));
         mrow = mrow.child(chip_el(SharedString::from(format!("wg-chip-m-{id}")), wv, &value(&id, cx), false, face));
     }
     let w2 = widths.clone();

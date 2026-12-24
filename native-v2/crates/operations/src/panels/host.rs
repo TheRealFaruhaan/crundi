@@ -24,6 +24,7 @@ mod sound;
 mod widget;
 
 use crundi_core::live::Event;
+use crundi_native_widgets::Host as _;
 pub use crundi_native_widgets::Place;
 use gpui::*;
 use serde_json::{json, Value};
@@ -54,6 +55,56 @@ pub fn set_muted(project: &str, id: &str, on: bool, cx: &mut App) {
     if let Some(w) = find(project, id, cx) { let live = w.read(cx).live.clone(); live.mute(on, cx); }
 }
 
+/// A native widget's own face in its chip (`doc.chip_view`,
+/// `crundi_native_widgets::chip_face` over its one host). None until it is
+/// read, when it is not one the client draws, or has no face; the chip is
+/// drawn again (`chip::redraw`) when that changes. Asked for while the chip
+/// is drawn: the face holds its widget, which runs on the server while it is
+/// in the bar. `faces_kept` lets go of those no chip shows any more.
+pub fn chip_face(project: &str, id: &str, cx: &mut App) -> Option<Entity<crundi_native_widgets::ChipFace>> {
+    wire(cx);
+    let k = key(project, id);
+    if !cx.global::<Hosts>().faces.contains_key(&k) {
+        let widget = host(project, id, cx);
+        let (pr, i) = (project.to_string(), id.to_string());
+        // Read again, or ended: the face is worked out anew at the next drawing.
+        let sub = cx.observe(&widget, move |w, cx| {
+            let now = ready(&w, cx);
+            let Some(f) = cx.global_mut::<Hosts>().faces.get_mut(&key(&pr, &i)) else { return };
+            if f.made == now { return; }
+            (f.made, f.face) = (None, None);
+            super::chip::redraw(&i, cx);
+        });
+        widget.update(cx, |w, cx| w.seen(true, cx));
+        cx.global_mut::<Hosts>().faces.insert(k.clone(), Face { widget, made: None, face: None, _sub: sub });
+    }
+    let f = &cx.global::<Hosts>().faces[&k];
+    let widget = f.widget.clone();
+    let now = ready(&widget, cx)?;
+    if f.made == Some(now) { return f.face.clone(); }
+    let live = widget.read(cx).live.clone();
+    let face = live.doc().chip_view.as_array().is_some_and(|a| !a.is_empty()).then(|| {
+        let face = crundi_native_widgets::chip_face(live.clone(), cx);
+        live.face(&face);
+        face
+    });
+    let f = cx.global_mut::<Hosts>().faces.get_mut(&k)?;
+    (f.made, f.face) = (Some(now), face.clone());
+    face
+}
+/// Which reading of it is drawn, once it is read and is one the client draws.
+fn ready(w: &Entity<Widget>, cx: &App) -> Option<u64> { let w = w.read(cx); (w.state == widget::State::Ready).then_some(w.made) }
+/// The chips that show a face now (project and id): the others' faces go.
+pub fn faces_kept(shown: &[(String, String)], cx: &mut App) {
+    let Some(h) = cx.try_global::<Hosts>() else { return };
+    let keep: Vec<Key> = shown.iter().map(|(p, i)| key(p, i)).collect();
+    let gone: Vec<Key> = h.faces.keys().filter(|k| !keep.contains(k)).cloned().collect();
+    if gone.is_empty() { return; }
+    let gone: Vec<Face> = gone.iter().filter_map(|k| cx.global_mut::<Hosts>().faces.remove(k)).collect();
+    // Not while the bar is drawn: the widget may end with its last holder.
+    cx.defer(move |cx| for f in gone { f.widget.update(cx, |w, cx| w.seen(false, cx)); });
+}
+
 /// What scrolls the widget at this place, for the frame to say once: a form
 /// sent with a field that is not right yet brings that field into view.
 pub fn scrolls(project: &str, id: &str, place: Place, by: &ScrollHandle, cx: &mut App) {
@@ -69,7 +120,10 @@ type Key = (String, String);
 /// The widgets there are, by project and id; the copies hold them. Hooks and
 /// handles only: what changes is in the entities (ARCHITECTURE.md rule 1).
 #[derive(Default)]
-struct Hosts { all: HashMap<Key, WeakEntity<Widget>>, scrolls: HashMap<(Key, String), ScrollHandle>, watch: Option<Task<()>> }
+struct Hosts { all: HashMap<Key, WeakEntity<Widget>>, scrolls: HashMap<(Key, String), ScrollHandle>, faces: HashMap<Key, Face>, watch: Option<Task<()>> }
+/// A chip's face and the widget it is of. `made`: the reading it is drawn
+/// from (`face` none: that reading has no face).
+struct Face { widget: Entity<Widget>, made: Option<u64>, face: Option<Entity<crundi_native_widgets::ChipFace>>, _sub: Subscription }
 impl Global for Hosts {}
 
 fn key(project: &str, id: &str) -> Key { (super::pkey(project), id.to_string()) }
@@ -126,6 +180,7 @@ fn signed_out(cx: &mut App) {
     let h = cx.global_mut::<Hosts>();
     h.all.clear();
     h.scrolls.clear();
+    h.faces.clear();
     h.watch = None;
 }
 
