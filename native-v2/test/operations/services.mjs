@@ -92,9 +92,9 @@ export async function run(T, t) {
     await T.act('services-back');
     await T.until('services: Back to the list', (p) => svc(p).sel === null);
     // A list whose figures do not change is not drawn (a `sleep` stays at 0%). At 800 its rows show their lines
-    // (sizes::LINES_FROM), and a service a minute old still gets a new point of its 60 at a poll: that row's line
-    // is drawn again then (a leaf drawn draws what holds it), at most once per 2 s poll.
-    await still('the list alone, one running', { services: 2, 'services-list': 2 });
+    // (sizes::LINES_FROM); a service a minute old still gets a new point of its 60 at a poll, but a level line
+    // spread across its box is the same line however long (store::as_drawn), so nothing is drawn for it.
+    await still('the list alone, one running');
   }
   await T.d.send({ cmd: 'resize', w: 1440, h: 900 });
   await T.until('services: wide again', (p) => svc(p).wide && svc(p).sel === KEY);
