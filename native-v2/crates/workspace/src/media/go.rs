@@ -34,18 +34,14 @@ pub fn go(it: &Value, cx: &mut App) {
     }).detach();
 }
 
-/// Ask Planning to show it (its own words for Cru and the driver: this crate is
-/// under it and cannot call it). False: not loaded yet.
+/// Ask Planning to show it, through its area's own words (planning/src/media.rs,
+/// "media-show": this crate is under it and cannot call it). False: not loaded yet.
 fn show(id: &str, idea: bool, cx: &mut App) -> bool {
-    let Some(area) = crundi_shell::registry::list(cx).into_iter().find(|a| a.name == "planning") else { return true };
+    let Some(ask) = crundi_shell::registry::list(cx).into_iter().find(|a| a.name == "planning").and_then(|a| a.test_ui.clone()) else { return true };
     let Some(win) = cx.active_window().or_else(|| cx.windows().first().copied()) else { return true };
-    let id = id.to_string();
+    let args = [if idea { "idea" } else { "card" }.to_string(), id.to_string()];
     win.update(cx, |_, window, cx| {
         let st = crundi_shell::stores(cx);
-        let ask = |name: &str, a: &[String], window: &mut Window, cx: &mut App| area.test_ui.as_ref().and_then(|f| f(&st, name, a, window, cx)).unwrap_or(Value::Null);
-        if !idea { return !ask("kanban-show", std::slice::from_ref(&id), window, cx)["ok"].is_null(); }
-        let there = area.state.as_ref().map(|f| f(&st, window, cx)).is_some_and(|v| v["planningArea"]["mindmap"]["nodes"].as_array().is_some_and(|n| n.iter().any(|n| s(n, "id") == id)));
-        if there { ask("mindmap-flash", &[id.clone(), "true".into()], window, cx); }
-        there
+        !ask(&st, "media-show", &args, window, cx).unwrap_or_default()["ok"].is_null()
     }).unwrap_or(true)
 }

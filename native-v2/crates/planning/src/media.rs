@@ -49,8 +49,19 @@ pub fn lightbox(it: Value, back: Option<Back>, cx: &mut App) { media::look(&it, 
 /// The dialog is open (the driver's state).
 pub fn props(cx: &App) -> Value { dialog::props(cx) }
 
-/// The driver's actions on the open dialog.
+/// A card flashed on its board, or an idea opened on its map (Media's "Go to
+/// the card"). None: the screen has not loaded yet; false: it is not there.
+fn show(id: &str, idea: bool, window: &mut Window, cx: &mut App) -> Option<bool> {
+    if !idea { return crate::kanban::show_card(id, false, 0, window, cx); }
+    let there = crate::mindmap::has_node(id, cx)?;
+    if there { crate::mindmap::flash_node(id, true, window, cx); }
+    Some(there)
+}
+
+/// The driver's actions on the open dialog; and "media-show", by which the one
+/// Media asks for a card or an idea (Workspace is under Planning and cannot call it).
 pub fn test_ui(name: &str, a: &[String], window: &mut Window, cx: &mut App) -> Option<Value> {
+    if name == "media-show" { return Some(json!({ "ok": show(a.get(1)?, a.first()? == "idea", window, cx) })); }
     let op = name.strip_prefix("media-modal-")?;
     let arg = a.first().cloned().unwrap_or_default();
     let Some(m) = dialog::view(cx) else { return Some(json!({ "ok": false, "error": "no media modal" })) };
