@@ -42,6 +42,20 @@ pub fn act(op: &str, a: &[String], window: &mut Window, cx: &mut App) -> Option<
         "commit" => if let Some(b) = changes.read(cx).commit_box(&repo).cloned() { b.update(cx, |b, cx| { if !s(0).is_empty() { b.set_text(&s(0), window, cx); } b.commit(window, cx) }) },
         "push" => go(Do::Push(Default::default()), window, cx),
         "pull" => go(Do::Pull { how: "" }, window, cx),
+        "conflict" => {
+            use super::conflict::model::{Pick, Side};
+            let Some(c) = g.read(cx).conflict() else { return Some(json!({ "error": "no conflict on show" })) };
+            let n = s(1).parse().unwrap_or(0);
+            c.update(cx, |c, cx| match s(0).as_str() {
+                "pick" => { let k = match s(2).as_str() { "a" => Some(Pick::A), "b" => Some(Pick::B), "ab" => Some(Pick::Ab), "ba" => Some(Pick::Ba), _ => None }; c.pick(n, k, cx) }
+                "edit" => c.set_edit(true, cx), "choose" => c.set_edit(false, cx),
+                "text" => { c.set_edit(true, cx); c.set_text(&s(1), window, cx) }
+                "mark" => c.mark(cx), "undo" => c.put_back(cx), "keep" => c.file_stays(true, cx), "delete" => c.file_stays(false, cx),
+                "whole" => c.whole(if s(1) == "b" { Side::B } else { Side::A }, cx),
+                "step" => c.step(s(1) != "prev", cx),
+                _ => {}
+            });
+        }
         "band" => { let b = g.read(cx).bands.clone(); b.update(cx, |b, cx| b.press(&s(0), cx)) }
         _ => return Some(json!({ "error": format!("no git-{op}") })),
     }

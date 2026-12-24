@@ -122,3 +122,14 @@ pub const BRANCH_MAX: Pixels = px(320.);
 pub const WORDS_PL: Pixels = px(43.);
 /// The list's width can be moved: it keeps this much, and so does what is beside it.
 pub const LIST_MIN: Pixels = px(280.);
+
+// ── A conflict (`.gt-side`, `.gt-l--a`, `.gt-ed__l--o`, `.gt-ed__l--m`, `.gt-ask`) ──
+pub const SIDE_R: Pixels = px(2.);
+/// How much of a side's colour lies under its lines, of the text's under what was there before, of the warning's under
+/// git's markers.
+pub const SIDE_TINT: f32 = 0.09;
+pub const WAS_TINT: f32 = 0.08;
+pub const MARK_TINT: f32 = 0.14;
+/// `.gt-ask`, and the least width of a tile in it (`.gt-ask__o`).
+pub const ASK: Pixels = px(640.);
+pub const TILE_MIN: Pixels = px(240.);

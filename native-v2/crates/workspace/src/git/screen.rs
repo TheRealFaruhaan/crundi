@@ -12,6 +12,7 @@ use super::{
     branches,
     changes::{self, write_files, Changes},
     commit_view::Screens,
+    conflict::{self, ConflictPane},
     diff::pane::{DiffPane, Form, Target, Wants},
     graph::{empty, failed, Says},
     head::Spots,
@@ -31,7 +32,10 @@ pub enum Place { Tab, Panel }
 pub enum Mode { Changes, Graph }
 
 /// What stands beside the changes.
-enum Side { None, Diff(Entity<DiffPane>, #[allow(dead_code)] Subscription) }
+enum Side { None, Diff(Entity<DiffPane>, #[allow(dead_code)] Subscription), Conflict(Entity<ConflictPane>, #[allow(dead_code)] Subscription) }
+impl Side {
+    fn view(&self) -> Option<AnyView> { match self { Side::None => None, Side::Diff(d, _) => Some(d.clone().into()), Side::Conflict(c, _) => Some(c.clone().into()) } }
+}
 
 pub struct Git {
     pub project: String,
@@ -47,6 +51,10 @@ pub struct Git {
     pub graph: Option<(Entity<Screens>, Subscription)>,
     pub bands: Entity<Bands>,
     side: Side,
+    /// What was chosen in the files in conflict.
+    kept: conflict::Kept,
+    /// Its conflict was resolved here: the next one is shown once the store knows.
+    next: Option<(String, String)>,
     /// A commit's file: its diff, under it when wide, over it when narrow.
     of_commit: Option<(Entity<DiffPane>, Subscription)>,
     /// Narrow: what is chosen stands over the list; or the diff of a commit's file over the commit.
@@ -79,7 +87,7 @@ impl Git {
                 cx.subscribe(&bands, |g: &mut Git, _, e: &bands::Say, cx| g.go_on(e, cx)),
                 cx.observe_window_activation(window, |g: &mut Git, window, cx| { g.active = window.is_window_active(); seen::look(cx); }),
             ];
-            Git { project: project.into(), place, store: store.clone(), repo, mode: Mode::Changes, area: Default::default(), shown: false, active: window.is_window_active(), changes, graph: None, bands, side: Side::None, of_commit: None, over: false, over_commit: false, full: false,
+            Git { project: project.into(), place, store: store.clone(), repo, mode: Mode::Changes, area: Default::default(), shown: false, active: window.is_window_active(), changes, graph: None, bands, side: Side::None, kept: Default::default(), next: None, of_commit: None, over: false, over_commit: false, full: false,
                 last_branch: HashMap::new(), spots: Default::default(), asked: HashSet::new(), run: String::new(), focus: cx.focus_handle(), _subs: subs }
         });
         let me = g.downgrade();
@@ -121,10 +129,24 @@ impl Git {
             Kind::Moved => {
                 if let Side::Diff(d, _) = &self.side && d.read(cx).target.repo == n.repo { d.clone().update(cx, |d, cx| d.moved(cx)); }
             }
+            Kind::Changes => self.next_conflict(&n.repo, window, cx),
             Kind::Conflicts => self.left_conflicts(cx),
             _ => {}
         }
-        let _ = window;
+    }
+    /// After "Mark resolved": the next file in conflict, or none.
+    fn next_conflict(&mut self, repo: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((r, file)) = self.next.clone().filter(|n| n.0 == repo) else { return };
+        let c = self.store.read(cx).conflicts(&r).cloned();
+        if c.as_ref().is_some_and(|c| c.files.iter().any(|f| f.file == file)) { return; }
+        self.next = None;
+        // (The person chose another one meanwhile.)
+        if !self.changes.read(cx).sel().is_none_or(|s| s.conflict && s.repo == r && s.file.file == file) { return; }
+        match c.as_ref().and_then(|c| c.files.first()) {
+            Some(f) => { let f = File { file: f.file.clone(), status: "conflicted".into(), ..Default::default() }; self.changes.update(cx, |c, cx| c.choose(&r, f, true, window, cx)); }
+            None => { self.changes.update(cx, |c, cx| c.leave(cx)); self.side = Side::None; self.over = false; self.focus_list(window, cx); }
+        }
+        cx.notify();
     }
     /// What hangs on the list of repositories: which one is on show, its remotes, the branches last checked out.
     fn settle(&mut self, cx: &mut Context<Self>) {
@@ -153,6 +175,19 @@ impl Git {
             if self.over { self.over = false; self.focus_list(window, cx); }
             return;
         };
+        if sel.conflict && self.store.read(cx).has_graph() {
+            let narrow = !self.wide();
+            if let Side::Conflict(c, _) = &self.side && { let c = c.read(cx); c.repo == sel.repo && c.file == sel.file.file } { return c.clone().update(cx, |c, cx| c.set_narrow(narrow, cx)); }
+            let (at, kept) = (self.at(&sel.repo, cx), self.kept.clone());
+            let c = cx.new(|cx| ConflictPane::new(at, &sel.file.file, narrow, kept, cx));
+            let sub = cx.subscribe_in(&c, window, |g: &mut Git, c, e: &conflict::Say, window, cx| match e {
+                conflict::Say::Back => { g.back(window, cx); }
+                conflict::Say::Resolved => { let c = c.read(cx); let (r, f) = (c.repo.clone(), c.file.clone()); g.next = Some((r.clone(), f)); g.next_conflict(&r, window, cx); }
+            });
+            self.full = false;
+            self.side = Side::Conflict(c, sub);
+            return;
+        }
         let (t, form) = (Target::of(&sel.repo, &sel.file), self.form());
         if let Side::Diff(d, _) = &self.side { return d.clone().update(cx, |d, cx| { d.set_form(form, cx); d.open(t, cx) }); }
         let at = self.at(&sel.repo, cx);
@@ -172,7 +207,12 @@ impl Git {
     }
     fn forms(&mut self, cx: &mut Context<Self>) {
         let form = self.form();
-        if let Side::Diff(d, _) = &self.side { d.clone().update(cx, |d, cx| d.set_form(form, cx)); }
+        let narrow = !self.wide();
+        match &self.side {
+            Side::Diff(d, _) => d.clone().update(cx, |d, cx| d.set_form(form, cx)),
+            Side::Conflict(c, _) => c.clone().update(cx, |c, cx| c.set_narrow(narrow, cx)),
+            Side::None => {}
+        }
         self.commit_form(cx);
     }
     fn commit_form(&mut self, cx: &mut Context<Self>) {
@@ -215,7 +255,7 @@ impl Git {
         let f = match (&self.graph, self.mode) { (Some(g), Mode::Graph) => g.0.read(cx).graph.read(cx).focus.clone(), _ => self.changes.read(cx).focus.clone() };
         window.focus(&f, cx);
     }
-    fn focus_side(&mut self, window: &mut Window, cx: &mut Context<Self>) { if let Side::Diff(d, _) = &self.side { let f = d.read(cx).focus.clone(); window.focus(&f, cx); } }
+    fn focus_side(&mut self, window: &mut Window, cx: &mut Context<Self>) { let f = match &self.side { Side::Diff(d, _) => d.read(cx).focus.clone(), Side::Conflict(c, _) => c.read(cx).focus.clone(), Side::None => return }; window.focus(&f, cx); }
 
     /// One back: false when there is nothing to go back from.
     pub fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -352,9 +392,10 @@ impl Git {
             "older": s.older(), "error": s.error.as_ref().map(|e| e.error.clone()), "head": r.map(|r| json!({ "branch": r.head.branch, "detached": r.head.detached, "short": r.head.short, "ahead": r.ahead, "behind": r.behind, "files": r.counts.files, "stashes": r.stashes })),
             "repos": s.list.iter().flat_map(|l| &l.repos).map(|r| r.repo.clone()).collect::<Vec<_>>(),
             "list": self.changes.read(cx).props(cx), "bands": self.bands.read(cx).props(cx), "graph": self.graph.as_ref().map(|g| g.0.read(cx).props(cx)),
-            "diff": match &self.side { Side::Diff(d, _) => d.read(cx).props(cx), _ => Value::Null }, "commitDiff": self.of_commit.as_ref().map(|d| d.0.read(cx).props(cx)) })
+            "diff": match &self.side { Side::Diff(d, _) => d.read(cx).props(cx), _ => Value::Null }, "conflict": match &self.side { Side::Conflict(c, _) => c.read(cx).props(), _ => Value::Null }, "commitDiff": self.of_commit.as_ref().map(|d| d.0.read(cx).props(cx)) })
     }
     pub fn diff(&self) -> Option<Entity<DiffPane>> { match &self.side { Side::Diff(d, _) => Some(d.clone()), _ => None } }
+    pub fn conflict(&self) -> Option<Entity<ConflictPane>> { match &self.side { Side::Conflict(c, _) => Some(c.clone()), _ => None } }
 
     // ── What is drawn ──
     /// There is nothing to show: why, and what can be done.
@@ -375,9 +416,9 @@ impl Git {
     }
     fn right(&self, cx: &mut Context<Self>) -> AnyElement {
         let full = || StyleRefinement::default().size_full();
-        match &self.side {
-            Side::Diff(d, _) => AnyView::from(d.clone()).cached(full()).into_any_element(),
-            Side::None => {
+        match self.side.view() {
+            Some(v) => v.cached(full()).into_any_element(),
+            None => {
                 let s = self.store.read(cx);
                 let done = s.repo(&self.repo).and_then(|r| r.doing.as_ref()).filter(|_| s.conflicts(&self.repo).is_some_and(|c| c.files.is_empty()));
                 let e = match done {
@@ -421,8 +462,8 @@ impl Render for Git {
         let fill = |e: AnyElement| div().flex_1().min_h_0().w_full().flex().child(e);
         let layer = branches::layer(cx);
         if !wide {
-            let over = if self.mode == Mode::Changes { if self.over { self.diff() } else { None } } else if self.over_commit { self.of_commit.as_ref().map(|d| d.0.clone()) } else { None };
-            if let Some(d) = over { return root.child(bands).child(fill(AnyView::from(d).cached(full()).into_any_element())).child(layer); }
+            let over = if self.mode == Mode::Changes { if self.over { self.side.view() } else { None } } else if self.over_commit { self.of_commit.as_ref().map(|d| AnyView::from(d.0.clone())) } else { None };
+            if let Some(d) = over { return root.child(bands).child(fill(d.cached(full()).into_any_element())).child(layer); }
             // (A commit has its own bar with a way back.)
             if let Some((g, _)) = self.graph.as_ref().filter(|g| self.mode == Mode::Graph && g.0.read(cx).commit.is_some()) { return root.child(bands).child(fill(AnyView::from(g.clone()).cached(full()).into_any_element())).child(layer); }
         }

@@ -18,6 +18,7 @@ pub mod branches;
 pub mod changes;
 pub mod commit;
 pub mod commit_view;
+pub mod conflict;
 pub mod diff;
 mod driver;
 pub mod graph;
