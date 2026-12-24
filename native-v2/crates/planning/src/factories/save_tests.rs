@@ -508,11 +508,11 @@ fn a_burst_of_events_is_one_read(cx: &mut TestAppContext) {
     t.cx.update(|_, cx| for _ in 0..4 { super::panel_load(cx); });
     t.run();
     assert_eq!(t.gets(), ["factory-runs", "factory-triggers", "factory-runs", "factory-triggers"]);
-    // The tab's page too.
+    // The tab too: its one screen shows all three.
     t.at("runs");
     for _ in 0..5 { t.event("factoryRun", json!({ "id": "r1", "project": "demo" })); }
     t.wait(1000);
-    assert_eq!(t.gets(), ["factory-runs"]);
+    assert_eq!(t.gets(), ["factories", "factory-runs", "factory-triggers"]);
 }
 
 #[gpui::test]
@@ -552,6 +552,7 @@ fn a_failed_read_is_not_an_empty_list(cx: &mut TestAppContext) {
     // Nothing on show yet: why, and Retry.
     t.mode(Mode::Refuse);
     for (page, retry) in [("library", "retry"), ("runs", "retry"), ("cleanup", "retry")] {
+        t.cx.update(|_, cx| super::store::handles(cx).lists.update(cx, |l, _| *l = Default::default()));
         t.at(page);
         assert_eq!((t.shows()[page]["loading"].clone(), t.shows()["library"]["failed"].clone()), (json!(false), json!("The disk is full")), "{page}");
         t.mode(Mode::Up);
