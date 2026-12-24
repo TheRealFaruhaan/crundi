@@ -52,7 +52,7 @@ Three people, each with his own files. Where a file is not in your row, ask its 
 | **N3** Controls | N | `crates/theme/**`, `crates/widgets/**`, `app/src/gallery.rs`, new `core/src/{diff,gauge}.rs`, `test/gallery.mjs` | delivery 1 joined |
 | **N4** Transcript and header | N | `chat/src/log/**` except `parked.rs` and `resume.rs`; new `chat/src/{head,icons}.rs`; `workbench/src/{head,extra}.rs`; `core/src/{tools,think,agents,fresult,questions,md}.rs`; new `workspace/src/term_head.rs`; `test/{chat-log,chat-tail,log-element,embeds}.mjs` | N3, P2c |
 | **P1c** Composer | P1 | `chat/src/composer/**`, new `chat/src/settings.rs`; `core/src/{sched,slash,attach,drafts,secrets,voice,voiceio,capture}.rs`, new `core/src/{models,uploads}.rs`; `test/chat-composer.mjs` | P2c, and N3 for what he draws |
-| **P1d** Launcher, terminal, changes back | P1 | `workbench/src/launcher.rs`, new `workbench/src/pull.rs`; `workspace/src/{terms,vt}.rs`; `test/workspace.mjs`, `test/launch.mjs` (new) | P1c |
+| **P1d** Launcher, terminal, changes back | **P2** (Director, 24 Dec: with P2d's workbench part; P1 has the composer) | `workbench/src/launcher.rs`, new `workbench/src/pull.rs`; `workspace/src/{terms,vt}.rs`; `test/workspace.mjs`, `test/launch.mjs` (new) | P1c |
 
 Touched by nobody: the rest of `planning`, `operations`, `desktop`, `shell`, `workspace`. `terms.rs` is P1's although it is part of 7: P2 gives the rule (3.3), P1 follows it there.
 
