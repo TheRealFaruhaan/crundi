@@ -31,7 +31,7 @@ fn card_rows(st: &WeakEntity<KStore>, id: &str, cx: &App) -> Vec<MenuRow> {
         MenuRow::item("attach", "Attach media").icon(IconName::Paperclip),
         MenuRow::item("brainstorm", "Brainstorm in the Mind map").icon(IconName::Network),
         MenuRow::item("edit", "Edit").icon(IconName::Pencil),
-        MenuRow::item("move", "Move to").icon(IconName::MoveHorizontal).more(std::iter::once(MenuRow::title("Move to")).chain(to).collect()),
+        MenuRow::item("move", "Move to").icon(IconName::MoveHorizontal).sub(std::iter::once(MenuRow::title("Move to")).chain(to).collect()),
         MenuRow::item("delete", "Delete").icon(IconName::Trash).danger().sep(),
     ]
 }

@@ -78,7 +78,10 @@ export async function run(T_, t) {
   await T.until('a change from elsewhere leaves the menu open', (p) => cardBy(p, 'First card').desc === 'Said elsewhere' && ids(p) === CARD_MENU);
   await T.until('…under its button, where the card now has it', (p) => { const b = K(p).boxes.controls.find((c) => c.id === c1.id && c.control === 'menu'); return b && Math.abs(menu(p).y - b.y) < b.h + 8; });
   await pick('move');
-  await T.until('Move to: the columns, the card\'s own ticked', (p) => menu(p)?.items.filter((i) => i.id.startsWith('to:')).map((i) => i.label + (i.on ? '*' : '')).join() === 'Backlog*,To do,In progress,Done');
+  // A submenu beside the menu (the web's sub), the menu staying open; Esc closes the submenu alone, then the menu.
+  await T.until('Move to: the columns beside the menu, the card\'s own ticked', (p) => ids(p) === CARD_MENU && menu(p)?.side?.items.filter((i) => i.id.startsWith('to:')).map((i) => i.label + (i.on ? '*' : '')).join() === 'Backlog*,To do,In progress,Done');
+  await T.key('Escape');
+  await T.until('Esc closes the submenu alone', (p) => menu(p) && !menu(p).side && ids(p) === CARD_MENU);
   await T.key('Escape');
   await T.until('Esc closes the menu', (p) => !menu(p) && !K(p).menu);
   await kpost({ action: 'updateTask', taskId: c1.id, description: '' });

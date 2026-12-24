@@ -16,10 +16,13 @@
 //!
 //! A field is words (`FormField::new`), hidden words with the eye
 //! (`secret`), a PIN (`pin`: digits only, hidden), a check (`check`: the
-//! 16 box and its words, a line under them) or a radio group (`radio`:
+//! 16 box and its words, a line under them), a radio group (`radio`:
 //! option tiles in a column, each with a second line; Tab reaches the
-//! chosen one and the arrows choose). A check gives "true" or "false", a
-//! radio group the chosen value.
+//! chosen one and the arrows choose), a select (`select`: DS › Select the
+//! whole width, its menu under it; Tab reaches it, Space, Enter or ↓ opens
+//! it) or a text area (`area`: DS › Text area, its rows high, Enter a new
+//! line). A check gives "true" or "false", a radio group and a select the
+//! chosen value.
 //!
 //! A question starts on Cancel, so Enter never destroys anything; a form
 //! starts in its first field. Every answer runs in `defer`, once the layer
@@ -60,6 +63,10 @@ pub enum FieldKind {
     Check,
     /// Option tiles, one chosen: (value, words, second line).
     Radio(Vec<(String, SharedString, SharedString)>),
+    /// A select (the web's form `select`), one chosen: (value, words).
+    Select(Vec<(String, SharedString)>),
+    /// A text area this many rows high (the web's form `area`, `lines`).
+    Area(usize),
 }
 
 impl FormField {
@@ -82,6 +89,17 @@ impl FormField {
         let opts: Vec<(String, SharedString, SharedString)> = options.iter().map(|(v, t, d)| (v.to_string(), SharedString::from(t.to_string()), SharedString::from(d.to_string()))).collect();
         let v = if opts.iter().any(|o| o.0 == value) { value.to_string() } else { opts.first().map(|o| o.0.clone()).unwrap_or_default() };
         FormField { kind: FieldKind::Radio(opts), ..FormField::new(name, label, v) }
+    }
+    /// A select: `options` (value, words), `value` the chosen one (none of
+    /// them: the first).
+    pub fn select(name: &str, label: impl Into<SharedString>, value: &str, options: &[(&str, &str)]) -> Self {
+        let opts: Vec<(String, SharedString)> = options.iter().map(|(v, t)| (v.to_string(), SharedString::from(t.to_string()))).collect();
+        let v = if opts.iter().any(|o| o.0 == value) { value.to_string() } else { opts.first().map(|o| o.0.clone()).unwrap_or_default() };
+        FormField { kind: FieldKind::Select(opts), ..FormField::new(name, label, v) }
+    }
+    /// A text area `rows` high (at least 2).
+    pub fn area(name: &str, label: impl Into<SharedString>, value: impl Into<String>, rows: usize) -> Self {
+        FormField { kind: FieldKind::Area(rows.max(2)), ..FormField::new(name, label, value) }
     }
     /// Its value is words in a box (text, hidden, a PIN), not a press.
     pub fn typed(&self) -> bool { matches!(self.kind, FieldKind::Text | FieldKind::Secret | FieldKind::Pin) }
@@ -121,6 +139,8 @@ pub struct Form {
     pub ok: SharedString,
     /// An icon before the action's label (the web's DS.form `icon`).
     pub ok_icon: Option<crundi_theme::IconName>,
+    /// The same with one of Crundi's own icons (log-out, undo: the kit's set lacks them).
+    pub ok_ico: Option<crundi_theme::Ico>,
     pub danger: bool,
     /// Cancel's label ("" reads "Cancel"; `leave` says "Stay").
     pub cancel: SharedString,
@@ -144,8 +164,8 @@ impl FormReply {
 pub(crate) type Submit = Rc<dyn Fn(Vec<(String, String)>, FormReply, &mut Window, &mut App)>;
 
 /// How much of a form's fields is changed since it opened.
-pub(crate) fn dirty<'a>(fields: impl IntoIterator<Item = (&'a FormField, &'a Entity<crate::InputState>)>, cx: &App) -> crate::Dirty {
-    fields.into_iter().fold(crate::Dirty::default(), |d, (f, st)| crate::Dirty { changed: d.changed + (st.read(cx).value().as_ref() != f.value) as usize, of: d.of + 1 })
+pub(crate) fn dirty<'a>(fields: impl IntoIterator<Item = (&'a FormField, SharedString)>) -> crate::Dirty {
+    fields.into_iter().fold(crate::Dirty::default(), |d, (f, now)| crate::Dirty { changed: d.changed + (now.as_ref() != f.value) as usize, of: d.of + 1 })
 }
 
 /// The words a stale question shows.
@@ -184,4 +204,23 @@ pub fn lose_list(rows: &[Lose], more: usize) -> Div {
 /// A paragraph of a dialog (12.5 `t2`).
 pub(crate) fn para(text: SharedString) -> Div {
     div().text_size(T::TX_DESC).line_height(relative(T::LH_DESC)).text_color(T::t2()).child(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{dirty, FieldKind, FormField};
+
+    #[test]
+    fn a_select_keeps_a_known_value_and_an_area_two_rows() {
+        let opts = [("todo", "To do"), ("doing", "Doing")];
+        let s = FormField::select("col", "Column", "doing", &opts);
+        assert_eq!(s.value, "doing");
+        assert!(matches!(&s.kind, FieldKind::Select(o) if o.len() == 2 && o[1].1.as_ref() == "Doing"));
+        assert_eq!(FormField::select("col", "Column", "gone", &opts).value, "todo", "an unknown value: the first choice");
+        let a = FormField::area("notes", "Notes", "x", 1);
+        assert!(matches!(a.kind, FieldKind::Area(2)));
+        assert!(!a.typed() && !s.typed());
+        let d = dirty([(&s, "doing".into()), (&a, "y".into())]);
+        assert_eq!((d.changed, d.of), (1, 2));
+    }
 }

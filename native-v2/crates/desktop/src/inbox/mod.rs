@@ -63,9 +63,9 @@ impl Render for InboxPage {
         let s = self.store.read(cx);
         let full = || StyleRefinement::default().size_full();
         let (threads, talk) = (AnyView::from(self.threads.clone()), AnyView::from(self.talk.clone()));
-        // 4a: the web's list is min(400, 42 %) wide here, `w::cols`' is 300.
+        // The web's list is min(400, 42 %) wide here (inbox.css .ibx-cols).
         let mut cols = w::cols("inbox-cols", s.talk.is_some(), &ScrollHandle::new(), move |_, _, _| threads.cached(full()), move |_, _, _| talk.cached(full()))
-            .bar(AnyView::from(self.bar.clone()).cached(StyleRefinement::default().w_full().h(T::H_ROW))).list_scrolls();
+            .list_up_to(T::INBOX_LIST_W, T::INBOX_LIST_SHARE).bar(AnyView::from(self.bar.clone()).cached(StyleRefinement::default().w_full().h(T::H_ROW))).list_scrolls();
         if let Some(h) = s.keys.get(&s.last) { cols = cols.back_to(h); }
         div().relative().flex().flex_col().size_full().bg(T::bg0())
             // How wide it stands, told once it is laid out.

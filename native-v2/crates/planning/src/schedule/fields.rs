@@ -80,8 +80,8 @@ impl Page {
         if !once {
             let me = cx.entity().downgrade();
             let on = rules::WEEK.map(|d| self.d.has_day(d));
-            let days = w::seg::toggles("sched-days", &rules::WEEK_WORDS, &on, move |i, _, cx| { let d = rules::WEEK[*i]; let _ = me.update(cx, |p, cx| p.day(d, cx)); });
-            out.push(self.asked(Field::Days, field("Days", days.w_full().justify_between(), ""), cx).into_any_element());
+            let days = w::seg::toggles_full("sched-days", &rules::WEEK_WORDS, &on, move |i, _, cx| { let d = rules::WEEK[*i]; let _ = me.update(cx, |p, cx| p.day(d, cx)); });
+            out.push(self.asked(Field::Days, field("Days", days, ""), cx).into_any_element());
         }
         let picker = |p: &Page, name: &'static str, id: &'static str, kind, min: String, cx: &Context<Page>| {
             let me = cx.entity().downgrade();

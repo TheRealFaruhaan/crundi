@@ -170,7 +170,7 @@ pub(crate) fn delete(id: &str, window: &mut Window, cx: &mut App) {
     let Some(wv) = with(cx, |st| by_id(st, id)) else { return };
     let (p, id) = (with(cx, |st| st.project.clone()), id.to_string());
     let title = format!("Delete \u{201c}{}\u{201d}?", Some(s(&wv, "title")).filter(|t| !t.is_empty()).unwrap_or_else(|| id.clone()));
-    w::ask_confirm(window, cx, w::Ask { title: title.into(), message: "Its source files go too. This cannot be undone.".into(), ok: "Delete".into(), ok_icon: Some(IconName::Trash), danger: true, ..Default::default() }, move |ok, _, cx| {
+    w::ask_confirm(window, cx, w::Ask { title: title.into(), message: "Its source files go too. This cannot be undone.".into(), ok: "Delete".into(), ok_icon: Some(IconName::Trash), danger: true, shared: true, ..Default::default() }, move |ok, _, cx| {
         if !ok { return; }
         let body = json!({ "project": p, "id": id });
         crundi_shell::call(cx, move |api| api.post("/api/widgets/delete", &body), |r, cx| match r {
@@ -251,7 +251,7 @@ pub(crate) fn empty(title: &'static str, desc: &'static str) -> w::EmptyState { 
 /// web's (`.wf-empty` round its alert).
 pub(crate) fn not_loaded(cx: &App) -> AnyElement {
     let err = rd(cx, |st| st.error.clone());
-    div().size_full().flex().items_center().justify_center().p(T::S_4).child(w::not_loaded("wg-retry", "the widgets", &w::LoadError::Said(err.into()), Some(w::act(|_, cx| retry(cx)))).name("widgets").icon(crundi_theme::Ico::Grid))
+    div().size_full().flex().items_center().justify_center().p(T::S_4).child(w::not_loaded("wg-retry", "the widgets", &w::LoadError::Said(err.into()), Some(w::act(|_, cx| retry(cx)))).name("widgets").icon(crundi_theme::Ico::Grid).fit())
         .into_any_element()
 }
 
@@ -477,7 +477,7 @@ pub(crate) fn bar(sv: &Value, pane: &str, project: &str, cx: &mut App) -> impl I
                 let Some(wv) = rd(cx, |st| by_id(st, &wid)) else { return };
                 let mut rows = vec![w::MenuRow::title(title.clone())];
                 for (aid, label, icon, pressed, danger, note) in &folded {
-                    let r = if aid == "wg-move" { w::MenuRow::item("wg-move", "Move to…").icon(*icon).more(std::iter::once(w::MenuRow::title("Move to")).chain(move_rows(&wv)).collect()) }
+                    let r = if aid == "wg-move" { w::MenuRow::item("wg-move", "Move to…").icon(*icon).sub(std::iter::once(w::MenuRow::title("Move to")).chain(move_rows(&wv)).collect()) }
                         else if *note { w::MenuRow::item(aid.clone(), label.clone()).icon(*icon).off(true) }
                         else if aid == "wg-keep" { w::MenuRow::item(aid.clone(), "Keep").icon(*icon).desc("Keep after the task").switch(pressed.unwrap_or(false)) }
                         else if aid == "wg-mute" { w::MenuRow::item(aid.clone(), label.clone()).icon(*icon).desc("On this device").switch(pressed.unwrap_or(false)) }

@@ -352,14 +352,18 @@ pub fn check(id: impl Into<ElementId>, label: impl Into<SharedString>, on: bool,
 pub struct Check { id: ElementId, label: SharedString, on: bool, disabled: bool, toggled: std::rc::Rc<dyn Fn(&bool, &mut Window, &mut App)> }
 impl gpui_component::Disableable for Check { fn disabled(mut self, d: bool) -> Self { self.disabled = d; self } }
 impl RenderOnce for Check {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         // DS › Check: a 16 box, radius 4, a `line_2` edge; on, the `t1` fill
-        // with a `bg0` tick of 12.
+        // with a `bg0` tick of 12. Tab reaches it, Space or Enter flips it (a
+        // click by key), and after a key the ring is round its box (ds.css
+        // `.ds-check:has(:focus-visible) > .ds-check__box`).
         let (on, off, f, label) = (self.on, self.disabled, self.toggled, self.label);
+        let focus = window.use_keyed_state(ElementId::from((SharedString::from(format!("{}:focus", self.id)), 0usize)), cx, |_, cx| cx.focus_handle().tab_stop(true)).read(cx).clone();
+        let ring = !off && looks::key_focused(&focus, window);
         div().id(self.id).flex().items_center().gap(T::CHECK_GAP)
             .when(off, |d| d.opacity(T::O_OFF))
-            .when(!off, |d| d.cursor_pointer().on_click(move |_, window, cx| f(&!on, window, cx)))
-            .child(check_box(on))
+            .when(!off, |d| d.cursor_pointer().track_focus(&focus).on_click(move |_, window, cx| f(&!on, window, cx)))
+            .child(div().relative().flex_none().child(check_box(on)).when(ring, |d| d.child(looks::ring_box(T::R_KEY))))
             // Found by its words (the driver's `find`).
             .when(!label.is_empty(), |d| d.child(find::mark(label.clone())).child(div().min_w_0().text_size(T::TX).text_color(T::t1()).child(label)))
     }
@@ -387,11 +391,34 @@ pub fn segmented_full(id: &'static str, labels: &[&'static str], on: usize, pick
 }
 
 fn seg_of(id: &'static str, labels: &[&'static str], on: usize, full: bool, pick: impl Fn(&usize, &mut Window, &mut App) + 'static) -> Div {
+    let opts: Vec<SegOpt> = labels.iter().map(|l| SegOpt::new(*l)).collect();
+    segmented_opts(id, &opts, on, full, pick)
+}
+
+/// One item of a segmented control with more than words (`segmented_opts`):
+/// an icon 13 before them, 6 apart, and a count after them in mono `t3`
+/// (ds.css `.ds-seg__ic`, `.ds-seg__n`).
+#[derive(Clone, Default)]
+pub struct SegOpt { pub label: SharedString, pub icon: Option<crundi_theme::Ico>, pub count: Option<SharedString> }
+impl SegOpt {
+    pub fn new(label: impl Into<SharedString>) -> Self { SegOpt { label: label.into(), ..Default::default() } }
+    pub fn icon(mut self, i: crundi_theme::Ico) -> Self { self.icon = Some(i); self }
+    pub fn count(mut self, n: impl Into<SharedString>) -> Self { self.count = Some(n.into()); self }
+}
+
+/// A segmented control whose items may have an icon and a count (the
+/// factory editor's Role: Employee with the user icon, Manager with the
+/// crown); `full`: across its parent's width, the items sharing it
+/// (`.ds-seg--full`: width 100%, items `flex: 1 1 0`).
+pub fn segmented_opts(id: &'static str, opts: &[SegOpt], on: usize, full: bool, pick: impl Fn(&usize, &mut Window, &mut App) + 'static) -> Div {
     let pick = std::rc::Rc::new(pick);
-    let n = labels.len();
-    let mut d = seg::track().when(full, |d| d.flex_auto());
-    for (i, l) in labels.iter().copied().enumerate() {
-        let it = seg::item((id, i), i == on, pick.clone(), i, n).child(l);
+    let n = opts.len();
+    let mut d = seg::track().when(full, |d| d.w_full());
+    for (i, o) in opts.iter().enumerate() {
+        let it = seg::item((id, i), i == on, pick.clone(), i, n)
+            .when_some(o.icon, |d, ic| d.child(div().flex().flex_none().mr(T::GAP_6 - T::S_1).child(ico(ic, T::IC_ROW))))
+            .child(o.label.clone())
+            .when_some(o.count.clone(), |d, c| d.child(div().ml(T::GAP_6 - T::S_1).font_family(T::MONO_DS).text_color(T::t3()).child(c)));
         let it = if full { it.flex_1().flex_basis(px(0.)).min_w_0().justify_center().px(T::S_1) } else { it };
         d = d.child(seg::keys(it, id, i, n, i == on, pick.clone()));
     }
@@ -470,7 +497,7 @@ pub fn more_menu<V: 'static>(id: impl Into<ElementId>, items: Vec<MenuItem>, vie
             let pick = pick.clone();
             let _ = view.update(cx, |v, cx| pick(v, item, cx));
         }),
-        open: std::rc::Rc::new(|_, _, _| {}) }
+        open: std::rc::Rc::new(|_, _, _| {}), end: true }
 }
 
 // ─── Labels and marks ───
@@ -792,7 +819,7 @@ pub struct Confirm { pub title: SharedString, pub message: SharedString, pub ok:
 /// window: the shell draws the layer; the driver reads and answers it
 /// through ask_props / ask_answer).
 pub fn confirm(window: &mut Window, cx: &mut App, c: Confirm, on_ok: impl Fn(&mut Window, &mut App) + 'static) {
-    ask_confirm(window, cx, Ask { title: c.title, message: c.message, ok: c.ok, ok_icon: None, danger: c.danger, prompt: None, placeholder: SharedString::default() },
+    ask_confirm(window, cx, Ask { title: c.title, message: c.message, ok: c.ok, danger: c.danger, ..Default::default() },
         move |ok, w, cx| if ok { on_ok(w, cx) });
 }
 

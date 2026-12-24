@@ -162,10 +162,8 @@ impl Render for Rows {
 
 /// What waits, as the rows of one card.
 fn waiting(cards: Vec<Entity<super::request::Card>>) -> impl IntoElement {
-    // 4a: `list_card().head(…).warn()` draws no dot before its words.
-    let head = div().flex().items_center().gap(T::S_2).h(T::H_FIELD).px(T::S_3).text_size(T::TX).line_height(relative(T::LH)).font_weight(T::W_500).text_color(T::warn())
-        .child(w::status_dot("warn", false)).child("Waiting for you").child(div().font_family(T::MONO_DS).font_weight(T::W_400).text_size(T::TX_META).text_color(T::t3()).child(cards.len().to_string()));
-    div().id("vault-waiting").w_full().role(Role::Region).aria_label("Waiting for you").child(cards.into_iter().fold(w::list_card().warn().block(head), |c, e| c.block(e)))
+    let card = w::list_card().warn().head("Waiting for you", cards.len().to_string());
+    div().id("vault-waiting").w_full().role(Role::Region).aria_label("Waiting for you").child(cards.into_iter().fold(card, |c, e| c.block(e)))
 }
 
 impl Render for Page {

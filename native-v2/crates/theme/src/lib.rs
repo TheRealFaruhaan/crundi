@@ -1236,7 +1236,9 @@ impl T {
     pub const SHOT_H: Pixels = px(150.);
     /// The Inbox: the threads' width, a message's widest, a picture's tallest,
     /// and how strong a thread's colour is behind its glyph.
-    pub const INBOX_LIST_W: Pixels = px(360.);
+    pub const INBOX_LIST_W: Pixels = px(400.);
+    /// The threads take at most this share of the Inbox (`min(400px, 42%)`).
+    pub const INBOX_LIST_SHARE: f32 = 0.42;
     pub const INBOX_MSG_W: Pixels = px(760.);
     pub const INBOX_PIC_H: Pixels = px(240.);
     pub const INBOX_TINT: f32 = 0.3;

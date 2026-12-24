@@ -94,7 +94,7 @@ pub fn move_rows(w: &Value) -> Vec<w::MenuRow> {
 /// transcript), Mute sounds (native only). The cell's are the same rows,
 /// at the head of the panel's own.
 pub fn more_rows(w: &Value, at: &str, muted: bool) -> Vec<w::MenuRow> {
-    let mut rows = vec![w::MenuRow::item("move", "Move to…").icon(IconName::MoveHorizontal).more(
+    let mut rows = vec![w::MenuRow::item("move", "Move to…").icon(IconName::MoveHorizontal).sub(
         std::iter::once(w::MenuRow::title("Move to")).chain(move_rows(w)).collect())];
     if at == "dock" {
         let folded = flag(w, "collapsed");

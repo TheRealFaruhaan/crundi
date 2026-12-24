@@ -1,7 +1,8 @@
 //! DS › Card with a head and rows (`.ds-card--list`): a card with no padding
 //! of its own, its rows (`set_row`, `kv`, `card_row`) between hairlines; a
 //! head of 40 (13/500, a mono count `t3`) over them, "Waiting for you 2".
-//! `warn`: the edge `warn` at 35% and the head `warn`.
+//! `warn`: the edge `warn` at 35% and the head `warn`, the 6 dot `warn`
+//! before its words (crundi-factory-bench.js `waitingCard`: `ds-dot--warn`).
 
 use crate::part::{at, ico, one_line, pressed, Act, Feel, Show, Words};
 use crate::sizes::*;
@@ -47,7 +48,8 @@ impl RenderOnce for ListCard {
         let last = rows.len().saturating_sub(1);
         div().w_full().min_w_0().flex().flex_col().flex_none().rounded(T::R_CARD).border_1().border_color(if warn { at(T::warn(), 0.35) } else { T::line() }).bg(T::bg2()).overflow_hidden()
             .when_some(head, |d, (words, n)| d.child(div().flex().flex_none().items_center().gap(T::S_2).h(T::H_FIELD).px(T::S_3).text_size(T::TX).line_height(relative(T::LH))
-                .font_weight(T::W_500).text_color(if warn { T::warn() } else { T::t1() }).child(words)
+                .font_weight(T::W_500).text_color(if warn { T::warn() } else { T::t1() })
+                .when(warn, |d| d.child(crate::dot(T::warn()))).child(words)
                 .when(!n.is_empty(), |d| d.child(div().font_family(T::MONO_DS).font_weight(T::W_400).text_size(T::TX_META).text_color(T::t3()).child(n)))))
             .children(rows.into_iter().enumerate().map(|(i, (r, row))| div().w_full().flex_none().flex().flex_col().when(row, |d| d.min_h(T::H_ROW))
                 .when(i > 0 || headed, |d| d.border_t_1().border_color(T::line())).child(r(Ends { top: i == 0 && !headed, bottom: i == last, warn }))))

@@ -31,10 +31,15 @@ pub struct Ask {
     pub ok: SharedString,
     /// An icon before the OK button's label (Remove, Delete, Publish, Register: the web's DS.ask `icon`).
     pub ok_icon: Option<IconName>,
+    /// The same with one of Crundi's own icons (Sign out's log-out).
+    pub ok_ico: Option<crundi_theme::Ico>,
     pub danger: bool,
     /// A prompt: its text box's starting value (None: a confirm).
     pub prompt: Option<String>,
     pub placeholder: SharedString,
+    /// The shell's shared dialog (the web's `shl-sheet--dialog`, as a widget's
+    /// Delete and the session chooser have it): 560 wide, not a question's 440.
+    pub shared: bool,
 }
 
 /// One item of a context menu.
@@ -173,6 +178,8 @@ fn layer(cx: &mut App) -> Entity<AskLayer> {
         let ch = k.key_char.clone();
         let out = l.update(cx, |l, cx| {
             let Some(m) = l.menu.as_mut() else { return crate::menu::KeyOut::Pass };
+            // A submenu open beside it has the keys.
+            let m = match m.side.as_deref_mut() { Some(s) => s, None => m };
             let out = crate::menu::key(m, &k.key, ch.as_deref(), std::time::Instant::now());
             if out == crate::menu::KeyOut::Moved { if let Some(h) = m.hi { m.scroll.scroll_to_item(h); } cx.notify(); }
             out
@@ -182,7 +189,7 @@ fn layer(cx: &mut App) -> Entity<AskLayer> {
             crate::menu::KeyOut::Moved => cx.stop_propagation(),
             crate::menu::KeyOut::Close => { cx.stop_propagation(); menu_close(window, cx); }
             crate::menu::KeyOut::Pick(id) => { cx.stop_propagation(); menu_pick(&id, window, cx); }
-            crate::menu::KeyOut::Back => { cx.stop_propagation(); l.update(cx, |l, cx| if let Some(m) = l.menu.as_mut() { if m.back() { cx.notify(); } }); }
+            crate::menu::KeyOut::Back => { cx.stop_propagation(); l.update(cx, |l, cx| if let Some(m) = l.menu.as_mut() { if m.side.take().is_some() || m.back() { cx.notify(); } }); }
         }
     }).detach();
     e
@@ -231,6 +238,7 @@ static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 fn open(window: &mut Window, cx: &mut App, a: Ask, buttons: Option<Buttons>, then: Then) { open_with(window, cx, a, buttons, then, Extra::default()); }
 
 fn open_with(window: &mut Window, cx: &mut App, a: Ask, buttons: Option<Buttons>, then: Then, mut x: Extra) {
+    if a.shared && x.width.is_none() { x.width = Some(T::FORM_W); }
     let l = layer(cx);
     // Over a form it stacks (the keys there kept); anything else it replaces.
     let keys = window.focused(cx);
@@ -263,7 +271,7 @@ fn open_with(window: &mut Window, cx: &mut App, a: Ask, buttons: Option<Buttons>
 pub fn form(window: &mut Window, cx: &mut App, f: crate::form::Form, submit: impl Fn(Vec<(String, String)>, crate::form::FormReply, &mut Window, &mut App) + 'static, gone: impl Fn(bool, &mut Window, &mut App) + 'static) {
     let has_fields = !f.fields.is_empty();
     let ok = if !f.ok.is_empty() { f.ok.clone() } else if has_fields { "Save".into() } else { "OK".into() };
-    let a = Ask { title: f.title.clone(), ok, ok_icon: f.ok_icon, danger: f.danger, ..Default::default() };
+    let a = Ask { title: f.title.clone(), ok, ok_icon: f.ok_icon, ok_ico: f.ok_ico, danger: f.danger, ..Default::default() };
     let fields = f.fields.iter().map(|ff| {
         let (v, ph) = (ff.value.clone(), ff.placeholder.clone());
         let kind = ff.kind.clone();
@@ -273,12 +281,18 @@ pub fn form(window: &mut Window, cx: &mut App, f: crate::form::Form, submit: imp
             s.set_value(v.clone(), window, cx);
             s
         });
+        // A text area holds its own words; its box is the one the keys go to.
+        let area = match &ff.kind {
+            FieldKind::Area(rows) => { let (v, ph, rows) = (ff.value.clone(), ff.placeholder.clone(), *rows); Some(cx.new(|cx| { let mut s = crate::TextareaState::new(window, cx).rows(rows).placeholder(ph); s.set_value(v, window, cx); s })) }
+            _ => None,
+        };
         let keys = match &ff.kind {
-            FieldKind::Check => vec![cx.focus_handle().tab_stop(true)],
+            FieldKind::Check | FieldKind::Select(_) => vec![cx.focus_handle().tab_stop(true)],
             FieldKind::Radio(o) => o.iter().map(|x| cx.focus_handle().tab_stop(x.0 == ff.value)).collect(),
+            FieldKind::Area(_) => area.iter().map(|a| a.read(cx).focus_handle(cx)).collect(),
             _ => vec![],
         };
-        (ff.clone(), st, None, keys)
+        (ff.clone(), st, None, keys, area)
     }).collect();
     let width = Some(if f.wide { T::FORM_W_WIDE } else if has_fields { T::FORM_W } else { T::ASK_W });
     let x = Extra { cancel: f.cancel.clone(), intro: f.intro.clone(), lose: f.lose.clone(), more: f.more, fields, submit: Some(Rc::new(submit)), width, ..Default::default() };
@@ -293,13 +307,21 @@ pub fn leave(window: &mut Window, cx: &mut App, words: Option<&str>, then: impl 
     form(window, cx, f, |_, reply, w, cx| reply.done(w, cx), then);
 }
 
-type Field = (crate::form::FormField, Entity<InputState>, Option<(SharedString, String)>, Vec<FocusHandle>);
+/// A field: what it is, the box that holds its value (drawn for words), a
+/// refusal with the words it was refused for, the keys of a check, a select,
+/// a text area or a radio group's tiles, and a text area's own box.
+type Field = (crate::form::FormField, Entity<InputState>, Option<(SharedString, String)>, Vec<FocusHandle>, Option<Entity<crate::TextareaState>>);
+
+/// A field's value now (a text area's from its own box).
+fn val(f: &Field, cx: &App) -> SharedString {
+    match &f.4 { Some(a) => a.read(cx).value(), None => f.1.read(cx).value() }
+}
 
 /// Where the keys go in a field: its box, a check, a radio group's chosen tile.
 fn field_keys(f: &Field, cx: &App) -> FocusHandle {
     match &f.0.kind {
         FieldKind::Radio(o) => { let v = f.1.read(cx).value(); o.iter().position(|x| x.0 == v.as_ref()).and_then(|i| f.3.get(i)).or(f.3.first()).cloned().unwrap_or_else(|| f.1.read(cx).focus_handle(cx)) }
-        FieldKind::Check => f.3.first().cloned().unwrap_or_else(|| f.1.read(cx).focus_handle(cx)),
+        FieldKind::Check | FieldKind::Select(_) | FieldKind::Area(_) => f.3.first().cloned().unwrap_or_else(|| f.1.read(cx).focus_handle(cx)),
         _ => f.1.read(cx).focus_handle(cx),
     }
 }
@@ -316,12 +338,12 @@ fn set_field(i: usize, v: String, window: &mut Window, cx: &mut App) {
 
 /// A field's refusal while its box still holds the words refused.
 fn standing(f: &Field, cx: &App) -> Option<SharedString> {
-    f.2.as_ref().filter(|(_, v)| f.1.read(cx).value().as_ref() == v.as_str()).map(|(e, _)| e.clone())
+    f.2.as_ref().filter(|(_, v)| val(f, cx).as_ref() == v.as_str()).map(|(e, _)| e.clone())
 }
 
 /// The action waits: a required field empty, or a refusal standing.
 fn blocked(fields: &[Field], cx: &App) -> bool {
-    fields.iter().any(|f| (f.0.required && f.1.read(cx).value().trim().is_empty()) || standing(f, cx).is_some())
+    fields.iter().any(|f| (f.0.required && val(f, cx).trim().is_empty()) || standing(f, cx).is_some())
 }
 
 /// The form numbered `n` closes, done (`gone(true)`); on top or under a question.
@@ -344,7 +366,7 @@ pub(crate) fn form_refused(n: u64, reason: SharedString, field: Option<String>, 
         let Some(p) = l.by_n(n) else { return };
         p.x.busy = false;
         match field.and_then(|f| p.x.fields.iter_mut().find(|x| x.0.name == f)) {
-            Some(f) => { let v = f.1.read(cx).value().to_string(); f.2 = Some((reason, v)); }
+            Some(f) => { let v = val(f, cx).to_string(); f.2 = Some((reason, v)); }
             None => p.x.alert = Some(reason),
         }
         cx.notify();
@@ -404,7 +426,7 @@ pub fn ask_answer(ok: bool, value: Option<String>, window: &mut Window, cx: &mut
             p.x.alert = None;
             for f in p.x.fields.iter_mut() { f.2 = None; }
             cx.notify();
-            Some((p.x.fields.iter().map(|f| (f.0.name.clone(), f.1.read(cx).value().to_string())).collect::<Vec<_>>(), p.x.n))
+            Some((p.x.fields.iter().map(|f| (f.0.name.clone(), val(f, cx).to_string())).collect::<Vec<_>>(), p.x.n))
         });
         let Some((mut values, n)) = got else { return true };
         if let (Some(v), Some(first)) = (value, values.first_mut()) { first.1 = v; }
@@ -412,7 +434,7 @@ pub fn ask_answer(ok: bool, value: Option<String>, window: &mut Window, cx: &mut
         return true;
     }
     // Much is typed in it: "Leave this page?" over it before it goes (form.rs, `Dirty`).
-    let asks = !ok && l.read(cx).pending.as_ref().is_some_and(|p| crate::form::dirty(p.x.fields.iter().map(|f| (&f.0, &f.1)), cx).asks());
+    let asks = !ok && l.read(cx).pending.as_ref().is_some_and(|p| crate::form::dirty(p.x.fields.iter().map(|f| (&f.0, val(f, cx)))).asks());
     if asks {
         let n = l.read(cx).pending.as_ref().map(|p| p.x.n).unwrap_or_default();
         leave(window, cx, None, move |yes, window, cx| if yes { form_gone(n, None, window, cx) });
@@ -440,9 +462,9 @@ pub fn ask_props(cx: &App) -> Value {
         "focus": if p.foc == 0 { "cancel" } else { "ok" }, "busy": p.x.busy, "alert": p.x.alert.as_ref().map(|s| s.to_string()),
         "intro": p.x.intro.to_string(), "form": p.x.submit.is_some(),
         "under": h.0.read(cx).under.iter().map(|u| u.a.title.to_string()).collect::<Vec<_>>(),
-        "fields": p.x.fields.iter().map(|f| json!({ "name": f.0.name, "value": f.1.read(cx).value().to_string(), "error": standing(f, cx).map(|s| s.to_string()),
-            "kind": match &f.0.kind { FieldKind::Text => "text", FieldKind::Secret => "secret", FieldKind::Pin => "pin", FieldKind::Check => "check", FieldKind::Radio(_) => "radio" },
-            "options": match &f.0.kind { FieldKind::Radio(o) => o.iter().map(|x| x.0.clone()).collect::<Vec<_>>(), _ => vec![] } })).collect::<Vec<_>>(),
+        "fields": p.x.fields.iter().map(|f| json!({ "name": f.0.name, "value": val(f, cx).to_string(), "error": standing(f, cx).map(|s| s.to_string()),
+            "kind": match &f.0.kind { FieldKind::Text => "text", FieldKind::Secret => "secret", FieldKind::Pin => "pin", FieldKind::Check => "check", FieldKind::Radio(_) => "radio", FieldKind::Select(_) => "select", FieldKind::Area(_) => "area" },
+            "options": match &f.0.kind { FieldKind::Radio(o) => o.iter().map(|x| x.0.clone()).collect::<Vec<_>>(), FieldKind::Select(o) => o.iter().map(|x| x.0.clone()).collect::<Vec<_>>(), _ => vec![] } })).collect::<Vec<_>>(),
         "lose": p.x.lose.iter().map(|r| json!({ "mark": r.mark.to_string(), "name": r.name.to_string() })).collect::<Vec<_>>() });
     if let Some(b) = &p.buttons {
         v["buttons"] = json!(b.labels.iter().map(|l| l.to_string()).collect::<Vec<_>>());
@@ -462,7 +484,7 @@ fn foot_key(key: &str, window: &mut Window, cx: &mut App) -> Option<bool> {
     let (texty, buttons, no, yes, card, in_text) = match l.read(cx).pending.as_ref() {
         Some(p) => (p.input.is_some() || !p.x.fields.is_empty(), p.buttons.is_some(), p.no.clone(), p.yes.clone(), p.focus.is_focused(window),
             p.input.iter().chain(p.x.fields.iter().map(|f| &f.1)).any(|i| i.read(cx).focus_handle(cx).contains_focused(window, cx))
-                || p.x.fields.iter().flat_map(|f| f.3.iter()).any(|h| h.is_focused(window))),
+                || p.x.fields.iter().filter(|f| !matches!(f.0.kind, FieldKind::Select(_) | FieldKind::Area(_))).flat_map(|f| f.3.iter()).any(|h| h.is_focused(window))),
         None => return None,
     };
     match key {
@@ -518,10 +540,13 @@ pub fn menu_close(window: &mut Window, cx: &mut App) {
     if let Some(c) = m.opts.closed { window.defer(cx, move |w, cx| c(w, cx)); }
 }
 
-/// The pointer over item `i`: the keys go on from there (no ring).
-pub(crate) fn menu_hover(i: usize, cx: &mut App) {
+/// The pointer over item `i` (of the submenu: `side`): the keys go on from there (no ring).
+pub(crate) fn menu_hover(i: usize, side: bool, cx: &mut App) {
     let l = layer(cx);
-    l.update(cx, |l, cx| if let Some(m) = l.menu.as_mut() { if m.hi != Some(i) || m.ring { m.hi = Some(i); m.ring = false; cx.notify(); } });
+    l.update(cx, |l, cx| if let Some(m) = l.menu.as_mut() {
+        let m = if side { match m.side.as_deref_mut() { Some(s) => s, None => return } } else { m };
+        if m.hi != Some(i) || m.ring { m.hi = Some(i); m.ring = false; cx.notify(); }
+    });
 }
 
 /// The open menu drawn again from its model (a `meta` that arrived, a choice
@@ -540,12 +565,24 @@ pub fn menu_refresh(cx: &mut App) {
 /// menu open (a switch) is told and the menu stays, drawn again.
 pub fn menu_pick(id: &str, window: &mut Window, cx: &mut App) -> bool {
     let l = layer(cx);
-    let row = l.read(cx).menu.as_ref().and_then(|m| m.rows.iter().find(|r| r.id == id && r.kind == crate::menu::RowKind::Item).map(|r| (r.off, r.keep, !r.kids.is_empty())));
+    // A submenu's row first (its ids are its own), then the menu's.
+    let find = |rows: &[crate::menu::MenuRow]| rows.iter().find(|r| r.id == id && r.kind == crate::menu::RowKind::Item).map(|r| (r.off, r.keep, !r.kids.is_empty(), r.beside));
+    let found = l.read(cx).menu.as_ref().and_then(|m| m.side.as_ref().and_then(|s| find(&s.rows)).or_else(|| find(&m.rows)));
+    let row = found.map(|r| (r.0, r.1, r.2));
+    match found {
+        // Its rows beside the menu: the menu stays; by a key, on their first item.
+        Some((false, _, true, true)) => {
+            let keyboard = window.last_input_was_keyboard();
+            l.update(cx, |l, cx| if let Some(m) = l.menu.as_mut() { if m.side.as_ref().is_none_or(|s| s.from.as_deref() != Some(id)) { m.open_side(id, keyboard); } cx.notify(); });
+            return true;
+        }
+        _ => {}
+    }
     match row {
-        Some((false, _, true)) => { l.update(cx, |l, cx| if let Some(m) = l.menu.as_mut() { m.open_sub(id); cx.notify(); }); return true; }
+        Some((false, _, true)) => { l.update(cx, |l, cx| if let Some(m) = l.menu.as_mut() { m.side = None; m.open_sub(id); cx.notify(); }); return true; }
         Some((false, true, _)) if id == crate::menu::BACK => { l.update(cx, |l, cx| if let Some(m) = l.menu.as_mut() { m.back(); cx.notify(); }); return true; }
         Some((false, true, false)) => {
-            let then = l.update(cx, |l, cx| l.menu.as_mut().map(|m| { m.flip(id); cx.notify(); m.then.clone() }));
+            let then = l.update(cx, |l, cx| l.menu.as_mut().map(|m| { if let Some(s) = m.side.as_deref_mut() { s.flip(id); } m.flip(id); cx.notify(); m.then.clone() }));
             let Some(then) = then else { return false };
             let id = id.to_string();
             window.defer(cx, move |w, cx| { then(id, w, cx); menu_refresh(cx); });
@@ -568,8 +605,10 @@ pub fn menu_props(cx: &App) -> Value {
     let at = m.place.origin();
     let items: Vec<Value> = m.rows.iter().filter(|r| r.kind == crate::menu::RowKind::Item)
         .map(|i| json!({ "id": i.id, "label": i.label.to_string(), "desc": i.desc.to_string(), "value": i.value.to_string(), "danger": i.danger, "enabled": !i.off, "on": i.on,
-            "switch": i.switch, "keep": i.keep, "more": !i.kids.is_empty() })).collect();
-    json!({ "x": f32::from(at.x), "y": f32::from(at.y), "items": items, "hi": m.hi.and_then(|h| m.rows.get(h)).map(|r| r.id.clone()), "ring": m.ring, "sub": m.sub,
+            "switch": i.switch, "keep": i.keep, "more": !i.kids.is_empty(), "beside": i.beside })).collect();
+    let side = m.side.as_ref().map(|s| json!({ "items": s.rows.iter().filter(|r| r.kind == crate::menu::RowKind::Item).map(|i| json!({ "id": i.id, "label": i.label.to_string(), "enabled": !i.off, "on": i.on })).collect::<Vec<_>>(),
+        "hi": s.hi.and_then(|h| s.rows.get(h)).map(|r| r.id.clone()), "ring": s.ring }));
+    json!({ "x": f32::from(at.x), "y": f32::from(at.y), "items": items, "hi": m.hi.and_then(|h| m.rows.get(h)).map(|r| r.id.clone()), "ring": m.ring, "sub": m.sub, "side": side,
         "title": m.rows.iter().find(|r| r.kind == crate::menu::RowKind::Title).map(|r| r.label.to_string()) })
 }
 
@@ -587,7 +626,7 @@ fn draw(p: &Pending, top: bool, window: &Window, cx: &App) -> AnyElement {
     // Off while a required field is empty or a refusal stands (DS › Form).
     let off = blocked(&x.fields, cx);
     let ok_btn = if busy { crate::busy("ask-ok", ok_label, kind, crate::Ctl::Normal) }
-        else { crate::disabled(ring(crate::sized(crate::look(gpui_component::button::Button::new("ask-ok"), kind), Some(ok_label), p.a.ok_icon, false, crate::Ctl::Normal), p.ring && p.foc == 1 && p.yes.is_focused(window)).track_focus(&p.yes).on_click(|_, w, cx| { ask_answer(true, None, w, cx); }), off) };
+        else { crate::disabled(ring(crate::sized(crate::look(gpui_component::button::Button::new("ask-ok"), kind), Some(ok_label), p.a.ok_icon, false, crate::Ctl::Normal).when_some(p.a.ok_ico, |b, i| b.icon(gpui_component::Icon::new(i))), p.ring && p.foc == 1 && p.yes.is_focused(window)).track_focus(&p.yes).on_click(|_, w, cx| { ask_answer(true, None, w, cx); }), off) };
     let cancel = crate::disabled(ring(button("ask-cancel", cancel_label), p.ring && p.foc == 0 && p.no.is_focused(window)).track_focus(&p.no).on_click(|_, w, cx| { ask_answer(false, None, w, cx); }), busy);
     let mut body = div().flex().flex_col().gap(T::S_3).px(T::S_3).py(T::S_1)
         .when_some(x.alert.clone(), |d, a| d.child(crate::form::alert_line(a)))
@@ -645,6 +684,21 @@ fn draw(p: &Pending, top: bool, window: &Window, cx: &App) -> AnyElement {
                 }
                 under(label(div().flex().flex_col()).child(col))
             }
+            // DS › Select the whole width, its menu under it with the chosen one ticked.
+            FieldKind::Select(opts) => {
+                let v = st.read(cx).value().to_string();
+                let on = opts.iter().position(|o| o.0 == v);
+                let vals: Vec<String> = opts.iter().map(|o| o.0.clone()).collect();
+                let words = on.and_then(|k| opts.get(k)).map(|o| o.1.clone()).unwrap_or_default();
+                let sel = crate::dropdown::choices(("ask-select", i), words, opts.iter().map(|o| o.1.clone()).collect(), vec![], on, false, true, move |k, w, cx| { if let Some(x) = vals.get(k) { set_field(i, x.clone(), w, cx); } })
+                    .invalid(err.is_some());
+                under(label(div().flex().flex_col()).child(match fld.3.first() { Some(h) => sel.focus(h.clone()), None => sel }))
+            }
+            // DS › Text area, its rows high; Enter is a new line.
+            FieldKind::Area(_) => match &fld.4 {
+                Some(a) => under(label(div().flex().flex_col()).child(crate::textarea(a).when(f.mono, |i| i.font_family(T::MONO_DS)).when(err.is_some(), |i| i.border_color(T::bad())))),
+                None => div(),
+            },
             FieldKind::Secret | FieldKind::Pin => under(label(div().flex().flex_col())
                 .child(crate::secret_field(st).when(f.mono, |i| i.font_family(T::MONO_DS)).when(err.is_some(), |i| i.border_color(T::bad())))),
             FieldKind::Text => under(label(div().flex().flex_col())

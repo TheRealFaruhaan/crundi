@@ -41,7 +41,7 @@ impl Render for Screen {
         let open = s.open().is_some();
         let (list, page) = (AnyView::from(self.list.clone()), open.then(|| AnyView::from(self.page.clone())));
         let mut cols = w::cols("workers-cols", open, &s.list_scroll, move |_, _, _| list.cached(full()), move |_, _, _| div().size_full().children(page.map(|p| p.cached(full()))))
-            .bar(AnyView::from(self.bar.clone()).cached(StyleRefinement::default().w_full().h(T::H_ROW))).list_scrolls();
+            .list_w(T::COLS_WIDE).bar(AnyView::from(self.bar.clone()).cached(StyleRefinement::default().w_full().h(T::H_ROW))).list_scrolls();
         if let Some(h) = &s.back_to { cols = cols.back_to(h); }
         div().relative().flex().flex_col().size_full().bg(T::bg0())
             // How wide it stands, told once it is laid out.

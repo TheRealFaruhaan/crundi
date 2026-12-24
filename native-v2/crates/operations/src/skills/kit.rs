@@ -341,7 +341,15 @@ pub fn button<P: Held>(p: &P, cx: &Context<P>, name: &'static str, label: impl I
 /// A question whose yes is work with the server: the dialog waits for it,
 /// says why it was refused, and `done` hears of what it gave.
 pub fn sure(title: impl Into<SharedString>, body: impl Into<SharedString>, ok: &'static str, danger: bool, work: impl Fn(&Api) -> ApiResult + Send + Sync + 'static, done: impl Fn(Value, &mut App) + 'static, window: &mut Window, cx: &mut App) {
-    let f = w::Form { title: title.into(), intro: body.into(), ok: ok.into(), danger, ..Default::default() };
+    // The action's icon as the web's `ask` gives it (the store's, Cru's and the kid games' questions).
+    let (ok_icon, ok_ico) = match ok {
+        "Delete" | "Clear" | "Reset" | "Forget it" => (Some(crundi_theme::IconName::Trash), None),
+        "Update" => (Some(crundi_theme::IconName::RefreshCw), None),
+        "Roll back" => (None, Some(crundi_theme::Ico::Undo)),
+        "Stop everything" => (None, Some(crundi_theme::Ico::Stop)),
+        _ => (None, None),
+    };
+    let f = w::Form { title: title.into(), intro: body.into(), ok: ok.into(), ok_icon, ok_ico, danger, ..Default::default() };
     let (work, done) = (Arc::new(work), std::rc::Rc::new(done));
     w::form(window, cx, f, move |_, reply, _, cx| {
         let (work, done) = (work.clone(), done.clone());

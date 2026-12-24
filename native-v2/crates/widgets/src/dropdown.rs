@@ -67,7 +67,7 @@ pub(crate) fn choices(
     pick: impl Fn(usize, &mut Window, &mut App) + 'static,
 ) -> SelectField {
     let rows = items.iter().enumerate().map(|(i, l)| MenuRow::item(i.to_string(), l.clone()).on(Some(i) == on).off(off.get(i).copied().unwrap_or(false))).collect();
-    SelectField { id: id.into(), label, rows, disabled, full, invalid: false, pick: std::rc::Rc::new(move |s: String, w: &mut Window, cx: &mut App| if let Ok(i) = s.parse() { pick(i, w, cx) }) }
+    SelectField { id: id.into(), label, rows, disabled, full, invalid: false, focus: None, pick: std::rc::Rc::new(move |s: String, w: &mut Window, cx: &mut App| if let Ok(i) = s.parse() { pick(i, w, cx) }) }
 }
 
 /// A dropdown whose choices come in named groups (a <select> with
@@ -87,7 +87,7 @@ pub fn dropdown_groups(
         rows.push(MenuRow::group(g.clone()));
         for l in items { rows.push(MenuRow::item(n.to_string(), l.clone()).on(n == on)); n += 1; }
     }
-    SelectField { id: id.into(), label, rows, disabled: false, full, invalid: false, pick: std::rc::Rc::new(move |s: String, w: &mut Window, cx: &mut App| if let Ok(i) = s.parse() { pick(i, w, cx) }) }
+    SelectField { id: id.into(), label, rows, disabled: false, full, invalid: false, focus: None, pick: std::rc::Rc::new(move |s: String, w: &mut Window, cx: &mut App| if let Ok(i) = s.parse() { pick(i, w, cx) }) }
 }
 
 /// The select's field (DS › Select; a stateful element: its focus and where
@@ -101,6 +101,8 @@ pub struct SelectField {
     disabled: bool,
     full: bool,
     invalid: bool,
+    /// The keys' handle its owner keeps (a form's field), else its own.
+    focus: Option<FocusHandle>,
     pick: std::rc::Rc<dyn Fn(String, &mut Window, &mut App)>,
 }
 
@@ -108,13 +110,17 @@ impl SelectField {
     /// Invalid (ds.css `.ds-field--select[aria-invalid]`): the `bad` edge;
     /// its message goes under it (`field_msg`).
     pub fn invalid(mut self, on: bool) -> Self { self.invalid = on; self }
+    /// Its keys go by this handle (made with `tab_stop(true)`), kept by its owner.
+    pub fn focus(mut self, h: FocusHandle) -> Self { self.focus = Some(h); self }
 }
 
 impl RenderOnce for SelectField {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let key: SharedString = format!("{}", self.id).into();
         let anchor = Anchor::of(ElementId::from((SharedString::from(format!("{key}:anchor")), 0usize)), window, cx);
-        let focus = window.use_keyed_state(ElementId::from((SharedString::from(format!("{key}:focus")), 0usize)), cx, |_, cx| cx.focus_handle()).read(cx).clone();
+        // Tab reaches it; Space or Enter opens it (a click by key), ↓ ↑ too.
+        let focus = match self.focus.clone() { Some(h) => h, None => window.use_keyed_state(ElementId::from((SharedString::from(format!("{key}:focus")), 0usize)), cx, |_, cx| cx.focus_handle().tab_stop(true)).read(cx).clone() };
+        let ring = !self.disabled && crate::looks::key_focused(&focus, window);
         let open = crate::ask::menu_opener(cx).as_ref() == Some(&key);
         let (rows, pick, off) = (std::rc::Rc::new(self.rows), self.pick, self.disabled);
         let opener = move |keyboard: bool, a: &Anchor, cx: &mut App| {
@@ -128,11 +134,13 @@ impl RenderOnce for SelectField {
             .text_size(T::TX).text_color(T::t1())
             .when(self.full, |d| d.w_full())
             .when(off, |d| d.opacity(T::O_OFF))
-            .when(!off, |d| d.cursor_pointer().track_focus(&focus).focus_visible(|s| s.border_color(T::accent()))
+            .when(!off, |d| d.cursor_pointer().track_focus(&focus)
                 .on_click(move |e, _, cx| o1(e.is_keyboard(), &a1, cx))
                 .on_key_down(move |e, _, cx| if matches!(e.keystroke.key.as_str(), "down" | "up") { cx.stop_propagation(); o2(true, &a2, cx); }))
             .child(div().flex_1().min_w_0().truncate().child(crate::find::mark(self.label.clone())).child(self.label))
             .child(div().flex().flex_none().text_color(T::t3()).child(crate::icon_of(IconName::ChevronDown, T::IC_CHEV)))
             .child(anchor.measure())
+            // The ring after a key (ds.css: 2 accent, 2 out), not a pointer's.
+            .when(ring, |d| d.child(crate::looks::ring_box(T::R_CTL)))
     }
 }
