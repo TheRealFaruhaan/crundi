@@ -1173,13 +1173,22 @@ fn radix36(mut n: u64) -> String {
 }
 
 /// A tab as the server names it (the web's ids), as the shell names it.
-fn native_tab(tab: String) -> String { if tab == "widgets" { "panels".into() } else { tab } }
+/// The door between the server's tab names (the web's, `UI_TABS` in
+/// src/voice/ui-nav.js) and this app's, both ways in one place (C18): its
+/// "widgets" is the "panels" tab here (whose id stays). `inward`: from the
+/// server's name to this app's; else back.
+fn door_tab(tab: &str, inward: bool) -> String {
+    match (tab, inward) { ("widgets", true) => "panels".into(), ("panels", false) => "widgets".into(), (t, _) => t.into() }
+}
+fn native_tab(tab: String) -> String { door_tab(&tab, true) }
+/// A tab this app has (the project bar's, or the inbox), by this app's name.
+fn has_tab(tab: &str) -> bool { tab == "inbox" || crundi_shell::TABS.iter().any(|t| t.0 == tab) }
 
 /// What the window shows, for Cru's "looking at" (cruUiWhere).
 pub fn ui_where() -> String {
     let c = kit::get();
     let name = c.projects.iter().find(|p| kit::s(p, "alias") == c.project).map(|p| { let n = kit::s(p, "name"); if n.is_empty() { kit::s(p, "alias") } else { n } });
-    let mut bits = vec![name.map(|n| format!("project {n}")).unwrap_or_else(|| "no project open".into()), format!("{} tab", c.tab)];
+    let mut bits = vec![name.map(|n| format!("project {n}")).unwrap_or_else(|| "no project open".into()), format!("{} tab", door_tab(&c.tab, false))];
     if c.tab == "workbench" && !c.focused.is_empty() {
         if let Some(t) = c.terminals.iter().find(|t| kit::s(t, "id") == c.focused && kit::s(t, "kind") == "ui") {
             bits.push(format!("chat \"{}\"", kit::s(t, "title").chars().take(60).collect::<String>()));
@@ -1214,6 +1223,7 @@ pub fn ui_go(d: &Value) {
     let has_project = !project.is_empty() || !c.project.is_empty();
     // The server names tabs as the web does: its "widgets" is the Panels tab here.
     let tab = native_tab(kit::s(d, "tab"));
+    if !tab.is_empty() && !has_tab(&tab) { return ack(json!({ "ok": false, "error": "That tab is not in this app" })); }
     if !tab.is_empty() {
         // The tabs that need no project: the shell's one list (GLOBAL_TABS).
         if !has_project && !crundi_shell::nav::GLOBAL_TABS.contains(&tab.as_str()) && tab != "inbox" { return ack(json!({ "ok": false, "error": "No project is open on the page: say which project" })); }
@@ -1327,6 +1337,21 @@ mod tests {
         assert_eq!(native_tab("git".into()), "git");
         assert!(crundi_shell::nav::GLOBAL_TABS.contains(&native_tab("widgets".into()).as_str()));
         assert!(!crundi_shell::nav::GLOBAL_TABS.contains(&"git"));
+        // Back out the same door: Cru hears the server's name.
+        assert_eq!(door_tab("panels", false), "widgets");
+        assert_eq!(door_tab("git", false), "git");
+    }
+
+    /// Every tab the server may name (its UI_TABS) is a tab here, through
+    /// the door, or is answered "not in this app".
+    #[test]
+    fn every_tab_the_server_names_is_here() {
+        let src = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../src/voice/ui-nav.js")).unwrap().replace("\r\n", "\n");
+        let line = src.lines().find(|l| l.starts_with("export const UI_TABS")).expect("UI_TABS");
+        let list: Vec<&str> = line.split('\'').skip(1).step_by(2).collect();
+        assert!(list.len() >= 10 && list.contains(&"widgets"), "{list:?}");
+        for t in list { assert!(has_tab(&native_tab(t.into())), "the server's tab {t} is not in this app"); }
+        assert!(!has_tab("nope"));
     }
 
     #[test]
