@@ -30,6 +30,7 @@ import mv.obitech.crundi.ui.planning.MindMapCallbacks
 import mv.obitech.crundi.ui.planning.MindMapScreen
 import mv.obitech.crundi.ui.planning.MindPopup
 import mv.obitech.crundi.ui.planning.MovePickerBody
+import mv.obitech.crundi.ui.planning.SendToChat
 import mv.obitech.crundi.ui.shell.ProjectSummary
 import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.DsDimens
@@ -75,6 +76,7 @@ class MindMapScreens : ScreenshotTest() {
     @Test fun empty() { onPhone(); shoot("mindmap-empty") { MindMapScreen(Load.Ready(mm.copy(nodes = emptyList())), projects, "crundi") } }
     @Test fun failed() { onPhone(); shoot("mindmap-failed") { MindMapScreen(Load.Failed("Could not reach dev.faruhaan.com."), projects, "crundi") } }
     @Test fun details() { onPhone(1200); shoot("mindmap-details") { MindMapScreen(Load.Ready(mm), projects, "crundi", media = media, initialSelected = "mm1", initialPopup = MindPopup.Details("mm1")) } }
+    @Test fun detailsNoChat() { onPhone(1200); shoot("mindmap-details-no-chat") { MindMapScreen(Load.Ready(mm), projects, "crundi", media = media, cb = MindMapCallbacks(sendWhy = { SendToChat.NONE }), initialSelected = "mm1", initialPopup = MindPopup.Details("mm1")) } }
     @Test fun detailsEdit() { onPhone(1000); shoot("mindmap-details-edit") { Sheet("Edit idea", foot = null) { Details("mm1", editing = true) } } }
     @Test fun delete() { onPhone(); shoot("mindmap-delete-ask") { MindMapScreen(Load.Ready(mm), projects, "crundi", media = media, initialSelected = "mm1", initialPopup = MindPopup.Delete("mm1")) } }
     @Test fun link() { onPhone(1000); shoot("mindmap-link") { Sheet("Scope to a project \u2014 or link a task") { LinkPickerBody(mm, node("mm9"), projects, "crundi", mapOf("crundi" to Load.Ready(board)), MindMapCallbacks()) {} } } }

@@ -32,6 +32,13 @@ export CARGO_TARGET_DIR="$HOME/.cache/crundi-native-target"
 JOBS="${CRUNDI_BUILD_JOBS:-2}"
 export CARGO_BUILD_JOBS="$JOBS"
 unset CARGO_INCREMENTAL
+# The version the client tells the server (core api.rs client_tag): the
+# release's, from the root package.json, unless one is given. A build without
+# it would call itself 0.1.0, which sends no tag (MIN_CLIENT would refuse it).
+if [ -z "${CRUNDI_VERSION:-}" ]; then
+  CRUNDI_VERSION=$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' ../package.json | head -1)
+  export CRUNDI_VERSION
+fi
 echo 1000 > /proc/self/oom_score_adj 2>/dev/null || true
 mkdir -p "$CARGO_TARGET_DIR"
 # Keep 20 GB free on / (the machine is shared).

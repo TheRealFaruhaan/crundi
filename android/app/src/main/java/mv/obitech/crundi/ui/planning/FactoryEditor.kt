@@ -1,6 +1,8 @@
 package mv.obitech.crundi.ui.planning
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -116,6 +118,9 @@ import mv.obitech.crundi.ui.ds.DsTextArea
 import mv.obitech.crundi.ui.ds.DsTree
 import mv.obitech.crundi.ui.ds.DsTreeItem
 import mv.obitech.crundi.ui.ds.dsFigures
+import mv.obitech.crundi.ui.ds.LocalDsReadOnly
+import mv.obitech.crundi.ui.ds.dsEnabled
+import mv.obitech.crundi.ui.ds.dsFade
 import mv.obitech.crundi.ui.ds.dsPhone
 import mv.obitech.crundi.ui.nav.LocalNavigator
 import mv.obitech.crundi.ui.shell.LocalAppServices
@@ -143,8 +148,8 @@ enum class EditorTab(val label: String, val icon: String) { Add("Add", "plus"), 
 /** As the web's save status: Saved, Saving…, Unsaved, Changed elsewhere, Not saved. */
 enum class SaveState(val label: String) { Saved("Saved"), Saving("Saving…"), Dirty("Unsaved"), Conflict("Changed elsewhere"), Error("Not saved") }
 
-/** Why nothing can be added while a dry run is on. */
-internal const val DRY_ADD = "End the dry run first"
+/** Why nothing can be added or changed while a dry run is on. */
+internal const val DRY_WHY = "End the dry run first"
 
 /** What the side panel shows besides what is selected: the issues, this factory's runs, the Dry run. */
 enum class SideView { Inspect, Issues, Runs, DryRun }
@@ -236,10 +241,10 @@ class FactoryEditorState(
     val history = EditHistory()
     /** The Dry run: kept while its panel is closed, its tokens shown on the canvas while it is open. */
     val dry = DryRunState()
-    /** Why nothing can be added now: a dry run walks this flow until it is ended; null when it can. */
-    val addWhy: String? get() = if (dry.step != null) DRY_ADD else null
-    /** Said instead of adding, while a dry run is on. */
-    private fun heldByDry(): Boolean { toast = addWhy ?: return false; return true }
+    /** Why nothing can be added or changed now: a dry run walks this flow until it is ended; null when it can. */
+    val dryWhy: String? get() = if (dry.step != null) DRY_WHY else null
+    /** Said instead of adding or changing, while a dry run is on. */
+    internal fun heldByDry(): Boolean { toast = dryWhy ?: return false; return true }
     /** Bumped on every change (and undo, redo): the autosave waits on it. */
     var rev by mutableIntStateOf(0)
         private set
@@ -258,8 +263,9 @@ class FactoryEditorState(
     /** Each model's window, by alias or full id, as the server says. */
     val modelWindows: Map<String, Long> = (answer?.get("modelWindows") as? JsonObject)?.mapNotNull { (k, v) -> (v as? JsonPrimitive)?.longOrNull?.let { k to it } }?.toMap().orEmpty()
 
-    /** A change, as the web's mutate: one undo step unless [key] repeats within 1.5 s (typing). */
+    /** A change, as the web's mutate: one undo step unless [key] repeats within 1.5 s (typing). None while a dry run is on. */
     fun mutate(key: String = "", fn: (Factory) -> Factory) {
+        if (heldByDry()) return
         val prev = factory
         val next = fn(prev)
         if (next == prev) return
@@ -270,8 +276,11 @@ class FactoryEditorState(
     }
 
     // After a conflict "Changed elsewhere" and Reload stay, whatever is done here: nothing can be saved over the other version.
-    fun undo() { history.undo(factory)?.let { factory = it; rev++; if (save != SaveState.Conflict) save = SaveState.Dirty } }
-    fun redo() { history.redo(factory)?.let { factory = it; rev++; if (save != SaveState.Conflict) save = SaveState.Dirty } }
+    fun undo() { if (!heldByDry()) history.undo(factory)?.let { factory = it; rev++; if (save != SaveState.Conflict) save = SaveState.Dirty } }
+    fun redo() { if (!heldByDry()) history.redo(factory)?.let { factory = it; rev++; if (save != SaveState.Conflict) save = SaveState.Dirty } }
+
+    val canUndo get() = rev >= 0 && dryWhy == null && history.canUndo
+    val canRedo get() = rev >= 0 && dryWhy == null && history.canRedo
 
     /** What is not saved is let go of (Leave without saving, a deleted factory). */
     fun drop() { savedRev = rev }
@@ -330,7 +339,7 @@ class FactoryEditorState(
     fun tapNode(id: String) {
         val c = connect
         if (c == null) { select(EditSel.Node(id)); return }
-        if (id == c.first) { connect = null; return }
+        if (id == c.first || heldByDry()) { connect = null; return }
         // Led again to where it already leads: no edit, so its round limit and its note's rule and words stay.
         if (FactoryEdit.connected(factory, c.first, c.second, id)) { connect = null; return }
         val r = FactoryEdit.connect(factory, c.first, c.second, id, onward)
@@ -342,6 +351,7 @@ class FactoryEditorState(
 
     /** Long press: connect from this step, from its first output that leads nowhere yet. */
     fun startConnect(id: String, handle: String? = null) {
+        if (heldByDry()) return
         val n = factory.nodes.firstOrNull { it.id == id } ?: return
         val outs = outputsFor(n)
         if (outs.isEmpty()) { toast = "End leads nowhere: only the Director's Finish reaches it"; return }
@@ -393,6 +403,7 @@ class FactoryEditorState(
 
     /** Remove someone from the team: asked first, unless they run a department that still holds branches or steps (then the reason is shown). */
     fun askRemove(id: String) {
+        if (heldByDry()) return
         val why = FactoryEdit.cannotRemove(factory, id)
         if (why.isNotEmpty()) toast = why else removing = id
     }
@@ -407,6 +418,7 @@ class FactoryEditorState(
     }
 
     fun deleteSelected() {
+        if (heldByDry()) return
         when (val s = selection) {
             is EditSel.Node -> {
                 // A manager's node that still runs a department stays: say why, as its switch does.
@@ -728,12 +740,12 @@ private fun EditorBar(st: FactoryEditorState, onBack: () -> Unit, actions: Edito
                 DsButton("Close all", { folds.closeAll(FactoryEdit.departments(st.factory).keys) }, variant = DsButtonVariant.Ghost, small = true, icon = "min", iconOnly = w < DsPlanningDimens.BarFold)
             }
             DsIssuesPill(v.errors.size, v.warnings.size, { st.side = SideView.Issues; st.tab = EditorTab.Issues }, words = w >= DsPlanningDimens.BarFoldMore)
-            DsIconButton("undo", "Undo", { st.undo() }, enabled = st.rev >= 0 && st.history.canUndo)
-            DsIconButton("redo", "Redo", { st.redo() }, enabled = st.rev >= 0 && st.history.canRedo)
+            DsIconButton("undo", "Undo", { st.undo() }, enabled = st.canUndo)
+            DsIconButton("redo", "Redo", { st.redo() }, enabled = st.canRedo)
             Box {
                 DsIconButton("more", "More", { more = true }, open = more)
                 DsMenu(more, { more = false }, alignEnd = true) {
-                    DsMenuItem("Tidy the layout", { more = false; tidy(st) }, icon = "layers")
+                    DsMenuItem("Tidy the layout", { more = false; tidy(st) }, icon = "layers", description = st.dryWhy, unavailable = st.dryWhy != null)
                     DsMenuItem("Fit to the window", { more = false; st.fitKey++ }, icon = "fit")
                     DsMenuItem("Dry run", { more = false; st.side = SideView.DryRun }, icon = "flask")
                     DsMenuItem("Factory settings", { more = false; st.selection = null; st.rosterSel = null; st.side = SideView.Inspect }, icon = "sliders")
@@ -754,6 +766,7 @@ private fun EditorBar(st: FactoryEditorState, onBack: () -> Unit, actions: Edito
 
 /** Tidy: the server's layout, the same on every client whatever is closed (layoutFactory). */
 private fun tidy(st: FactoryEditorState) {
+    if (st.heldByDry()) return
     st.mutate { FactoryEdit.layout(it) }
     st.fitKey++
 }
@@ -782,6 +795,7 @@ private fun EditorCanvas(st: FactoryEditorState, folds: FrameFolds, modifier: Mo
                 canConnectTo = { t -> c != null && FactoryEdit.canConnect(f, c.first, c.second, t, st.onward) },
                 onMove = { id, p -> st.mutate { FactoryEdit.moveNode(it, id, FactoryEdit.snap(p)) } },
                 onLongPress = { st.startConnect(it) },
+                still = st.dryWhy != null,
                 onEdge = { st.select(EditSel.Edge(it)) },
                 onBackground = { st.background() },
                 onViewCentre = { st.centre = it },
@@ -830,8 +844,26 @@ private fun LeftColumn(st: FactoryEditorState, modifier: Modifier) {
 /** Over what adds to the flow or the team, while a dry run is on (the web's ff-left__why). */
 @Composable
 private fun DryAddNote(st: FactoryEditorState) {
-    if (st.addWhy != null) Hint("Nothing can be added during a dry run. End it first.", Modifier.padding(start = DsDimens.S2, end = DsDimens.S2, top = DsDimens.S1, bottom = DsDimens.S2))
+    if (st.dryWhy != null) Hint("Nothing can be added during a dry run. End it first.", Modifier.padding(start = DsDimens.S2, end = DsDimens.S2, top = DsDimens.S1, bottom = DsDimens.S2))
 }
+
+/**
+ * The fields of a person, a step, a connection or the factory. While a dry run is on they open and read as ever, the
+ * note over them, and take no change (the walk goes over this flow); the words in them stay.
+ */
+@Composable
+private fun DryHeld(st: FactoryEditorState, content: @Composable () -> Unit) {
+    if (st.dryWhy != null) Hint("Nothing can be changed during a dry run. End it first.")
+    CompositionLocalProvider(LocalDsReadOnly provides (st.dryWhy != null), content = content)
+}
+
+/** What only opens or goes somewhere among them: live during a dry run too. */
+@Composable
+private fun DryLive(content: @Composable () -> Unit) = CompositionLocalProvider(LocalDsReadOnly provides false, content = content)
+
+/** A tap on what is not a control of the design system's own (a chip, the Finish's row), off and faded with the fields it is among. */
+@Composable
+private fun Modifier.fieldTap(onClick: () -> Unit): Modifier = alpha(dsFade(true)).clickable(enabled = dsEnabled(true), onClick = onClick)
 
 /** The flow's items as one-line rows (3.3.2): tap to add it in the middle of the view. */
 @Composable
@@ -840,7 +872,7 @@ private fun Palette(st: FactoryEditorState) {
     val node = (st.selection as? EditSel.Node)?.let { s -> f.nodes.firstOrNull { it.id == s.id } }
     val leads = node != null && node.type == "manager" && st.branches
     val person = node != null && node.type in FactoryEdit.AGENTS
-    val why = st.addWhy
+    val why = st.dryWhy
     var decision by remember { mutableStateOf(false) }
     DsSectionHead("Add to the flow")
     PaletteRow("user", "Step", why = why) { st.add("employee:") }
@@ -921,7 +953,7 @@ private fun TeamTree(st: FactoryEditorState, small: Boolean, onPerson: (String) 
 private fun AddPerson(st: FactoryEditorState, modifier: Modifier = Modifier) {
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
-        DsButton(if (st.rosterAddTo != null) "Add someone for this step" else "Add a person", { open = true }, variant = DsButtonVariant.Ghost, small = true, icon = "plus", enabled = st.addWhy == null, hint = st.addWhy)
+        DsButton(if (st.rosterAddTo != null) "Add someone for this step" else "Add a person", { open = true }, variant = DsButtonVariant.Ghost, small = true, icon = "plus", enabled = st.dryWhy == null, hint = st.dryWhy)
         Choices(open, { open = false }, "Add a person", "Templates are starting points: change the persona however you like") {
             for (p in st.data.personas) ChoiceRow(p.name, { open = false; st.addPerson(p) }, icon = "user")
             ChoiceRow("Blank", { open = false; st.addPerson(null) }, icon = "plus")
@@ -956,11 +988,11 @@ private fun ColumnScope.InspectPanel(st: FactoryEditorState) {
         person != null -> {
             val n = node?.takeIf { FactoryEdit.rosterOfNode(it) == person.id } ?: if (person.role == "manager" || person.id == FactoryEdit.MANAGER_ID) f.nodes.firstOrNull { it.type == "manager" && FactoryEdit.rosterOfNode(it) == person.id } else null
             SelHead(st, person, n, null, close)
-            PanelBody { PersonFields(st, person, n) }
+            PanelBody { DryHeld(st) { PersonFields(st, person, n) } }
         }
-        node != null -> { SelHead(st, null, node, null, close); PanelBody { NodeFields(st, node) } }
-        edge != null -> { SelHead(st, null, null, edge, close); PanelBody { EdgeFields(st, edge) } }
-        else -> { SelHead(st, null, null, null, null); PanelBody { SettingsFields(st) } }
+        node != null -> { SelHead(st, null, node, null, close); PanelBody { DryHeld(st) { NodeFields(st, node) } } }
+        edge != null -> { SelHead(st, null, null, edge, close); PanelBody { DryHeld(st) { EdgeFields(st, edge) } } }
+        else -> { SelHead(st, null, null, null, null); PanelBody { DryHeld(st) { SettingsFields(st) } } }
     }
 }
 
@@ -973,6 +1005,7 @@ private fun ColumnScope.InspectPanel(st: FactoryEditorState) {
 private fun SelHead(st: FactoryEditorState, person: FactoryMember?, node: FactoryNode?, edge: FactoryEdge?, onClose: (() -> Unit)?, onBack: (() -> Unit)? = null, bare: Boolean = false) {
     val f = st.factory
     val clip = LocalClipboardManager.current
+    val able = st.dryWhy == null
     fun copy(e: kotlinx.serialization.json.JsonElement) = clip.setText(AnnotatedString(e.toString()))
     when {
         person != null -> {
@@ -981,7 +1014,7 @@ private fun SelHead(st: FactoryEditorState, person: FactoryMember?, node: Factor
             PanelHead(
                 if (dir || person.role == "manager") "crown" else "user", FactoryEdit.shownName(person).ifEmpty { "Unnamed" }, null, role = roleWord(f, person), iconTint = tone, roleTint = tone,
                 onCopy = { copy(if (node != null) JsonObject(mapOf("person" to CrundiJson.encodeToJsonElement(person), "node" to CrundiJson.encodeToJsonElement(node))) else CrundiJson.encodeToJsonElement(person)) },
-                onDelete = if (dir) null else ({ st.askRemove(person.id) }), deleteLabel = "Remove from the team", onClose = onClose, onBack = onBack, bare = bare,
+                onDelete = if (dir) null else ({ st.askRemove(person.id) }), canDelete = able, deleteLabel = "Remove from the team", onClose = onClose, onBack = onBack, bare = bare,
             )
         }
         node != null -> {
@@ -989,7 +1022,7 @@ private fun SelHead(st: FactoryEditorState, person: FactoryMember?, node: Factor
             PanelHead(
                 lookOf(node).icon, FactoryEdit.nodeName(f, node), null, role = FactoryEdit.kindWord(node), iconTint = tone, roleTint = tone,
                 onCopy = { copy(CrundiJson.encodeToJsonElement(node)) },
-                onDelete = if (FactoryEdit.isFixed(node)) null else ({ st.selection = EditSel.Node(node.id); st.deleteSelected() }), onClose = onClose, onBack = onBack, bare = bare,
+                onDelete = if (FactoryEdit.isFixed(node)) null else ({ st.selection = EditSel.Node(node.id); st.deleteSelected() }), canDelete = able, onClose = onClose, onBack = onBack, bare = bare,
             )
         }
         edge != null -> {
@@ -998,7 +1031,7 @@ private fun SelHead(st: FactoryEditorState, person: FactoryMember?, node: Factor
             PanelHead(
                 if (note) "note" else if (finish) "flag" else "arrow-down", if (note) "Note" else if (finish) "Finish" else "Connection", null,
                 role = if (note) "a message, not control" else null, roleTint = DsColors.T3, onCopy = { copy(CrundiJson.encodeToJsonElement(edge)) },
-                onDelete = if (finish) null else ({ st.selection = EditSel.Edge(edge.id); st.deleteSelected() }), onClose = onClose, onBack = onBack, bare = bare,
+                onDelete = if (finish) null else ({ st.selection = EditSel.Edge(edge.id); st.deleteSelected() }), canDelete = able, onClose = onClose, onBack = onBack, bare = bare,
             )
         }
         else -> PanelHead("factory", f.name.ifEmpty { "Untitled factory" }, null, role = "Factory settings", roleTint = DsColors.T3, onCopy = { copy(CrundiJson.encodeToJsonElement(f)) }, onClose = onClose, onBack = onBack, bare = bare)
@@ -1023,7 +1056,7 @@ private fun roleWord(f: Factory, p: FactoryMember): String = when {
 @Composable
 private fun PanelHead(
     icon: String, title: String, count: String?, role: String? = null, iconTint: Color = DsColors.T3, roleTint: Color = DsColors.Accent,
-    onCopy: (() -> Unit)? = null, onDelete: (() -> Unit)? = null, deleteLabel: String = "Delete", onClose: (() -> Unit)? = null, onBack: (() -> Unit)? = null,
+    onCopy: (() -> Unit)? = null, onDelete: (() -> Unit)? = null, canDelete: Boolean = true, deleteLabel: String = "Delete", onClose: (() -> Unit)? = null, onBack: (() -> Unit)? = null,
     /** In a sheet's padded body: no hairline under it and no padding of its own. */
     bare: Boolean = false,
 ) {
@@ -1044,7 +1077,7 @@ private fun PanelHead(
             Text(role.orEmpty(), style = DsType.Meta.copy(color = roleTint), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         }
         if (onCopy != null) DsIconButton("copy", "Copy as JSON", onCopy)
-        if (onDelete != null) DsIconButton("trash", deleteLabel, onDelete)
+        if (onDelete != null) DsIconButton("trash", deleteLabel, onDelete, enabled = canDelete)
         if (onClose != null) DsIconButton("x", "Close", onClose)
     }
 }
@@ -1077,7 +1110,7 @@ private fun ColumnScope.RunsPanel(actions: EditorActions) {
 // ═══ A person (Roster.jsx; the side panel's fields, 3.3.4) ═══
 
 @Composable
-private fun ColumnScope.PersonFields(st: FactoryEditorState, r: FactoryMember, node: FactoryNode?) {
+private fun PersonFields(st: FactoryEditorState, r: FactoryMember, node: FactoryNode?) {
     val f = st.factory
     val isDirector = r.id == FactoryEdit.MANAGER_ID
     val isManager = r.role == "manager"
@@ -1104,7 +1137,7 @@ private fun ColumnScope.PersonFields(st: FactoryEditorState, r: FactoryMember, n
                 if (isManager) Line("dept:" + r.id, r.department.orEmpty(), { v -> set("dept:" + r.id) { it.copy(department = v.take(80)) } }, placeholder = FactoryEdit.shownName(r).ifEmpty { "Department" })
                 else DsSmallField(home.name, {}, Modifier.fillMaxWidth(), readOnly = true, height = DsPlanningDimens.Field32)
             }
-            Field("Reports to", modifier = Modifier.weight(1f)) { ReportsTo(st, home.parent) }
+            Field("Reports to", modifier = Modifier.weight(1f)) { DryLive { ReportsTo(st, home.parent) } }
         }
     }
     Field("Persona", "Who they are and how they work. They read it and act as it says. /skill-name names a skill they should use.") {
@@ -1207,7 +1240,7 @@ private fun ToolsField(st: FactoryEditorState, r: FactoryMember, onRules: () -> 
                 else DsPill(p.label, icon = "shield", onRemove = { set { it.copy(presets = it.presets - p.key) } })
             }
             Box {
-                Box(Modifier.clickable { add = true }) { DsPill("Add", dashed = true, icon = "plus") }
+                Box(Modifier.fieldTap { add = true }) { DsPill("Add", dashed = true, icon = "plus") }
                 Choices(add, { add = false }, "Add a tool", "What this person may also do without asking") {
                     if (!canEdit) ChoiceRow("Files", { add = false; set { FactoryEdit.setCanEditFiles(it, true) } }, icon = "file", description = "Can edit files")
                     if (!canRun) ChoiceRow("Commands", { add = false; set { FactoryEdit.setCanRun(it, true) } }, icon = "terminal", description = "Can run commands (each one still asks, unless a rule allows it)")
@@ -1222,7 +1255,7 @@ private fun ToolsField(st: FactoryEditorState, r: FactoryMember, onRules: () -> 
 
 @Composable
 private fun ToolChip(label: String, icon: String, on: Boolean, onClick: () -> Unit) {
-    Box(Modifier.clickable(onClick = onClick).semantics { stateDescription = if (on) "On" else "Off" }) { DsPill(label, off = !on, icon = icon) }
+    Box(Modifier.fieldTap(onClick).semantics { stateDescription = if (on) "On" else "Off" }) { DsPill(label, off = !on, icon = icon) }
 }
 
 /**
@@ -1255,7 +1288,7 @@ private fun BranchesField(st: FactoryEditorState, node: FactoryNode) {
             HLine()
         }
         Spacer(Modifier.height(DsDimens.S2))
-        DsButton("Add a branch", { st.addBranch(node.id) }, variant = DsButtonVariant.Ghost, small = true, icon = "plus", enabled = st.addWhy == null, hint = st.addWhy)
+        DsButton("Add a branch", { st.addBranch(node.id) }, variant = DsButtonVariant.Ghost, small = true, icon = "plus", enabled = st.dryWhy == null, hint = st.dryWhy)
         if (rows.isNotEmpty()) Hint("Each starts at this node and comes back to it. They work at the same time, each its own loop; the Finish is refused while one is out.")
     }
 }
@@ -1273,8 +1306,8 @@ private fun FinishField(st: FactoryEditorState, node: FactoryNode) {
     Field("Finish goes to", "The branch carries on after the Finish and still ends at the Director") {
         Box {
             Row(
-                Modifier.fillMaxWidth().heightIn(min = DsPlanningDimens.Field32).background(if (open) DsColors.Bg3 else DsColors.Bg2, DsDimens.ShapeField)
-                    .border(DsDimens.Hairline, DsColors.Line2, DsDimens.ShapeField).clickable { open = true }.padding(horizontal = DsDimens.S3, vertical = DsDimens.S1),
+                Modifier.fillMaxWidth().alpha(dsFade(true)).heightIn(min = DsPlanningDimens.Field32).background(if (open) DsColors.Bg3 else DsColors.Bg2, DsDimens.ShapeField)
+                    .border(DsDimens.Hairline, DsColors.Line2, DsDimens.ShapeField).clickable(enabled = dsEnabled(true)) { open = true }.padding(horizontal = DsDimens.S3, vertical = DsDimens.S1),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2),
             ) {
                 DsIcon("flask", size = DsDimens.IconRow, tint = DsColors.Ok)
@@ -1289,7 +1322,7 @@ private fun FinishField(st: FactoryEditorState, node: FactoryNode) {
                         if (!FactoryEdit.connected(st.factory, node.id, "finish", id)) FactoryEdit.connect(st.factory, node.id, "finish", id, onward = true)?.let { r -> st.mutate { r.first } }
                     }, icon = lookOf(t).icon, ticked = fin?.target == id)
                 }
-                ChoiceRow("Add a step after the Finish", { open = false; st.addAfterFinish(node.id) }, icon = "plus", ticked = false, why = st.addWhy)
+                ChoiceRow("Add a step after the Finish", { open = false; st.addAfterFinish(node.id) }, icon = "plus", ticked = false, why = st.dryWhy)
             }
         }
     }
@@ -1323,7 +1356,7 @@ private fun WhoDoesIt(st: FactoryEditorState, node: FactoryNode) {
             DsSelectField(f.roster.firstOrNull { it.id == node.employeeId }?.let { FactoryEdit.shownName(it) }.orEmpty(), { open = true }, placeholder = "Nobody yet", open = open, label = "Who does this step")
             Choices(open, { open = false }, "Who does this step") {
                 for (p in employees) ChoiceRow(p.name.ifEmpty { "Unnamed" }, { open = false; st.mutate { FactoryEdit.updateNode(it, node.id) { n -> n.copy(employeeId = p.id) } } }, icon = "user", ticked = p.id == node.employeeId)
-                ChoiceRow("Add someone to the team", { open = false; st.rosterAddTo = node.id; st.rosterSel = null; st.tab = EditorTab.Team }, icon = "plus", ticked = false, why = st.addWhy)
+                ChoiceRow("Add someone to the team", { open = false; st.rosterAddTo = node.id; st.rosterSel = null; st.tab = EditorTab.Team }, icon = "plus", ticked = false, why = st.dryWhy)
             }
         }
     }
@@ -1350,7 +1383,7 @@ private fun MoreFields(st: FactoryEditorState, r: FactoryMember, node: FactoryNo
                 if (offer.isNotEmpty()) {
                     Hint("On this machine (tap to pin):")
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(DsDimens.S1)) {
-                        for (n in offer.take(40)) Box(Modifier.clickable { set { it.copy(skills = it.skills + n) } }) { DsPill("/$n", edge = true, mono = true) }
+                        for (n in offer.take(40)) Box(Modifier.fieldTap { set { it.copy(skills = it.skills + n) } }) { DsPill("/$n", edge = true, mono = true) }
                     }
                 }
             }
@@ -1368,7 +1401,7 @@ private fun MoreFields(st: FactoryEditorState, r: FactoryMember, node: FactoryNo
 // ═══ A step (Inspector.jsx NodeInspector) ═══
 
 @Composable
-private fun ColumnScope.NodeFields(st: FactoryEditorState, node: FactoryNode) {
+private fun NodeFields(st: FactoryEditorState, node: FactoryNode) {
     val f = st.factory
     val kind = FactoryEdit.kindWord(node)
     fun set(key: String = "", fn: (FactoryNode) -> FactoryNode) = st.mutate(key) { FactoryEdit.updateNode(it, node.id, fn) }
@@ -1553,7 +1586,7 @@ private fun outLabel(n: FactoryNode, h: String) = when (h) { "out" -> "Next"; "n
 // ═══ A connection (Inspector.jsx EdgeInspector) ═══
 
 @Composable
-private fun ColumnScope.EdgeFields(st: FactoryEditorState, edge: FactoryEdge) {
+private fun EdgeFields(st: FactoryEditorState, edge: FactoryEdge) {
     val f = st.factory
     fun set(key: String = "", fn: (FactoryEdge) -> FactoryEdge) = st.mutate(key) { FactoryEdit.updateEdge(it, edge.id, fn) }
     val src = f.nodes.firstOrNull { it.id == edge.source }
@@ -1585,7 +1618,7 @@ private fun ColumnScope.EdgeFields(st: FactoryEditorState, edge: FactoryEdge) {
 // ═══ The factory (Inspector.jsx FactorySettings, CrTemplate.jsx), as sections ═══
 
 @Composable
-private fun ColumnScope.SettingsFields(st: FactoryEditorState) {
+private fun SettingsFields(st: FactoryEditorState) {
     val f = st.factory
     val s = f.settings
     fun set(key: String = "", fn: (FactorySettings) -> FactorySettings) = st.mutate(key) { it.copy(settings = fn(it.settings)) }
@@ -1834,6 +1867,7 @@ private fun ReadView(st: FactoryEditorState, onBack: () -> Unit, onReload: (Fact
                             onClick = { st.personSheet = p.id },
                         )
                     }
+                    DryAddNote(st)
                     AddPerson(st, Modifier.padding(top = DsDimens.S2))
                 }
             }
@@ -1874,7 +1908,7 @@ private fun ReadView(st: FactoryEditorState, onBack: () -> Unit, onReload: (Fact
             Column(Modifier.padding(horizontal = DsDimens.SheetRowPadH).padding(bottom = DsDimens.S4), verticalArrangement = Arrangement.spacedBy(EditorDimens.FieldGap)) {
                 val own = f.nodes.firstOrNull { it.type == "manager" && FactoryEdit.rosterOfNode(it) == p.id }
                 SelHead(st, p, own, null, onClose = { st.personSheet = null }, bare = true)
-                PersonFields(st, p, own)
+                DryHeld(st) { PersonFields(st, p, own) }
             }
         }
     }
@@ -1887,7 +1921,7 @@ private fun ReadView(st: FactoryEditorState, onBack: () -> Unit, onReload: (Fact
             DsBottomSheet(close) {
                 Column(Modifier.padding(horizontal = DsDimens.SheetRowPadH).padding(bottom = DsDimens.S4), verticalArrangement = Arrangement.spacedBy(EditorDimens.FieldGap)) {
                     SelHead(st, p, n, null, onClose = close, bare = true)
-                    if (p != null) PersonFields(st, p, n) else NodeFields(st, n)
+                    DryHeld(st) { if (p != null) PersonFields(st, p, n) else NodeFields(st, n) }
                 }
             }
         }
@@ -1897,7 +1931,7 @@ private fun ReadView(st: FactoryEditorState, onBack: () -> Unit, onReload: (Fact
             when (st.side) {
                 SideView.Runs -> RunsPanel(actions)
                 SideView.DryRun -> DryRunPanel(st, actions)
-                else -> SettingsFields(st)
+                else -> DryHeld(st) { SettingsFields(st) }
             }
         }
     }
@@ -1950,8 +1984,8 @@ private fun PhoneEditor(st: FactoryEditorState, onBack: () -> Unit, onReload: (F
                 Text(st.factory.name.ifEmpty { "Untitled factory" }, style = DsType.Label.copy(color = DsColors.T1), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(saveWords(st), style = DsType.Meta.copy(color = DsColors.T3), maxLines = 1)
             }
-            DsIconButton("undo", "Undo", { st.undo() }, enabled = st.rev >= 0 && st.history.canUndo)
-            DsIconButton("redo", "Redo", { st.redo() }, enabled = st.rev >= 0 && st.history.canRedo)
+            DsIconButton("undo", "Undo", { st.undo() }, enabled = st.canUndo)
+            DsIconButton("redo", "Redo", { st.redo() }, enabled = st.canRedo)
             DsIconButton("more", "More", { more = true }, open = more)
         }
         SaveBanners(st, onReload, onRetry)
@@ -1991,7 +2025,7 @@ private fun PhoneEditor(st: FactoryEditorState, onBack: () -> Unit, onReload: (F
         }
     }
     if (more) DsBottomSheet({ more = false }, title = st.factory.name.ifEmpty { "Factory" }) {
-        DsSheetRow("layers", "Tidy the layout", { more = false; tidy(st) })
+        DsSheetRow("layers", "Tidy the layout", { more = false; tidy(st) }, description = st.dryWhy, unavailable = st.dryWhy != null)
         DsSheetRow("fit", "Fit to the screen", { more = false; st.fitKey++ })
         if (FactoryEdit.departments(st.factory).isNotEmpty()) {
             DsSheetRow("max", "Open all departments", { more = false; folds.openAll() })
@@ -2032,7 +2066,7 @@ private fun Tabs(st: FactoryEditorState, open: Boolean) {
 @Composable
 private fun ColumnScope.PhoneAdd(st: FactoryEditorState) {
     val people = st.factory.roster.filter { it.id != FactoryEdit.MANAGER_ID && it.role != "manager" }
-    val why = st.addWhy
+    val why = st.dryWhy
     DryAddNote(st)
     Column {
         DsSectionHead("People")
@@ -2072,7 +2106,7 @@ private fun ColumnScope.PhoneTeam(st: FactoryEditorState) {
     }
     val own = f.nodes.firstOrNull { it.type == "manager" && FactoryEdit.rosterOfNode(it) == r.id }
     SelHead(st, r, own, null, onClose = null, onBack = { st.rosterSel = null; st.rosterAddTo = null }, bare = true)
-    PersonFields(st, r, own)
+    DryHeld(st) { PersonFields(st, r, own) }
 }
 
 /** The phone's Edit sheet: what is selected, else the factory's settings. */
@@ -2083,11 +2117,13 @@ private fun ColumnScope.PhoneEdit(st: FactoryEditorState) {
     val edge = (st.selection as? EditSel.Edge)?.let { s -> f.edges.firstOrNull { it.id == s.id } }
     val person = node?.takeIf { it.type in FactoryEdit.AGENTS }?.let { n -> f.roster.firstOrNull { it.id == FactoryEdit.rosterOfNode(n) } }
     SelHead(st, person, node, edge, onClose = if (node != null || edge != null) ({ st.selection = null; st.tab = null }) else null, bare = true)
-    when {
-        person != null -> PersonFields(st, person, node)
-        node != null -> NodeFields(st, node)
-        edge != null -> EdgeFields(st, edge)
-        else -> SettingsFields(st)
+    DryHeld(st) {
+        when {
+            person != null -> PersonFields(st, person, node)
+            node != null -> NodeFields(st, node)
+            edge != null -> EdgeFields(st, edge)
+            else -> SettingsFields(st)
+        }
     }
 }
 
@@ -2200,10 +2236,10 @@ private fun RunsOnField(key: String, value: String, workers: List<mv.obitech.cru
             Spacer(Modifier.height(DsDimens.S2))
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(DsDimens.S1)) {
                 val chosen = known?.name?.ifEmpty { known.id } ?: if (value.isEmpty()) "" else "\u0000"
-                Box(Modifier.clickable { onChange("") }) { DsPill(placeholder, edge = chosen == "", off = chosen != "") }
+                Box(Modifier.fieldTap { onChange("") }) { DsPill(placeholder, edge = chosen == "", off = chosen != "") }
                 for (w in workers) {
                     val n = w.name.ifEmpty { w.id }
-                    Box(Modifier.clickable { onChange(n) }) { DsPill(n + if (w.online) "" else " (offline)", edge = chosen == n, off = chosen != n, icon = "cpu") }
+                    Box(Modifier.fieldTap { onChange(n) }) { DsPill(n + if (w.online) "" else " (offline)", edge = chosen == n, off = chosen != n, icon = "cpu") }
                 }
             }
         }

@@ -71,13 +71,14 @@ fn state(cx: &mut App) -> Value {
         let e = &r.shown;
         let mut j = json!({ "row": i, "id": e.id, "kind": e.kind, "status": e.status });
         if e.kind == "tool" {
-            j["tool"] = super::tools::card_json(e, v.open.contains(&e.id));
+            j["tool"] = super::tools::card_json(e, super::tools::is_open(v, e, cx));
             j["agentRow"] = json!(st.log.agent_rows.contains(&e.id));
             if !e.group.is_empty() { j["groupOpen"] = json!(v.open.contains(&format!("g:{}", e.group))); j["groupCount"] = json!(st.log.groups.get(&e.group).map_or(0, |m| m.len())); }
             let m = super::media::media_json(&chat, e, cx);
             if !m.is_null() { j["media"] = m; }
         }
         if e.kind == "thinking" { j["open"] = json!(st.log.think.open(&e.id)); }
+        if let Some(d) = v.ui.days.at.get(&e.id) { j["day"] = json!(d.to_string()); }
         if let Some(h) = v.list.bounds_for_item(i) { j["h"] = json!(f32::from(h.size.height)); j["y"] = json!(f32::from(h.origin.y)); }
         j
     }).collect();
@@ -94,6 +95,11 @@ fn state(cx: &mut App) -> Value {
         "activity": v.activity(cx).map(|own| json!({ "label": super::activity::label(&st.conv.entries), "own": own })),
         "question": super::questions::state(v, cx),
         "agentDock": super::agents::state(v, cx),
+        // The band over the foot (its height), the wait line (the words it
+        // shows), the ended line (Claude's own code).
+        "bandH": v.ui.band_h,
+        "wait": if v.ui.waits { st.head.read(cx).0.waiting_on.as_ref().map(|w| json!({ "kind": w.kind, "words": super::wait::words_of(w).plain().to_string(), "tip": super::wait::tip_of(w) })).unwrap_or(Value::Null) } else { Value::Null },
+        "ended": v.ui.ended,
         "goal": super::goal::state(v, cx),
         "suggestion": if super::suggest::shown(st) { json!(st.conv.suggestion) } else { Value::Null },
         "recap": st.conv.recap.as_ref().map(|r| json!({ "text": r.0, "why": r.1 })),

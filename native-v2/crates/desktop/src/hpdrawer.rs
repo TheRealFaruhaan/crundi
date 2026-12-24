@@ -33,11 +33,16 @@ thread_local! { static HP: RefCell<Hp> = RefCell::new(Hp::default()); }
 fn with<R>(f: impl FnOnce(&mut Hp) -> R) -> R { HP.with(|h| f(&mut h.borrow_mut())) }
 fn data() -> Option<Value> { with(|h| h.data.clone()) }
 
-/// Ask the server again (the menu opened, a tab moved to a homepool network, the poll).
-pub fn refresh() {
+/// Ask the server again (a tab moved to a homepool network, the poll, the panel).
+pub fn refresh() { refresh_then(|_| {}) }
+
+/// Ask the server again, and `then` once it answered, well or not (the
+/// Network menu opens on the answer: BD3, netMenu's refreshHp().then(show, show)).
+/// A change redraws the drawer and an open menu (its exits).
+pub fn refresh_then(then: impl FnOnce(&mut gpui::App) + 'static) {
     let dev = crate::host::device_id();
     let path = format!("/api/homepool/browser{}", if dev.is_empty() { String::new() } else { format!("?device={}", ctx::enc(&dev)) });
-    ctx::call(move |api| api.get(&path), |r| {
+    ctx::call(move |api| api.get(&path), move |r| {
         let d = match r { Ok(d) if ctx::truthy(&d["ok"]) => Some(d), _ => None };
         let changed = with(|h| { h.asked = true; let c = h.data != d; h.data = d; c });
         if changed {
@@ -46,6 +51,7 @@ pub fn refresh() {
             if drawer::with(|d| d.panel == "homepool") && !with(|h| h.touched && h.picks.is_some()) { reset_picks(); }
             drawer::render();
         }
+        ctx::on_app(move |_, cx| { if changed { crundi_widgets::menu_refresh(cx); } then(cx); });
     });
     poll();
 }

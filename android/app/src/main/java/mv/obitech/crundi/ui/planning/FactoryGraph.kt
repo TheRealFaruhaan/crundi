@@ -532,6 +532,8 @@ class GraphEdit(
     val canConnectTo: (String) -> Boolean = { true },
     val onMove: (String, Position) -> Unit = { _, _ -> },
     val onLongPress: (String) -> Unit = {},
+    /** Nothing moves now (a dry run is on): a step held and dragged stays where it is, and [onMove] says why. */
+    val still: Boolean = false,
     val onEdge: (String) -> Unit = {},
     val onBackground: () -> Unit = {},
     /** The middle of what is on screen, in factory coordinates: where Add puts a step. */
@@ -822,7 +824,7 @@ fun FactoryGraph(
                             error = edit?.issues?.containsKey(n.id) == true,
                             gestures = if (edit == null) null else Modifier.editGestures(
                                 n.id, onTap = { onSelect(n.id) }, onLongPress = { edit.onLongPress(n.id) },
-                                onDrag = { d -> drag = n.id to d },
+                                onDrag = { d -> if (!edit.still) drag = n.id to d },
                                 onDragEnd = { d ->
                                     drag = null
                                     editMove.value(n.id, Position(n.position.x + d.x, n.position.y + d.y))

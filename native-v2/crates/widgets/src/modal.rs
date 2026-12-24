@@ -47,6 +47,18 @@ pub fn modal_layer(cx: &mut App) -> Entity<ModalLayer> {
     if let Some(h) = cx.try_global::<Host>() { return h.0.clone(); }
     let e = cx.new(|_| ModalLayer::default());
     cx.set_global(Host(e.clone()));
+    // Tab with the keys outside the open modal (nothing took them when it
+    // opened, or a press behind let them go): they go to its card first, so
+    // the window's root moves them inside it (overlay.rs traps them there).
+    let weak = e.downgrade();
+    cx.intercept_keystrokes(move |ev, window, cx| {
+        if ev.keystroke.key != "tab" || ev.keystroke.modifiers.control || ev.keystroke.modifiers.alt || ev.keystroke.modifiers.platform { return; }
+        let Some(l) = weak.upgrade() else { return };
+        let Some(f) = l.read(cx).0.as_ref().map(|o| o.focus.clone()) else { return };
+        // A question over it has the keys (ask.rs), and the lock holds them.
+        if crate::overlay::keys_held() || crate::ask::asking(cx) || f.contains_focused(window, cx) { return; }
+        f.focus(window, cx);
+    }).detach();
     e
 }
 

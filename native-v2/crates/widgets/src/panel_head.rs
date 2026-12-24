@@ -35,7 +35,7 @@ pub fn panel_head(id: impl Into<ElementId>, icon: IconName, title: impl Into<Sha
         id: id.into(), icon, title: title.into(), mark: false, kind: None, state: None, tools: Vec::new(), width: None,
         full: false, armed: false, pinned: false, title_focus: None, title_ring: false, on_title: None, on_more: None, on_pin: None,
         on_full: None, on_close: None, on_icon_down: None, more_open: false,
-        title_el: None, fold: None, since: None, live: false, icon_tip: None,
+        title_el: None, fold: None, since: None, live: false, icon_tip: None, icon_el: None, chip: None, state_tip: None,
     }
 }
 
@@ -66,9 +66,18 @@ pub struct PanelHead {
     since: Option<i64>,
     live: bool,
     icon_tip: Option<SharedString>,
+    icon_el: Option<AnyElement>,
+    chip: Option<AnyElement>,
+    state_tip: Option<SharedString>,
 }
 
 impl PanelHead {
+    /// In the icon's place: the panel's own (a chat's chosen icon at 15).
+    pub fn icon_el(mut self, e: impl IntoElement) -> Self { self.icon_el = Some(e.into_any_element()); self }
+    /// After the kind's word (a chat's PC chip); it folds with the kind.
+    pub fn chip(mut self, e: impl IntoElement) -> Self { self.chip = Some(e.into_any_element()); self }
+    /// The state's tooltip (what a chat waits on, in the server's words).
+    pub fn state_tip(mut self, t: impl Into<SharedString>) -> Self { self.state_tip = Some(t.into()); self }
     /// In the title's place (a rename's field).
     pub fn title_el(mut self, e: impl IntoElement) -> Self { self.title_el = Some(e.into_any_element()); self }
     /// The folds as the caller worked them out (a chat's own steps, its
@@ -145,7 +154,8 @@ impl RenderOnce for PanelHead {
             .child(crate::find::mark(self.title.clone()))
             .when(title_ring, |d| d.child(looks::ring_box(T::R_KEY)))
             .when_some(self.on_title.clone(), |d, f| d.on_click(move |e, w, cx| f(e, w, cx)));
-        let icon = div().id(sub(&id, "icon")).flex().flex_none().text_color(T::t3()).child(crate::icon(self.icon, T::IC_TAB))
+        let icon = div().id(sub(&id, "icon")).flex().flex_none().text_color(T::t3())
+            .map(|d| match self.icon_el { Some(e) => d.child(e), None => d.child(crate::icon(self.icon, T::IC_TAB)) })
             .when_some(self.on_icon_down.clone(), |d, f| d.cursor(CursorStyle::OpenHand).on_mouse_down(MouseButton::Left, move |e, w, cx| f(e, w, cx)))
             .when_some(self.icon_tip.clone(), |d, t| d.tooltip(crate::tooltip(t)));
         let more = with(icon_button(sub(&id, "more"), IconName::Ellipsis, "More"), &self.on_more);
@@ -164,9 +174,14 @@ impl RenderOnce for PanelHead {
             .map(|d| match title_el { Some(e) => d.child(e), None => d.child(title) })
             .when(self.mark, |d| d.child(div().id(sub(&id, "mark")).flex().flex_none().text_color(T::t3()).child(crate::icon(IconName::Pencil, T::PH_MARK)).tooltip(crate::tooltip("You named this. Claude will not rename it."))))
             .when_some(self.kind.filter(|_| !kind_gone), |d, k| d.child(div().flex_none().text_size(T::TX_META).text_color(T::t3()).whitespace_nowrap().child(k)))
-            .when_some(self.state, |d, (tone, word)| { let shown = !word.is_empty(); d.child(div().flex().flex_none().items_center().gap(T::SP_6).text_size(T::TX_META).text_color(T::t2()).whitespace_nowrap()
+            .when_some(self.chip.filter(|_| !kind_gone), |d, c| d.child(c))
+            // The state: its dot, its word (it folds first), the time it has
+            // worked (it stays when the word folds), what it waits on as its tooltip.
+            .when_some(self.state, |d, (tone, word)| { let shown = !word.is_empty(); let tip = self.state_tip.clone();
+                d.child(div().id(sub(&id, "state")).flex().flex_none().items_center().gap(T::SP_6).text_size(T::TX_META).text_color(T::t2()).whitespace_nowrap()
                 .child(crate::status_dot(&tone, self.live)).when(shown, |d| d.child(word))
-                .when_some(self.since.filter(|_| shown), |d, ms| d.child(div().font_family(T::MONO).child(crate::elapsed(sub(&id, "since"), ms))))) })
+                .when_some(self.since, |d, ms| d.child(div().font_family(T::MONO).child(crate::elapsed(sub(&id, "since"), ms))))
+                .when_some(tip.filter(|t| !t.is_empty()), |d, t| d.tooltip(crate::tooltip(t)))) })
             .child(div().flex_1().min_w_0())
             .child(div().flex().flex_none().items_center().gap(T::S_05)
                 .when(!tools_gone, |d| d.children(self.tools))

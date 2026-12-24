@@ -80,14 +80,24 @@ pub fn annotations_request(i: usize, _key: &str, m: &Value, reply: Box<dyn FnOnc
 }
 
 
+/// BD11's seam: the open chat's composer takes the words, not sent (PC
+/// builder 1's hook in the chats, its name to come); false until it is there,
+/// and when that chat is not open: the words are copied, and a toast says so.
+fn into_composer(_chat: &str, _text: &str, _cx: &mut gpui::App) -> bool { false }
+
 /// Put the marks' text (and the picture, uploaded) into a chat's box, not
 /// sent (WH brdSendToChat). Until the chats offer a way to put text into
 /// another chat's composer (shared/requests.md), the words go to the
 /// clipboard, with the picture's path, and a toast says so.
 pub fn send_to_chat(chat: &str, text: &str, png: Option<Vec<u8>>) {
-    let to_chat = |text: String| {
-        kit::on_app(move |_, cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string(text)));
-        kit::toast_ok("Copied for the chat: paste it into its box and press Send");
+    let chat_id = chat.to_string();
+    let to_chat = move |text: String| {
+        let chat = chat_id.clone();
+        kit::on_app(move |_, cx| {
+            if into_composer(&chat, &text, cx) { return; }
+            cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+            kit::toast_ok("Copied for the chat: paste it into its box and press Send");
+        });
     };
     match png {
         None => to_chat(text.to_string()),

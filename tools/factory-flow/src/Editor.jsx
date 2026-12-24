@@ -10,6 +10,7 @@ import { NodeInspector, EdgeInspector, FactorySettings } from './Inspector.jsx';
 import { PersonPanel, IssuesPanel, LeftColumn, DRAG_TYPE, newEmployee, personaItems, addBranch, modelWindow, modelLabel } from './Panel.jsx';
 import { ReadView } from './ReadView.jsx';
 import { DryRun } from './DryRun.jsx';
+import { Held } from './held.jsx';
 import { hhmm } from './live.js';
 import { saver, leaveQuestion, notWithout, whyNot } from './saver.js';
 import { cx, Btn, IB, Seg, Crumbs, IssuesPill, Alert, useMenu, usePhone, ask } from './ui.jsx';
@@ -398,9 +399,13 @@ function Inner({ apiFetch, factoryId, onClose, onStart = null, onRuns = null, in
     personSel(id);
   };
   const dry = <DryRun f={normalizeFactory(f)} run={run} setRun={setRun} valid={validation.ok} onClose={closePanel} />;
+  // What is selected, its fields held while a dry run is on (held.jsx); always in the same place, so starting or ending one draws no field anew.
   const panel = () => {
     if (side === 'issues') return <IssuesPanel validation={validation} onPick={pickIssue} onClose={closePanel} />;
     if (side === 'dry') return dry;
+    return <Held held={!!run}>{fields()}</Held>;
+  };
+  const fields = () => {
     if (personId && f.roster.some(r => r.id === personId)) return <PersonPanel key={personId} f={f} rosterId={personId} ctx={panelCtx} />;
     if (selNode) return <NodeInspector f={f} node={selNode} issues={flow.issues.nodes.get(selNode.id) || []} skills={uniqueSkills} mutate={mutate} workers={workers} canBranch={canBranch} onClose={closePanel} flash={flash}
       remove={() => onNodesChange([{ type: 'remove', id: selNode.id }])} openRoster={openRoster} />;
@@ -477,7 +482,7 @@ function Inner({ apiFetch, factoryId, onClose, onStart = null, onRuns = null, in
     title: f.name || 'Untitled factory', label: 'More',
     items: [
       ...(phoneRead ? [{ id: 'edit', title: 'Edit the flow', icon: 'pencil' }, ...(onStart ? [{ id: 'start', title: 'Start a factory', icon: 'play', disabled: !validation.ok, desc: validation.ok ? '' : 'Fix the problems first' }] : [])] : [
-        { id: 'tidy', title: 'Tidy the layout', icon: 'layout', disabled: !!run },
+        { id: 'tidy', title: 'Tidy the layout', icon: 'layout', disabled: !!run, desc: run ? 'End the dry run first' : '' },
         { id: 'fit', title: 'Fit to screen', icon: 'fit' },
       ]),
       { id: 'settings', title: 'Settings', icon: 'settings' },

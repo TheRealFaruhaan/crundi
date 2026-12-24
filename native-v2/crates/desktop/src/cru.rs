@@ -11,13 +11,22 @@
 //! the window; its field and mic are cru_field.rs and w::liquid_mic.
 
 use crate::ctx as kit;
+use crate::{cru_mic, cru_news};
 use crundi_core::{voice, voiceio};
 use crundi_webview::later;
 use serde_json::{json, Value};
 use std::{cell::RefCell, time::{Duration, Instant}};
 
 pub const SILENCE_MS: u64 = 30_000;
-pub const REPORT_LINGER_MS: u64 = 8_000;
+/// A turn that got no answer (C13): said in its place, with Resend (the web's LOST).
+pub const LOST: &str = "Could not reach the server";
+/// A turn lost on the way is asked for again after each of these (the web's NET_TRIES_MS); one timer, never a loop.
+pub const NET_TRIES_MS: [u64; 3] = [2000, 5000, 10000];
+
+/// The turn being waited on, or the last one lost (C13): the same request
+/// again gets the same answer (voice/turns.js), never a second run.
+#[derive(Clone)]
+pub struct Req { pub body: Value, pub typed: bool, pub turn: u64, tries: usize, again: bool, done: bool }
 /// The projects' services are read again this often while Cru is open (the field's cells).
 const SERVICES_EVERY: Duration = Duration::from_secs(15);
 
@@ -39,7 +48,24 @@ fn thumb_of(bytes: &[u8]) -> Option<std::sync::Arc<gpui::Image>> {
 #[derive(Default)]
 pub struct Cru {
     pub open: bool,
-    pub report_only: bool,
+    /// Her messages, one at a time; opened only for them, she closes after (cru_news.rs).
+    pub news: cru_news::News,
+    /// His last message was typed (a message is then shown, not said).
+    pub last_typed: bool,
+    /// He began speaking (the socket's `speech`, his words): a message waits for him (talking).
+    pub speech_at: Option<Instant>,
+    /// The turn waited on (or lost): its request, for asking again.
+    pub req: Option<Req>,
+    /// The last turn got no answer: Resend (the web's S.lost).
+    pub lost: bool,
+    /// The wake worker's microphone, taken at "Hey Cru" (cru_mic::take_from_wake), until her socket takes it.
+    pub given: Option<voiceio::Given>,
+    /// This opening's road, timed (5.4): when it began, how, and each step's time once.
+    pub road: Option<(Instant, &'static str, Vec<(&'static str, u64)>)>,
+    /// The last roads, for the test driver (newest last).
+    pub roads: Vec<Value>,
+    /// What opening asks for besides the socket and `warm` (seen, history, services, screen): after `ready` or this.
+    pub rest_at: Option<Instant>,
     /// waking, listen, think, speak, ended (asleep), offline, problem
     pub phase: String,
     pub heard: String,
@@ -55,7 +81,8 @@ pub struct Cru {
     pub more: bool,
     pub settings: Value,
     pub unavailable: String,
-    pub listen: Option<voiceio::Listen>,
+    /// The one voice socket: the microphone's, or keyboard mode's (cru_mic.rs).
+    pub listen: Option<cru_mic::VoiceSocket>,
     pub speaker: Option<std::sync::mpsc::Sender<voiceio::Out>>,
     pub say_id: u64,
     pub last_voice: Option<Instant>,
@@ -139,13 +166,15 @@ pub fn toggle() { if with(|c| c.open) { close() } else { open(false) } }
 pub fn click() {
     if with(|c| c.open) {
         if with(|c| c.how == "hover") { with(|c| { c.how = "click".into(); c.leave_at = None; }); } else { close() }
-    } else { open(false); with(|c| c.how = "click".into()); }
+    } else { road_start("mark"); with(|c| c.given = crate::cru_mic::take_from_wake(false)); open(false); with(|c| c.how = "click".into()); }
 }
 
 /// Resting on the mark: open (hover), unless a chat's voice holds the mic.
 pub fn hover(mic_taken: bool) {
     if with(|c| c.open) { with(|c| c.leave_at = None); return; }
     if mic_taken { return; }
+    road_start("mark");
+    with(|c| c.given = crate::cru_mic::take_from_wake(false));
     open(false);
     with(|c| c.how = "hover".into());
 }
@@ -161,7 +190,7 @@ pub fn panel_pressed() { with(|c| if c.how == "hover" { c.how = "click".into(); 
 
 /// Push to talk pressed: open listening, or stop Cru talking (barge in).
 pub fn ptt_down() {
-    if !with(|c| c.open) { open(false); with(|c| c.how = "ptt".into()); }
+    if !with(|c| c.open) { road_start("ptt"); with(|c| c.given = crate::cru_mic::take_from_wake(false)); open(false); with(|c| c.how = "ptt".into()); }
     with(|c| c.ptt = true);
     if with(|c| c.phase == "speak") { stop_saying(); with(|c| c.phase = "listen".into()); render(); }
     render();
@@ -173,6 +202,28 @@ pub fn ptt_up() {
     render();
 }
 
+/// An opening's road begins (5.4): "hey-cru", "mark", "ptt", "message".
+fn road_start(way: &'static str) {
+    with(|c| c.road = Some((Instant::now(), way, vec![])));
+    mark_time("trigger");
+}
+
+/// One step of the road, once per opening, in the client's log (and the
+/// driver's `roads`): trigger, drawn, mic, ready, heard, answer.
+pub fn mark_time(step: &'static str) {
+    let line = with(|c| {
+        let (t0, way, seen) = c.road.as_mut()?;
+        if seen.iter().any(|(s, _)| *s == step) { return None; }
+        let ms = t0.elapsed().as_millis() as u64;
+        seen.push((step, ms));
+        let way = *way;
+        let v = json!({ "way": way, "steps": seen.iter().map(|(s, m)| json!([s, m])).collect::<Vec<_>>() });
+        if step == "trigger" { c.roads.push(v); if c.roads.len() > 60 { c.roads.remove(0); } } else if let Some(l) = c.roads.last_mut() { *l = v; }
+        Some(format!("[cru] wake ({way}): {step} at {ms} ms"))
+    });
+    if let Some(l) = line { eprintln!("{l}"); }
+}
+
 /// When `tick` has work next with nothing waking the pump (lib.rs
 /// `next_due`): a hover-opened screen's leave, push to talk's send, and,
 /// while the screen is open, the services read again. Each is cleared or
@@ -181,7 +232,9 @@ pub fn next_due() -> Option<Instant> { with(|c| due(c)) }
 
 fn due(c: &Cru) -> Option<Instant> {
     let services = c.open.then(|| c.services_at.map(|t| t + SERVICES_EVERY).unwrap_or_else(Instant::now));
-    [c.leave_at, c.ptt_send_at, services].into_iter().flatten().min()
+    // A message waiting while he speaks: looked at again when his pause would be over.
+    let quiet = (c.news.waiting() > 0).then(|| c.speech_at.map(|t| t + talking_for(c))).flatten();
+    [c.leave_at, c.ptt_send_at, services, c.news.due(), quiet, c.rest_at].into_iter().flatten().min()
 }
 
 /// The timers above, from the main pump.
@@ -197,6 +250,114 @@ pub fn tick() {
         if !heard.trim().is_empty() { with(|c| c.interim.clear()); utter(&heard, false); }
     }
     if with(|c| c.open && c.services_at.is_none_or(|t| t.elapsed() >= SERVICES_EVERY)) { load_services(); }
+    if with(|c| c.rest_at.is_some_and(|t| now >= t)) { open_rest(); }
+    // Opened only for a message, nobody answered: she closes 8 s after her last word (O5).
+    let s = news_now();
+    if with(|c| c.news.close_now(now, &s)) { close(); return; }
+    with(|c| c.news.not_yet(now));
+    if with(|c| c.speech_at.is_some_and(|t| now >= t + talking_for(c))) { with(|c| c.speech_at = None); }
+    tell_next();
+}
+
+/// How long a sign of his speech holds a message (talkingMs: his pause, 1 to 5 s, and 0.7 s).
+fn talking_for(c: &Cru) -> Duration {
+    let pause = c.settings.get("pauseMs").and_then(|p| p.as_f64()).filter(|p| *p > 0.).unwrap_or(2000.).clamp(1000., 5000.);
+    Duration::from_millis(pause as u64 + 700)
+}
+
+/// The screen as a message sees it (cru_news::Now).
+fn news_now() -> cru_news::Now {
+    let kid = crate::cru_kid::on();
+    let video = crate::cru_screen::video_playing();
+    with(|c| cru_news::Now {
+        open: c.open, phase: c.phase.clone(), pending: !c.pending.trim().is_empty(), heard: !c.interim.trim().is_empty(),
+        talking: !kid && c.speech_at.is_some_and(|t| t.elapsed() < talking_for(c)), held: false, video,
+        voice_off: c.voice_off, last_typed: c.last_typed, keyboard: c.keyboard, kid,
+    })
+}
+
+/// She may be quiet now: the next message, if one waits and she can tell it.
+fn tell_next() {
+    let s = news_now();
+    if let Some(o) = with(|c| c.news.next(&s)) { act(o); }
+}
+
+/// What the queue said to do.
+fn act(o: cru_news::Out) {
+    match o {
+        // In her own form, the window as it is; to the front only for one that needs him.
+        // Drawn first, raised beside it (5.4 step 3).
+        cru_news::Out::Open { front } => { road_start("message"); open(true); if front { kit::raise(); } }
+        cru_news::Out::Tell { item, say: aloud } => {
+            with(|c| {
+                c.reply = item.say.clone(); c.detail = item.show.clone(); c.heard.clear(); c.notice.clear(); c.question.clear();
+                c.turns.push(json!({ "speak": item.say, "show": item.show, "media": item.media, "at": crundi_webview::engine::now_ms() }));
+            });
+            if aloud { say(&item.say, false); return; }
+            render();
+            with(|c| c.news.said(Instant::now()));
+            tell_next();
+        }
+    }
+}
+
+/// He did something in her (spoke, typed, pressed): an ordinary opening (she stays).
+fn touched() { with(|c| c.news.touched()); }
+
+/// The microphone's socket is the one open (not keyboard mode's).
+fn mic_on(c: &Cru) -> bool { c.listen.as_ref().is_some_and(|l| l.mic()) }
+
+/// Keyboard mode, or the microphone asleep, while she is open: the socket
+/// stays without the microphone, for what it carries (3.1).
+fn keep_socket() {
+    if !with(|c| c.open && !c.listen.as_ref().is_some_and(|l| !l.mic())) { return; }
+    let epoch = with(|c| { c.epoch += 1; c.epoch });
+    let s = cru_mic::listen(cru_mic::Listen::Keyboard, None, move |ev| kit::main_thread(move || on_listen(epoch, ev)), |e| kit::main_thread(move || on_event(e)));
+    with(|c| c.listen = s);
+}
+
+/// Cru's own messages on her socket (main thread).
+fn on_event(e: voice::Event) {
+    match e {
+        voice::Event::Report(v) => report(&v),
+        voice::Event::Update(v) => update_line(&v),
+        voice::Event::Screen(v) | voice::Event::GameCommand(v) | voice::Event::Kid(v) => crate::cru_screen::event(&v),
+        voice::Event::Say(t) => crate::cru_screen::event(&json!({ "type": "say", "text": t })),
+        voice::Event::Speech => { with(|c| if c.phase == "listen" || c.phase == "think" { c.speech_at = Some(Instant::now()); }); }
+        voice::Event::Settings => reload_settings(),
+        voice::Event::Speaker(_) => {}
+    }
+}
+
+/// A line said during a turn (say_now: `update`): its own message in the
+/// conversation, shown, and the server told so (sayUpdate's shown path), so
+/// the turn goes on.
+fn update_line(v: &Value) {
+    let (id, text) = (kit::s(v, "id"), kit::s(v, "speak").trim().to_string());
+    if id.is_empty() { return; }
+    if !text.is_empty() && with(|c| c.phase == "think") {
+        with(|c| c.turns.push(json!({ "speak": text, "at": crundi_webview::engine::now_ms() })));
+        render();
+    }
+    kit::call(move |api| api.post("/api/voice/update/ack", &json!({ "id": id, "how": "shown" })), |_| {});
+}
+
+/// The voice settings changed (`settings`): asked again, applied as they come.
+fn reload_settings() {
+    kit::call(|api| api.get("/api/voice/settings"), |r| if let Ok(v) = r { if v.get("ok").and_then(|o| o.as_bool()) != Some(false) { with(|c| { c.voice_usable = kit::truthy(&v["deepgramKeySet"]) && !kit::truthy(&v["deepgramLimitReached"]); c.settings = v; }); if with(|c| c.open) { render(); } } });
+}
+
+/// The unread count (`voice-unread` on the event stream; C15): read only once shown.
+pub fn set_unread(n: i64) {
+    with(|c| c.unread = n.max(0));
+    if with(|c| c.open && c.chat_view) { mark_seen(); }
+    render();
+}
+
+/// The chat view is on show: what it shows is read (markSeen). Never by opening her in voice.
+fn mark_seen() {
+    if !with(|c| std::mem::replace(&mut c.unread, 0) > 0) { return; }
+    kit::call(|api| api.post("/api/voice/seen", &json!({})), |_| {});
 }
 
 /// The top bar's mark: Cru live (the screen open, Cru listening, thinking
@@ -208,17 +369,25 @@ pub fn mark() -> (bool, i64) { with(|c| (c.open && c.phase != "ended", c.unread)
 pub fn open(report_only: bool) {
     let p = prefs();
     with(|c| {
-        c.open = true; c.report_only = report_only; c.notice.clear(); c.menu = false; c.confirm = false; c.unavailable.clear();
+        c.open = true; c.notice.clear(); c.menu = false; c.confirm = false; c.unavailable.clear();
+        if !report_only { c.news.touched(); }
         c.keyboard = p.get("keyboard").and_then(|x| x.as_bool()).unwrap_or(false);
         c.voice_off = p.get("voiceOff").and_then(|x| x.as_bool()).unwrap_or(false);
         c.chat_view = p.get("chatView").and_then(|x| x.as_bool()).unwrap_or(true);
         c.phase = if c.keyboard { "listen".into() } else { "waking".into() };
-        c.services_at = None;
+        // (the services are read with the rest, below)
+        c.services_at = Some(Instant::now());
         c.epoch += 1;
+        // Only the socket and `warm` first; the rest after `ready`, or in 1 s (5.4 step 7).
+        c.rest_at = Some(Instant::now() + Duration::from_secs(1));
+        if c.keyboard { c.given = None; }
     });
     kit::call(|api| api.post("/api/voice/warm", &json!({})), |_| {});
-    kit::call(|api| api.post("/api/voice/seen", &json!({})), |_| {});
-    with(|c| c.unread = 0);
+    // The speaker, opened at the trigger and kept while she is open (5.4 step 8).
+    let _ = speaker();
+    // With the settings last known, listening starts now; the answer below applies a change (5.4 step 4).
+    let early = with(|c| !c.keyboard && settings_let_listen(&c.settings) == Some(true));
+    if early { listen(); }
     kit::call(|api| api.get("/api/voice/settings"), |r| {
         if !with(|c| c.open) { return; }
         match r {
@@ -228,22 +397,47 @@ pub fn open(report_only: bool) {
                 let blocked = !kit::truthy(&v["anthropicKeySet"]) && kit::s(&v, "brain") != "claude-code";
                 with(|c| { c.settings = v; c.voice_usable = usable; });
                 if blocked {
-                    with(|c| { c.unavailable = "There is no Claude API key on the server yet. Add one in Settings, Voice assistant.".into(); c.phase = "ended".into(); });
+                    with(|c| { c.unavailable = "There is no Claude API key on the server yet. Add one in Settings, Voice assistant.".into(); c.phase = "ended".into(); c.listen = None; c.given = None; });
                 } else if !usable || with(|c| c.keyboard) {
                     // Keyboard mode when voice can't work here, or when the owner chose it last time on this device.
-                    with(|c| { c.keyboard = true; c.listen = None; c.phase = "listen".into(); });
-                } else if !with(|c| c.report_only) { listen(); }
+                    let had = with(|c| c.listen.as_ref().is_some_and(|l| !l.mic()));
+                    with(|c| { c.keyboard = true; if c.listen.as_ref().is_some_and(|l| l.mic()) { c.listen = None; } c.given = None; c.phase = "listen".into(); });
+                    if !had { keep_socket(); }
+                    tell_next();
+                } else if !with(|c| mic_on(c)) { listen(); }
             }
-            Ok(v) => with(|c| { c.unavailable = Some(kit::s(&v, "error")).filter(|e| !e.is_empty()).unwrap_or_else(|| "The voice assistant is not available on this server.".into()); c.phase = "ended".into(); }),
-            Err(e) => with(|c| { c.unavailable = if e.contains("Not supported") { "The voice assistant is not available on this server.".into() } else if e.is_empty() { "Could not reach the server".into() } else { e }; c.phase = "ended".into(); }),
+            Ok(v) => with(|c| { c.unavailable = Some(kit::s(&v, "error")).filter(|e| !e.is_empty()).unwrap_or_else(|| "The voice assistant is not available on this server.".into()); c.phase = "ended".into(); c.listen = None; c.given = None; }),
+            Err(e) => with(|c| { c.unavailable = if e.contains("Not supported") { "The voice assistant is not available on this server.".into() } else if e.is_empty() { "Could not reach the server".into() } else { e }; c.phase = "ended".into(); c.listen = None; c.given = None; }),
         }
         render();
     });
-    if with(|c| c.chat_view) { history(None); }
-    load_services();
-    crate::cru_screen::opened();
+    // Keyboard mode: its socket at once (the settings may make it the microphone's).
+    if with(|c| c.keyboard) { keep_socket(); }
     render();
 }
+
+/// What the settings say about listening by microphone: None when not
+/// known yet (none kept since sign-in), else whether it can (a Deepgram
+/// key under its limit, and a brain that can answer).
+fn settings_let_listen(v: &Value) -> Option<bool> {
+    if v.as_object().is_none_or(|o| o.is_empty()) || v.get("ok").and_then(|o| o.as_bool()) == Some(false) { return None; }
+    let usable = kit::truthy(&v["deepgramKeySet"]) && !kit::truthy(&v["deepgramLimitReached"]);
+    let blocked = !kit::truthy(&v["anthropicKeySet"]) && kit::s(v, "brain") != "claude-code";
+    Some(usable && !blocked)
+}
+
+/// The rest of an opening, once she listens (or after 1 s): what the chat
+/// view shows read, its history, the services, the live screen (5.4 step 7).
+fn open_rest() {
+    if !with(|c| c.open && c.rest_at.take().is_some()) { return; }
+    if with(|c| c.chat_view) { mark_seen(); history(None); }
+    load_services();
+    crate::cru_screen::opened();
+}
+
+/// The settings kept from sign-in (and from `voice-settings`), so an
+/// opening never waits for them (5.4 step 4).
+pub fn keep_settings() { reload_settings(); }
 
 /// The services, for the field's cells (a project's service running or not).
 fn load_services() {
@@ -258,6 +452,7 @@ fn load_services() {
 pub fn stop() {
     with(|c| { c.listen = None; c.phase = "ended".into(); c.interim.clear(); });
     stop_saying();
+    keep_socket();
     render();
 }
 
@@ -265,8 +460,11 @@ pub fn close() {
     // The kid screen is left only with the PIN (cru_kid::exit).
     if crate::cru_kid::on() { return; }
     crate::cru_screen::closed();
-    with(|c| { c.open = false; c.how.clear(); c.ptt = false; c.leave_at = None; c.ptt_send_at = None; c.listen = None; c.phase = "ended".into(); c.heard.clear(); c.interim.clear(); c.menu = false; c.confirm = false; c.saying.clear(); c.pending.clear(); c.epoch += 1; });
+    with(|c| { c.open = false; c.how.clear(); c.ptt = false; c.leave_at = None; c.ptt_send_at = None; c.listen = None; c.phase = "ended".into(); c.heard.clear(); c.interim.clear(); c.menu = false; c.confirm = false; c.saying.clear(); c.pending.clear(); c.epoch += 1; c.news.closed(); c.speech_at = None; c.given = None; c.rest_at = None; c.road = None; });
     stop_saying();
+    // An idle client holds no audio device: the speaker closes (5.4 step 8), the wake worker listens again.
+    with(|c| c.speaker = None);
+    crate::cru_mic::give_back();
     render();
 }
 
@@ -277,33 +475,37 @@ fn stop_saying() {
 
 /// The microphone and its socket (the chat voice's), until asleep.
 pub fn listen() {
-    let c0 = kit::get();
-    let Some(api) = c0.api else { return };
-    let base = c0.base;
+    if kit::get().api.is_none() { return; }
     let epoch = with(|c| { c.epoch += 1; c.phase = "waking".into(); c.last_voice = Some(Instant::now()); c.epoch });
-    let l = voiceio::Listen::start(move || api.fresh_access().ok().map(|t| voice::listen_url(&base, &t)), move |ev| {
-        kit::main_thread(move || on_listen(epoch, ev));
-    });
-    with(|c| c.listen = Some(l));
+    let given = with(|c| c.given.take());
+    let l = cru_mic::listen(cru_mic::Listen::Mic, given, move |ev| kit::main_thread(move || on_listen(epoch, ev)), |e| kit::main_thread(move || on_event(e)));
+    with(|c| c.listen = l);
     render();
     silence_tick(epoch);
 }
 
 fn silence_tick(epoch: u64) {
     later(Duration::from_secs(2), move || {
-        let (alive, asleep) = with(|c| (c.epoch == epoch && c.open && c.listen.is_some(), c.phase == "listen" && c.last_voice.is_some_and(|t| t.elapsed() > Duration::from_millis(SILENCE_MS))));
+        let (alive, asleep) = with(|c| (c.epoch == epoch && c.open && mic_on(c), c.phase == "listen" && c.last_voice.is_some_and(|t| t.elapsed() > Duration::from_millis(SILENCE_MS))));
         if !alive { return; }
-        if asleep { with(|c| { c.listen = None; c.phase = "ended".into(); }); render(); return; }
+        if asleep { with(|c| { c.listen = None; c.phase = "ended".into(); }); keep_socket(); render(); return; }
         silence_tick(epoch);
     });
 }
 
 fn on_listen(epoch: u64, ev: voiceio::Ev) {
     if with(|c| c.epoch != epoch) { return; }
+    // Keyboard mode's socket: no microphone, so no tone, and its end is no fault on screen.
+    let mic = with(|c| c.listen.as_ref().is_none_or(|l| l.mic()));
     match ev {
+        voiceio::Ev::Msg(voice::Msg::Ready) if !mic => { open_rest(); tell_next(); return; }
+        voiceio::Ev::Closed if !mic => { with(|c| c.listen = None); return; }
         voiceio::Ev::Msg(voice::Msg::Ready) => {
             with(|c| { if c.phase == "waking" { c.phase = "listen".into(); } c.last_voice = Some(Instant::now()); });
+            mark_time("ready");
             tone_out(false);
+            open_rest();
+            tell_next();
         }
         // A video playing: what the microphone hears is the video; only "Hey
         // Cru" alone, said loudly over it, gets Cru back (the video pauses).
@@ -312,8 +514,9 @@ fn on_listen(epoch: u64, ev: voiceio::Ev) {
             if is_calling(&t) && with(|c| c.peak_at.is_some_and(|a| a.elapsed() < Duration::from_millis(2500)) && c.peak >= 0.55) { crate::cru_screen::talk_over_video(); }
             return;
         }
-        voiceio::Ev::Msg(voice::Msg::Interim(t)) => with(|c| { c.interim = t; c.last_voice = Some(Instant::now()); }),
+        voiceio::Ev::Msg(voice::Msg::Interim(t)) => { mark_time("heard"); with(|c| { c.interim = t; c.last_voice = Some(Instant::now()); c.speech_at = Some(Instant::now()); }) }
         voiceio::Ev::Msg(voice::Msg::Utterance(t)) => {
+            mark_time("heard");
             with(|c| c.interim.clear());
             // Push to talk held: the words wait for the key to be let go.
             if with(|c| c.ptt) { with(|c| c.interim = t); } else if !t.trim().is_empty() { utter(&t, false); }
@@ -323,13 +526,13 @@ fn on_listen(epoch: u64, ev: voiceio::Ev) {
         voiceio::Ev::Msg(_) => {}
         // The level moves only the field and the mic, which are animating while it is heard
         // (cru_ui takes it each frame): no redraw of its own.
-        voiceio::Ev::Level(l) => { with(|c| {
+        voiceio::Ev::Level(l) => { mark_time("mic"); with(|c| {
             c.level = l;
             if l > 0.08 { c.last_voice = Some(Instant::now()); }
             if l >= c.peak || c.peak_at.is_none_or(|a| a.elapsed() > Duration::from_millis(2500)) { c.peak = l; c.peak_at = Some(Instant::now()); }
         }); return; }
         voiceio::Ev::Closed => with(|c| { c.listen = None; if c.phase != "ended" { c.phase = "offline".into(); } }),
-        voiceio::Ev::NoMic => with(|c| { c.listen = None; c.keyboard = true; c.phase = "listen".into(); c.notice = "The microphone is not allowed here, so it is keyboard mode. Allow the microphone for this site to talk.".into(); }),
+        voiceio::Ev::NoMic => { with(|c| { c.listen = None; c.keyboard = true; c.phase = "listen".into(); c.notice = "The microphone is not allowed here, so it is keyboard mode. Allow the microphone for this site to talk.".into(); }); keep_socket(); tell_next(); }
     }
     render();
 }
@@ -350,7 +553,7 @@ pub fn video_mute() {
 
 /// The video stopped (or "Talk to Cru"): listening again ('resume').
 pub fn video_resume() {
-    let had = with(|c| { let had = c.listen.is_some(); if let Some(l) = &c.listen { l.send(voiceio::Ctl::Resume); } if had { c.phase = "listen".into(); c.heard.clear(); c.last_voice = Some(Instant::now()); } had });
+    let had = with(|c| { let had = mic_on(c); if let Some(l) = &c.listen { l.send(voiceio::Ctl::Resume); } if had { c.phase = "listen".into(); c.heard.clear(); c.last_voice = Some(Instant::now()); } had });
     if had { tone_out(false); }
 }
 
@@ -364,13 +567,14 @@ fn speaker() -> std::sync::mpsc::Sender<voiceio::Out> {
 fn tone_out(sent: bool) { let _ = speaker().send(voiceio::Out::Tone(sent)); }
 
 /// After a reply, or with nothing to say: listening (the mic, or the keyboard), or asleep.
-fn after_phase(c: &Cru) -> String { if c.listen.is_some() || c.keyboard { "listen".into() } else { "ended".into() } }
+fn after_phase(c: &Cru) -> String { if mic_on(c) || c.keyboard { "listen".into() } else { "ended".into() } }
 
 /// Words from the owner (the web's utter): while Cru thinks they are queued
 /// and asked next; typed over Cru speaking, it stops and asks; said over it,
 /// they wait for it to finish; otherwise asked now.
 pub fn utter(text: &str, typed: bool) {
     let t = text.trim().to_string();
+    if !t.is_empty() { touched(); with(|c| { c.last_typed = typed; c.speech_at = None; }); }
     if t.is_empty() && with(|c| c.att.iter().all(|a| a.id.is_empty() && a.r#ref.is_empty())) { return; }
     let phase = with(|c| c.phase.clone());
     if phase == "speak" && typed { stop_saying(); let id = with(|c| c.say_id); said(id); }
@@ -465,23 +669,81 @@ pub fn ask(text: &str, typed: bool) {
     let wh = where_text(&host, &kit::project(), &kit::get().tab);
     let rid = format!("w{}", crundi_webview::engine::now_ms());
     let turn = with(|c| { c.turn += 1; c.turn });
-    with(|c| { c.heard = asked.clone(); c.interim.clear(); c.phase = "think".into(); c.reply.clear(); c.detail.clear(); c.question.clear(); c.notice.clear(); c.turns.push(json!({ "said": asked, "at": crundi_webview::engine::now_ms() })); });
+    with(|c| { c.heard = asked.clone(); c.interim.clear(); c.phase = "think".into(); c.reply.clear(); c.detail.clear(); c.question.clear(); c.notice.clear(); c.lost = false; c.turns.push(json!({ "said": asked, "at": crundi_webview::engine::now_ms(), "key": rid })); });
     if !typed { tone_out(true); }
     render();
     let ids: Vec<String> = ready.iter().filter(|a| !a.id.is_empty()).map(|a| a.id.clone()).collect();
     let refs: Vec<String> = ready.iter().filter(|a| !a.r#ref.is_empty()).map(|a| a.r#ref.clone()).collect();
-    let body = json!({ "text": text, "where": wh, "page": "", "locked": false, "typed": typed, "attachments": ids, "refs": refs, "requestId": rid, "sayNow": true });
+    let body = json!({ "text": text, "where": wh, "page": "", "locked": crate::pclock::on(), "typed": typed, "attachments": ids, "refs": refs, "requestId": rid, "sayNow": true });
     let mut body = body;
     body["page"] = json!(page_id());
+    with(|c| c.req = Some(Req { body, typed, turn, tries: 0, again: false, done: false }));
+    send_turn(turn);
+}
+
+/// A request that never reached an answer: the network, not the server (a gateway's 502 to 504 too).
+pub fn lost_on_way(e: &str) -> bool {
+    e == crundi_core::reach::CANNOT_REACH || ["502", "503", "504"].iter().any(|n| e == format!("HTTP {n}") || e == format!("The server answered {n}"))
+}
+
+/// Send the turn waited on (`turn`); lost on the way, asked again over
+/// NET_TRIES_MS, then said so in its place with Resend.
+fn send_turn(turn: u64) {
+    let Some(rq) = with(|c| c.req.clone().filter(|r| r.turn == turn && !r.done)) else { return };
+    with(|c| if let Some(r) = &mut c.req { r.again = true; });
+    let (body, typed) = (rq.body.clone(), rq.typed);
     kit::call(move |api| api.post("/api/voice/turn", &body), move |r| {
+        with(|c| if let Some(r) = c.req.as_mut().filter(|r| r.turn == turn) { r.again = false; });
         // Taken back meanwhile (or a newer question): not this answer's place.
-        if with(|c| c.turn != turn || c.phase != "think") { return; }
-        match r {
-            Ok(v) if v.get("ok").and_then(|o| o.as_bool()).unwrap_or(true) && v.get("error").is_none() => answered(&v, typed),
-            Ok(v) => { with(|c| { c.notice = Some(kit::s(&v, "error")).filter(|e| !e.is_empty()).unwrap_or_else(|| "Something went wrong".into()); c.phase = after_phase(c); }); render(); ask_pending(); }
-            Err(e) => { with(|c| { c.notice = if e.is_empty() { "Something went wrong".into() } else { e }; c.phase = after_phase(c); }); render(); ask_pending(); }
+        if with(|c| c.turn != turn || c.phase != "think" || c.req.as_ref().is_none_or(|r| r.done || r.turn != turn)) { return; }
+        let failed = match r {
+            Ok(v) if v.get("ok").and_then(|o| o.as_bool()).unwrap_or(true) && v.get("error").is_none() => { with(|c| if let Some(r) = &mut c.req { r.done = true; }); answered(&v, typed); return; }
+            Ok(v) => Some(kit::s(&v, "error")).filter(|e| !e.is_empty()).unwrap_or_else(|| "Something went wrong".into()),
+            Err(e) => if e.is_empty() { "Something went wrong".into() } else { e },
+        };
+        if lost_on_way(&failed) {
+            let n = with(|c| c.req.as_ref().map_or(usize::MAX, |r| r.tries));
+            if n < NET_TRIES_MS.len() {
+                with(|c| if let Some(r) = &mut c.req { r.tries = n + 1; });
+                later(Duration::from_millis(NET_TRIES_MS[n]), move || send_turn(turn));
+                return;
+            }
         }
+        let lost = lost_on_way(&failed) && !crate::cru_kid::on();
+        with(|c| {
+            if let Some(r) = &mut c.req { r.done = true; }
+            c.notice = if lost_on_way(&failed) { LOST.into() } else { failed };
+            c.lost = lost;
+            if lost { let key = c.req.as_ref().map(|r| kit::s(&r.body, "requestId")).unwrap_or_default(); if let Some(t) = c.turns.iter_mut().rev().find(|t| kit::s(t, "key") == key) { t["lost"] = json!(true); } }
+            c.phase = after_phase(c);
+        });
+        render(); ask_pending(); tell_next();
     });
+}
+
+/// Resend, on a turn that was lost: the same request, its answer in its
+/// place. Not while another turn is being answered, nor in kid mode.
+pub fn resend() {
+    if !with(|c| c.lost && c.req.as_ref().is_some_and(|r| r.done) && c.phase != "think") || crate::cru_kid::on() { return; }
+    if with(|c| c.phase == "speak") { stop_saying(); }
+    touched();
+    let turn = with(|c| {
+        c.turn += 1;
+        let key = c.req.as_ref().map(|r| kit::s(&r.body, "requestId")).unwrap_or_default();
+        let said = c.turns.iter_mut().rev().find(|t| kit::s(t, "key") == key).map(|t| { if let Some(o) = t.as_object_mut() { o.remove("lost"); } kit::s(t, "said") }).unwrap_or_default();
+        if let Some(r) = &mut c.req { r.turn = c.turn; r.tries = 0; r.done = false; r.again = false; }
+        c.lost = false; c.phase = "think".into(); c.heard = said; c.reply.clear(); c.detail.clear(); c.question.clear(); c.notice.clear();
+        c.turn
+    });
+    render();
+    send_turn(turn);
+}
+
+/// The line back (the event stream connected again): the answer waited on
+/// is asked for again, in case its response was lost (the web's resendTurn).
+pub fn resend_waiting() {
+    let turn = with(|c| c.req.as_ref().filter(|r| !r.done && !r.again && c.phase == "think" && c.turn == r.turn).map(|r| r.turn));
+    if let Some(t) = turn { send_turn(t); }
 }
 
 fn answered(v: &Value, typed: bool) {
@@ -500,6 +762,7 @@ fn answered(v: &Value, typed: bool) {
         render();
         if close_after { close(); return; }
         ask_pending();
+        tell_next();
         return;
     }
     say(&speak, close_after);
@@ -517,6 +780,7 @@ pub fn say(text: &str, close_after: bool) {
     kit::bg(move |api| {
         let mut carry: Vec<u8> = vec![];
         let r = api.post_stream("/api/voice/speak?stream=1", &json!({ "text": text }), "audio/L16", &mut |ct, xr| {
+            kit::main_thread(|| mark_time("answer"));
             let _ = out.send(voiceio::Out::Begin(id, voice::speak_rate(xr, ct)));
         }, &mut |b| {
             carry.extend_from_slice(b);
@@ -534,21 +798,21 @@ pub fn say(text: &str, close_after: bool) {
 }
 
 fn said(id: u64) {
-    let report = with(|c| {
-        if c.say_id != id || c.phase != "speak" { return None; }
+    let done = with(|c| {
+        if c.say_id != id || c.phase != "speak" { return false; }
         if let Some(l) = &c.listen { l.send(voiceio::Ctl::Said); l.send(voiceio::Ctl::Resume); }
         c.phase = after_phase(c);
         c.saying.clear();
         c.last_voice = Some(Instant::now());
-        Some(c.report_only)
+        // Opened only for messages and none waiting: she closes 8 s from now (tick), unless he does anything.
+        c.news.said(Instant::now());
+        true
     });
     render();
-    if report.is_some() { ask_pending(); }
-    // A report closes again after a moment, unless the owner talks.
-    if report == Some(true) {
-        let epoch = with(|c| c.epoch);
-        later(Duration::from_millis(REPORT_LINGER_MS), move || if with(|c| c.epoch == epoch && c.report_only) { close() });
-    }
+    if !done { return; }
+    // What he said meanwhile goes first; else the next message (afterSpeech).
+    ask_pending();
+    tell_next();
 }
 
 /// The conversation so far (newest last), or the page before [before].
@@ -580,7 +844,7 @@ pub fn expand_turns(list: Vec<Value>) -> Vec<Value> {
 
 /// The mic (tapMic): stop Cru speaking (barge in), or wake it.
 pub fn mic() {
-    with(|c| c.report_only = false);
+    touched();
     if with(|c| !c.unavailable.is_empty()) { return; }
     let phase = with(|c| c.phase.clone());
     match phase.as_str() {
@@ -590,14 +854,16 @@ pub fn mic() {
     }
 }
 
-/// A voice report (/ws voice-report): the screen opens and says it.
+/// A message for him: /ws `voice-report` while she is closed, her socket's
+/// `report` while open (5.2). Closed, she opens for it; it is told once she
+/// listens and he is not speaking, one at a time, said or shown (cru_news.rs).
 pub fn report(v: &Value) {
-    let speak = kit::s(v, "speak");
-    let media = media_of(v.get("media"));
-    if speak.is_empty() && media.is_empty() { return; }
-    if !with(|c| c.open) { open(true); }
-    with(|c| { c.reply = speak.clone(); c.detail = kit::s(v, "show"); c.turns.push(json!({ "speak": speak, "show": kit::s(v, "show"), "media": media, "at": crundi_webview::engine::now_ms() })); });
-    if !speak.is_empty() { say(&speak, false); } else { render(); }
+    let mut item = cru_news::Item::from(v);
+    item.media = media_of(v.get("media"));
+    if item.say.is_empty() && item.show.is_empty() && item.media.is_empty() { return; }
+    let s = news_now();
+    let outs = with(|c| c.news.arrive(item, &s));
+    for o in outs { act(o); }
 }
 
 /// A reply's media as it came (a turn, a report, the history): only objects
@@ -612,8 +878,9 @@ pub fn menu_toggle() { with(|c| c.menu = !c.menu); render(); }
 
 pub fn menu_pick(id: &str) {
     with(|c| c.menu = false);
+    touched();
     match id {
-        "chat-view" => { with(|c| c.chat_view = !c.chat_view); save_prefs(); if with(|c| c.chat_view) { history(None); with(|c| c.unread = 0); } }
+        "chat-view" => { with(|c| c.chat_view = !c.chat_view); save_prefs(); if with(|c| c.chat_view) { history(None); mark_seen(); } }
         "voice-view" => { with(|c| c.chat_view = false); save_prefs(); }
         "voice-off" => { with(|c| c.voice_off = !c.voice_off); save_prefs(); if with(|c| c.voice_off && c.phase == "speak") { stop_saying(); let id = with(|c| c.say_id); said(id); } }
         "compact" => with(|c| c.confirm = !c.confirm),
@@ -644,7 +911,7 @@ pub fn kid_keyboard(on: bool) {
     if !on && !with(|c| c.voice_usable) { voice_refused(); return; }
     crate::cru_kid::with(|k| k.muted = false);
     with(|c| { c.keyboard = on; c.listen = None; if c.unavailable.is_empty() { c.phase = "listen".into(); } c.interim.clear(); });
-    if !on && with(|c| c.open && c.unavailable.is_empty()) { listen(); }
+    if !on && with(|c| c.open && c.unavailable.is_empty()) { listen(); } else { keep_socket(); }
     render();
 }
 
@@ -664,14 +931,18 @@ pub fn open_by_voice() {
     }
     with(|c| c.keyboard = false);
     save_prefs();
+    road_start("hey-cru");
+    // The wake worker's device, still running, with what was said right after (5.4 step 2).
+    with(|c| c.given = crate::cru_mic::take_from_wake(true));
     open(false);
 }
 
 pub fn set_keyboard(on: bool) {
     if !on && !with(|c| c.voice_usable) { voice_refused(); return; }
+    touched();
     with(|c| { c.keyboard = on; c.listen = None; if on { if c.unavailable.is_empty() { c.phase = "listen".into(); } c.interim.clear(); } });
     save_prefs();
-    if !on && with(|c| c.open && c.unavailable.is_empty()) { listen(); }
+    if !on && with(|c| c.open && c.unavailable.is_empty()) { listen(); } else { keep_socket(); tell_next(); }
     render();
 }
 
@@ -828,13 +1099,14 @@ pub fn cells() -> Vec<Cell> {
 
 /// The chat view's messages, oldest first: (mine, text, show, at ms, media).
 /// A reply with only media is a message too (its media under no bubble).
-pub fn turns() -> Vec<(bool, String, String, f64, Vec<Value>)> {
+/// `lost`: his message got no answer (Resend under it).
+pub fn turns() -> Vec<(bool, String, String, f64, Vec<Value>, bool)> {
     with(|c| c.turns.iter().flat_map(|t| {
         let mut v = vec![];
         let at = kit::n(t, "at");
-        if !kit::s(t, "said").is_empty() { v.push((true, kit::s(t, "said"), String::new(), at, vec![])); }
+        if !kit::s(t, "said").is_empty() { v.push((true, kit::s(t, "said"), String::new(), at, vec![], kit::truthy(t.get("lost").unwrap_or(&Value::Null)))); }
         let (sp, sh, mm) = (kit::s(t, "speak"), kit::s(t, "show"), media_of(t.get("media")));
-        if !sp.is_empty() || !sh.is_empty() || !mm.is_empty() { v.push((false, sp, sh, at, mm)); }
+        if !sp.is_empty() || !sh.is_empty() || !mm.is_empty() { v.push((false, sp, sh, at, mm, false)); }
         v
     }).collect())
 }
@@ -871,7 +1143,7 @@ pub fn props() -> Value {
     let leg: Vec<String> = legend(None).into_iter().map(|(_, s)| s).collect();
     with(|c| json!({
         "open": c.open, "phase": c.phase, "heard": c.heard, "interim": c.interim, "reply": c.reply, "notice": c.notice, "keyboard": c.keyboard, "turns": c.turns.len(),
-        "unavailable": c.unavailable, "listening": c.listen.is_some(), "chatView": c.chat_view, "menu": c.menu, "confirm": c.confirm, "voiceOff": c.voice_off,
+        "unavailable": c.unavailable, "listening": mic_on(c), "lost": c.lost, "roads": c.roads, "socket": c.listen.as_ref().map(|l| if l.mic() { "mic" } else { "keyboard" }), "newsWaiting": c.news.waiting(), "reportOnly": c.news.report_only(), "chatView": c.chat_view, "menu": c.menu, "confirm": c.confirm, "voiceOff": c.voice_off,
         "how": c.how, "ptt": c.ptt, "tone": tone(&c.phase, un), "word": status_word(&c.phase, un), "legend": leg, "attachments": c.att.len(), "refs": c.att.iter().filter(|a| !a.r#ref.is_empty()).map(|a| a.r#ref.clone()).collect::<Vec<_>>(), "page": page_id(), "ui": c.ui, "lastAck": c.last_ack, "pending": c.pending, "queued": queued(c), "hearing": hearing(c), "canCancel": can_cancel(c),
     }))
 }

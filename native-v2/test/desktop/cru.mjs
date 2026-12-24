@@ -374,4 +374,41 @@ export async function run(T, t) {
   await T.until('…off needs a Deepgram key here: it says so and stays', (p) => C(p).keyboard && /Deepgram key/.test(C(p).notice));
   await T.key('Escape');
   await T.until('Esc closes it', (p) => !C(p).open);
+  // Messages while she is closed, and while busy (redesign-8-3.md 5.2): one at a time, once.
+  // She tells one only while she listens (the web's canTell): a brain for her here (the test
+  // server's Claude stub), so she is not Unavailable. (The turn count is not checked: her
+  // history comes back from the server, which never saw these driver-made messages.)
+  {
+    const brief = (p) => { const c = C(p || {}); return { open: c.open, phase: c.phase, reply: c.reply, reportOnly: c.reportOnly, socket: c.socket, waiting: c.newsWaiting, unavailable: c.unavailable }; };
+    await T.api.http('POST', '/api/voice/settings', { brain: 'claude-code' });
+    await t.sleep(1000);
+    await T.act('cru-report', JSON.stringify({ speak: 'The build finished.', show: 'All 12 steps passed.' }));
+    let q = await T.until('a message while closed: she opens for it, on her one socket, and shows it (keyboard mode: not said)', (p) => C(p).open && C(p).reportOnly && C(p).reply === 'The build finished.' && C(p).socket === 'keyboard' && C(p).phase === 'listen' && C(p).newsWaiting === 0, 8000);
+    if (!q) console.log('  state:', JSON.stringify(brief(await T.state())));
+    const opened = Date.now();
+    q = await T.until('…nobody answered: she closes after 8 s', (p) => !C(p).open, 15000);
+    t.check('…not before', q && Date.now() - opened >= 7000, Date.now() - opened);
+    if (!q) console.log('  state:', JSON.stringify(brief(await T.state())));
+    await T.act('cru-report', JSON.stringify({ speak: 'One.' }));
+    await T.until('another opens her', (p) => C(p).open && C(p).reply === 'One.', 8000);
+    await T.act('cru-mic');
+    q = await T.until('…anything he does makes it an ordinary opening', (p) => C(p).open && !C(p).reportOnly, 4000);
+    await T.act('cru-state', 'think');
+    await T.act('cru-report', JSON.stringify({ speak: 'Two.' }));
+    await T.act('cru-report', JSON.stringify({ speak: 'Three.' }));
+    await t.sleep(600);
+    q = await T.state();
+    t.check('…while she thinks, they wait', C(q).newsWaiting === 2 && C(q).reply === 'One.', brief(q));
+    // In order, each once: "Two." is shown on its way to "Three.".
+    const seen = [];
+    await T.act('cru-state', 'listen');
+    for (let i = 0; i < 40 && C(q).newsWaiting !== 0; i++) { q = await T.state(); if (seen[seen.length - 1] !== C(q).reply) seen.push(C(q).reply); await t.sleep(25); }
+    q = await T.until('…then one at a time, in order', (p) => C(p).newsWaiting === 0 && C(p).reply === 'Three.', 6000);
+    t.check('…each once', !seen.slice(1).includes('One.') && seen.filter((s) => s === 'Three.').length <= 1, seen);
+    await t.sleep(9000);
+    t.check('…an ordinary opening does not close by itself', C(await T.state()).open);
+    await T.key('Escape');
+    await T.until('Esc closes it', (p) => !C(p).open);
+    await T.api.http('POST', '/api/voice/settings', { brain: 'api' });
+  }
 }
