@@ -7,6 +7,8 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
+# Media's and the widgets' player (media/player.rs): sound files made into samples.
+symphonia = { version = "0.5.5", default-features = false, features = ["mp3", "ogg", "vorbis", "isomp4", "aac", "flac"] }
 gpui.workspace = true
 gpui-component.workspace = true
 serde_json.workspace = true

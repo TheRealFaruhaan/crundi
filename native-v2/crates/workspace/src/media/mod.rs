@@ -12,15 +12,19 @@
 //! - pics.rs: the small pictures, asked for as they come into view.
 //! - upload.rs: the queue of files, each with its place.
 //! - go.rs: to the card or the idea a thing is on.
+//! - player.rs: the client's one player (the widgets' sounds play through it too).
+//! - card.rs: a sound in the viewer, as the web's sound card.
 //!
 //! The server's "media" event reads the lists on the screen again; one that
 //! is out of sight is read when it is seen.
 
 mod bar;
+pub mod card;
 pub mod dialog;
 mod go;
 mod grid;
 mod pics;
+pub mod player;
 mod store;
 mod strip;
 mod upload;
@@ -99,6 +103,7 @@ pub fn ensure(window: &mut Window, cx: &mut App) -> Entity<MediaView> {
 pub fn init(cx: &mut App) {
     viewer::init(cx);
     viewer::set_page_host(cx, crate::frames::page);
+    viewer::set_sound_host(cx, sound_card, |cx| { if let Some(c) = cx.try_global::<Playing>().and_then(|p| p.0.clone()) { cx.set_global(Playing(None)); c.1.update(cx, |c, _| c.stop()); } });
     crundi_shell::register(cx, crundi_shell::Area::new("media")
         .on_batch(|_, batch, cx| {
             let back = batch.iter().any(|e| matches!(e, Event::Connected(true)));
@@ -110,10 +115,45 @@ pub fn init(cx: &mut App) {
         .state(|_, _, cx| state(cx)));
 }
 
+/// The card of the sound the viewer shows, by its item's key.
+struct Playing(Option<(SharedString, Entity<card::SoundCard>)>);
+impl Global for Playing {}
+
+/// What this PC's player can read (player.rs `decode`); anything else, or
+/// what turns out not to be (an Ogg of Opus), is shown as its page.
+const PLAYS: [&str; 9] = ["mp3", "ogg", "oga", "m4a", "mp4", "aac", "flac", "wav", "wave"];
+
+/// A sound in the viewer: its card, or its page when this PC cannot play
+/// it, or neither without the browser host (then Download).
+fn sound_card(it: &viewer::Item, _: &mut Window, cx: &mut App) -> viewer::Sounded {
+    let page = |cx: &App| if crate::frames::live(cx) { viewer::Sounded::Page } else { viewer::Sounded::Cannot };
+    let Some(id) = it.key.strip_prefix("media-").filter(|_| PLAYS.contains(&it.ext.to_lowercase().as_str())) else { return page(cx) };
+    let had = cx.try_global::<Playing>().and_then(|p| p.0.clone()).filter(|(k, _)| *k == it.key).map(|p| p.1);
+    let c = match had {
+        Some(c) => c,
+        None => {
+            let (key, name, path) = (it.key.clone(), it.name.clone(), raw_path(id));
+            let again: Rc<dyn Fn(&mut App)> = Rc::new(|cx| if let Some(v) = viewer::viewer(cx) { v.update(cx, |_, cx| cx.notify()); });
+            let c = cx.new(|cx| card::SoundCard::new(key.clone(), name, path, again, cx));
+            if let Some(old) = cx.try_global::<Playing>().and_then(|p| p.0.clone()) { old.1.update(cx, |o, _| o.stop()); }
+            cx.set_global(Playing(Some((key, c.clone()))));
+            c
+        }
+    };
+    if c.read(cx).cannot { return page(cx); }
+    viewer::Sounded::Card(c.into_any_element())
+}
+
 /// The driver's own actions ("media:<name>"): the viewer's buttons, files dropped, "…".
 fn test_ui(name: &str, a: &[String], window: &mut Window, cx: &mut App) -> Option<Value> {
     let ok = |on: bool| Some(json!({ "ok": on }));
     if let Some(op) = name.strip_prefix("viewer-") { return ok(viewer::act(op, window, cx)); }
+    // The sound card's: "sound-play", "-pause", "-mute", "-seek <seconds>".
+    if let Some(op) = name.strip_prefix("sound-") {
+        let Some(c) = cx.try_global::<Playing>().and_then(|p| p.0.clone()) else { return ok(false) };
+        let sec = a.first().and_then(|v| v.parse::<f64>().ok());
+        return ok(c.1.update(cx, |c, cx| c.act(op, sec, cx)));
+    }
     // The dialog's when one is open, else the tab's.
     let at = || dialog::view(cx).or_else(|| view(cx));
     match name {
@@ -141,10 +181,11 @@ fn state(cx: &App) -> Value {
     let of = |m: Entity<MediaView>| {
         let m = m.read(cx);
         let up = m.up.read(cx);
-        json!({ "uploading": up.q.words(), "failed": m.fails(up).map(Fails::words).collect::<Vec<_>>(), "drop": m.drop_words(cx), "seen": m.seen.now(), "project": m.project, "all": m.all(),
+        json!({ "uploading": up.q.words(|p| m.where_words(p, cx)), "failed": m.fails(up).map(Fails::words).collect::<Vec<_>>(), "drop": m.drop_words(cx), "seen": m.seen.now(), "project": m.project, "all": m.all(),
             "more": m.more_rows(true).iter().map(|r| r.label.to_string()).collect::<Vec<_>>() })
     };
-    json!({ "mediaArea": { "viewer": viewer::props(cx), "tab": view(cx).map(of), "dialog": dialog::view(cx).map(of) } })
+    let sound = cx.try_global::<Playing>().and_then(|p| p.0.as_ref().map(|c| c.1.read(cx).props()));
+    json!({ "mediaArea": { "viewer": viewer::props(cx), "sound": sound, "tab": view(cx).map(of), "dialog": dialog::view(cx).map(of) } })
 }
 
 /// An item as the viewer takes it. `leave` runs before it goes to its card or idea.

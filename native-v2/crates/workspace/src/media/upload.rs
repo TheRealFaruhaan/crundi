@@ -8,11 +8,9 @@ use super::*;
 use crundi_core::api::ApiError;
 use std::{collections::VecDeque, path::PathBuf};
 
-/// Where files go: a project ("" for none), what they are linked to, and the
-/// words after "Uploading 2 of 5" (" to Atlas, the open project").
-#[derive(Clone, Default, Debug)]
-pub struct Place { pub project: String, pub link: Option<Value>, pub words: String }
-impl PartialEq for Place { fn eq(&self, o: &Self) -> bool { self.project == o.project && self.link == o.link } }
+/// Where files go: a project ("" for none), and what they are linked to.
+#[derive(Clone, Default, Debug, PartialEq)]
+pub struct Place { pub project: String, pub link: Option<Value> }
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Job { pub path: PathBuf, pub to: Place }
@@ -56,8 +54,9 @@ impl Queue {
     /// Everything still waiting goes (signed out).
     pub fn stop(&mut self) { let fails = std::mem::take(&mut self.fails); *self = Queue { fails, ..Default::default() }; }
 
-    /// "Uploading 2 of 5 to Atlas, the open project".
-    pub fn words(&self) -> Option<String> { self.now.as_ref().map(|j| format!("Uploading {} of {}{}", self.at, self.at + self.wait.len(), j.to.words)) }
+    /// "Uploading 2 of 5 to Atlas, the open project": where it goes in words
+    /// as it is now (`place`: the open project may have changed since).
+    pub fn words(&self, place: impl Fn(&Place) -> String) -> Option<String> { self.now.as_ref().map(|j| format!("Uploading {} of {}{}", self.at, self.at + self.wait.len(), place(&j.to))) }
 
     /// Said by place: what failed there before and was not tried again is in it.
     pub fn failed(&mut self, to: Place, files: Vec<(PathBuf, String)>) {
@@ -143,22 +142,27 @@ impl Uploads {
 
 impl MediaView {
     /// Where an upload goes now: the card or idea shown alone, else the open project.
-    pub(super) fn place(&self, cx: &App) -> Place {
-        if self.target.is_some() { return Place { project: self.upload_project.clone().unwrap_or_default(), link: self.upload_link.clone(), words: String::new() }; }
-        Place { project: self.project.clone(), link: None, words: self.place_words(cx) }
+    pub(super) fn place(&self, _cx: &App) -> Place {
+        if self.target.is_some() { return Place { project: self.upload_project.clone().unwrap_or_default(), link: self.upload_link.clone() }; }
+        Place { project: self.project.clone(), link: None }
     }
 
-    /// " to Atlas, the open project" while all projects are shown.
-    pub(super) fn place_words(&self, cx: &App) -> String {
-        // (The web's whereWords: said when the list shows every project, or
-        // when the upload goes to a project other than the open one.)
+    /// Where an upload would go now, in words (the Upload button's tip, a drop's line).
+    pub(super) fn place_words(&self, cx: &App) -> String { self.where_words(&self.place(cx), cx) }
+
+    /// Where `to` is, in words, as this view is now: " to Harbour" while
+    /// another project is open, " to Atlas, the open project" while all are shown.
+    pub(super) fn where_words(&self, to: &Place, cx: &App) -> String {
+        // (The web's whereWords, asked each time the line is drawn: said when
+        // the list shows every project, or when the upload goes to a project
+        // other than the open one.)
         if self.target.is_some() { return String::new(); }
-        let here = self.project == crundi_shell::project(cx);
+        let here = to.project == crundi_shell::project(cx);
         if here && !self.all() { return String::new(); }
-        if self.project.is_empty() { return ", in no project".into(); }
+        if to.project.is_empty() { return ", in no project".into(); }
         let st = crundi_shell::stores(cx);
         let p = st.projects.read(cx);
-        let name = p.list.iter().find(|p| p.alias == self.project).map(|p| p.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| self.project.clone());
+        let name = p.list.iter().find(|p| p.alias == to.project).map(|p| p.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| to.project.clone());
         place_words_of(&name, here)
     }
 
@@ -179,7 +183,7 @@ impl MediaView {
     pub(super) fn notices(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let up = self.up.read(cx);
         let mut out = vec![];
-        if let Some(t) = up.q.words() { out.push(w::notice("media-uploading", w::Tone::Info, t).icon(Ico::Upload).into_any_element()); }
+        if let Some(t) = up.q.words(|p| self.where_words(p, cx)) { out.push(w::notice("media-uploading", w::Tone::Info, t).icon(Ico::Upload).into_any_element()); }
         for (i, f) in self.fails(up).enumerate() {
             let (u1, u2, t1, t2) = (self.up.clone(), self.up.clone(), f.to.clone(), f.to.clone());
             out.push(w::notice(("media-failed", i), w::Tone::Bad, f.words())
@@ -211,7 +215,9 @@ mod tests {
     use super::*;
     use core::prelude::v1::test;
 
-    fn to(project: &str, words: &str) -> Place { Place { project: project.into(), link: None, words: words.into() } }
+    fn to(project: &str) -> Place { Place { project: project.into(), link: None } }
+    /// As a view on "one" says it (all projects shown, "two" another's).
+    fn said(p: &Place) -> String { if p.project == "one" { " to One, the open project".into() } else { String::new() } }
     fn paths(n: &[&str]) -> Vec<PathBuf> { n.iter().map(|n| PathBuf::from(format!("/x/{n}"))).collect() }
     /// The next one's name and the lot that ended.
     fn next(q: &mut Queue) -> (String, Option<(usize, usize, String)>) {
@@ -228,29 +234,29 @@ mod tests {
 
     #[test]
     fn files_go_one_by_one_by_place() {
-        let (one, two) = (to("one", " to One, the open project"), to("two", ""));
+        let (one, two) = (to("one"), to("two"));
         let mut q = Queue::default();
         q.add(paths(&["a", "b"]), &one);
-        assert_eq!((next(&mut q), q.words().unwrap()), (("a".into(), None), "Uploading 1 of 2 to One, the open project".into()));
+        assert_eq!((next(&mut q), q.words(said).unwrap()), (("a".into(), None), "Uploading 1 of 2 to One, the open project".into()));
         // More are chosen while the first is on its way, for another place: the count goes on.
         q.add(paths(&["c"]), &two);
-        assert_eq!(q.words().unwrap(), "Uploading 1 of 3 to One, the open project");
+        assert_eq!(q.words(said).unwrap(), "Uploading 1 of 3 to One, the open project");
         q.ended(Ok(()));
-        assert_eq!((next(&mut q), q.words().unwrap()), (("b".into(), None), "Uploading 2 of 3 to One, the open project".into()));
+        assert_eq!((next(&mut q), q.words(said).unwrap()), (("b".into(), None), "Uploading 2 of 3 to One, the open project".into()));
         q.ended(Err("Too large".into()));
         // The first place's are through: said before the second's starts.
-        assert_eq!((next(&mut q), q.words().unwrap()), (("c".into(), Some((1, 1, "one".into()))), "Uploading 3 of 3".into()));
+        assert_eq!((next(&mut q), q.words(said).unwrap()), (("c".into(), Some((1, 1, "one".into()))), "Uploading 3 of 3".into()));
         q.ended(Ok(()));
-        assert_eq!((next(&mut q), q.words(), q.busy()), (("".into(), Some((1, 0, "two".into()))), None, false));
+        assert_eq!((next(&mut q), q.words(said), q.busy()), (("".into(), Some((1, 0, "two".into()))), None, false));
         // A new lot counts from one.
         q.add(paths(&["d"]), &two);
         next(&mut q);
-        assert_eq!(q.words().unwrap(), "Uploading 1 of 1");
+        assert_eq!(q.words(said).unwrap(), "Uploading 1 of 1");
     }
 
     #[test]
     fn what_failed_is_one_alert_a_place_and_goes_back_there() {
-        let (one, two) = (to("one", ""), to("two", ""));
+        let (one, two) = (to("one"), to("two"));
         let f = |n: &str, e: &str| (PathBuf::from(format!("/x/{n}")), e.to_string());
         let mut q = Queue::default();
         q.failed(one.clone(), vec![f("a", "Too large")]);
@@ -259,7 +265,7 @@ mod tests {
         q.failed(one.clone(), vec![f("c", "No")]);
         assert_eq!(q.fails.iter().map(Fails::words).collect::<Vec<_>>(), ["Could not upload 2 files: a, Too large", "Could not upload b: No"]);
         q.retry(&one);
-        assert_eq!((next(&mut q).0, q.words().unwrap(), q.fails.len()), ("a".into(), "Uploading 1 of 2".into(), 1));
+        assert_eq!((next(&mut q).0, q.words(|_| String::new()).unwrap(), q.fails.len()), ("a".into(), "Uploading 1 of 2".into(), 1));
         q.drop_fails(&two);
         assert!(q.fails.is_empty());
         q.ended(Ok(()));
