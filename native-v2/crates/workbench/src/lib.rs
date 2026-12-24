@@ -41,7 +41,7 @@ pub mod parked;
 pub mod pull;
 
 pub use add_menu::{set_open as set_add_menu, toggle as toggle_add_menu};
-pub use extra::{register_head, ExtraFn, HeadAction, HeadButton, HeadExtra, HeadTag, KindHead, MoreFn, SizeFn, TextSize};
+pub use extra::{head_anchor, register_head, ExtraFn, HeadAction, HeadButton, HeadCount, HeadExtra, HeadPc, HeadTag, KindHead, MoreFn, SizeFn, TextSize, WatchFn};
 pub use head::{folds, state_word, Folds, Frame, HeadAct, HeadInfo, Host, PaneHead};
 
 use crundi_core::{mosaic::{Dir, Dropped, LeafRect, Moved, Mosaic}, store};

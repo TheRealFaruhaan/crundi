@@ -119,6 +119,8 @@ pub struct Form {
     pub more: usize,
     /// The action's label ("" reads "Save" for a form, "OK" for a question).
     pub ok: SharedString,
+    /// An icon before the action's label (the web's DS.form `icon`).
+    pub ok_icon: Option<crundi_theme::IconName>,
     pub danger: bool,
     /// Cancel's label ("" reads "Cancel"; `leave` says "Stay").
     pub cancel: SharedString,

@@ -232,8 +232,8 @@ impl Render for Gallery {
             .border_r_1().border_color(T::line()).overflow_y_scroll()
             .child(div().px(T::S_2).pb(T::S_2).text_size(T::TX_META).font_weight(T::W_500).text_color(T::t3()).child("Components"))
             .children(sections().enumerate().map(|(i, (_, title, _))| {
-                w::row(("gallery-sec", i), None, *title, "", "", i == self.section, true)
-                    .cursor_pointer().on_click(cx.listener(move |g, _: &ClickEvent, _, cx| { g.section = i; cx.notify(); }))
+                w::pressable_row(("gallery-sec", i), None, *title, "", "", i == self.section, true)
+                    .on_click(cx.listener(move |g, _: &ClickEvent, _, cx| { g.section = i; cx.notify(); }))
             }));
         let (key, title, _) = *section(self.section);
         let body = self.section_body(key, title, window, cx);
@@ -627,7 +627,7 @@ impl Gallery {
         // A radio group with second lines, a check (BD6: the drawer's Clear data).
         let clear = move |_: &ClickEvent, wn: &mut Window, cx: &mut App| {
             let s = s4.clone();
-            let f = w::Form { title: "Clear browsing data".into(), ok: "Clear".into(), danger: true,
+            let f = w::Form { title: "Clear browsing data".into(), ok: "Clear".into(), ok_icon: Some(w::IconName::Trash), danger: true,
                 fields: vec![
                     w::FormField::radio("what", "What", "site", &[("site", "Only this site", "harbour.local: its cookies, storage and cache"), ("all", "Every site", "Everything the browser kept, on this PC")]),
                     w::FormField::check("history", "Clear the history too", false).desc("The pages you opened, from every site."),
@@ -706,7 +706,7 @@ fn model_rows() -> Vec<MenuRow> {
         MenuRow::item("opus", "Opus 5.5").desc("For complex work and everyday tasks").on(true),
         MenuRow::item("sonnet", "Sonnet 5.5").desc("Fast, for most tasks"),
         MenuRow::item("haiku", "Haiku 5.5").desc("The fastest, for quick answers"),
-        MenuRow::note("A change applies from the next message."),
+        MenuRow::note_words(w::words("This chat holds ").mono("41.2k").text(" of ").mono("200k").text(" tokens. A change applies from the next message.")),
     ]
 }
 

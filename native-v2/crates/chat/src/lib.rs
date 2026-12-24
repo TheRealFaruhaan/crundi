@@ -236,6 +236,26 @@ pub fn init(cx: &mut App) {
                 if let Some(s) = find(cx, &id) { s.update(cx, |s, cx| s.stop(cx)); }
                 Some(json!({ "ok": true }))
             }
+            // The focused chat's header (8.1): what a count, the PC chip or a
+            // "…" row of its own does ("chat-agents", "chat-icon", "chat-stop"…).
+            "chat-head" => {
+                let id = focused_chat(cx);
+                if id.is_empty() { return Some(json!({ "ok": false, "error": "no chat" })); }
+                head::act(&id, &args.first().cloned().unwrap_or_default(), window, cx);
+                Some(json!({ "ok": true }))
+            }
+            // The icon picker open: type in its search, pick an icon ("" No icon), close.
+            "chat-icon-search" => {
+                let q = args.first().cloned().unwrap_or_default();
+                let k = head::pops(cx).read(cx).picker.as_ref().map(|k| k.query.clone());
+                match k { Some(k) => { k.update(cx, |s, cx| s.set_value(q, window, cx)); Some(json!({ "ok": true })) } None => Some(json!({ "ok": false, "error": "no picker" })) }
+            }
+            "chat-icon-pick" => {
+                let n = args.first().cloned().unwrap_or_default();
+                head::pops(cx).update(cx, |p, cx| icons::pick(p, &n, window, cx));
+                Some(json!({ "ok": true }))
+            }
+            "chat-pop-close" => { head::pops(cx).update(cx, |p, cx| p.close(cx)); Some(json!({ "ok": true })) }
             // A new chat in the project (a new conversation, as UI Mode's
             // "New conversation"); its pane is placed and focused.
             "new-chat" => {
@@ -303,6 +323,6 @@ pub fn init(cx: &mut App) {
             let comp = cx.try_global::<Chats>().and_then(|c| c.panes.get(&id)).map(|p| p.composer.read(cx).state(cx)).unwrap_or(Value::Null);
             // Every chat store held (the kept projects' too, 7.2): shown or only following, its rows and batches.
             let held: Vec<Value> = cx.try_global::<Chats>().map(|c| c.stores.iter().map(|(i, s)| { let s = s.read(cx); json!({ "id": i, "shown": s.shown(), "rows": s.rows.len(), "batches": s.batches }) }).collect()).unwrap_or_default();
-            json!({ "chatStores": held, "composer": comp, "chat": id, "entries": entries, "rows": rows, "chatState": st, "chats": chats, "batches": batches, "spliced": spliced, "head": head, "logFollowing": following })
+            json!({ "chatStores": held, "composer": comp, "chat": id, "entries": entries, "rows": rows, "chatState": st, "chats": chats, "batches": batches, "spliced": spliced, "head": head, "logFollowing": following, "headPop": head::pops_props(cx) })
         }));
 }

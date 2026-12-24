@@ -98,7 +98,7 @@ pub fn go(store: &Entity<ChatStore>, window: &mut Window, cx: &mut App) {
     }
     let collaborator = crundi_shell::stores(cx).projects.read(cx).collaborator();
     match wt.kind.as_str() {
-        "task" => { if let Some(log) = &log { log.update(cx, |v, cx| super::agents::show_list(v, true, cx)); } }
+        "task" => crate::head::open_agents(&id, true, None, Some(window), cx),
         "limit" => crundi_shell::usage_dlg::open(window, cx),
         "pc" => show_tab(cx, "workers"),
         "factory" if !target_s(&wt, "runId").is_empty() && !collaborator => {

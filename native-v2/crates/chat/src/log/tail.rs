@@ -226,10 +226,9 @@ impl LogView {
     }
 
     /// The list's room under its last row this frame: the band over the
-    /// foot, the agents' dock, and the activity row's when its own view
-    /// draws it at the foot.
+    /// foot, and the activity row's when its own view draws it at the foot.
     pub(crate) fn foot_room(&self, cx: &App) -> Pixels {
-        let room = super::band::room(self) + super::agents::room(self);
+        let room = super::band::room(self);
         if self.activity(cx) == Some(true) { room + super::activity::height(self.fs()) } else { room }
     }
 

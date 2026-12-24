@@ -15,7 +15,7 @@
 //! Drawn by `ask_layer(cx)`, a view a host renders once (anywhere: it draws
 //! over the whole window). The operations tab renders it until the shell does.
 
-use crate::{button, danger, input, primary, InputState};
+use crate::{button, input, primary, InputState};
 use crate::form::FieldKind;
 use crundi_theme::{IconName, T};
 use gpui::{prelude::FluentBuilder as _, *};
@@ -29,6 +29,8 @@ pub struct Ask {
     pub message: SharedString,
     /// The OK button's label ("" reads "OK").
     pub ok: SharedString,
+    /// An icon before the OK button's label (Remove, Delete, Publish, Register: the web's DS.ask `icon`).
+    pub ok_icon: Option<IconName>,
     pub danger: bool,
     /// A prompt: its text box's starting value (None: a confirm).
     pub prompt: Option<String>,
@@ -261,7 +263,7 @@ fn open_with(window: &mut Window, cx: &mut App, a: Ask, buttons: Option<Buttons>
 pub fn form(window: &mut Window, cx: &mut App, f: crate::form::Form, submit: impl Fn(Vec<(String, String)>, crate::form::FormReply, &mut Window, &mut App) + 'static, gone: impl Fn(bool, &mut Window, &mut App) + 'static) {
     let has_fields = !f.fields.is_empty();
     let ok = if !f.ok.is_empty() { f.ok.clone() } else if has_fields { "Save".into() } else { "OK".into() };
-    let a = Ask { title: f.title.clone(), ok, danger: f.danger, ..Default::default() };
+    let a = Ask { title: f.title.clone(), ok, ok_icon: f.ok_icon, danger: f.danger, ..Default::default() };
     let fields = f.fields.iter().map(|ff| {
         let (v, ph) = (ff.value.clone(), ff.placeholder.clone());
         let kind = ff.kind.clone();
@@ -432,7 +434,7 @@ pub fn ask_props(cx: &App) -> Value {
     let Some(h) = cx.try_global::<Handle>() else { return Value::Null };
     let Some(p) = h.0.read(cx).pending.as_ref() else { return Value::Null };
     let a = &p.a;
-    let mut v = json!({ "title": a.title.to_string(), "message": a.message.to_string(), "ok": if a.ok.is_empty() { "OK".to_string() } else { a.ok.to_string() },
+    let mut v = json!({ "title": a.title.to_string(), "message": a.message.to_string(), "ok": if a.ok.is_empty() { "OK".to_string() } else { a.ok.to_string() }, "okIcon": a.ok_icon.is_some(),
         "danger": a.danger, "prompt": a.prompt.is_some(), "value": p.input.as_ref().map(|i| i.read(cx).value().to_string()).unwrap_or_default(),
         "cancel": if p.x.cancel.is_empty() { "Cancel".to_string() } else { p.x.cancel.to_string() },
         "focus": if p.foc == 0 { "cancel" } else { "ok" }, "busy": p.x.busy, "alert": p.x.alert.as_ref().map(|s| s.to_string()),
@@ -585,7 +587,7 @@ fn draw(p: &Pending, top: bool, window: &Window, cx: &App) -> AnyElement {
     // Off while a required field is empty or a refusal stands (DS › Form).
     let off = blocked(&x.fields, cx);
     let ok_btn = if busy { crate::busy("ask-ok", ok_label, kind, crate::Ctl::Normal) }
-        else { crate::disabled(ring(if p.a.danger { danger("ask-ok", ok_label) } else { primary("ask-ok", ok_label) }, p.ring && p.foc == 1 && p.yes.is_focused(window)).track_focus(&p.yes).on_click(|_, w, cx| { ask_answer(true, None, w, cx); }), off) };
+        else { crate::disabled(ring(crate::sized(crate::look(gpui_component::button::Button::new("ask-ok"), kind), Some(ok_label), p.a.ok_icon, false, crate::Ctl::Normal), p.ring && p.foc == 1 && p.yes.is_focused(window)).track_focus(&p.yes).on_click(|_, w, cx| { ask_answer(true, None, w, cx); }), off) };
     let cancel = crate::disabled(ring(button("ask-cancel", cancel_label), p.ring && p.foc == 0 && p.no.is_focused(window)).track_focus(&p.no).on_click(|_, w, cx| { ask_answer(false, None, w, cx); }), busy);
     let mut body = div().flex().flex_col().gap(T::S_3).px(T::S_3).py(T::S_1)
         .when_some(x.alert.clone(), |d, a| d.child(crate::form::alert_line(a)))
@@ -703,6 +705,7 @@ impl Render for AskLayer {
 mod tests {
     use super::{ask, ask_answer, ask_confirm, ask_layer, ask_props, foot_key, form, layer, menu_at, menu_props, Ask, MenuEntry};
     use crate::form::FieldKind;
+    use crundi_theme::IconName;
     use gpui::{div, point, px, AppContext as _, Context, IntoElement, ParentElement as _, Render, Styled as _, Window};
     use std::rc::Rc;
     use std::cell::RefCell;
@@ -1051,7 +1054,7 @@ mod tests {
         let got: Rc<RefCell<Vec<(String, String)>>> = Rc::default();
         let g = got.clone();
         vcx.update(|window, cx| {
-            let f = crate::form::Form { title: "Clear browsing data".into(), ok: "Clear".into(), fields: vec![
+            let f = crate::form::Form { title: "Clear browsing data".into(), ok: "Clear".into(), ok_icon: Some(IconName::Trash), fields: vec![
                 crate::form::FormField::radio("what", "What", "site", &[("site", "Only this site", "its cookies"), ("all", "Every site", "everything")]),
                 crate::form::FormField::check("history", "Clear the history too", false),
                 crate::form::FormField::pin("pin", "PIN").required(),
@@ -1059,6 +1062,7 @@ mod tests {
             form(window, cx, f, move |vals, reply, w, cx| { *g.borrow_mut() = vals; reply.done(w, cx); }, |_, _, _| {});
         });
         vcx.run_until_parked();
+        assert_eq!(vcx.update(|_, cx| ask_props(cx)["okIcon"].clone()), serde_json::json!(true), "the action carries its icon (DS.form `icon`)");
         // Where the keys are: "what:<tile>", "history", "pin", "cancel", "ok", "out".
         let at = |vcx: &mut gpui::VisualTestContext| vcx.update(|window, cx| {
             window.draw(cx).clear(cx);

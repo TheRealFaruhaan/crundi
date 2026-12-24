@@ -720,9 +720,9 @@ impl Render for LogView {
         let me = cx.entity().downgrade();
         // Where the last row ended up (tail.rs: the streaming tail may draw
         // itself only where the list puts it, at the log's foot).
-        // The floating dock's room at the end (the newest line scrolls clear of it).
-        let room = agents::room(self);
-        self.tail.dock_room = room;
+        // The band's room at the end (the newest line scrolls clear of it;
+        // the activity's own view sits on it).
+        self.tail.dock_room = band::room(self);
         // The activity row (activity.rs): its own view's room under the last
         // row, or drawn under it in the list.
         let act = self.activity(cx);
@@ -756,7 +756,6 @@ impl Render for LogView {
         self.tail.jump_shown = jump.is_some();
         over.extend(jump.map(|e| w::layer(e).into_any_element()));
         over.extend(band::band(self, cx).map(|e| w::layer(e).into_any_element()));
-        over.extend(agents::dock(self, window, cx).map(|e| w::layer(e).into_any_element()));
         over.extend(goal::panel(self, window, cx));
         over.extend(agents::sheet(self, window, cx));
         let waits = self.ui.waits;

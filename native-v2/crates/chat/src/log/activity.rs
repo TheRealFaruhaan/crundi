@@ -93,7 +93,7 @@ impl LogView {
     }
 
     /// For the chat's body: the activity's view and its height, while it
-    /// draws itself (its bottom is the list's room under it: the dock's).
+    /// draws itself (its bottom is the list's room under it: the band's).
     pub fn activity_place(&self, cx: &App) -> Option<(Entity<ActivityView>, Pixels, Pixels)> {
         if self.activity(cx) != Some(true) { return None; }
         Some((self.tail.act_view.clone()?, height(self.fs()), self.tail.dock_room))

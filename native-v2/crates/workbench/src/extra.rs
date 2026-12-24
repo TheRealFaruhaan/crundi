@@ -84,9 +84,38 @@ impl HeadButton {
     pub fn text(action: &'static str, text: impl Into<SharedString>, tip: impl Into<SharedString>) -> Self { HeadButton { action, icon: None, text: text.into(), tip: tip.into() } }
 }
 
+/// A count among a head's tools (a chat's Agents and Background commands):
+/// hidden at 0; the live dot after the count while one of them runs; its
+/// press runs `action` with the button's bounds in `head_anchor`.
+#[derive(Clone, PartialEq, Debug)]
+pub struct HeadCount {
+    pub action: &'static str,
+    pub icon: IconName,
+    pub n: usize,
+    pub running: usize,
+    /// Its tooltip and name ("4 agents, 2 running").
+    pub tip: SharedString,
+    /// Its popover is open (drawn as an open button).
+    pub open: bool,
+}
+
+/// The PC a chat runs on, after the kind's word: its name, whether it is
+/// away, whether changes are being brought back, its tooltip.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct HeadPc { pub name: SharedString, pub away: bool, pub busy: bool, pub tip: SharedString }
+
 /// What one pane's head shows beyond its info (read by the head).
 #[derive(Clone, Default, PartialEq, Debug)]
 pub struct HeadExtra {
+    /// The pane's own icon (its name in the chat icon set), in the kind's place.
+    pub icon: Option<String>,
+    /// What it waits on: (on you, the server's words). The state says
+    /// "Needs input" (on you) or "Waiting", the words as its tooltip.
+    pub waiting: Option<(bool, String)>,
+    /// Counts among its tools, in this order, after the plan pill.
+    pub counts: Vec<HeadCount>,
+    /// The PC it runs on (its chip opens Bring changes back: "chat-pc").
+    pub pc: Option<HeadPc>,
     /// In this order, before the lock (the web: plan, collaborator, factory, chat).
     pub tags: Vec<HeadTag>,
     /// Some(n): the "Secrets for this chat" lock, n secrets granted (its
@@ -112,11 +141,40 @@ impl HeadExtra {
             tags.push(HeadTag::collaborator(c.get("name").and_then(|n| n.as_str()).unwrap_or("")));
         }
         if listed.is_some_and(crundi_core::head::factory_manager) { tags.push(HeadTag::factory()); }
-        HeadExtra { tags, secrets: None, buttons: vec![] }
+        HeadExtra { tags, pc: listed.and_then(pc_of), ..Default::default() }
     }
 }
 
+/// The PC a chat or a terminal runs on (the list's `pc` while it has a
+/// `where`): "<name> · PC offline" while away, busy while a pull runs; the
+/// web's tooltip.
+pub fn pc_of(t: &Value) -> Option<HeadPc> {
+    let pc = t.get("pc").filter(|p| p.is_object())?;
+    if t.get("where").is_none_or(|w| w.is_null() || w.as_str() == Some("")) { return None; }
+    let s = |k: &str| pc.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let b = |k: &str| pc.get(k).and_then(|v| v.as_bool()).unwrap_or(false);
+    let name = s("name");
+    let (online, pulling) = (b("online"), b("pulling"));
+    let shown = if name.is_empty() { "PC".to_string() } else { name.clone() };
+    let mut tip = format!("Runs on {}{}", if name.is_empty() { "a PC" } else { &name }, if online { "" } else { " (offline: what you send waits for it)" });
+    tip.push_str(if pulling { ". Bringing changes back now. Click: see how far it is" } else { ". Click: see what would come back, and bring it" });
+    if !s("branch").is_empty() { tip.push_str(&format!(" (branch {}{})", s("branch"), if s("worktree").is_empty() { String::new() } else { format!(" in {}", s("worktree")) })); }
+    tip.push('.');
+    Some(HeadPc { name: if online { shown } else { format!("{shown} \u{b7} PC offline") }.into(), away: !online, busy: pulling, tip: tip.into() })
+}
+
 pub type ExtraFn = Rc<dyn Fn(&str, &App) -> HeadExtra>;
+/// What else a kind's heads observe (beside its pane's `watch`): each
+/// change calls `PaneHead::refresh`, which redraws only on a change.
+pub type WatchFn = Rc<dyn Fn(&str, &mut Context<crate::head::PaneHead>) -> Vec<Subscription>>;
+
+/// Where the head's tool or "…" that ran an action was (a popover opens under it).
+#[derive(Default)]
+struct Anchor(Bounds<Pixels>);
+impl Global for Anchor {}
+pub(crate) fn set_anchor(cx: &mut App, b: Bounds<Pixels>) { cx.default_global::<Anchor>().0 = b; }
+/// The bounds of what ran the last head action (a count, a tag, "…").
+pub fn head_anchor(cx: &App) -> Bounds<Pixels> { cx.try_global::<Anchor>().map(|a| a.0).unwrap_or_default() }
 pub type HeadAction = Rc<dyn Fn(&str, &str, &mut Window, &mut App)>;
 /// A kind's own rows of its panels' "…" (after Rename); a pick runs the
 /// row's id through `on_action`.
@@ -139,7 +197,10 @@ pub struct KindHead {
     /// The kind's word in the header ("Terminal", "Widget"; else by key).
     pub kind: Option<SharedString>,
     pub more: Option<MoreFn>,
+    /// Its rows at the head of "…" (a chat's session row), a line under them.
+    pub more_top: Option<MoreFn>,
     pub size: Option<SizeFn>,
+    pub watch: Option<WatchFn>,
 }
 
 impl KindHead {
@@ -152,6 +213,10 @@ impl KindHead {
     pub fn kind(mut self, k: impl Into<SharedString>) -> Self { self.kind = Some(k.into()); self }
     /// The kind's rows in its panels' "…", after Rename.
     pub fn more(mut self, f: impl Fn(&str, &App) -> Vec<crundi_widgets::MenuRow> + 'static) -> Self { self.more = Some(Rc::new(f)); self }
+    /// Its rows at the head of "…", over a line.
+    pub fn more_top(mut self, f: impl Fn(&str, &App) -> Vec<crundi_widgets::MenuRow> + 'static) -> Self { self.more_top = Some(Rc::new(f)); self }
+    /// What else its heads observe.
+    pub fn watch(mut self, f: impl Fn(&str, &mut Context<crate::head::PaneHead>) -> Vec<Subscription> + 'static) -> Self { self.watch = Some(Rc::new(f)); self }
     /// The panel's text size, for the values in its "Aa" menu.
     pub fn size(mut self, f: impl Fn(&str, &App) -> Option<TextSize> + 'static) -> Self { self.size = Some(Rc::new(f)); self }
 }
@@ -193,5 +258,18 @@ mod tests {
         let looks: Vec<_> = e.tags.iter().map(|t| t.look).collect();
         assert_eq!(looks, vec![HeadTagLook::Executing, HeadTagLook::Collab, HeadTagLook::Factory]);
         assert!(HeadExtra::chat_from(None, "").tags.is_empty());
+    }
+
+    #[test]
+    fn the_pc_chip_as_the_web() {
+        let t = json!({ "where": "pc", "pc": { "name": "Studio PC", "online": false, "branch": "pc/studio" } });
+        let p = super::pc_of(&t).unwrap();
+        assert_eq!(p.name.as_ref(), "Studio PC \u{b7} PC offline");
+        assert!(p.away && !p.busy);
+        assert_eq!(p.tip.as_ref(), "Runs on Studio PC (offline: what you send waits for it). Click: see what would come back, and bring it (branch pc/studio).");
+        let t = json!({ "where": "pc", "pc": { "name": "Studio PC", "online": true, "pulling": true } });
+        let p = super::pc_of(&t).unwrap();
+        assert_eq!((p.name.as_ref(), p.busy), ("Studio PC", true));
+        assert!(super::pc_of(&json!({ "pc": { "name": "x" } })).is_none(), "no where: on the server");
     }
 }
