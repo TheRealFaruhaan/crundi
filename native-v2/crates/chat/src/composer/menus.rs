@@ -89,6 +89,9 @@ fn post_raw(cx: &mut App, method: &'static str, path: String, body: Value, done:
     });
 }
 
+/// The same for the chat crate's other parts (Settings › New chats).
+pub(crate) fn raw(cx: &mut App, method: &'static str, path: String, body: Value, done: impl FnOnce(Result<Value, (u16, String)>, &mut App) + 'static) { post_raw(cx, method, path, body, done) }
+
 /// A chat route's answer as the alert line words it: None when it went
 /// through, else the server's words (or `what` and why).
 pub(crate) fn refusal(r: &Result<Value, (u16, String)>, what: &str) -> Option<String> {
@@ -392,5 +395,6 @@ pub fn state(c: &Composer, cx: &App) -> Value {
         "acPending": c.ac_pending.map(|w| w.words()),
         "meter": meter.map(|m| json!({ "text": m.text, "warn": m.warn, "title": m.title, "fill": m.fill })),
         "planning": md.id == "plan" && !c.meta.has_plan,
+        "newChats": crate::settings::state(cx),
     })
 }
