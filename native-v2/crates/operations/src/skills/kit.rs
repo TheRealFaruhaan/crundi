@@ -18,34 +18,37 @@ use std::{collections::HashMap, sync::Arc, time::{Duration, Instant}};
 // ─── The parts of a page ───
 
 /// A part (`.st-part`): its head, what it holds 8 apart, a line of words under it.
-pub fn part(key: impl Into<ElementId>, title: impl Into<SharedString>) -> Part { Part { key: key.into(), title: title.into(), n: None, right: None, tall: false, folds: None, body: vec![] } }
+pub fn part(key: impl Into<ElementId>, title: impl Into<SharedString>) -> Part { Part { key: key.into(), title: title.into(), tip: "".into(), n: None, right: None, tall: false, folds: None, body: vec![] } }
 
 type Fold = (bool, Box<dyn Fn(&mut Window, &mut App)>);
 
 #[derive(IntoElement)]
-pub struct Part { key: ElementId, title: SharedString, n: Option<usize>, right: Option<AnyElement>, tall: bool, folds: Option<Fold>, body: Vec<AnyElement> }
+pub struct Part { key: ElementId, title: SharedString, tip: SharedString, n: Option<usize>, right: Option<AnyElement>, tall: bool, folds: Option<Fold>, body: Vec<AnyElement> }
 
 impl Part {
     pub fn n(mut self, n: usize) -> Self { self.n = Some(n); self }
+    /// Said of its name when it is rested on.
+    pub fn tip(mut self, t: impl Into<SharedString>) -> Self { self.tip = t.into(); self }
     /// At the head's right. A button there: what the part holds keeps 8 off it.
     pub fn right(mut self, e: impl IntoElement) -> Self { self.right = Some(e.into_any_element()); self.tall = true; self }
     pub fn right_slim(mut self, e: impl IntoElement) -> Self { self.right = Some(e.into_any_element()); self }
     pub fn folds(mut self, open: bool, f: impl Fn(&mut Window, &mut App) + 'static) -> Self { self.folds = Some((open, Box::new(f))); self }
     pub fn child(mut self, e: impl IntoElement) -> Self { self.body.push(e.into_any_element()); self }
+    pub fn children(mut self, l: Vec<AnyElement>) -> Self { self.body.extend(l); self }
     pub fn some(self, e: Option<impl IntoElement>) -> Self { match e { Some(e) => self.child(e), None => self } }
     pub fn words(self, text: impl Into<SharedString>) -> Self { let text = text.into(); if text.is_empty() { self } else { self.child(words(text)) } }
 }
 
 impl RenderOnce for Part {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        let Part { key, title, n, right, tall, folds, body } = self;
+        let Part { key, title, tip, n, right, tall, folds, body } = self;
         let headed = !title.is_empty();
         let mut head = headed.then(|| w::sect(key, title));
         if let Some(n) = n { head = head.map(|h| h.n(n)); }
         if let Some((open, f)) = folds { head = head.map(|h| h.folds(open, f)); }
         if let Some(r) = right { head = head.map(|h| h.right(r)); }
         // (The shared head has 8 under it; without a button what it is over stands right under it.)
-        div().w_full().min_w_0().flex().flex_none().flex_col().children(head)
+        div().w_full().min_w_0().flex().flex_none().flex_col().children(head.map(|h| w::tip(div().id("head").w_full().child(h), tip)))
             .children(body.into_iter().enumerate().map(|(i, e)| div().w_full().min_w_0().flex().flex_col().map(|d| if i > 0 { d.mt(T::S_2) } else if headed && !tall { d.mt(-T::S_2) } else { d }).child(e)))
     }
 }
@@ -125,6 +128,8 @@ impl Hold {
     pub fn say(&mut self, row: impl Into<SharedString>, why: impl Into<SharedString>) { let (row, why) = (row.into(), why.into()); if why.is_empty() { self.wrong.remove(&row); } else { self.wrong.insert(row, why); } }
     pub fn on(&self, row: &str, now: bool) -> bool { self.asked.get(row).and_then(|v| v.1.as_bool()).unwrap_or(now) }
     pub fn text(&self, row: &str, now: &str) -> String { self.asked.get(row).and_then(|v| v.1.as_str()).unwrap_or(now).to_string() }
+    /// The same in the frame's words, for the driver.
+    pub fn word(&self) -> &'static str { match self.read { Read::Wait => "loading", Read::Ready => "data", Read::Failed(_) => "error" } }
     pub fn state(&self) -> Value {
         json!({ "read": match &self.read { Read::Wait => "wait", Read::Ready => "ready", Read::Failed(w::LoadError::Missing) => "missing", Read::Failed(_) => "failed" },
             "errors": self.wrong.iter().map(|(k, v)| (k.to_string(), json!(v.to_string()))).collect::<serde_json::Map<_, _>>(), "busy": self.asked.keys().map(|k| k.to_string()).collect::<Vec<_>>() })
@@ -139,7 +144,7 @@ pub trait Held: Render + Sized + 'static {
     fn choose(me: &Entity<Self>, name: &str, v: &str, window: &mut Window, cx: &mut App) -> bool;
 }
 
-fn load_error(e: &ApiError) -> w::LoadError {
+pub fn load_error(e: &ApiError) -> w::LoadError {
     match e { ApiError::Status(code, m) => w::LoadError::of(*code, m), e => w::LoadError::Said(e.to_string().into()) }
 }
 
@@ -211,6 +216,17 @@ pub fn save<P: Held>(me: &Entity<P>, row: impl Into<SharedString>, shown: Value,
             match net::meant(r) { Ok(v) => done(p, v, cx), Err(e) => p.hold_mut().say(row, why(&e)) }
             cx.notify();
         });
+    });
+}
+
+/// Work a button `name` waits for (it spins meanwhile), and what it came to.
+pub fn work<P: Held>(me: &Entity<P>, name: &'static str, work: impl FnOnce(&Api) -> ApiResult + Send + 'static, done: impl FnOnce(&Entity<P>, ApiResult, &mut App) + 'static, cx: &mut App) {
+    let n = me.update(cx, |p, cx| { let h = p.hold_mut(); h.n += 1; h.asked.insert(name.into(), (h.n, Value::Null)); cx.notify(); h.n });
+    let me = me.downgrade();
+    net::go(cx, work, move |r, cx| {
+        let Some(me) = me.upgrade() else { return };
+        me.update(cx, |p, cx| { let h = p.hold_mut(); if h.asked.get(name).is_some_and(|a| a.0 == n) { h.asked.remove(name); } cx.notify(); });
+        done(&me, net::meant(r), cx);
     });
 }
 
