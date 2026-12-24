@@ -453,13 +453,13 @@ impl Gallery {
         // A disabled box fades its tool with it, once (the web's rule), so the
         // tool is not faded again.
         let clear = |n: usize| w::row_icon_button(("g-tf-x", n), w::IconName::X, "Clear");
-        let state = |e: w::Input, k: usize, n: usize| match k {
+        let state = |e: w::InFocus<w::Input>, k: usize, n: usize| match k {
             2 => focus(e).w_full().into_any_element(),
             3 => w::invalid(e, true).into_any_element(),
             4 => e.disabled(true).into_any_element(),
             _ => { let _ = n; e.into_any_element() }
         };
-        let row = |name: &'static str, base: usize, make: &dyn Fn(usize, usize) -> w::Input| (name, (0..5).map(|k| at(state(make(base + k, k), k, base + k))).collect::<Vec<_>>());
+        let row = |name: &'static str, base: usize, make: &dyn Fn(usize, usize) -> w::InFocus<w::Input>| (name, (0..5).map(|k| at(state(make(base + k, k), k, base + k))).collect::<Vec<_>>());
         let rows = vec![
             row("Plain", 0, &|n, _| f(n)),
             row("With icon", 5, &|n, _| f(n).prefix(icon(w::IconName::Key))),

@@ -84,10 +84,7 @@ pub(crate) fn ring_on(s: StyleRefinement, ground: Hsla) -> StyleRefinement { s.b
 
 /// The two shadows of that ring, the accent first: GPUI draws a later shadow
 /// over an earlier one, so the ground's 2 px gap comes last.
-pub(crate) fn ring_out(ground: Hsla) -> Vec<BoxShadow> {
-    let s = |color: Hsla, spread: Pixels| BoxShadow { color, offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: spread, inset: false };
-    vec![s(T::accent(), T::S_1), s(ground, T::S_05)]
-}
+pub(crate) fn ring_out(ground: Hsla) -> Vec<BoxShadow> { crate::looks::ring(ground) }
 
 /// The 24 button of a row with its icon whole (the shared one leaves the
 /// kit's padding, which squeezes an icon wider than 8).

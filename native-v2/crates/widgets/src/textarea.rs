@@ -2,20 +2,26 @@
 //! composer's message box and the schedule panel's message.
 
 use gpui::*;
-pub use gpui_component::input::{Editor, EditorState, Textarea, TextareaState};
+pub use gpui_component::input::{Editor, EditorState, TextareaState};
+use gpui_component::input::Textarea as KitTextarea;
+
+/// The text area, with the one focus ring and the caret for a press
+/// anywhere in it (`in_focus`).
+pub type Textarea = crate::InFocus<KitTextarea>;
 
 /// A multi-line box over a TextareaState (create it once and keep it in the view).
-/// DS › Text area: `bg2`, a `line_2` edge, radius 12, 12 in, 12.5/1.6.
+/// DS › Text area: `bg2`, a `line_2` edge, radius 12, 12 in, 12.5/1.6. The
+/// edge is drawn here, not by the kit, whose edge comes with its own ring.
 pub fn textarea(state: &Entity<TextareaState>) -> Textarea {
     use crundi_theme::T;
-    Textarea::new(state).bg(T::bg2()).border_color(T::line_2()).rounded(T::R_CARD).p(T::S_3).text_size(T::TX_DESC).line_height(gpui::relative(1.6))
+    crate::in_focus(KitTextarea::new(state).bordered(false).border_1().bg(T::bg2()).border_color(T::line_2()).rounded(T::R_CARD).p(T::S_3).text_size(T::TX_DESC).line_height(gpui::relative(1.6)), state)
 }
 
 /// The composer's message box: grows from the control height to
 /// composer-max, then scrolls; `scale` is the pane's text scale.
-pub fn message_box(state: &Entity<TextareaState>, scale: f32) -> Textarea {
+pub fn message_box(state: &Entity<TextareaState>, scale: f32) -> KitTextarea {
     use crundi_theme::T;
-    Textarea::new(state).bg(T::bg2()).border_color(T::line_2()).rounded(T::R_CARD)
+    KitTextarea::new(state).bg(T::bg2()).border_color(T::line_2()).rounded(T::R_CARD)
         .text_size(T::TEXT_13 * scale).min_h(T::CONTROL).max_h(T::COMPOSER_MAX)
 }
 

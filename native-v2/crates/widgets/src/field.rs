@@ -11,7 +11,7 @@ use crundi_theme::{IconName, T};
 use gpui::*;
 
 /// A search box over `state` (`InputState::new(..).placeholder("Search")`).
-pub fn search_field(state: &Entity<InputState>) -> Input {
+pub fn search_field(state: &Entity<InputState>) -> crate::InFocus<Input> {
     input(state).prefix(div().flex().flex_none().text_color(T::t3()).child(crate::icon(IconName::Search, T::IC))).cleanable(true)
 }
 
@@ -19,4 +19,4 @@ pub fn search_field(state: &Entity<InputState>) -> Input {
 pub fn secret_state(state: InputState) -> InputState { state.masked(true) }
 
 /// A hidden box over a `secret_state`, its eye at the end.
-pub fn secret_field(state: &Entity<InputState>) -> Input { input(state).mask_toggle() }
+pub fn secret_field(state: &Entity<InputState>) -> crate::InFocus<Input> { input(state).mask_toggle() }

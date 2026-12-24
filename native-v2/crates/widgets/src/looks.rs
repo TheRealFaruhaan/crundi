@@ -107,11 +107,15 @@ pub fn faded(c: Hsla, under: Hsla, ground: Hsla, o: f32) -> Hsla {
 /// shadow round a box on `ground`; shown only after a key, never for a pointer.
 /// GPUI draws a shadow under the whole box, so this is for a filled control
 /// only: one with no fill (ghost, icon) takes `ring_box`.
+///
+/// GPUI paints a box's shadows in their order, the later over the earlier
+/// (CSS lays the first on top): the 4 px `accent` goes first and the 2 px
+/// `ground` over it, so the gap shows. In the other order the accent covered
+/// its own gap and the ring came out a solid 4 px. Every outer ring
+/// (`part::ring_out` too) is this one.
 pub fn ring(ground: Hsla) -> Vec<BoxShadow> {
-    vec![
-        BoxShadow { color: ground, offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: T::S_05, inset: false },
-        BoxShadow { color: T::accent(), offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: T::S_1, inset: false },
-    ]
+    let s = |color: Hsla, spread: Pixels| BoxShadow { color, offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: spread, inset: false };
+    vec![s(T::accent(), T::S_1), s(ground, T::S_05)]
 }
 
 /// The focus ring as an outline: a child laid over its parent (which it

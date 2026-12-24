@@ -31,6 +31,7 @@ pub mod find;
 pub mod cru_att; pub use cru_att::{att_chip, att_tag, kid_pill, AttChip};
 pub mod control; pub use control::{sized, sized_text, icon_of, Ctl};
 pub mod looks;
+pub mod in_focus; pub use in_focus::{in_focus, InFocus};
 pub mod field; pub use field::{search_field, secret_field, secret_state};
 pub mod icon_count; pub use icon_count::icon_count;
 pub mod split_button; pub use split_button::split_button;
@@ -376,21 +377,22 @@ pub fn segmented(id: &'static str, labels: &[&'static str], on: usize, pick: imp
 
 /// A one-line text box over an InputState (create the state once, with
 /// `InputState::new(window, cx)`, and keep it in the view).
-pub fn input(state: &Entity<InputState>) -> Input {
+pub fn input(state: &Entity<InputState>) -> InFocus<Input> {
     // DS › Text field, the form's 32 (ds-field--32): `bg2`, a `line_2` edge,
     // radius 8 (the kit's theme gives the fill, edge, ring and placeholder
     // from the tokens). The height through Styled: the kit's own `h` is for
     // a box of many lines, and a one-line box ignored it (it came out 26).
     // The ground is `bg2`, opaque: the kit's own is a see-through tint of the
     // edge colour, darker on a page and lighter in a dialog than the web's.
-    Styled::h(Input::new(state), T::INPUT_H).px(T::INPUT_PAD_X).text_size(T::INPUT_TEXT).rounded(T::R_CTL).bg(T::bg2())
+    // Focused: one ring, the system's (`in_focus`), not the kit's.
+    in_focus(Styled::h(Input::new(state).focus_bordered(false), T::INPUT_H).px(T::INPUT_PAD_X).text_size(T::INPUT_TEXT).rounded(T::R_CTL).bg(T::bg2()), state)
 }
 
 /// DS › Text field at its own size (`.ds-field`): 40 high, 12 in, 13; the
 /// box a view's search or a jump stands in. Its icon (`prefix`), its tool or
 /// keycap (`suffix`) go on as on any Input.
-pub fn field(state: &Entity<InputState>) -> Input {
-    Styled::h(Input::new(state), T::H_FIELD).px(T::S_3).text_size(T::TX).rounded(T::R_CTL).bg(T::bg2())
+pub fn field(state: &Entity<InputState>) -> InFocus<Input> {
+    in_focus(Styled::h(Input::new(state).focus_bordered(false), T::H_FIELD).px(T::S_3).text_size(T::TX).rounded(T::R_CTL).bg(T::bg2()), state)
 }
 
 /// Invalid (DS › Text field; ds.css `.ds-field.is-invalid`, `.ds-area.is-invalid`):

@@ -41,7 +41,7 @@ pub fn jump_row(id: impl Into<ElementId>, lead: Lead, title: impl Into<SharedStr
 
 /// The field: 40, a search icon, the query, the Esc keycap (the caller
 /// hears Esc and a press on the keycap closes).
-pub fn jump_field(state: &Entity<InputState>, on_esc: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Input {
+pub fn jump_field(state: &Entity<InputState>, on_esc: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> crate::InFocus<Input> {
     crate::field(state)
         .prefix(div().flex().flex_none().text_color(T::t3()).child(crate::icon(IconName::Search, T::IC)))
         .suffix(div().id(("jump-esc", state.entity_id().as_u64() as usize)).flex_none().cursor_pointer().child(crate::kbd("Esc")).on_click(on_esc))

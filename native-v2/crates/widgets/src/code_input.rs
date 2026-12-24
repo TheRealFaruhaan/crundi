@@ -11,6 +11,6 @@ pub fn digits_state(state: InputState) -> InputState {
     state.validate(|s, _| s.len() <= 6 && s.chars().all(|c| c.is_ascii_digit()))
 }
 
-pub fn code_input(state: &Entity<InputState>) -> Input {
+pub fn code_input(state: &Entity<InputState>) -> crate::InFocus<Input> {
     input(state).text_center().font_family(T::MONO)
 }
