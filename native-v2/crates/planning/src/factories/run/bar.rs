@@ -59,11 +59,9 @@ pub fn top_view(d: &Top, window: &mut Window, cx: &mut App) -> AnyElement {
     if d.narrow < 3 { l = l.child(if live { figures(d) } else { origin(d) }); }
     if !d.past {
         let off = d.busy.is_some();
-        // Its popover opens under it.
-        let at = w::Anchor::of(ElementId::from((SharedString::from("run-act:anchor"), 0usize)), window, cx);
-        let press = |c: Control| { let a = at.clone(); on(move |p, cx| { p.spot = a.bounds(); cx.emit(Do::Press(c)); }) };
+        let press = |c: Control| on(move |_, cx| cx.emit(Do::Press(c)));
         let one = |id: &'static str, words: &'static str, icon: IconName, busy: &str| if d.busy == Some(busy) { w::busy(id, words, w::Kind::Default, w::Ctl::Small) } else { w::disabled(w::small_button(id, words, Some(icon), w::Kind::Default), off) };
-        if b.pause { l = l.child(div().relative().flex_none().child(one("run-pause", "Pause", IconName::Pause, "pause").on_click(press(Control::Pause))).child(at.measure())); }
+        if b.pause { l = l.child(one("run-pause", "Pause", IconName::Pause, "pause").on_click(press(Control::Pause))); }
         if b.resume { l = l.child(one("run-resume", "Resume", IconName::Play, "resume").on_click(press(Control::Resume))); }
         if b.stop { l = l.child(if d.busy == Some("stop") { w::busy("run-stop", "Stop", w::Kind::Ghost, w::Ctl::Small) } else { w::disabled(tool("run-stop", "Stop", Ico::Stop, w::Kind::Ghost).text_color(T::bad()), off).on_click(on(|_, cx| cx.emit(Do::Stop))) }); }
     }
@@ -107,12 +105,22 @@ fn origin(d: &Top) -> AnyElement {
 /// Under the bar: what was refused, what needs the person; at a past moment, what waited then.
 pub fn lines_view(d: &Lines, _: &mut Window, _: &mut App) -> AnyElement {
     let mut l = div().w_full().flex().flex_col().gap(T::S_2).pt(T::S_2).px(T::S_3);
+    if let Some(reset) = d.ask {
+        // .ff-pause-choice: its words on a line of their own, the ways under them.
+        l = l.child(div().id("run-pause-choice").w_full().min_w_0().flex().flex_col().gap(T::S_2).py(px(6.)).px(T::S_2).rounded(T::R_CTL).bg(T::bg2()).text_size(T::TX_DESC)
+            .child("Pause: nobody new starts a step")
+            .child(div().w_full().flex().flex_wrap().items_center().gap(T::S_2)
+                .child(w::check("run-pause-reset", "Carry on by itself when usage resets", reset, |on, window, cx| { let on = *on; to_page(move |p, cx| p.ask_pause(Some(on), cx))(window, cx) }))
+                .child(w::small_button("run-pause-finish", "Let current steps finish", None, w::Kind::Default).on_click(on(|p, cx| p.pause("finish", cx))))
+                .child(w::small_button("run-pause-now", "Stop them now", None, w::Kind::Ghost).on_click(on(|p, cx| p.pause("now", cx))))
+                .child(w::icon_button("run-pause-cancel", IconName::X, "Cancel").on_click(on(|p, cx| p.ask_pause(None, cx))))));
+    }
     if !d.refused.is_empty() { l = l.child(w::notice("run-refused", w::Tone::Bad, d.refused.clone()).close(|window, cx| to_page(|p, cx| { p.refused.clear(); p.work(cx); })(window, cx))); }
     if let Some(n) = &d.need {
         // (The shared notice has no first-choice button and no figures in its words.)
         let (fill, ic, fg) = match n.tone { "bad" => (T::bad_dim(), T::bad(), T::t1()), "info" => (T::bg3(), T::t2(), T::t2()), _ => (T::warn_dim(), T::warn(), T::t1()) };
         l = l.child(div().id("run-need").w_full().min_w_0().flex().items_center().gap(T::S_2).py(px(6.)).px(T::S_2).rounded(T::R_CTL).bg(fill)
-            .child(div().flex().flex_none().text_color(ic).child(w::ico(if n.tone == "info" { Ico::Info } else { Ico::AlertTriangle }, T::IC)))
+            .child(div().flex().flex_none().text_color(ic).child(w::ico(match n.tone { "info" => Ico::HelpCircle, "bad" => Ico::AlertCircle, _ => Ico::AlertTriangle }, T::IC)))
             .child(div().flex_1().min_w_0().text_size(T::TX_DESC).text_color(fg).child(w::words(&n.text).mono(&n.mono).text(&n.tail).el(None)))
             .when_some(n.act.clone(), |x, (a, words)| x.child(w::disabled(w::small_button("run-need-act", words, None, w::Kind::Primary), d.busy).on_click(on(move |p, cx| p.need(a.clone(), cx))))));
     }

@@ -125,6 +125,11 @@ impl Talk {
     fn rows(&self, cx: &App) -> Vec<w::MenuRow> {
         let head = self.head(cx);
         let mut l = vec![];
+        // (The docked one's head has no room for them, as the web's at its width.)
+        if self.docked() {
+            l.push(w::MenuRow::item("open", "Open in the workbench").icon(IconName::ExternalLink));
+            l.push(w::MenuRow::item("pin", if self.pinned { "Unpin (its width is locked)" } else { "Pin its width" }).icon(IconName::Pin).on(self.pinned));
+        }
         if head.plan.is_some() { l.push(w::MenuRow::item("plan", "Show the plan").icon(IconName::ListChecks)); }
         l.push(w::MenuRow::item("rename", "Rename").icon(IconName::Pencil));
         if let Some(n) = crundi_chat::composer::secrets_count(&self.who.chat, cx) { l.push(w::MenuRow::item("secrets", if n > 0 { format!("Secrets for this chat ({n})") } else { "Secrets for this chat".into() }).icon(IconName::Lock)); }
@@ -143,12 +148,16 @@ impl Talk {
     fn pick(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         match id {
             "rename" => self.rename(window, cx),
+            "open" => { let c = self.who.chat.clone(); cx.defer(move |cx| panel::open_chat(&c, cx)); }
+            "pin" => { self.pinned = !self.pinned; cx.emit(TalkEvent::Pin(self.pinned)); cx.notify(); }
             "plan" => self.pane.log.update(cx, crundi_chat::log::goal::toggle),
             "secrets" => crundi_chat::composer::open_secrets(&self.who.chat, window, cx),
             "stop" => self.store.update(cx, |s, cx| s.stop(cx)),
             _ => {}
         }
     }
+    /// It lies over nothing: the Director's, at the canvas's right.
+    fn docked(&self) -> bool { self.who.back.is_empty() }
     fn close(&self, cx: &mut Context<Self>) { cx.emit(TalkEvent::Close); }
     fn key(&self, part: &str) -> SharedString { format!("talk-{}-{part}", self.who.chat).into() }
 
@@ -174,37 +183,42 @@ impl Talk {
     }
 }
 
+/// "Orchard website, r2": a run's name and its id, that in the figures' face.
+pub(super) fn sub_words(sub: &str) -> AnyElement {
+    let (name, id) = sub.rsplit_once(", ").unwrap_or((sub, ""));
+    if id.is_empty() { w::words(name).el(None).into_any_element() } else { w::words(name).text(", ").mono(id).el(None).into_any_element() }
+}
+
 /// The server's own limit on a chat's name.
 const NAME_MAX: usize = 80;
 
 /// A chat's state in the header: its dot's tone, its word, and whether it breathes.
 fn state_word(state: &str) -> (&'static str, &'static str, bool) {
-    match state { "working" => ("ok", "Working", true), "needs-input" => ("warn", "Needs input", false), "waiting" => ("parked", "Waiting", false), _ => ("idle", "Idle", false) }
+    match state { "working" => ("ok", "Working", true), "needs-input" => ("warn", "Needs input", false), "waiting" => ("warn", "Waiting", false), _ => ("ok", "", false) }
 }
 
 impl Render for Talk {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered("factory-talk");
         let (meta, who) = (self.head(cx), self.who.clone());
-        let (tone, word, live) = state_word(&meta.state);
+        // (What it waits on, from the server, before its own state: as the workbench's heads and the web's.)
+        let (tone, word, live) = state_word(match &meta.waiting_on { Some(x) if matches!(x.kind.as_str(), "task" | "limit") => "waiting", Some(_) => "needs-input", None => &meta.state });
         let on = |f: fn(&mut Talk, &ClickEvent, &mut Window, &mut Context<Talk>)| cx.listener(f);
         // (Its head's own order: the name, words after it, how it is.)
         let title = match &self.rename {
             Some((i, _)) => div().w(RENAME_W).flex_initial().min_w_0().child(w::input(i)).into_any_element(),
             None => div().flex().flex_initial().items_baseline().gap(T::S_2).min_w_0()
                 .child(w::tip(div().id("talk-name"), self.title(cx)).flex_initial().min_w_0().truncate().text_size(T::TX).font_weight(T::W_500).child(w::find::mark(who.name.clone())).child(who.name.clone()))
-                .when(!who.sub.is_empty(), |d| d.child(div().flex_shrink(100.).min_w_0().truncate().text_size(T::TX_META).text_color(T::t3()).child(who.sub.clone()))).into_any_element(),
+                .when(!who.sub.is_empty(), |d| d.child(div().flex_shrink(100.).min_w_0().truncate().text_size(T::TX_META).text_color(T::t3()).child(sub_words(&who.sub)))).into_any_element(),
         };
         let chat = who.chat.clone();
-        let docked = who.back.is_empty();
+        let docked = self.docked();
         let mut head = w::panel_head(self.key("head"), if who.director { IconName::Crown } else { IconName::User }, who.name.clone()).title_el(title).state(tone, word).live(live).fold(true, true)
-            .tool(w::icon_button(self.key("open"), IconName::ExternalLink, if docked { "Open in the workbench" } else { "Open in Crundi" }).on_click(cx.listener(move |t, _, _, cx| { if !docked { t.close(cx); } let c = chat.clone(); cx.defer(move |cx| panel::open_chat(&c, cx)); })))
             .on_more(on(|t, e, _, cx| t.more(e.is_keyboard(), cx))).on_close(on(|t, _, _, cx| t.close(cx)));
         if let Some(ms) = meta.working_since.filter(|_| live) { head = head.since(ms as i64); }
-        if docked {
-            let on = self.pinned;
-            head = head.tool(w::icon_toggle(self.key("pin"), IconName::Pin, if on { "Unpin (size and position are locked)" } else { "Pin size and position" }, on).on_click(cx.listener(|t, _, _, cx| { t.pinned = !t.pinned; cx.emit(TalkEvent::Pin(t.pinned)); cx.notify(); })));
-        }
+        if !docked { head = head.tool(w::icon_button(self.key("open"), IconName::ExternalLink, "Open in Crundi").on_click(cx.listener(move |t, _, _, cx| { t.close(cx); let c = chat.clone(); cx.defer(move |cx| panel::open_chat(&c, cx)); }))); }
+        // The Director's crown has its colour (.fac-dchat__crown); the shared head's icon has one for all, so this lies on it.
+        let crown = who.director.then(|| div().absolute().left(T::S_3).top_0().h(T::PH_H).flex().items_center().child(div().flex().bg(T::bg1()).text_color(T::warn()).child(w::icon(IconName::Crown, T::IC_TAB))));
         let back = (!docked).then(|| div().flex().flex_none().items_center().h(T::PH_H).pl(T::S_1).border_b_1().border_color(T::line())
             .child(w::small_button(self.key("back"), who.back, None, w::Kind::Ghost).icon(w::ico(Ico::ChevronLeft, T::IC)).on_click(on(|t, _, _, cx| t.close(cx)))));
         div().id(self.key("root")).track_focus(&self.focus).size_full().min_h_0().min_w_0().occlude().flex().flex_col().bg(T::bg1()).text_color(T::t1())
@@ -212,7 +226,7 @@ impl Render for Talk {
                 // One Esc, one layer: a rename first.
                 if t.rename.is_some() { cx.stop_propagation(); t.renamed(false, cx); } else if !docked { cx.stop_propagation(); t.close(cx); }
             }))
-            .child(div().relative().w_full().flex_none().flex().children(back).child(div().flex_1().min_w_0().child(head)).child(spot(&self.head_at)))
+            .child(div().relative().w_full().flex_none().flex().children(back).child(div().relative().flex_1().min_w_0().child(head).children(crown)).child(spot(&self.head_at)))
             .child(div().flex().flex_col().flex_1().min_h_0().w_full().child(self.pane.body(cx)))
     }
 }

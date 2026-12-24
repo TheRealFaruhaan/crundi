@@ -6,7 +6,7 @@
 //! Space opens a reason that is cut.
 
 use super::{block, hint, rows::{Filter, HRow}, sizes as z, Hand};
-use crate::factories::{run::{bar::to_page, say::hm}, store::{Part, Shared}};
+use crate::factories::{panel::fit::{self, Fit, Fits}, run::{bar::to_page, say::hm}, store::{Part, Shared}};
 use crundi_theme::{Ico, T};
 use crundi_widgets as w;
 use gpui::{prelude::FluentBuilder as _, *};
@@ -22,15 +22,19 @@ pub struct HandView {
     at: Option<usize>,
     near: ScrollAnchor,
     focus: FocusHandle,
+    /// (A short list is as high as its rows; a clock beside it does not draw them again.)
+    fit: Fit,
     _sub: Subscription,
 }
+
+impl Fits for HandView { fn fit(&mut self) -> &mut Fit { &mut self.fit } }
 
 impl HandView {
     pub fn new(part: &Entity<Part<Hand>>, cx: &mut App) -> Entity<HandView> {
         let part = part.clone();
         cx.new(|cx| {
             let shown = part.read(cx).get();
-            HandView { _sub: cx.observe(&part, |v: &mut HandView, _, cx| v.fresh(cx)), list: ListState::new(shown.rows.len(), ListAlignment::Top, z::OVERDRAW), part, shown, whole: HashSet::new(), at: None, near: ScrollAnchor::for_handle(ScrollHandle::new()), focus: cx.focus_handle().tab_index(0).tab_stop(true) }
+            HandView { _sub: cx.observe(&part, |v: &mut HandView, _, cx| v.fresh(cx)), list: ListState::new(shown.rows.len(), ListAlignment::Top, z::OVERDRAW), part, shown, fit: Fit::default(), whole: HashSet::new(), at: None, near: ScrollAnchor::for_handle(ScrollHandle::new()), focus: cx.focus_handle().tab_index(0).tab_stop(true) }
         })
     }
     /// New rows come on top: the list keeps its place under them.
@@ -47,11 +51,13 @@ impl HandView {
             }
         }
         self.shown = now;
+        self.fit.changed();
         cx.notify();
     }
     pub fn toggle(&mut self, key: &str, cx: &mut Context<Self>) {
         if !self.whole.remove(key) { self.whole.insert(key.into()); }
         if let Some(i) = self.shown.rows.iter().position(|r| r.key == key) { self.list.splice(i..i + 1, 1); }
+        self.fit.changed();
         cx.notify();
     }
     fn key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -123,12 +129,13 @@ impl Render for HandView {
         let area = |el: Div| el.track_focus(&self.focus);
         let long = d.rows.len() > z::PLAIN_MOST;
         let b = block(head).id("run-hands").role(Role::List).aria_label("Handoffs").on_key_down(cx.listener(|v, e, window, cx| v.key(e, window, cx)));
-        if d.rows.is_empty() { return b.child(area(hint(if d.filter == Filter::All { "Nothing has happened yet" } else { "None of these yet" }))); }
+        if d.rows.is_empty() { return fit::frame(b.child(area(hint(if d.filter == Filter::All { "Nothing has happened yet" } else { "None of these yet" }))), cx).into_any_element(); }
         if long {
             let me = cx.entity();
-            return b.h_full().child(area(div().flex_1().min_h_0().w_full()).child(list(self.list.clone(), move |i, window, cx| me.update(cx, |v, cx| { let on = v.at == Some(i) && v.focus.contains_focused(window, cx); v.row(i, on, cx) })).size_full()));
+            return b.h_full().child(area(div().flex_1().min_h_0().w_full()).child(list(self.list.clone(), move |i, window, cx| me.update(cx, |v, cx| { let on = v.at == Some(i) && v.focus.contains_focused(window, cx); v.row(i, on, cx) })).size_full())).into_any_element();
         }
         let rows: Vec<AnyElement> = (0..d.rows.len()).map(|i| { let on = on == Some(i); let row = self.row(i, on, cx); div().id(("run-hand-at", i)).w_full().anchor_scroll(on.then(|| self.near.clone())).child(row).into_any_element() }).collect();
-        b.child(area(div().w_full().flex().flex_col().children(rows)))
+        let b = b.child(area(div().w_full().flex().flex_col().children(rows)));
+        fit::frame(b, cx).into_any_element()
     }
 }

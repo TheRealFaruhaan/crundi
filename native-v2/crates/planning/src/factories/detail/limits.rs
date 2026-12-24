@@ -125,13 +125,14 @@ impl Render for LimitsView {
         if !d.open { return block(head); }
         // (The clock's room is of its widest words, so it moves nothing as it counts.)
         let time = time_words(&d.time);
-        let whole = format!("{}{}", time.time, time.time_of);
+        let of = if time.time_of.is_empty() { String::new() } else { format!("\u{a0}{}", time.time_of) };
+        let whole = format!("{}{of}", time.time);
         let usage = l.pause_at.map(|p| format!("pause at {p}%"));
         let names = (l.minutes > 0).then_some(("Time", whole.as_str())).into_iter().chain(l.rows.iter().map(|r| (r.name.as_str(), r.words.as_str()))).chain(usage.as_deref().map(|u| ("Usage", u)));
         let room = cols(names, window);
-        let clock = match d.time.since { Some(at) => div().flex().child(w::elapsed("run-limit-time", at)).child(time.time_of.clone()).into_any_element(), None => whole.clone().into_any_element() };
+        let clock = match d.time.since { Some(at) => div().flex().child(w::elapsed("run-limit-time", at)).child(of.clone()).into_any_element(), None => whole.clone().into_any_element() };
         let off = !l.alive || d.busy;
-        let label = |t: &'static str| div().text_size(T::TX_META).text_color(T::t2()).child(t);
+        let label = |t: &'static str| div().pb(T::S_2).text_size(T::TX_META).text_color(T::t2()).child(t);
         block(head)
             .when(l.minutes > 0, |b| b.child(meter("Time", room, w::meter_line(d.elapsed as f32 / (l.minutes * 60_000) as f32, None, ""), clock)))
             .children(l.rows.iter().map(|r| {

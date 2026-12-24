@@ -8,7 +8,7 @@
 //! window: the canvas, the chats, the popovers. Each part draws alone: a run
 //! that waits draws nothing, one at work only its dots and clocks.
 
-use super::{canvas::{CanvasEvent, CanvasView, Mode, Pick, Source}, detail::DetailView, panel::{self, pops::RunPop}, run::{bar, page::{Do, Drawn, Frame, Page, View}, say::Step, sizes as z}, run_store::{self, Control}, store::{Leaf, Part}, transcript::{Talk, TalkEvent, Who}};
+use super::{canvas::{CanvasEvent, CanvasView, Mode, Pick, Source}, detail::DetailView, panel, run::{bar, page::{Do, Drawn, Frame, Page, View}, say::Step, sizes as z}, run_store::{self, Control}, store::{Leaf, Part}, transcript::{Talk, TalkEvent, Who}};
 use crundi_theme::{Ico, IconName, T};
 use crundi_widgets as w;
 use gpui::{prelude::FluentBuilder as _, *};
@@ -32,7 +32,6 @@ pub struct RunView {
     canvas: Option<Shown>,
     over: Option<Chat>,
     dock: Option<Chat>,
-    pop: Entity<RunPop>,
     safety: w::Watch,
     focus: FocusHandle,
     _subs: Vec<Subscription>,
@@ -43,12 +42,12 @@ impl RunView {
         let (page, run, p) = { let x = page.read(cx); (page.clone(), x.run.clone(), x.parts.clone()) };
         let (top, lines) = (Leaf::plain("fx-run-top", &p.top, bar::top_view, cx), Leaf::plain("fx-run-lines", &p.lines, bar::lines_view, cx));
         let (strip, replay, step) = (Leaf::plain("fx-run-strip", &p.strip, bar::strip_view, cx), Leaf::plain("fx-run-replay", &p.replay, bar::replay_view, cx), Leaf::plain("fx-run-step", &p.step, step_view, cx));
-        let (pop, safety) = (RunPop::new(&run, cx), run_store::safety(&run, window, cx));
+        let safety = run_store::safety(&run, window, cx);
         let v = cx.new(|cx| RunView { _subs: vec![
             cx.observe_in(&p.frame, window, |v: &mut RunView, _, window, cx| { v.lay(window, cx); cx.notify(); }),
             cx.observe(&p.drawn, |v: &mut RunView, _, cx| v.feed(cx)),
             cx.subscribe_in(&page, window, |v: &mut RunView, _, e: &Do, window, cx| v.told(e, window, cx)),
-        ], page, frame: p.frame, drawn: p.drawn, top, lines, strip, replay, step, detail: None, canvas: None, over: None, dock: None, pop, safety, focus: cx.focus_handle() });
+        ], page, frame: p.frame, drawn: p.drawn, top, lines, strip, replay, step, detail: None, canvas: None, over: None, dock: None, safety, focus: cx.focus_handle() });
         v.update(cx, |v, cx| v.lay(window, cx));
         v
     }
@@ -68,7 +67,7 @@ impl RunView {
             // (Back: the keys are the canvas's again.)
             if self.over.is_none() && let Some(c) = &self.canvas { let h = c.view.focus_handle(cx); window.focus(&h, cx); }
         }
-        let dock = f.dock.as_ref().and_then(|d| d.0.clone());
+        let dock = f.dock.as_ref().map(|d| d.0.clone()).filter(|w| !w.chat.is_empty());
         if have(&self.dock, cx) != dock.as_ref().map(|w| w.chat.clone()) { self.dock = dock.clone().map(|who| self.chat(who, false, window, cx)); }
         if let (Some(c), Some(who), Some((_, _, pinned))) = (&self.dock, dock, &f.dock) { let pinned = *pinned; c.talk.update(cx, |t, cx| { t.set_sub(who.sub, cx); t.set_pinned(pinned, cx); }); }
     }
@@ -124,7 +123,7 @@ impl RunView {
             Do::Step(id) => if let Some(c) = canvas { c.update(cx, |v, cx| v.show_step(id, cx)); },
             Do::Unpick => if let Some(c) = canvas { c.update(cx, |v, cx| v.select(None, cx)); },
             Do::Card(key) => { let key = key.clone(); window.defer(cx, move |window, cx| super::run::band::take_keys(&run, &key, window, cx)); }
-            Do::Press(Control::Pause) if crundi_shell::caps::has(cx, "factory-pause-options") == Some(true) => { let at = self.page.read(cx).spot; self.pop.update(cx, |p, cx| p.pause(at, window, cx)); }
+            Do::Press(Control::Pause) if crundi_shell::caps::has(cx, "factory-pause-options") == Some(true) => page.update(cx, |p, cx| { let ask = p.asks().is_none().then_some(false); p.ask_pause(ask, cx) }),
             Do::Press(c) => {
                 let (key, body) = match c { Control::Pause => ("ctl:pause", json!({ "action": "pause" })), Control::Recover => ("ctl:recover", json!({ "action": "recover", "note": "" })), _ => ("ctl:resume", json!({ "action": "resume" })) };
                 page.update(cx, |p, cx| p.act(key, body, cx));
@@ -134,14 +133,14 @@ impl RunView {
                 let (id, r2) = (id.clone(), run.clone());
                 window.defer(cx, move |window, cx| panel::ask_move(&run, &id.clone(), window, cx, move |_, cx| run_store::control(&r2, "ctl:move", json!({ "action": "moveToServer", "worker": id }), cx)));
             }
-            Do::Choice(c) => self.pop.update(cx, |p, cx| if *c == "close" { p.close(window, cx) } else { p.go(c, window, cx) }),
         }
     }
 
-    /// Esc: the step's card, then a past moment. (A transcript over the canvas and a popover take theirs themselves.)
+    /// Esc: how to pause, the step's card, then a past moment. (A transcript over the canvas takes its own itself.)
     fn esc(&mut self, cx: &mut Context<Self>) -> bool {
         let page = self.page.clone();
         if page.read(cx).diff.is_some() && page.read(cx).view == View::Detail { cx.defer(move |cx| page.update(cx, |p, cx| p.set_diff(None, cx))); return true; }
+        if page.read(cx).asks().is_some() { cx.defer(move |cx| page.update(cx, |p, cx| p.ask_pause(None, cx))); return true; }
         let (step, past) = { let p = page.read(cx); (p.pick.is_some() && p.view == View::Live, !p.live() && p.view == View::Live) };
         if !step && !past { return false; }
         cx.defer(move |cx| page.update(cx, |p, cx| if step { p.choose(None, cx); cx.emit(Do::Unpick); } else { p.back_to_live(cx) }));
@@ -149,19 +148,19 @@ impl RunView {
     }
 
     fn body(&self, f: &Frame, cx: &mut Context<Self>) -> AnyElement {
-        if let Some(d) = self.page.read(cx).diff.clone().filter(|_| f.diff) { return div().flex_1().min_h_0().w_full().child(d).into_any_element(); }
-        if let Some(d) = self.detail.as_ref().filter(|_| f.view == View::Detail) { return div().flex_1().min_h_0().w_full().child(d.clone()).into_any_element(); }
-        let (canvas, over, step) = (self.canvas.as_ref().map(|c| c.view.clone()), self.over.as_ref().map(|c| c.talk.clone()), f.step.then(|| self.step.clone()));
+        if let Some(d) = self.page.read(cx).diff.clone().filter(|_| f.diff) { return div().flex_1().min_h_0().w_full().child(whole(d)).into_any_element(); }
+        if let Some(d) = self.detail.as_ref().filter(|_| f.view == View::Detail) { return div().flex_1().min_h_0().w_full().child(whole(d.clone())).into_any_element(); }
+        let (canvas, over, step) = (self.canvas.as_ref().map(|c| c.view.clone()), self.over.as_ref().map(|c| c.talk.clone()), f.step.then(|| Leaf::fit(&self.step, cx)));
         let left = move |_: &mut Window, _: &mut App| div().relative().size_full().min_h_0().min_w_0()
-            .children(canvas)
+            .children(canvas.map(whole))
             .children(step.map(|s| div().id("run-stepcard").occlude().absolute().top(T::S_3).left(T::S_3).w(z::STEP_W).max_w(relative(0.96)).max_h(relative(0.96)).overflow_y_scroll()
                 .bg(T::bg1()).border_1().border_color(T::line_2()).rounded(T::R_CARD).child(s)))
-            .children(over.map(|o| div().absolute().inset_0().child(o)));
+            .children(over.map(|o| div().absolute().inset_0().child(whole(o))));
         let Some((who, width, pinned)) = f.dock.clone() else { return div().flex_1().min_h_0().w_full().child(div().relative().size_full().children(self.canvas.as_ref().map(|_| canvas_area(left)))).into_any_element() };
         let dock = self.dock.as_ref().map(|c| c.talk.clone());
         let right = move |_: &mut Window, _: &mut App| div().size_full().min_h_0().min_w_0().border_l_1().border_color(T::line()).bg(T::bg1()).map(|d| match dock {
-            Some(t) if who.is_some() => d.child(t),
-            _ => d.flex().flex_col().child(empty_head()).child(div().p(T::S_4).text_size(T::TX).text_color(T::t3()).child("The Director\u{2019}s chat is not open yet")),
+            Some(t) if !who.chat.is_empty() => d.child(whole(t)),
+            _ => d.flex().flex_col().child(empty_head(&who.sub)).child(div().p(T::S_4).text_size(T::TX).text_color(T::t3()).child("The Director\u{2019}s chat is not open yet")),
         });
         if pinned { return div().flex_1().min_h_0().w_full().flex().child(div().flex_1().min_w_0().h_full().child(canvas_area(left))).child(div().flex_none().w(width).h_full().child(canvas_area(right))).into_any_element(); }
         let page = self.page.downgrade();
@@ -170,7 +169,7 @@ impl RunView {
     }
 
     pub fn state(&self, cx: &App) -> Value {
-        json!({ "canvas": self.canvas.as_ref().map(|c| c.view.read(cx).state(cx)), "over": self.over.as_ref().map(|c| c.talk.read(cx).state(cx)), "dock": self.dock.as_ref().map(|c| c.talk.read(cx).state(cx)), "pop": self.pop.read(cx).word() })
+        json!({ "canvas": self.canvas.as_ref().map(|c| c.view.read(cx).state(cx)), "over": self.over.as_ref().map(|c| c.talk.read(cx).state(cx)), "dock": self.dock.as_ref().map(|c| c.talk.read(cx).state(cx)) })
     }
     /// For the driver: the transcript over the canvas, else the docked chat.
     pub fn talk(&self) -> Option<Entity<Talk>> { self.over.as_ref().or(self.dock.as_ref()).map(|c| c.talk.clone()) }
@@ -178,6 +177,9 @@ impl RunView {
     pub fn detail(&self) -> Option<Entity<DetailView>> { self.detail.clone() }
 }
 
+/// A view over all the room it is given, drawn again only when it is told (a dot that breathes on the canvas is not the
+/// chat's to draw).
+fn whole<V: Render>(v: Entity<V>) -> AnyElement { v.cached(StyleRefinement::default().size_full()).into_any_element() }
 fn canvas_area<E: IntoElement>(f: impl FnOnce(&mut Window, &mut App) -> E + 'static) -> impl IntoElement { Late(Box::new(move |w, cx| f(w, cx).into_any_element())) }
 /// What the split's two sides are, where there is no split.
 #[derive(IntoElement)]
@@ -185,9 +187,11 @@ struct Late(Box<dyn FnOnce(&mut Window, &mut App) -> AnyElement>);
 impl RenderOnce for Late { fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement { (self.0)(window, cx) } }
 
 /// The docked chat's head while there is no chat.
-fn empty_head() -> AnyElement {
+fn empty_head(sub: &str) -> AnyElement {
     div().flex().flex_none().items_center().gap(T::S_2).h(T::PH_H).pl(T::S_3).pr(T::S_1).border_b_1().border_color(T::line())
-        .child(div().flex().flex_none().text_color(T::warn()).child(w::ico(Ico::Crown, T::IC_TAB))).child(div().flex_1().min_w_0().text_size(T::TX).font_weight(T::W_500).child("Director"))
+        .child(div().flex().flex_none().text_color(T::warn()).child(w::ico(Ico::Crown, T::IC_TAB))).child(div().flex_none().text_size(T::TX).font_weight(T::W_500).child("Director"))
+        .child(div().flex_initial().min_w_0().truncate().text_size(T::TX_META).text_color(T::t3()).child(super::transcript::sub_words(sub)))
+        .child(w::status_dot("parked", false)).child(div().flex_1())
         .child(w::icon_button("run-nochat-close", IconName::X, "Close").on_click(bar::on(|p, cx| p.hide_chat(true, cx)))).into_any_element()
 }
 
@@ -218,12 +222,11 @@ impl Render for RunView {
             .when(f.replay, |d| d.child(Leaf::row(&self.replay, T::H_ROW)))
             // Asked again once a minute, in case an event was missed: while it is seen, and live.
             .when(f.live, |d| d.child(self.safety.mark()))
-            .child(self.pop.clone())
     }
 }
 
 /// The card of the step chosen: who, what now, how often, its branches; each round it did.
-fn step_view(d: &Option<Step>, _: &mut Window, _: &mut App) -> AnyElement {
+fn step_view(d: &Option<Step>, window: &mut Window, _: &mut App) -> AnyElement {
     let Some(d) = d else { return div().into_any_element() };
     let tone = match d.tone { "warn" => T::warn(), "accent" => T::accent(), _ => T::t3() };
     let ico = match d.icon { "crown" => Ico::Crown, "decide" => Ico::Decide, "ask" => Ico::Ask, "wait" => Ico::Wait, _ => Ico::User };
@@ -232,7 +235,8 @@ fn step_view(d: &Option<Step>, _: &mut Window, _: &mut App) -> AnyElement {
         .child(div().flex_initial().min_w_0().truncate().text_size(T::TX).font_weight(T::W_500).child(d.name.clone()))
         .when(!d.role.is_empty(), |h| h.child(div().flex_shrink(100.).min_w_0().truncate().text_size(T::TX_META).text_color(T::t3()).child(d.role.clone())))
         .child(div().flex_1()).child(w::icon_button("run-step-close", IconName::X, "Close").on_click(bar::on(|p, cx| { p.choose(None, cx); cx.emit(Do::Unpick); })));
-    let facts = div().w_full().flex().flex_col().gap(T::S_1).text_size(T::TX_DESC).children(d.facts.iter().map(|(k, v)| div().flex().gap(T::S_3).child(div().flex_none().w(FACT_W).text_color(T::t3()).child(*k)).child(div().flex_1().min_w_0().child(v.clone()))));
+    let room = d.facts.iter().map(|f| super::detail::wide(f.0, T::TX_DESC, T::SANS, window)).fold(px(0.), |a, b| a.max(b));
+    let facts = div().w_full().flex().flex_col().gap(T::S_1).text_size(T::TX_DESC).children(d.facts.iter().map(|(k, v)| div().flex().gap(T::S_3).child(div().flex_none().w(room).text_color(T::t3()).child(*k)).child(div().flex_1().min_w_0().child(v.clone()))));
     let visits = d.visits.iter().enumerate().map(|(i, v)| div().id(("run-visit", i)).w_full().flex().flex_col().gap(T::S_1).py(T::S_2).px(T::S_3).rounded(T::R_CTL).border_1().border_color(T::line()).bg(T::bg2()).text_size(T::TX_DESC)
         .child(div().flex().justify_between().text_size(T::TX_META).text_color(T::t3()).child(format!("{}{}", v.who, if v.finished { " \u{b7} finished" } else { "" })).child(format!("#{}", v.no)))
         .when(!v.summary.is_empty(), |x| x.child(div().line_height(relative(z::LINE_H)).child(v.summary.clone())))
@@ -244,5 +248,3 @@ fn step_view(d: &Option<Step>, _: &mut Window, _: &mut App) -> AnyElement {
         .when(!d.hint.is_empty(), |b| b.child(div().text_size(T::TX_META).text_color(T::t3()).child(d.hint)))
         .children(visits)).into_any_element()
 }
-/// The names of a step's facts: as wide as the longest of them.
-const FACT_W: Pixels = px(56.);

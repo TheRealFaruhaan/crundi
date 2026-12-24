@@ -389,12 +389,12 @@ fn extra_of(run: &Value, now: f64, base: &str) -> Extra {
     Extra { line, waits, findings, open: fs.iter().filter(|f| matches!(s(f, "status").as_str(), "open" | "claimed")).count() }
 }
 
-/// None: the canvas's run is what it was.
+/// None: the canvas's run is what it was. (The server's tree stays in it: a card's words, dot and clock are its row's.)
 fn graph_of(run: &Value, events: &[Value], old: &Graph) -> Option<Graph> {
     let mut run = run.clone();
     if let Some(m) = run.as_object_mut() {
         for k in ["usage", "updatedAt", "limits"] { m.remove(k); }
-        if let Some(v) = m.get_mut("view").and_then(|v| v.as_object_mut()) { for k in ["figures", "waiting", "tree"] { v.remove(k); } }
+        if let Some(v) = m.get_mut("view").and_then(|v| v.as_object_mut()) { for k in ["figures", "waiting"] { v.remove(k); } }
     }
     let times = replay::times(&replay::Line::of_run(&run), events);
     (old.run != run || old.times != times).then_some(Graph { run, times })

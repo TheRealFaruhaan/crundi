@@ -96,8 +96,6 @@ impl DiffPage {
             Got::Here { files, cut } => json!({ "files": files.iter().map(|f| f.1.to_string()).collect::<Vec<_>>(), "on": self.on, "cut": cut, "window": self.own, "lines": self.view.is_some() }),
         }
     }
-    #[cfg(test)]
-    pub fn choose_for_test(&mut self, i: usize, cx: &mut Context<Self>) { self.choose(i, cx); }
 }
 fn failed(me: &WeakEntity<DiffPage>, gn: u64, why: String, cx: &mut App) {
     let _ = me.update(cx, |d, cx| if d.gn == gn { d.got = Got::Failed(if why.is_empty() { "The diff could not be read".into() } else { why }); cx.notify(); });

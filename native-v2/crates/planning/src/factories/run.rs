@@ -63,7 +63,7 @@ pub(super) fn going(run: &Value) -> bool { live::active(&s(run, "status")) }
 
 /// The driver's "factories-run <what> <words…>" (test/planning/factory-run.mjs):
 /// live, detail, at <n>, now, step <id>, press <id>, open <id>, esc-step,
-/// need, pause, resume, stop, recover, pause-finish, pause-now, pop-close, folds <open|close>,
+/// need, pause, resume, stop, recover, pause-finish, pause-now, pause-close, folds <open|close>,
 /// chat <show|hide|width <n>|pin|unpin>, talk <chat> <name>, back, head <what> <words> (of the chat on show),
 /// and Detail's: filter <n>, dept <id>, whole <row>, jump <n>, limits <…>, say <…>, finish <…>, diff <…>.
 pub(super) fn test_ui(name: &str, args: &[String], window: &mut Window, cx: &mut App) -> Option<Value> {
@@ -96,9 +96,9 @@ pub(super) fn test_ui(name: &str, args: &[String], window: &mut Window, cx: &mut
             "resume" => cx.emit(Do::Press(run_store::Control::Resume)),
             "recover" => cx.emit(Do::Press(run_store::Control::Recover)),
             "stop" => cx.emit(Do::Stop),
-            "pause-finish" => cx.emit(Do::Choice("finish")),
-            "pause-now" => cx.emit(Do::Choice("now")),
-            "pop-close" => cx.emit(Do::Choice("close")),
+            "pause-finish" => p.pause("finish", cx),
+            "pause-now" => p.pause("now", cx),
+            "pause-close" => p.ask_pause(None, cx),
             "folds" => cx.emit(Do::FoldAll(a(1) == "close")),
             "chat" => match a(1).as_str() { "show" => p.open_chat(None, cx), "hide" => p.hide_chat(true, cx), "width" => p.chat_width(px(a(2).parse().unwrap_or(420.)), cx), x => p.pin_chat(x == "pin", cx) },
             "talk" => p.open_talk(&a(1), &a(2), cx),

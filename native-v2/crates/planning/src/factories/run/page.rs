@@ -31,7 +31,10 @@ pub struct Top {
 }
 /// The lines under the bar: what the server refused, what needs the person; at a past moment, what waited then.
 #[derive(Clone, Default, PartialEq, Debug)]
-pub struct Lines { pub refused: String, pub need: Option<say::Need>, pub busy: bool, pub waited: Vec<say::Waited> }
+pub struct Lines { pub refused: String,
+    /// Pause was pressed: how it pauses is asked; whether it carries on when usage resets.
+    pub ask: Option<bool>,
+    pub need: Option<say::Need>, pub busy: bool, pub waited: Vec<say::Waited> }
 /// The replay's bar: the line shown (`n` of `total`), its time; `live`: the last one, as it is now.
 #[derive(Clone, Default, PartialEq, Debug)]
 pub struct Replay { pub n: usize, pub total: usize, pub at: String, pub live: bool }
@@ -55,8 +58,8 @@ pub struct Frame {
     pub step: bool,
     pub diff: bool,
     pub talk: Option<Who>,
-    /// The docked chat: the Director's, or None while the run names none.
-    pub dock: Option<(Option<Who>, Pixels, bool)>,
+    /// The docked chat: the Director's (its chat "" while the run names none), its width, whether that is held.
+    pub dock: Option<(Who, Pixels, bool)>,
     pub live: bool,
 }
 
@@ -73,7 +76,7 @@ pub struct Parts {
 
 /// What the page asks of its views (they have the window's things: the canvas, the popovers, the chats).
 #[derive(Clone, PartialEq, Debug)]
-pub enum Do { FoldAll(bool), Step(String), Unpick, Card(String), Press(Control), Stop, Move(String), Choice(&'static str) }
+pub enum Do { FoldAll(bool), Step(String), Unpick, Card(String), Press(Control), Stop, Move(String) }
 impl EventEmitter<Do> for Page {}
 
 pub struct Page {
@@ -91,8 +94,8 @@ pub struct Page {
     pub narrow: u8,
     /// The screen's width, once it is laid out.
     pub wide: Pixels,
-    /// Where the control pressed last stands: its popover opens under it.
-    pub spot: Bounds<Pixels>,
+    /// How to pause is asked: whether it carries on when usage resets.
+    asking: Option<bool>,
     pub parts: Parts,
     pub detail: detail::State,
     /// The run's changes, over Detail.
@@ -124,7 +127,7 @@ impl Page {
         let (said, news) = { let p = &run.read(cx).parts; (p.said.clone(), p.news.clone()) };
         let dock = Dock { hidden: prefs::get(HIDDEN) == "true", width: prefs::get(WIDTH).parse::<f32>().ok().filter(|w| *w >= f32::from(z::CHAT_MIN)).map_or(z::CHAT_W, px), pinned: prefs::get(PINNED) == "true" };
         let p = cx.new(|cx| Page { _subs: [cx.observe(&news, |p: &mut Page, _, cx| p.work(cx)), cx.observe(&said, |p: &mut Page, _, cx| p.work(cx))],
-            id: id.into(), run, at: None, view: View::Live, pick: None, talk: None, dock, refused: String::new(), card: card.map(|c| c.0), narrow: 0, wide: px(0.), spot: Bounds::default(), parts, detail, diff: None, told: String::new(), stood: None, seen: None });
+            id: id.into(), run, at: None, view: View::Live, pick: None, talk: None, dock, refused: String::new(), card: card.map(|c| c.0), narrow: 0, wide: px(0.), asking: None, parts, detail, diff: None, told: String::new(), stood: None, seen: None });
         p.update(cx, |p, cx| { if p.card.is_some() { p.dock.hidden = false; } p.work(cx); });
         p
     }
@@ -172,18 +175,20 @@ impl Page {
         if self.told != director { self.told = director.clone(); let chat = director.clone(); cx.defer(move |cx| super::band::came(&chat, cx)); }
         let name = bar.name.clone();
         let short = bar.short.clone();
+        let bar_pauses = bar.pause;
         Part::set(&p.top, Top { bar, time, past, view: self.view, narrow: self.narrow, hidden: self.dock.hidden && self.view == View::Live, busy: what }, cx);
 
         let journal = self.run.read(cx).journal().to_vec();
-        let lines = Lines { refused: self.refused.clone(), need: if past { None } else { say::needs(&v) }, busy: what.is_some(), waited: if past { say::waited(&v, &journal, n) } else { vec![] } };
+        if past || !bar_pauses { self.asking = None; }
+        let lines = Lines { refused: self.refused.clone(), ask: self.asking, need: if past { None } else { say::needs(&v) }, busy: what.is_some(), waited: if past { say::waited(&v, &journal, n) } else { vec![] } };
         let strip = if past || self.view == View::Detail { vec![] } else { say::workers(&v) };
         let times = &graph.times;
         let shown_at = arr(&v, "history").get(n.wrapping_sub(1)).and_then(|h| times.get(&(answers::n(h, "seq") as i64))).copied().unwrap_or(0);
         let step = self.pick.as_ref().and_then(|k| say::step(&at, k, !past));
-        let who = |chat: String| Who { chat, project: self.run.read(cx).project.clone(), name: "Director".into(), sub: format!("{name} {short}"), back: "", director: true };
+        let who = |chat: String| Who { chat, project: self.run.read(cx).project.clone(), name: "Director".into(), sub: format!("{name}, {short}"), back: "", director: true };
         let frame = Frame {
             first: None, view: self.view, lines: lines != Lines { busy: lines.busy, ..Default::default() }, strip: !strip.is_empty(), replay: total > 1 && self.view == View::Live, step: step.is_some(), diff: self.diff.is_some() && self.view == View::Detail,
-            talk: self.talk.clone().filter(|_| self.view == View::Live), dock: (!self.dock.hidden && self.view == View::Live).then(|| ((!director.is_empty()).then(|| who(director)), self.dock.width, self.dock.pinned)), live: say::alive(&v),
+            talk: self.talk.clone().filter(|_| self.view == View::Live), dock: (!self.dock.hidden && self.view == View::Live).then(|| (who(director), self.dock.width, self.dock.pinned)), live: say::alive(&v),
         };
         let drawn = Drawn { graph: if past { run_store::Graph { run: at, times: graph.times.clone() }.into() } else { graph.clone() }, live: say::alive(&v) && !past, past };
         Part::set(&p.lines, lines, cx);
@@ -203,6 +208,15 @@ impl Page {
         let total = self.total(cx);
         let at = (n < total).then_some(n.max(1));
         if self.at != at { self.at = at; self.work(cx); }
+    }
+    /// Pause: how, is asked under the bar (its button again, or None: put away).
+    pub fn ask_pause(&mut self, reset: Option<bool>, cx: &mut Context<Self>) { if self.asking != reset { self.asking = reset; self.work(cx); } }
+    pub fn asks(&self) -> Option<bool> { self.asking }
+    /// Its answer: "finish" the steps that go on, or stop them "now".
+    pub fn pause(&mut self, mode: &'static str, cx: &mut Context<Self>) {
+        let reset = self.asking.take().unwrap_or(false);
+        self.act("ctl:pause", json!({ "action": "pause", "mode": mode, "resumeOnReset": reset }), cx);
+        self.work(cx);
     }
     pub fn back_to_live(&mut self, cx: &mut Context<Self>) { if self.at.take().is_some() { self.work(cx); } }
     /// A row of Detail: the run at that point, on the canvas (`n` 0: older than the lines there are).
@@ -289,12 +303,12 @@ impl Page {
             "id": self.id, "project": self.run.read(cx).project, "came": self.run.read(cx).came(), "first": f.first, "view": if self.view == View::Detail { "detail" } else { "live" }, "title": t.bar.name, "short": t.bar.short, "task": t.bar.title,
             "state": if t.past { say::replay_word(&t.bar.short) } else { t.bar.word.clone() }, "dot": t.bar.dot, "live": self.live(), "running": f.live, "clock": t.time.since.is_some(), "narrow": t.narrow,
             "pause": t.bar.pause, "resume": t.bar.resume, "stop": t.bar.stop, "busy": t.busy, "handoffs": t.bar.handoffs, "cost": t.bar.cost, "started": t.bar.started, "from": t.bar.from, "branch": t.bar.branch,
-            "need": l.need.as_ref().map(|n| json!({ "text": n.whole(), "tone": n.tone, "act": n.act.as_ref().map(|a| a.1) })), "waited": l.waited.iter().map(|w| format!("{}: {} {}", w.icon, w.head, w.mono).trim().to_string()).collect::<Vec<_>>(), "refused": l.refused,
+            "need": l.need.as_ref().map(|n| json!({ "text": n.whole(), "tone": n.tone, "act": n.act.as_ref().map(|a| a.1) })), "waited": l.waited.iter().map(|w| format!("{}: {} {}", w.icon, w.head, w.mono).trim().to_string()).collect::<Vec<_>>(), "asking": l.ask, "refused": l.refused,
             "working": working, "step": step,
         });
         let more = json!({
             "slider": { "n": r.n, "total": r.total, "at": r.at, "live": r.live }, "history": arr(&self.value(cx), "history").len(),
-            "transcript": self.talk.as_ref().map(|t| json!({ "chat": t.chat, "name": t.name })), "director": f.dock.as_ref().and_then(|d| d.0.as_ref()).map(|w| w.chat.clone()), "chatHidden": self.dock.hidden, "chatW": f32::from(self.dock.width), "chatPin": self.dock.pinned,
+            "transcript": self.talk.as_ref().map(|t| json!({ "chat": t.chat, "name": t.name })), "director": f.dock.as_ref().map(|d| d.0.chat.clone()).filter(|c| !c.is_empty()), "chatHidden": self.dock.hidden, "chatW": f32::from(self.dock.width), "chatPin": self.dock.pinned,
             "nodes": arr(&self.value(cx)["snapshot"], "nodes").iter().map(|n| json!({ "id": s(n, "id"), "kind": s(n, "type"), "who": s(n, "employeeId") })).collect::<Vec<_>>(),
             "detail": self.detail.state(cx), "diff": self.diff.as_ref().map(|d| d.read(cx).state()),
         });

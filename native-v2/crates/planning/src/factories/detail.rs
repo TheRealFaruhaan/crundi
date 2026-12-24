@@ -132,7 +132,7 @@ impl State {
         let mine: Vec<&rounds::Round> = rs.iter().filter(|r| r.home == on).collect();
         let name = options.iter().find(|o| o.0 == on).map(|o| o.1.clone()).unwrap_or_default();
         let history = if options.is_empty() { History::default() } else { History {
-            line: rounds::dept_line(&name, &mine, alive), out: if alive { mine.iter().filter(|r| r.to.is_none()).count() } else { 0 },
+            line: rounds::dept_line(&if name.starts_with("The Director") { "Director".to_string() } else { name }, &mine, alive), out: if alive { mine.iter().filter(|r| r.to.is_none()).count() } else { 0 },
             branches: crundi_core::flow::tree::branches_of(crundi_core::flow::tree::node(f, &on)).len(), unread: mine.iter().filter(|r| r.to.is_some() && r.unread).count(),
             cost: live::money(rounds::dept_cost(run, &on)), lanes: rounds::lanes(run, &on, &rs, &turns, now), open: self.open.contains("rounds"),
             rounds: mine.iter().rev().map(|r| RoundRow {
@@ -187,7 +187,8 @@ impl Page {
     pub fn detail_drive(&mut self, what: &str, a: &str, b: &str, cx: &mut Context<Page>) -> bool {
         match what {
             "filter" => self.filter(Filter::ALL.into_iter().find(|f| f.label().eq_ignore_ascii_case(a)).unwrap_or_default(), cx),
-            "dept" => self.dept(a, cx),
+            // (By its id, or as the select names it.)
+            "dept" => { let id = self.detail.parts.history.read(cx).get().options.iter().find(|o| o.1 == a).map_or(a.to_string(), |o| o.0.clone()); self.dept(&id, cx) }
             "jump" => self.jump(a.parse().unwrap_or(0), cx),
             "fold" => self.fold(["rounds", "limits", "cost", "findings", "merge"].into_iter().find(|x| *x == a).unwrap_or("merge"), cx),
             "change" => self.change(!self.detail.change, cx),
@@ -275,7 +276,7 @@ impl Render for DetailView {
         let (me, was) = (cx.entity().downgrade(), self.three);
         let probe = canvas(move |b, _, cx| { let on = b.size.width >= z::THREE_FROM; if on != was { let me = me.clone(); cx.defer(move |cx| { let _ = me.update(cx, |v, cx| { v.three = on; cx.notify(); }); }); } }, |_, _, _, _| {}).absolute().top_0().left_0().size_full();
         let col = |id: &'static str, s: &ScrollHandle| div().id(id).h_full().min_h_0().min_w_0().py(T::S_4).flex().flex_col().gap(T::S_4).overflow_y_scroll().track_scroll(s);
-        let hand = if self.long { div().flex_1().min_w_0().h_full().min_h_0().py(T::S_4).child(self.hand.clone()) .into_any_element() } else { col("run-col-1", &self.cols[0]).flex_1().child(div().flex_none().w_full().child(self.hand.clone())).into_any_element() };
+        let hand = if self.long { div().flex_1().min_w_0().h_full().min_h_0().py(T::S_4).child(self.hand.clone().cached(StyleRefinement::default().size_full())).into_any_element() } else { col("run-col-1", &self.cols[0]).flex_1().child(crate::factories::panel::fit::place(&self.hand, cx)).into_any_element() };
         let history = Leaf::fit(&self.history, cx);
         let side: Vec<AnyElement> = [Some(div().flex_none().w_full().child(self.lims.clone()).into_any_element()), Some(Leaf::fit(&self.cost, cx)), self.any.1.then(|| Leaf::fit(&self.found, cx)), Some(Leaf::fit(&self.merged, cx))].into_iter().flatten().collect();
         let needs = self.any.0.then(|| div().flex_none().w_full().child(self.needs.clone()));
@@ -291,8 +292,10 @@ impl Render for DetailView {
 /// A block (.ff-dpanel): its head stands 8 further out than what is in it.
 fn block(head: impl IntoElement) -> Div {
     div().w_full().min_w_0().flex().flex_col().gap(T::S_2).pt(T::S_2).pb(T::S_4).px(T::S_4).rounded(T::R_PANEL).border_1().border_color(T::line()).bg(T::bg1()).text_size(T::TX).line_height(relative(T::LH))
-        .child(div().mx(-T::S_2).child(head))
+        .child(self::head(head))
 }
+/// (The shared head keeps 8 under it for a page's sections; a block's own gap is in its place.)
+fn head(e: impl IntoElement) -> Div { div().mx(-T::S_2).mb(-T::S_2).child(e) }
 /// A quiet line (.ff-hint).
 fn hint(t: impl Into<SharedString>) -> Div { div().min_w_0().text_size(T::TX_META).line_height(relative(z::LINE_H)).text_color(T::t3()).child(t.into()) }
 /// A row of a block: its dot, its words over a line, its time (.ff-rrow).
@@ -308,9 +311,13 @@ fn rrow(key: impl Into<ElementId>, dot: &'static str, head: impl Into<SharedStri
 /// widest of each, the bar keeps 48 at least and a name wraps before that.
 fn cols<'a>(rows: impl Iterator<Item = (&'a str, &'a str)>, window: &mut Window) -> (Pixels, Pixels) {
     let (mut name, mut words) = (z::NAME_MIN, px(0.));
-    let wide = |t: &str, size: Pixels, family: &'static str, window: &mut Window| { let run = TextRun { len: t.len(), font: Font { family: family.into(), ..crundi_theme::ui_font() }, color: T::t1(), background_color: None, underline: None, strikethrough: None }; window.text_system().shape_line(t.to_string().into(), size, &[run], None).width.ceil() };
     for (n, w) in rows { name = name.max(wide(n, T::TX_DESC, T::SANS, window)); words = words.max(wide(w, T::TX_META, T::MONO_DS, window)); }
-    (name.min(z::NAME_MOST), words)
+    (name.min(z::NAME_MOST).min(z::SIDE_W - 2. * (T::S_4 + px(1.)) - 2. * T::S_3 - z::BAR_MIN_W - words).max(z::NAME_MIN), words)
+}
+/// How wide words stand on one line.
+pub(super) fn wide(t: &str, size: Pixels, family: &'static str, window: &mut Window) -> Pixels {
+    let run = TextRun { len: t.len(), font: Font { family: family.into(), ..crundi_theme::ui_font() }, color: T::t1(), background_color: None, underline: None, strikethrough: None };
+    window.text_system().shape_line(t.to_string().into(), size, &[run], None).width.ceil()
 }
 /// A limit's or a cost's line: its name, its bar, its figure.
 fn meter(name: impl Into<SharedString>, room: (Pixels, Pixels), bar: impl IntoElement, words: impl IntoElement) -> Div {

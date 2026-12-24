@@ -14,8 +14,10 @@ pub const ICON_DOWN: Pixels = px(3.);
 pub const PLAIN_MOST: usize = 60;
 /// Drawn beyond what is seen of the list.
 pub const OVERDRAW: Pixels = px(400.);
-/// .ff-dpanel .ds-sect__r .ds-field.
-pub const SELECT_W: Pixels = px(180.);
+/// .ff-dpanel .ds-sect__r .ds-field (180 there; the shared field here keeps more room at its ends).
+pub const SELECT_W: Pixels = px(192.);
+/// The least a bar keeps beside its words.
+pub const BAR_MIN_W: Pixels = px(48.);
 /// .ff-rrow > .ds-dot.
 pub const DOT_W: Pixels = px(12.);
 pub const DOT_DOWN: Pixels = px(6.);
