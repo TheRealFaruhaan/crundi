@@ -10,7 +10,7 @@
 //! | homepool | homepool | networks, nodes, access keys, requests, activity |
 //! | workers | workers | the PCs that work for this server (its place; the screen is to come) |
 //! | info | info | the project, this machine, maintenance, collaborators, server logs |
-//! | vault | secrets | secrets (the unlock flow), access requests |
+//! | secrets | secrets | secrets (the unlock flow), access requests |
 //! | settings | settings | every Settings section for the owner |
 //! | skills | (settings) | Skills, Usage, Backup & restore; the sign-in restore |
 //! | panels | panels | panels (widgets): the tab, panes, inline card, dock, chips |
@@ -35,9 +35,7 @@ pub mod docker;
 pub mod homepool;
 pub mod workers;
 pub mod info;
-pub mod vault;
-/// The Secrets tab's new screen, file by file (today's is `vault`).
-mod secrets { mod dock; }
+pub mod secrets;
 pub mod settings;
 pub mod skills;
 pub mod panels;
@@ -49,7 +47,7 @@ use serde_json::{json, Map, Value};
 
 pub use compat::{register_settings_part, settings_part_changed};
 
-macro_rules! each { ($f:ident ( $($a:expr),* )) => { services::$f($($a),*); docker::$f($($a),*); homepool::$f($($a),*); workers::$f($($a),*); info::$f($($a),*); vault::$f($($a),*); settings::$f($($a),*); skills::$f($($a),*); panels::$f($($a),*); extras::$f($($a),*); }; }
+macro_rules! each { ($f:ident ( $($a:expr),* )) => { services::$f($($a),*); docker::$f($($a),*); homepool::$f($($a),*); workers::$f($($a),*); info::$f($($a),*); secrets::$f($($a),*); settings::$f($($a),*); skills::$f($($a),*); panels::$f($($a),*); extras::$f($($a),*); }; }
 
 /// The operations tabs, in the web's order.
 pub const TABS: [&str; 8] = ["panels", "services", "docker", "homepool", "workers", "info", "secrets", "settings"];
@@ -70,7 +68,7 @@ fn screen(tab: &str, window: &mut Window, cx: &mut App) -> AnyView {
         .or_else(|| homepool::view(tab, window, cx))
         .or_else(|| workers::view(tab, window, cx))
         .or_else(|| info::view(tab, window, cx))
-        .or_else(|| vault::view(tab, window, cx))
+        .or_else(|| secrets::view(tab, window, cx))
         .or_else(|| settings::view(tab, window, cx))
         .or_else(|| panels::view(tab, window, cx))
         .expect("an operations tab")
@@ -132,7 +130,7 @@ pub fn init(cx: &mut App) {
             o.insert("homepool".into(), homepool::props(window, cx));
             o.insert("workers".into(), workers::props(window, cx));
             o.insert("info".into(), info::props(window, cx));
-            o.insert("vault".into(), vault::props(window, cx));
+            o.insert("vault".into(), secrets::props(window, cx));
             o.insert("settings".into(), settings::props(window, cx));
             o.insert("skills".into(), skills::props(window, cx));
             o.insert("panels".into(), panels::props(window, cx));
@@ -143,7 +141,7 @@ pub fn init(cx: &mut App) {
     panels::init(cx);
     extras::init(cx);
     skills::init(cx);
-    vault::register_badge(cx);
+    secrets::register_badge(cx);
     settings::register_badge(cx);
 }
 
@@ -153,7 +151,7 @@ fn test_ui(name: &str, args: &[String], window: &mut Window, cx: &mut App) -> Op
         .or_else(|| homepool::test_ui(name, args, window, cx))
         .or_else(|| workers::test_ui(name, args, window, cx))
         .or_else(|| info::test_ui(name, args, window, cx))
-        .or_else(|| vault::test_ui(name, args, window, cx))
+        .or_else(|| secrets::test_ui(name, args, window, cx))
         .or_else(|| settings::test_ui(name, args, window, cx))
         .or_else(|| skills::test_ui(name, args, window, cx))
         .or_else(|| panels::test_ui(name, args, window, cx))

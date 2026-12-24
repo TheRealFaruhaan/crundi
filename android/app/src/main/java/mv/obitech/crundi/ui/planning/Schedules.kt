@@ -5,6 +5,7 @@ import mv.obitech.crundi.ui.ds.DsCrumb
 import mv.obitech.crundi.ui.ds.DsBreadcrumb
 import mv.obitech.crundi.ui.ds.dsCouldNotLoad
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -717,8 +718,11 @@ fun ScheduleEditScreen(
             is Load.Failed -> DsFailed(dsCouldNotLoad("this schedule", form.message), onRetry)
             is Load.Ready -> {
                 val ff = form.value
+                val scroll = rememberScrollState()
+                // Saved from down at the prompt: the notice and the address are at the top.
+                LaunchedEffect(notice) { if (notice == SAVED_ADDRESS_BELOW) scroll.scrollTo(0) }
                 DsPage(
-                    width = DsPageWidth.Form, phone = phone,
+                    width = DsPageWidth.Form, phone = phone, scroll = scroll,
                     foot = { DsButton(busy ?: "Save", { onSave(ff) }, variant = DsButtonVariant.Primary, busy = busy != null) },
                     // A refusal from the server stands over the foot, in view however far the form is scrolled (UAT 7c).
                     overFoot = refusal?.let { r -> { DsAlertLine(DsAlertTone.Bad, r) } },

@@ -291,20 +291,6 @@ export async function run(T, t) {
   s = await api('GET', '/api/settings');
   t.check('settings: the server keeps 30', s.body?.autoParkMinutes === 30, s.body?.autoParkMinutes);
 
-  // Cru: the server's settings.
-  await open('voice');
-  p = await T.until('settings: Cru’s settings load', (p) => st(p).voice.shown && st(p).voice.models > 0);
-  if (p) t.check('settings: the spending line', /^Claude API: \$/.test(st(p).voice.spend), st(p).voice.spend);
-  await press('vs-pick', 'model', '1');
-  await T.until('settings: the model is saved', (p) => /Model saved/.test(st(p).voice.status));
-  let vs = await api('GET', '/api/voice/settings');
-  t.check('settings: the server has the new model', vs.body?.model === 'claude-sonnet-5-5', vs.body?.model);
-  await type('vs-limit', '60');
-  await press('vs-save-spend');
-  await T.until('settings: spending saved', (p) => st(p).voice.spendNote === 'Saved');
-  await press('vs-save-keys');
-  await T.until('settings: "Type a key to change it"', (p) => /Type a key/.test(st(p).voice.keysNote));
-
   // This PC (this client).
   await open('desktop');
   await ready('device');

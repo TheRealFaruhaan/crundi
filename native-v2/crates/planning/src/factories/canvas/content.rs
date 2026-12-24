@@ -23,6 +23,8 @@ pub struct Stage {
     pub mode: Mode,
     pub scene: Option<Rc<Scene>>,
     pub live: Rc<Live>,
+    /// A past moment is shown: its dots stand still.
+    pub past: bool,
     pub zoom: f32,
     /// Where the factory's (0, 0) is, from the canvas's corner.
     pub pan: (f32, f32),
@@ -62,9 +64,9 @@ pub enum Hand {
 
 impl Stage {
     pub fn new(mode: Mode) -> Self {
-        Stage { mode, scene: None, live: Rc::default(), zoom: 1.0, pan: (0.0, 0.0), at: Point::default(), size: (0.0, 0.0), sel: None, ring: None, hot: None, tip: None, panning: false, lifted: None, connect: None, hand: Hand::None, kept: Kept::default() }
+        Stage { mode, scene: None, past: false, live: Rc::default(), zoom: 1.0, pan: (0.0, 0.0), at: Point::default(), size: (0.0, 0.0), sel: None, ring: None, hot: None, tip: None, panning: false, lifted: None, connect: None, hand: Hand::None, kept: Kept::default() }
     }
-    pub fn look(&self) -> Look { Look::at(self.zoom, self.mode.runs()) }
+    pub fn look(&self) -> Look { Look::at(self.zoom, self.mode.runs() && !self.past) }
     /// The factory's point under a place on the canvas.
     pub fn world(&self, x: f32, y: f32) -> P { p(((x - self.pan.0) / self.zoom) as f64, ((y - self.pan.1) / self.zoom) as f64) }
     /// Where a point of the factory is on the canvas.

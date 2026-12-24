@@ -1,7 +1,11 @@
 package mv.obitech.crundi.ui.planning
 
+import kotlinx.serialization.json.JsonPrimitive
 import mv.obitech.crundi.api.model.FactorySummary
+import mv.obitech.crundi.api.model.FactoryTrigger
 import mv.obitech.crundi.api.model.RunCr
+import mv.obitech.crundi.api.model.TriggerHistory
+import mv.obitech.crundi.api.model.TriggerSchedule
 import mv.obitech.crundi.screens.PlanningFakes
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -47,5 +51,20 @@ class FactoriesWordsTest {
         assertEquals("Crashed, r1", FactoryRunRows.savedWord(r.copy(status = "crashed")).text)
         assertEquals("Paused, r1", FactoryRunRows.savedWord(r.copy(status = "paused")).text)
         assertEquals("Crashed", FactoryRunRows.savedWord(r.copy(status = "crashed", short = "", view = null)).text)
+    }
+
+    /** A time to come names its day when that is not today; one that was says as before. */
+    @Test fun aTriggersNextTimeNamesItsDay() {
+        // A Wednesday, noon, on this machine's clock.
+        val now = java.time.LocalDate.of(2026, 12, 23).atTime(12, 0).atZone(java.time.ZoneId.systemDefault())
+        fun right(at: String, vararg days: Int) = TriggerRows.right(FactoryTrigger(kind = "schedule", enabled = true, schedule = TriggerSchedule(at, days.toList())), now.toInstant().toEpochMilli()).text
+        assertEquals("Next 19:30", right("19:30"))
+        assertEquals("Next Thu 07:30", right("07:30"))
+        assertEquals("Next Fri 07:30", right("07:30", 5))
+        assertEquals("in a week, the same day", "Next Wed 07:30", right("07:30", 3))
+        val fired = { d: Long -> FactoryTrigger(kind = "kanban", enabled = true, history = listOf(TriggerHistory(at = JsonPrimitive(now.minusDays(d).withHour(8).toInstant().toEpochMilli())))) }
+        assertEquals("Last 08:00", TriggerRows.right(fired(0), now.toInstant().toEpochMilli()).text)
+        assertEquals("Last Yesterday", TriggerRows.right(fired(1), now.toInstant().toEpochMilli()).text)
+        assertEquals("Last 21 Dec", TriggerRows.right(fired(2), now.toInstant().toEpochMilli()).text)
     }
 }

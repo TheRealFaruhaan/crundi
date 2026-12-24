@@ -1021,13 +1021,17 @@
       if (fw.description && !(ctr && fw.description === 'Container ' + ctr.name)) bits.push(' · ' + fw.description);
       var chips = [];
       if (ctr) chips.push({ text: ctr.name, open: function () { openDetail(ctr.name); }, title: 'Open ' + ctr.name });
-      chips.push({ text: 'Open', href: fw.url, icon: 'external-link', title: fw.url });
+      if (fw.url) chips.push({ text: 'Open', href: fw.url, icon: 'external-link', title: fw.url });
       return row({
         dot: ctr && ctr.health === 'unhealthy' ? 'warn' : g.dot, name: fw.host,
         note: [fw.public ? 'public' : '', fw.watch ? 'watched' : ''].filter(Boolean).join(', '),
         sub: bits, chips: chips,
         menu: function () {
-          var items = [{ label: 'Open ' + fw.host, icon: 'external-link', desc: fw.url, run: function () { window.open(fw.url, '_blank', 'noopener'); } }];
+          var none = fw.url ? '' : 'It has no address yet';
+          var items = [
+            { label: 'Open ' + fw.host, icon: 'external-link', off: !!none, desc: none || fw.url, run: function () { window.open(fw.url, '_blank', 'noopener'); } },
+            { label: 'Copy the address', icon: 'copy', off: !!none, desc: none, run: function () { D.copy(new URL(fw.url, location.href).href); } },
+          ];
           if (ctr) items.push({ label: 'Open ' + ctr.name, icon: 'docker', run: function () { openDetail(ctr.name); } });
           items.push('-', { label: 'Warn me when it goes down', icon: 'bell', checked: !!fw.watch, desc: 'Its container stops or fails its health check, or nothing answers on the port', run: function () { setWatch(fw, !fw.watch); } });
           items.push({ label: 'Project…', icon: 'folder', value: projName(fw.project) || 'None', run: function () { projectForm(fw); } });

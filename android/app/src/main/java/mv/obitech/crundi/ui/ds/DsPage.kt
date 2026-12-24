@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.InlineTextContent
@@ -308,11 +309,11 @@ enum class DsPageWidth(val max: Dp) { Column(DsPageDimens.ColumnMax), Form(DsPag
 @Composable
 fun DsPage(
     modifier: Modifier = Modifier, width: DsPageWidth = DsPageWidth.Column, flush: Boolean = false, phone: Boolean = dsPhone(),
-    foot: (@Composable () -> Unit)? = null, overFoot: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit,
+    foot: (@Composable () -> Unit)? = null, overFoot: (@Composable () -> Unit)? = null, scroll: ScrollState = rememberScrollState(), content: @Composable ColumnScope.() -> Unit,
 ) {
     val pad = pagePad(phone, flush)
     Column(modifier.fillMaxSize().imePadding()) {
-        Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(pad), contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(pad), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.widthIn(max = width.max).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(DsPageDimens.SectionGap), content = content)
         }
         if (overFoot != null) Box(Modifier.fillMaxWidth().padding(horizontal = pagePad(phone, false)).padding(bottom = DsDimens.S2), contentAlignment = Alignment.TopCenter) {

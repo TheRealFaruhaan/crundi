@@ -35,7 +35,7 @@ fn tool(id: &'static str, words: &'static str, icon: Ico) -> Button {
 }
 
 /// Ask, then stop the run.
-pub(super) fn stop(run: &Entity<Run>, window: &mut Window, cx: &mut App) {
+pub(in super::super) fn stop(run: &Entity<Run>, window: &mut Window, cx: &mut App) {
     let run = run.clone();
     w::ask_confirm(window, cx, w::Ask { title: "Stop this factory?".into(), message: "Its team stops; the worktree is kept".into(), ok: "Stop".into(), danger: true, ..Default::default() },
         move |yes, _, cx| if yes { run_store::control(&run, "ctl:stop", serde_json::json!({ "action": "stop" }), cx) });

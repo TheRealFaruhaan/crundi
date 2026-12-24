@@ -408,7 +408,7 @@ function Inner({ apiFetch, factoryId, onClose, onStart = null, onRuns = null, in
     return <FactorySettings f={f} mutate={mutate} skills={uniqueSkills} secretList={secretList} onClose={null} flash={flash} />;
   };
   const left = (
-    <LeftColumn f={f} selNode={selNode} selPerson={personId} canBranch={canBranch} errorsByEmployee={flow.issues.employees}
+    <LeftColumn f={f} selNode={selNode} selPerson={personId} canBranch={canBranch} dry={!!run} errorsByEmployee={flow.issues.employees}
       onAdd={(k) => addAt(k)} onPerson={(id) => { personSel(id); if (phone) setTab('edit'); }} onAddPerson={(tpl) => { addPerson(tpl, null); if (phone) setTab('edit'); }}
       onBranch={() => { if (selNode) mutate(d => addBranch(d, selNode.id)); }}
       onNote={(target) => { if (selNode) onConnect({ source: selNode.id, sourceHandle: 'note', target, targetHandle: 'notein' }); }} />

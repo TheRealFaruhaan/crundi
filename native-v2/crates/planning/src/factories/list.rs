@@ -16,11 +16,11 @@ mod tests;
 
 pub(super) use rows::when;
 pub use home::{Home, ListView};
-use super::{act, cleanup, editor, model::{self, arr, b, s}, parts::{self, RunRow}, publish, run, start, store::{self, did, send, send_or, toast, with, Part}, triggers, Body};
+use super::{cards::Card, act, cleanup, editor, answers::{self, arr, b, s}, publish, run, start, store::{self, did, send, send_or, toast, with, Part}, triggers, Body};
 use crundi_core::api::{Api, ApiError, ApiResult};
-use crundi_theme::{IconName, T};
+use crundi_theme::IconName;
 use crundi_widgets as w;
-use gpui::{prelude::FluentBuilder as _, *};
+use gpui::*;
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 
@@ -93,7 +93,7 @@ fn day_of(now: f64) -> i64 { use chrono::{Datelike, TimeZone}; chrono::Local.tim
 pub(super) fn publish_tab(cx: &mut App) -> Body {
     let h = store::handles(cx);
     let f = h.place.read(cx);
-    let body = match f.tab.sub.as_str() { "viewer" => Body::Run(h.run.clone()), "editor" => Body::Edit(h.edit.clone()), "error" => Body::Error(f.tab.sub_error.clone()), _ => Body::Page };
+    let body = match f.tab.sub.as_str() { "viewer" => h.run.clone().map_or(Body::None, Body::Run), "editor" => Body::Edit(h.edit.clone()), "error" => Body::Error(f.tab.sub_error.clone()), _ => Body::Page };
     let badge = f.badge.clone();
     if body == Body::Page && f.cur_tab == "factories" { home::publish(cx); }
     Part::set(&h.shown.badge, badge, cx);
@@ -109,7 +109,7 @@ pub(super) fn show_tab_view(cx: &mut App) { load(cx); }
 pub(super) fn set_view(v: &str, cx: &mut App) {
     if v == "cleanup" { return cleanup::open(cx); }
     cleanup::shut(cx);
-    let now = model::now_ms();
+    let now = answers::now_ms();
     with(cx, |s| {
         s.tab.view = if v == "runs" { "runs" } else { "library" }.into();
         if v != "runs" { s.tab.run_factory.clear(); }
@@ -131,11 +131,12 @@ pub(super) fn runs_of(factory: &str, cx: &mut App) {
 
 /// Open the editor or a run's graph in the tab (openSub()), once the factory
 /// that is in the editor is saved or let go.
-pub(crate) fn open_sub(kind: &'static str, id: &str, cx: &mut App) {
+pub(crate) fn open_sub(kind: &'static str, id: &str, cx: &mut App) { open_at(kind, id, None, cx); }
+fn open_at(kind: &'static str, id: &str, card: Option<Card>, cx: &mut App) {
     let id = id.to_string();
     editor::leave(cx, move |cx| {
         with(cx, |s| { s.tab.sub = kind.to_string(); s.tab.sub_id = id.clone(); });
-        if kind == "viewer" { editor::reset_quiet(cx); run::show(&id, false, cx); } else { editor::open(&id, cx); }
+        if kind == "viewer" { editor::reset_quiet(cx); run::show(&id, card, cx); } else { editor::open(&id, cx); }
         publish(cx);
     });
 }
@@ -145,7 +146,7 @@ pub(super) fn show_editor(id: &str, cx: &mut App) { with(cx, |s| { s.tab.sub = "
 
 /// closeSub() and show(current). (The editor is left through `editor::leave`.)
 pub(crate) fn close_sub(cx: &mut App) {
-    let now = model::now_ms();
+    let now = answers::now_ms();
     let was = with(cx, |s| { s.tab.renew(now); let w = s.tab.sub.clone(); s.tab.sub.clear(); s.tab.sub_id.clear(); w });
     if was == "viewer" { run::close(cx); }
     if was == "editor" { editor::reset_quiet(cx); }
@@ -153,10 +154,12 @@ pub(crate) fn close_sub(cx: &mut App) {
 }
 
 /// ctx.openTab(runId): the Factories tab, on that run's graph.
-pub(crate) fn open_run_in_tab(id: &str, cx: &mut App) {
+pub(crate) fn open_run_in_tab(id: &str, cx: &mut App) { open_run_at(id, None, cx); }
+/// The same, with the Director's chat at a card of its band ("" the first).
+pub(super) fn open_run_at(id: &str, card: Option<Card>, cx: &mut App) {
     crate::util::show_tab(cx, "factories");
     let id = id.to_string();
-    editor::leave(cx, move |cx| open_sub("viewer", &id, cx));
+    editor::leave(cx, move |cx| open_at("viewer", &id, card, cx));
 }
 
 // ─── Reading the lists ───
@@ -201,7 +204,7 @@ fn read(api: &Api, templates: bool) -> ApiResult {
 pub(super) fn put(v: &Value, cx: &mut App) {
     let of = |k: &str, name: &str| match v.get(k) { Some(x) => list_in(x, name), None => list_in(v, name) };
     let (f, r, t) = (of("f", "factories"), of("r", "runs"), of("t", "triggers"));
-    let now = model::now_ms();
+    let now = answers::now_ms();
     let h = store::handles(cx);
     if with(cx, |s| s.tab.day != day_of(now)) { with(cx, |s| s.tab.renew(now)); }
     let take = |k: char, list: Result<Vec<Value>, String>, cx: &mut App| -> String {
@@ -279,7 +282,7 @@ fn export_factory(id: &str, cx: &mut App) {
         crundi_shell::call(cx, move |api| api.get(&format!("/api/factories/export?id={}", crate::util::enc(&id))), move |r, cx| {
             let r = match r { Ok(r) if b(&r, "ok") => r, Ok(r) => return toast(cx, &Some(s(&r, "error")).filter(|e| !e.is_empty()).unwrap_or_else(|| "Could not export it".into()), w::Toast::Error), Err(e) => return toast(cx, &e, w::Toast::Error) };
             let text = serde_json::to_string_pretty(&r["data"]).unwrap_or_default();
-            let file = model::export_name(&if name.is_empty() { s(&r["data"]["factory"], "name") } else { name });
+            let file = answers::export_name(&if name.is_empty() { s(&r["data"]["factory"], "name") } else { name });
             crundi_shell::run(cx, move || {
                 let path = crundi_core::driver::take_pick().or_else(|| rfd::FileDialog::new().set_title(format!("Save {file}")).set_file_name(&file).save_file());
                 path.map(|p| std::fs::write(&p, text).map(|_| p.display().to_string()).map_err(|e| e.to_string()))
@@ -408,7 +411,7 @@ pub(super) fn state(out: &mut Value, cx: &mut App) {
     let clean = cleanup::is_open(cx);
     let l = store::handles(cx).lists.read(cx);
     let (facs, tpls, runs, trigs) = (l.factories.clone().unwrap_or_default(), l.templates.clone(), l.runs.clone(), l.triggers.clone().unwrap_or_default());
-    let now = model::now_ms();
+    let now = answers::now_ms();
     with(cx, |f| {
         let t = &f.tab;
         (out["view"], out["sub"], out["subError"], out["badge"]) = (json!(if clean { "cleanup" } else { &t.view }), json!(t.sub), json!(t.sub_error), json!(f.badge));
@@ -425,40 +428,3 @@ pub(super) fn state(out: &mut Value, cx: &mut App) {
         out["triggers"] = json!({ "loading": !t.loaded, "failed": t.failed.triggers, "items": trigs.iter().map(|v| { let x = home::trigger_of(v, &facs, t.at('t', &s(v, "id"), now)); json!({ "id": x.id, "name": x.name, "sub": x.sub, "end": format!("{}{}", x.end.text, x.end.mono), "on": x.on }) }).collect::<Vec<_>>() });
     });
 }
-
-// ─── Today's panel (cloud job AC draws its own; these go with it) ───
-
-pub(crate) fn run_row(r: &Value, now: f64, earlier: bool) -> RunRow {
-    let (chip, cls) = model::status_chip(r);
-    RunRow {
-        id: s(r, "id"), name: s(r, "factoryName"), project: s(r, "project"), chip, tone: model::chip_tone(&cls).to_string(),
-        task: s(r, "task"), meta: if earlier { model::earlier_meta(r, now) } else { model::run_meta(r, now) }, ..Default::default()
-    }
-}
-
-/// A run row (.fx-run): name (and project), status chip, task, meta; a trigger row too.
-pub(crate) fn run_row_view(id: impl Into<ElementId>, r: &RunRow, with_project: bool, on: impl Fn(&mut App) + 'static) -> AnyElement {
-    // flex_none: in the scrolling column a row keeps its height (shrunk to fit, its text was clipped).
-    w::card().id(id).flex_none().min_w_0().overflow_hidden().px(T::SP_12).py(T::SP_10).gap(T::SP_6).cursor_pointer().hover(|d| d.border_color(T::accent()))
-        .when(r.off, |d| d.opacity(T::FACTORIES_O_SOFT))
-        .child(div().flex().items_center().gap(T::SP_8)
-            .child(div().flex().flex_1().min_w_0().items_center().gap(T::SP_4)
-                .child(div().truncate().text_size(T::TEXT_13).font_weight(T::W_SEMIBOLD).child(r.name.clone()))
-                .when(with_project, |d| d.child(div().truncate().text_size(T::TEXT_11).text_color(T::text_muted()).child(format!("in {}", r.project))))
-                .when(!r.tag1.is_empty(), |d| d.child(w::tag(r.tag1.clone(), "")))
-                .when(!r.tag2.is_empty(), |d| d.child(w::tag(r.tag2.clone(), ""))))
-            .when(!r.chip.is_empty(), |d| d.child(w::tag(r.chip.clone(), parts::tone(&r.tone)))))
-        .when(!r.task.is_empty(), |d| d.child(div().truncate().text_size(T::TEXT_12).text_color(T::text_secondary()).child(r.task.clone())))
-        .when(!r.meta.is_empty(), |d| d.child(div().truncate().text_size(T::TEXT_11).text_color(T::text_muted()).child(r.meta.clone())))
-        .on_click(move |_, _, cx| on(cx))
-        .into_any_element()
-}
-
-/// A list that did not come, and why, in its place.
-// 4a: error_state gets the web's failMsg look with its page
-pub(super) fn did_not_load(id: &'static str, what: &str, why: &str, again: &'static str) -> AnyElement {
-    div().w_full().child(w::error_state(id, format!("Could not load the {what}: {why}"), move |_, _, cx| act(again, "", "", cx))).into_any_element()
-}
-
-/// A run's or a trigger's row, as the driver reads it.
-pub(super) fn row_props(r: &RunRow) -> Value { json!({ "id": r.id, "name": r.name, "project": r.project, "chip": r.chip, "tone": r.tone, "task": r.task, "meta": r.meta, "off": r.off, "tags": [r.tag1, r.tag2] }) }

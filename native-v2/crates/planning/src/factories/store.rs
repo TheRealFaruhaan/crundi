@@ -4,11 +4,10 @@
 //! What the server said and what the person is at:
 //! - `Lists`: the factories, the templates, the runs, the leftovers, and each
 //!   project's runs and triggers, every list compared before it is put in;
-//! - `RunStore`: the run on show (a new one for each run opened);
+//! - `run::Page`: the run on show (a new one for each run opened; what is known of it is `run_store`'s);
 //! - `EditStore`: the factory open in the editor (a new one for each);
 //! - `Folds`: the closed departments and the folded rows, kept on this PC;
-//! - the tab's and the panel's place (`F`), the forms (`start::Forms`) and
-//!   the text fields, sizes and pointer of the canvases (`parts::P`).
+//! - the tab's and the panel's place (`F`) and the forms (`start::Forms`).
 //!
 //! None of these notifies by itself. What is drawn from them is a `Part`: the
 //! words and shapes one view shows, and nothing else. After every change
@@ -17,10 +16,10 @@
 //! figures and facts, never its canvas; an answer that changes nothing: no
 //! view at all).
 //!
-//! The views are the layout views in mod.rs, list.rs, panel.rs, view.rs and edit.rs, which place
+//! The views are the layout views (mod.rs, list.rs, panel/view.rs, follow.rs, detail.rs, the editor's), which place
 //! leaves, and the leaves: `Leaf`, one per part.
 
-use super::{editor, list, model, panel, parts, run, seen::Due, start, transcript, Shape};
+use super::{answers, editor, list, panel, run, seen::Due, start, Shape};
 use crundi_widgets as w;
 use gpui::*;
 use serde_json::{Map, Value};
@@ -57,18 +56,14 @@ impl<T: PartialEq + Default + 'static> Part<T> {
 }
 impl<T> Part<T> { pub fn get(&self) -> Shared<T> { self.0.clone() } }
 
-type Draw<T> = fn(&T, &mut parts::P, &mut Window, &mut Context<parts::P>) -> AnyElement;
 type Plain<T> = fn(&T, &mut Window, &mut App) -> AnyElement;
-
-/// How a leaf draws: with the old canvases' fields, or from its part alone.
-enum Look<T: 'static> { Fields(Entity<parts::P>, Draw<T>), Plain(Plain<T>) }
 
 /// A view that draws one part and nothing else.
 pub struct Leaf<T: 'static> {
     /// Its name in the driver's render counts.
     name: &'static str,
     part: Entity<Part<T>>,
-    look: Look<T>,
+    draw: Plain<T>,
     fit: Fit,
     _sub: Subscription,
 }
@@ -80,14 +75,9 @@ pub struct Leaf<T: 'static> {
 struct Fit { on: bool, height: Option<Pixels>, cached: bool }
 
 impl<T: PartialEq + 'static> Leaf<T> {
-    pub fn new(name: &'static str, part: &Entity<Part<T>>, fields: &Entity<parts::P>, draw: Draw<T>, cx: &mut App) -> Entity<Self> {
-        Self::make(name, part, Look::Fields(fields.clone(), draw), cx)
-    }
-    /// One that needs nothing but its part.
-    pub fn plain(name: &'static str, part: &Entity<Part<T>>, draw: Plain<T>, cx: &mut App) -> Entity<Self> { Self::make(name, part, Look::Plain(draw), cx) }
-    fn make(name: &'static str, part: &Entity<Part<T>>, look: Look<T>, cx: &mut App) -> Entity<Self> {
+    pub fn plain(name: &'static str, part: &Entity<Part<T>>, draw: Plain<T>, cx: &mut App) -> Entity<Self> {
         let part = part.clone();
-        cx.new(|cx| Leaf { name, _sub: cx.observe(&part, |l: &mut Self, _, cx| { l.fit.height = None; cx.notify(); }), part, look, fit: Fit::default() })
+        cx.new(|cx| Leaf { name, _sub: cx.observe(&part, |l: &mut Self, _, cx| { l.fit.height = None; cx.notify(); }), part, draw, fit: Fit::default() })
     }
 
     /// Placed over all the room its parent gives.
@@ -123,11 +113,8 @@ impl<T: PartialEq + 'static> Render for Leaf<T> {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered(self.name);
         let shown = self.part.read(cx).get();
-        let el = match &self.look {
-            // (An update, not a read: a text field's state is made on its first draw.)
-            Look::Fields(fields, draw) => { let draw = *draw; fields.update(cx, |p, cx| draw(&shown, p, window, cx)) }
-            Look::Plain(draw) => { let draw = *draw; draw(&shown, window, cx) }
-        };
+        let draw = self.draw;
+        let el = draw(&shown, window, cx);
         if !self.fit.on { return el; }
         let me = cx.entity().downgrade();
         div().relative().w_full().child(el)
@@ -177,9 +164,9 @@ impl Said {
     pub fn of(r: Result<Value, String>) -> Said {
         match r {
             Err(e) => Said::No(e, Value::Null),
-            Ok(v) if model::b(&v, "pendingApproval") => Said::Sent,
-            Ok(v) if model::b(&v, "ok") => Said::Ok(v),
-            Ok(v) => Said::No(model::s(&v, "error"), v),
+            Ok(v) if answers::b(&v, "pendingApproval") => Said::Sent,
+            Ok(v) if answers::b(&v, "ok") => Said::Ok(v),
+            Ok(v) => Said::No(answers::s(&v, "error"), v),
         }
     }
 }
@@ -228,13 +215,13 @@ pub mod prefs {
 pub struct Handles {
     pub place: Entity<F>,
     pub lists: Entity<Lists>,
-    pub run: Entity<RunStore>,
+    /// The run open in the tab.
+    pub run: Option<Entity<run::Page>>,
     pub edit: Entity<editor::EditStore>,
     #[allow(dead_code)] // The canvas's departments and the run's tree (4a, P2 and P3) are the first to read them.
     pub folds: Entity<Folds>,
     /// The forms that are open.
     pub forms: Entity<start::Forms>,
-    pub fields: Entity<parts::P>,
     /// What the tab, the panel and what is over both show.
     pub shown: Shown,
 }
@@ -248,8 +235,6 @@ pub struct Shown {
     pub panel: Entity<Part<Shape>>,
     /// The tab's one screen (its own parts: `list::Home`).
     pub home: Entity<list::Home>,
-    pub idle: Entity<Part<panel::Idle>>,
-    pub sheet: Entity<Part<transcript::Sheet>>,
 }
 
 pub fn handles(cx: &mut App) -> Handles {
@@ -257,12 +242,11 @@ pub fn handles(cx: &mut App) -> Handles {
     let h = Handles {
         place: cx.new(|_| fresh()),
         lists: cx.new(|_| Lists::default()),
-        run: RunStore::make(run::blank(), cx),
+        run: None,
         edit: editor::EditStore::make(editor::blank(), cx),
         folds: cx.new(|_| Folds::default()),
         forms: cx.new(|_| start::Forms::default()),
-        fields: cx.new(|_| parts::P::default()),
-        shown: Shown { badge: Part::new(cx), tab: Part::new(cx), panel: Part::new(cx), home: list::Home::make(cx), idle: Part::new(cx), sheet: Part::new(cx) },
+        shown: Shown { badge: Part::new(cx), tab: Part::new(cx), panel: Part::new(cx), home: list::Home::make(cx) },
     };
     cx.set_global(h.clone());
     h
@@ -277,12 +261,6 @@ pub struct F {
     pub caps: Option<Vec<String>>,
     pub badge: String,
     pub cur_tab: String,
-    // A person's transcript (the web's .fx-chatwrap; inside the panel, the graph's).
-    pub chat: Option<(String, String)>,
-    pub chat_open: bool,
-    pub chat_name: String,
-    /// The transcripts' live chats on show (view.rs ChatView).
-    pub chats: Vec<transcript::ChatView>,
     /// The event stream's active runs, every project's (the panel opens a new project's at once from them).
     pub(super) state_runs: Vec<Value>,
     /// What the events of the last moments ask to read again, once.
@@ -328,23 +306,8 @@ impl Lists {
         let (a, b) = (p.runs.put(runs), triggers.is_some_and(|t| p.triggers.put(t)));
         a || b
     }
-    pub fn factory(&self, id: &str) -> Option<&Value> { self.factories.as_ref()?.iter().find(|f| model::s(f, "id") == id) }
-    pub fn template(&self, id: &str) -> Option<&Value> { self.templates.iter().find(|f| model::s(f, "id") == id) }
-}
-
-/// The run on show: what is known of it and where its reader is (`v`), and
-/// the parts its views draw.
-pub(crate) struct RunStore { pub v: run::V, pub parts: run::RunParts }
-impl RunStore {
-    pub fn make(v: run::V, cx: &mut App) -> Entity<RunStore> { let parts = run::RunParts::new(cx); cx.new(|_| RunStore { v, parts }) }
-}
-
-/// Another run is on show (or none): the one before lets go of its timers.
-pub fn show_run(v: run::V, cx: &mut App) {
-    let old = handles(cx).run;
-    old.update(cx, |r, _| r.v.stop_timers());
-    let new = RunStore::make(v, cx);
-    cx.global_mut::<Handles>().run = new;
+    pub fn factory(&self, id: &str) -> Option<&Value> { self.factories.as_ref()?.iter().find(|f| answers::s(f, "id") == id) }
+    pub fn template(&self, id: &str) -> Option<&Value> { self.templates.iter().find(|f| answers::s(f, "id") == id) }
 }
 
 // ─── What is folded, kept on this PC ───
@@ -363,14 +326,14 @@ impl Folds {
 
     /// The departments closed in a factory.
     pub fn closed(&mut self, factory: &str) -> &[String] {
-        self.closed.entry(factory.to_string()).or_insert_with(|| read_closed(&parts::prefs::get(&Self::closed_key(factory))))
+        self.closed.entry(factory.to_string()).or_insert_with(|| read_closed(&prefs::get(&Self::closed_key(factory))))
     }
     /// Close or open a department. True: it was the other way.
     pub fn set_closed(&mut self, factory: &str, node: &str, on: bool, cx: &mut Context<Self>) -> bool {
         self.closed(factory);
         let l = self.closed.entry(factory.to_string()).or_default();
         if !flip(l, node, on) { return false; }
-        parts::prefs::set(&Self::closed_key(factory), &write_closed(l));
+        prefs::set(&Self::closed_key(factory), &write_closed(l));
         cx.notify();
         true
     }
@@ -382,12 +345,12 @@ impl Folds {
         if rows.get(key) == Some(&Value::Bool(open)) { return false; }
         rows.insert(key.to_string(), Value::Bool(open));
         let text = Value::Object(rows.clone()).to_string();
-        parts::prefs::set(&Self::rows_key(run), &text);
+        prefs::set(&Self::rows_key(run), &text);
         cx.notify();
         true
     }
     fn rows_of(&mut self, run: &str) -> &mut Map<String, Value> {
-        self.rows.entry(run.to_string()).or_insert_with(|| read_rows(&parts::prefs::get(&Self::rows_key(run))))
+        self.rows.entry(run.to_string()).or_insert_with(|| read_rows(&prefs::get(&Self::rows_key(run))))
     }
 }
 

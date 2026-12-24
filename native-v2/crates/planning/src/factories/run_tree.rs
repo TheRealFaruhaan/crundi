@@ -227,6 +227,29 @@ impl Render for RunTree {
 
 // ─── What stands still ───
 
+/// A Wait that goes on: what it waits for, when it gives up, its address, and the buttons that end it.
+pub(super) fn wait_card(run: &Entity<Run>, i: usize, x: &run_store::Wait, cx: &mut App) -> Div {
+    let end = |id: &'static str, words: &'static str, kind, outcome: &'static str, cx: &mut App| {
+        let key = format!("ctl:wait:{}:{outcome}", x.token);
+        let busy = matches!(run_store::said(run, &key, cx), Some(Said::Busy(_)));
+        let (token, run) = (x.token.clone(), run.clone());
+        if busy { return w::busy((id, i), words, kind, w::Ctl::Small); }
+        w::small_button((id, i), words, None, kind).on_click(move |_, _, cx| { let (run, key, token) = (run.clone(), key.clone(), token.clone()); cx.defer(move |cx| run_store::control(&run, &key, json!({ "action": "endWait", "tokenId": token, "outcome": outcome }), cx)); })
+    };
+    let note = |t: String| div().text_size(T::TX_META).text_color(T::t3()).child(t);
+    div().w_full().min_w_0().flex().flex_col().gap(T::S_2).p(T::S_3).rounded(T::R_CARD).border_1().border_color(T::line()).bg(T::bg2()).text_size(T::TX).line_height(relative(T::LH))
+        .child(div().flex().items_center().gap(T::S_2).min_w_0().child(div().flex_none().text_color(T::t3()).child(w::ico(Ico::Clock, T::IC)))
+            .child(div().min_w_0().truncate().font_weight(T::W_500).child(x.label.clone())).child(div().flex_1().min_w_0().truncate().text_size(T::TX_META).text_color(T::t2()).child(x.head.clone())))
+        .when(!x.gives.is_empty(), |d| d.child(note(x.gives.clone())))
+        .when(!x.last.is_empty(), |d| d.child(div().w_full().min_w_0().py(T::S_2).px(T::S_3).rounded(T::R_CTL).border_1().border_color(T::line()).bg(T::bg0()).font_family(T::MONO_DS).text_size(T::TX_META).child(x.last.clone())))
+        .when(!x.url.is_empty(), |d| {
+            let curl = format!("curl -X POST '{}'", x.url);
+            d.child(note("POST to this address to end it (body optional: {\"note\": \"…\"}, or {\"outcome\": \"failed\"}):".into()))
+                .child(div().flex().items_center().gap(T::S_1).min_w_0().child(div().flex_1().min_w_0().truncate().font_family(T::MONO_DS).text_size(T::TX_META).child(x.url.clone())).child(w::copy_button(("fx-curl", i), "Copy the curl command", move |_| curl.clone())))
+        })
+        .child(div().flex().flex_wrap().gap(T::S_2).child(end("fx-end", "End the wait now", w::Kind::Default, "done", cx)).when(x.two, |d| d.child(end("fx-out", "Treat as timed out", w::Kind::Ghost, "timeout", cx))))
+}
+
 pub(super) struct Extra { run: Entity<Run>, open: bool, fit: Fit, _subs: [Subscription; 2] }
 impl Extra {
     pub(super) fn new(run: &Entity<Run>, cx: &mut App) -> Entity<Extra> {
@@ -234,28 +257,6 @@ impl Extra {
         cx.new(|cx| Extra { run, open: false, fit: Fit::default(), _subs: [cx.observe(&p.extra, |v: &mut Extra, _, cx| { v.fit.changed(); cx.notify(); }), cx.observe(&p.said, |v: &mut Extra, p, cx| if v.waits(cx) || p.read(cx).get().keys().any(|k| k.starts_with("ctl:wait")) { cx.notify(); })] })
     }
     fn waits(&self, cx: &App) -> bool { !parts(&self.run, cx).extra.read(cx).get().waits.is_empty() }
-
-    fn wait(&self, i: usize, x: &run_store::Wait, cx: &mut Context<Self>) -> Div {
-        let end = |id: &'static str, words: &'static str, kind, outcome: &'static str, cx: &mut Context<Self>| {
-            let key = format!("ctl:wait:{}:{outcome}", x.token);
-            let busy = matches!(run_store::said(&self.run, &key, cx), Some(Said::Busy(_)));
-            let token = x.token.clone();
-            if busy { return w::busy((id, i), words, kind, w::Ctl::Small); }
-            w::small_button((id, i), words, None, kind).on_click(cx.listener(move |v, _, _, cx| { let (run, key, token) = (v.run.clone(), key.clone(), token.clone()); cx.defer(move |cx| run_store::control(&run, &key, json!({ "action": "endWait", "tokenId": token, "outcome": outcome }), cx)); }))
-        };
-        let note = |t: String| div().text_size(T::TX_META).text_color(T::t3()).child(t);
-        div().w_full().min_w_0().flex().flex_col().gap(T::S_2).p(T::S_3).rounded(T::R_CARD).border_1().border_color(T::line()).bg(T::bg2()).text_size(T::TX).line_height(relative(T::LH))
-            .child(div().flex().items_center().gap(T::S_2).min_w_0().child(div().flex_none().text_color(T::t3()).child(w::ico(Ico::Clock, T::IC)))
-                .child(div().min_w_0().truncate().font_weight(T::W_500).child(x.label.clone())).child(div().flex_1().min_w_0().truncate().text_size(T::TX_META).text_color(T::t2()).child(x.head.clone())))
-            .when(!x.gives.is_empty(), |d| d.child(note(x.gives.clone())))
-            .when(!x.last.is_empty(), |d| d.child(div().w_full().min_w_0().py(T::S_2).px(T::S_3).rounded(T::R_CTL).border_1().border_color(T::line()).bg(T::bg0()).font_family(T::MONO_DS).text_size(T::TX_META).child(x.last.clone())))
-            .when(!x.url.is_empty(), |d| {
-                let curl = format!("curl -X POST '{}'", x.url);
-                d.child(note("POST to this address to end it (body optional: {\"note\": \"…\"}, or {\"outcome\": \"failed\"}):".into()))
-                    .child(div().flex().items_center().gap(T::S_1).min_w_0().child(div().flex_1().min_w_0().truncate().font_family(T::MONO_DS).text_size(T::TX_META).child(x.url.clone())).child(w::copy_button(("fx-curl", i), "Copy the curl command", move |_| curl.clone())))
-            })
-            .child(div().flex().flex_wrap().gap(T::S_2).child(end("fx-end", "End the wait now", w::Kind::Default, "done", cx)).when(x.two, |d| d.child(end("fx-out", "Treat as timed out", w::Kind::Ghost, "timeout", cx))))
-    }
 }
 impl Fits for Extra { fn fit(&mut self) -> &mut Fit { &mut self.fit } }
 impl Render for Extra {
@@ -265,7 +266,7 @@ impl Render for Extra {
         if x.line.is_none() && x.waits.is_empty() && x.findings.is_empty() { return fit::frame(div(), cx); }
         let mut d = div().w_full().min_w_0().flex().flex_col().gap(T::S_2).pt(T::S_3);
         if let Some((words, crashed)) = &x.line { d = d.child(w::notice("fx-why", w::Tone::Bad, words.clone()).icon(if *crashed { Ico::AlertTriangle } else { Ico::Pause })); }
-        for (i, one) in x.waits.iter().enumerate() { d = d.child(self.wait(i, one, cx)); }
+        for (i, one) in x.waits.iter().enumerate() { d = d.child(wait_card(&self.run, i, one, cx)); }
         if !x.findings.is_empty() {
             let me = cx.entity().downgrade();
             d = d.child(div().child(w::sect("fx-findings", "Review findings").n(format!("{} of {}", x.open, x.findings.len())).folds(self.open, move |_, cx| { let _ = me.update(cx, |v, cx| { v.open = !v.open; v.fit.changed(); cx.notify(); }); }))

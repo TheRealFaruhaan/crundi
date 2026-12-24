@@ -777,11 +777,16 @@ pub fn legend(usage: Option<(Option<f64>, Option<f64>)>) -> Vec<(&'static str, S
         let Some(sp) = s.get("spend").filter(|x| x.is_object()) else { return };
         // The Claude API's spend means nothing while Cru answers through Claude Code.
         let brain = Some(kit::s(s, "brain")).filter(|b| !b.is_empty()).unwrap_or_else(|| "api".into());
-        if brain == "api" { items.push(("claude", format!("Claude ${:.2} / ${}", kit::n(sp, "claudeUsd"), js_num(s.get("monthlyLimitUsd"))))); }
+        if brain == "api" { items.push(("claude", format!("Claude ${:.2}{}", kit::n(sp, "claudeUsd"), cap(s.get("monthlyLimitUsd"))))); }
         let dg = s.get("deepgramLimitUsd").filter(|x| x.as_f64().is_some_and(|v| v != 0.0)).cloned().unwrap_or(json!(200));
-        items.push(("deepgram", format!("Deepgram ${:.2} / ${}", kit::n(sp, "deepgramUsd"), js_num(Some(&dg)))));
+        items.push(("deepgram", format!("Deepgram ${:.2}{}", kit::n(sp, "deepgramUsd"), cap(Some(&dg)))));
     });
     items
+}
+
+/// " / $50" after what is used; the most the server takes for a limit is what Settings saves for none.
+fn cap(v: Option<&Value>) -> String {
+    if v.and_then(|x| x.as_f64()).is_some_and(|n| n >= 100_000.) { ", no limit".into() } else { format!(" / ${}", js_num(v)) }
 }
 
 /// A number as JavaScript prints it (50, 12.5).

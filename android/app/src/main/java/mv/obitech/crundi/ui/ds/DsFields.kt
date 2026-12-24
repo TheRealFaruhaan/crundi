@@ -316,8 +316,8 @@ fun DsFieldLabel(text: String, modifier: Modifier = Modifier) {
 
 /** A field's note (the web's ds-field__note): 12 in --t3, at the field's end ("of 1M", "optional"). */
 @Composable
-fun DsFieldNote(text: String, modifier: Modifier = Modifier) {
-    Text(text, style = DsType.Meta.copy(fontSize = DsPlanningDimens.FieldNote), maxLines = 1, softWrap = false, modifier = modifier)
+fun DsFieldNote(text: String, modifier: Modifier = Modifier, bad: Boolean = false) {
+    Text(text, style = DsType.Meta.copy(fontSize = DsPlanningDimens.FieldNote).let { if (bad) it.copy(color = DsColors.Bad) else it }, maxLines = 1, softWrap = false, modifier = modifier)
 }
 
 /**

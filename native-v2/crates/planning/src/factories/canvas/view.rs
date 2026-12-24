@@ -272,13 +272,13 @@ impl CanvasView {
 
     /// The run's news on a scene that stays: only the views whose words changed are told.
     fn take_live(&mut self, live: Live, cx: &mut Context<Self>) {
-        let was = self.stage.read(cx).live.clone();
+        let (was, was_past) = { let s = self.stage.read(cx); (s.live.clone(), s.past) };
         let had_out = self.bar.read(cx).has_out();
         self.set_live(live, cx);
         // Out now came or went: the room it leaves is another.
         if self.auto && self.placed && had_out != self.bar.read(cx).has_out() { self.fit(true, cx); }
         let now = self.stage.read(cx).live.clone();
-        if !was.draws_as(&now) {
+        if !was.draws_as(&now) || was_past != self.stage.read(cx).past {
             self.content.update(cx, |_, cx| cx.notify());
             let dots = |l: &Live| l.cards.iter().map(|(k, c)| (k.clone(), c.dot)).collect::<HashMap<_, _>>();
             if dots(&was) != dots(&now) { self.picture.update(cx, |_, cx| cx.notify()); }
@@ -290,15 +290,16 @@ impl CanvasView {
     fn set_live(&mut self, mut live: Live, cx: &mut Context<Self>) {
         let Some(scene) = self.stage.read(cx).scene.clone() else { return };
         if self.mode == Mode::Dry { say::dry_closed(&mut live, &self.source.read(cx).holders, &scene.hidden_by); }
+        let past = self.mode.runs() && !self.source.read(cx).live;
         let busy: Vec<Busy> = if !self.mode.runs() { vec![] } else {
             let cards = scene.cards.iter().map(|c| (c.at.id.clone(), c.at.rect, false));
             let boxes = scene.frames.iter().filter(|f| f.at.closed).map(|f| (say::closed_key(&f.at.id), f.at.rect, true));
-            cards.chain(boxes).filter_map(|(key, rect, closed)| { let l = live.cards.get(&key)?; (l.at_work() || l.since.is_some()).then(|| Busy { rect, closed, moving: l.at_work(), since: l.since, key }) }).collect()
+            cards.chain(boxes).filter_map(|(key, rect, closed)| { let l = live.cards.get(&key)?; ((l.at_work() && !past) || l.since.is_some()).then(|| Busy { rect, closed, moving: l.at_work() && !past, since: l.since, key }) }).collect()
         };
         let same = busy.len() == self.busy.len() && busy.iter().zip(&self.busy).all(|(a, b)| a.key == b.key && a.rect == b.rect && a.moving == b.moving && a.since == b.since);
         if !same { self.busy = busy; cx.notify(); }
         self.active = live.active.clone();
-        self.stage.update(cx, |s, _| s.live = Rc::new(live));
+        self.stage.update(cx, |s, _| { s.live = Rc::new(live); s.past = past; });
         self.tell_bar(cx);
     }
 

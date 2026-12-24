@@ -28,41 +28,70 @@ use std::collections::HashMap;
 /// One card of a run, by its key (core's `flow::live::card_of`: an ask's
 /// token, else the waiting item's id).
 #[derive(Clone, PartialEq, Eq, Debug)]
-#[allow(dead_code)] // The run screen's entry (run.rs `open`) takes it.
 pub(crate) struct Card(pub String);
 
 /// What the person is writing on a question.
 struct Writing { note: Entity<w::InputState>, note_for: String, other: Entity<w::InputState>, _subs: [Subscription; 2] }
 
+/// Which of a run's cards.
+#[derive(Clone, PartialEq, Debug)]
+enum Which {
+    /// All of them, but what its Director's chat asks itself.
+    All,
+    /// One item's.
+    One(String),
+    /// What is asked of the person: permissions, questions, secrets, a PC away (Detail has the rest itself).
+    Asked,
+}
+
+/// It asks something of the person: not a limit, a crash or the finished run, which Detail has blocks of its own for.
+pub(super) fn asks(w: &WaitItem) -> bool { !matches!(w.kind.as_str(), "cap" | "crash" | "finish") }
+
 /// A run's cards.
 pub(super) struct Cards {
     run: Entity<Run>,
-    /// The one it draws (None: all of them).
-    only: Option<String>,
+    only: Which,
     writing: HashMap<String, Writing>,
     focus: FocusHandle,
+    /// The card asked for: the keys go to it, and it is scrolled to.
+    aim: Option<(String, ScrollAnchor)>,
     _subs: [Subscription; 2],
 }
 
 impl Cards {
     /// All of a run's cards, but what its Director's chat asks itself.
-    #[allow(dead_code)] // The chat's band is its caller.
-    pub(super) fn new(run: &Entity<Run>, cx: &mut App) -> Entity<Cards> { Self::make(run, None, cx) }
+    pub(super) fn new(run: &Entity<Run>, cx: &mut App) -> Entity<Cards> { Self::make(run, Which::All, cx) }
+    pub(super) fn asked(run: &Entity<Run>, cx: &mut App) -> Entity<Cards> { Self::make(run, Which::Asked, cx) }
     /// One item's card (`WaitItem::key`).
-    pub(super) fn one(run: &Entity<Run>, key: &str, cx: &mut App) -> Entity<Cards> { Self::make(run, Some(key.into()), cx) }
+    pub(super) fn one(run: &Entity<Run>, key: &str, cx: &mut App) -> Entity<Cards> { Self::make(run, Which::One(key.into()), cx) }
 
-    fn make(run: &Entity<Run>, only: Option<String>, cx: &mut App) -> Entity<Cards> {
+    fn make(run: &Entity<Run>, only: Which, cx: &mut App) -> Entity<Cards> {
         let (run, parts) = (run.clone(), run.read(cx).parts.clone());
-        cx.new(|cx| Cards { run, only, writing: HashMap::new(), focus: cx.focus_handle(), _subs: [cx.observe(&parts.waiting, |c: &mut Cards, _, cx| c.moved(cx)), cx.observe(&parts.said, |_, _, cx| cx.notify())] })
+        cx.new(|cx| Cards { run, only, writing: HashMap::new(), focus: cx.focus_handle(), aim: None, _subs: [cx.observe(&parts.waiting, |c: &mut Cards, _, cx| c.moved(cx)), cx.observe(&parts.said, |_, _, cx| cx.notify())] })
     }
 
     /// The keys go to it (its first button is a Tab away).
     pub(super) fn take_keys(&self, window: &mut Window, cx: &mut App) { window.focus(&self.focus, cx); }
 
+    /// The keys go to one card of them (`key`; "" the first), and `scroll` to where it is.
+    pub(super) fn show(&mut self, key: &str, scroll: &ScrollHandle, window: &mut Window, cx: &mut Context<Self>) {
+        let keys: Vec<String> = self.items(cx).iter().map(|w| w.key()).collect();
+        let Some(k) = keys.iter().find(|k| *k == key).or(keys.first()) else { return };
+        let anchor = ScrollAnchor::for_handle(scroll.clone());
+        anchor.scroll_to(window, cx);
+        self.aim = Some((k.clone(), anchor));
+        self.take_keys(window, cx);
+        cx.notify();
+    }
+
     fn items(&self, cx: &App) -> Vec<WaitItem> {
         let waiting = self.run.read(cx).parts.waiting.clone();
         let all = waiting.read(cx).get();
-        match &self.only { Some(k) => all.items.iter().filter(|w| w.key() == *k).cloned().collect(), None => live::band_items(&all.items).into_iter().cloned().collect() }
+        match &self.only {
+            Which::One(k) => all.items.iter().filter(|w| w.key() == *k).cloned().collect(),
+            Which::All => live::band_items(&all.items).into_iter().cloned().collect(),
+            Which::Asked => all.items.iter().filter(|w| asks(w)).cloned().collect(),
+        }
     }
 
     /// What is not asked any more takes what was written with it.
@@ -148,12 +177,14 @@ impl Render for Cards {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered("factory-cards");
         let items = self.items(cx);
-        let mut d = div().id("factory-cards").track_focus(&self.focus).w_full().min_w_0().flex().flex_col().gap(T::S_2);
+        let aim = self.aim.clone().filter(|(k, _)| items.iter().any(|w| w.key() == *k));
+        let mut d = div().id("factory-cards").when(aim.is_none(), |d| d.track_focus(&self.focus)).w_full().min_w_0().flex().flex_col().gap(T::S_2);
         for item in &items {
             let said = run_store::said(&self.run, &item.key(), cx);
             let key = SharedString::from(item.key());
+            let aimed = aim.as_ref().filter(|(k, _)| *k == item.key()).map(|(_, a)| a.clone());
             let card = match item.kind.as_str() { "permission" => self.permission(item, &said, cx), "ask" => { self.boxes(item, window, cx); self.ask(item, &said, cx) } _ => self.line(item, &said, cx) };
-            d = d.child(div().id(key).w_full().min_w_0().when(said == Some(Said::Done), |d| d.opacity(ANSWERED)).child(card));
+            d = d.child(div().id(key).w_full().min_w_0().when(aimed.is_some(), |d| d.track_focus(&self.focus)).anchor_scroll(aimed).when(said == Some(Said::Done), |d| d.opacity(ANSWERED)).child(card));
         }
         d
     }

@@ -61,6 +61,11 @@ pub fn spend_day(iso: &str) -> String {
     }
 }
 
+/// "$1.20 of $50.00". The most the server takes for a limit is what Settings saves for none: "$1.20, no limit".
+fn amount(used: f64, limit: f64) -> String {
+    if limit >= 100_000.0 { format!("{}, no limit", usd(used)) } else { format!("{} of {}", usd(used), usd(limit)) }
+}
+
 /// One bill: its amount ("$1.20 of $50.00"), the bar's share (0 to 1), the line under it, the warning past its limit.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Bill {
@@ -98,13 +103,13 @@ pub fn spend(d: &Value) -> Option<Spend> {
     let flag = |k: &str| d.get(k).and_then(|x| x.as_bool()).unwrap_or(false);
     Some(Spend {
         claude: Bill {
-            amount: format!("{} of {}", usd(cused), usd(climit)),
+            amount: amount(cused, climit),
             share: share(cused, climit),
             meta: format!("{turns} {}{}", if turns == 1 { "request" } else { "requests" }, restarts("nextReset")),
             warn: flag("limitReached").then_some("Limit reached: voice stops until it restarts"),
         },
         deepgram: Bill {
-            amount: format!("{} of {}", usd(dused), usd(dlimit)),
+            amount: amount(dused, dlimit),
             share: share(dused, dlimit),
             meta: format!("Listening and speaking{}", restarts("deepgramNextReset")),
             warn: flag("deepgramLimitReached").then_some("Limit reached: the phone's own voice and recogniser take over"),
@@ -183,6 +188,7 @@ mod tests {
         let s = spend(&d).unwrap();
         assert_eq!((s.claude.amount.as_str(), s.claude.meta.as_str(), s.claude.share), ("$0.00 of $50.00", "0 requests · restarts 1 Jan", 0.0));
         assert_eq!((s.deepgram.amount.as_str(), s.deepgram.meta.as_str()), ("$0.00 of $200.00", "Listening and speaking · restarts 1 Jan"));
+        assert_eq!(spend(&json!({ "ok": true, "monthlyLimitUsd": 100000, "spend": { "claudeUsd": 3.5 } })).unwrap().claude.amount, "$3.50, no limit");
         let d = json!({ "ok": true, "monthlyLimitUsd": 0, "spend": { "claudeUsd": 3, "turns": 1 }, "limitReached": true });
         let s = spend(&d).unwrap();
         assert_eq!((s.claude.share, s.claude.meta.as_str(), s.claude.warn), (1.0, "1 request", Some("Limit reached: voice stops until it restarts")));
