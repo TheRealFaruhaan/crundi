@@ -41,10 +41,7 @@ impl ChatPane {
         // The composer is cached at the height it measured itself (it grows
         // with its text: a change of height notifies it, and so the
         // Workbench, its ancestor).
-        // The schedule panel (2.10), while open, is a view of its own over
-        // the chat's foot (the web's .cc-schedpanel), at its measured height.
-        let c = self.composer.read(cx);
-        let (h, sched) = (c.height, c.sched.clone());
+        let h = self.composer.read(cx).height;
         // A parked chat shows no composer unless peeked at (2.23).
         let parked = self.log.read(cx).hides_composer();
         // The streaming tail at the log's foot (log/tail.rs), over the list's
@@ -68,7 +65,6 @@ impl ChatPane {
             .children(tail)
             .children(act)
             .when(!parked, |d| d.child(self.composer.clone().cached(StyleRefinement::default().w_full().h(h).flex_none())))
-            .when_some(sched.filter(|_| !parked), |d, (v, sh)| d.child(v.cached(StyleRefinement::default().absolute().left(T::SP_8).right(T::SP_8).bottom(T::SP_8).h(sh).max_h(relative(0.82)))))
             .drag_over::<ExternalPaths>(|s, _, _, _| s.border_2().border_dashed().border_color(T::accent()))
             // (Deferred, as the reference below: the composer's box is
             // reached through the window, which a drop's handler is inside.)

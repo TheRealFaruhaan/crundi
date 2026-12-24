@@ -1,0 +1,396 @@
+//! The mode and model pills and their menus (redesign-8-2.md 9.2; the web's
+//! `modeMenu`, `useAsDefault`, `modelMenu`, `effortMenu`, `compactMenu`,
+//! `setAutocompactLive`, `chooseModel`, `setEffort`, `setUltracode`). The
+//! rows, words, ticks and reasons are `crundi_core::models`'; this file
+//! draws the pills, opens the one menu over them, and sends a choice.
+//!
+//! A choice shows at once and is taken back with the server's words in the
+//! chat's alert line when refused (a route an older server lacks: "This
+//! server does not support it"). Rows that keep the menu open (Use as
+//! default, Ultracode, the submenu rows) and the Effort and Auto-compact
+//! submenus in place open it again over the same pill with the new rows.
+//!
+//! The server's lists are shared by every composer (`Shared`): the models
+//! (`/api/chat-models`, when the server has `chat-models`) and the defaults
+//! for new chats (`/api/chat-defaults`; 403: a collaborator, `confined`).
+//! Asked once a chat is running and again when a menu opens (the models at
+//! most once a minute), never on a clock.
+
+use super::Composer;
+use crate::store::ChatStore;
+use crundi_core::models::{self as m, Act, Defaults, Facts, Menu, ModelInfo, Row, Win};
+use crundi_theme::{IconName, T};
+use crundi_widgets as w;
+use gpui::*;
+use serde_json::{json, Value};
+use std::time::{Duration, Instant};
+
+/// The server's lists every composer reads.
+#[derive(Default)]
+pub struct Shared {
+    pub models: Vec<ModelInfo>,
+    pub defaults: Option<Defaults>,
+    pub confined: bool,
+    models_at: Option<Instant>,
+    asked: bool,
+}
+
+struct Handle(Entity<Shared>);
+impl Global for Handle {}
+
+/// The shared lists' entity (every composer observes it).
+pub fn shared(cx: &mut App) -> Entity<Shared> {
+    if let Some(h) = cx.try_global::<Handle>() { return h.0.clone(); }
+    let e = cx.new(|_| Shared::default());
+    cx.set_global(Handle(e.clone()));
+    e
+}
+
+/// Ask the server for its lists: once (`fresh` false) or again (a menu opens).
+pub fn load(cx: &mut App, fresh: bool) {
+    let sh = shared(cx);
+    let (asked, at) = { let s = sh.read(cx); (s.asked, s.models_at) };
+    if asked && !fresh { return; }
+    sh.update(cx, |s, _| s.asked = true);
+    if crundi_shell::caps::has(cx, "chat-models") != Some(false) && at.is_none_or(|t| !fresh || t.elapsed() > Duration::from_secs(60)) {
+        let sh2 = sh.clone();
+        crundi_shell::call(cx, |api| api.get("/api/chat-models"), move |r, cx| {
+            let l = r.map(|v| m::parse_models(&v)).unwrap_or_default();
+            if l.is_empty() { return; }
+            sh2.update(cx, |s, cx| { s.models_at = Some(Instant::now()); if s.models != l { s.models = l; cx.notify(); } });
+        });
+    }
+    let sh2 = sh.clone();
+    post_raw(cx, "GET", "/api/chat-defaults".into(), Value::Null, move |r, cx| {
+        let (confined, d) = match r {
+            Ok(v) if v.get("ok").and_then(|o| o.as_bool()) != Some(false) => (false, Some(Defaults { permission_mode: s(&v, "permissionMode"), autocompact: s(&v, "autocompact") })),
+            Err((403, _)) => (true, None),
+            _ => (false, None),
+        };
+        sh2.update(cx, |s, cx| if s.confined != confined || s.defaults != d { s.confined = confined; s.defaults = d; cx.notify(); });
+    });
+}
+
+/// After a sign-out or another server: asked again.
+pub fn forget(cx: &mut App) { let sh = shared(cx); sh.update(cx, |s, cx| { *s = Shared::default(); cx.notify(); }); }
+
+fn s(v: &Value, k: &str) -> String { v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string() }
+
+/// A call whose refusal keeps its status (404 and 405: the server lacks the
+/// route). `done` gets the answer, or (status, words); 0 when not reached.
+fn post_raw(cx: &mut App, method: &'static str, path: String, body: Value, done: impl FnOnce(Result<Value, (u16, String)>, &mut App) + 'static) {
+    use crundi_core::api::ApiError;
+    let Some(api) = crundi_shell::api(cx) else { return };
+    crundi_shell::run(cx, move || match method { "GET" => api.get(&path), "DELETE" => api.delete(&path), _ => api.post(&path, &body) }, move |r, cx| match r {
+        Err(ApiError::SignedOut) => { let st = crundi_shell::stores(cx); st.session.update(cx, |s, cx| s.sign_out("Your sign-in ended. Sign in again.", cx)); }
+        Err(ApiError::Status(code, msg)) => done(Err((code, msg)), cx),
+        Err(e @ ApiError::Net(_)) => done(Err((0, e.to_string())), cx),
+        Ok(v) => done(Ok(v), cx),
+    });
+}
+
+/// A chat route's answer as the alert line words it: None when it went
+/// through, else the server's words (or `what` and why).
+pub(crate) fn refusal(r: &Result<Value, (u16, String)>, what: &str) -> Option<String> {
+    match r {
+        Ok(v) if v.get("ok").and_then(|o| o.as_bool()) == Some(false) => Some(Some(s(v, "error")).filter(|e| !e.is_empty()).unwrap_or_else(|| what.to_string())),
+        Ok(_) => None,
+        Err((404 | 405, _)) => Some(m::NOT_SUPPORTED.into()),
+        Err((0, e)) => Some(format!("{what}: {}", plain(e))),
+        Err((code, e)) => Some(if e.is_empty() { format!("{what}: the server answered {code}") } else { e.clone() }),
+    }
+}
+
+/// The web's plainErr: a lost connection in words, no closing stop.
+fn plain(e: &str) -> String {
+    let l = e.to_lowercase();
+    if l.contains("cannot be reached") || l.contains("failed to fetch") || l.contains("network") { return "the server cannot be reached".into(); }
+    e.trim_end_matches('.').to_string()
+}
+
+/// A POST to this chat's route, refused words to its alert line (the
+/// choice taken back by `undo`), cleared when it goes through; `ok` reads the answer.
+pub(crate) fn post_chat(store: &Entity<ChatStore>, route: &str, body: Value, what: &'static str, undo: impl FnOnce(&mut ChatStore, &mut Context<ChatStore>) + 'static,
+    ok: impl FnOnce(&Value, &mut ChatStore, &mut Context<ChatStore>) + 'static, cx: &mut App) {
+    let id = store.read(cx).id.clone();
+    let st = store.downgrade();
+    post_raw(cx, "POST", format!("/api/ui-sessions/{id}/{route}"), body, move |r, cx| {
+        let _ = st.update(cx, |s, cx| match refusal(&r, what) {
+            None => { s.clear_alert(cx); if let Ok(v) = &r { ok(v, s, cx); } }
+            Some(e) => { undo(s, cx); s.alert(e, None, cx); }
+        });
+    });
+}
+
+// ─── What the menus read ───
+
+/// The composer's facts, with the shared lists and the server's capabilities.
+pub fn with_facts<R>(c: &Composer, cx: &App, f: impl FnOnce(&Facts) -> R) -> R {
+    let sh = cx.try_global::<Handle>().map(|h| h.0.read(cx));
+    let none: Vec<ModelInfo> = vec![];
+    let caps = |n: &str| crundi_shell::caps::has(cx, n);
+    let cm = &c.meta;
+    let st = c.state_now();
+    let mode = m::norm_mode(&cm.mode);
+    let facts = Facts {
+        mode, skip: cm.skip, bypass: cm.bypass.as_ref(), confined: sh.is_some_and(|s| s.confined), live: cm.running && !c.exited,
+        working: matches!(st.as_str(), "working" | "needs-input"), caps: &caps,
+        models: sh.map(|s| s.models.as_slice()).unwrap_or(&none), model_id: cm.model_id.as_deref().unwrap_or(""), model: &cm.model,
+        effort: cm.effort.as_deref().unwrap_or(""), per_turn_effort: cm.per_turn_effort, ultracode: cm.ultracode.unwrap_or(false),
+        ultracode_available: cm.ultracode_available, context: cm.context.as_ref(), autocompact: cm.autocompact.as_deref().unwrap_or(""),
+        ac_pending: c.ac_pending, defaults: sh.and_then(|s| s.defaults.as_ref()),
+    };
+    f(&facts)
+}
+
+// ─── The pills ───
+
+fn lead_icon(name: &str) -> IconName {
+    match name {
+        "shield" => IconName::Shield,
+        "pencil" => IconName::Pencil,
+        "list" => IconName::List,
+        "zap" => IconName::Zap,
+        "slash" => IconName::Slash,
+        "shield-alert" => IconName::ShieldAlert,
+        "star" => IconName::Star,
+        "chevron-left" => IconName::ChevronLeft,
+        _ => IconName::Circle,
+    }
+}
+
+/// The mode pill: its icon and name ("Accept edits"), the short word under
+/// 483 of the bar ("Edits"), the icon alone under 326.
+pub fn mode_pill(c: &Composer, window: &mut Window, cx: &mut Context<Composer>) -> AnyElement {
+    let md = m::mode_of(m::norm_mode(&c.meta.mode));
+    let bar = c.width - T::S_4 - px(2.);
+    let label = if bar > px(0.) && bar <= px(326.) { "" } else if bar > px(0.) && bar <= px(483.) { md.short } else { md.name };
+    let anchor = w::Anchor::of("cc-mode-a", window, cx);
+    let a = anchor.clone();
+    let open = c.menu.as_ref().is_some_and(|(k, _)| k == "mode");
+    w::tip(w::select_pill("cc-mode", Some(lead_icon(md.icon)), label, open).child(anchor.measure())
+        .on_click(cx.listener(move |this, _, window, cx| open_menu(this, "mode", "", a.bounds(), window, cx))),
+        format!("Permission mode: {}. Change", md.name)).into_any_element()
+}
+
+/// The model pill: the family, its version ("Opus 5.5"); the family alone
+/// under 348, no chevron under 299 (the bar's content width).
+pub fn model_pill(c: &Composer, window: &mut Window, cx: &mut Context<Composer>) -> AnyElement {
+    let (fam, ver, tip) = with_facts(c, cx, |f| { let (a, b) = m::pill_words(f); let n = f.name(); (a, b, if n.is_empty() { "Model".to_string() } else { m::now_line(f) }) });
+    let bar = c.width - T::S_4 - px(2.);
+    let label = if bar > px(0.) && bar <= px(348.) { fam } else { format!("{fam}{ver}") };
+    let anchor = w::Anchor::of("cc-model-a", window, cx);
+    let a = anchor.clone();
+    let open = c.menu.as_ref().is_some_and(|(k, _)| k == "model");
+    w::tip(w::select_pill("cc-model", None, label, open).min_w(px(36.)).child(anchor.measure())
+        .on_click(cx.listener(move |this, _, window, cx| open_menu(this, "model", "", a.bounds(), window, cx))), tip).into_any_element()
+}
+
+// ─── The menus ───
+
+/// The menu's rows for the one menu (ids are the items' indexes).
+pub(crate) fn rows_of(menu: &Menu) -> Vec<w::MenuRow> {
+    let mut out = vec![w::MenuRow::title(menu.title.clone())];
+    if !menu.desc.is_empty() { out.push(w::MenuRow::desc_line(menu.desc.clone())); }
+    let mut sep = false;
+    let mut ix = 0;
+    for r in &menu.rows {
+        match r {
+            Row::Sep => sep = true,
+            Row::Note(t) => { out.push(w::MenuRow::note(t.clone())); sep = false; }
+            Row::Item(i) => {
+                let mut row = w::MenuRow::item(ix.to_string(), i.title.clone()).desc(i.desc.clone()).on(i.checked && !i.switch).off(i.off);
+                if let Some(l) = i.lead { row = row.icon(lead_icon(l)); }
+                if let Some(k) = &i.key { row = row.key(k.clone()); }
+                if let Some(v) = &i.value { row = row.value(if i.more { format!("{v} \u{203a}") } else { v.clone() }); } else if i.more { row = row.value("\u{203a}"); }
+                if i.switch { row = row.switch(i.checked); }
+                if sep { row = row.sep(); sep = false; }
+                out.push(row);
+                ix += 1;
+            }
+        }
+    }
+    out
+}
+
+/// The menu for a pill ("mode", "model" with its submenu).
+fn menu_for(c: &Composer, which: &str, sub: &str, cx: &App) -> Menu {
+    with_facts(c, cx, |f| if which == "mode" { m::mode_menu(f) } else { m::model_menu(f, sub) })
+}
+
+/// Open a pill's menu over it (again, with `sub`, after a row that keeps it open).
+pub fn open_menu(c: &mut Composer, which: &'static str, sub: &'static str, at: Bounds<Pixels>, _window: &mut Window, cx: &mut Context<Composer>) {
+    load(cx, true);
+    let menu = menu_for(c, which, sub, cx);
+    c.menu = Some((which.to_string(), sub.to_string()));
+    c.menu_at = at;
+    cx.notify();
+    let me = cx.entity().downgrade();
+    let me2 = me.clone();
+    let opts = w::MenuOpts { opener: Some(format!("cc-{which}").into()), closed: Some(std::rc::Rc::new(move |_, cx| { let _ = me2.update(cx, |c, cx| if c.menu.is_some() { c.menu = None; cx.notify(); }); })), ..Default::default() };
+    let items: Vec<m::Item> = menu.items().into_iter().cloned().collect();
+    w::open_menu(cx, w::Placement::Above(at), rows_of(&menu), opts, move |id, window, cx| {
+        let Some(it) = id.parse::<usize>().ok().and_then(|i| items.get(i).cloned()) else { return };
+        let _ = me.update(cx, |c, cx| act(c, which, &it, window, cx));
+    });
+}
+
+/// A row chosen.
+fn act(c: &mut Composer, which: &'static str, it: &m::Item, window: &mut Window, cx: &mut Context<Composer>) {
+    if it.off { return; }
+    let at = c.menu_at;
+    match &it.act {
+        Act::Mode(id) => choose_mode(c, id, cx),
+        Act::UseDefault => use_as_default(c, cx),
+        Act::Model(id) => choose_model(c, id, cx),
+        Act::Effort(e) => set_effort(c, e, cx),
+        Act::Ultracode(on) => set_ultracode(c, *on, cx),
+        Act::Compact(v) => set_autocompact(c, *v, cx),
+        Act::CompactLive(v) => set_autocompact_live(c, *v, cx),
+        Act::Open(sub) => { let sub: &'static str = sub; let me = cx.entity(); cx.defer(move |cx| super::in_window(cx, move |window, cx| me.update(cx, |c, cx| open_menu(c, which, sub, at, window, cx)))); return; }
+        _ => {}
+    }
+    // A row that keeps the menu open: drawn again over the same pill, on what was chosen.
+    if it.keep {
+        let sub: &'static str = match c.menu.as_ref().map(|(_, s)| s.as_str()) { Some("effort") => "effort", Some("compact") => "compact", _ => "" };
+        let me = cx.entity();
+        cx.defer(move |cx| super::in_window(cx, move |window, cx| me.update(cx, |c, cx| open_menu(c, which, sub, at, window, cx))));
+    }
+    let _ = window;
+}
+
+/// Each of these edits the chat's store at once and sends it; refused, it is taken back.
+fn choose_mode(c: &mut Composer, id: &str, cx: &mut Context<Composer>) {
+    let was = c.meta.mode.clone();
+    if m::norm_mode(&was) == id { return; }
+    let id = id.to_string();
+    let i2 = id.clone();
+    c.store.update(cx, |s, cx| s.edit_conv(|v| v.mode = i2, cx));
+    post_chat(&c.store, "permission-mode", json!({ "mode": id }), "Could not change the permission mode",
+        move |s, cx| s.edit_conv(|v| v.mode = was, cx), |_, _, _| {}, cx);
+}
+
+fn use_as_default(c: &mut Composer, cx: &mut Context<Composer>) {
+    let want = with_facts(c, cx, m::use_default_value);
+    let sh = shared(cx);
+    let before = sh.read(cx).defaults.clone();
+    sh.update(cx, |s, cx| { s.defaults = Some(Defaults { permission_mode: want.clone(), autocompact: before.as_ref().map(|d| d.autocompact.clone()).unwrap_or_default() }); cx.notify(); });
+    let st = c.store.downgrade();
+    post_raw(cx, "POST", "/api/chat-defaults".into(), json!({ "permissionMode": want }), move |r, cx| {
+        let sh = shared(cx);
+        match refusal(&r, "Could not save the default") {
+            None => if let Ok(v) = r { sh.update(cx, |sh, cx| { sh.defaults = Some(Defaults { permission_mode: s(&v, "permissionMode"), autocompact: s(&v, "autocompact") }); cx.notify(); }); },
+            Some(e) => { sh.update(cx, |sh, cx| { sh.defaults = before; cx.notify(); }); let _ = st.update(cx, |s, cx| s.alert(e, None, cx)); }
+        }
+    });
+}
+
+fn choose_model(c: &mut Composer, id: &str, cx: &mut Context<Composer>) {
+    let full = with_facts(c, cx, |f| {
+        let l = f.list();
+        let cur = m::current_model(&l, f.model_id, f.model).map(|x| x.id.clone());
+        if cur.as_deref() == Some(id) { None } else { Some(l.iter().find(|x| x.id == id).map(|x| x.full.clone()).unwrap_or_default()) }
+    });
+    let Some(full) = full else { return };
+    let (was_model, was_id) = (c.meta.model.clone(), c.meta.model_id.clone());
+    let (id, id2) = (id.to_string(), id.to_string());
+    c.store.update(cx, |s, cx| s.edit_conv(|v| { v.model = id2; if !full.is_empty() { v.info.model_id = Some(full); } }, cx));
+    post_chat(&c.store, "model", json!({ "model": id }), "Could not change the model",
+        move |s, cx| s.edit_conv(|v| { v.model = was_model; v.info.model_id = was_id; }, cx), |_, _, _| {}, cx);
+}
+
+fn set_effort(c: &mut Composer, e: &str, cx: &mut Context<Composer>) {
+    let before = c.meta.effort.clone();
+    if before.as_deref() == Some(e) { return; }
+    let (e, e2) = (e.to_string(), e.to_string());
+    c.store.update(cx, |s, cx| s.edit_conv(|v| v.info.effort = Some(e2), cx));
+    post_chat(&c.store, "effort", json!({ "effort": e }), "Could not change the effort",
+        move |s, cx| s.edit_conv(|v| v.info.effort = before, cx),
+        |v, s, cx| if let Some(x) = v.get("effort").and_then(|x| x.as_str()) { let x = x.to_string(); s.edit_conv(|c| c.info.effort = Some(x), cx); }, cx);
+}
+
+fn set_ultracode(c: &mut Composer, on: bool, cx: &mut Context<Composer>) {
+    let before = c.meta.ultracode;
+    c.store.update(cx, |s, cx| s.edit_conv(|v| v.info.ultracode = Some(on), cx));
+    post_chat(&c.store, "ultracode", json!({ "on": on }), "Could not switch Ultracode",
+        move |s, cx| s.edit_conv(|v| v.info.ultracode = before, cx),
+        |v, s, cx| {
+            let uc = v.get("ultracode").and_then(|x| x.as_bool());
+            let ua = v.get("ultracodeAvailable").and_then(|x| x.as_bool());
+            if uc.is_some() || ua.is_some() { s.edit_conv(|c| { if uc.is_some() { c.info.ultracode = uc; } if ua.is_some() { c.info.ultracode_available = ua; } }, cx); }
+        }, cx);
+}
+
+/// An older server's Auto-compact: stored for the next start.
+fn set_autocompact(c: &mut Composer, v: Win, cx: &mut Context<Composer>) {
+    let before = c.meta.autocompact.clone();
+    let val = match v { Win::Auto => "auto".to_string(), Win::Size(n) => n.to_string() };
+    c.store.update(cx, |s, cx| s.edit_conv(|x| x.info.autocompact = Some(val), cx));
+    post_chat(&c.store, "autocompact", json!({ "window": v.json() }), "Could not change auto-compact",
+        move |s, cx| s.edit_conv(|x| x.info.autocompact = before, cx),
+        |r, s, cx| if let Some(a) = r.get("autocompact") { let a = match a { Value::String(t) => t.clone(), Value::Null => String::new(), o => o.to_string() }; s.edit_conv(|x| x.info.autocompact = Some(a), cx); }, cx);
+}
+
+/// Claude Code's own setting, now (or from the turn's end, held as the value).
+fn set_autocompact_live(c: &mut Composer, v: Win, cx: &mut Context<Composer>) {
+    let (off, pick) = with_facts(c, cx, |f| (!m::ac_unavailable(f).is_empty(), m::ac_pick(f)));
+    if off || pick == Some(v) { return; }
+    let me = cx.entity().downgrade();
+    let st = c.store.clone();
+    post_chat(&st, "autocompact", json!({ "window": v.json(), "live": true }), "Could not change auto-compact", |_, _| {}, move |r, s, cx| {
+        if s_of(r, "from") == "turn-end" {
+            let _ = me.update(cx, |c, cx| { c.ac_pending = Some(v); cx.notify(); });
+            super::toast(cx, &format!("Auto-compact {} from the end of this turn", v.words()), false);
+            return;
+        }
+        let _ = me.update(cx, |c, cx| { c.ac_pending = None; cx.notify(); });
+        if let Some(ctx) = r.get("context").filter(|x| x.is_object()) {
+            let mut conv = crundi_core::chat::Conversation::default();
+            conv.apply(&json!({ "type": "meta", "context": ctx }));
+            let ctx = conv.info.context.clone();
+            s.edit_conv(|x| x.info.context = ctx, cx);
+        }
+        let said = s_of(r, "said");
+        if !said.is_empty() { super::toast(cx, said.lines().next().unwrap_or(""), false); }
+    }, cx);
+}
+
+fn s_of(v: &Value, k: &str) -> String { s(v, k) }
+
+// ─── The driver ───
+
+pub fn test_ui(c: &mut Composer, name: &str, args: &[String], window: &mut Window, cx: &mut Context<Composer>) -> Option<Value> {
+    let a = |i: usize| args.get(i).cloned().unwrap_or_default();
+    match name {
+        // Opens a pill's menu as a click would ("mode" | "model", and a submenu).
+        "composer-menu" => {
+            let which: &'static str = if a(0) == "mode" { "mode" } else { "model" };
+            let sub: &'static str = match a(1).as_str() { "effort" => "effort", "compact" => "compact", _ => "" };
+            let at = if c.menu_at.size.width > px(0.) { c.menu_at } else { Bounds::new(point(px(200.), px(800.)), size(px(80.), px(24.))) };
+            open_menu(c, which, sub, at, window, cx);
+        }
+        "composer-shared-load" => load(cx, true),
+        _ => return None,
+    }
+    Some(json!({ "ok": true }))
+}
+
+pub fn state(c: &Composer, cx: &App) -> Value {
+    let md = m::mode_of(m::norm_mode(&c.meta.mode));
+    let (fam, ver) = with_facts(c, cx, m::pill_words);
+    let meter = m::meter(c.meta.context.as_ref());
+    let rows = |menu: Menu| menu.rows.iter().map(|r| match r {
+        Row::Item(i) => json!({ "title": i.title, "desc": i.desc, "checked": i.checked, "off": i.off, "value": i.value, "key": i.key, "keep": i.keep, "switch": i.switch }),
+        Row::Sep => json!("sep"),
+        Row::Note(t) => json!({ "note": t }),
+    }).collect::<Vec<_>>();
+    json!({
+        "modeKey": md.id, "mode": md.name, "modeShort": md.short, "modelPill": format!("{fam}{ver}"),
+        "menu": c.menu.as_ref().map(|(k, s)| json!({ "which": k, "sub": s })),
+        "modeMenu": rows(menu_for(c, "mode", "", cx)),
+        "modelMenu": rows(menu_for(c, "model", "", cx)),
+        "acPending": c.ac_pending.map(|w| w.words()),
+        "meter": meter.map(|m| json!({ "text": m.text, "warn": m.warn, "title": m.title, "fill": m.fill })),
+        "planning": md.id == "plan" && !c.meta.has_plan,
+    })
+}

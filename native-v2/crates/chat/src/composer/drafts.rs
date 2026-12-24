@@ -54,7 +54,7 @@ fn with<R>(cx: &mut App, f: impl FnOnce(&mut Saved) -> R) -> R {
 }
 
 /// A chat's project (the event stream's list, else the open project).
-fn alias_of(cx: &App, chat: &str) -> String {
+pub(crate) fn alias_of(cx: &App, chat: &str) -> String {
     let s = crundi_shell::stores(cx);
     let p = s.projects.read(cx);
     p.terminals.iter().find(|t| t.get("id").and_then(|i| i.as_str()) == Some(chat))

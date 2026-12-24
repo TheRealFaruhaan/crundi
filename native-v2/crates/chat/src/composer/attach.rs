@@ -16,45 +16,33 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-/// A chat's uploads: what its bar shows, and how many still run.
-#[derive(Default)]
-pub struct State {
-    pub name: String,
-    pub label: String,
-    pub frac: f32,
-    pub active: u32,
-    /// Shown (also for a moment after the last ends), and which hide is due.
-    pub shown: bool,
-    hide_gen: u32,
+/// A chat's uploads (9.4): a row per file by its own id; a failed file's
+/// bytes kept for the alert line's Retry while that line shows.
+pub type State = crundi_core::uploads::Uploads<Vec<u8>>;
+
+/// The attach button (DS › Icon button): always usable, as the web's (each
+/// file has its own row).
+pub fn button(_c: &mut Composer, cx: &mut Context<Composer>) -> AnyElement {
+    w::icon_button("attach", IconName::Paperclip, "Attach a file").on_click(cx.listener(|this, _, _, cx| pick(this, cx))).into_any_element()
 }
 
-/// The attach button: faint and inert while a file uploads.
-pub fn button(c: &mut Composer, cx: &mut Context<Composer>) -> AnyElement {
-    let busy = c.attach.active > 0;
-    w::square_button("attach", IconName::Paperclip, "Attach a file (uploads to crundi_attachments)", if busy { w::SquareLook::Busy } else { w::SquareLook::Plain }, T::CONTROL, T::ICON_LG)
-        .when(!busy, |d| d.on_click(cx.listener(|this, _, _, cx| pick(this, cx))))
-        .into_any_element()
-}
-
-/// The upload bar: the file's name (elided) and the track sharing the row
-/// 1:2, then the number or "saving".
-pub fn strip(c: &Composer) -> Option<AnyElement> {
-    let u = &c.attach;
-    if !u.shown { return None; }
-    let frac = u.frac.clamp(0.0, 1.0);
-    let fs = c.fs();
-    Some(w::layer(div().flex().items_center().gap(T::SP_8).pt(T::SP_4).px(T::SP_2).text_size(T::TEXT_11 * fs).text_color(T::text_muted())
-        .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(u.name.clone()))
-        .child(div().flex_basis(relative(0.)).min_w_0().map(|mut d| { d.style().flex_grow = Some(2.); d }).h(T::SP_4).rounded(T::R_PILL).bg(T::bg_tertiary()).overflow_hidden()
-            .child(div().h_full().w(relative(frac)).rounded(T::R_PILL).bg(T::accent())))
-        .child(div().flex_none().min_w(T::SP_32).flex().justify_end().child(u.label.clone()))).into_any_element())
+/// The upload rows (`cc-up`): the name, its bar (2 parts to the name's 1),
+/// "N%" then "saving" in mono.
+pub fn rows(c: &Composer) -> Option<AnyElement> {
+    if c.attach.rows.is_empty() { return None; }
+    Some(div().flex().flex_col().gap(T::S_1).min_w_0().children(c.attach.rows.iter().map(|u| {
+        div().flex().items_center().gap(T::S_2).min_w_0().h(T::H_PILL).px(T::S_3)
+            .child(div().flex_1().min_w_0().truncate().text_size(T::TX_META).text_color(T::t2()).child(u.name.clone()))
+            .child(div().flex_basis(relative(0.)).min_w(px(40.)).map(|mut d| { d.style().flex_grow = Some(2.); d }).h(px(4.)).rounded(px(2.)).bg(T::bg3()).overflow_hidden()
+                .child(div().h_full().w(relative(u.frac())).rounded(px(2.)).bg(T::t2())))
+            .child(div().flex_none().min_w(px(30.)).flex().justify_end().font_family(T::MONO_DS).text_size(T::TX_META).text_color(T::t3()).child(u.label()))
+    })).into_any_element())
 }
 
 /// The attach button: the system's file picker (one file, any type), off
 /// the UI thread; the picked file always uploads. The driver answers the
 /// picker (its "pick-next").
-pub fn pick(c: &mut Composer, cx: &mut Context<Composer>) {
-    if c.attach.active > 0 { return; }
+pub fn pick(_c: &mut Composer, cx: &mut Context<Composer>) {
     let me = cx.entity();
     crundi_shell::run(cx, || crundi_core::driver::take_pick().or_else(|| rfd::FileDialog::new().pick_file()), move |p, cx| {
         if let Some(p) = p { upload_file(&me, &p, cx); }
@@ -66,45 +54,57 @@ pub fn upload_file(c: &Entity<Composer>, path: &Path, cx: &mut App) {
     let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "file".into());
     match std::fs::read(path) {
         Ok(bytes) => upload(c, name, bytes, cx),
-        Err(e) => super::toast(cx, &format!("Upload failed: {e}"), true),
+        Err(e) => { let line = crundi_core::upload_error::line(&name, &json!({ "message": e.to_string(), "answered": true })); c.update(cx, |c, cx| c.store.update(cx, |s, cx| s.alert(line, None, cx))); }
     }
 }
 
-fn with_state(c: &WeakEntity<Composer>, cx: &mut App, f: impl FnOnce(&mut State)) {
-    let _ = c.update(cx, |c, cx| { f(&mut c.attach); cx.notify(); });
+/// A failed upload: its row goes, the alert line says why, Retry keeps the bytes.
+fn failed(c: &WeakEntity<Composer>, id: Option<String>, name: &str, bytes: Vec<u8>, err: Value, cx: &mut App) {
+    let line = crundi_core::upload_error::line(name, &err);
+    let _ = c.update(cx, |c, cx| {
+        let id = match id { Some(id) => { c.attach.failed(&id, bytes); id } None => c.attach.failed_early(name, bytes) };
+        c.store.update(cx, |s, cx| s.alert(line, Some(crate::store::Retry::Upload(id)), cx));
+        cx.notify();
+    });
 }
 
-/// Upload bytes as `name`: the bar, the upload off the UI thread (its
-/// progress read back every 100 ms while it runs), then the path at the
-/// caret and a toast, or the error's toast.
+/// Retry from the alert line: the same file again (its bytes taken).
+pub fn retry(c: &mut Composer, id: &str, cx: &mut Context<Composer>) {
+    let Some((name, bytes)) = c.attach.take(id) else { return };
+    c.store.update(cx, |s, cx| s.clear_alert(cx));
+    let me = cx.entity();
+    cx.defer(move |cx| upload(&me, name, bytes, cx));
+}
+
+/// Upload bytes as `name`: its row, the upload off the UI thread (its
+/// progress read back every 100 ms while it runs, drawn in whole percents),
+/// then the path at the caret and the alert line cleared, or the alert line.
 pub fn upload(c: &Entity<Composer>, name: String, bytes: Vec<u8>, cx: &mut App) {
-    let project = crundi_shell::project(cx);
-    if project.is_empty() { return super::toast(cx, "No project for this chat", true); }
-    let Some(api) = crundi_shell::api(cx) else { return };
     let weak = c.downgrade();
-    with_state(&weak, cx, |u| { u.active += 1; u.shown = true; u.name = name.clone(); u.label = "0%".into(); u.frac = 0.0; });
+    let project = { let id = c.read(cx).id.clone(); super::drafts::alias_of(cx, &id) };
+    if project.is_empty() { return failed(&weak, None, &name, bytes, json!({ "code": "no-project" }), cx); }
+    let Some(api) = crundi_shell::api(cx) else { return };
+    let id = c.update(cx, |c, cx| { let id = c.attach.start(&name); cx.notify(); id });
     let prog = Arc::new(Mutex::new((0u64, 0u64, false)));
     let p2 = prog.clone();
     {
-        let (prog, weak, name) = (prog.clone(), weak.clone(), name.clone());
+        let (prog, weak, id) = (prog.clone(), weak.clone(), id.clone());
         cx.spawn(async move |cx: &mut AsyncApp| loop {
             cx.background_executor().timer(Duration::from_millis(100)).await;
             let (sent, total, done) = *prog.lock().unwrap();
             if done { break; }
-            let (weak, name) = (weak.clone(), name.clone());
-            let _ = cx.update(move |cx| with_state(&weak, cx, |u| {
-                let label = rules::progress_label(sent, total);
-                let frac = if total == 0 { 0.0 } else { (sent as f64 / total as f64) as f32 };
-                if u.label != label || u.frac != frac { u.name = name; u.label = label; u.frac = frac; }
-            }));
+            let (weak, id) = (weak.clone(), id.clone());
+            let _ = cx.update(move |cx| { let _ = weak.update(cx, |c, cx| if total > 0 && c.attach.progress(&id, sent as f64 / total as f64) { cx.notify(); }); });
         }).detach();
     }
-    let name_s = name.clone();
+    let keep = bytes.clone();
     crundi_shell::run(cx, move || {
         use base64::Engine;
-        let body = serde_json::to_vec(&json!({ "project": project, "name": name, "data": base64::engine::general_purpose::STANDARD.encode(&bytes) })).unwrap_or_default();
+        let body = serde_json::to_vec(&json!({ "project": project, "name": name.clone(), "data": base64::engine::general_purpose::STANDARD.encode(&bytes) })).unwrap_or_default();
         // Under the test driver only, CRUNDI_TEST_UPLOAD_KBPS slows the
-        // upload to that rate, so a test can watch the bar with a small file.
+        // upload to that rate, so a test can watch the bar with a small file;
+        // CRUNDI_TEST_UPLOAD_FAIL=<name> answers that file's upload with a 500.
+        if test_fail(&name) { return (name, Ok((500u16, r#"{"ok":false,"error":"Disk full."}"#.to_string()))); }
         let rate = test_upload_rate();
         let started = std::time::Instant::now();
         let progress = move |sent: u64, total: u64| {
@@ -116,32 +116,35 @@ pub fn upload(c: &Entity<Composer>, name: String, bytes: Vec<u8>, cx: &mut App) 
         };
         let r = api.post_with_progress("/api/attachments/upload", &body, &progress);
         prog.lock().unwrap().2 = true;
-        r
-    }, move |r, cx| {
-        let answer = match r {
-            Err(crundi_core::api::ApiError::SignedOut) => {
-                let s = crundi_shell::stores(cx);
-                return s.session.update(cx, |s, cx| s.sign_out("Your sign-in ended. Sign in again.", cx));
+        (name, r)
+    }, move |(name, r), cx| {
+        if let Err(crundi_core::api::ApiError::SignedOut) = r {
+            let s = crundi_shell::stores(cx);
+            return s.session.update(cx, |s, cx| s.sign_out("Your sign-in ended. Sign in again.", cx));
+        }
+        let (status, body) = match r { Ok(x) => x, Err(_) => (0, String::new()) };
+        let v: Option<Value> = serde_json::from_str(&body).ok();
+        match v.as_ref().filter(|v| v.get("ok").and_then(|o| o.as_bool()) == Some(true)) {
+            Some(v) => {
+                let path = v.get("path").and_then(|p| p.as_str()).unwrap_or("").to_string();
+                let _ = weak.update(cx, |c, cx| { c.attach.finished(&id); c.store.update(cx, |s, cx| s.clear_alert(cx)); cx.notify(); });
+                if let Some(e) = weak.upgrade() { if !path.is_empty() { insert_text(&e, &path, cx); } }
+                // The finished row stays a moment: vanishing at once only flickers.
+                let (w2, id2) = (weak.clone(), id.clone());
+                super::after(cx, crundi_core::uploads::LINGER_MS, move |cx| { let _ = w2.update(cx, |c, cx| if c.attach.gone(&id2) { cx.notify(); }); });
             }
-            Err(_) => rules::upload_answer(0, "", &name_s),
-            Ok((status, body)) => rules::upload_answer(status, &body, &name_s),
-        };
-        upload_done(&weak, answer, cx);
+            None => {
+                let err = if status == 0 { json!({ "message": "network error" }) }
+                    else { json!({ "status": status, "message": v.as_ref().and_then(|v| v.get("error")).and_then(|e| e.as_str()).unwrap_or(""), "answered": true }) };
+                failed(&weak, Some(id), &name, keep, err, cx);
+            }
+        }
     });
 }
 
-fn upload_done(c: &WeakEntity<Composer>, answer: Result<(String, String), String>, cx: &mut App) {
-    let mut rgen = (1, 0);
-    with_state(c, cx, |u| { u.active = u.active.saturating_sub(1); u.hide_gen += 1; rgen = (u.active, u.hide_gen); });
-    match answer {
-        Ok((path, name)) => { if let Some(e) = c.upgrade() { insert_text(&e, &path, cx); } super::toast(cx, &format!("Attached: {name}"), false); }
-        Err(e) => super::toast(cx, &e, true),
-    }
-    // The bar stays a moment after the chat's last upload, then goes.
-    if rgen.0 == 0 {
-        let (c, g) = (c.clone(), rgen.1);
-        super::after(cx, 350, move |cx| with_state(&c, cx, |u| if u.active == 0 && u.hide_gen == g { *u = State::default(); u.hide_gen = g; }));
-    }
+/// The test driver's failing upload (CRUNDI_TEST_UPLOAD_FAIL=<file name>).
+fn test_fail(name: &str) -> bool {
+    std::env::var("CRUNDI_TEST_PORT").is_ok() && std::env::var("CRUNDI_TEST_UPLOAD_FAIL").is_ok_and(|n| n == name)
 }
 
 /// Text (a path) into the box at its caret, replacing a selection, spaced
@@ -254,7 +257,7 @@ pub fn test_ui(c: &mut Composer, name: &str, args: &[String], window: &mut Windo
 
 pub fn state(c: &Composer, _cx: &App) -> Value {
     let u = &c.attach;
-    json!({ "upOn": u.shown, "upName": u.name, "upLabel": u.label, "upFrac": u.frac, "upBusy": u.active > 0 })
+    json!({ "uploads": u.rows.iter().map(|r| json!({ "id": r.id, "name": r.name, "label": r.label(), "done": r.done })).collect::<Vec<_>>(), "upHeld": u.holding() })
 }
 
 /// The test's upload rate in bytes a second (CRUNDI_TEST_UPLOAD_KBPS), only
