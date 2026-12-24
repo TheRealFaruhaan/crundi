@@ -534,6 +534,8 @@ From `~/.cache/crundi-native-logs/builds.tsv` on the PC (`tools/pc-build.sh` wri
 | 24 Dec 22:01, r10 | 2251a2d7+ | client (after 20 min in the lock queue) | 6 | 169 s | 2.4 GB | 6.7 GB | 0 |
 | 24 Dec 22:11, r10 | 2251a2d7+ | client, again | 6 | 72 s | 2.4 GB | 5.8 GB | 0 |
 | 24 Dec 22:18, r10 | 2251a2d7+ | `test -p crundi-desktop -- pclock` | 6 | 146 s | 2.4 GB | 6.6 GB | 0 |
+| 24 Dec 22:40, r10 | 9eddec87 | client, the joined tree as it came (a baseline for the cru and inbox parts) | 6 | 153 s | 2.4 GB | 6.1 GB | 0 |
+| 24 Dec 22:53, r10 | 39c79243 | client, back to the head | 6 | 172 s | 2.2 GB | 6.3 GB | 0 |
 **Never on the owner's desktop** (Director, round 8): every program a worker starts on the PC, the client above all, runs through `tools/pc-run.sh`, which unsets Wayland and, unless DISPLAY is an Xvfb already, starts an Xvfb of its own; the suites and picture scripts stop unless DISPLAY is an Xvfb (`test/virtual.mjs`). A client started by hand once opened its windows on the owner's screen (P2, round 7: WAYLAND_DISPLAY inherited).
 
 **The client binary is shared too** (N4, 24 Dec): `~/.cache/crundi-native-target/debug/crundi-v2` is whoever built last; a suite or a shots run right after your build can run another builder's tree (N4's first delivery-2 pictures did). Copy it aside as the build ends (`cp … /tmp/<step>/crundi-v2`) and run with `NATIVE_BIN` on the copy.
