@@ -1286,6 +1286,8 @@ impl T {
     pub const CRV_W_SCR: Pixels = px(580.);
     pub const CRV_H_SCR: Pixels = px(760.);
     pub const CRV_W_FULL: Pixels = px(1000.);
+    /// Docked, a live screen above the conversation (.crv--dock.has-scr .crv-scr: 300 high).
+    pub const CRV_DOCK_SCR_H: Pixels = px(300.);
     /// The header (48; 12 16 0 16): the mark 20, "Cru" 13/500, the state's dot 6 and word 12 `t2`.
     pub const CRV_HEAD_H: Pixels = px(48.);
     pub const CRV_MARK: Pixels = px(20.);

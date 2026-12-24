@@ -154,6 +154,12 @@ pub struct Cru {
     pub open_step: std::collections::HashSet<String>,
     /// The chat view's Details rows opened (S.openD), by "d<turn key>".
     pub open_d: std::collections::HashSet<String>,
+    /// Her form of the moment and why she floats when docking was asked (cru_dock.rs: found again on every change).
+    pub form: crundi_core::cru_forms::Form,
+    pub why: crundi_core::cru_forms::Why,
+    /// The choice to dock and the docked width, this device's (crundi_cru_dock, crundi_cru_w): None for 380.
+    pub dock: bool,
+    pub dock_w: Option<f64>,
 }
 
 thread_local! { static C: RefCell<Cru> = RefCell::new(Cru { chat_view: true, phase: "ended".into(), voice_usable: true, ..Default::default() }); }
@@ -161,9 +167,32 @@ pub fn with<R>(f: impl FnOnce(&mut Cru) -> R) -> R { C.with(|c| f(&mut c.borrow_
 
 fn prefs() -> Value { std::fs::read(crundi_core::store::config_dir().join("cru.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(json!({})) }
 fn save_prefs() {
-    let v = with(|c| json!({ "keyboard": c.keyboard, "voiceOff": c.voice_off, "chatView": c.chat_view }));
+    // Docking and its width under the web's names (crundi_cru_dock "1" or "0"; crundi_cru_w gone while 380).
+    let v = with(|c| json!({ "keyboard": c.keyboard, "voiceOff": c.voice_off, "chatView": c.chat_view, "crundi_cru_dock": if c.dock { "1" } else { "0" }, "crundi_cru_w": c.dock_w.filter(|w| *w != crundi_core::cru_forms::DOCK_W).map(|w| w.to_string()) }));
+    let mut v = v;
+    if let Some(o) = v.as_object_mut() { o.retain(|_, x| !x.is_null()); }
     let _ = std::fs::write(crundi_core::store::config_dir().join("cru.json"), v.to_string());
 }
+
+/// The dock choice and width as stored (the web's cruDocked, cruWidth: a width outside 320 to 560 is none).
+pub fn load_dock_prefs() {
+    let p = prefs();
+    let dock = p.get("crundi_cru_dock").and_then(|x| x.as_str()) == Some("1");
+    let w = p.get("crundi_cru_w").and_then(|x| x.as_str().and_then(|s| s.trim().parse::<f64>().ok()).or_else(|| x.as_f64()))
+        .map(f64::trunc).filter(|w| (crundi_core::cru_forms::DOCK_MIN..=crundi_core::cru_forms::DOCK_MAX).contains(w));
+    with(|c| { c.dock = dock; c.dock_w = w; });
+}
+/// The dock button: the choice, kept on this device.
+pub fn set_dock(on: bool) { with(|c| c.dock = on); save_prefs(); }
+/// The splitter let go (a drag, a double-click, a key): the docked width, kept.
+pub fn keep_dock_w(w: f64) {
+    let w = (w != crundi_core::cru_forms::DOCK_W).then_some(w);
+    if with(|c| std::mem::replace(&mut c.dock_w, w) != w) { save_prefs(); }
+}
+/// Docked at the moment (cru_dock::refit set it).
+fn is_dock(c: &Cru) -> bool { c.open && c.form == crundi_core::cru_forms::Form::Dock }
+/// The chat shows: chosen, or docked (docked is always a chat; chatOn).
+pub fn chat_on(c: &Cru) -> bool { c.chat_view || is_dock(c) }
 
 /// The state as the web names its colours (micTone, then the phase):
 /// problem (unavailable, or a problem), offline (the stream lost), start
@@ -191,7 +220,7 @@ pub fn available() -> bool { kit::get().api.is_some() }
 /// Escape from the page (the shell's esc_anywhere, the web's escAnywhere):
 /// floating Cru closes, its open menu first. The kid screen keeps it.
 pub fn esc_anywhere() -> bool {
-    if !with(|c| c.open) || crate::cru_kid::on() { return false; }
+    if !with(|c| c.open && !is_dock(c)) || crate::cru_kid::on() { return false; }
     if with(|c| c.menu) { with(|c| c.menu = false); render(); return true; }
     close();
     true
@@ -216,7 +245,7 @@ pub fn hover(mic_taken: bool) {
 }
 
 /// The pointer left the mark: a hover-opened screen closes in a moment.
-pub fn leave() { with(|c| if c.open && c.how == "hover" { c.leave_at = Some(Instant::now() + Duration::from_millis(700)); }); }
+pub fn leave() { with(|c| if c.open && c.how == "hover" && !is_dock(c) { c.leave_at = Some(Instant::now() + Duration::from_millis(700)); }); }
 
 /// The pointer on Cru's screen (mouseenter / mouseleave): staying keeps it open.
 pub fn panel_hover(on: bool) { if on { with(|c| c.leave_at = None); } else { leave(); } }
@@ -328,7 +357,8 @@ fn due(c: &Cru) -> Option<Instant> {
 /// After his quiet (Settings, screenCloseSeconds, a minute by default) her screen closes itself (C16, the web's tick):
 /// while she listens or sleeps, nothing queued, no live screen up, and not the kid screen. When, or None.
 fn closes_at(c: &Cru) -> Option<Instant> {
-    if !c.open || !matches!(c.phase.as_str(), "ended" | "listen") || !c.pending.is_empty() || crate::cru_kid::on() || crate::cru_screen::with(|s| s.screen.is_some()) { return None; }
+    // Docked never closes by itself (her column stays).
+    if !c.open || is_dock(c) || !matches!(c.phase.as_str(), "ended" | "listen") || !c.pending.is_empty() || crate::cru_kid::on() || crate::cru_screen::with(|s| s.screen.is_some()) { return None; }
     let secs = c.settings.get("screenCloseSeconds").and_then(|x| x.as_f64()).filter(|x| *x > 0.).unwrap_or(60.);
     let since = [c.quiet_since, c.last_voice].into_iter().flatten().max()?;
     Some(since + Duration::from_secs_f64(secs))
@@ -591,7 +621,7 @@ fn reload_settings() {
 /// The unread count (`voice-unread` on the event stream; C15): read only once shown.
 pub fn set_unread(n: i64) {
     with(|c| c.unread = n.max(0));
-    if with(|c| c.open && c.chat_view) { mark_seen(); }
+    if with(|c| c.open && chat_on(c)) { mark_seen(); }
     render();
 }
 
@@ -608,6 +638,7 @@ pub fn mark() -> (bool, i64) { with(|c| (c.open && c.phase != "ended", c.unread)
 /// Open the screen: warm the brain, its settings, the history, the mic
 /// (the web's open and start).
 pub fn open(report_only: bool) {
+    load_dock_prefs();
     let p = prefs();
     with(|c| {
         c.open = true; c.notice.clear(); c.menu = false; c.confirm = false; c.unavailable.clear(); c.quiet_since = Some(Instant::now());
@@ -671,7 +702,7 @@ fn settings_let_listen(v: &Value) -> Option<bool> {
 /// view shows read, its history, the services, the live screen (5.4 step 7).
 fn open_rest() {
     if !with(|c| c.open && c.rest_at.take().is_some()) { return; }
-    if with(|c| c.chat_view) { mark_seen(); history(None); }
+    if with(|c| chat_on(c)) { mark_seen(); history(None); }
     load_services();
     crate::cru_screen::opened();
 }
@@ -701,7 +732,7 @@ pub fn close() {
     // The kid screen is left only with the PIN (cru_kid::exit).
     if crate::cru_kid::on() { return; }
     crate::cru_screen::closed();
-    with(|c| { c.open = false; c.how.clear(); c.ptt = false; c.leave_at = None; c.ptt_send_at = None; c.listen = None; c.phase = "ended".into(); c.heard.clear(); c.interim.clear(); c.menu = false; c.confirm = false; c.saying.clear(); c.pending.clear(); c.epoch += 1; c.news.closed(); c.speech_at = None; c.given = None; c.rest_at = None; c.road = None; c.upd_q.clear(); c.upd_id.clear(); c.mid_turn = 0; c.held = None; c.held_at = None; });
+    with(|c| { c.open = false; c.form = Default::default(); c.why = Default::default(); c.how.clear(); c.ptt = false; c.leave_at = None; c.ptt_send_at = None; c.listen = None; c.phase = "ended".into(); c.heard.clear(); c.interim.clear(); c.menu = false; c.confirm = false; c.saying.clear(); c.pending.clear(); c.epoch += 1; c.news.closed(); c.speech_at = None; c.given = None; c.rest_at = None; c.road = None; c.upd_q.clear(); c.upd_id.clear(); c.mid_turn = 0; c.held = None; c.held_at = None; });
     stop_saying();
     // An idle client holds no audio device: the speaker closes (5.4 step 8), the wake worker listens again.
     with(|c| c.speaker = None);
@@ -1060,6 +1091,9 @@ fn said(id: u64) {
 }
 
 /// The conversation so far (newest last), or the page before [before].
+/// Docked with no chat loaded yet (setForm): it is loaded and shown read.
+pub fn load_chat() { mark_seen(); history(None); }
+
 pub fn history(before: Option<u64>) {
     let path = format!("/api/voice/history?limit=40{}", before.map(|b| format!("&before={b}")).unwrap_or_default());
     kit::call(move |api| api.get(&path), move |r| {

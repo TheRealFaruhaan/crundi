@@ -68,6 +68,9 @@ pub(crate) struct Copy {
     pub open_w: Vec<String>,
     pub open_step: Vec<String>,
     pub open_d: Vec<String>,
+    /// Docked at the moment, and why she floats when docking was asked (the dock button's words).
+    pub dock: bool,
+    pub why: crundi_core::cru_forms::Why,
 }
 
 impl Copy {
@@ -88,6 +91,7 @@ impl Copy {
             queued: cru::queued(c), hearing: cru::hearing(c), can_cancel: cru::can_cancel(c), cancellable: !c.no_cancel,
             screen, target, full: false, folded, detail_open: c.detail_open, hold: c.hold,
             running: cru::running_steps(c), open_w: { let mut v: Vec<String> = c.open_w.iter().cloned().collect(); v.sort(); v }, open_step: { let mut v: Vec<String> = c.open_step.iter().cloned().collect(); v.sort(); v }, open_d: { let mut v: Vec<String> = c.open_d.iter().cloned().collect(); v.sort(); v },
+            dock: c.form == crundi_core::cru_forms::Form::Dock && !cru_kid::on(), why: c.why,
             ..Default::default()
         });
         c.full = cru_screen::full();
@@ -172,6 +176,11 @@ impl CruScreen {
         // (The first is the usage watch, made with the view; the rest heard the old window.)
         self._subs.truncate(1);
         self.prev = None;
+        // What may move her (cruRefit): the window resized, the drawer opened, closed or resized, the rail folded.
+        // (Deferred: the refit updates this view.)
+        self._subs.push(cx.observe_window_bounds(window, |_, window, cx| if cru::with(|c| c.open) { window.defer(cx, crate::cru_dock::refit); }));
+        let nav = crundi_shell::stores(cx).nav;
+        self._subs.push(cx.observe_in(&nav, window, |_, _, window, cx| if cru::with(|c| c.open) { window.defer(cx, crate::cru_dock::refit); }));
         let input = cx.new(|cx| w::TextareaState::new(window, cx).auto_grow(1, 4).placeholder("Type to Cru"));
         self._subs.push(cx.subscribe_in(&input, window, |_, st, ev: &w::InputEvent, window, cx| match ev {
             w::InputEvent::PressEnter { shift: false, .. } => {
@@ -209,7 +218,7 @@ impl CruScreen {
         let c = &self.copy;
         let un = !c.unavailable.is_empty();
         let full = c.full && c.screen.is_some();
-        let chat = c.open && c.chat_view && !full && c.kid.is_none();
+        let chat = c.open && (c.chat_view || c.dock) && !full && c.kid.is_none();
         let inp = if !c.open || c.kid.is_some() { FieldIn::default() } else {
             FieldIn {
                 st: cru::tone(&c.phase, un).into(), phase: if un { "ended".into() } else { c.phase.clone() },
@@ -240,7 +249,8 @@ impl CruScreen {
                 if self.copy.kid.is_none() && let Some(i) = self.input.clone() && i.read(cx).value().is_empty() && let Some(t) = crundi_chat::composer::drafts::kept(cx, DRAFT) {
                     i.update(cx, |s, cx| s.set_value(t, window, cx));
                 }
-                if kb && self.copy.kid.is_none() { self.focus_box(window, cx); } else { window.focus(&self.focus, cx); }
+                // Docked she is a column beside the page: the keys stay where they are (focusIn).
+                if self.copy.dock {} else if kb && self.copy.kid.is_none() { self.focus_box(window, cx); } else { window.focus(&self.focus, cx); }
             } else if let Some(f) = self.prev.take() {
                 // Back to what had the keys (a chat's composer, as the web). Gone meanwhile, the shell's focus-lost
                 // rule gives them to the window's root.
@@ -263,6 +273,14 @@ impl CruScreen {
         }
     }
 
+    /// Her form changed (cru_dock::refit): the live session moves as it is (setForm); docked, her chat is loaded if it
+    /// was not, and it starts at its end.
+    pub(crate) fn form_changed(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        if crate::cru_dock::docked() && cru::with(|c| c.turns.is_empty()) { cru::load_chat(); }
+        self.turns = usize::MAX;
+        cx.notify();
+    }
+
     /// The kid screen's next frame, at most T::ANIM_FPS: asked only by a kid screen that moves (cru_field::moving).
     pub(crate) fn next_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.frame_due { return; }
@@ -279,6 +297,12 @@ impl CruScreen {
 
     /// Keyboard mode's box takes the keys (the web focuses it as it opens).
     pub(crate) fn focus_box(&self, window: &mut Window, cx: &mut Context<Self>) { if let Some(i) = &self.input { i.update(cx, |s, cx| s.focus(window, cx)); } }
+
+    /// Docked, Esc gives the keys back to the workbench (cruFocusWorkbench, C20): to what had them before she took
+    /// them, else they leave her (the shell's root has them, and the window's own keys work).
+    fn focus_workbench(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.prev.clone() { Some(f) => window.focus(&f, cx), None => window.blur(cx) }
+    }
 
     /// The mic is held (Esc lets it go, cancelled).
     fn held(&self, cx: &App) -> bool { self.micv.read(cx).held() }
@@ -344,7 +368,10 @@ impl CruScreen {
     /// The header (.crv-head, 48; 12 16 0 16).
     fn head(&self, c: &Copy, word: &'static str, dot: Hsla, full: bool, chat: bool) -> Stateful<Div> {
         let news = c.unread && !chat;
-        div().id("cru-head").relative().flex().flex_none().items_center().gap(T::S_2).h(T::CRV_HEAD_H).pt(T::S_3).px(T::S_4)
+        // Docked, the 40 of the tab band is her header (.shl-cru-dock .crv-head).
+        let form = if c.dock { crundi_core::cru_forms::Form::Dock } else { crundi_core::cru_forms::Form::Float };
+        let (dock_ico, dock_tip, dock_ok) = crate::cru_dock::button(form, c.why);
+        div().id("cru-head").relative().flex().flex_none().items_center().gap(T::S_2).map(|d| if c.dock { d.h(T::SHL_TABS) } else { d.h(T::CRV_HEAD_H).pt(T::S_3) }).px(T::S_4)
             // The chat view's glow: the state's colour at 22% fading out from the header's top middle.
             .when(chat, |d| d.child(canvas(|_, _, _| {}, move |b, _, window, _| {
                 let c0 = point(b.center().x, b.origin.y);
@@ -365,6 +392,9 @@ impl CruScreen {
                 .tooltip(w::tooltip("Cru's voice is off: she answers in writing. Turn it on in the menu"))))
             .when(full, |d| d.child(w::small_button("cru-normal", "Normal view", None, w::Kind::Default).tooltip("Back to the normal view")
                 .on_click(|_, _, _| cru_screen::normal_view())))
+            // Dock or Float (dockButton): unavailable, with its reason, while there is no room.
+            .child(w::ico_button("cru-dockb", dock_ico, dock_tip).when(!dock_ok, |b| b.opacity(T::O_OFF))
+                .on_click(|_, window, cx| crate::cru_dock::toggle(window, cx)))
             .child(div().relative().flex_none().child(w::icon_button("cru-more", IconName::Ellipsis, "More")
                 .on_click(|_, _, _| cru::menu_toggle()))
                 .when(news, |d| d.child(div().absolute().top(T::S_1).right(T::S_1).p(T::S_05).rounded_full().bg(T::bg0()).child(div().size(T::DOT_DS).rounded_full().bg(T::cru_listen()))))
@@ -631,8 +661,10 @@ fn queued_line(c: &Copy) -> String {
 
 impl Render for CruScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // Above every dialog (F212): the web's z-order, the deferred layer over overlay.rs (1) and ask.rs (2).
+        // Floating, above every dialog (F212): the web's z-order, the deferred layer over overlay.rs (1) and ask.rs (2).
+        // Docked, she fills the shell's column (cru_dock.rs).
         let body = self.body(window, cx);
+        if self.copy.dock && self.copy.open { return body; }
         crate::top_layer(window, body)
     }
 }
@@ -650,7 +682,9 @@ impl CruScreen {
         let vp = window.viewport_size();
         let full = c.full && c.screen.is_some() && vp.width >= T::CRU_FULL_MIN_W;
         let (phase, keyboard) = (c.phase.clone(), c.keyboard);
-        let chat_view = c.chat_view && !full;
+        // Docked is always the chat (chatOn): no field, no words, no chat toggle, no "Chat view" in the menu.
+        let dock = c.dock;
+        let chat_view = (c.chat_view || dock) && !full;
         let un = !c.unavailable.is_empty();
         let tone = cru::tone(&phase, un);
         let word = head_word(&phase, un, keyboard);
@@ -665,6 +699,11 @@ impl CruScreen {
         let (pw, ph) = if full { (T::CRV_W_FULL.min(vp.width - T::CRV_ROOM_X), room_h) }
             else if has_scr { (T::CRV_W_SCR.min(vp.width - T::CRV_ROOM_X), T::CRV_H_SCR.min(room_h)) } else { (T::CRV_W, T::CRV_H.min(room_h)) };
         let (left, top) = (T::CRV_FLOAT_X, T::CRV_FLOAT_Y);
+        // Docked: the shell's column under the top bar, at the window's right edge.
+        let (pw, ph, left, top) = match crundi_shell::cru_column_width(cx).filter(|_| dock) {
+            Some(cw) => (cw, vp.height - T::SHL_TOP, vp.width - cw, T::SHL_TOP),
+            None => (pw, ph, left, top),
+        };
 
         let mut col = div().flex().flex_col().size_full().child(w::layer(self.head(&c, word, dot, full, chat_view)));
         if c.confirm {
@@ -677,7 +716,7 @@ impl CruScreen {
         let mut panel = panel;
         if chat_view {
             // The chat view: the live screen above the messages.
-            if let Some(p) = panel.take() { col = col.child(div().flex_none().w_full().max_h(vp.height * 0.42).px(T::S_4).pt(T::S_2).child(p)); }
+            if let Some(p) = panel.take() { col = col.child(div().flex_none().w_full().map(|d| if dock { d.h(T::CRV_DOCK_SCR_H) } else { d.max_h(vp.height * 0.42) }).px(T::S_4).pt(T::S_2).child(p)); }
             let chat = self.chat(&phase, &c.interim, c.more, &c.saying, window, cx);
             col = col.child(w::layer(chat));
             // A picture opened from a reply, the files being saved (the chat's own).
@@ -694,7 +733,8 @@ impl CruScreen {
         }
         // The hint (voice view, not keyboard mode): how to talk; while held, what letting go does.
         let hold = hold_words(c.hold);
-        let hint_shown = !keyboard && !chat_view && !full;
+        // Docked it stays above the bar (no mic to hold while unavailable or offline); in the chat view, while held.
+        let hint_shown = !keyboard && !full && (!chat_view || (dock && !matches!(tone, "problem" | "offline")) || !hold.is_empty());
         if hint_shown {
             let keys: Vec<AnyElement> = c.ptt.split('+').map(|k| w::kbd(k.to_string()).mx(T::S_05).into_any_element()).collect();
             let hint = div().id("cru-hint").flex().flex_none().flex_wrap().items_center().justify_center().pt(px(10.)).px(T::S_4).pb(T::S_2).text_size(T::TX_META).text_color(T::t3())
@@ -759,13 +799,13 @@ impl CruScreen {
             div().id("cru-bar").flex().flex_none().w_full().items_center().gap(T::S_2).pt(T::S_2).px(T::S_3).pb(T::S_4)
                 .child(w::layer(div().flex().flex_1().min_w_0().items_center().gap(T::S_1).child(att_btn).child(kb_btn)))
                 .child(self.micv.clone().cached(StyleRefinement::default().flex_none().size(T::CRV_MIC)))
-                .child(w::layer(div().flex().flex_1().min_w_0().items_center().justify_end().gap(T::S_1).when(!full, |d| d.child(chat_b)).child(sleep_b)))
+                .child(w::layer(div().flex().flex_1().min_w_0().items_center().justify_end().gap(T::S_1).when(!full && !dock, |d| d.child(chat_b)).child(sleep_b)))
                 .into_any_element()
         };
         col = col.child(bottom);
         // The menu over the screen, in her layer (the ask layer's would open under her).
         if c.menu {
-            let rows = menu_rows(&c.spend, chat_view, c.voice_off, c.unread, full);
+            let rows = menu_rows(&c.spend, chat_view, c.voice_off, c.unread, full || dock);
             col = col.child(div().absolute().top(T::CRV_HEAD_H + T::S_1).right(T::S_4)
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(w::menu_card("cru-menu", &rows, |id, _, _| match id {
@@ -778,10 +818,10 @@ impl CruScreen {
         }
         let n_bubbles = if chat_view { c.turns.len() } else { 0 };
         let ui = serde_json::json!({
-            "form": "float", "left": f32::from(left), "top": f32::from(top), "w": f32::from(pw), "h": f32::from(ph), "viewportW": f32::from(vp.width),
+            "form": if dock { "dock" } else { "float" }, "left": f32::from(left), "top": f32::from(top), "w": f32::from(pw), "h": f32::from(ph), "viewportW": f32::from(vp.width),
             "view": if chat_view { "chat" } else { "voice" }, "full": full, "folded": c.folded && chat_view, "mark": true, "name": "Cru", "word": word, "tone": tone,
             "more": true, "close": true, "admin": c.admin, "voiceOffMark": c.voice_off,
-            "menuItems": if !c.menu { serde_json::json!([]) } else { serde_json::json!(menu_rows(&c.spend, chat_view, c.voice_off, c.unread, full).iter().filter(|r| r.kind == w::RowKind::Item).map(|r| r.label.to_string()).collect::<Vec<_>>()) },
+            "menuItems": if !c.menu { serde_json::json!([]) } else { serde_json::json!(menu_rows(&c.spend, chat_view, c.voice_off, c.unread, full || dock).iter().filter(|r| r.kind == w::RowKind::Item).map(|r| r.label.to_string()).collect::<Vec<_>>()) },
             "spend": c.spend,
             "replyCards": c.turns.iter().map(|t| t.media.iter().filter(|m| m["kind"] == "card").count()).sum::<usize>(),
             "attNames": c.att.iter().map(|a| a.name.clone()).collect::<Vec<_>>(),
@@ -793,7 +833,7 @@ impl CruScreen {
             "queuedBubble": chat_view && !c.queued.is_empty(), "hearingBubble": chat_view && !c.hearing.is_empty(),
             "jump": if chat_view { cru::with(|c| c.jump.clone()) } else { serde_json::Value::Null },
             "typingBox": keyboard, "mic": !keyboard, "micBox": f32::from(T::CRV_MIC),
-            "bar": if keyboard { serde_json::json!(["voice", "attach", "type", if phase == "think" && c.can_cancel { "stop" } else { "send" }]) } else if full { serde_json::json!(["attach", "keyboard", "mic", "sleep"]) } else { serde_json::json!(["attach", "keyboard", "mic", "chat", "sleep"]) },
+            "bar": if keyboard { serde_json::json!(["voice", "attach", "type", if phase == "think" && c.can_cancel { "stop" } else { "send" }]) } else if full || dock { serde_json::json!(["attach", "keyboard", "mic", "sleep"]) } else { serde_json::json!(["attach", "keyboard", "mic", "chat", "sleep"]) },
             "animating": cru_field::running(), "fieldFrames": self.fieldv.read(cx).frames,
         });
         // Where the mic is (its centre), what the typing box holds, and the Workings rows in the conversation.
@@ -802,24 +842,32 @@ impl CruScreen {
             "typed": self.input.as_ref().map(|i| i.read(cx).value().to_string()).unwrap_or_default(),
             "workings": if chat_view { c.turns.iter().filter(|t| t.mine && (!t.workings.is_empty() || c.running.as_ref().is_some_and(|(k, s)| *k == t.key && s.iter().any(|x| x.is_object())))).count() } else { 0 },
             "workingsKeys": if chat_view { c.turns.iter().filter(|t| t.mine && !t.workings.is_empty()).map(|t| t.key.clone()).collect::<Vec<_>>() } else { vec![] },
+            "formWhy": c.why.key(), "dockTitle": crate::cru_dock::button(if dock { crundi_core::cru_forms::Form::Dock } else { crundi_core::cru_forms::Form::Float }, c.why).1,
+            "headH": f32::from(if dock { T::SHL_TABS } else { T::CRV_HEAD_H }),
             "workingsOpen": c.open_w.len(), "running": c.running.as_ref().map(|(_, s)| s.iter().filter(|x| x["running"] == serde_json::json!(true)).count()).unwrap_or(0),
         });
         let mut ui = ui;
         if let (Some(o), serde_json::Value::Object(m)) = (ui.as_object_mut(), more) { o.extend(m); }
         cru::with(|c| c.ui = ui);
         let still = cx.reduce_motion();
-        let root = div().id("cru-panel").occlude().absolute().top(top).left(left).w(pw).h(ph).rounded(T::R_SHEET).border_1().border_color(T::line_2()).shadow(T::shadow_cru());
+        // Floating: her own frame under the mark. Docked: the column's (its edge and bg1 are the shell's).
+        let root = if dock { div().id("cru-panel").relative().size_full() }
+            else { div().id("cru-panel").occlude().absolute().top(top).left(left).w(pw).h(ph).rounded(T::R_SHEET).border_1().border_color(T::line_2()).shadow(T::shadow_cru()).bg(T::bg0()) };
         let root = root
             .track_focus(&self.focus)
-            .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| if e.keystroke.key == "escape" {
-                // Held: Esc lets the mic go, cancelled; the menu closes first; else she closes.
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| if e.keystroke.key == "escape" {
+                // Held: Esc lets the mic go, cancelled; the menu closes first; else she closes, or docked the keys go
+                // back to the workbench (where they were before she took them; else they leave her).
+                // (Taken here, as the web's stopPropagation: the window's Esc anywhere would close her after.)
+                cx.stop_propagation();
                 if this.held(cx) { this.micv.update(cx, |m, cx| m.end(true, cx)); }
                 else if cru::with(|c| c.menu) { cru::with(|c| c.menu = false); cru::render(); }
+                else if this.copy.dock { this.focus_workbench(window, cx); }
                 else { cru::close(); }
             }))
             .on_mouse_down(MouseButton::Left, |_, _, cx| { cru::panel_pressed(); if cru::with(|c| c.menu) { cru::with(|c| c.menu = false); cru::render(); } cx.stop_propagation(); })
             .on_hover(|on, _, _| cru::panel_hover(*on))
-            .bg(T::bg0()).text_color(T::t1()).text_size(T::TX).overflow_hidden()
+            .text_color(T::t1()).text_size(T::TX).overflow_hidden()
             // Files dropped anywhere on Cru, and Crundi's own items (a card, a row, an idea) as references; the dashed
             // outline while over it.
             .drag_over::<ExternalPaths>(|s, _, _, _| s.border_2().border_dashed().border_color(T::accent()))
@@ -827,8 +875,8 @@ impl CruScreen {
             .drag_over::<w::RefDrag>(|s, _, _, _| s.border_2().border_dashed().border_color(T::accent()))
             .on_drop(|d: &w::RefDrag, _, cx| { cru::add_ref(&d.text); cx.stop_propagation(); })
             .child(col);
-        // Opened: the 180 ms fade and 4 px drop, once (none under reduced motion).
-        if still { return root.into_any_element(); }
+        // Opened: the 180 ms fade and 4 px drop, once (none under reduced motion, none docked).
+        if still || dock { return root.into_any_element(); }
         root.with_animation("cru-in", Animation::new(Duration::from_millis(180)), move |d, p| d.opacity(p).top(top - px(4. * (1. - p)))).into_any_element()
     }
 }

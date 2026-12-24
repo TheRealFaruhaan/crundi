@@ -29,6 +29,7 @@ mod ctx;
 mod cru;
 mod cru_blocks;
 mod cru_bar;
+mod cru_dock;
 mod cru_field;
 mod cru_frame;
 mod cru_kid;
@@ -173,8 +174,12 @@ pub fn init(cx: &mut App) {
     // The PC lock's screen under Cru's ("Hey Cru" works while locked).
     let lock_view = cx.new(pclock::PcLockScreen::new);
     crundi_shell::register_top_overlay(cx, lock_view.clone().into());
+    // Floating she is this layer; docked the shell's column draws the same screen (cru_dock.rs).
     let cru_view = cx.new(cru_ui::CruScreen::new);
-    crundi_shell::register_top_overlay(cx, cru_view.clone().into());
+    let cru_layer = { let v = cru_view.clone(); cx.new(|_| cru_dock::CruLayer(v)) };
+    crundi_shell::register_top_overlay(cx, cru_layer.clone().into());
+    cru_dock::set_layer(cx, cru_layer);
+    cru::load_dock_prefs();
     cx.set_global(CruView(cru_view, lock_view));
     // Cru's ring and the chat's flash (show_in_crundi), over everything.
     cru_spot::init(cx);
@@ -202,7 +207,8 @@ pub fn init(cx: &mut App) {
         })
         // The top bar's Cru mark: rested on (a moment), left; push to talk held and let go.
         // (A chat's voice holding the mic would keep a hover from opening Cru: v2's chats have none yet.)
-        .action("cru-hover", |_, _, _| cru::hover(false))
+        // Docked never opens by a hover (6.1): only where she would float.
+        .action("cru-hover", |_, window, cx| { cru::load_dock_prefs(); if cru_dock::form_now(window, cx).form != crundi_core::cru_forms::Form::Dock { cru::hover(false) } })
         .action("cru-leave", |_, _, _| cru::leave())
         .action("cru-ptt", |_, _, _| cru::ptt_down())
         .action("cru-ptt-up", |_, _, _| cru::ptt_up())
@@ -450,6 +456,8 @@ pub fn pump(window: &mut Window, cx: &mut App) {
     if s.nav.read(cx).drawer_open != open { s.nav.update(cx, |n, cx| n.set_drawer(open, cx)); }
     let running = !open && drawer::with(|d| d.projects.get(&d.project.to_lowercase()).is_some_and(|p| !p.tabs.is_empty()));
     if s.nav.read(cx).drawer_running != running { s.nav.update(cx, |n, cx| n.set_drawer_running(running, cx)); }
+    // Cru's form of the moment (opened, closed, the lock): her column or her layer.
+    cru_dock::refit(window, cx);
     if let Some(v) = views(cx) {
         let dirty = ctx::take_dirty();
         v.drawer.update(cx, |d, cx| d.pump(dirty, window, cx));
@@ -696,6 +704,11 @@ fn test_ui(name: &str, args: &[String]) -> Option<Value> {
         "cru-sleep" => { cru::stop_listening(); ok() }
         "cru-details" => { cru::detail_toggle(); ok() }
         "cru-reset" => { cru::test_reset(); ok() }
+        // The header's Dock or Float, as a press on it (cru_dock::toggle); "hover" rests on the mark (docked never opens so).
+        // Cru's screen takes the keys (as a press on it).
+        "cru-focus" => { ctx::on_app(|window, cx| if let Some(v) = views(cx) { v.cru.update(cx, |s, cx| window.focus(&s.focus, cx)); }); ok() }
+        "cru-dock" => { ctx::on_app(|window, cx| cru_dock::toggle(window, cx)); ok() }
+        "cru-hover" => { ctx::on_app(|window, cx| { cru::load_dock_prefs(); if cru_dock::form_now(window, cx).form != crundi_core::cru_forms::Form::Dock { cru::hover(false) } }); ok() }
         // The field held still at "level,spin" for a picture (as the web's test page), or let go ("").
         "cru-freeze" => { let v: Vec<f32> = a(0).split(',').filter_map(|x| x.trim().parse().ok()).collect(); crate::cru_field::freeze((v.len() == 2).then(|| (v[0], v[1]))); cru::render(); ok() }
         "cru-attach" => { cru::attach(); ok() }
