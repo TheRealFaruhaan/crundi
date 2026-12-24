@@ -24,7 +24,15 @@ use std::rc::Rc;
 /// What runs and what failed, by the key of what was pressed; shared by a
 /// copy's parts, which draw it.
 #[derive(Default)]
-pub struct Acts { pub busy: HashSet<SharedString>, pub failed: HashMap<SharedString, SharedString> }
+pub struct Acts { pub busy: HashSet<SharedString>, pub failed: HashMap<SharedString, Failure> }
+/// What failed: its words, the component and the row pressed, and the part
+/// that says it. It goes with its row.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Failure { pub words: SharedString, pub node: NodeId, pub row: Option<Row>, pub owner: SharedString }
+impl std::fmt::Display for Failure { fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result { f.write_str(&self.words) } }
+impl Acts {
+    pub fn said(&self, key: &str) -> Option<SharedString> { self.failed.get(key).map(|f| f.words.clone()) }
+}
 pub type Shared = Rc<RefCell<Acts>>;
 pub type Subs = Rc<RefCell<HashMap<SharedString, Entity<Leaf>>>>;
 
@@ -70,11 +78,12 @@ impl Hand {
         let a = self.acts.borrow();
         match row { Some(r) => a.busy.contains(&row_key(&self.key, r)), None => a.busy.contains(&self.key) }
     }
-    pub fn failed(&self) -> Option<SharedString> { self.acts.borrow().failed.get(&self.key).cloned() }
-    /// The row whose action failed: its key and the words.
-    fn failed_row(&self) -> Option<(String, SharedString)> {
+    pub fn failed(&self) -> Option<SharedString> { self.acts.borrow().said(&self.key) }
+    /// The rows whose action failed, by their place in these, and the words.
+    pub fn failed_rows<'a>(&self, rows: impl Iterator<Item = &'a Row>) -> Vec<(usize, SharedString)> {
         let a = self.acts.borrow();
-        a.failed.iter().find_map(|(k, w)| Some((k.strip_prefix(self.key.as_ref())?.strip_prefix('/')?.to_string(), w.clone())))
+        if a.failed.is_empty() { return vec![]; }
+        rows.enumerate().filter_map(|(i, r)| Some((i, a.said(&row_key(&self.key, r))?))).collect()
     }
 
     /// A cell's component, in `room`.
@@ -240,15 +249,14 @@ impl Leaf {
                 }).into_any_element()
             }
             Model::Image(p) => { let f = if p.src.is_empty() { None } else { self.host.file(&p.src).image }; p.draw(room, f).into_any_element() }
-            Model::List(l) => { let f = hand.failed_row().and_then(|(k, w)| Some((l.place_of(&k)?, w))); l.draw(compact, &hand, f).into_any_element() }
-            Model::Checklist(l) => { let f = hand.failed_row().and_then(|(k, w)| Some((l.place_of(&k)?, w))); l.draw(compact, &hand, f).into_any_element() }
+            Model::List(l) => l.draw(compact, &hand).into_any_element(),
+            Model::Checklist(l) => l.draw(compact, &hand).into_any_element(),
             Model::Timeline(t) => t.draw(ground).into_any_element(),
             Model::Table(t) => {
-                let failed = hand.failed_row().map(|(_, w)| w);
                 let me = cx.weak_entity();
                 let sort = move |by: &str, _: &mut Window, cx: &mut App| { me.update(cx, |me, cx| me.sort(by, "toggle", cx)).ok(); };
                 let all = cx.listener(|me, _: &ClickEvent, _, cx| { me.table.all = true; me.changed(cx); });
-                t.draw(&self.table.clone(), room, compact, &hand, &self.heights, failed, sort, all, window, cx).into_any_element()
+                t.draw(&self.table.clone(), room, compact, &hand, &self.heights, sort, all, window, cx).into_any_element()
             }
             Model::Calendar(c) => {
                 let me = cx.weak_entity();
@@ -276,10 +284,7 @@ impl Leaf {
             }
             Model::Field(m) => { self.settle_field(window, cx); self.draw_field(&m, room, window, cx) }
             Model::Chart(c) => self.draw_chart(&c, room, ground, cx),
-            Model::Graph(g) => {
-                let failed = hand.failed_row().map(|(_, w)| look::alert(Tone::Bad, w, None).mt(T::S_2));
-                g.draw(&hand, window).children(failed).into_any_element()
-            }
+            Model::Graph(g) => g.draw(&hand, window).into_any_element(),
             Model::Svg(v) => {
                 if self.svg.as_ref().is_none_or(|s| s.0 != room) { self.svg = Some((room, v.work_out(room))); }
                 svg::Svg::draw(&self.svg.as_ref().expect("just worked out").1)

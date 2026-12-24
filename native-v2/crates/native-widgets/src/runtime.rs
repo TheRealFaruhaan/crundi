@@ -9,7 +9,7 @@ use crate::eval::{s, truthy_at, yes, Eval, Row, World, Zone};
 use crate::host::{Doc, Done, Host, Place};
 use crate::keys::Group;
 use crate::layout::Heights;
-use crate::leaf::{Acts, Hand, Leaf, Press, Shared, Subs};
+use crate::leaf::{Acts, Failure, Hand, Leaf, Press, Shared, Subs};
 use crate::model::{self, is_box, key_of, Env, Model};
 use crundi_core::driver::rendered;
 use crundi_core::nw_bind;
@@ -63,9 +63,10 @@ pub(crate) enum Stand { Drawn, Folded, Hidden }
 /// changes by itself. `order`: its place in the view, rows by their own.
 struct Rec { leaf: Entity<Leaf>, node: NodeId, row: Option<Row>, env: Env, next: Option<i64>, stale: bool, stand: Stand, order: usize, walked: bool }
 /// What the person did to a layout with no key of its own, and what of it
-/// shows now: whether it is shut, which tab is on.
+/// shows now: whether it is shut, which tab is on, the row it is in, and
+/// its own rows, which can be pressed.
 #[derive(Default)]
-struct BoxUi { shut: Option<bool>, tab: usize, open: Option<BTreeSet<usize>>, folded: bool, on: usize, walked: bool, keys: Group, heights: Heights }
+struct BoxUi { shut: Option<bool>, tab: usize, open: Option<BTreeSet<usize>>, folded: bool, on: usize, walked: bool, keys: Group, heights: Heights, row: Option<Row>, rows: Vec<Row> }
 
 pub struct Native {
     pub(crate) host: Rc<dyn Host>,
@@ -236,8 +237,56 @@ impl Native {
             self.subs.borrow_mut().remove(&k);
             r.leaf.update(cx, |l, cx| { l.take_typed(cx); if l.due().is_some() { l.save_now(None, cx) } });
         }
+        self.forget(cx);
         if plan != self.plan { self.plan = plan; cx.notify(); }
         self.schedule(cx);
+    }
+
+    /// A failure goes with its row. One known by its place only is found by
+    /// what the row holds: another row has come to stand there.
+    fn forget(&mut self, cx: &mut Context<Self>) {
+        let failed: Vec<(SharedString, Failure)> = self.acts.borrow().failed.iter().map(|(k, f)| (k.clone(), f.clone())).collect();
+        for (key, f) in failed {
+            let now = self.stands(&key, &f, cx);
+            if now.as_ref() == Some(&(key.clone(), f.owner.clone())) { continue; }
+            {
+                let mut a = self.acts.borrow_mut();
+                a.failed.remove(&key);
+                if let Some((k, owner)) = &now { a.failed.insert(k.clone(), Failure { owner: owner.clone(), ..f.clone() }); }
+            }
+            self.show_acts(&f.owner, cx);
+            if let Some((_, owner)) = now { self.show_acts(&owner, cx); }
+        }
+    }
+    /// The key a failure is kept under now, and the part that says it.
+    fn stands(&self, key: &SharedString, f: &Failure, cx: &App) -> Option<(SharedString, SharedString)> {
+        let there = self.recs.contains_key(&f.owner) || self.boxes.contains_key(&f.owner);
+        let Some(row) = &f.row else { return there.then(|| (key.clone(), f.owner.clone())) };
+        // Where it could stand: at the owner's own rows, or at those its owner is in.
+        let own = |rows: &mut dyn Iterator<Item = &Row>, to: &dyn Fn(&Row) -> SharedString| rows.map(|r| (to(r), f.owner.clone(), r.clone())).collect::<Vec<_>>();
+        let at_row = |r: &Row| SharedString::from(format!("{}/{}", f.owner, r.key));
+        let leaf = self.recs.get(&f.owner).map(|r| r.leaf.read(cx));
+        let all = if key.strip_prefix(f.owner.as_ref()).is_some_and(|k| k.starts_with('/')) {
+            match leaf.map(|l| &l.model) {
+                Some(Model::List(l)) => own(&mut l.rows(), &at_row),
+                Some(Model::Checklist(l)) => own(&mut l.rows(), &at_row),
+                Some(Model::Table(l)) => own(&mut l.rows(), &at_row),
+                Some(Model::Graph(l)) => own(&mut l.rows(), &at_row),
+                Some(_) => vec![],
+                None => own(&mut self.boxes.get(&f.owner)?.rows.iter(), &at_row),
+            }
+        } else if let (Some(Model::Table(t)), false) = (leaf.map(|l| &l.model), key == &f.owner) {
+            let path = row_path(&f.owner);
+            own(&mut t.rows(), &|r| key_of(f.node, &if path.is_empty() { r.key.to_string() } else { format!("{path}/{}", r.key) }))
+        } else {
+            self.recs.iter().filter(|(_, r)| r.node == f.node).filter_map(|(k, r)| Some((k.clone(), k.clone(), r.row.clone()?)))
+                .chain(self.boxes.iter().filter(|(k, _)| k.split('@').next() == key.split('@').next()).filter_map(|(k, b)| Some((k.clone(), k.clone(), b.row.clone()?)))).collect()
+        };
+        let by_place = |r: &Row| r.key.starts_with("i:");
+        let here = all.iter().find(|a| a.0 == *key);
+        if let Some(a) = here && (!by_place(row) || a.2.v == row.v) { return Some((a.0.clone(), a.1.clone())); }
+        if !by_place(row) { return None; }
+        all.into_iter().find(|a| by_place(&a.2) && a.2.v == row.v).map(|a| (a.0, a.1))
     }
 
     /// The copy goes: what was typed last goes to the host itself, each key
@@ -303,7 +352,8 @@ impl Native {
             return (self.stand == Stand::Drawn).then_some(Item::Leaf { key, node: id });
         }
         if self.stand != Stand::Drawn && !self.boxes.contains_key(&key) { return None; }
-        self.boxes.entry(key.clone()).or_default().walked = true;
+        let b = self.boxes.entry(key.clone()).or_default();
+        (b.walked, b.row) = (true, row.cloned());
         let (face, slots) = self.face(node, &key, row, path, env, &ev, world, cx);
         if self.stand != Stand::Drawn { return None; }
         self.own_next = [self.own_next, next.get()].into_iter().flatten().min();
@@ -446,6 +496,7 @@ impl Native {
                 let rows = ev.rows(p.get("items"), s(p, "key"), false);
                 let more = rows.len().saturating_sub(crate::sizes::DRAWN);
                 let slots = self.each(&rows, &slot("item"), path, Env { low: yes(p, "dense"), ..plain }, world, cx);
+                if let Some(b) = self.boxes.get_mut(key) { b.rows = rows.iter().take(crate::sizes::DRAWN).cloned().collect(); }
                 let rows = rows.into_iter().take(crate::sizes::DRAWN).map(|r| { let on = p.get("selected").is_some_and(|c| ev.on(&r).cond(c)); (r, on) }).collect();
                 (Face::Rows { rows, more, empty: ev.text_or(p.get("empty"), "Nothing to show") }, slots)
             }
@@ -537,11 +588,13 @@ impl Native {
             let mut a = self.acts.borrow_mut();
             a.busy.remove(&what.key);
             match out {
-                Err(f) => { let could_not = self.could_not(what); a.failed.insert(what.key.clone(), f.said(&could_not)); }
+                Err(f) => { let could_not = self.could_not(what); a.failed.insert(what.key.clone(), Failure { words: f.said(&could_not), node: what.node, row: what.row.clone(), owner: what.owner.clone() }); }
                 Ok(()) if self.view.nodes[what.node].kind == Kind::Download => if let Some(r) = self.recs.get(&what.owner) { saved = Some(r.leaf.clone()); },
                 Ok(()) => {}
             }
         }
+        // Its row may have gone meanwhile, or stand somewhere else.
+        self.forget(cx);
         if let Some(l) = saved { l.update(cx, |l, cx| l.say_saved(cx)); }
         self.show_acts(&what.owner, cx);
     }
@@ -628,12 +681,12 @@ impl Native {
         let run = Run { steps, row: row.clone(), at: row_path(&form).into(), press: true, done: if saves && named { vec!["saved".into()] } else { vec![] }, form: Some(form.clone()) };
         let label = { let next = Cell::new(None); props.get("submit").filter(|x| x.is_object()).map_or_else(|| "Save".into(), |x| Eval::new(&self.world, row.as_ref(), &next).text(x.get("label"))) };
         let (me, me2, key) = (cx.weak_entity(), cx.weak_entity(), form.clone());
-        let reset = yes(&props, "reset");
+        let (reset, in_row) = (yes(&props, "reset"), row.clone());
         let end: End = Box::new(move |out, cx| {
             me2.update(cx, |me, cx| {
                 me.acts.borrow_mut().busy.remove(&key);
                 match out {
-                    Err(f) => { let w = f.said(&if label.is_empty() { "send".to_string() } else { label.to_lowercase() }); me.acts.borrow_mut().failed.insert(key.clone(), w); }
+                    Err(f) => { let w = f.said(&if label.is_empty() { "send".to_string() } else { label.to_lowercase() }); me.acts.borrow_mut().failed.insert(key.clone(), Failure { words: w, node, row: in_row, owner: key.clone() }); me.forget(cx); }
                     Ok(()) if reset => for l in me.fields(&key, cx) { l.update(cx, |l, cx| l.clear(cx)); },
                     Ok(()) => {}
                 }

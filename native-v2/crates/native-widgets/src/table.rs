@@ -5,12 +5,11 @@
 
 use crate::eval::{n, one_of, s, yes, Eval, Row};
 use crate::leaf::Hand;
-use crate::list::{cull, cull_of, li, limit, plain};
+use crate::list::{cull, li, limit, plain, told};
 use crate::look::{self, body, icon, small};
 use crate::model::{piece, Env, Piece};
 use crate::rows;
 use crate::sizes::*;
-use crundi_core::nw_bind::Tone;
 use crundi_core::nw_format::{to_number, to_text};
 use crundi_core::nw_layout;
 use crundi_core::nw_view::{NodeId, View};
@@ -81,6 +80,7 @@ impl Table {
         }
     }
 
+    pub fn rows(&self) -> impl Iterator<Item = &Row> { self.rows.iter().map(|r| &r.row) }
     fn sort<'a>(&'a self, ui: &'a Ui) -> Option<(&'a str, bool)> { ui.sort.as_ref().map(|(b, d)| (b.as_str(), *d)).or(self.by.as_deref().map(|b| (b, self.desc))) }
 
     /// Sort by a column: `order` "asc", "desc", or the other way round.
@@ -138,7 +138,7 @@ impl Table {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn draw(self: &Rc<Self>, ui: &Ui, wide: f32, compact: bool, hand: &Hand, heights: &Heights, failed: Option<SharedString>, sort: impl Fn(&str, &mut Window, &mut App) + 'static, all: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static, window: &mut Window, cx: &mut App) -> Div {
+    pub fn draw(self: &Rc<Self>, ui: &Ui, wide: f32, compact: bool, hand: &Hand, heights: &Heights, sort: impl Fn(&str, &mut Window, &mut App) + 'static, all: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static, window: &mut Window, cx: &mut App) -> Div {
         let order = self.order(ui);
         let total = order.len();
         let cap = if ui.all { DRAWN } else { self.limit };
@@ -147,15 +147,15 @@ impl Table {
         if total == 0 { return col.child(look::none(self.empty.clone())); }
         let (cols, list) = self.shape(hand.base);
         let grid = if list { self.as_list(order.clone(), cols, wide, compact, hand) } else { self.as_grid(ui, order.clone(), cols, wide, hand, heights, sort, window, cx) };
-        col.child(grid).children(failed.map(|f| look::alert(Tone::Bad, f, None).mt(T::S_1)))
+        col.child(grid)
             .when(total > order.len(), |d| d.child(div().flex().child(look::own(w::small_button("all", format!("Show all {total}"), None, w::Kind::Ghost)).on_click(all))))
     }
 
     /// Two lines a row: the first column, the ones between under it, the last at the end.
     fn as_list(self: &Rc<Self>, order: Rc<Vec<usize>>, cols: Vec<usize>, wide: f32, _compact: bool, hand: &Hand) -> AnyElement {
-        let (me, hand) = (self.clone(), hand.clone());
-        let hs: Vec<f32> = order.iter().map(|_| f32::from(ROW_2)).collect();
-        cull_of(hs, move |i| {
+        let failed = hand.failed_rows(order.iter().map(|i| &self.rows[*i].row));
+        let (me, hand, n) = (self.clone(), hand.clone(), order.len());
+        let row = Rc::new(move |i: usize| {
             let r = &me.rows[order[i]];
             let cell = |c: usize, d: Div| match &r.cells[c].piece {
                 Some(p) => d.child(hand.piece(p, &r.row, wide)),
@@ -170,7 +170,8 @@ impl Table {
                 .child(div().flex_1().min_w_0().flex().flex_col().child(cell(first, look::face(T::TX, T::t1()).truncate())).child(sub))
                 .child(cell(last, look::face(T::TX_META, T::t3()).flex_none().whitespace_nowrap()))
                 .into_any_element()
-        }).into_any_element()
+        });
+        div().w_full().flex().flex_col().children(told(n, failed, |from, to| { let row = row.clone(); cull(to - from, ROW_2, move |i| row(i + from)).into_any_element() })).into_any_element()
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -196,9 +197,9 @@ impl Table {
         let widths = Rc::new(widths);
         // Rows of words are 32 high; one with components is as high as they are.
         let tall = cols.iter().any(|c| self.rows[order[0]].cells[*c].piece.is_some());
-        let stood = (tall, cols.clone(), widths.clone());
+        let stood = (cols.clone(), widths.clone());
         let (me, own, last, places) = (self.clone(), hand.clone(), order.len() - 1, order.clone());
-        let row = move |i: usize| {
+        let row = Rc::new(move |i: usize| {
             let (r, hand) = (&me.rows[places[i]], &own);
             div().id(("row", i)).w_full().min_h(TROW).flex().when(i < last, |d| d.border_b_1().border_color(T::line())).when(r.on, |d| d.bg(T::bg3()))
                 .when(me.act, |d| hand.press_whole(d, Some(r.row.clone())).hover(|s| s.bg(T::bg3())))
@@ -211,15 +212,20 @@ impl Table {
                     }
                 }))
                 .into_any_element()
-        };
-        let rows = if stood.0 { self.tall(&order, &stood.1, stood.2, whole, hand, heights, row, window, cx) } else { cull(order.len(), TROW, row).into_any_element() };
-        div().id("table").w_full().overflow_x_scroll().restrict_scroll_to_axis().child(div().w(px(whole)).flex().flex_col().child(head).child(rows)).into_any_element()
+        });
+        let failed = hand.failed_rows(order.iter().map(|i| &self.rows[*i].row));
+        if tall { rows::keep(heights, order.len(), order.iter().map(|i| self.rows[*i].row.key.as_ref())); }
+        let rows = told(order.len(), failed, |from, to| {
+            let row = row.clone();
+            let row = move |i: usize| row(i + from);
+            if tall { self.tall(&order[from..to], &stood.0, stood.1.clone(), whole, hand, heights, row, window, cx) } else { cull(to - from, TROW, row).into_any_element() }
+        });
+        div().id("table").w_full().overflow_x_scroll().restrict_scroll_to_axis().child(div().w(px(whole)).flex().flex_col().child(head).children(rows)).into_any_element()
     }
 
     /// Rows with components in them, each as high as its own.
     #[allow(clippy::too_many_arguments)]
     fn tall(self: &Rc<Self>, order: &[usize], cols: &[usize], widths: Rc<Vec<f32>>, whole: f32, hand: &Hand, known: &Heights, row: impl Fn(usize) -> AnyElement + 'static, window: &Window, cx: &App) -> AnyElement {
-        rows::keep(known, order.len(), order.iter().map(|i| self.rows[*i].row.key.as_ref()));
         let (subs, acts) = (hand.subs.borrow(), hand.acts.borrow());
         let mut held = vec![];
         let all = order.iter().enumerate().map(|(k, i)| {
@@ -227,7 +233,7 @@ impl Table {
             let (mut parts, mut said, mut holds) = (vec![], vec![], false);
             for c in cols { if let Some(p) = &r.cells[*c].piece { p.walk(&mut |p| {
                 if let Some(l) = subs.get(&p.key) { let l = l.read(cx); parts.push(l.rev); holds |= l.held(window, cx); }
-                if let Some(w) = acts.failed.get(&p.key) { said.push(w.clone()); }
+                if let Some(w) = acts.said(&p.key) { said.push(w); }
             }) } }
             if holds { held.push(k); }
             (r.row.key.clone(), Stood { table: self.clone(), i: *i, widths: widths.clone(), base: hand.base, parts, said })

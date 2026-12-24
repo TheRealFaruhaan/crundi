@@ -78,6 +78,19 @@ impl Element for Cull {
     }
 }
 
+/// `n` rows in the parts `part` draws (from, to), and what failed under the
+/// row it is of: each its own.
+pub fn told(n: usize, failed: Vec<(usize, SharedString)>, part: impl Fn(usize, usize) -> AnyElement) -> Vec<AnyElement> {
+    let (mut out, mut from) = (vec![], 0);
+    for (i, words) in failed {
+        out.push(part(from, i + 1));
+        out.push(look::alert(Tone::Bad, words, None).my(T::S_2).into_any_element());
+        from = i + 1;
+    }
+    if from < n { out.push(part(from, n)); }
+    out
+}
+
 // ─── List ───
 
 /// One row's words and marks.
@@ -109,8 +122,8 @@ impl List {
         }).collect();
         List { rows: Rc::new(rows), icon: s(p, "icon").map(str::to_string), act: p.get("action").is_some(), low: yes(p, "dense"), more, empty: ev.text_or(p.get("empty"), "Nothing to show") }
     }
-    /// `failed`: the row whose action failed, and the words under it.
-    pub fn draw(&self, compact: bool, hand: &Hand, failed: Option<(usize, SharedString)>) -> Div {
+    pub fn rows(&self) -> impl Iterator<Item = &Row> { self.rows.iter().map(|r| &r.row) }
+    pub fn draw(&self, compact: bool, hand: &Hand) -> Div {
         if self.rows.is_empty() { return look::none(self.empty.clone()); }
         let low = self.low || compact;
         let height = move |r: &Li| f32::from(if !r.sub.is_empty() { ROW_2 } else if low { T::H_SM } else { T::H_CTL });
@@ -125,17 +138,11 @@ impl List {
                     .child(div().flex_1().min_w_0().flex().flex_col().child(body(r.title.clone(), T::t1()).truncate()).when(!r.sub.is_empty(), |d| d.child(small(r.sub.clone(), T::t2()).truncate())))
                     .when(!r.value.is_empty(), |d| d.child(mono(r.value.clone(), T::t3()).flex_none().whitespace_nowrap()))
                     .into_any_element()
-            })
+            }).into_any_element()
         };
-        let n = self.rows.len();
-        let col = div().w_full().flex().flex_col();
-        let col = match failed {
-            Some((i, words)) if i < n => col.child(part(0, i + 1)).child(look::alert(Tone::Bad, words, None).my(T::S_2)).child(part(i + 1, n)),
-            _ => col.child(part(0, n)),
-        };
+        let col = div().w_full().flex().flex_col().children(told(self.rows.len(), hand.failed_rows(self.rows()), part));
         col.when(self.more > 0, |d| d.child(more(self.more)))
     }
-    pub fn place_of(&self, key: &str) -> Option<usize> { self.rows.iter().position(|r| r.row.key == key) }
 }
 
 // ─── Checklist ───
@@ -162,31 +169,29 @@ impl Checklist {
         }).collect();
         Checklist { rows: Rc::new(rows), can: p.get("bind").is_some() || p.get("action").is_some(), more, empty: ev.text_or(p.get("empty"), "Nothing to show") }
     }
-    pub fn draw(&self, compact: bool, hand: &Hand, failed: Option<(usize, SharedString)>) -> Div {
+    pub fn rows(&self) -> impl Iterator<Item = &Row> { self.rows.iter().map(|r| &r.row) }
+    pub fn draw(&self, compact: bool, hand: &Hand) -> Div {
         if self.rows.is_empty() { return look::none(self.empty.clone()); }
         let h = if compact { T::H_SM } else { T::H_CTL };
         // A long list has rows of one line, so only those that show are built.
         let long = self.rows.len() > LONG;
+        let failed = hand.failed_rows(self.rows());
         let (rows, can, hand) = (self.rows.clone(), self.can, hand.clone());
-        let row = move |i: usize| {
+        let row = Rc::new(move |i: usize| {
             let r = &rows[i];
             let mark = div().flex_none().size(T::CHECKBOX).flex().items_center().justify_center().rounded(T::R_KEY).border_1()
                 .border_color(if r.done { T::t1() } else { T::line_2() }).when(r.done, |d| d.bg(T::t1()).child(icon("check", T::IC_CHEV, T::bg0())));
             div().id(("tick", i)).w_full().min_h(h).px(T::S_1).flex().items_center().gap(T::S_2).rounded(T::R_ITEM)
                 .when(can, |d| look::press(d).hover(|s| s.bg(T::bg3())).on_click(hand.press(Some(r.row.clone()))))
                 .child(mark).child(body(r.text.clone(), if r.done { T::t2() } else { T::t1() }).min_w_0().flex_1().when(long, |d| d.truncate()))
+        });
+        let part = |from: usize, to: usize| {
+            let row = row.clone();
+            if long { cull(to - from, h, move |i| row(i + from).into_any_element()).into_any_element() } else { div().w_full().flex().flex_col().children((from..to).map(|i| row(i))).into_any_element() }
         };
-        let col = div().w_full().flex().flex_col();
-        let col = if long { col.child(cull(self.rows.len(), h, move |i| row(i).into_any_element())).children(failed.map(|(_, w)| look::alert(Tone::Bad, w, None).mt(T::S_2))) } else {
-            let failed = failed.unwrap_or((usize::MAX, SharedString::default()));
-            col.children((0..self.rows.len()).flat_map(move |i| {
-                let bad = (i == failed.0).then(|| look::alert(Tone::Bad, failed.1.clone(), None).my(T::S_2).into_any_element());
-                [Some(row(i).into_any_element()), bad].into_iter().flatten()
-            }))
-        };
+        let col = div().w_full().flex().flex_col().children(told(self.rows.len(), failed, part));
         col.when(self.more > 0, |d| d.child(more(self.more)))
     }
-    pub fn place_of(&self, key: &str) -> Option<usize> { self.rows.iter().position(|r| r.row.key == key) }
 }
 /// More rows than this are drawn one line each, only those that show.
 pub const LONG: usize = 60;

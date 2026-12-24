@@ -642,3 +642,89 @@ fn i26_a_tables_row_is_as_high_as_its_own_cells(cx: &mut TestAppContext) {
     assert!(next.top() >= tall.bottom(), "{next:?} is under {tall:?}");
     assert!(second.top() - first.top() < px(40.), "and the others no higher than theirs");
 }
+
+fn failed_at(native: &Entity<Native>, cx: &mut VisualTestContext) -> Vec<String> {
+    let mut all: Vec<String> = native.update(cx, |n, _| n.acts.borrow().failed.keys().map(|k| k.to_string()).collect());
+    all.sort();
+    all
+}
+
+#[gpui::test]
+fn i19_every_row_that_failed_says_so(cx: &mut TestAppContext) {
+    let _g = alone();
+    init(cx);
+    let act = run_id();
+    let rows = |ids: &[&str]| json!({ "rows": ids.iter().map(|i| json!({ "id": i, "n": format!("Row {i}"), "title": i })).collect::<Vec<_>>() });
+    let all = [
+        json!({ "type": "list", "items": "d.rows", "key": "id", "title": "{{row.n}}", "action": act }),
+        json!({ "type": "checklist", "items": "d.rows", "key": "id", "text": "{{row.n}}", "action": act }),
+        json!({ "type": "table", "items": "d.rows", "key": "id", "columns": [{ "key": "n" }], "action": act }),
+        json!({ "type": "graph", "nodes": "d.rows", "action": act }),
+    ];
+    for view in all {
+        let host = widget(view.clone(), json!({ "d": rows(&["a", "b", "c"]) }), json!({}));
+        let (native, cx) = mount(&host, 560., cx);
+        let high = |cx: &mut VisualTestContext| f32::from(place(&native, "0", cx).size.height);
+        let press = |id: &str, cx: &mut VisualTestContext| {
+            let row = crate::eval::keyed(vec![json!({ "id": id, "n": format!("Row {id}"), "title": id })], Some("id")).remove(0);
+            host.fail_on("run", "it is away");
+            cx.update(|_, cx| native.update(cx, |n, cx| n.pressed(crate::leaf::Press { node: 0, key: format!("0/{}", row.key).into(), row: Some(row), owner: "0".into() }, cx)));
+            cx.run_until_parked();
+        };
+        let none = high(cx);
+        press("a", cx);
+        let one = high(cx);
+        press("c", cx);
+        assert_eq!(failed_at(&native, cx), ["0/k:a", "0/k:c"], "{view}");
+        assert!(one > none + 20., "{view}");
+        assert_eq!(high(cx) - one, one - none, "two rows, two lines: {view}");
+        // One goes, and what failed of it.
+        push(&host, "d", rows(&["b", "c"]), cx);
+        assert_eq!(failed_at(&native, cx), ["0/k:c"], "{view}");
+        push(&host, "d", rows(&["b"]), cx);
+        assert_eq!(failed_at(&native, cx), Vec::<String>::new(), "{view}");
+        push(&host, "d", rows(&["a", "b", "c"]), cx);
+        assert_eq!(high(cx), none, "and it does not come back with its row: {view}");
+    }
+}
+
+#[gpui::test]
+fn i19_a_row_known_by_its_place_takes_its_failure_along(cx: &mut TestAppContext) {
+    let _g = alone();
+    init(cx);
+    let lists = [
+        (json!({ "type": "list", "items": "d.rows", "title": "{{row}}", "action": run_id() }), "0", "0/i:1", "0/i:2"),
+        (json!({ "type": "list", "items": "d.rows", "item": [{ "type": "button", "label": "Go", "action": run_id() }] }), "1@i:1", "1@i:1", "1@i:2"),
+        (json!({ "type": "table", "items": "d.rows", "columns": [{ "key": "n", "cell": { "type": "button", "label": "Go", "action": run_id() } }] }), "0", "1@i:1", "1@i:2"),
+    ];
+    for (view, owner, was, then) in lists {
+        let row = |t: &str| if owner == "0" && was.starts_with('0') { json!(t) } else { json!({ "n": t }) };
+        let rows = |all: &[&str]| json!({ "rows": all.iter().map(|t| row(t)).collect::<Vec<_>>() });
+        let host = widget(view.clone(), json!({ "d": rows(&["x", "y", "z"]) }), json!({}));
+        let (native, cx) = mount(&host, 560., cx);
+        host.fail_on("run", "it is away");
+        let r = crate::eval::keyed(vec![row("x"), row("y")], None).remove(1);
+        let node = if was.starts_with('0') { 0 } else { 1 };
+        cx.update(|_, cx| native.update(cx, |n, cx| n.pressed(crate::leaf::Press { node, key: was.into(), row: Some(r), owner: owner.into() }, cx)));
+        cx.run_until_parked();
+        assert_eq!(failed_at(&native, cx), [was], "{view}");
+        push(&host, "d", rows(&["new", "x", "y", "z"]), cx);
+        assert_eq!(failed_at(&native, cx), [then], "{view}");
+        push(&host, "d", rows(&["x", "z", "v", "w"]), cx);
+        assert_eq!(failed_at(&native, cx), Vec::<String>::new(), "{view}");
+    }
+}
+
+#[gpui::test]
+fn i19_the_first_bad_field_is_the_first_one_seen(cx: &mut TestAppContext) {
+    let _g = alone();
+    init(cx);
+    let view = json!({ "type": "form", "submit": { "label": "Send", "action": run_id() }, "children": [{ "type": "list", "items": "d.rows", "item": [{ "type": "input", "id": "q", "label": "Q", "required": true }] }] });
+    let host = widget(view, json!({ "d": { "rows": (0..12).collect::<Vec<_>>() } }), json!({}));
+    let (native, cx) = mount(&host, 360., cx);
+    for i in 0..2 { cx.update(|_, cx| native.update(cx, |n, cx| n.leaf(&format!("2@i:{i}")).unwrap().clone().update(cx, |l, cx| l.put_in(json!("ok"), cx)))); }
+    cx.update(|_, cx| native.update(cx, |n, cx| n.submit("0".into(), cx)));
+    cx.run_until_parked();
+    let has: Vec<usize> = cx.update(|window, cx| { let n = native.read(cx); (0..12).filter(|i| n.leaf(&format!("2@i:{i}")).unwrap().read(cx).held(window, cx)).collect() });
+    assert_eq!(has, [2]);
+}

@@ -215,7 +215,7 @@ impl Native {
         let mut held = false;
         self.walk(items, &mut |i| match i {
             Item::Leaf { key, .. } => if let Some(l) = self.leaf(key) { let l = l.read(cx); s.parts.push(l.rev); held |= l.held(window, cx); },
-            Item::Box(b) => s.said.extend(self.acts.borrow().failed.get(&b.key).cloned()),
+            Item::Box(b) => s.said.extend(self.acts.borrow().said(&b.key)),
         });
         (s, held)
     }
@@ -437,7 +437,7 @@ impl Native {
     /// a narrow form), and what failed under it.
     #[allow(clippy::too_many_arguments)]
     fn form(&mut self, b: &BoxItem, label: &SharedString, mark: Option<&str>, p: &Value, wide: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let (busy, failed) = { let a = self.acts.borrow(); (a.busy.contains(&b.key), a.failed.get(&b.key).cloned()) };
+        let (busy, failed) = { let a = self.acts.borrow(); (a.busy.contains(&b.key), a.said(&b.key)) };
         let key = b.key.clone();
         let go = button::face("go", label, mark.and_then(crundi_theme::Ico::from_name), w::Kind::Primary, w::Ctl::Normal, busy, false)
             .on_click(cx.listener(move |me, _, _, cx| me.submit(key.clone(), cx))).when(cls(wide) == WidthClass::Narrow, |g| g.w_full());
@@ -464,7 +464,7 @@ impl Native {
         let col = div().id(SharedString::from(format!("l{}", b.key))).w_full().flex().flex_col().child(list);
         col.when(more > 0, |d| d.child(crate::list::more(more))).into_any_element()
     }
-    fn row_failed(&self, key: &str, r: &Row) -> Option<SharedString> { self.acts.borrow().failed.get(&SharedString::from(format!("{key}/{}", r.key))).cloned() }
+    fn row_failed(&self, key: &str, r: &Row) -> Option<SharedString> { self.acts.borrow().said(&format!("{key}/{}", r.key)) }
     /// One row of such a list, and under it what failed of its press.
     #[allow(clippy::too_many_arguments)]
     fn li(&mut self, b: &Rc<BoxItem>, k: usize, act: bool, low: bool, wide: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
