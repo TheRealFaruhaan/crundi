@@ -13,7 +13,7 @@ mod tests;
 
 pub(super) use super::follow::RunView;
 pub use page::Page;
-use super::{answers::s, cards::Card, list, run_store, store};
+use super::{answers::s, cards::Card, run_store, store};
 use crundi_core::flow::live;
 use gpui::*;
 use page::{Do, View};
@@ -22,8 +22,8 @@ use serde_json::{json, Value};
 /// Open a run in the Factories tab, wherever the person is; `at`: with the
 /// Director's chat at that card. A factory in the editor with unsaved changes
 /// is asked about first (`editor::leave`).
-#[allow(dead_code)] // (Nobody outside asks for a card yet: the Inbox and the notifications name only the run.)
-pub(crate) fn open(id: &str, at: Option<Card>, cx: &mut App) { list::open_run_at(id, at, cx); }
+#[cfg(test)]
+pub(crate) fn open(id: &str, at: Option<Card>, cx: &mut App) { super::list::open_run_at(id, at, cx); }
 
 /// The run on show in the tab.
 pub(super) fn page(cx: &mut App) -> Option<Entity<Page>> { store::handles(cx).run }

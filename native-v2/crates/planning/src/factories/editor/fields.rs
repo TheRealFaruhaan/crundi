@@ -16,6 +16,7 @@ impl Box_ {
     fn text(&self, cx: &App) -> String { match self { Box_::Line(e) => e.read(cx).value().to_string(), Box_::Area(e) => e.read(cx).value().to_string() } }
     fn focused(&self, window: &Window, cx: &App) -> bool { match self { Box_::Line(e) => e.read(cx).focus_handle(cx).is_focused(window), Box_::Area(e) => e.read(cx).focus_handle(cx).is_focused(window) } }
     fn set(&self, v: String, window: &mut Window, cx: &mut App) { match self { Box_::Line(e) => e.update(cx, |s, cx| s.set_value(v, window, cx)), Box_::Area(e) => e.update(cx, |s, cx| s.set_value(v, window, cx)) } }
+    #[cfg(test)]
     fn focus(&self, window: &mut Window, cx: &mut App) { match self { Box_::Line(e) => e.update(cx, |s, cx| s.focus(window, cx)), Box_::Area(e) => e.update(cx, |s, cx| s.focus(window, cx)) } }
 }
 
@@ -278,7 +279,7 @@ fn sync(p: &mut Fields, key: &str, value: &str, window: &mut Window, cx: &mut Ap
 }
 
 /// Give the box `key` the keys, from outside a render.
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg(test)]
 pub(super) fn focus_key(key: &str, window: &mut Window, cx: &mut App) { if let Some(b) = of(cx, |p| p.all.get(key).map(|x| x.b.clone())) { b.focus(window, cx); } }
 
 /// What the box `key` shows now.

@@ -218,7 +218,6 @@ pub struct Handles {
     /// The run open in the tab.
     pub run: Option<Entity<run::Page>>,
     pub edit: Entity<editor::EditStore>,
-    #[allow(dead_code)] // The canvas's departments and the run's tree (4a, P2 and P3) are the first to read them.
     pub folds: Entity<Folds>,
     /// The forms that are open.
     pub forms: Entity<start::Forms>,
@@ -316,10 +315,8 @@ impl Lists {
 /// under the web's names (3.3): `crundi.factoryFlow.closed:<factory>`, a list
 /// of steps; `crundi.facBench.folds.<run>`, a row's key to open or not.
 #[derive(Default)]
-#[allow(dead_code)] // See `Handles::folds`.
 pub struct Folds { closed: HashMap<String, Vec<String>>, rows: HashMap<String, Map<String, Value>> }
 
-#[allow(dead_code)]
 impl Folds {
     fn closed_key(factory: &str) -> String { format!("crundi.factoryFlow.closed:{factory}") }
     fn rows_key(run: &str) -> String { format!("crundi.facBench.folds.{run}") }

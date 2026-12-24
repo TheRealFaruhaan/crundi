@@ -118,8 +118,7 @@ pub(super) fn set_view(v: &str, cx: &mut App) {
     load(cx);
 }
 
-/// All runs, of one factory (the editor's "Runs").
-#[allow(dead_code)] // The new editor's bar (cloud job AB) is the first to call it.
+/// All runs of one factory (the editor's "Runs", left once it is saved or let go).
 pub(super) fn runs_of(factory: &str, cx: &mut App) {
     let id = factory.to_string();
     editor::leave(cx, move |cx| {
