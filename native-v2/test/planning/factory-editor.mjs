@@ -3,7 +3,7 @@
 // client of its own meets a server without what the newer ones can do. The editor's checks of before
 // (test/planning/factories.mjs) are here too. No run is started: any fresh test server does.
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { connect, createServer as listen } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -13,7 +13,7 @@ import { totpNow } from '../../../src/auth-password.js';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const fixture = (n) => JSON.parse(readFileSync(new URL(`../../../android/app/src/test/resources/api/${n}.json`, import.meta.url), 'utf8')).factory;
 
-let T, t;
+let T, t, skills;
 const F = (p) => p.planningArea?.factories;
 const E = (p) => F(p)?.editor;
 const DLG = (p) => p.dialog || F(p)?.dialog;
@@ -49,6 +49,14 @@ const PARTS = { skeleton, departments, keys, dry, leaving, idle, older };
 export async function run(T_, t_) {
   t = t_;
   T = { ...T_, until: async (what, test, ms) => { const p = await T_.until(what, test, ms); if (!p) console.log('  ' + brief(await T_.state())); return p || T_.state(); } };
+  // A skill for the "/" menu, in the home folder that tools/stub-server.sh gives its server.
+  const home = `/tmp/crundi-devtest-${new URL(T.SERVER).port}-home`;
+  skills = existsSync(home);
+  if (skills) {
+    const dir = join(home, '.claude/skills/catalogue-check');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'SKILL.md'), '---\nname: catalogue-check\ndescription: Reads the catalogue for mistakes\n---\nRead it.\n');
+  }
   await T.ui('tab', 'factories');
   await T.until('the library is read', (p) => F(p)?.view === 'library' && !F(p).library.loading);
   const only = (process.env.EDITOR_PARTS || '').split(',').filter(Boolean);
@@ -111,12 +119,15 @@ async function skeleton() {
   await T.until('it saves and can run', (p) => E(p).saveLabel === 'Saved' && !E(p).draft, 10000);
   await fx('e-settings');
   await T.until('the factory\'s settings', (p) => E(p).pane?.mode === 'settings');
-  await T.act('factories-slash', 'description', 'Use /');
-  const skill = (await now()).slash?.items?.[0];
-  if (skill) {
-    await T.act('factories-slash-pick', skill);
-    await T.until('picking a skill writes its name', (p) => !E(p).slash && E(p).pane?.mode === 'settings');
-  } else console.log('(no skills on this machine: the "/" menu is not checked)');
+  if (skills) {
+    // (The box is there once the panel is drawn.)
+    for (let i = 0; i < 20 && !(await T.act('factories-slash', 'description', 'Use /cat'))?.ok; i++) await sleep(100);
+    await T.until('"/" offers the skills that start so', (p) => E(p).slash?.items?.join() === 'catalogue-check');
+    await T.act('factories-slash-pick', 'catalogue-check');
+    await T.until('the one picked closes the menu', (p) => !E(p).slash && E(p).pane?.mode === 'settings');
+    await saved();
+    t.check('…and its name is in the description', (await kept((await now()).id)).description.trim() === 'Use /catalogue-check', (await kept((await now()).id)).description);
+  } else console.log('(the server is not tools/stub-server.sh\'s: the "/" menu is not checked)');
   await back('…and back to the library');
 }
 
