@@ -22,7 +22,7 @@ const PORT = Number(process.env.CRUNDI_TEST_PORT || 0), BIN = process.env.NATIVE
 if (!FRONT || !PORT || !BIN) { console.error('usage: CRUNDI_TEST_PORT=… NATIVE_BIN=… node test/settings-cru-shots.mjs <front> [name …]'); process.exit(2); }
 virtualOnly();
 const seed = (await (await fetch(`${FRONT}/__shots`)).json()).session;
-const DIR = process.env.SHOTS_OUT || fileURLToPath(new URL('../screens/redesign-8/cloud/AJ/', import.meta.url));
+const DIR = process.env.PAIRS_DIR || process.env.SHOTS_OUT || fileURLToPath(new URL('../screens/redesign-8/cloud/AJ/', import.meta.url));
 mkdirSync(DIR, { recursive: true });
 
 const configDir = mkdtempSync(join(tmpdir(), 'crundi-v2-config-crushots-'));

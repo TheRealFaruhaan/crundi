@@ -24,7 +24,7 @@ virtualOnly();
 const seed = (await (await fetch(`${FRONT}/__shots`)).json()).session;
 // (The runs the seed made: shots-4a.json beside the server's own session file.)
 const RUNS = JSON.parse(readFileSync(join(tmpdir(), `crundi-devtest-${Number(new URL(FRONT).port) - 4}`, 'shots-4a.json'), 'utf8'));
-const DIR = process.env.SCREENS_DIR || fileURLToPath(new URL('../screens/redesign-8/cloud/AD/', import.meta.url));
+const DIR = process.env.PAIRS_DIR || process.env.SCREENS_DIR || fileURLToPath(new URL('../screens/redesign-8/cloud/AD/', import.meta.url));
 mkdirSync(DIR, { recursive: true });
 
 const configDir = mkdtempSync(join(tmpdir(), 'crundi-v2-config-adshots-'));

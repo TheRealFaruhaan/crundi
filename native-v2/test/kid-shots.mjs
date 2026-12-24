@@ -28,7 +28,7 @@ const PORT = Number(process.env.CRUNDI_TEST_PORT || 0), BIN = process.env.NATIVE
 if (!FRONT || !PORT || !BIN) { console.error('usage: CRUNDI_TEST_PORT=… NATIVE_BIN=… node test/kid-shots.mjs <front> [name …]'); process.exit(2); }
 virtualOnly();
 const seed = (await (await fetch(`${FRONT}/__shots`)).json()).session;
-const DIR = join(process.env.SCREENS_DIR || fileURLToPath(new URL('../screens/', import.meta.url)), 'redesign-8', 'cloud', 'AM');
+const DIR = process.env.PAIRS_DIR || join(process.env.SCREENS_DIR || fileURLToPath(new URL('../screens/', import.meta.url)), 'redesign-8', 'cloud', 'AM');
 mkdirSync(DIR, { recursive: true });
 
 const configDir = mkdtempSync(join(tmpdir(), 'crundi-v2-config-kid-shots-'));

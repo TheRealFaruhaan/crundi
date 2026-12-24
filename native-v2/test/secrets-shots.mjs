@@ -26,7 +26,7 @@ if (!FRONT || !PORT || !BIN) { console.error('usage: CRUNDI_TEST_PORT=… NATIVE
 virtualOnly();
 // (What the seed made and how to sign in.)
 const seed = (await (await fetch(`${FRONT}/__shots`)).json()).session;
-const DIR = fileURLToPath(new URL('../screens/redesign-8/cloud/AH/', import.meta.url));
+const DIR = process.env.PAIRS_DIR || fileURLToPath(new URL('../screens/redesign-8/cloud/AH/', import.meta.url));
 mkdirSync(DIR, { recursive: true });
 
 const configDir = mkdtempSync(join(tmpdir(), 'crundi-v2-config-secshots-'));

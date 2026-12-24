@@ -32,7 +32,7 @@ if (!FRONT || !PORT || !BIN) { console.error('usage: CRUNDI_TEST_PORT=… NATIVE
 if (!process.env.DISPLAY || process.env.DISPLAY === ':0') { console.error('Run under xvfb-run.'); process.exit(2); }
 const seed = (await (await fetch(`${FRONT}/__shots`)).json()).session;
 const SCREENS = process.env.SCREENS_DIR || fileURLToPath(new URL('../screens/', import.meta.url));
-const DIR = join(SCREENS, 'redesign-8', '3');
+const DIR = process.env.PAIRS_DIR || join(SCREENS, 'redesign-8', '3');
 mkdirSync(DIR, { recursive: true });
 
 const configDir = mkdtempSync(join(tmpdir(), 'crundi-v2-config-cru-shots-'));

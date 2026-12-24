@@ -162,7 +162,7 @@ export function onXvfb(env) {
 }
 
 /** Set up the server, start the app, sign in, open the project. `via`: the address the client signs in at, in front of the server (test/states.mjs's front that answers 404 or 500 for some routes). */
-export async function begin(name, { proxy: withProxy = false, via: front = '' } = {}) {
+export async function begin(name, { proxy: withProxy = false, via: front = '', as = '' } = {}) {
   const SERVER = process.env.CRUNDI_TEST_SERVER;
   const PORT = Number(process.env.CRUNDI_TEST_PORT || 0);
   const BIN = process.env.NATIVE_BIN;
@@ -224,6 +224,8 @@ export async function begin(name, { proxy: withProxy = false, via: front = '' } 
     cef: env.CRUNDI_CEF_CACHE,
     // (The operations suite's settings section signs in again with these.)
     password, secret, projDir,
+    /** The owner's first session (a token and its refresh token): what a web page beside the client signs in with. */
+    session: { token: setup.body.token, refreshToken: setup.body.refreshToken || '' },
     get exited() { return exited; },
     state,
     /** Before an idle check: wait until no frame has been drawn for `quiet` ms
@@ -287,7 +289,13 @@ export async function begin(name, { proxy: withProxy = false, via: front = '' } 
   await T.ui('check-server', via);
   await T.until('the login step', (s) => s.signinStep === 'Login');
   await T.snap('sign-in', 'login-step');
-  await T.ui('sign-in-password', via, password, totpNow(secret));
+  if (as === 'collaborator') {
+    // Invited to Demo (test/tools/collaborator.mjs: a stub server's only), in through her own door.
+    const { invite } = await import('./tools/collaborator.mjs');
+    T.collab = invite({ port: Number(usedPort), project: 'demo', dir: projDir });
+    await T.ui('signin-collab', 'true');
+    await T.ui('sign-in-collab', T.collab.name, T.collab.passcode);
+  } else await T.ui('sign-in-password', via, password, totpNow(secret));
   await T.until('signed in, the project open, online', (s) => s.signedIn && s.project === 'demo' && s.online, 30000);
   // The top bar's usage redraws once a minute (its time fill moves): held in
   // the suites, so an idle check never catches that minute (F122).
