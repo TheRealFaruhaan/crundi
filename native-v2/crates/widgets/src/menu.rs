@@ -67,6 +67,8 @@ pub struct MenuRow {
     /// An item's second line.
     pub desc: SharedString,
     pub icon: Option<IconName>,
+    /// A Crundi icon in its place (one the lucide set lacks: Icon…'s smile).
+    pub ico: Option<crundi_theme::Ico>,
     /// A value on the right (12 `t3`).
     pub value: SharedString,
     /// A keycap on the right ("⌘K").
@@ -98,6 +100,9 @@ pub struct MenuRow {
     pub keep: bool,
     /// Its rows, opened in place (a value and a chevron on the right).
     pub kids: Vec<MenuRow>,
+    /// A note's words with figures in mono (`note_words`: the model menu's
+    /// token figure); `label` holds them plain.
+    pub words: Option<crate::Words>,
 }
 
 /// A menu row's project picture: its letters, or its image over them.
@@ -113,7 +118,10 @@ impl MenuRow {
     pub fn desc_line(t: impl Into<SharedString>) -> Self { MenuRow { kind: RowKind::Desc, label: t.into(), ..Default::default() } }
     pub fn group(t: impl Into<SharedString>) -> Self { MenuRow { kind: RowKind::Group, label: t.into(), sep: true, ..Default::default() } }
     pub fn note(t: impl Into<SharedString>) -> Self { MenuRow { kind: RowKind::Note, label: t.into(), sep: true, ..Default::default() } }
+    /// A note with some of its words in mono: `note_words(w::words("Used ").mono("41k").text(" of 200k"))`.
+    pub fn note_words(w: crate::Words) -> Self { MenuRow { kind: RowKind::Note, label: w.plain(), words: Some(w), sep: true, ..Default::default() } }
     pub fn icon(mut self, i: IconName) -> Self { self.icon = Some(i); self }
+    pub fn ico(mut self, i: crundi_theme::Ico) -> Self { self.ico = Some(i); self }
     pub fn desc(mut self, d: impl Into<SharedString>) -> Self { self.desc = d.into(); self }
     pub fn value(mut self, v: impl Into<SharedString>) -> Self { self.value = v.into(); self }
     pub fn key(mut self, k: impl Into<SharedString>) -> Self { self.key = k.into(); self }
@@ -240,10 +248,12 @@ impl Open {
         let ring = opts.keyboard;
         Open { top: rows.clone(), rows, place, opts, hi, ring, typed: String::new(), typed_at: None, then, scroll: ScrollHandle::new(), sub: None }
     }
-    /// Open `id`'s rows in place, the keys on the way back.
+    /// Open `id`'s rows in place, the keys on the way back: lit only when
+    /// keys are in use (a press opens them unlit, as the web's; the first
+    /// ↓ then lands on the way back).
     pub(crate) fn open_sub(&mut self, id: &str) -> bool {
         let Some(rows) = sub_rows(&self.top, id) else { return false };
-        self.hi = rows.iter().position(|r| r.id == BACK);
+        self.hi = if self.ring { rows.iter().position(|r| r.id == BACK) } else { None };
         self.rows = rows;
         self.sub = Some(id.to_string());
         true
@@ -368,7 +378,8 @@ fn body(list: &[MenuRow], ticks: bool, hi: Option<usize>, ring: bool, live: bool
         rows.push(match r.kind {
             RowKind::Title => div().pt(px(6.)).px(T::S_2).pb(T::S_05).text_size(T::TX).line_height(relative(1.5)).font_weight(T::W_500).text_color(T::t1()).child(r.label.clone()).into_any_element(),
             RowKind::Desc => div().px(T::S_2).pb(T::S_2).text_size(T::TX_META).line_height(relative(1.5)).text_color(T::t2()).child(r.label.clone()).into_any_element(),
-            RowKind::Note => div().pt(px(6.)).px(T::S_2).pb(T::S_1).text_size(T::TX_META).line_height(relative(1.5)).text_color(T::t2()).child(r.label.clone()).into_any_element(),
+            RowKind::Note => div().pt(px(6.)).px(T::S_2).pb(T::S_1).text_size(T::TX_META).line_height(relative(1.5)).text_color(T::t2())
+                .map(|d| match &r.words { Some(w) => d.child(w.el(None)), None => d.child(r.label.clone()) }).into_any_element(),
             RowKind::Group => div().pt(px(6.)).px(T::S_2).pb(T::S_05).text_size(T::TX_META).font_weight(T::W_500).text_color(T::t3()).child(r.label.clone()).into_any_element(),
             RowKind::Item => item(i, r, ticks, hi == Some(i), ring, live).into_any_element(),
         });
@@ -410,7 +421,7 @@ fn item(i: usize, r: &MenuRow, ticks: bool, hi: bool, ring: bool, live: bool) ->
         .when(live && !off, |d| d.cursor_pointer().hover(|d| d.bg(T::bg3())))
         .when(ticks, |d| d.child(div().flex_none().w(px(16.)).h(px(19.5)).flex().items_center().text_color(T::t1())
             .when(r.on, |d| d.child(crate::icon(IconName::Check, px(16.))))))
-        .when_some(r.icon.clone(), |d, ic| d.child(div().flex_none().mt(T::S_05).text_color(icon_fg).child(crate::icon(ic, px(16.)))))
+        .when_some(r.ico.map(|i| crate::ico(i, px(16.))).or_else(|| r.icon.clone().map(|i| crate::icon(i, px(16.)))), |d, ic| d.child(div().flex_none().mt(T::S_05).text_color(icon_fg).child(ic)))
         .when_some(r.pic.clone(), |d, p| d.child(div().flex_none().mt(T::S_05).child(crate::project_pic(p.letters, p.image, crate::Pic::S16))))
         .child(div().flex_1().min_w_0().flex().flex_col()
             .child(div().font_weight(T::W_500).child(r.label.clone()))
@@ -538,6 +549,17 @@ mod tests {
         assert!(m.back());
         assert_eq!(m.hi.map(|h| m.rows[h].id.as_str()), Some("effort"), "back on the row that opened them");
         assert_eq!(key(&mut m, "left", None, now), KeyOut::Pass, "← on the menu's own rows is not a way back");
+    }
+
+    #[test]
+    fn rows_opened_by_a_press_light_nothing_until_a_key() {
+        let now = Instant::now();
+        let mut m = Open::new(model_menu("high", false), Placement::At(point(px(0.), px(0.))), MenuOpts::default(), Rc::new(|_, _, _| {}));
+        assert!(m.open_sub("effort"));
+        assert_eq!(m.hi, None, "nothing lit after a press");
+        assert_eq!(key(&mut m, "down", None, now), KeyOut::Moved);
+        assert_eq!(m.hi.map(|h| m.rows[h].id.as_str()), Some(super::BACK), "the first key lands on the way back");
+        assert!(m.ring);
     }
 
     #[test]

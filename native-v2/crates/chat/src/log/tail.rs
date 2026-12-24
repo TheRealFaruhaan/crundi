@@ -19,12 +19,13 @@
 //!
 //! Only a paragraph, a heading, a quote line, a list item or a rule streams
 //! this way (one element, measured by shaping); a code block or a table,
-//! a log with a goal bar or a parked card, a side question under the reply,
+//! a log with the wait line under it or a parked card, a side question under the reply,
 //! or a log not at its end draws the last row in the list as before.
 
 use super::{prose, LogView};
 use crate::store::Touch;
 use crundi_core::webmd::Kind;
+use crundi_theme::T;
 use crundi_widgets as w;
 use gpui::*;
 use std::{cell::Cell, rc::Rc};
@@ -68,7 +69,7 @@ pub struct Tail {
     pub(crate) max_ix: usize,
     pub(crate) jump_shown: bool,
     /// As the LogView last drew: a text box of a card had the keys (no paint
-    /// layer), a goal bar or a parked card boxed the log.
+    /// layer), the wait line or a parked card boxed the log.
     pub(crate) typing: bool,
     pub(crate) boxed: bool,
     /// The activity row's own view (activity.rs), the dock's room under it
@@ -175,7 +176,7 @@ pub(crate) fn measure(v: &LogView, cx: &App) -> impl FnOnce(Bounds<Pixels>, &mut
     move |_, _, _| {
         // (The list's own bounds: the log's, the row's width.)
         let log = list.viewport_bounds();
-        let width = log.size.width;
+        let width = log.size.width.min(T::LOG_COL_W);
         let seen = (f32::from(log.bottom()), foot.get().map_or(-1., |b| f32::from(b.bottom())), f32::from(room));
         let g = match foot.get() {
             // At the foot: following the end, the last row's bottom on the
@@ -225,10 +226,10 @@ impl LogView {
         (self.tail.watched && !self.tail.boxed && t.ix + 1 == n && self.list.is_following_tail() && self.tail.at_foot()).then_some(t)
     }
 
-    /// The list's room under its last row this frame: the agents' dock, and
-    /// the activity row's when its own view draws it at the foot.
+    /// The list's room under its last row this frame: the band over the
+    /// foot, and the activity row's when its own view draws it at the foot.
     pub(crate) fn foot_room(&self, cx: &App) -> Pixels {
-        let room = super::agents::room(self);
+        let room = super::band::room(self);
         if self.activity(cx) == Some(true) { room + super::activity::height(self.fs()) } else { room }
     }
 
@@ -261,6 +262,6 @@ impl Render for TailView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered("log-tail");
         let el = self.log.upgrade().and_then(|l| l.update(cx, |l, cx| l.tail_el(window, cx)));
-        div().size_full().flex().flex_col().children(el)
+        div().size_full().flex().justify_center().child(div().h_full().flex_1().min_w_0().max_w(T::LOG_COL_W).flex().flex_col().children(el))
     }
 }

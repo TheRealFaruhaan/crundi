@@ -19,7 +19,7 @@ pub(crate) const CARET_W: f32 = 6.;
 pub(crate) const CARET_H: f32 = 13.;
 /// The space the caret takes under its block: the block's own margin (it is
 /// no longer the last child), then one line of the body text.
-pub(crate) fn caret_room(kind: &Kind, fs: f32) -> f32 { margins(kind, fs).1 + 13. * fs * T::LH_CHAT }
+pub(crate) fn caret_room(kind: &Kind, fs: f32) -> f32 { margins(kind, fs).1 + 13. * fs * T::LH }
 
 /// A text drawn this frame: where it is, to map the pointer onto it.
 pub(crate) struct Hit { pub(crate) row: usize, pub(crate) part: usize, pub(crate) layout: HitLayout }
@@ -80,7 +80,7 @@ pub(crate) struct Deco { pub(crate) len: u32, pub(crate) color: Hsla, pub(crate)
 
 impl Lines {
     pub(crate) fn shape(text: &SharedString, inl: &Inline, look: Look, sel: Option<std::ops::Range<usize>>, hot: Hot, font_size: Pixels, width: Pixels, window: &mut Window) -> Lines {
-        let line_height = window.pixel_snap(font_size * T::LH_CHAT);
+        let line_height = window.pixel_snap(font_size * T::LH);
         let runs = runs_hot(inl, look, sel, hot);
         let lines: Vec<WrappedLine> = window.text_system().shape_text(text.clone(), font_size, &runs, Some(width), None).map(|l| l.into_iter().collect()).unwrap_or_default();
         let deco = Rc::new(decorations(text, &runs));
@@ -322,12 +322,11 @@ impl BlockEl {
         if self.rule {
             let w = (bounds.size.width - self.edge * 2.).max(px(0.));
             let o = bounds.origin + point(self.edge, self.pad.0);
-            window.paint_quad(fill(Bounds { origin: o, size: size(w, px(1.)) }, T::md_rule_dark()));
-            window.paint_quad(fill(Bounds { origin: o + point(px(0.), px(1.)), size: size(w, px(1.)) }, T::md_rule()));
+            window.paint_quad(fill(Bounds { origin: o, size: size(w, px(1.)) }, T::line()));
             return;
         }
         if self.bar {
-            window.paint_quad(fill(Bounds { origin: bounds.origin + point(self.edge, self.pad.0), size: size(px(2.), tb.size.height) }, T::border()));
+            window.paint_quad(fill(Bounds { origin: bounds.origin + point(self.edge, self.pad.0), size: size(px(1.), tb.size.height) }, T::line_2()));
         }
         if let Some(m) = &laid.marker {
             // Right-aligned as the flex box placed it: its width rounded up (TextLayout's).
@@ -337,7 +336,7 @@ impl BlockEl {
         laid.text.paint(*tb, window, cx);
         if let Some((gap, true)) = self.caret {
             // On its own line under the text (vertical-align: -2px on the baseline).
-            let lh = 13. * self.fs * T::LH_CHAT;
+            let lh = 13. * self.fs * T::LH;
             let top = tb.origin.y + tb.size.height + gap + px(((lh - CARET_H) / 2. + 1.).max(0.));
             window.paint_quad(fill(Bounds { origin: point(bounds.origin.x + self.edge, top), size: size(px(CARET_W), px(CARET_H)) }, T::accent()));
         }
@@ -350,14 +349,18 @@ pub(crate) fn clear(c: Hsla) -> Hsla { Hsla { a: 0., ..c } }
 
 /// A table laid out (TableEl): each cell's text for one width and
 /// selection, and each row's height (its cells' tallest, with the padding).
-pub(crate) struct LaidTable { pub(crate) blk: Rc<webmd::Block>, pub(crate) fs: f32, pub(crate) sels: Vec<Option<std::ops::Range<usize>>>, pub(crate) hot: Option<(usize, Range<usize>)>, pub(crate) width: Pixels, pub(crate) cells: Vec<Lines>, pub(crate) rows: Vec<Pixels> }
+pub(crate) struct LaidTable { pub(crate) blk: Rc<webmd::Block>, pub(crate) fs: f32, pub(crate) sels: Vec<Option<std::ops::Range<usize>>>, pub(crate) hot: Option<(usize, Range<usize>)>, pub(crate) width: Pixels, pub(crate) cells: Vec<Lines>, pub(crate) rows: Vec<Pixels>,
+    /// Each column's text width: as wide as its widest cell, the table as wide as its columns (the web's
+    /// auto table), shared out by those widths when that is wider than the row.
+    pub(crate) cols: Vec<Pixels> }
 pub(crate) type TSlot = Rc<RefCell<Option<LaidTable>>>;
 
 /// A GFM table as one element (the owner's call: drawn as a table), as the
-/// div tree drew it: a 1 px rounded border around the rows, the header row
-/// on the secondary background and bold, rows split by a 1 px line, equal
-/// columns split by a 1 px line, each cell padded 8 x 4. Laid out once per
-/// width; edges rounded to device pixels as GPUI rounds a div's.
+/// web's `.cc-assistant table`: 12.5, each cell 8 x 4 in, a 1 px `line`
+/// around every cell, the head row bold; each column as wide as its widest
+/// cell and the table as wide as its columns (shared out by their widths
+/// when the row is narrower). Laid out once per width; edges rounded to
+/// device pixels as GPUI rounds a div's.
 pub(crate) struct TableEl {
     pub(crate) slot: TSlot, pub(crate) blk: Rc<webmd::Block>, pub(crate) parts: Vec<SharedString>, pub(crate) sels: Vec<Option<std::ops::Range<usize>>>, pub(crate) fs: f32,
     pub(crate) pad: (Pixels, Pixels), pub(crate) edge: Pixels, pub(crate) sf: f32, pub(crate) row: usize, pub(crate) hits: Rc<RefCell<Vec<Hit>>>,
@@ -378,39 +381,47 @@ impl TableEl {
     pub(crate) fn dims(&self) -> (usize, usize) { match self.blk.kind { Kind::Table { cols, rows } => (cols.max(1), rows), _ => (1, 0) } }
     /// A cell's padding and border (x > 0 has its 1 px left line): its base
     /// size in the row's flex layout (each cell `flex: 1 1 0`).
-    pub(crate) fn cell_base(&self, x: usize) -> Pixels { snap(T::SP_8, self.sf) * 2. + if x > 0 { snap(px(1.), self.sf) } else { px(0.) } }
-    /// The text's width in every column for a table of width `tw`: the
-    /// row's space past the cells' bases, shared equally (unrounded, as the
-    /// flex layout gives it to the cell's text).
-    pub(crate) fn cell_w(&self, tw: Pixels, _x: usize) -> Pixels {
-        let (cols, _) = self.dims();
-        let base = (0..cols).fold(px(0.), |a, x| a + self.cell_base(x));
-        ((tw - snap(px(1.), self.sf) * 2. - base) / cols as f32).max(px(0.))
-    }
+    pub(crate) fn cell_base(&self, x: usize) -> Pixels { snap(T::S_2, self.sf) * 2. + if x > 0 { snap(px(1.), self.sf) } else { px(0.) } }
     pub(crate) fn lay(&self, width: Pixels, window: &mut Window) -> Pixels {
         let tw = (width - self.edge * 2.).max(px(0.));
         let (cols, rows) = self.dims();
         let mut slot = self.slot.borrow_mut();
         let fresh = slot.as_ref().is_some_and(|l| Rc::ptr_eq(&l.blk, &self.blk) && l.fs == self.fs && l.sels == self.sels && l.hot == self.hot && l.width == tw);
         if !fresh {
-            let body = T::TEXT_13 * self.fs;
+            let body = T::TX_DESC * self.fs;
+            let look = |y: usize| Look { color: T::t1(), mono: false, bold: y == 0, link: Some(T::accent()) };
+            // Each column's widest cell, unwrapped; past the row's width, shared out by those.
+            let mut nat = vec![px(0.); cols];
+            for y in 0..rows {
+                for (x, n) in nat.iter_mut().enumerate() {
+                    let k = y * cols + x;
+                    if let (Some(inl), Some(t)) = (self.blk.parts.get(k), self.parts.get(k)) {
+                        let runs = runs(inl, look(y), None);
+                        let w = window.text_system().shape_text(t.clone(), body, &runs, None, None).map(|ls| ls.iter().map(|l| l.width()).fold(px(0.), |a, b| a.max(b))).unwrap_or_default();
+                        *n = (*n).max(px(f32::from(w).ceil()));
+                    }
+                }
+            }
+            let base = (0..cols).fold(px(0.), |a, x| a + self.cell_base(x)) + snap(px(1.), self.sf) * 2.;
+            let room = (tw - base).max(px(0.));
+            let sum = nat.iter().fold(px(0.), |a, b| a + *b);
+            let colw: Vec<Pixels> = if sum <= room || sum <= px(0.) { nat } else { nat.iter().map(|n| *n * (f32::from(room) / f32::from(sum))).collect() };
             let mut cells = Vec::with_capacity(cols * rows);
             let mut hs = Vec::with_capacity(rows);
             for y in 0..rows {
                 let mut h = px(0.);
-                for x in 0..cols {
+                for (x, cw) in colw.iter().enumerate() {
                     let k = y * cols + x;
-                    let look = Look { color: T::text(), mono: false, bold: y == 0, link: Some(T::accent_hover()) };
                     let l = match (self.blk.parts.get(k), self.parts.get(k)) {
-                        (Some(inl), Some(t)) => Lines::shape(t, inl, look, self.sels.get(k).cloned().flatten(), self.hot.as_ref().filter(|h| h.0 == k).map(|h| h.1.clone()), body, self.cell_w(tw, x), window),
+                        (Some(inl), Some(t)) => Lines::shape(t, inl, look(y), self.sels.get(k).cloned().flatten(), self.hot.as_ref().filter(|h| h.0 == k).map(|h| h.1.clone()), body, (*cw).max(px(1.)), window),
                         _ => Lines::none(),
                     };
                     h = h.max(l.h);
                     cells.push(l);
                 }
-                hs.push(h + snap(T::SP_4, self.sf) * 2. + if y > 0 { snap(px(1.), self.sf) } else { px(0.) });
+                hs.push(h + snap(T::S_1, self.sf) * 2. + if y > 0 { snap(px(1.), self.sf) } else { px(0.) });
             }
-            *slot = Some(LaidTable { blk: self.blk.clone(), fs: self.fs, sels: self.sels.clone(), hot: self.hot.clone(), width: tw, cells, rows: hs });
+            *slot = Some(LaidTable { blk: self.blk.clone(), fs: self.fs, sels: self.sels.clone(), hot: self.hot.clone(), width: tw, cells, rows: hs, cols: colw });
         }
         slot.as_ref().map_or(px(0.), |l| l.rows.iter().fold(px(0.), |a, b| a + *b) + snap(px(1.), self.sf) * 2.)
     }
@@ -420,14 +431,14 @@ impl TableEl {
         let one = snap(px(1.), sf);
         let r = |v: Pixels| snap(v, sf);
         let h = l.rows.iter().fold(px(0.), |a, b| a + *b) + one * 2.;
-        let table = Bounds { origin: point(r(b.origin.x + self.edge), r(b.origin.y + self.pad.0)), size: size(r(b.origin.x + b.size.width - self.edge) - r(b.origin.x + self.edge), h) };
+        let w = (0..cols).fold(one * 2., |a, x| a + self.cell_base(x) + l.cols.get(x).copied().unwrap_or_default());
+        let table = Bounds { origin: point(r(b.origin.x + self.edge), r(b.origin.y + self.pad.0)), size: size(r(b.origin.x + self.edge + w) - r(b.origin.x + self.edge), h) };
         let inner = Bounds { origin: table.origin + point(one, one), size: size(table.size.width - one * 2., table.size.height - one * 2.) };
-        // Each cell's edges: its base plus an equal share, from the left,
+        // Each cell's edges: its base plus its column's width, from the left,
         // rounded where they fall in the window (as GPUI rounds a box).
-        let share = self.cell_w(b.size.width - self.edge * 2., 0);
         let mut raw = inner.origin.x;
         let mut xs = vec![inner.origin.x];
-        for x in 0..cols { raw = raw + self.cell_base(x) + share; xs.push(if x + 1 == cols { inner.origin.x + inner.size.width } else { r(raw) }); }
+        for x in 0..cols { raw = raw + self.cell_base(x) + l.cols.get(x).copied().unwrap_or_default(); xs.push(if x + 1 == cols { inner.origin.x + inner.size.width } else { r(raw) }); }
         let (mut rows, mut cells) = (vec![], vec![]);
         let mut y = inner.origin.y;
         for (ry, rh) in l.rows.iter().enumerate() {
@@ -435,8 +446,8 @@ impl TableEl {
             let top = if ry > 0 { one } else { px(0.) };
             for x in 0..cols {
                 let cell = Bounds { origin: point(xs[x], y + top), size: size(xs[x + 1] - xs[x], *rh - top) };
-                let at = cell.origin + point(if x > 0 { one } else { px(0.) } + r(T::SP_8), r(T::SP_4));
-                cells.push((cell, at, self.cell_w(table.size.width, x)));
+                let at = cell.origin + point(if x > 0 { one } else { px(0.) } + r(T::S_2), r(T::S_1));
+                cells.push((cell, at, l.cols.get(x).copied().unwrap_or_default()));
             }
             rows.push(row);
             y += *rh;
@@ -475,23 +486,21 @@ impl Element for TableEl {
         let (Some(g), Some(l)) = (g.as_ref(), self.slot.borrow().as_ref().map(|l| l.cells.clone())) else { return };
         let (cols, _) = self.dims();
         let one = snap(px(1.), self.sf);
-        // As the divs painted: (overflow hidden) the header's background,
-        // each cell's text then its left line, each row's top line, then the
-        // table's rounded border over them.
+        // Each cell's text then its left line, each row's top line, then the
+        // table's border over them.
         let inner = Bounds { origin: g.table.origin + point(one, one), size: size(g.table.size.width - one * 2., g.table.size.height - one * 2.) };
         window.with_content_mask(Some(ContentMask { bounds: inner }), |window| {
             for (y, row) in g.rows.iter().enumerate() {
-                if y == 0 { window.paint_quad(fill(*row, T::bg_secondary())); }
                 for x in 0..cols {
                     let k = y * cols + x;
                     let Some((cell, at, w)) = g.cells.get(k) else { continue };
                     if let Some(t) = l.get(k) { t.paint(Bounds { origin: *at, size: size(*w, t.h) }, window, cx); }
-                    if x > 0 { window.paint_quad(quad(*cell, Corners::default(), clear(T::border()), Edges { left: one, ..Default::default() }, T::border(), BorderStyle::Solid)); }
+                    if x > 0 { window.paint_quad(quad(*cell, Corners::default(), clear(T::line()), Edges { left: one, ..Default::default() }, T::line(), BorderStyle::Solid)); }
                 }
-                if y > 0 { window.paint_quad(quad(*row, Corners::default(), clear(T::border()), Edges { top: one, ..Default::default() }, T::border(), BorderStyle::Solid)); }
+                if y > 0 { window.paint_quad(quad(*row, Corners::default(), clear(T::line()), Edges { top: one, ..Default::default() }, T::line(), BorderStyle::Solid)); }
             }
         });
-        window.paint_quad(quad(g.table, Corners::all(T::R_CHIP), clear(T::border()), Edges::all(one), T::border(), BorderStyle::Solid));
+        window.paint_quad(quad(g.table, Corners::default(), clear(T::line()), Edges::all(one), T::line(), BorderStyle::Solid));
     }
 }
 
@@ -502,7 +511,8 @@ pub(crate) struct Look { pub(crate) color: Hsla, pub(crate) mono: bool, pub(crat
 pub(crate) fn font(mono: bool, bold: bool, italic: bool) -> Font {
     let mut f = crundi_theme::ui_font();
     if mono { f.family = T::MONO.into(); }
-    if bold { f.weight = T::W_BOLD; }
+    // (Claude's bold and a table's head: 600, the web's `.cc-assistant strong`.)
+    if bold { f.weight = T::W_600; }
     if italic { f.style = FontStyle::Italic; }
     f
 }
@@ -539,7 +549,8 @@ pub(crate) fn runs_hot(inl: &Inline, look: Look, sel: Option<std::ops::Range<usi
         let mut bg = None;
         if let Some(s) = span {
             if let Some(c) = s.syn { color = syn_color(c); }
-            if flags & webmd::CODE != 0 && !look.mono { bg = Some(T::bg_tertiary()); }
+            // A code span on `bg3` (`.cc-assistant code`).
+            if flags & webmd::CODE != 0 && !look.mono { bg = Some(T::bg3()); }
             if let Some(l) = &s.link {
                 if let (Link::Url(_), Some(c)) = (l, look.link) { color = c; }
                 if matches!(l, Link::Path(_)) && hot.as_ref().is_some_and(|h| h.start <= a && h.end >= b) { color = T::accent_hover(); }
@@ -553,10 +564,8 @@ pub(crate) fn runs_hot(inl: &Inline, look: Look, sel: Option<std::ops::Range<usi
     out
 }
 
-/// The web's h3-h6 sizes (`#` 14 px; `##` the body; `###` 0.83, `####`+ 0.67 of it).
-pub(crate) fn heading_size(lv: u8, fs: f32) -> Pixels {
-    match lv { 3 => T::TEXT_14 * fs, 4 => T::TEXT_13 * fs, 5 => T::TEXT_13 * fs * 0.83, _ => T::TEXT_13 * fs * 0.67 }
-}
+/// Every heading one size, the text's and 1 (`.cc-assistant h1…h6`: 14, 600, 1.4).
+pub(crate) fn heading_size(_lv: u8, fs: f32) -> Pixels { (T::TX + px(1.)) * fs }
 
 /// A block's top and bottom margins (px), as the web's CSS gives them: its
 /// reset (`* { margin: 0 }`, webapp-html.js) leaves h4-h6 and hr with none;
@@ -565,7 +574,7 @@ pub(crate) fn margins(k: &Kind, _fs: f32) -> (f32, f32) {
     match k {
         Kind::Para | Kind::Quote | Kind::Code | Kind::Table { .. } => (0., 8.),
         Kind::Item { last, .. } => (2., if *last { 8. } else { 2. }),
-        Kind::Heading(3) => (12., 6.),
-        Kind::Heading(_) | Kind::Rule => (0., 0.),
+        Kind::Heading(_) => (12., 4.),
+        Kind::Rule => (12., 12.),
     }
 }

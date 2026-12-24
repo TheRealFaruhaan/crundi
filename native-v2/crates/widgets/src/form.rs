@@ -14,6 +14,13 @@
 //! - stale: "This changed since you were asked. Check it again", and the
 //!   question drawn again in place.
 //!
+//! A field is words (`FormField::new`), hidden words with the eye
+//! (`secret`), a PIN (`pin`: digits only, hidden), a check (`check`: the
+//! 16 box and its words, a line under them) or a radio group (`radio`:
+//! option tiles in a column, each with a second line; Tab reaches the
+//! chosen one and the arrows choose). A check gives "true" or "false", a
+//! radio group the chosen value.
+//!
 //! A question starts on Cancel, so Enter never destroys anything; a form
 //! starts in its first field. Every answer runs in `defer`, once the layer
 //! is let go. With much typed in it (`Dirty::asks`: three changed fields, or
@@ -37,6 +44,22 @@ pub struct FormField {
     pub required: bool,
     /// Its words in mono (a path, an alias: the web's `mono`).
     pub mono: bool,
+    pub kind: FieldKind,
+}
+
+/// What a field is (the web's form `kind`).
+#[derive(Clone, Default, Debug, PartialEq)]
+pub enum FieldKind {
+    #[default]
+    Text,
+    /// Hidden words, the eye at the end (a token, a password).
+    Secret,
+    /// A PIN: digits only, hidden, the eye at the end.
+    Pin,
+    /// The 16 box and its label; its value "true" or "false".
+    Check,
+    /// Option tiles, one chosen: (value, words, second line).
+    Radio(Vec<(String, SharedString, SharedString)>),
 }
 
 impl FormField {
@@ -47,7 +70,25 @@ impl FormField {
     pub fn desc(mut self, d: impl Into<SharedString>) -> Self { self.desc = d.into(); self }
     pub fn required(mut self) -> Self { self.required = true; self }
     pub fn mono(mut self) -> Self { self.mono = true; self }
+    /// Hidden words with the eye.
+    pub fn secret(mut self) -> Self { self.kind = FieldKind::Secret; self }
+    /// A PIN field (digits only, hidden).
+    pub fn pin(name: &str, label: impl Into<SharedString>) -> Self { FormField { kind: FieldKind::Pin, ..FormField::new(name, label, "") } }
+    /// A check, on or off.
+    pub fn check(name: &str, label: impl Into<SharedString>, on: bool) -> Self { FormField { kind: FieldKind::Check, ..FormField::new(name, label, if on { "true" } else { "false" }) } }
+    /// A radio group: `options` (value, words, second line), `value` the chosen
+    /// one (none of them: the first).
+    pub fn radio(name: &str, label: impl Into<SharedString>, value: &str, options: &[(&str, &str, &str)]) -> Self {
+        let opts: Vec<(String, SharedString, SharedString)> = options.iter().map(|(v, t, d)| (v.to_string(), SharedString::from(t.to_string()), SharedString::from(d.to_string()))).collect();
+        let v = if opts.iter().any(|o| o.0 == value) { value.to_string() } else { opts.first().map(|o| o.0.clone()).unwrap_or_default() };
+        FormField { kind: FieldKind::Radio(opts), ..FormField::new(name, label, v) }
+    }
+    /// Its value is words in a box (text, hidden, a PIN), not a press.
+    pub fn typed(&self) -> bool { matches!(self.kind, FieldKind::Text | FieldKind::Secret | FieldKind::Pin) }
 }
+
+/// A PIN takes digits only.
+pub fn pin_ok(s: &str) -> bool { s.chars().all(|c| c.is_ascii_digit()) }
 
 /// A row of what a question is about: a file or a commit.
 #[derive(Clone, Default, Debug)]
@@ -78,6 +119,8 @@ pub struct Form {
     pub more: usize,
     /// The action's label ("" reads "Save" for a form, "OK" for a question).
     pub ok: SharedString,
+    /// An icon before the action's label (the web's DS.form `icon`).
+    pub ok_icon: Option<crundi_theme::IconName>,
     pub danger: bool,
     /// Cancel's label ("" reads "Cancel"; `leave` says "Stay").
     pub cancel: SharedString,
