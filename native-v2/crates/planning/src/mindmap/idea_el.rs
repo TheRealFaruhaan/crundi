@@ -62,9 +62,11 @@ fn tag(l: &mut Laid, x: Pixels, y: Pixels, t: &Tag, room: Pixels, z: f32, window
     let rest = bw * 2. + padx * 2. + ic + gap;
     let face = if t.press { T::SANS } else { T::MONO_DS };
     let mut txt = Txt::shape_in(face, &t.text, px(TAG_TEXT * z), T::W_500, l.d.fade(fg), 1., None, None, window, cx);
-    if rest + txt.w > room { txt = Txt::shape_in(face, &t.text, px(TAG_TEXT * z), T::W_500, l.d.fade(fg), 1., Some((room - rest).max(px(1.))), Some(1), window, cx); }
+    let cut = rest + txt.w > room;
+    if cut { txt = Txt::shape_in(face, &t.text, px(TAG_TEXT * z), T::W_500, l.d.fade(fg), 1., Some((room - rest).max(px(1.))), Some(1), window, cx); }
     let inner = ic.max(txt.h);
-    let bb = b(x, y, (rest + txt.w).min(room), bw * 2. + pady * 2. + inner);
+    // Cut short, it takes the whole row (the web's max-width: 100% with an ellipsis), not only what its words kept.
+    let bb = b(x, y, if cut { room } else { rest + txt.w }, bw * 2. + pady * 2. + inner);
     let top = y + bw + pady;
     l.icon(t.icon, b(x + bw + padx, top + r((inner - ic) / 2.), ic, ic), if t.tone == Tone::Link { T::ok() } else { fg });
     let (w, h) = (txt.w, txt.h);
