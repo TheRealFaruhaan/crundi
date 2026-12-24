@@ -142,6 +142,9 @@ pub struct Leaf {
     pub bring: bool,
     open: bool,
     shift: i32,
+    /// The day of a calendar the keys stand at, and the handle it has then.
+    day: Option<chrono::NaiveDate>,
+    pub days: FocusHandle,
     heat: Rc<Cell<Option<(usize, usize)>>>,
     /// A chart as drawn at a width, where the pointer is over it, and where it stands.
     plot: Option<Rc<Plot>>,
@@ -165,7 +168,7 @@ fn counted(k: Kind) -> &'static str {
 impl Leaf {
     pub fn new(host: Rc<dyn Host>, kind: Kind, model: Model, env: Env, hand: Hand, seen: bool, cx: &mut Context<Self>) -> Leaf {
         let field = match &model { Model::Field(m) => Some(Box::new(Field::new(m, cx))), _ => None };
-        Leaf { field, at: Rc::default(), bring: false, native: hand.native.clone(), host, kind, model, env, hand, room: 0., memo: vec![], table: Default::default(), open: false, shift: 0, heat: Rc::default(), plot: None, svg: None, over: None, plot_at: Rc::default(), tick: None, saved: None, seen }
+        Leaf { field, at: Rc::default(), bring: false, native: hand.native.clone(), host, kind, model, env, hand, room: 0., memo: vec![], table: Default::default(), open: false, shift: 0, day: None, days: cx.focus_handle().tab_stop(true), heat: Rc::default(), plot: None, svg: None, over: None, plot_at: Rc::default(), tick: None, saved: None, seen }
     }
 
     /// What it shows now; the same again draws nothing.
@@ -242,10 +245,25 @@ impl Leaf {
                 let me = cx.weak_entity();
                 let turn = move |by: i32, _: &mut Window, cx: &mut App| { me.update(cx, |me, cx| { me.shift += by; me.changed(cx); }).ok(); };
                 let (native, bind) = (self.native.clone(), c.bind.clone());
-                c.draw(room, compact, self.shift, turn, move |d, _, cx| {
-                    let (native, bind) = (native.clone(), bind.clone());
-                    cx.defer(move |cx| { native.update(cx, |n, cx| if let Some(b) = &bind { n.set_key(b, iso(d).into(), Box::new(|_, _| {}), cx) }).ok(); });
-                }).into_any_element()
+                let at = c.at(self.shift, self.day);
+                let (me, keys) = (cx.weak_entity(), self.days.clone());
+                let grid = c.draw(room, compact, self.shift, at, &self.days, turn, move |d, window, cx| {
+                    let (native, bind, me) = (native.clone(), bind.clone(), me.clone());
+                    keys.focus(window, cx);
+                    cx.defer(move |cx| {
+                        me.update(cx, |me, cx| if me.day != Some(d) { me.day = Some(d); me.changed(cx); }).ok();
+                        native.update(cx, |n, cx| if let Some(b) = bind { let told = crate::runtime::noted(&b); n.set_key(&b, iso(d).into(), told, cx) }).ok();
+                    });
+                });
+                if c.bind.is_none() { return grid.into_any_element(); }
+                grid.on_key_down(cx.listener(move |me, e: &KeyDownEvent, window, cx| {
+                    let Model::Calendar(c) = &me.model else { return };
+                    if e.keystroke.modifiers.modified() || !me.days.is_focused(window) { return; }
+                    let Some((day, shift)) = c.go(c.at(me.shift, me.day), &e.keystroke.key) else { return };
+                    cx.stop_propagation();
+                    (me.day, me.shift) = (Some(day), shift);
+                    me.changed(cx);
+                })).into_any_element()
             }
             Model::Field(m) => { self.settle_field(window, cx); self.draw_field(&m, room, window, cx) }
             Model::Chart(c) => self.draw_chart(&c, room, ground, cx),

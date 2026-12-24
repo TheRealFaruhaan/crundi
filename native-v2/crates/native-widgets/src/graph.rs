@@ -71,7 +71,7 @@ impl Graph {
                 .children(dot.map(|d| if two { d.mb(px(18.)) } else { d }))
                 .child(div().min_w_0().flex().flex_col().child(body(n.title.clone(), T::t1()).font_weight(T::W_500).whitespace_nowrap()).when(two, |d| d.child(small(n.sub.clone(), T::t2()).whitespace_nowrap()))))
         });
-        div().w_full().child(div().id("graph").w_full().overflow_x_scroll().child(div().relative().w(px(w)).h(px(h)).child(draw::drawing(Rc::new(marks), w, h)).children(boxes)))
+        div().w_full().child(div().id("graph").w_full().overflow_x_scroll().restrict_scroll_to_axis().child(div().relative().w(px(w)).h(px(h)).child(draw::drawing(Rc::new(marks), w, h)).children(boxes)))
     }
 }
 

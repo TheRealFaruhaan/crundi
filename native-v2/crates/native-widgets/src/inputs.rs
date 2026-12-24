@@ -8,6 +8,7 @@
 use crate::calendar::day_in;
 use crate::eval::{n, s, yes, Eval};
 use crate::host::Done;
+use crate::keys::Group;
 use crate::leaf::Leaf;
 use crate::look::{self, body, icon, mono, small};
 use crate::model::Env;
@@ -109,6 +110,22 @@ impl FieldM {
     fn chosen(&self, v: &Value, o: &Opt) -> bool {
         if self.many() { list_of(v).iter().any(|x| same(Some(x), Some(&o.value))) } else { same(Some(v), Some(&o.value)) && !v.is_null() }
     }
+    /// Which of its items Tab reaches when none has the keys, the chosen
+    /// one: None for what is one control, or a box.
+    fn group_at(&self, v: &Value) -> Option<usize> {
+        let first = |on: Option<usize>| Some(on.unwrap_or(0));
+        match self.what {
+            What::Choice if self.style() != "menu" => first(self.opts.iter().position(|o| self.chosen(v, o))),
+            What::Rating => Some(self.stars(v).0.max(1) - 1),
+            What::Color => first(v.as_str().and_then(|c| colours(&self.p).iter().position(|o| o.eq_ignore_ascii_case(c)))),
+            _ => None,
+        }
+    }
+    /// How many stars are on, of how many.
+    fn stars(&self, v: &Value) -> (usize, usize) {
+        let most = self.num("max").unwrap_or(5.).round().clamp(3., 10.) as usize;
+        (to_number(v).unwrap_or(0.).round().clamp(0., most as f64) as usize, most)
+    }
     /// What a value reads as in a text box.
     fn words(&self, v: &Value) -> String { to_text(v, "") }
     /// What is typed, as it is kept: a number where it is one.
@@ -203,6 +220,8 @@ pub struct Field {
     hex: Option<Entity<InputState>>,
     subs: Vec<Subscription>,
     pub focus: FocusHandle,
+    /// A choice's segments or pills, the stars, the swatches.
+    keys: Group,
     want: bool,
     drag: Rc<Cell<Option<Bounds<Pixels>>>>,
     anchor: Rc<Cell<Bounds<Pixels>>>,
@@ -212,9 +231,11 @@ impl Field {
     pub fn new(m: &FieldM, cx: &mut App) -> Field {
         Field {
             value: m.value.clone(), sent: Some(m.value.clone()), dirty: false, editing: false, error: None, retry: false, status: "", seq: 0, later: None, going: None, clock: None, text: None, given: String::new(), push: true, hex: None,
-            subs: vec![], focus: cx.focus_handle().tab_stop(true), want: false, drag: Rc::default(), anchor: Rc::default(),
+            subs: vec![], focus: cx.focus_handle().tab_stop(true), keys: Group::default(), want: false, drag: Rc::default(), anchor: Rc::default(),
         }
     }
+    #[cfg(test)]
+    pub(crate) fn has_keys(&self, window: &Window) -> bool { self.focus.is_focused(window) || self.keys.focused(window).is_some() }
     /// A value from the store or from us, not from the person's keys.
     fn put(&mut self, v: Value) { self.sent = Some(v.clone()); self.value = v; self.push = true; }
 }
@@ -237,6 +258,13 @@ impl Leaf {
     pub(crate) fn field_told(&mut self) {
         let Some(m) = self.meta() else { return };
         if let Some(f) = self.field.as_mut() && !f.dirty && !f.editing && f.value != m.value { f.put(m.value.clone()); }
+    }
+
+    /// The person left it with nothing of theirs in it: it shows what its key
+    /// holds, which may have come while they were there.
+    fn catch_key(&mut self, cx: &mut Context<Self>) {
+        let Some(m) = self.meta().filter(|m| !m.local()) else { return };
+        if let Some(f) = self.field.as_mut() && !f.dirty && !f.editing && f.value != m.value { f.put(m.value.clone()); self.changed(cx); }
     }
 
     /// The person changed it.
@@ -406,7 +434,7 @@ impl Leaf {
         if m.what == What::Color && yes(&m.p, "other") && f.hex.is_none() && f.value.as_str().is_some_and(|c| hex_of(c).is_some() && !colours(&m.p).iter().any(|o| o.eq_ignore_ascii_case(c))) { self.open_hex(window, cx); }
         let f = self.field.as_mut().expect("above");
         if std::mem::take(&mut f.want) {
-            let h = match &f.text { Some(TextBox::One(st)) => st.focus_handle(cx), Some(TextBox::Many(st)) => st.focus_handle(cx), None => f.focus.clone() };
+            let h = match &f.text { Some(TextBox::One(st)) => st.focus_handle(cx), Some(TextBox::Many(st)) => st.focus_handle(cx), None => match m.group_at(&f.value) { Some(i) => f.keys.at(i, cx), None => f.focus.clone() } };
             window.defer(cx, move |window, cx| h.focus(window, cx));
         }
     }
@@ -439,6 +467,7 @@ impl Leaf {
                     f.push = true;
                     if v != f.value { self.changes(v, How::Now, cx) } else { cx.notify() }
                 } else if form.is_none() && (blur || m.what != What::Lines) { self.save_now(None, cx) }
+                if blur { self.catch_key(cx); }
                 if form.is_some() && !blur && m.what != What::Lines {
                     let (native, key, env) = (self.hand.native.clone(), self.hand.key.clone(), self.env);
                     cx.defer(move |cx| { native.update(cx, |n, cx| if let Some(f) = n.form_at(&key, env) { n.submit(f, cx) }).ok(); });
@@ -493,11 +522,13 @@ impl Leaf {
 
     fn control(&mut self, m: &Rc<FieldM>, wide: f32, bad: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(f) = self.field.as_ref() else { return div().into_any_element() };
-        let (v, focus, off) = (f.value.clone(), f.focus.clone(), m.off);
+        let (v, focus, off, keys) = (f.value.clone(), f.focus.clone(), m.off, f.keys.clone());
+        let stop = m.group_at(&v).filter(|_| !off).map(|on| keys.stop(on, window));
         // On `bg2` a field is a step up, so it is seen.
         let fill = if look::ground(self.hand.place) == T::bg2() { T::bg3() } else { T::bg2() };
         let edge = if bad { T::bad() } else { T::line_2() };
-        let set = |v: Value| { let v = v.clone(); cx.listener(move |me: &mut Leaf, _: &ClickEvent, _, cx| me.changes(v.clone(), How::Now, cx)) };
+        let me = cx.weak_entity();
+        let set = move |v: Value| { let me = me.clone(); move |_: &ClickEvent, _: &mut Window, cx: &mut App| { me.update(cx, |me, cx| me.changes(v.clone(), How::Now, cx)).ok(); } };
         match m.what {
             What::Text | What::Number | What::Email | What::Url => {
                 let Some(TextBox::One(st)) = &f.text else { return div().h(T::H_CTL).into_any_element() };
@@ -528,10 +559,10 @@ impl Leaf {
                     let on = m.opts.iter().position(|o| m.chosen(&v, o));
                     let me = cx.weak_entity();
                     let opts = m.opts.clone();
-                    div().id("seg").w_full().flex().overflow_x_scroll().child(segments("opt", m.opts.iter().map(|o| (o.icon, o.label.clone(), SharedString::default())).collect(), on, bad, off, Some(&focus), move |i, _, cx| {
+                    div().id("seg").w_full().flex().overflow_x_scroll().restrict_scroll_to_axis().child(segments("opt", m.opts.iter().map(|o| (o.icon, o.label.clone(), SharedString::default())).collect(), on, bad, &keys, stop, move |i, _, cx| {
                         let v = opts[i].value.clone();
                         me.update(cx, |me, cx| me.changes(v, How::Now, cx)).ok();
-                    })).into_any_element()
+                    }, cx)).into_any_element()
                 }
                 "pills" => div().w_full().flex().flex_wrap().gap(GAP_6).children(m.opts.iter().enumerate().map(|(i, o)| {
                     let on = m.chosen(&v, o);
@@ -542,7 +573,7 @@ impl Leaf {
                         if l.len() == had { l.push(o.value.clone()); }
                         Value::Array(l)
                     } else { o.value.clone() };
-                    pill(("opt", i), on, o.icon, o.label.clone()).when(i == 0, |d| d.track_focus(&focus)).when(!off, |d| d.on_click(set(next)))
+                    keys.item(pill(("opt", i), on, o.icon, o.label.clone()), i, m.opts.len(), stop, cx).when(!off, |d| d.on_click(set(next)))
                 })).into_any_element(),
                 _ => {
                     let on: Vec<&Opt> = m.opts.iter().filter(|o| m.chosen(&v, o)).collect();
@@ -568,23 +599,24 @@ impl Leaf {
             }
             What::Slider => self.slider(m, &v, wide, &focus, cx),
             What::Rating => {
-                let most = m.num("max").unwrap_or(5.).round().clamp(3., 10.) as usize;
-                let cur = to_number(&v).unwrap_or(0.).round().clamp(0., most as f64) as usize;
+                let (cur, most) = m.stars(&v);
                 div().w_full().flex().flex_wrap().gap(T::S_1).children((1..=most).map(|i| {
-                    ring(div().id(("star", i)).when(i == cur.max(1), |d| d.track_focus(&focus))).flex_none().size(STAR).rounded(T::R_KEY).child(star(i <= cur))
+                    keys.item(ring(div().id(("star", i))), i - 1, most, stop, cx).flex_none().size(STAR).rounded(T::R_KEY).child(star(i <= cur))
                         .when(!off, |d| d.cursor_pointer().on_click(set(Value::from(i))))
                 })).into_any_element()
             }
             What::Color => {
                 let cur = v.as_str().unwrap_or_default().to_string();
                 let hex = f.hex.clone();
-                let row = div().w_full().flex().flex_wrap().items_center().gap(T::S_2).children(colours(&m.p).into_iter().enumerate().map(|(i, c)| {
+                let (all, other) = (colours(&m.p), yes(&m.p, "other"));
+                let n = all.len() + other as usize;
+                let row = div().w_full().flex().flex_wrap().items_center().gap(T::S_2).children(all.into_iter().enumerate().map(|(i, c)| {
                     let on = cur.eq_ignore_ascii_case(&c);
-                    ring(w::tip(div().id(("sw", i)), c.clone()).when(i == 0, |d| d.track_focus(&focus))).flex_none().size(SWATCH).flex().items_center().justify_center().rounded(T::R_ITEM).border_2()
+                    keys.item(ring(w::tip(div().id(("sw", i)), c.clone())), i, n, stop, cx).flex_none().size(SWATCH).flex().items_center().justify_center().rounded(T::R_ITEM).border_2()
                         .border_color(if on { T::t1() } else { transparent_black() })
                         .child(if on { div().size(px(14.)).rounded(px(3.)) } else { div().size_full().rounded(T::R_KEY) }.bg(paint(&c)))
                         .when(!off, |d| d.cursor_pointer().on_click(set(Value::from(c))))
-                })).when(yes(&m.p, "other"), |d| d.child(pill("other", false, None, "Other".into()).when(!off, |d| d.on_click(cx.listener(|me: &mut Leaf, _: &ClickEvent, window, cx| {
+                })).when(other, |d| d.child(keys.item(pill("other", false, None, "Other".into()), n - 1, n, stop, cx).when(!off, |d| d.on_click(cx.listener(|me: &mut Leaf, _: &ClickEvent, window, cx| {
                     me.open_hex(window, cx);
                     if let Some(st) = me.field.as_ref().and_then(|f| f.hex.clone()) { let h = st.focus_handle(cx); window.defer(cx, move |window, cx| h.focus(window, cx)); }
                     me.changed(cx);
@@ -611,12 +643,15 @@ impl Leaf {
         let (Some(m), Some(f)) = (self.meta(), self.field.as_ref()) else { return };
         let rows = m.opts.iter().enumerate().map(|(i, o)| MenuRow::item(i.to_string(), o.label.clone()).on(m.chosen(&f.value, o))).collect();
         let me = cx.weak_entity();
-        let opts = MenuOpts { select: true, opener: Some(self.hand.key.clone()), ..Default::default() };
+        // A press on its opener while it is open closes it: known by the copy
+        // too, for two widgets have parts of one key.
+        let opts = MenuOpts { select: true, opener: Some(format!("{}:{}", self.hand.native.entity_id(), self.hand.key).into()), ..Default::default() };
+        // What is picked is what the menu showed: the options may be others by then.
+        let shown = m.opts.clone();
         w::open_menu(cx, Placement::Below(at), rows, opts, move |id, _, cx| {
-            let me = me.clone();
+            let (me, Some(o)) = (me.clone(), id.parse::<usize>().ok().and_then(|i| shown.get(i).cloned())) else { return };
             cx.defer(move |cx| { me.update(cx, |me, cx| {
                 let (Some(m), Some(f)) = (me.meta(), me.field.as_ref()) else { return };
-                let Some(o) = id.parse::<usize>().ok().and_then(|i| m.opts.get(i).cloned()) else { return };
                 if !m.many() { return me.changes(o.value, How::Now, cx); }
                 let mut l = list_of(&f.value);
                 let had = l.len();
@@ -681,6 +716,7 @@ impl Leaf {
         f.editing = false;
         let v = f.value.clone();
         if f.sent.as_ref() != Some(&v) || f.dirty { self.changes(v, How::Now, cx); }
+        self.catch_key(cx);
     }
 }
 
@@ -690,25 +726,19 @@ impl Leaf {
 fn ring(d: Stateful<Div>) -> Stateful<Div> { d.focusable().tab_stop(true).focus_visible(|s| s.shadow(vec![BoxShadow { color: T::accent(), offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: T::S_05, inset: false }])) }
 
 /// A segmented control whose words come from the widget (DS › Segmented
-/// control), its arrows moving it. Each: an icon, its words, a count.
+/// control). Each: an icon, its words, a count. `stop`: which of them Tab
+/// reaches; none, it is off.
 #[allow(clippy::too_many_arguments)]
-pub fn segments(id: &'static str, items: Vec<(Option<Ico>, SharedString, SharedString)>, on: Option<usize>, bad: bool, off: bool, focus: Option<&FocusHandle>, pick: impl Fn(usize, &mut Window, &mut App) + 'static) -> Div {
+pub fn segments(id: &'static str, items: Vec<(Option<Ico>, SharedString, SharedString)>, on: Option<usize>, bad: bool, keys: &Group, stop: Option<usize>, pick: impl Fn(usize, &mut Window, &mut App) + 'static, cx: &mut App) -> Div {
     let pick = Rc::new(pick);
     let n = items.len();
     div().flex().flex_none().items_center().p(T::S_05).gap(T::S_05).rounded(T::R_CTL).bg(T::bg0()).border_1().border_color(if bad { T::bad() } else { T::line() })
         .children(items.into_iter().enumerate().map(|(i, (ic, label, count))| {
-            let (sel, p, k) = (on == Some(i), pick.clone(), pick.clone());
-            let d = look::own(div().id((id, i)));
-            // One stop for Tab, as a set of radios has: the one on.
-            let d = match focus { Some(f) if i == on.unwrap_or(0) => d.track_focus(f), _ => d };
-            d.focusable().tab_stop(i == on.unwrap_or(0)).focus_visible(|s| s.shadow(look::inner_ring())).flex().flex_none().items_center().gap(GAP_6).h(T::H_PILL).px(T::SP_10).rounded(T::R_ITEM)
+            let (sel, p) = (on == Some(i), pick.clone());
+            keys.item(look::own(div().id((id, i))), i, n, stop, cx).focus_visible(|s| s.shadow(look::inner_ring())).flex().flex_none().items_center().gap(GAP_6).h(T::H_PILL).px(T::SP_10).rounded(T::R_ITEM)
                 .text_size(T::TX_META).whitespace_nowrap().text_color(if sel { T::t1() } else { T::t2() })
                 .map(|d| if sel { d.bg(T::bg3()) } else { d.hover(|s| s.text_color(T::t1())) })
-                .when(!off, |d| d.cursor_pointer().on_click(move |_, window, cx| p(i, window, cx)).on_key_down(move |e: &KeyDownEvent, window, cx| {
-                    let to = match e.keystroke.key.as_str() { "left" | "up" => (i + n - 1) % n, "right" | "down" => (i + 1) % n, _ => return };
-                    cx.stop_propagation();
-                    k(to, window, cx);
-                }))
+                .when(stop.is_some(), |d| d.cursor_pointer().on_click(move |_, window, cx| p(i, window, cx)))
                 .children(ic.map(|ic| Icon::new(ic).size(T::IC_ROW).flex_none()))
                 .child(label)
                 .when(!count.is_empty(), |d| d.child(div().font_family(T::MONO_DS).text_color(T::t3()).child(count)))

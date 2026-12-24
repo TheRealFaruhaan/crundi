@@ -48,6 +48,8 @@ fn month_of(v: Option<&Value>, now: i64, z: &Zone) -> NaiveDate {
     first(named.or_else(|| civil(now, z)).unwrap_or_default())
 }
 
+fn months(d: NaiveDate, by: i32) -> NaiveDate { if by < 0 { d.checked_sub_months(Months::new(by.unsigned_abs())) } else { d.checked_add_months(Months::new(by as u32)) }.unwrap_or(d) }
+
 impl Calendar {
     pub fn read(p: &Value, ev: &Eval) -> Calendar {
         let bind = p.get("select").and_then(|x| s(x, "bind")).map(str::to_string);
@@ -64,10 +66,33 @@ impl Calendar {
         let month = if p.get("month").is_some() { ev.value(p.get("month")) } else { on.clone().filter(|v| !v.is_null() && v != "") };
         Calendar { month: month_of(month.as_ref(), ev.world.now, &ev.world.zone), today: civil(ev.world.now, &ev.world.zone), on: on.as_ref().and_then(|v| day_key(v, ev)), marks: Rc::new(marks), lo: day("min"), hi: day("max"), bind }
     }
-    /// `shift`: how many months from its own; `turn(by)` and `pick(day)`.
-    pub fn draw(&self, wide: f32, compact: bool, shift: i32, turn: impl Fn(i32, &mut Window, &mut App) + 'static, pick: impl Fn(NaiveDate, &mut Window, &mut App) + 'static) -> Div {
+    /// The month `shift` from its own.
+    fn shown(&self, shift: i32) -> NaiveDate { months(self.month, shift) }
+    /// The day the keys stand at in the month shown: where they were moved
+    /// to, else the picked day, today, or the first.
+    pub fn at(&self, shift: i32, was: Option<NaiveDate>) -> NaiveDate {
+        let m = self.shown(shift);
+        [was, self.on, self.today].into_iter().flatten().find(|d| first(*d) == m).map_or_else(|| self.within(m), |d| self.within(d))
+    }
+    fn within(&self, d: NaiveDate) -> NaiveDate { let d = self.lo.map_or(d, |l| d.max(l)); self.hi.map_or(d, |h| d.min(h)) }
+    /// Where a key goes from a day, as in the date picker (its weeks begin
+    /// on Monday, as they are drawn), and the shift of its month.
+    pub fn go(&self, from: NaiveDate, key: &str) -> Option<(NaiveDate, i32)> {
+        let by = |n: i64| from.checked_add_signed(chrono::Duration::days(n)).unwrap_or(from);
+        let wd = from.weekday().num_days_from_monday() as i64;
+        let to = self.within(match key {
+            "left" => by(-1), "right" => by(1), "up" => by(-7), "down" => by(7), "home" => by(-wd), "end" => by(6 - wd),
+            "pageup" => months(from, -1), "pagedown" => months(from, 1),
+            _ => return None,
+        });
+        Some((to, (to.year() - self.month.year()) * 12 + to.month0() as i32 - self.month.month0() as i32))
+    }
+    /// `shift`: how many months from its own; `turn(by)` and `pick(day)`;
+    /// `at`: the day the keys stand at, which has the handle.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw(&self, wide: f32, compact: bool, shift: i32, at: NaiveDate, keys: &FocusHandle, turn: impl Fn(i32, &mut Window, &mut App) + 'static, pick: impl Fn(NaiveDate, &mut Window, &mut App) + 'static) -> Div {
         let side = (wide / 7.).clamp(if compact { DAY_COMPACT[0] } else { DAY[0] }, if compact { DAY_COMPACT[1] } else { DAY[1] });
-        let m = if shift < 0 { self.month.checked_sub_months(Months::new(shift.unsigned_abs())) } else { self.month.checked_add_months(Months::new(shift as u32)) }.unwrap_or(self.month);
+        let m = self.shown(shift);
         let start = m - Days::new(m.weekday().num_days_from_monday() as u64);
         let (turn, pick) = (Rc::new(turn), Rc::new(pick));
         let arrow = |id: &'static str, i: IconName, tip: &'static str, by: i32| { let turn = turn.clone(); look::own(w::icon_button(id, i, tip)).on_click(move |_, window, cx| turn(by, window, cx)) };
@@ -84,7 +109,8 @@ impl Calendar {
             div().id(("day", i)).flex_none().size(px(side)).flex().flex_col().items_center().justify_center().gap(T::S_05).rounded(T::R_ITEM)
                 .border_1().border_color(if self.today == Some(d) { T::line_2() } else { transparent_black() })
                 .when(self.on == Some(d), |x| x.bg(T::bg3())).when(off, |x| x.opacity(T::O_OFF))
-                .when(can, |x| look::press(x).hover(|s| s.bg(T::bg3())).on_click(move |_, window, cx| pick(d, window, cx)))
+                // One stop for Tab, and it goes from day to day.
+                .when(can, |x| look::press(x).tab_stop(false).when(d == at, |x| x.track_focus(keys)).hover(|s| s.bg(T::bg3())).on_click(move |_, window, cx| pick(d, window, cx)))
                 .child(look::words(d.day().to_string(), T::TX_META, 1., if out || off { T::t3() } else { T::t1() }).font_family(T::MONO_DS))
                 .children(self.marks.get(&d).map(|t| div().size(DAY_MARK).rounded_full().bg(look::tone_dot(*t))))
         };

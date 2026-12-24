@@ -7,6 +7,7 @@
 use crate::actions::{self, set_in, End, Run};
 use crate::eval::{s, truthy_at, yes, Eval, Row, World, Zone};
 use crate::host::{Doc, Done, Host, Place};
+use crate::keys::Group;
 use crate::leaf::{Acts, Hand, Leaf, Press, Shared, Subs};
 use crate::model::{self, is_box, key_of, Env, Model};
 use crundi_core::driver::rendered;
@@ -63,7 +64,7 @@ struct Rec { leaf: Entity<Leaf>, node: NodeId, row: Option<Row>, env: Env, next:
 /// What the person did to a layout with no key of its own, and what of it
 /// shows now: whether it is shut, which tab is on.
 #[derive(Default)]
-struct BoxUi { shut: Option<bool>, tab: usize, open: Option<BTreeSet<usize>>, folded: bool, on: usize, walked: bool }
+struct BoxUi { shut: Option<bool>, tab: usize, open: Option<BTreeSet<usize>>, folded: bool, on: usize, walked: bool, keys: Group }
 
 pub struct Native {
     pub(crate) host: Rc<dyn Host>,
@@ -459,8 +460,13 @@ impl Native {
         }).collect()
     }
 
-    /// The part that draws a component, by its `id`.
-    pub(crate) fn leaf_of(&self, id: &str) -> Option<Entity<Leaf>> { self.recs.get(&key_of(*self.ids.get(id)?, "")).map(|r| r.leaf.clone()) }
+    /// The part that draws a component, by its `id`: that of the row this is
+    /// asked from (`at`: the row's path), else of a row round it, else the
+    /// one that stands in no row.
+    pub(crate) fn leaf_of(&self, id: &str, at: &str) -> Option<Entity<Leaf>> { self.rec_of(id, at).map(|r| r.leaf.clone()) }
+    fn rec_of(&self, id: &str, at: &str) -> Option<&Rec> { let node = *self.ids.get(id)?; rows_out(at).find_map(|p| self.recs.get(&key_of(node, p))) }
+    /// The focus handles of a layout's tabs.
+    pub(crate) fn keys_of(&self, key: &str) -> Group { self.boxes.get(key).map(|b| b.keys.clone()).unwrap_or_default() }
     /// The key a layout is kept under for a row: its own, or one of a row round it.
     fn box_key(&self, id: NodeId, path: &str) -> Option<SharedString> { rows_out(path).map(|p| key_of(id, p)).find(|k| self.boxes.contains_key(k)) }
     pub(crate) fn leaf(&self, key: &str) -> Option<&Entity<Leaf>> { self.recs.get(key).map(|r| &r.leaf) }
@@ -497,9 +503,9 @@ impl Native {
         // A download is its own action.
         let steps = if node.kind == Kind::Download { vec![json!({ "kind": "download", "from": node.props.get("from"), "name": node.props.get("name").cloned().unwrap_or_default() })] } else { actions::list(node.props.get("action")) };
         self.acts.borrow_mut().failed.remove(&what.key);
-        if let Some(c) = node.props.get("check") && !self.check_named(c, cx) { return self.show_acts(&what.owner, cx); }
+        if let Some(c) = node.props.get("check") && !self.check_named(c, row_path(&what.key), cx) { return self.show_acts(&what.owner, cx); }
         let form = self.recs.get(&what.owner).and_then(|r| self.form_at(&what.owner, r.env));
-        let run = Run { steps, row: what.row.clone(), press: true, done: vec![], form };
+        let run = Run { steps, row: what.row.clone(), at: row_path(&what.key).into(), press: true, done: vec![], form };
         // A checklist's row first ticks its box.
         if node.kind == Kind::Checklist && let Some(b) = s(&node.props, "bind") {
             let id = what.row.as_ref().map(|r| r.v.get(s(&node.props, "key").unwrap_or("id")).cloned().unwrap_or_else(|| Value::from(r.i))).unwrap_or(Value::Null);
@@ -593,9 +599,11 @@ impl Native {
             kid = up;
         }
     }
-    fn check_named(&mut self, ids: &Value, cx: &mut Context<Self>) -> bool {
+    /// The same for those a press names, its own row's first. One a `show`
+    /// hides is not asked for.
+    fn check_named(&mut self, ids: &Value, at: &str, cx: &mut Context<Self>) -> bool {
         let ids: Vec<&str> = match ids { Value::Array(a) => a.iter().filter_map(Value::as_str).collect(), Value::String(s) => vec![s], _ => vec![] };
-        let fields: Vec<_> = ids.into_iter().filter_map(|i| self.leaf_of(i)).filter(|l| l.read(cx).field.is_some()).collect();
+        let fields: Vec<_> = ids.into_iter().filter_map(|i| self.rec_of(i, at)).filter(|r| r.stand != Stand::Hidden && r.leaf.read(cx).field.is_some()).map(|r| r.leaf.clone()).collect();
         self.check_all(&fields, cx)
     }
 
@@ -614,7 +622,7 @@ impl Native {
         let steps = actions::list(props.get("submit").and_then(|x| x.get("action")));
         let saves = !steps.iter().any(|a| s(a, "kind") == Some("save"));
         let named = fields.iter().any(|l| matches!(&l.read(cx).model, Model::Field(m) if m.path.is_some()));
-        let run = Run { steps, row: row.clone(), press: true, done: if saves && named { vec!["saved".into()] } else { vec![] }, form: Some(form.clone()) };
+        let run = Run { steps, row: row.clone(), at: row_path(&form).into(), press: true, done: if saves && named { vec!["saved".into()] } else { vec![] }, form: Some(form.clone()) };
         let label = { let next = Cell::new(None); props.get("submit").filter(|x| x.is_object()).map_or_else(|| "Save".into(), |x| Eval::new(&self.world, row.as_ref(), &next).text(x.get("label"))) };
         let (me, me2, key) = (cx.weak_entity(), cx.weak_entity(), form.clone());
         let reset = yes(&props, "reset");
@@ -669,8 +677,8 @@ impl Native {
     }
 
     /// The save action: its form, or the keys it names, a field that is at one saving its own draft.
-    pub(crate) fn save(&mut self, a: &Value, form: Option<SharedString>, done: Done, cx: &mut Context<Self>) {
-        let named = s(a, "form").and_then(|f| self.ids.get(f)).map(|n| key_of(*n, ""));
+    pub(crate) fn save(&mut self, a: &Value, at: &str, form: Option<SharedString>, done: Done, cx: &mut Context<Self>) {
+        let named = s(a, "form").and_then(|f| self.ids.get(f)).map(|n| self.box_key(*n, at).unwrap_or_else(|| key_of(*n, "")));
         let keys: Vec<String> = match a.get("keys") { Some(Value::Array(l)) => l.iter().filter_map(Value::as_str).map(str::to_string).collect(), Some(Value::String(k)) => vec![k.clone()], _ => vec![] };
         if a.get("keys").is_none() && let Some(f) = named.or(form) { return self.save_form(&f, done, cx); }
         let mut leaves = vec![];
@@ -690,13 +698,13 @@ impl Native {
 
     pub(crate) fn pick_tab(&mut self, id: NodeId, key: &SharedString, i: usize, cx: &mut Context<Self>) {
         match s(&self.view.clone().nodes[id].props, "selected") {
-            Some(b) => self.set_key(b, Value::from(i), Box::new(|_, _| {}), cx),
+            Some(b) => self.set_key(b, Value::from(i), noted(b), cx),
             None => { self.boxes.entry(key.clone()).or_default().tab = i; self.replan(cx); }
         }
     }
     pub(crate) fn fold(&mut self, id: NodeId, key: &SharedString, open: bool, cx: &mut Context<Self>) {
         match self.view.clone().nodes[id].props.get("collapsed") {
-            Some(Value::String(b)) => self.set_key(b, Value::Bool(open), Box::new(|_, _| {}), cx),
+            Some(Value::String(b)) => self.set_key(b, Value::Bool(open), noted(b), cx),
             _ => { self.boxes.entry(key.clone()).or_default().shut = Some(open); self.replan(cx); }
         }
     }
@@ -708,6 +716,13 @@ impl Native {
     }
 }
 
+/// For a save with no place of its own to say that it failed (a tab, a fold,
+/// a calendar's day): it is in the log.
+pub(crate) fn noted(key: &str) -> Done { let key = key.to_string(); Box::new(move |out, _| if let Err(e) = out { log::warn!("{key} not saved: {e}") }) }
+
+/// The rows a key stands in, the outermost first ("7@k:a/k:b", "7@k:a": a
+/// part's; "7/k:a": a press on a row of a list).
+fn row_path(key: &str) -> &str { key.trim_start_matches(|c: char| c.is_ascii_digit()).trim_start_matches(['@', '/']) }
 /// A row's path, then those of the rows round it, then none ("a/b", "a", "").
 fn rows_out(path: &str) -> impl Iterator<Item = &str> {
     std::iter::successors(Some(path), |p| (!p.is_empty()).then(|| p.rsplit_once('/').map_or("", |(a, _)| a)))

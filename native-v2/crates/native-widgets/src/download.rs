@@ -110,7 +110,7 @@ fn png(r: &SvgRenderer, svg: &str) -> Option<Vec<u8>> {
 
 impl Native {
     /// Make what a download names and hand it to the host.
-    pub(crate) fn download(&self, a: &Value, row: Option<&Row>, press: bool, done: Done, cx: &mut Context<Self>) {
+    pub(crate) fn download(&self, a: &Value, row: Option<&Row>, at: &str, press: bool, done: Done, cx: &mut Context<Self>) {
         let next = std::cell::Cell::new(None);
         let world = self.world.clone();
         let ev = Eval::new(&world, row, &next);
@@ -139,13 +139,13 @@ impl Native {
         }
         let is = |w: &str| s(from, "as") == Some(w);
         if let Some(t) = s(from, "table") {
-            return match self.leaf_of(t).and_then(|l| l.read(cx).export(is("json"))) { Some(t) => give(t.into_bytes(), done, cx), None => done(Err(format!("no table \"{t}\"")), cx) };
+            return match self.leaf_of(t, at).and_then(|l| l.read(cx).export(is("json"))) { Some(t) => give(t.into_bytes(), done, cx), None => done(Err(format!("no table \"{t}\"")), cx) };
         }
         if let Some(d) = s(from, "data") {
             return give(serde_json::to_vec_pretty(&ev.path(d).unwrap_or_default()).unwrap_or_default(), done, cx);
         }
         let Some(c) = s(from, "chart") else { return done(Err("nothing to download".into()), cx) };
-        let Some(svg) = self.leaf_of(c).and_then(|l| l.read(cx).chart_svg()) else { return done(Err(format!("no chart \"{c}\"")), cx) };
+        let Some(svg) = self.leaf_of(c, at).and_then(|l| l.read(cx).chart_svg()) else { return done(Err(format!("no chart \"{c}\"")), cx) };
         if is("svg") { return give(svg.into_bytes(), done, cx); }
         // The fonts are read and the picture drawn beside the window's own thread.
         let drawer = cx.svg_renderer();

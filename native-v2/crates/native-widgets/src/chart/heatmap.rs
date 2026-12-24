@@ -115,7 +115,7 @@ impl Heat {
                 })));
         let key = div().flex().items_center().gap(T::S_05).text_size(T::TX_SMALL).line_height(relative(T::LH)).text_color(T::t3())
             .child(div().mr(T::S_1).child("Less")).children((0..5).map(|i| div().flex_none().size(px(HEAT_MIN)).rounded(px(2.)).bg(heat(i)))).child(div().ml(T::S_1).child("More"));
-        div().w_full().flex().flex_col().gap(T::S_2).child(div().id("heat").w_full().overflow_x_scroll().child(grid)).child(key)
+        div().w_full().flex().flex_col().gap(T::S_2).child(div().id("heat").w_full().overflow_x_scroll().restrict_scroll_to_axis().child(grid)).child(key)
     }
 }
 

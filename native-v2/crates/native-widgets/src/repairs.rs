@@ -283,7 +283,7 @@ fn i6_a_button_reads_what_was_just_typed_and_may_empty_it(cx: &mut TestAppContex
     click_part(&native, "3", 20., 16., cx);
     assert_eq!(runs(&host), [json!({ "q": "new", "n": 12 })]);
     assert_eq!(field(&native, "q", cx).0, json!(""), "the button emptied it");
-    let shown = |cx: &mut VisualTestContext| native.update(cx, |n, cx| n.leaf_of("q").unwrap().read(cx).shown_words(cx));
+    let shown = |cx: &mut VisualTestContext| native.update(cx, |n, cx| n.leaf_of("q", "").unwrap().read(cx).shown_words(cx));
     assert_eq!(shown(cx), "");
     wait(1000, cx);
     assert_eq!((host.stored("q"), shown(cx)), (Some(json!("")), String::new()));
@@ -366,4 +366,163 @@ fn i10_a_checklist_is_busy_while_it_saves_and_runs(cx: &mut TestAppContext) {
     click(40., 16., cx);
     wait(2000, cx);
     assert_eq!((host.stored("done"), host.asked.borrow().len()), (Some(json!([])), 2), "and it can be pressed again");
+}
+
+// ─── Medium ───
+
+/// How many times Tab stops in the window.
+fn stops(cx: &mut VisualTestContext) -> usize {
+    let mut seen = vec![];
+    loop {
+        next(cx);
+        let Some(f) = cx.update(|window, cx| window.focused(cx)) else { return 0 };
+        if seen.contains(&f) { return seen.len(); }
+        seen.push(f);
+    }
+}
+
+#[gpui::test]
+fn i11_what_a_press_names_is_looked_for_in_its_row_first(cx: &mut TestAppContext) {
+    let _g = alone();
+    init(cx);
+    let send = |check: Value| json!({ "type": "button", "label": "Send", "check": check, "action": run_id() });
+    let view = json!({ "type": "stack", "children": [
+        { "type": "list", "items": "d.rows", "key": "id", "item": [{ "type": "input", "id": "note", "label": "Note", "required": true, "bind": "state.a" }, send(json!("note")), send(json!("top"))] },
+        { "type": "input", "id": "top", "label": "Top", "required": true },
+        { "type": "input", "id": "away", "label": "Away", "required": true, "show": "state.never" }, send(json!(["away"])),
+    ] });
+    let host = widget(view, json!({ "d": { "rows": [{ "id": "a" }, { "id": "b" }] } }), json!({}));
+    let (native, cx) = mount(&host, 360., cx);
+    cx.update(|_, cx| native.update(cx, |n, cx| n.set_key("state.a", Value::Null, Box::new(|_, _| {}), cx)));
+    cx.run_until_parked();
+    let said = |key: &str, cx: &mut VisualTestContext| native.update(cx, |n, cx| n.leaf(key).and_then(|l| l.read(cx).field.as_ref().unwrap().error.as_ref().map(|e| e.to_string())));
+    click_part(&native, "3@k:b", 20., 16., cx);
+    assert_eq!((runs(&host), said("2@k:a", cx), said("2@k:b", cx).as_deref()), (vec![], None, Some("Fill this in first")), "its own row's");
+    click_part(&native, "4@k:b", 20., 16., cx);
+    assert_eq!((runs(&host), said("5", cx).as_deref()), (vec![], Some("Fill this in first")), "one in no row");
+    click_part(&native, "7", 20., 16., cx);
+    assert_eq!(runs(&host).len(), 1, "one that does not show is not asked for");
+}
+
+#[gpui::test]
+fn i12_one_stop_a_group_and_arrows_inside(cx: &mut TestAppContext) {
+    let _g = alone();
+    init(cx);
+    let tab = |l: &str| json!({ "label": l, "view": { "type": "text", "text": l } });
+    let o = json!([{ "value": "a", "label": "Aa" }, { "value": "b", "label": "Bb" }, { "value": "c", "label": "Cc" }]);
+    // What, how many stops, the keys, and what is held or shown after.
+    let groups: Vec<(Value, usize, &'static [&'static str], Value)> = vec![
+        (json!({ "type": "tabs", "items": [tab("One"), tab("Two"), tab("Three")], "selected": "store.x" }), 1, &["right", "right", "enter"], json!(2)),
+        (json!({ "type": "tabs", "items": [tab("The first of the tabs"), tab("The second of the tabs"), tab("The third of the tabs"), tab("The last of the tabs")], "selected": "store.x" }), 1, &["end", "left", "enter"], json!(2)),
+        (json!({ "type": "choice", "label": "C", "bind": "store.x", "options": o, "style": "segmented" }), 1, &["right", "right", "enter"], json!("c")),
+        (json!({ "type": "choice", "label": "C", "bind": "store.x", "options": o, "style": "pills" }), 1, &["end", "home", "right", "enter"], json!("b")),
+        (json!({ "type": "rating", "label": "R", "bind": "store.x" }), 1, &["right", "right", "enter"], json!(3)),
+        (json!({ "type": "color", "label": "T", "bind": "store.x", "other": true }), 1, &["right", "enter"], json!("series-2")),
+        (json!({ "type": "calendar", "month": "2025-12", "select": { "bind": "store.x" } }), 3, &["right", "down", "pagedown", "end", "enter"], json!("2026-02-01")),
+        (json!({ "type": "calendar", "month": "2025-12", "select": { "bind": "store.x" } }), 3, &["pageup", "home", "enter"], json!("2025-11-17")),
+    ];
+    for (view, many, keys, holds) in groups {
+        let host = widget(view.clone(), json!({}), json!({}));
+        let (_, cx) = mount(&host, 360., cx);
+        assert_eq!(stops(cx), many, "{view}");
+        // Tab is on the last of them again: the calendar's days, or the group.
+        for _ in 1..many { next(cx); }
+        press_key("f5", cx);
+        for k in keys { press_key(k, cx); }
+        assert_eq!(host.stored("x"), Some(holds), "{view}");
+    }
+}
+
+#[gpui::test]
+fn i13_the_wheel_goes_on_to_the_page(cx: &mut TestAppContext) {
+    let _g = alone();
+    init(cx);
+    let long = "a very long line of words that has no room in three hundred and sixty of width";
+    let tab = |l: &str| json!({ "label": l, "view": { "type": "text", "text": "x" } });
+    let nodes: Vec<Value> = (0..6).map(|i| json!({ "id": i, "title": "A node of some width" })).collect();
+    let edges: Vec<Value> = (0..5).map(|i| json!({ "from": i, "to": i + 1 })).collect();
+    let days: Vec<Value> = (0..55).map(|i| json!({ "date": 1_700_000_000_000i64 + i * 7 * 86_400_000, "v": 1 })).collect();
+    let wide = [
+        json!({ "type": "table", "items": [{ "a": long, "b": long }], "narrowAs": "table", "columns": [{ "key": "a" }, { "key": "b" }] }),
+        json!({ "type": "log", "lines": [long, long] }),
+        json!({ "type": "code", "text": format!("{long}\n{long}") }),
+        json!({ "type": "graph", "nodes": nodes, "edges": edges }),
+        json!({ "type": "heatmap", "value": "v", "items": days }),
+        json!({ "type": "tabs", "items": [tab("The first of the tabs"), tab("The second of the tabs"), tab("The third of the tabs"), tab("The last of the tabs")] }),
+        json!({ "type": "choice", "label": "C", "bind": "store.x", "style": "segmented", "options": [{ "value": 1, "label": long }, { "value": 2, "label": long }] }),
+    ];
+    let wheel = |x: f32, y: f32, at: f32, cx: &mut VisualTestContext| {
+        let before = (count("nw:view"), drawn(cx, |cx| cx.simulate_event(gpui::ScrollEvent { position: point(px(100.), px(at)), delta: gpui::ScrollDelta::Pixels(point(px(x), px(y))), ..Default::default() })));
+        count("nw:view") - before.0 + before.1.iter().map(|d| d.1).sum::<u64>()
+    };
+    for view in wide {
+        let host = widget(view.clone(), json!({}), json!({}));
+        let (_, cx) = mount(&host, 360., cx);
+        let at = if view["type"] == "tabs" { 14. } else { 34. };
+        cx.simulate_mouse_move(point(px(100.), px(at)), None, Modifiers::default());
+        cx.run_until_parked();
+        assert_eq!(wheel(0., -40., at, cx), 0, "{view}");
+        assert!(wheel(-40., 0., at, cx) > 0, "sideways it still goes: {view}");
+    }
+}
+
+#[gpui::test]
+fn i14_a_menu_picks_what_it_showed(cx: &mut TestAppContext) {
+    let _g = alone();
+    init(cx);
+    let view = json!({ "type": "choice", "label": "C", "bind": "store.x", "style": "menu", "from": { "items": "d.rows", "value": "v", "label": "l" } });
+    let row = |v: &str| json!({ "v": v, "l": v.to_uppercase() });
+    let host = widget(view.clone(), json!({ "d": { "rows": [row("a"), row("b")] } }), json!({}));
+    let (_, cx) = mount(&host, 360., cx);
+    click(20., 34., cx);
+    let mine = cx.update(|_, cx| crundi_widgets::menu_opener(cx)).unwrap();
+    push(&host, "d", json!({ "rows": [row("c"), row("a"), row("b")] }), cx);
+    assert!(cx.update(|window, cx| crundi_widgets::menu_pick("0", window, cx)));
+    cx.run_until_parked();
+    assert_eq!(host.stored("x"), Some(json!("a")));
+    // Another widget's, whose part has the same place in its view.
+    let other = widget(view, json!({ "d": { "rows": [row("a")] } }), json!({}));
+    let (_, cx) = mount(&other, 360., cx);
+    click(20., 34., cx);
+    assert_ne!(cx.update(|_, cx| crundi_widgets::menu_opener(cx)).unwrap(), mine);
+}
+
+#[gpui::test]
+fn i17_what_came_meanwhile_shows_once_he_leaves(cx: &mut TestAppContext) {
+    let _g = alone();
+    init(cx);
+    let view = json!({ "type": "stack", "children": [{ "type": "input", "id": "one", "label": "One" }, { "type": "input", "id": "two", "label": "Two" }] });
+    let host = widget(view, json!({}), json!({ "one": "a" }));
+    let (native, cx) = mount(&host, 360., cx);
+    focus(&native, "one", cx);
+    cx.update(|_, cx| host.set("one", json!("b"), cx));
+    cx.run_until_parked();
+    assert_eq!(field(&native, "one", cx).0, json!("a"), "not while he is there");
+    focus(&native, "two", cx);
+    assert_eq!(field(&native, "one", cx).0, json!("b"));
+    assert_eq!(native.update(cx, |n, cx| n.leaf_of("one", "").unwrap().read(cx).shown_words(cx)), "b");
+    assert_eq!(host.stored("one"), Some(json!("b")));
+}
+
+#[gpui::test]
+fn i18_a_second_save_waits_for_the_one_under_way(cx: &mut TestAppContext) {
+    let _g = alone();
+    init(cx);
+    let view = json!({ "type": "stack", "children": [{ "type": "input", "id": "q", "label": "Q" }, { "type": "button", "label": "Go", "action": [{ "kind": "save", "keys": ["store.q"] }, { "kind": "run", "name": "x" }] }] });
+    let host = widget(view, json!({}), json!({}));
+    let (native, cx) = mount(&host, 360., cx);
+    for fails in [true, false] {
+        focus(&native, "q", cx);
+        cx.simulate_input("a");
+        host.delay.set(1000);
+        if fails { host.fail_on("store", "it is away"); }
+        // Enter saves it, and the button asks for the same save while it goes.
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        click_part(&native, "2", 20., 16., cx);
+        assert_eq!(runs(&host).len(), 0, "the save is still under way");
+        wait(1100, cx);
+        let said: Vec<String> = native.update(cx, |n, _| n.acts.borrow().failed.values().map(|w| w.to_string()).collect());
+        if fails { assert_eq!((runs(&host).len(), said), (0, vec!["Could not do that: it is away".to_string()])); } else { assert_eq!((runs(&host).len(), said.len()), (1, 0)); }
+    }
 }

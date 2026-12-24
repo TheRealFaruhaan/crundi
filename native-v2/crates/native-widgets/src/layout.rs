@@ -310,16 +310,18 @@ impl Native {
         // Whether they fit is worked out from the labels as written.
         let written: Vec<&str> = p.get("items").and_then(Value::as_array).into_iter().flatten().map(|t| s(t, "label").unwrap_or_default()).collect();
         let (id, key) = (b.node, b.key.clone());
+        let keys = self.keys_of(&b.key);
+        let at = tabs.iter().position(|t| t.i == on).unwrap_or(0);
+        let stop = Some(keys.stop(at, window));
         let bar = if nw_layout::tabs_as_segments(wide as f64, &written) {
             let me = cx.weak_entity();
             let places: Vec<usize> = tabs.iter().map(|t| t.i).collect();
-            let at = places.iter().position(|i| *i == on).unwrap_or(0);
             let segs = tabs.iter().map(|t| (None, t.label.clone(), t.count.clone())).collect();
-            div().flex().child(crate::inputs::segments("tabs", segs, Some(at), false, false, None, move |i, _, cx| { let (key, i) = (key.clone(), places[i]); me.update(cx, |me, cx| me.pick_tab(id, &key, i, cx)).ok(); })).into_any_element()
+            div().flex().child(crate::inputs::segments("tabs", segs, Some(at), false, &keys, stop, move |i, _, cx| { let (key, i) = (key.clone(), places[i]); me.update(cx, |me, cx| me.pick_tab(id, &key, i, cx)).ok(); }, cx)).into_any_element()
         } else {
-            div().id("bar").w_full().overflow_x_scroll().flex().items_center().gap(T::S_05).children(tabs.iter().map(|t| {
+            div().id("bar").w_full().overflow_x_scroll().restrict_scroll_to_axis().flex().items_center().gap(T::S_05).children(tabs.iter().enumerate().map(|(k, t)| {
                 let (sel, key, i) = (t.i == on, key.clone(), t.i);
-                look::press(div().id(("tab", t.i))).flex_none().h(T::H_SM).px(px(10.)).flex().items_center().gap(T::S_2).rounded(T::R_CTL)
+                keys.item(look::press(div().id(("tab", t.i))), k, tabs.len(), stop, cx).flex_none().h(T::H_SM).px(px(10.)).flex().items_center().gap(T::S_2).rounded(T::R_CTL)
                     .text_size(T::TX).line_height(relative(1.)).text_color(if sel { T::t1() } else { T::t2() }).whitespace_nowrap()
                     .map(|d| if sel { d.bg(T::bg3()) } else { d.hover(|s| s.bg(T::bg2()).text_color(T::t1())) })
                     .on_click(cx.listener(move |me, _, _, cx| me.pick_tab(id, &key, i, cx)))

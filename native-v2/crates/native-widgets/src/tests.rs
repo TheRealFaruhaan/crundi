@@ -151,10 +151,10 @@ fn tabs_sections_and_rows_do_what_they_say(cx: &mut TestAppContext) {
 
 /// A field by its id, its draft and what it says under itself.
 pub(crate) fn field(native: &Entity<Native>, id: &str, cx: &mut VisualTestContext) -> (Value, bool, Option<String>, &'static str) {
-    native.update(cx, |n, cx| { let l = n.leaf_of(id).unwrap(); let f = l.read(cx).field.as_ref().unwrap(); (f.value.clone(), f.dirty, f.error.as_ref().map(|e| e.to_string()), f.status) })
+    native.update(cx, |n, cx| { let l = n.leaf_of(id, "").unwrap(); let f = l.read(cx).field.as_ref().unwrap(); (f.value.clone(), f.dirty, f.error.as_ref().map(|e| e.to_string()), f.status) })
 }
 pub(crate) fn focus(native: &Entity<Native>, id: &str, cx: &mut VisualTestContext) {
-    native.update(cx, |n, cx| n.leaf_of(id).unwrap().update(cx, |l, cx| l.take_focus(cx)));
+    native.update(cx, |n, cx| n.leaf_of(id, "").unwrap().update(cx, |l, cx| l.take_focus(cx)));
     cx.run_until_parked();
 }
 pub(crate) fn wait(ms: u64, cx: &mut VisualTestContext) { cx.executor().advance_clock(std::time::Duration::from_millis(ms)); cx.run_until_parked(); }
@@ -213,7 +213,7 @@ fn a_form_checks_saves_and_sends(cx: &mut TestAppContext) {
     let sample = samples::read("components/form").unwrap();
     let host = Memory::sample("form", &sample);
     let (native, cx) = mount(&host, 360., cx);
-    let form = native.update(cx, |n, _| { let k = n.leaf_of("name").map(|_| ()); assert!(k.is_some()); crate::model::key_of(0, "") });
+    let form = native.update(cx, |n, _| { let k = n.leaf_of("name", "").map(|_| ()); assert!(k.is_some()); crate::model::key_of(0, "") });
     let send = |cx: &mut VisualTestContext| { let f = form.clone(); native.update(cx, |n, cx| n.submit(f, cx)); cx.run_until_parked(); };
     send(cx);
     assert_eq!(field(&native, "name", cx).2.as_deref(), Some("Fill this in first"));
@@ -228,7 +228,7 @@ fn a_form_checks_saves_and_sends(cx: &mut TestAppContext) {
     cx.simulate_input("12");
     wait(2000, cx);
     assert_eq!(host.stored("order"), None, "a form's fields are not saved one by one");
-    let at = native.update(cx, |n, cx| n.leaf_of("size").unwrap().read(cx).at.get());
+    let at = native.update(cx, |n, cx| n.leaf_of("size", "").unwrap().read(cx).at.get());
     cx.simulate_click(point(at.left() + px(30.), at.top() + px(18. + 4. + 14.)), Modifiers::default());
     cx.run_until_parked();
     assert_eq!(field(&native, "size", cx).0, json!("s"));
@@ -243,7 +243,7 @@ fn a_form_checks_saves_and_sends(cx: &mut TestAppContext) {
     assert_eq!(*host.asked.borrow(), [Do::Event { name: "order".into(), payload: json!({ "name": "Ada", "qty": 3 }) }]);
     assert_eq!(field(&native, "name", cx).0, Value::Null, "reset");
     // What failed is said under the button, with what was done.
-    for (id, v) in [("name", json!("Bo")), ("size", json!("m"))] { native.update(cx, |n, cx| n.leaf_of(id).unwrap().update(cx, |l, cx| l.put_in(v, cx))); }
+    for (id, v) in [("name", json!("Bo")), ("size", json!("m"))] { native.update(cx, |n, cx| n.leaf_of(id, "").unwrap().update(cx, |l, cx| l.put_in(v, cx))); }
     host.fail_on("event", "the server cannot be reached");
     send(cx);
     assert_eq!(native.update(cx, |n, _| n.acts.borrow().failed.values().map(|w| w.to_string()).collect::<Vec<_>>()), ["Saved, but could not tell Claude: the server cannot be reached"]);
@@ -273,7 +273,8 @@ fn every_input_is_reached_by_keys(cx: &mut TestAppContext) {
     assert_eq!(keys("on", "space"), Some(json!(true)));
     assert_eq!(keys("level", "right"), Some(json!(5)));
     assert_eq!(keys("level", "end"), Some(json!(10)));
-    assert_eq!(keys("size", "right"), Some(json!("m")));
+    assert_eq!(keys("size", "right"), Some(json!("s")), "an arrow moves the keys and chooses nothing");
+    assert_eq!(keys("size", "right enter"), Some(json!("m")));
     assert_eq!(keys("tags", "enter"), Some(json!([1])));
     assert_eq!(keys("tags", "enter"), Some(json!([])));
     assert_eq!(keys("tint", "enter"), Some(json!("series-1")));
@@ -297,7 +298,7 @@ fn tab_goes_through_the_fields_in_order(cx: &mut TestAppContext) {
     for _ in 0..5 {
         cx.update(|window, cx| window.focus_next(cx));
         cx.run_until_parked();
-        let on = cx.update(|window, cx| ["size", "on", "level", "one", "stars"].into_iter().find(|i| native.read(cx).leaf_of(i).is_some_and(|l| l.read(cx).field.as_ref().unwrap().focus.is_focused(window))));
+        let on = cx.update(|window, cx| ["size", "on", "level", "one", "stars"].into_iter().find(|i| native.read(cx).leaf_of(i, "").is_some_and(|l| l.read(cx).field.as_ref().unwrap().has_keys(window))));
         at.extend(on);
     }
     assert_eq!(at, ["size", "on", "level", "one", "stars"]);

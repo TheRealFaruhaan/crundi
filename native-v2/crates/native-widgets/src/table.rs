@@ -195,7 +195,7 @@ impl Table {
                 }))
                 .into_any_element()
         });
-        div().id("table").w_full().overflow_x_scroll().child(div().w(px(whole)).flex().flex_col().child(head).child(rows)).into_any_element()
+        div().id("table").w_full().overflow_x_scroll().restrict_scroll_to_axis().child(div().w(px(whole)).flex().flex_col().child(head).child(rows)).into_any_element()
     }
 
     /// Each column's width by its words (the longest few shaped), padding

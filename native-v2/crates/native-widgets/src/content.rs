@@ -411,7 +411,7 @@ impl Log {
         } else {
             let list: std::rc::Rc<Vec<_>> = std::rc::Rc::new(lines.to_vec());
             let wide = lines.iter().map(|l| l.0.chars().count()).max().unwrap_or(0) as f32 * MONO_12 + 1.;
-            div().id("lines").w_full().overflow_x_scroll().child(crate::list::cull(list.len(), LOG_LINE, move |i| {
+            div().id("lines").w_full().overflow_x_scroll().restrict_scroll_to_axis().child(crate::list::cull(list.len(), LOG_LINE, move |i| {
                 let (t, lv) = &list[i];
                 mono(t.clone(), if *lv == Tone::Default { T::t2() } else { look::tone_text(*lv) }).h(LOG_LINE).whitespace_nowrap().into_any_element()
             }).min_w(px(wide))).into_any_element()
@@ -436,7 +436,7 @@ impl Code {
     pub fn draw(&self, ground: Hsla, copy: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Div {
         let line = |t: &str| mono(SharedString::from(t.to_string()), T::t2()).min_h(LOG_LINE);
         let text = if self.wrap { div().flex_1().min_w_0().flex().flex_col().children(self.text.split('\n').map(line)).into_any_element() } else {
-            div().id("code").flex_1().min_w_0().overflow_x_scroll().child(div().flex().flex_col().children(self.text.split('\n').map(|t| line(t).whitespace_nowrap()))).into_any_element()
+            div().id("code").flex_1().min_w_0().overflow_x_scroll().restrict_scroll_to_axis().child(div().flex().flex_col().children(self.text.split('\n').map(|t| line(t).whitespace_nowrap()))).into_any_element()
         };
         let bar = div().flex_none().h(CODE_BAR).mt(px(-2.)).mr(-T::S_2).flex().items_center().gap(T::S_2)
             .when(!self.language.is_empty(), |d| d.child(words(self.language.clone(), T::TX_SMALL, 1., T::t3()).font_family(T::MONO_DS).font_weight(T::W_500)))
