@@ -320,6 +320,11 @@
 /* A sheet over the open one (a select in a form that is a sheet), its scrim over that one too. */
 .ds-scrim.ds-scrim--over { z-index: 1002; }
 .ds-sheet.ds-sheet--over { z-index: 1003; }
+/* Opened from Cru (CrundiDS.overCru): the same order again, over floating Cru (1900, shell.css), which stands over the page's own. */
+.ds-scrim.is-over-cru { z-index: 1901; }
+.ds-sheet.is-over-cru, .ds-pop.is-over-cru { z-index: 1902; }
+.ds-scrim--over.ds-scrim.is-over-cru, .ds-menu.is-over-cru:not(.crv-menu) { z-index: 1903; }
+.ds-sheet--over.ds-sheet.is-over-cru { z-index: 1904; }
 .ds-scrim.is-open { animation: ds-fade var(--t-enter) var(--ease); }
 .ds-sheet {
   box-sizing: border-box; position: fixed; left: 0; right: 0; bottom: 0; z-index: 1001; max-height: 88vh; overflow: auto; overscroll-behavior: contain; margin: 0;

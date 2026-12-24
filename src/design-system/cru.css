@@ -358,6 +358,9 @@
 .crv.full .crv-words { -webkit-mask-image: none; mask-image: none; }
 .crv.full .crv-reply { margin-top: 2px; font-size: 13px; color: var(--t2); }
 .crv.full .crv-chatb { display: none; }
+/* Its header holds the way back ("Normal view"): the chat view's usage bars make room, and on the narrowest phone the state is its dot. */
+.crv.full .crv-ubars { display: none; }
+@media (max-width: 359px) { .crv.full .crv-state__w { display: none; } }
 
 /* A file dragged over Cru. */
 .crv.is-drop { outline: 2px dashed var(--accent); outline-offset: -6px; }

@@ -704,15 +704,23 @@
       var inside = S.ov.contains(e.target);
       // Floating, Esc closes Cru wherever focus is, unless the page is being typed in (its field keeps its own Esc).
       var t = e.target, typing = t && t !== document.body && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || ''));
-      var escAnywhere = e.key === 'Escape' && S.form === 'float' && !inside && !typing && !(t && t.closest && t.closest('[role="dialog"],[role="menu"],.ds-menu,.ds-sheet'));
+      var escAnywhere = e.key === 'Escape' && S.form === 'float' && !inside && !typing && !(t && t.closest && t.closest('[role="dialog"],[role="alertdialog"],[role="menu"],.ds-menu,.ds-sheet'));
+      // A dialog of the page's under floating Cru: with the focus on nothing, Esc is of whichever was pressed last.
+      if (escAnywhere && !S.pressedIn && pageDialog()) return;
       if (S.form !== 'phone' && !inside && !escAnywhere) return;
       if (e.key === 'Escape') {
         // The topmost layer only: an open menu, or a sheet over Cru (the usage sheet its rings opened, on the phone), closes first (the shared script has it).
-        if ((S.menuEl && !S.menuEl.hidden) || document.querySelector('.ds-sheet.is-open')) return;
+        // Floating, a dialog of the page's is under her: that one stays, and she closes.
+        if ((S.menuEl && !S.menuEl.hidden) || document.querySelector(S.form === 'float' ? '.ds-sheet.is-open.is-over-cru, .ds-menu.is-open.is-over-cru' : '.ds-sheet.is-open')) return;
         e.stopPropagation(); e.preventDefault();
         // Docked: the column stays and the keys go back to the workbench (where focus was before Cru took it).
         if (S.form === 'dock') { focusBack(S, true); return; }
         close(); return;
+      }
+      // Tab past her last control, with a dialog of the page's under her, goes into the dialog, never behind it.
+      if (e.key === 'Tab' && S.form === 'float' && pageDialog()) {
+        var tabs = Array.prototype.filter.call(S.ov.querySelectorAll('button, input, textarea, [tabindex="0"], a[href], iframe'), function (n) { return !n.disabled && n.getClientRects().length; });
+        if (e.target === tabs[e.shiftKey ? 0 : tabs.length - 1]) { e.preventDefault(); e.stopPropagation(); intoDialog(pageDialog()).focus(); return; }
       }
       var inp = S.ov.querySelector('.crv-type');
       if (e.target === inp) {
@@ -722,6 +730,10 @@
       } else if (inside || e.target === document.body) e.stopPropagation();
     };
     window.addEventListener('keydown', S.onKey, true);
+    S.onPress = function (e) { if (S) S.pressedIn = S.ov.contains(e.target); };
+    window.addEventListener('pointerdown', S.onPress, true);
+    // Focus that comes from a dialog of the page's goes back into it when she closes.
+    ov.addEventListener('focusin', function (e) { var d = S && pageDialog(); if (d && e.relatedTarget && d.contains(e.relatedTarget)) S.focusBack = e.relatedTarget; });
     S.onMsg = onFrameMessage;
     window.addEventListener('message', S.onMsg);
     // A new usage sample (the page's 'crundi-usage'): the rings are drawn again then, never on a clock.
@@ -751,6 +763,12 @@
       try { if (t) t.focus({ preventScroll: true }); } catch (e) { /* gone */ }
     }, 0);
   }
+  /** The page's own dialog that is open, the top one, while floating Cru stands over it (one opened from her is hers). */
+  function pageDialog() {
+    var l = document.querySelectorAll('.ds-sheet.is-open:not(.is-over-cru), .shl-usage.visible:not(.is-over-cru), .md-v.is-open:not(.is-over-cru)');
+    return l.length ? l[l.length - 1] : null;
+  }
+  function intoDialog(d) { return d.querySelector('[data-ds-dlg="cancel"]') || d.querySelector('button:not([disabled]), input, select, textarea') || d; }
   /** Cru closed (or the keys given back, docked): focus back where it was, else on the mark, if it was in Cru. */
   function focusBack(s, wasIn) {
     if (!wasIn) return;
@@ -760,6 +778,9 @@
     // not the mark, else focus simply leaves Cru.
     if (s.form === 'dock' && s.opts.focusWorkbench) { try { if (s.opts.focusWorkbench() !== false) return; } catch (e) { /* the page's own */ } }
     var t = s.form === 'dock' ? (ok(back) && back !== a ? back : null) : (ok(back) ? back : ok(a) ? a : null);
+    // A dialog is open: the keys go into it (where they were, else its Cancel or its first control), never behind it.
+    var d = s.form === 'float' ? pageDialog() : null;
+    if (d && !(t && d.contains(t))) t = intoDialog(d);
     try { if (t) t.focus({ preventScroll: true }); else if (document.activeElement && s.ov.contains(document.activeElement)) document.activeElement.blur(); } catch (e) { /* gone */ }
   }
 
@@ -905,6 +926,7 @@
     if (s.onVis) document.removeEventListener('visibilitychange', s.onVis);
     cancelAnimationFrame(s.raf); s.raf = 0; clearTimeout(s.timer);
     window.removeEventListener('keydown', s.onKey, true);
+    if (s.onPress) window.removeEventListener('pointerdown', s.onPress, true);
     if (s.onMsg) window.removeEventListener('message', s.onMsg);
     if (s.onFs) document.removeEventListener('fullscreenchange', s.onFs);
     stopSpeaking(s);
@@ -2446,6 +2468,10 @@
     S.ov.classList.toggle('full', !!(scr && scr.full) && !S.kid);
     screenMark(S);
     var fb = S.ov.querySelector('.crv-scr-full'); if (fb) fb.hidden = !scr || !!scr.video;
+    // Full view hides the panel's own header: the way back is in Cru's. Its focus goes to the button that takes its place.
+    var nb = S.ov.querySelector('.crv-fullx'), had = document.activeElement, isFull = S.ov.classList.contains('full');
+    nb.hidden = !isFull;
+    if (isFull && had === fb) nb.focus(); else if (!isFull && had === nb && fb && !fb.hidden) fb.focus();
     var body = S.ov.querySelector('.crv-scr-b');
     if (!scr) { body.innerHTML = ''; S.frame = null; S.vidFrame = null; S.video.reset(); S.ov.classList.remove('vid'); render(); return; }
     S.ov.querySelector('.crv-scr-t').textContent = scr.title || '';
