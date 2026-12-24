@@ -256,11 +256,7 @@ pub fn provide<V: Render>(cx: &mut App, key: &'static str, order: i32, view: &En
     strip.update(cx, |s, cx| {
         let me = cx.weak_entity();
         let slot = cx.new(|_| Slot { key, view: view.clone().into(), strip: me });
-        // (It may be higher now: measured again. The strip draws with it.)
-        let sub = cx.observe(&view, move |s: &mut Strip, _, cx| {
-            if let Some(p) = s.list.iter_mut().find(|p| p.key == key) { p.height = None; }
-            s.look(cx);
-        });
+        let sub = cx.observe(&view, |s: &mut Strip, _, cx| s.look(cx));
         s.list.retain(|p| p.key != key);
         s.list.push(Placed { key, order, slot, shows: std::rc::Rc::new(shows), on: false, height: None, _sub: sub });
         s.list.sort_by_key(|p| p.order);
@@ -300,15 +296,9 @@ impl Strip {
         }
         if news { cx.notify(); }
     }
-    /// The height one took. Not the one it was placed at (its room changed):
-    /// placed and measured again.
+    /// The height one took: not the one it was placed at, so it is placed again.
     fn measured(&mut self, key: &'static str, h: Pixels, cx: &mut Context<Self>) {
-        let Some(p) = self.list.iter_mut().find(|p| p.key == key) else { return };
-        match p.height {
-            None => p.height = Some(h),
-            Some(was) if (was - h).abs() > px(0.5) => { p.height = None; cx.notify(); }
-            _ => {}
-        }
+        if let Some(p) = self.list.iter_mut().find(|p| p.key == key && p.height != Some(h)) { p.height = Some(h); cx.notify(); }
     }
 }
 
