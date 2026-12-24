@@ -500,9 +500,17 @@ impl PullDlg {
     fn post(&mut self, ask: Ask, cx: &mut Context<Self>) {
         let Some(body) = ask.body(&self.m.chat) else { return self.arm(cx) };
         let me = cx.entity().downgrade();
-        crundi_shell::call(cx, move |api| api.post("/api/workers", &body), move |r, cx| {
-            // A 404 says this server has no such action: a failure, not a drop.
-            let a: Answer = match r { Ok(v) => Some(v), Err(e) if e == "Not supported by this server" => Some(json!({ "ok": false, "error": e })), Err(_) => None };
+        let Some(api) = crundi_shell::api(cx) else { return };
+        crundi_shell::run(cx, move || api.post("/api/workers", &body), move |r, cx| {
+            // A refusal keeps the server's words (a 404 "That chat does not
+            // run on a PC."); no answer at all is a drop, never a failure.
+            use crundi_core::api::ApiError;
+            let a: Answer = match r {
+                Ok(v) => Some(v),
+                Err(ApiError::SignedOut) => { let s = crundi_shell::stores(cx); s.session.update(cx, |s, cx| s.sign_out("Your sign-in ended. Sign in again.", cx)); return; }
+                Err(ApiError::Status(code, msg)) => Some(json!({ "ok": false, "error": if msg.is_empty() { format!("The server answered with HTTP {code}.") } else { msg } })),
+                Err(ApiError::Net(_)) => None,
+            };
             let _ = me.update(cx, |d, cx| {
                 let next = match &ask {
                     Ask::Status => d.m.status(a),

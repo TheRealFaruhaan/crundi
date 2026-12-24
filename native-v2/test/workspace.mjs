@@ -6,7 +6,7 @@
 // search and filters, the lightbox, delete), the file windows (drag, snap,
 // expand, arrange), the panels in the workbench (an empty pane's chips,
 // refused twins) and a Claude terminal pane (an Empty Shell: output,
-// typing, the input bar, the key tools, attach, close). Ported from
+// typing, its foot (the hint, Send, the New line key), attach, close). Ported from
 // native-gpui/test/workspace.mjs, with ARCHITECTURE.md's checks: a
 // terminal's output is batched (at most one update a frame), its streaming
 // redraws the screen and never the input bar or the pane's head, the frames
@@ -528,11 +528,41 @@ await t.sleep(400);
 await act('term-tool', key, 'ctrl+c');
 await act('term-send', key, 'echo after-ctrl-c');
 await T.until('the tools\' Ctrl+C stops it', (s) => TS(s)?.screen.some((l) => l.trim() === 'after-ctrl-c'), 15000);
-await act('term-tools', key);
-s = await T.until('the key tools open, and the bar grows to hold them (the box stays under them)', (s) => TS(s)?.tools && TS(s).inputH > 150);
-await snap('terminal-tools');
-await act('term-tools', key);
-await T.until('closed, the bar is its own height again', (s) => !TS(s)?.tools && TS(s).inputH < 100);
+// The foot (redesign-8-2.md 9.6): the composer's box with Attach, the hint
+// and Send; the key tools are gone on the desktop (owner, 13 Dec).
+s = await T.state();
+t.check('the foot: the hint by Settings\' New line key (Ctrl Enter sends), no key tools, one line high', TS(s)?.hint === 'Ctrl Enter' && TS(s).tools === undefined && TS(s).inputH > 50 && TS(s).inputH < 110 && TS(s).rows >= 1, TS(s));
+await snap('terminal-foot');
+// Send: the text first, then Enter as its own write; an empty Send is Enter.
+await act('term-send', key, 'clear');
+await t.sleep(600);
+await act('term-input', key, 'echo from-the-box');
+await act('term-send', key);
+await T.until('Send: the box\'s text runs (Enter after it), the box empties', (s) => TS(s)?.screen.some((l) => l.trim() === 'from-the-box') && TS(s).text === '');
+{
+  const prompts = (s) => (TS(s)?.screen || []).filter((l) => /\$\s*$/.test(l)).length;
+  const p0 = prompts(await T.state());
+  await act('term-send', key);
+  await T.until('an empty Send is Enter: a new prompt', (s) => prompts(s) > p0);
+}
+// The box's own key: Ctrl Enter sends (Enter makes a new line in the box).
+await act('term-input-focus', key);
+await act('term-input', key, 'echo by-ctrl-enter');
+await T.key('Enter', ['ctrl']);
+await T.until('Ctrl Enter in the box sends it', (s) => TS(s)?.screen.some((l) => l.trim() === 'by-ctrl-enter') && TS(s).text === '');
+await T.ui('ops:settings-do', 'set-newline-key', '1');
+await T.until('Settings\' New line key Ctrl Enter: the hint says Enter sends', (s) => TS(s)?.hint === 'Enter');
+await act('term-input', key, 'echo by-enter');
+await T.key('Enter');
+await T.until('…and Enter in the box sends', (s) => TS(s)?.screen.some((l) => l.trim() === 'by-enter') && TS(s).text === '');
+await T.ui('ops:settings-do', 'set-newline-key', '0');
+await T.until('back to Shift Enter: the hint is Ctrl Enter again', (s) => TS(s)?.hint === 'Ctrl Enter');
+// The caret stops when the panel is hidden (P2d: quiet when not on screen).
+await act('term-focus', key);
+await T.until('the terminal has the keys: its caret blinks', (s) => TS(s)?.blinking === true, 4000);
+await T.ui('tab', 'files');
+await T.until('the panel hidden (another tab): the caret stops', (s) => TS(s)?.blinking === false, 4000);
+await T.ui('tab', 'workbench');
 
 // The newline key (Settings › Terminal): Shift+Enter by default, Ctrl+Enter
 // when chosen there; either sends ESC CR (cat -v shows it as ^[).

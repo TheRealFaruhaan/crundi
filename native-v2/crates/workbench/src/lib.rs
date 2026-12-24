@@ -1158,6 +1158,8 @@ pub fn init(cx: &mut App) {
                 "pane-full" => { let l = leaf_of(&w, &s(0), cx)?; w.update(cx, |w, cx| w.pane_full(l, window, cx)); }
                 "pane-move" => { let h = head_at(&w, &s(0), cx)?; let act = if s(1) == "left" || s(1) == "-1" { HeadAct::MoveLeft } else { HeadAct::MoveRight }; h.update(cx, |h, cx| h.host_act(act, window, cx)); }
                 "pane-esc" => { w.update(cx, |w, cx| w.full_esc(cx)); }
+                // A press on a pane: it is the focused one.
+                "pane-focus" => { let l = leaf_of(&w, &s(0), cx)?; w.update(cx, |w, cx| w.focus_pane(l, cx)); }
                 "pane-size" => { let h = head_at(&w, &s(0), cx)?; h.update(cx, |h, cx| h.open_size(window, cx)); }
                 "pane-pin" => { let l = leaf_of(&w, &s(0), cx)?; w.update(cx, |w, cx| w.pane_pin(l, cx)); }
                 "pane-maximize" => { let l = leaf_of(&w, &s(0), cx)?; w.update(cx, |w, cx| w.pane_maximize(l, cx)); }
@@ -1190,8 +1192,12 @@ pub fn init(cx: &mut App) {
                 let b = w.grid_bounds();
                 let grid = serde_json::json!({ "x": f32::from(b.origin.x), "y": f32::from(b.origin.y), "w": f32::from(b.size.width), "h": f32::from(b.size.height),
                     "scroll": -f32::from(w.scroll.offset().x), "max": f32::from(w.scroll.max_offset().x), "edge": w.edge.is_some() });
-                (w.keys_here(), w.focused_key(), heads, props, leaves, w.full.clone(), drag, grid)
+                // Each panel's frame by its key (the same ids after a switch
+                // and back: the project's panels kept as they stood, P2d).
+                let ids: serde_json::Map<String, serde_json::Value> = w.panes.iter().filter(|(k, _)| k.project == w.project).map(|(k, p)| (k.key.clone(), p.entity_id().as_u64().into())).collect();
+                (w.keys_here(), w.focused_key(), heads, props, leaves, w.full.clone(), drag, (grid, ids))
             });
+            let (grid, pane_ids) = grid;
             // "heads": each pane head's title as it last drew it (F29);
             // "headProps": its tags, buttons, lock, "…" menu and rename box;
             // "leaves": every leaf (empty ones too), its pane, its ×'s
@@ -1202,7 +1208,7 @@ pub fn init(cx: &mut App) {
             // its most, and the edge ramp running (F181); "launchers": each
             // launcher's Runs on, busy button and words; "pull": Bring changes
             // back's dialog.
-            serde_json::json!({ "panes": keys, "focusedPane": focused, "heads": heads, "headProps": head_props, "leaves": leaves, "full": full, "drag": drag, "grid": grid, "addMenu": add, "launchLast": last, "launchers": launchers, "pull": pull })
+            serde_json::json!({ "panes": keys, "focusedPane": focused, "heads": heads, "headProps": head_props, "leaves": leaves, "full": full, "drag": drag, "grid": grid, "addMenu": add, "launchLast": last, "launchers": launchers, "pull": pull, "paneIds": pane_ids })
         }));
 }
 

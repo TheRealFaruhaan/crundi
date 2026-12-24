@@ -2,6 +2,8 @@
 // project left's chats (store, stream, rows); hidden, a chat follows its
 // stream without cutting rows; back, it is there as it was at once, and what
 // came meanwhile is cut once. Its panel goes from the workbench while away.
+// The workbench of a kept project is kept as it stands (the same panels, the
+// focused one), and its terminal follows its output, quiet while hidden.
 //
 // Run as test/lib.mjs's header says (a FRESH stub server each run):
 //   CRUNDI_TEST_SERVER=http://localhost:4880 CRUNDI_TEST_PORT=4881 NATIVE_BIN=… \
@@ -51,5 +53,38 @@ const back = await T.until('demo again, its chat placed', (s) => s.project === '
 const b = held(back ?? {}, chat);
 t.check('the same store, shown', b?.shown === true && b.batches >= hidden.batches, b);
 t.check('what came while away is in its rows', (b?.rows ?? 0) > before.rows, { before, back: b });
+
+// The workbench of a kept project stays as it stands (P2d): its panels'
+// frames (no new views), the focused one; a terminal there stays alive and
+// quiet: it follows its output while hidden, draws nothing, and its caret stops.
+await T.ui('add-pane', 'terminal');
+await T.until('a launcher beside the chat', (s) => s.panes?.some((k) => k.startsWith('pend:')));
+await T.ui('workspace:launch', '', 'shell');
+const st = await T.until('an Empty shell in its place', (s) => s.panes?.some((k) => k.startsWith('term:')), 30000);
+const term = st?.panes.find((k) => k.startsWith('term:'));
+const TS = (s) => s.workspace?.terms?.find((x) => x.key === term);
+await T.until('its prompt', (s) => TS(s)?.screen?.some((l) => /\$\s*$/.test(l)), 20000);
+await T.ui('pane-focus', `live:${chat}`);
+const here = await T.until('the chat is the focused panel', (s) => s.focusedPane === `live:${chat}`);
+await T.ui('workspace:term-send', term, 'sleep 2; echo while-away');
+await T.ui('workspace:term-focus', term);
+await T.until('the terminal has the keys: its caret blinks', (s) => TS(s)?.blinking === true, 4000);
+const ids = here?.paneIds || {};
+const b0 = TS(await T.state())?.batches ?? 0;
+await T.ui('select-project', 'other');
+await T.until('away again', (s) => s.project === 'other');
+const q0 = (await T.state()).renders || {};
+const awayT = await T.until('hidden, the terminal follows its output (it stays subscribed)', (s) => (TS(s)?.batches ?? 0) > b0 && TS(s)?.screen?.some((l) => l.trim() === 'while-away'), 15000);
+t.check('…its caret stopped', TS(awayT ?? {})?.blinking === false, TS(awayT ?? {}));
+await t.sleep(1500);
+const q1 = (await T.state()).renders || {};
+const tdrew = ['term-screen', 'term-cursor', 'term-input', 'term-line'].filter((k) => (q1[k] ?? 0) !== (q0[k] ?? 0));
+t.check('…and draws nothing while hidden', tdrew.length === 0, { tdrew, q0, q1 });
+await T.ui('select-project', 'demo');
+const back2 = await T.until('demo again', (s) => s.project === 'demo' && s.panes?.includes(term) && s.panes.includes(`live:${chat}`), 5000);
+const same = Object.keys(ids).filter((k) => back2?.paneIds?.[k] === ids[k]);
+t.check('the same panels, not made again', Object.keys(ids).length >= 2 && same.length === Object.keys(ids).length, { ids, back: back2?.paneIds });
+t.check('the focused panel is where it was', back2?.focusedPane === `live:${chat}`, back2?.focusedPane);
+t.check('the terminal shows what came while away at once', TS(back2 ?? {})?.screen?.some((l) => l.trim() === 'while-away'), TS(back2 ?? {})?.screen);
 
 await T.end();
