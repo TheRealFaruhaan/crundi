@@ -65,7 +65,7 @@ pub mod square; pub use square::{square_button, SquareLook};
 pub mod dropdown; pub use dropdown::{dropdown, dropdown_groups, dropdown_of, dropdown_off, SelectField};
 pub mod tone_button; pub use tone_button::tone_button;
 pub mod stop_button; pub use stop_button::stop_button;
-pub mod choice; pub use choice::{choice_card, choice_mark};
+pub mod choice; pub use choice::{choice_card, choice_mark, option_tile};
 pub mod choice_row; pub use choice_row::choice_row;
 pub mod suggest_row; pub use suggest_row::suggest_row;
 pub mod overlay; pub use overlay::{dialog, hold_keys, keys_held, modal_foot, modal_head, overlay_dialog, overlay_modal, Modal};
@@ -359,12 +359,18 @@ impl RenderOnce for Check {
         div().id(self.id).flex().items_center().gap(T::CHECK_GAP)
             .when(off, |d| d.opacity(T::O_OFF))
             .when(!off, |d| d.cursor_pointer().on_click(move |_, window, cx| f(&!on, window, cx)))
-            .child(div().flex_none().flex().items_center().justify_center().size(T::CHECKBOX).rounded(T::R_KEY).border_1()
-                .border_color(if on { T::t1() } else { T::line_2() }).bg(if on { T::t1() } else { transparent_black() })
-                .when(on, |d| d.text_color(T::bg0()).child(crate::icon(IconName::Check, T::IC_CHEV))))
+            .child(check_box(on))
             // Found by its words (the driver's `find`).
             .when(!label.is_empty(), |d| d.child(find::mark(label.clone())).child(div().min_w_0().text_size(T::TX).text_color(T::t1()).child(label)))
     }
+}
+
+/// DS › Check's box alone: 16, radius 4, a `line_2` edge; on, the `t1`
+/// fill with a `bg0` tick of 12 (the check's, and a form's check field).
+pub fn check_box(on: bool) -> Div {
+    div().flex_none().flex().items_center().justify_center().size(T::CHECKBOX).rounded(T::R_KEY).border_1()
+        .border_color(if on { T::t1() } else { T::line_2() }).bg(if on { T::t1() } else { transparent_black() })
+        .when(on, |d| d.text_color(T::bg0()).child(crate::icon(IconName::Check, T::IC_CHEV)))
 }
 
 /// DS › Segmented control: a `bg0` track with a `line` edge, 2 in; items 24
@@ -742,15 +748,22 @@ pub fn list_row(id: impl Into<ElementId>, icon: IconName, title: impl Into<Share
 }
 
 /// DS › Row in one line: the icon, the name, a second part in `t2`, the
-/// value; `small`: 28 high. Clickable rows hover `bg2`; on `bg3`.
+/// value; `small`: 28 high; on `bg3`. Only drawn: a row that cannot be
+/// pressed shows no hover (`pressable_row` for one that can).
 pub fn row(id: impl Into<ElementId>, icon: Option<IconName>, name: impl Into<SharedString>, sub: impl Into<SharedString>, value: impl Into<SharedString>, on: bool, small: bool) -> Stateful<Div> {
     let (sub, value): (SharedString, SharedString) = (sub.into(), value.into());
     div().id(id).flex().items_center().gap(T::S_2).h(if small { T::H_SM } else { T::H_CTL }).px(T::S_2).rounded(T::R_CTL).text_size(T::TX)
-        .when(on, |d| d.bg(T::bg3())).when(!on, |d| d.hover(|d| d.bg(T::bg2())))
+        .when(on, |d| d.bg(T::bg3()))
         .when_some(icon, |d, i| d.child(div().flex().text_color(T::t3()).child(crate::icon(i, T::IC_ROW))))
         .child(div().min_w_0().truncate().text_color(T::t1()).child(name.into()))
         .when(!sub.is_empty(), |d| d.child(div().flex_1().min_w_0().truncate().text_size(T::TX_META).text_color(T::t2()).child(sub)))
         .when(!value.is_empty(), |d| d.child(div().flex_none().ml_auto().text_size(T::TX_META).text_color(T::t3()).child(value)))
+}
+
+/// `row` to press (its `on_click` added by the caller): the pointer, hover
+/// `bg2` unless on, the ring inside under the keys.
+pub fn pressable_row(id: impl Into<ElementId>, icon: Option<IconName>, name: impl Into<SharedString>, sub: impl Into<SharedString>, value: impl Into<SharedString>, on: bool, small: bool) -> Stateful<Div> {
+    row(id, icon, name, sub, value, on, small).cursor_pointer().when(!on, |d| d.hover(|d| d.bg(T::bg2()))).focus_visible(|s| s.shadow(part::ring_in()))
 }
 
 /// `list_row` with no icon, its second line in the monospace face (an
@@ -779,7 +792,7 @@ pub struct Confirm { pub title: SharedString, pub message: SharedString, pub ok:
 /// window: the shell draws the layer; the driver reads and answers it
 /// through ask_props / ask_answer).
 pub fn confirm(window: &mut Window, cx: &mut App, c: Confirm, on_ok: impl Fn(&mut Window, &mut App) + 'static) {
-    ask_confirm(window, cx, Ask { title: c.title, message: c.message, ok: c.ok, danger: c.danger, prompt: None, placeholder: SharedString::default() },
+    ask_confirm(window, cx, Ask { title: c.title, message: c.message, ok: c.ok, ok_icon: None, danger: c.danger, prompt: None, placeholder: SharedString::default() },
         move |ok, w, cx| if ok { on_ok(w, cx) });
 }
 

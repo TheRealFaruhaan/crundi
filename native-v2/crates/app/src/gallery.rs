@@ -232,8 +232,8 @@ impl Render for Gallery {
             .border_r_1().border_color(T::line()).overflow_y_scroll()
             .child(div().px(T::S_2).pb(T::S_2).text_size(T::TX_META).font_weight(T::W_500).text_color(T::t3()).child("Components"))
             .children(sections().enumerate().map(|(i, (_, title, _))| {
-                w::row(("gallery-sec", i), None, *title, "", "", i == self.section, true)
-                    .cursor_pointer().on_click(cx.listener(move |g, _: &ClickEvent, _, cx| { g.section = i; cx.notify(); }))
+                w::pressable_row(("gallery-sec", i), None, *title, "", "", i == self.section, true)
+                    .on_click(cx.listener(move |g, _: &ClickEvent, _, cx| { g.section = i; cx.notify(); }))
             }));
         let (key, title, _) = *section(self.section);
         let body = self.section_body(key, title, window, cx);
@@ -623,13 +623,37 @@ impl Gallery {
                 }
             }, move |ok, wn, cx| s(if ok { "created".into() } else { "cancel".into() }, wn, cx));
         };
+        let s4 = Self::said(cx);
+        // A radio group with second lines, a check (BD6: the drawer's Clear data).
+        let clear = move |_: &ClickEvent, wn: &mut Window, cx: &mut App| {
+            let s = s4.clone();
+            let f = w::Form { title: "Clear browsing data".into(), ok: "Clear".into(), ok_icon: Some(w::IconName::Trash), danger: true,
+                fields: vec![
+                    w::FormField::radio("what", "What", "site", &[("site", "Only this site", "harbour.local: its cookies, storage and cache"), ("all", "Every site", "Everything the browser kept, on this PC")]),
+                    w::FormField::check("history", "Clear the history too", false).desc("The pages you opened, from every site."),
+                ], ..Default::default() };
+            w::form(wn, cx, f, |vals, reply, wn, cx| { let _ = vals; reply.done(wn, cx); }, move |ok, wn, cx| s(if ok { "cleared".into() } else { "cancel".into() }, wn, cx));
+        };
+        let s5 = Self::said(cx);
+        // A PIN (BD8, Settings' PIN): digits only, hidden.
+        let pin = move |_: &ClickEvent, wn: &mut Window, cx: &mut App| {
+            let s = s5.clone();
+            let f = w::Form { title: "Set a PIN".into(), ok: "Set PIN".into(),
+                fields: vec![w::FormField::pin("pin", "PIN").desc("4 to 8 digits. It opens the PC lock and ends kid mode.").required()], ..Default::default() };
+            w::form(wn, cx, f, |vals, reply, wn, cx| {
+                let v = vals.iter().find(|(k, _)| k == "pin").map(|(_, v)| v.clone()).unwrap_or_default();
+                if !(4..=8).contains(&v.len()) { reply.refused("A PIN is 4 to 8 digits", Some("pin"), cx) } else { reply.done(wn, cx) }
+            }, move |ok, wn, cx| s(if ok { "pin set".into() } else { "cancel".into() }, wn, cx));
+        };
         let at = |e: AnyElement| div().w(T::S_8 * 7.).child(e).into_any_element();
         block(title, "A name to give, a card to edit. 560 wide. A reason under its field keeps the button off; a refusal from the server lands in the same place. Enter saves from a text field.",
             div().flex().flex_col().gap(T::S_4)
                 .child(div().flex().flex_col().gap(T::S_1).child(w::field_label("Name")).child(at(w::input(&self.filled).into_any_element())))
                 .child(div().flex().flex_col().gap(T::S_1).child(w::field_label("Name")).child(at(w::invalid(w::input(&self.bad), true).into_any_element()))
                     .child(w::field_msg("g-form-bad-msg", "hold.js is already here")))
-                .child(live("Live: hold.js is refused, \"stale\" asks again, any other name is made", w::primary("g-form", "New file").on_click(new_file)))).into_any_element()
+                .child(live("Live: hold.js is refused, \"stale\" asks again, any other name is made", w::primary("g-form", "New file").on_click(new_file)))
+                .child(live("Live: a choice of two with their second lines, and a check", w::danger("g-form-clear", "Clear data").on_click(clear)))
+                .child(live("Live: a PIN, digits only and hidden; under 4 is refused", w::button("g-form-pin", "Set a PIN").on_click(pin)))).into_any_element()
     }
 
     fn whens(&self, title: &str, cx: &mut Context<Self>) -> AnyElement {
@@ -682,7 +706,7 @@ fn model_rows() -> Vec<MenuRow> {
         MenuRow::item("opus", "Opus 5.5").desc("For complex work and everyday tasks").on(true),
         MenuRow::item("sonnet", "Sonnet 5.5").desc("Fast, for most tasks"),
         MenuRow::item("haiku", "Haiku 5.5").desc("The fastest, for quick answers"),
-        MenuRow::note("A change applies from the next message."),
+        MenuRow::note_words(w::words("This chat holds ").mono("41.2k").text(" of ").mono("200k").text(" tokens. A change applies from the next message.")),
     ]
 }
 

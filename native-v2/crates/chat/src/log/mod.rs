@@ -33,11 +33,14 @@
 //! | frames | 2.16f | live frames (the Desktop area's browser, through a hook) |
 //! | suggest | 2.17 | suggestions and recaps |
 //! | agents | 2.18 | the agent dock, its list and panel |
-//! | goal | 2.19 | the goal bar, the plan panel |
+//! | goal | 2.19 | the goal card, its verdicts, the plan panel |
 //! | cards | 2.20 | a factory's result card, a widget check's screenshots |
 //! | aside | 2.21 | side questions |
 //! | resume | 2.22 | the resume picker (the launcher's chooser) |
 //! | parked | 2.23 | parked panes |
+//! | days | 8.2 | the day markers |
+//! | band | 8.2 | the recap, goal and suggestion over the log's foot |
+//! | wait | 8.2 | the wait line under the log, and where it goes |
 //! | driver | — | the log's test-driver actions and state |
 
 pub mod text;
@@ -63,6 +66,8 @@ pub mod activity;
 // The homepool card and the wait line (8.2, 8.3; N4).
 pub mod homepool;
 pub mod wait;
+pub mod days;
+pub mod band;
 
 pub use shared::{follow, Shared};
 pub use goal::{open_plan, plan_status};
@@ -119,6 +124,8 @@ pub struct LogView {
     /// The streaming tail (tail.rs): the reply's last block drawn by a view
     /// of its own while the log follows the end.
     pub(crate) tail: tail::Tail,
+    /// The wait line (its own view: a wait changing redraws it alone).
+    wait: Entity<wait::WaitLine>,
     _subs: Vec<Subscription>,
 }
 
@@ -133,13 +140,46 @@ pub(crate) struct Ui {
     pub parked: parked::View,
     pub questions: questions::View,
     pub md: md::Memo,
+    /// Steps the reader closed (the newest to-do list opens by itself).
+    pub shut: HashSet<String>,
+    /// Changes the reader asked to see whole ("Show all 1,204 lines").
+    pub diff_all: HashSet<String>,
+    /// When a running step with no time of its own was first seen (its clock).
+    pub seen_run: std::collections::HashMap<String, i64>,
+    /// The day markers (days.rs).
+    pub days: days::Days,
+    /// The band over the log's foot: its height (band.rs).
+    pub band_h: f32,
+    /// The entry the wait line brought into view, flashing (wait.rs).
+    pub flash: Option<String>,
+    pub flash_off: Option<Task<()>>,
+    /// The chat waits on something: the wait line is under the log.
+    pub waits: bool,
+    /// Claude ended with this code: the ended line under the last row.
+    pub ended: Option<i64>,
+    /// The calls whose question has its own card in the log (tools::asked).
+    pub asked: HashSet<String>,
 }
 
 impl LogView {
     pub(crate) fn new(store: Entity<ChatStore>, cx: &mut Context<Self>) -> Self {
         let list = store.read(cx).list.clone();
         let projects = crundi_shell::stores(cx).projects.clone();
+        let head = store.read(cx).head.clone();
         let subs = vec![
+            // The wait line comes or goes: the log's column takes it or lets it go.
+            // So does the ended line under the last row (activity.rs).
+            cx.observe(&head, |this: &mut Self, h, cx| {
+                let on = h.read(cx).0.waiting_on.is_some();
+                let ended = activity::ended_of(&h.read(cx).0);
+                if this.ui.ended != ended {
+                    this.ui.ended = ended;
+                    let n = this.store.read(cx).rows.len();
+                    if n > 0 { this.list.remeasure_items(n - 1..n); }
+                    cx.notify();
+                }
+                if this.ui.waits != on { this.ui.waits = on; cx.notify(); }
+            }),
             // A store change redraws the log; something new below while the
             // reader is up the log lights the jump button's dot.
             // (Once the pane watches the tail, its own observer decides: tail.rs.)
@@ -158,8 +198,13 @@ impl LogView {
         let focus = cx.focus_handle();
         let zoom = Some(store.read(cx).meta.read(cx).0.zoom);
         let seen = store.read(cx).conv.entries.len();
-        let mut v = LogView { store, list, open: Default::default(), zoom, focus, sel: None, drag: None, hits: Default::default(), mouse: Point::default(), edge: false, edge_task: None, over_link: false, range: None, laid: Default::default(), tables: Default::default(), hot: None, ui: Ui::default(), tail: Default::default(), _subs: subs };
+        let waits = head.read(cx).0.waiting_on.is_some();
+        let st2 = store.clone();
+        let wait = cx.new(|cx| wait::WaitLine::new(st2, cx));
+        let mut v = LogView { wait, store, list, open: Default::default(), zoom, focus, sel: None, drag: None, hits: Default::default(), mouse: Point::default(), edge: false, edge_task: None, over_link: false, range: None, laid: Default::default(), tables: Default::default(), hot: None, ui: Ui::default(), tail: Default::default(), _subs: subs };
         v.ui.jump.seen = seen;
+        v.ui.waits = waits;
+        v.ui.ended = activity::ended_of(&head.read(cx).0);
         parked::follow(&mut v, cx);
         v
     }
@@ -169,6 +214,13 @@ impl LogView {
 
     /// Open or close a card or a group (its head clicked): its rows measured again in this log.
     pub(crate) fn toggle(&mut self, id: &str, cx: &mut Context<Self>) {
+        // A step: the reader's choice over its own (the newest to-do list opens by itself).
+        if !id.starts_with("g:") {
+            if let Some(e) = self.store.read(cx).rows.iter().find(|r| r.id == id && r.shown.kind == "tool").map(|r| r.shown.clone()) {
+                let open = tools::is_open(self, &e, cx);
+                return tools::flip(self, id, open, cx);
+            }
+        }
         if !self.open.remove(id) { self.open.insert(id.to_string()); }
         match id.strip_prefix("g:") {
             Some(g) => { let ms = self.store.read(cx).log.groups.get(g).cloned().unwrap_or_default(); for m in ms { self.remeasure(&m, cx); } }
@@ -373,34 +425,36 @@ impl LogView {
     /// table only add the boxes they draw.
     pub(crate) fn block(&self, ix: usize, r: &Row, fs: f32) -> Div {
         let Some(b) = &r.blk else { return div() };
-        let body = T::TEXT_13 * fs;
-        let base = |c: Hsla| Look { color: c, mono: false, bold: false, link: Some(T::accent_hover()) };
+        let body = T::TX * fs;
+        let base = |c: Hsla| Look { color: c, mono: false, bold: false, link: Some(T::accent()) };
         let p0 = |look: Look| b.parts.first().map(|i| self.text(ix, 0, r, i, look)).unwrap_or_else(|| div().into_any_element());
-        let lh = relative(T::LH_CHAT);
+        let lh = relative(T::LH);
         match &b.kind {
             Kind::Para => div().text_size(body).line_height(lh).child(p0(base(T::text()))),
             Kind::Heading(lv) => div().text_size(heading_size(*lv, fs)).line_height(lh).child(p0(Look { bold: true, ..base(T::text()) })),
             // The quote's bar is its padding box's left border.
-            Kind::Quote => div().text_size(body).line_height(lh).child(div().pl(T::SP_10).border_l_2().border_color(T::border()).child(p0(base(T::text_secondary())))),
+            Kind::Quote => div().text_size(body).line_height(lh).child(div().pl(T::S_3).border_l_1().border_color(T::line_2()).child(p0(base(T::t2())))),
             Kind::Item { ordered, n, .. } => div().flex().text_size(body).line_height(lh)
                 // The marker outside the item, in the list's 20 px (the web's ul/ol padding).
                 .child(div().flex_none().w(T::MD_LIST_INDENT).flex().justify_end().pr(T::MD_MARKER_GAP * fs).text_color(T::text())
                     .child(if *ordered { SharedString::from(format!("{n}.")) } else { SharedString::from("\u{2022}") }))
-                .child(div().flex_1().min_w_0().child(p0(base(T::text())))),
-            Kind::Code => div().child(div().id(("code", ix)).w_full().flex().rounded(T::R_CONTROL).bg(T::bg_secondary()).border_1().border_color(T::border_subtle())
-                .px(T::MD_CODE_PX).py(T::MD_CODE_PY).overflow_x_scroll()
-                .child(div().flex_none().text_size(T::TEXT_12 * fs).line_height(relative(T::LH_CODE)).whitespace_nowrap()
-                    .child(p0(Look { mono: true, ..base(T::text()) })))),
-            // The rule's two lines (dark over light): one 2 px box, its top border dark.
-            Kind::Rule => div().child(div().w_full().h(px(2.)).border_t_1().border_color(T::md_rule_dark()).bg(T::md_rule())),
+                .child(div().flex_1().min_w_0().child(p0(base(T::t1())))),
+            // `.cc-assistant pre`: 8 x 12 in, radius 8, on the log's code ground (`bg0` in a panel), no edge.
+            Kind::Code => div().child(div().id(("code", ix)).w_full().flex().rounded(T::R_CTL).bg(T::bg0())
+                .px(T::S_3).py(T::S_2).overflow_x_scroll()
+                .child(div().flex_none().text_size(T::TX_META * fs).line_height(relative(T::LH)).whitespace_nowrap()
+                    .child(p0(Look { mono: true, ..base(T::t1()) })))),
+            // `.cc-assistant hr`: one 1 px `line`.
+            Kind::Rule => div().child(div().w_full().h(px(1.)).bg(T::line())),
             Kind::Table { cols, rows } => {
-                let mut t = div().w_full().flex().flex_col().rounded(T::R_CHIP).border_1().border_color(T::border()).overflow_hidden().text_size(body).line_height(lh);
+                // `.ds-md__tb`: 12.5, `line` edges, cells 8 x 4, the head 600 without a fill.
+                let mut t = div().w_full().flex().flex_col().border_1().border_color(T::line()).overflow_hidden().text_size(T::TX_DESC * fs).line_height(lh);
                 for y in 0..*rows {
-                    let mut line = div().w_full().flex().when(y > 0, |d| d.border_t_1().border_color(T::border())).when(y == 0, |d| d.bg(T::bg_secondary()));
+                    let mut line = div().w_full().flex().when(y > 0, |d| d.border_t_1().border_color(T::line()));
                     for x in 0..*cols {
                         let k = y * cols + x;
-                        let cell = b.parts.get(k).map(|i| self.text(ix, k, r, i, Look { bold: y == 0, ..base(T::text()) })).unwrap_or_else(|| div().into_any_element());
-                        line = line.child(div().flex_1().min_w_0().px(T::SP_8).py(T::SP_4).when(x > 0, |d| d.border_l_1().border_color(T::border())).child(cell));
+                        let cell = b.parts.get(k).map(|i| self.text(ix, k, r, i, Look { bold: y == 0, ..base(T::t1()) })).unwrap_or_else(|| div().into_any_element());
+                        line = line.child(div().flex_1().min_w_0().px(T::S_2).py(T::S_1).when(x > 0, |d| d.border_l_1().border_color(T::line())).child(cell));
                     }
                     t = t.child(line);
                 }
@@ -417,6 +471,11 @@ impl LogView {
         if ix + 1 == n && self.tail.act_inline {
             el = div().flex().flex_col().w_full().child(el).child(activity::row(self, cx)).into_any_element();
         }
+        // Claude itself ended: the ended line under it all.
+        if ix + 1 == n { if let Some(code) = self.ui.ended { el = div().flex().flex_col().w_full().child(el).child(activity::ended_row(code, self.fs())).into_any_element(); } }
+        // At most the column's width, centred (the web's 820 of text).
+        // (A list's row is laid out alone: an auto margin does not centre it, a flex row does.)
+        let el = div().w_full().flex().justify_center().child(div().flex_1().min_w_0().max_w(T::LOG_COL_W).child(el)).into_any_element();
         tail::mark_last(self, ix, n, el)
     }
 
@@ -426,6 +485,17 @@ impl LogView {
         if let Some(t) = self.tail.drawn.filter(|t| t.ix == ix) { return div().w_full().h(t.h).into_any_element(); }
         let Some(r) = self.store.read(cx).rows.get(ix).cloned() else { return div().into_any_element() };
         let body = self.row_el(ix, &r, window, cx);
+        let first = r.block.as_ref().is_none_or(|b| b.ix == 0);
+        // The wait line's entry, flashing once (wait.rs).
+        let body = match wait::flash_over(self, &r.id, first) {
+            Some(f) => div().relative().w_full().child(body).child(f).into_any_element(),
+            None => body,
+        };
+        // The day's marker over its first entry (days.rs).
+        let body = match days::over(self, ix, &r.id, first) {
+            Some(d) => div().flex().flex_col().w_full().child(d).child(body).into_any_element(),
+            None => body,
+        };
         // Side questions asked after this entry (2.21), under its last row.
         let asides = aside::under(self, ix, &r, window, cx);
         if asides.is_empty() { return body; }
@@ -495,38 +565,40 @@ impl LogView {
         let sn = |v: Pixels| snap(v, sf);
         let edge = sn(T::SP_16);
         let (font_size, bold, left, color, bar, rule, marker) = match &blk.kind {
-            Kind::Para => (T::TEXT_13 * fs, false, edge, T::text(), false, false, None),
-            Kind::Heading(lv) => (heading_size(*lv, fs), true, edge, T::text(), false, false, None),
-            // The bar (2 px) and the quote's 10 px before its text.
-            Kind::Quote => (T::TEXT_13 * fs, false, edge + sn(px(2.)) + sn(T::SP_10), T::text_secondary(), true, false, None),
-            Kind::Item { ordered, n, .. } => (T::TEXT_13 * fs, false, edge + sn(T::MD_LIST_INDENT), T::text(), false, false,
+            Kind::Para => (T::TX * fs, false, edge, T::t1(), false, false, None),
+            Kind::Heading(lv) => (heading_size(*lv, fs), true, edge, T::t1(), false, false, None),
+            // The bar (1 px `line_2`) and the quote's 12 px before its text.
+            Kind::Quote => (T::TX * fs, false, edge + sn(px(1.)) + sn(T::S_3), T::t2(), true, false, None),
+            Kind::Item { ordered, n, .. } => (T::TX * fs, false, edge + sn(T::MD_LIST_INDENT), T::t1(), false, false,
                 Some(if *ordered { SharedString::from(format!("{n}.")) } else { SharedString::from("\u{2022}") })),
-            Kind::Rule => (T::TEXT_13 * fs, false, edge, T::text(), false, true, None),
+            Kind::Rule => (T::TX * fs, false, edge, T::t1(), false, true, None),
             Kind::Code | Kind::Table { .. } => return None,
         };
         let text = if rule { SharedString::default() } else { r.parts.first().cloned().unwrap_or_default() };
         let sel = self.sel_in(ix, 0, text.len());
         let slot = self.laid.entry(Rc::as_ptr(&blk) as usize).or_default().clone();
         Some(BlockEl {
-            slot, blk, text, look: Look { color, mono: false, bold, link: Some(T::accent_hover()) }, sel, fs, font_size, pad, left, edge, bar, rule,
+            slot, blk, text, look: Look { color, mono: false, bold, link: Some(T::accent()) }, sel, fs, font_size, pad, left, edge, bar, rule,
             marker, marker_right: edge + sn(T::MD_LIST_INDENT) - sn(T::MD_MARKER_GAP * fs), row: ix, hits: self.hits.clone(),
             hot: self.hot.as_ref().filter(|h| h.0 == ix && h.1 == 0).map(|h| h.2.clone()), caret,
         })
     }
 
-    /// A row's space above and below: the log's 12 px over the first row;
-    /// a block of Claude's text, the margins the web's CSS gives it,
-    /// collapsed with its neighbour's (and with the entry's 10 px).
+    /// A row's space above and below: the log's 16 over the first row (its
+    /// padding, `.cc-log`); entries 12 apart (`.cc-log>*+*`); a block of
+    /// Claude's text, the margins the web's CSS gives it, collapsed with its
+    /// neighbour's (a first block's top, a last one's bottom: none, `:first-child`).
     pub(crate) fn block_margins(&self, ix: usize, r: &Row, fs: f32) -> (Pixels, Pixels) {
-        let top = if ix == 0 { T::SP_12 } else { px(0.) };
+        // (Over a day's marker at the top, the marker takes the log's 16: days.rs.)
+        let top = if ix == 0 && !self.ui.days.at.contains_key(&r.id) { T::S_4 } else { px(0.) };
         let (above, below) = match &r.block {
             Some(b) => {
-                let (t, bt) = margins(&b.kind, fs);
-                let above = match &b.prev { None => (t - 10.).max(0.), Some(p) => margins(p, fs).1.max(t) };
-                let below = if b.last { (if b.kind == Kind::Para { 0. } else { bt }).max(10.) } else { 0. };
+                let (t, _) = margins(&b.kind, fs);
+                let above = match &b.prev { None => 0., Some(p) => margins(p, fs).1.max(t) };
+                let below = if b.last { 12. } else { 0. };
                 (px(above), px(below))
             }
-            None => (px(0.), T::SP_10),
+            None => (px(0.), T::S_3),
         };
         (top + above, below)
     }
@@ -640,6 +712,7 @@ impl Render for LogView {
         self.tail.max_ix = 0;
         match self.tail.drawn { Some(t) => self.hits.borrow_mut().retain(|h| h.row == t.ix), None => self.hits.borrow_mut().clear() }
         self.range = self.ordered(cx);
+        days::sync(self, cx);
         // Layouts of blocks no longer in the store (only the cache holds them).
         if self.laid.len() > 2 * self.store.read(cx).rows.len() + 256 {
             self.laid.retain(|_, s| s.borrow().as_ref().is_none_or(|l| Rc::strong_count(&l.blk) > 1));
@@ -650,9 +723,9 @@ impl Render for LogView {
         let me = cx.entity().downgrade();
         // Where the last row ended up (tail.rs: the streaming tail may draw
         // itself only where the list puts it, at the log's foot).
-        // The floating dock's room at the end (the newest line scrolls clear of it).
-        let room = agents::room(self);
-        self.tail.dock_room = room;
+        // The band's room at the end (the newest line scrolls clear of it;
+        // the activity's own view sits on it).
+        self.tail.dock_room = band::room(self);
         // The activity row (activity.rs): its own view's room under the last
         // row, or drawn under it in the list.
         let act = self.activity(cx);
@@ -685,10 +758,10 @@ impl Render for LogView {
         let jump = prose::jump(self, cx);
         self.tail.jump_shown = jump.is_some();
         over.extend(jump.map(|e| w::layer(e).into_any_element()));
-        over.extend(agents::dock(self, window, cx).map(|e| w::layer(e).into_any_element()));
+        over.extend(band::band(self, cx).map(|e| w::layer(e).into_any_element()));
         over.extend(goal::panel(self, window, cx));
         over.extend(agents::sheet(self, window, cx));
-        let bar = goal::bar(self, cx);
+        let waits = self.ui.waits;
         let overlay = media::overlay(self, window, cx);
         prose::blink_after(self, cx);
         // The pointer leaving the log matters only while a path is lit or the
@@ -696,9 +769,9 @@ impl Render for LogView {
         let hovered = self.hot.is_some() || self.over_link || self.ui.copy.on.is_some();
         let parked = self.ui.parked.parked;
         // The log's own box: the root itself (as before the features came),
-        // or, with the goal bar under it or a parked card over it, a box of
+        // or, with the wait line under it or a parked card over it, a box of
         // its own that clips what floats over it.
-        let boxed = bar.is_some() || parked;
+        let boxed = waits || parked;
         self.tail.boxed = boxed;
         let logbox = div().id(if boxed { "log-box" } else { "log" }).relative()
             .when(self.over_link, |d| d.cursor_pointer())
@@ -720,7 +793,7 @@ impl Render for LogView {
         div().id("log").track_focus(&self.focus).relative().size_full().min_h_0().flex().flex_col().bg(T::bg())
             .on_key_down(key)
             .child(logbox)
-            .children(bar)
+            .when(waits, |d| d.child(self.wait.clone()))
             .children(overlay)
             .into_any_element()
     }

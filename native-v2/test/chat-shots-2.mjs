@@ -82,9 +82,30 @@ const chain = (...fns) => async () => { for (const f of fns) await f(); };
 // (Sent in 64 KB slices: files big enough that the rows show a share, as the web's picture does.)
 const upload = (name, kb = 8) => async () => { const p = join(files, name); writeFileSync(p, Buffer.alloc(kb * 1024, 'invented')); await ui('pick-next', p); await ui('attach-button'); await sleep(250); };
 
+// N4 (8.1, 8.2): the log's ends, a row's card, the header's counts, "…" and pops.
+const toEnd = () => chain(() => ui('log-jump'), () => sleep(500))();
+const toTop = () => chain(() => ui('log-scroll', '-1000000'), () => sleep(500))();
+const card = (id) => () => ui('tool-toggle', id);
+const head = (a) => async () => { await ui('chat-head', a); await until('its popover', (s) => s.headPop || s.log?.goal?.planOpen, 4000); };
+const panelMenu = async () => { await ui('pane-menu', PICS); await until('the menu', (s) => s.shellMenu || s.log?.menu, 4000); };
+
 // [name, how, scene, { px, small }]: as shots-states-2.mjs's rows. (The PC's
 // panes stop at 340: the web's 312-wide row is taken at 340.)
 const STATES = [
+  // N4: rows 1 to 5 and 11 to 17 of 11.2 (the log's rows, the header).
+  ['chat', null, 'chat', { small: true }], ['chat-rows', toEnd, 'chat-rows', { small: true }], ['chat-rows-top', toTop, 'chat-rows', { small: true }],
+  ['chat-thinking-live', null, 'chat-stream'], ['chat-writing', null, 'chat-writing'],
+  ['chat-edit-open', card('shot-edit'), 'chat-edits'], ['chat-write-open', card('shot-write'), 'chat-edits'], ['chat-write-long', chain(card('shot-long'), toEnd), 'chat-long'],
+  ['chat-groups', null, 'chat-groups'], ['chat-group-open', card('g:shot-g2'), 'chat-groups'], ['chat-step-failed-open', card('shot-failed'), 'chat-groups'],
+  ['chat-failed-turn', null, 'chat-failed'], ['chat-ended', null, 'chat-ended'], ['chat-days', toTop, 'chat-days'],
+  ['chat-band', null, 'band'], ['chat-goal-stopped', null, 'goal-stopped'],
+  ['wait-more', null, 'wait-more'], ['wait-task', null, 'wait-task'], ['wait-limit', null, 'wait-limit'],
+  ['head-full', null, 'head'], ['head-496', null, 'head', { px: 480 }], ['head-439', null, 'head', { px: 425 }],
+  ['chat-more', panelMenu, 'head', { small: true }],
+  ['agents-list', head('chat-agents'), 'head'], ['commands-list', head('chat-tasks'), 'head'],
+  ['agent-transcript', chain(head('chat-agents'), async () => { const r = (await state()).headPop?.rows?.[0]; if (r) await ui('agent-open', r.id, 'list'); await sleep(600); }), 'head'],
+  ['icon-picker', head('chat-icon'), 'head'], ['icon-none', chain(head('chat-icon'), () => ui('chat-icon-search', 'zebra')), 'head'],
+  ['plan-panel', head('chat-plan'), 'plan'],
   ['composer-typed', write('Put the lane map beside the list, and below it on a phone.\nLight the stalls that are open.'), 'chat'],
   ['composer-slash', write('/b'), 'chat'],
   ['composer-working', null, 'working'], ['composer-stop', () => ui('composer-stop'), 'working'],
@@ -131,6 +152,9 @@ for (const [name, how, sc, o = {}] of STATES) {
     await d.send({ cmd: 'key', text: 'Escape', mods: [] });
     await ui('later-list-close');
     await ui('sec-close');
+    await ui('chat-pop-close');
+    await ui('agent-close');
+    if (name === 'plan-panel') await ui('chat-head', 'chat-plan');
     await ui('voice-escape');
     await ui('composer-text', '');
   }

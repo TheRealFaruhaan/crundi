@@ -133,7 +133,14 @@ impl Info {
             None if snap => self.waiting_on = Some(None),
             None => {}
         }
-        if let Some(i) = str_of("icon") { self.icon = Some(i); } else if snap { self.icon = Some(String::new()); }
+        // The server's icon is { name, color } (null: none); an older one, or a test, a bare name.
+        match v.get("icon") {
+            Some(Value::String(i)) => self.icon = Some(i.clone()),
+            Some(Value::Object(o)) => self.icon = Some(o.get("name").and_then(|n| n.as_str()).unwrap_or("").to_string()),
+            Some(_) => self.icon = Some(String::new()),
+            None if snap => self.icon = Some(String::new()),
+            None => {}
+        }
         if let Some(b) = str_of("titleBy") { self.title_by = Some(b); }
         if snap {
             if let Some(st) = str_of("status") { self.status = Some(st); }
@@ -489,6 +496,9 @@ pub struct Shown {
     /// When it happened (ms since the epoch; capability `chat-times`): the
     /// day labels, a running step's clock. None from an older server.
     pub at: Option<u64>,
+    /// tool: what came of it, for the right of its row (tools::result_words;
+    /// worked out here, from the whole result, once per change of the entry).
+    pub res: Option<tools::Res>,
 }
 
 fn s(v: &Value, k: &str) -> String {
@@ -533,6 +543,7 @@ fn shown(e: &Value) -> Option<Shown> {
                 tool_use_id: s(e, "toolUseId"),
                 // A show_* call's result (its media: 2.16m), whole.
                 raw: if crate::media::is_show(&name) { json_result(e) } else { Value::Null },
+                res: tools::result_words(&name, &input, e.get("result"), e.get("isError").and_then(|v| v.as_bool()).unwrap_or(false), s(e, "status") == "running"),
                 status: s(e, "status"),
                 error: e.get("isError").and_then(|v| v.as_bool()).unwrap_or(false),
                 note: input.get("description").and_then(|d| d.as_str()).unwrap_or("").to_string(),
@@ -924,6 +935,11 @@ mod info_tests {
         // Cleared: context unknown to the server, nothing waited for, no icon, perTurnEffort unknown.
         ev(&mut c, json!({ "type": "meta", "context": null, "waitingOn": null, "icon": "", "perTurnEffort": null }));
         assert_eq!((c.info.context.clone(), c.info.waiting_on.clone(), c.info.icon.as_deref(), c.info.per_turn_effort), (Some(None), Some(None), Some(""), None));
+        // The server's own shape: { name, color }, and null for none.
+        ev(&mut c, json!({ "type": "meta", "icon": { "name": "rocket", "color": "" } }));
+        assert_eq!(c.info.icon.as_deref(), Some("rocket"));
+        ev(&mut c, json!({ "type": "meta", "icon": null }));
+        assert_eq!(c.info.icon.as_deref(), Some(""));
         // Idle: no clock; ended with a code, then without one.
         ev(&mut c, json!({ "type": "state", "state": "idle", "since": 0 }));
         assert_eq!(c.info.working_since, Some(0));

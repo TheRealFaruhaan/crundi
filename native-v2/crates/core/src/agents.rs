@@ -25,7 +25,8 @@ pub fn label(a: &Value) -> String {
 fn tokens(a: &Value) -> Option<String> {
     let n = a.pointer("/usage/total_tokens").and_then(|x| x.as_f64())?;
     if n <= 0.0 { return None; }
-    Some(if n >= 1000.0 { format!("{}k tok", (n / 1000.0).round() as u64) } else { format!("{} tok", n as u64) })
+    // The web's: "18.4k tokens", "640 tokens".
+    Some(if n >= 1000.0 { crate::resume::tokens_k(n as u64) } else { format!("{} tokens", n as u64) })
 }
 
 /// A list row's sub: type · progress / step / "running" (or "finished",
@@ -45,19 +46,9 @@ pub fn row_sub(a: &Value) -> String {
     parts.join(" · ")
 }
 
-/// The panel's sub: type · progress / step (running) or the status ("done")
-/// · "<n> tool(s)" · "<n>k tok".
-pub fn panel_sub(a: &Value) -> String {
-    let mut parts = vec![];
-    let t = st(a, "subagentType");
-    if !t.is_empty() { parts.push(t); }
-    let p = st(a, "progress"); let s = st(a, "step");
-    if running(a) && (!p.is_empty() || !s.is_empty()) { parts.push(if !p.is_empty() { p } else { s }); }
-    else { let x = st(a, "status"); parts.push(if x.is_empty() { "done".into() } else { x }); }
-    if let Some(n) = a.pointer("/usage/tool_uses").and_then(|x| x.as_u64()) { parts.push(format!("{n} tool{}", if n == 1 { "" } else { "s" })); }
-    if let Some(n) = a.pointer("/usage/total_tokens").and_then(|x| x.as_f64()).filter(|n| *n > 0.0) { parts.push(format!("{}k tok", (n / 1000.0).round() as u64)); }
-    parts.join(" · ")
-}
+/// The transcript's sub: the list row's line (the web's panel head shows
+/// the same: "Explore · Reading src/stalls.js · 18.4k tokens").
+pub fn panel_sub(a: &Value) -> String { row_sub(a) }
 
 /// The list's order: running first; then finished, newest end first; ties
 /// keep arrival order.
@@ -106,12 +97,12 @@ mod tests {
     fn words() {
         let a = json!({ "kind": "agent", "subagentType": "general-purpose", "status": "running", "progress": "Reading files", "usage": { "total_tokens": 21400, "tool_uses": 1 } });
         assert_eq!(label(&a), "general-purpose agent");
-        assert_eq!(row_sub(&a), "general-purpose · Reading files · 21k tok");
-        assert_eq!(panel_sub(&a), "general-purpose · Reading files · 1 tool · 21k tok");
+        assert_eq!(row_sub(&a), "general-purpose · Reading files · 21.4k tokens");
+        assert_eq!(panel_sub(&a), "general-purpose · Reading files · 21.4k tokens");
         let t = json!({ "kind": "task", "status": "completed", "usage": { "total_tokens": 812 } });
         assert_eq!(label(&t), "Background task");
-        assert_eq!(row_sub(&t), "finished · 812 tok");
-        assert_eq!(panel_sub(&t), "completed · 1k tok");
+        assert_eq!(row_sub(&t), "finished · 812 tokens");
+        assert_eq!(panel_sub(&t), "finished · 812 tokens");
         assert_eq!(row_sub(&json!({ "status": "failed" })), "failed");
         assert_eq!(tooltip(true, 3, 1), "3 background commands, 1 running — click to see them");
         assert_eq!(tooltip(false, 1, 0), "1 agent, all finished — click to see it");

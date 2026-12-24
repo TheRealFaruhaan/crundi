@@ -24,7 +24,7 @@ use crundi_core::head as rules;
 use crundi_shell::Projects;
 use crundi_theme::{IconName, T};
 use crundi_widgets::{self as w, HeadTagLook, MenuRow};
-use gpui::*;
+use gpui::{prelude::FluentBuilder as _, *};
 use std::{cell::Cell, collections::HashMap, rc::Rc, time::Duration};
 
 /// Where each panel's header and its Secrets key were last drawn, by the
@@ -113,6 +113,19 @@ pub fn state_word(state: &str) -> (&'static str, &'static str, bool) {
     }
 }
 
+/// The state as the header says it with what the pane waits on (the web's
+/// liveState, chatWaitState): exited first, then a wait ("Needs input" on
+/// you, "Waiting" on a background command or the usage limit, the warn dot,
+/// no timer), else `state_word`.
+pub fn shown_state(state: &str, e: &HeadExtra) -> (&'static str, &'static str, bool) {
+    if state == "exited" { return state_word(state); }
+    match &e.waiting {
+        Some((true, _)) => ("warn", "Needs input", false),
+        Some((false, _)) => ("warn", "Waiting", false),
+        None => state_word(state),
+    }
+}
+
 /// The kind's icon by its key, where the kind registered none.
 fn icon_by_key(key: &str) -> IconName {
     if key.starts_with("live:") { IconName::MessageSquare }
@@ -147,9 +160,18 @@ pub struct MoreRow { pub id: String, pub label: String, pub value: String, pub o
 /// kind's word, the plan, Secrets, the kind's buttons, Text size, Pin,
 /// Full screen), then Split right, Split down, Move left, Move right, (the
 /// place of "Open in its own window"), Rename, the kind's own rows.
+#[cfg(test)]
 pub fn menu_rows(fo: Folds, f: Frame, kind: Option<&str>, plan: Option<(&str, bool)>, secrets: Option<usize>, buttons: &[(String, String)], size: Option<String>, rename: bool, own: usize) -> Vec<MoreRow> {
+    menu_rows_top(0, fo, f, kind, plan, secrets, buttons, size, rename, own)
+}
+
+/// The same with `top` of the kind's rows first (a chat's session row), a
+/// line under them: their ids "top:<i>".
+#[allow(clippy::too_many_arguments)]
+pub fn menu_rows_top(top: usize, fo: Folds, f: Frame, kind: Option<&str>, plan: Option<(&str, bool)>, secrets: Option<usize>, buttons: &[(String, String)], size: Option<String>, rename: bool, own: usize) -> Vec<MoreRow> {
     let r = |id: &str, label: &str| MoreRow { id: id.into(), label: label.into(), value: String::new(), off: false, sep: false, desc: String::new() };
-    let mut rows = vec![];
+    let mut rows: Vec<MoreRow> = (0..top).map(|i| r(&format!("top:{i}"), "")).collect();
+    let tops = rows.len();
     // (The kind's word, folded, is not listed: the web's "…" leaves it out.)
     let _ = kind;
     if fo.tools { if let Some((st, read)) = plan { rows.push(if read { r("fold-plan", "Show the plan") } else { MoreRow { off: true, ..r("info-plan", if st == "planning" { "Planning" } else { "Plan" }) } }); } }
@@ -160,6 +182,7 @@ pub fn menu_rows(fo: Folds, f: Frame, kind: Option<&str>, plan: Option<(&str, bo
         rows.push(r("pin", "Pin size and position"));
         rows.push(r("full", if f.full { "Leave full screen" } else { "Full screen" }));
     }
+    if tops > 0 && rows.len() > tops { rows[tops].sep = true; }
     let first = rows.len();
     rows.push(r("split-right", "Split right"));
     rows.push(r("split-down", "Split down"));
@@ -233,8 +256,9 @@ fn folds_with(chat: bool, w: f32, e: &HeadExtra) -> Folds {
 impl PaneHead {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(key: String, chat: bool, zoom: bool, info: Rc<dyn Fn(&App) -> HeadInfo>, projects: Entity<Projects>, host: Host, watch: Box<dyn FnOnce(&mut Context<PaneHead>) -> Vec<Subscription>>, cx: &mut Context<Self>) -> Self {
-        let subs = watch(cx);
+        let mut subs = watch(cx);
         let kind = extra::head_of(cx, &key).map(|k| match k.each.clone() { Some(own) => own(cx.entity_id(), cx), None => k });
+        if let Some(w) = kind.as_ref().and_then(|k| k.watch.clone()) { subs.extend(w(&key, cx)); }
         // Its spot goes with it (another header of the same key keeps its own).
         cx.on_release(|this: &mut PaneHead, cx| if cx.has_global::<Spots>() { let sp = cx.global_mut::<Spots>();
             if sp.0.get(&this.key).is_some_and(|s| Rc::ptr_eq(&s.head, &this.bounds)) { sp.0.remove(&this.key); }
@@ -292,8 +316,7 @@ impl PaneHead {
         self.kind.as_ref().map(|k| k.buttons.clone()).unwrap_or_default().into_iter().chain(e.buttons.iter().cloned()).collect()
     }
 
-    /// The "…" rows as they would show now.
-    fn rows_now(&self, cx: &App) -> (Vec<MoreRow>, Vec<MenuRow>) {
+    fn rows_all(&self, cx: &App) -> (Vec<MoreRow>, Vec<MenuRow>, Vec<MenuRow>) {
         let (_, e) = self.last.clone().unwrap_or_else(|| ((self.info)(cx), self.extra(cx)));
         let fo = folds_with(self.is_chat(), self.frame.w, &e);
         let kind = kind_word(&self.key, self.kind.as_ref().and_then(|k| k.kind.as_deref()), &e.tags);
@@ -301,7 +324,8 @@ impl PaneHead {
         let buttons: Vec<(String, String)> = self.buttons(&e).iter().map(|b| (b.action.to_string(), b.tip.to_string())).collect();
         let size = self.zoom.then(|| self.size_of(cx).map(|s| format!("{} px", s.now)).unwrap_or_default());
         let own = self.kind.as_ref().and_then(|k| k.more.clone()).map(|f| f(&self.key, cx)).unwrap_or_default();
-        (menu_rows(fo, self.frame, kind.as_deref(), plan, e.secrets, &buttons, size, rename_path(&self.key).is_some(), own.len()), own)
+        let top = self.kind.as_ref().and_then(|k| k.more_top.clone()).map(|f| f(&self.key, cx)).unwrap_or_default();
+        (menu_rows_top(top.len(), fo, self.frame, kind.as_deref(), plan, e.secrets, &buttons, size, rename_path(&self.key).is_some(), own.len()), own, top)
     }
 
     /// The driver's view of the head: its kind, state, tools, folds, "…"
@@ -309,18 +333,22 @@ impl PaneHead {
     pub(crate) fn props(&self, cx: &App) -> serde_json::Value {
         let (i, e) = self.last.clone().unwrap_or_default();
         let fo = folds_with(self.is_chat(), self.frame.w, &e);
-        let (more, own) = self.rows_now(cx);
+        let (more, own, top) = self.rows_all(cx);
         let kind = kind_word(&self.key, self.kind.as_ref().and_then(|k| k.kind.as_deref()), &e.tags);
-        let (_, word, _) = state_word(&i.state);
+        let (_, word, _) = shown_state(&i.state, &e);
         let b = self.bounds.get();
         serde_json::json!({
             "kind": if fo.kind { None } else { kind },
             "state": if self.chat { Some(if fo.word { "" } else { word }) } else { None },
             "tags": e.tags.iter().filter(|t| plan_of(t).is_some()).map(|t| t.text.to_string()).collect::<Vec<_>>(),
             "secrets": e.secrets, "secretsOpen": cx.try_global::<Spots>().and_then(|sp| sp.0.get(&self.key)).is_some_and(|s| s.open.get()), "buttons": self.buttons(&e).iter().map(|b| b.action).collect::<Vec<_>>(),
-            "icon": self.kind.as_ref().and_then(|k| k.icon).is_some(),
+            "kindIcon": self.kind.as_ref().and_then(|k| k.icon).is_some(),
             "size": self.zoom, "folds": { "kind": fo.kind, "word": fo.word, "size": fo.size, "controls": fo.controls, "secrets": fo.secrets, "tools": fo.tools },
-            "more": more.iter().map(|r| { let label = r.id.strip_prefix("own:").and_then(|i| i.parse::<usize>().ok()).and_then(|i| own.get(i)).map(|o| o.label.to_string()).unwrap_or_else(|| r.label.clone());
+            "icon": e.icon, "waiting": e.waiting.as_ref().map(|w| w.1.clone()),
+            "counts": e.counts.iter().map(|c| serde_json::json!({ "action": c.action, "n": c.n, "running": c.running, "tip": c.tip.to_string(), "open": c.open })).collect::<Vec<_>>(),
+            "pc": e.pc.as_ref().map(|p| serde_json::json!({ "name": p.name.to_string(), "away": p.away, "busy": p.busy })),
+            "more": more.iter().map(|r| { let label = r.id.strip_prefix("own:").and_then(|i| i.parse::<usize>().ok()).and_then(|i| own.get(i))
+                .or_else(|| r.id.strip_prefix("top:").and_then(|i| i.parse::<usize>().ok()).and_then(|i| top.get(i))).map(|o| o.label.to_string()).unwrap_or_else(|| r.label.clone());
                 serde_json::json!({ "id": r.id, "label": label, "value": r.value, "off": r.off, "desc": r.desc }) }).collect::<Vec<_>>(),
             "mark": self.renaming.is_none() && (self.renamed.is_some() || named_by_person(self.projects.read(cx), &self.key)),
             "menu": self.more_open, "sizeMenu": self.size_open, "armed": self.armed, "renaming": self.renaming.is_some(),
@@ -376,12 +404,14 @@ impl PaneHead {
         w::Placement::Below(Bounds::new(point(x, b.top()), size(T::MENU_W, b.size.height)))
     }
 
-    /// "…": the menu of `rows_now`.
-    pub(crate) fn open_more(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let _ = window;
-        let (rows, own) = self.rows_now(cx);
+    /// The "…" menu's rows as they show now (drawn again from here after a
+    /// row that keeps it open, a chat's Stop Claude armed).
+    fn menu_now(&self, cx: &App) -> (Vec<MenuRow>, Vec<MoreRow>, Vec<String>) {
+        let (rows, own, top) = self.rows_all(cx);
         let menu: Vec<MenuRow> = rows.iter().map(|r| {
-            let base = match r.id.strip_prefix("own:").and_then(|i| i.parse::<usize>().ok()).and_then(|i| own.get(i)) {
+            let kinds = r.id.strip_prefix("own:").and_then(|i| i.parse::<usize>().ok()).and_then(|i| own.get(i))
+                .or_else(|| r.id.strip_prefix("top:").and_then(|i| i.parse::<usize>().ok()).and_then(|i| top.get(i)));
+            let base = match kinds {
                 Some(o) => o.clone(),
                 None => MenuRow::item(r.id.clone(), r.label.clone()).icon(row_icon(&r.id, self.frame)).value(r.value.clone()).desc(r.desc.clone()).off(r.off),
             };
@@ -389,24 +419,40 @@ impl PaneHead {
             let base = if r.id == "pin" { base.switch(self.frame.pinned) } else { base };
             if r.sep { base.sep() } else { base }
         }).collect();
+        let own_ids: Vec<String> = own.iter().chain(top.iter()).map(|o| o.id.clone()).collect();
+        (menu, rows, own_ids)
+    }
+
+    /// "…": the menu of `rows_now`.
+    pub(crate) fn open_more(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let _ = window;
+        let (menu, rows, own_ids) = self.menu_now(cx);
         let me = cx.entity().downgrade();
         let opener: SharedString = format!("ph-{}-more", self.key).into();
         // (Closed, unless its own menu came back meanwhile.)
         let closed = { let (me, o) = (me.clone(), opener.clone()); Rc::new(move |_: &mut Window, cx: &mut App| { let still = w::menu_opener(cx).as_ref() == Some(&o); let _ = me.update(cx, |h, cx| if h.more_open && !still { h.more_open = false; cx.notify(); }); }) as Rc<dyn Fn(&mut Window, &mut App)> };
-        let own_ids: Vec<String> = own.iter().map(|o| o.id.clone()).collect();
+        let model = { let me = me.clone(); Rc::new(move |cx: &App| me.upgrade().map(|h| h.read(cx).menu_now(cx).0).unwrap_or_default()) };
         let picked_rows = rows.clone();
-        w::open_menu(cx, self.menu_place(), menu, w::MenuOpts { opener: Some(opener.clone()), closed: Some(closed), ..Default::default() }, move |id, window, cx| {
-            let Some(h) = me.upgrade() else { return };
-            // A kind's own row: its id is the kind's.
-            let own_pick = own_ids.iter().any(|o| *o == id) && !picked_rows.iter().any(|r| r.id == id);
-            h.update(cx, |h, cx| h.more_pick(&id, own_pick, window, cx));
+        let place = self.menu_place();
+        // Opened after this update: the menu reads its rows from the model,
+        // which reads this head (read while updated, it would panic).
+        cx.defer(move |cx| {
+            let me2 = me.clone();
+            w::open_menu(cx, place, menu, w::MenuOpts { opener: Some(opener.clone()), closed: Some(closed), model: Some(model), ..Default::default() }, move |id, window, cx| {
+                let Some(h) = me2.upgrade() else { return };
+                // A kind's own row: its id is the kind's.
+                let own_pick = own_ids.iter().any(|o| *o == id) && !picked_rows.iter().any(|r| r.id == id);
+                h.update(cx, |h, cx| h.more_pick(&id, own_pick, window, cx));
+            });
+            // (A press on "…" just after its menu shut opens nothing.)
+            let open = w::menu_opener(cx).as_ref() == Some(&opener);
+            let _ = me.update(cx, |h, cx| { h.more_open = open; cx.notify(); });
         });
-        // (A press on "…" just after its menu shut opens nothing.)
-        self.more_open = w::menu_opener(cx).as_ref() == Some(&opener);
-        cx.notify();
     }
 
     fn more_pick(&mut self, id: &str, own: bool, window: &mut Window, cx: &mut Context<Self>) {
+        // What a row opens (the icon picker, a popover) stands under "…".
+        if let w::Placement::Below(b) = self.menu_place() { extra::set_anchor(cx, b); }
         if own { return self.run(id, window, cx); }
         match id {
             "fold-plan" => self.run("chat-plan", window, cx),
@@ -519,13 +565,27 @@ impl Render for PaneHead {
         let mut head = w::panel_head(id.clone(), icon, title).width(px(f.w)).fold(fo.kind, fo.controls)
             .full(f.full).armed(self.armed).pinned(f.pinned).more_open(self.more_open)
             .icon_tip("Drag to move").on_icon_down(|_, _, _| {});
+        // Its own icon at 15, in the words' colour (else the kind's).
+        if let Some(n) = e.icon.as_deref().filter(|n| crundi_theme::Ico::from_name(n).is_some()) { head = head.icon_el(w::chat_icon(n, "", 15)); }
         if let Some(k) = kind_word(&self.key, self.kind.as_ref().and_then(|k| k.kind.as_deref()), &e.tags) { head = head.kind(k); }
+        // The PC it runs on: its chip opens Bring changes back.
+        if let Some(pc) = e.pc.clone() {
+            let chip = div().id(SharedString::from(format!("{id}-pc"))).flex().flex_none().items_center().gap(T::S_1).max_w(px(170.)).overflow_hidden().rounded(T::R_CTL)
+                .text_size(T::TX_META).whitespace_nowrap().text_color(if pc.away { T::t3() } else { T::t2() })
+                .when(pc.busy, |d| d.opacity(0.6)).when(!pc.away, |d| d.hover(|d| d.text_color(T::t1()))).cursor_pointer()
+                .child(w::icon(IconName::HardDrive, px(12.))).child(div().truncate().child(pc.name.clone())).child(w::find::mark(pc.name.clone()))
+                .tooltip(w::tooltip(pc.tip.clone()))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(cx.listener(|this, _, window, cx| this.run("chat-pc", window, cx)));
+            head = head.chip(chip);
+        }
         // The pencil after a title the person gave (or just gave here).
         if self.renaming.is_none() && (self.renamed.is_some() || named_by_person(self.projects.read(cx), &self.key)) { head = head.mark(true); }
         if self.chat {
-            let (tone, word, live) = state_word(&info.state);
+            let (tone, word, live) = shown_state(&info.state, &e);
             head = head.state(tone, if fo.word { "" } else { word }).live(live);
-            if info.state == "working" { if let Some(ms) = working_since(self.projects.read(cx), &self.key) { head = head.since(ms); } }
+            if let Some((_, words)) = e.waiting.as_ref().filter(|_| info.state != "exited") { head = head.state_tip(words.clone()); }
+            else if info.state == "working" { if let Some(ms) = working_since(self.projects.read(cx), &self.key) { head = head.since(ms); } }
         }
         // The pane's own parts: in the title's place, before the tools.
         if let Some(p) = self.kind.as_ref().and_then(|k| k.parts.clone()) {
@@ -541,6 +601,21 @@ impl Render for PaneHead {
                 let pill = w::plan_pill(SharedString::from(format!("{id}-plan")), st, if st == "planning" { "Planning" } else { "Plan" }).tooltip(w::tooltip(t.tip.clone()));
                 head = head.tool(if read { pill.on_click(cx.listener(|this, _, window, cx| this.run("chat-plan", window, cx))).into_any_element() } else { pill.into_any_element() });
             }
+        }
+        // Agents, then Background commands: hidden at 0, the live dot while
+        // one runs; never folded on a desktop (the web's). Its popover opens
+        // under it (`head_anchor`).
+        for c in e.counts.iter().filter(|c| c.n > 0) {
+            let a = c.action;
+            let bid = SharedString::from(format!("{id}-count-{a}"));
+            let anchor = w::Anchor::of(SharedString::from(format!("{bid}-at")), window, cx);
+            let at = anchor.clone();
+            let b = w::icon_count_open(bid, c.icon, c.n, c.tip.clone(), true, c.open)
+                .when(c.running > 0, |b| b.child(w::status_dot("ok", true)))
+                .on_click(cx.listener(move |this, _, window, cx| { extra::set_anchor(cx, at.bounds()); this.run(a, window, cx); }));
+            head = head.tool(div().relative().flex().flex_none().items_center().child(b).child(anchor.measure()));
+        }
+        if !fo.tools {
             for b in self.buttons(&e) {
                 let a = b.action;
                 let bid = SharedString::from(format!("{id}-btn-{a}"));
