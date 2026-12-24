@@ -179,6 +179,7 @@ export async function run(T, t) {
   await T.act('browser');
   let p = await T.until('the Browser button opens the drawer with a first tab', (p) => D(p).open && D(p).tabs.length === 1 && D(p).tabs[0].network === 'client');
   const first = D(p).tabs[0].id;
+  t.check('BD1: the drawer opens at the design system\'s width (480)', Math.abs(D(p).width - 480) < 1, D(p).width);
   await T.until('the drawer is drawn: its bars and its page', (p) => ['drawer', 'drawer-tabs', 'drawer-address', 'page'].every((k) => (p.renders || {})[k] > 0), 5000);
   await T.act('go', `${PAGE.replace('http://', '')}/a`);
   // (Long: under dbus-run-session Chromium's first look for a keyring waits
@@ -190,6 +191,21 @@ export async function run(T, t) {
   // Tabs: a second, switching, the history.
   const r2 = await T.act('new-tab', `${PAGE}/b`);
   t.check('a second tab', r2.ok, r2);
+  // Its first frame comes with its load, with nothing else moving: the
+  // browser host's loop lost CEF's work (a delayed ask replaced, a call that
+  // ended on its time slice), so a new tab loaded and drew a second a step,
+  // or when something else woke the host (host.rs, Pump and next_poll).
+  {
+    let loadEnd = 0, drawn = 0;
+    for (const end = Date.now() + 60000; Date.now() < end; await t.sleep(40)) {
+      const x = D(await T.state()).tabs.find((x) => x.id === r2.id);
+      if (!loadEnd && x && !x.loading && /page \/b/.test(x.title)) loadEnd = Date.now();
+      if (!drawn && x?.frames > 0) drawn = Date.now();
+      if (loadEnd && (drawn || Date.now() - loadEnd > 3000)) break;
+    }
+    const s = T.D(await T.state()).browserHost || {};
+    t.check(`a new tab's first frame within a second of its load's end (${s.gpu?.mode || 'mode not said'})`, loadEnd > 0 && drawn > 0 && drawn - loadEnd < 1000, { lateMs: drawn ? drawn - loadEnd : 'none in 3 s', host: s.host });
+  }
   p = await T.until('the second tab is active and loads', (p) => D(p).active === r2.id && /page \/b/.test(D(p).tabs[1].title));
   t.check('each tab has its own page', panelOf(T, p, first) !== panelOf(T, p, r2.id), D(p).tabs);
   await T.act('activate', first);
@@ -241,6 +257,10 @@ export async function run(T, t) {
     // the test menu is gone when the open menu is the popover's own.)
     const m = T.D(await T.state()).menu;
     t.check('…one click closed the menu and opened the popover (the press went through)', !(m?.items || []).some((x) => x.id === 'left-open') && (m?.items || []).some((x) => x.label === 'Responsive'), m);
+    // BD4: each size at the right of its name (devMenu's value), Responsive ticked and with none.
+    const it = (m?.items || []);
+    t.check('the device menu: the sizes at the right, Responsive ticked, no title row (the web\'s)', !m?.title && it.find((x) => x.label === 'iPhone 15 Pro')?.value === '393 \u00d7 852'
+      && it.find((x) => x.label === 'Responsive')?.value === '' && it.find((x) => x.label === 'Responsive')?.on === true, it.slice(0, 4));
   }
   await T.snap('desktop', 'drawer-devices');
   await closePop(T, t, 'dev');
@@ -285,6 +305,15 @@ export async function run(T, t) {
     p = await T.until('Make the PC browser key: the key is made, its network offered', (p) => H(p).key && H(p).offered.some((n) => n.id === hid), 10000);
     await T.snap('desktop', 'drawer-homepool');
     await T.act('panel-close');
+    // BD3: the menu opens on the server's answer, each homepool network with its way out under it.
+    {
+      const p = await openPop(T, t, 'net', 'net');
+      const m = p && T.D(p).menu;
+      const row = (m?.items || []).find((x) => x.id === `hp:${hid}`);
+      t.check('the Network menu: "Homepool: Home line", its way out under it, then the settings', !m?.title && row?.label === 'Homepool: Home line'
+        && /^No exit is up/.test(row?.desc || '') && !/no exit up/.test(row?.label || '') && (m?.items || []).at(-1)?.id === 'hp-settings', m?.items);
+      await closePop(T, t, 'net');
+    }
     await T.act('pop', 'net');
     await T.act('pick', `hp:${hid}`);
     p = await T.until('a tab on the homepool network: no exit up, its badge says so', (p) => D(p).tabs.find((x) => x.id === first)?.network === `hp:${hid}` && H(p).polling && !H(p).offered.find((n) => n.id === hid)?.exit, 10000);

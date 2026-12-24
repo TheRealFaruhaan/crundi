@@ -9,14 +9,47 @@
 
 use serde_json::{json, Value};
 use std::{
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, OnceLock},
     time::{Duration, Instant},
 };
 
-/// How the server recognises this client (src/client-version.js). Not sent
-/// as "desktop" yet: that would hold the prototype to the Electron client's
-/// minimum version.
+/// The User-Agent: it stays as it was. The server knows the PC app by its
+/// tag (`client_tag`), not by this.
 pub const USER_AGENT: &str = concat!("CrundiNative/", env!("CARGO_PKG_VERSION"));
+
+/// This build's version as the server is told it: the desktop's own (shell
+/// lifecycle::version, the staged release's), set at its start; before
+/// that, the one given at build time (tools/build.sh: the root package.json's).
+static VERSION: OnceLock<String> = OnceLock::new();
+
+/// The desktop's version, once at start (`client_tag` follows it).
+pub fn set_version(v: &str) { let _ = VERSION.set(v.trim().trim_start_matches('v').to_string()); }
+
+fn version() -> String {
+    VERSION.get().cloned().unwrap_or_else(|| option_env!("CRUNDI_VERSION").unwrap_or(env!("CARGO_PKG_VERSION")).trim().trim_start_matches('v').to_string())
+}
+
+/// How the server knows this client is the PC app (src/client-version.js
+/// parseClientTag, D11): "desktop/<version>", on every request as
+/// X-Crundi-Client and on /ws and /api/voice/listen as `client=`. With it the
+/// server hands the PC Cru's messages while she is closed, says "PC app" for
+/// a turn from here, and applies its minimum version. A development build
+/// (a version starting "0.") sends none: MIN_CLIENT would turn it away.
+pub fn client_tag() -> Option<String> { tag_for(&version()) }
+
+fn tag_for(v: &str) -> Option<String> {
+    let ok = !v.is_empty() && v.len() <= 40 && !v.starts_with("0.") && v.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '+' | '-'));
+    ok.then(|| format!("desktop/{v}"))
+}
+
+/// The tag for a socket's address: "&client=desktop/1.21.10", or nothing.
+pub fn client_param() -> String { client_tag().map(|t| format!("&client={t}")).unwrap_or_default() }
+
+/// Every request says it is the PC app (`client_tag`).
+fn tagged(mut req: ureq::http::Request<ureq::SendBody>, next: ureq::middleware::MiddlewareNext) -> Result<ureq::http::Response<ureq::Body>, ureq::Error> {
+    if let Some(v) = client_tag().and_then(|t| ureq::http::HeaderValue::from_str(&t).ok()) { req.headers_mut().insert("X-Crundi-Client", v); }
+    next.handle(req)
+}
 
 #[derive(Debug)]
 pub enum ApiError {
@@ -64,6 +97,7 @@ fn agent(timeout: Option<Duration>) -> ureq::Agent {
         .http_status_as_error(false)
         .timeout_global(timeout)
         .user_agent(USER_AGENT)
+        .middleware(tagged)
         .build()
         .into()
 }
@@ -483,7 +517,7 @@ impl Api {
     pub fn ws_url(&self) -> ApiResult<String> {
         let token = self.fresh_access()?;
         let ws_base = self.0.base.replacen("https://", "wss://", 1).replacen("http://", "ws://", 1);
-        Ok(format!("{ws_base}/ws?token={token}"))
+        Ok(format!("{ws_base}/ws?token={token}{}", client_param()))
     }
 
     /// The server's event stream (/api/events): calls [on_event](name, data)
@@ -492,10 +526,10 @@ impl Api {
     pub fn events(&self, mut on_event: impl FnMut(&str, &str) -> bool) -> ApiResult<()> {
         use std::io::BufRead;
         let token = self.fresh_access()?;
-        let url = format!("{}/api/events?token={}", self.0.base, token);
+        let url = format!("{}/api/events?token={}{}", self.0.base, token, client_param());
         // No global timeout (the stream stays open), but the connect and the
         // response's head are bounded: a restarting server never holds it (T14).
-        let a: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).user_agent(USER_AGENT)
+        let a: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).user_agent(USER_AGENT).middleware(tagged)
             .timeout_connect(Some(Duration::from_secs(10))).timeout_recv_response(Some(Duration::from_secs(30))).build().into();
         let resp = a.get(&url).header("Accept", "text/event-stream").call().map_err(|e| crate::reach::net(e))?;
         let status = resp.status().as_u16();
@@ -526,6 +560,18 @@ impl Api {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_client_says_it_is_the_pc_app_but_a_development_build_does_not() {
+        use super::tag_for;
+        assert_eq!(tag_for("1.21.10").as_deref(), Some("desktop/1.21.10"));
+        assert_eq!(tag_for("1.22.0-beta.1").as_deref(), Some("desktop/1.22.0-beta.1"));
+        // A development build calls itself 0.1.0: the server's MIN_CLIENT would refuse it.
+        assert_eq!(tag_for("0.1.0"), None);
+        assert_eq!(tag_for(""), None);
+        assert_eq!(tag_for("1.2 3"), None);
+        assert_eq!(tag_for(&"9".repeat(41)), None);
+    }
+
     use super::*;
 
     /// Job K: an answer with half an emoji is read, the half as U+FFFD.

@@ -194,6 +194,9 @@ fn resumed(before: std::time::SystemTime, now: std::time::SystemTime) -> bool {
     now.duration_since(before).is_ok_and(|d| d > CHECK_EVERY + Duration::from_secs(30))
 }
 
+/// Cru closed (cru_mic::give_back): listening again now, not at the next look.
+pub fn resume() { if with(|s| s.started) { reconcile(); } }
+
 fn reconcile() {
     let listening = with(|s| s.enabled && s.profile.is_some());
     if listening && !engine::installed() && !with(|s| s.installing || !s.install_error.is_empty()) { install(); return; }
@@ -308,11 +311,15 @@ fn heard(verdict: &str, keyword: &str, score: f64, via: &str, voice: Value) {
     if verdict != "detected" { log(format!("heard {keyword} via {via}, but not the trained voice (match {score}, voice {voice})")); return; }
     log(format!("heard {keyword} (match {score}) via {via}, owner's voice {voice}"));
     with(|s| s.last_heard = Some((keyword.to_string(), Instant::now())));
-    kit::raise();
     // V7: a wake by voice is voice mode, even if Cru was last used by keyboard.
+    // Drawn first, raised beside it: listening never waits for the window (5.4 step 3).
     crate::cru::open_by_voice();
+    kit::raise();
     redraw();
 }
+
+/// For the test driver: the owner's "Hey Cru" heard (what follows a wake, from step 3 on: 5.4).
+pub fn test_heard() { heard("detected", "hey cru", 1.0, "test", Value::Null); }
 
 /// The microphone at 16 kHz mono, in blocks, until `stop` (a thread of its
 /// own holds the stream; its setup's answer comes back first).
@@ -341,11 +348,22 @@ fn mic(out: mpsc::Sender<(Vec<f32>, Vec<f32>)>, stop: Arc<AtomicBool>) -> Result
         };
         let (stream, rate, rx) = match setup() { Ok(x) => { let _ = ready_tx.send(Ok(())); x } Err(e) => { let _ = ready_tx.send(Err(e)); return; } };
         let _keep = stream;
+        // Cru can take this device as it runs (cru_mic::take_from_wake): it then
+        // goes on for her, past the worker's stop, until her socket lets it go.
+        let tap = Arc::new(std::sync::Mutex::new(crate::cru_mic::Tap::new(rate as u32)));
+        crate::cru_mic::wake_mic(tap.clone());
+        let tapped = |b: &[f32]| tap.lock().map(|mut t| (t.hear(b), t.handed())).unwrap_or((false, false));
         let (mut down, mut down_raw) = (engine::To16::new(rate), engine::To16::new(rate));
         // The input level, logged every 30 s: its loudest 100 ms and its median (dBFS).
         let (mut lv, mut acc, mut n, mut since) = (Vec::<f64>::new(), 0f64, 0usize, Instant::now());
-        while !stop.load(Ordering::Relaxed) {
+        loop {
+            let handed = tap.lock().map(|t| t.handed()).unwrap_or(false);
+            if stop.load(Ordering::Relaxed) && !handed { break; }
             while let Ok((b, braw)) = rx.try_recv() {
+                let (alive, handed) = tapped(&b);
+                if !alive { crate::cru_mic::wake_mic_ended(&tap); return; }
+                // Cru's now: the spotter hears no more of it.
+                if handed { continue; }
                 let o = down.push(&b);
                 let mut r = down_raw.push(&braw);
                 r.resize(o.len(), 0.0);
@@ -356,10 +374,13 @@ fn mic(out: mpsc::Sender<(Vec<f32>, Vec<f32>)>, stop: Arc<AtomicBool>) -> Result
                     kit::main_thread(move || log(line));
                     lv.clear(); since = Instant::now();
                 }
-                if !o.is_empty() && out.send((o, r)).is_err() { return; }
+                // The worker gone (stopped): its device closes, unless Cru took it.
+                if !o.is_empty() && out.send((o, r)).is_err() && !tap.lock().map(|t| t.handed()).unwrap_or(false) { break; }
             }
             std::thread::sleep(Duration::from_millis(20));
         }
+        // Ended: nobody can take it from here on.
+        crate::cru_mic::wake_mic_ended(&tap);
     });
     ready_rx.recv_timeout(Duration::from_secs(5)).unwrap_or_else(|_| Err("the microphone did not start".into()))
 }
