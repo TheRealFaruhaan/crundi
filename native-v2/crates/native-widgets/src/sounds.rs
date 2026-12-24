@@ -1,7 +1,7 @@
 //! The player and the rules that play by themselves (Job P), drawn in a
 //! window with no screen, their host the one in memory.
 
-use crate::host::Track;
+use crate::host::{Do, Doc, Place, Track};
 use crate::repairs::{at, click, click_part, next, press_key};
 use crate::runtime::Native;
 use crate::samples::Memory;
@@ -161,4 +161,99 @@ fn out_of_view_its_place_is_not_asked(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(asks(&native, key, cx));
 
+}
+
+// ─── What plays by itself ───
+
+fn ruled(when: Value, data: Value, store: Value) -> Rc<Memory> {
+    let sources: serde_json::Map<String, Value> = data.as_object().unwrap().keys().map(|k| (k.clone(), json!({}))).collect();
+    let mut doc = Doc::of_manifest("test/rules", &json!({ "sources": sources, "when": when, "view": { "type": "text", "text": "x" }, "state": { "a": 0 } }));
+    (doc.now, doc.utc) = (Some(1_766_145_600_000), true);
+    Memory::new(doc, data, store)
+}
+fn failing() -> Value { json!([{ "if": { "path": "demo.state", "eq": "failed" }, "do": [{ "kind": "sound", "sound": "error" }, { "kind": "run", "name": "no" }, { "kind": "speak", "text": "The build {{demo.state}} {{store.n}}" }] }]) }
+fn tell(host: &Rc<Memory>, state: &str, cx: &mut VisualTestContext) { cx.update(|_, cx| host.push("demo", json!({ "state": state }), cx)); cx.run_until_parked(); }
+/// What was asked for since.
+fn heard(host: &Rc<Memory>) -> Vec<String> { host.asked.borrow_mut().drain(..).map(|d| match d { Do::Sound { name, .. } => name.unwrap_or_default(), Do::Speak { text } => text, d => format!("{d:?}") }).collect() }
+
+#[gpui::test]
+fn a_rule_plays_as_it_turns_true_and_not_at_first(cx: &mut TestAppContext) {
+    let _g = alone();
+    init(cx);
+    let host = ruled(failing(), json!({ "demo": { "state": "failed" } }), json!({ "n": 1 }));
+    host.counts.set(true);
+    let (_, cx) = mount(&host, 360., cx);
+    assert!(heard(&host).is_empty(), "never at the first values");
+    tell(&host, "failed", cx);
+    assert!(heard(&host).is_empty(), "it was so already");
+    tell(&host, "passed", cx);
+    assert!(heard(&host).is_empty());
+    tell(&host, "failed", cx);
+    assert_eq!(heard(&host), ["error", "The build failed 1"], "and nothing but what is heard");
+    // Its words are those of the moment it turned, though more came at once.
+    tell(&host, "passed", cx);
+    cx.update(|_, cx| { host.push("demo", json!({ "state": "failed" }), cx); host.push("demo", json!({ "state": "passed" }), cx); });
+    cx.run_until_parked();
+    assert_eq!(heard(&host), ["error", "The build failed 1"]);
+}
+
+#[gpui::test]
+fn all_copies_play_a_change_once(cx: &mut TestAppContext) {
+    let _g = alone();
+    init(cx);
+    let when = json!([failing()[0].clone(), { "if": { "path": "store.n", "gt": 5 }, "do": { "kind": "sound", "sound": "chime" } }, { "if": "state.a", "do": { "kind": "sound", "sound": "tick" } }]);
+    let host = ruled(when, json!({ "demo": { "state": "passed" } }), json!({ "n": 1 }));
+    host.counts.set(true);
+    let (one, cx) = mount(&host, 360., cx);
+    let two = cx.update(|_, cx| host.mount(Place::Pop, cx));
+    tell(&host, "failed", cx);
+    assert_eq!(heard(&host).len(), 2, "one of the two");
+    // One that opens later counts as the others do.
+    tell(&host, "passed", cx);
+    let three = cx.update(|_, cx| host.mount(Place::Dock, cx));
+    tell(&host, "failed", cx);
+    assert_eq!(heard(&host).len(), 2, "one of the three, at once after the last");
+    // A key saved in one of them is one change too.
+    one.update(cx, |n, cx| n.set_key("store.n", json!(9), Box::new(|_, _| {}), cx));
+    cx.run_until_parked();
+    assert_eq!(heard(&host), ["chime"]);
+    // True, false and true again with no change between plays twice.
+    for v in [1, 0, 1] { two.update(cx, |n, cx| n.set_key("state.a", json!(v), Box::new(|_, _| {}), cx)); cx.run_until_parked(); }
+    assert_eq!(heard(&host), ["tick", "tick"]);
+    drop(three);
+}
+
+#[gpui::test]
+fn without_revisions_two_seconds_are_one_change(cx: &mut TestAppContext) {
+    let _g = alone();
+    init(cx);
+    let host = ruled(failing(), json!({ "demo": { "state": "passed" } }), json!({}));
+    let (_, cx) = mount(&host, 360., cx);
+    let _two = cx.update(|_, cx| host.mount(Place::Pop, cx));
+    tell(&host, "failed", cx);
+    assert_eq!(heard(&host).len(), 2);
+    tell(&host, "passed", cx);
+    wait(1000, cx);
+    tell(&host, "failed", cx);
+    assert!(heard(&host).is_empty());
+    tell(&host, "passed", cx);
+    wait(1500, cx);
+    tell(&host, "failed", cx);
+    assert_eq!(heard(&host).len(), 2);
+}
+
+#[gpui::test]
+fn what_comes_before_the_first_values_are_there_makes_no_sound(cx: &mut TestAppContext) {
+    let _g = alone();
+    init(cx);
+    let host = ruled(failing(), json!({ "demo": null }), json!({}));
+    host.loaded.set(false);
+    let (_, cx) = mount(&host, 360., cx);
+    tell(&host, "passed", cx);
+    tell(&host, "failed", cx);
+    host.loaded.set(true);
+    assert!(heard(&host).is_empty());
+    tell(&host, "passed", cx);
+    tell(&host, "failed", cx);
+    assert_eq!(heard(&host).len(), 2);
 }

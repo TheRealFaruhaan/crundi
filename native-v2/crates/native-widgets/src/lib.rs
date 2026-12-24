@@ -17,6 +17,7 @@
 //!   `inputs.rs` (each field's draft, check and saving), `chart/`,
 //!   `graph.rs` and `svg.rs` (marks of `draw.rs`).
 //! - `player.rs`: the `audio` row; the host plays (`Host::play`).
+//! - `when.rs`: the sound or the sentence when the data turns so.
 //! - `download.rs`: files made here (a table, a value, a chart) or the host's.
 //! - `chip.rs`: the widget's own face in the top bar.
 //!
@@ -49,6 +50,7 @@ pub mod samples;
 mod sizes;
 mod svg;
 mod table;
+mod when;
 
 pub use chip::{chip_face, ChipFace};
 pub use host::{Action, Doc, Do, Done, Export, FileRef, Host, Place, Play, Played, Player, Track, Upload, UploadId};

@@ -41,6 +41,11 @@ pub struct Memory {
     uploads: Cell<u64>,
     /// How long a save takes to be answered, in ms.
     pub delay: Cell<u64>,
+    /// The sources' revisions: none until `counts` is set.
+    pub counts: Cell<bool>,
+    revs: RefCell<std::collections::HashMap<String, u64>>,
+    /// Its first values were told.
+    pub loaded: Cell<bool>,
     /// What was played, and what plays now.
     pub played: RefCell<Vec<Track>>,
     playing: Slot,
@@ -48,7 +53,7 @@ pub struct Memory {
 
 impl Memory {
     pub fn new(doc: Doc, data: Value, store: Value) -> Rc<Memory> {
-        Rc::new(Memory { doc: Rc::new(doc), data: RefCell::new(data), store: RefCell::new(store), copies: RefCell::default(), asked: RefCell::default(), fail: RefCell::default(), keeps_failing: Cell::new(false), uploads: Cell::new(0), delay: Cell::new(0), played: RefCell::default(), playing: Slot::default() })
+        Rc::new(Memory { doc: Rc::new(doc), data: RefCell::new(data), store: RefCell::new(store), copies: RefCell::default(), asked: RefCell::default(), fail: RefCell::default(), keeps_failing: Cell::new(false), uploads: Cell::new(0), delay: Cell::new(0), counts: Cell::new(false), revs: RefCell::default(), loaded: Cell::new(true), played: RefCell::default(), playing: Slot::default() })
     }
     /// A sample's, at its own time in UTC.
     pub fn sample(name: &str, sample: &Value) -> Rc<Memory> {
@@ -66,6 +71,7 @@ impl Memory {
     /// A source's new value, told to every copy.
     pub fn push(&self, source: &str, v: Value, cx: &mut App) {
         self.data.borrow_mut()[source] = v;
+        *self.revs.borrow_mut().entry(source.into()).or_default() += 1;
         for c in self.copies.borrow().iter() { c.update(cx, |n, cx| n.data_changed(source, cx)).ok(); }
     }
     /// A key saved by somebody else, told to every copy.
@@ -88,6 +94,8 @@ impl Host for Memory {
         if source == "store" { return Some(Rc::new(self.store.borrow().clone())); }
         self.data.borrow().get(source).cloned().map(Rc::new)
     }
+    fn rev(&self, source: &str) -> Option<u64> { self.counts.get().then(|| self.revs.borrow().get(source).copied().unwrap_or(0)) }
+    fn loaded(&self) -> bool { self.loaded.get() }
     fn store_set(&self, key: &str, v: Value, done: Done, cx: &mut App) {
         let done: Done = match self.delay.get() {
             0 => done,

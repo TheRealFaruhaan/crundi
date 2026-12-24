@@ -80,6 +80,8 @@ pub struct Native {
     /// The component that draws a component (a table its cells' own), else itself.
     owner: Vec<NodeId>,
     pub(crate) world: Rc<World>,
+    /// What it does by itself (`when`).
+    pub(crate) rules: crate::when::Rules,
     recs: HashMap<SharedString, Rec>,
     subs: Subs,
     pub(crate) acts: Shared,
@@ -139,10 +141,11 @@ impl Native {
         let world = world_of(&*host, &doc);
         cx.new(|cx| {
             let mut n = Native {
-                host, doc, place, view: Rc::new(view), tracker, owner, world: Rc::new(world), recs: HashMap::new(), subs: Rc::default(), acts: Rc::new(RefCell::new(Acts::default())), ids, forms: HashMap::new(), stand: Stand::Drawn, count: 0,
+                rules: crate::when::Rules::read(&doc.when), host, doc, place, view: Rc::new(view), tracker, owner, world: Rc::new(world), recs: HashMap::new(), subs: Rc::default(), acts: Rc::new(RefCell::new(Acts::default())), ids, forms: HashMap::new(), stand: Stand::Drawn, count: 0,
                 boxes: HashMap::new(), plan: vec![], own_next: None, timer: None, seen: true, base: 0., wide: Rc::default(), high: Rc::default(),
             };
             n.replan(cx);
+            n.look_at_rules(cx);
             cx.on_release(|n: &mut Native, cx| n.gone(cx)).detach();
             n
         })
@@ -208,6 +211,7 @@ impl Native {
         let marked: HashSet<NodeId> = self.tracker.marked(changed).into_iter().map(|i| self.owner[i]).collect();
         for r in self.recs.values_mut() { if marked.contains(&r.node) { r.stale = true; } }
         self.replan(cx);
+        self.look_at_rules(cx);
     }
 
     /// The time went on: what says "3 minutes ago" says it anew.
@@ -217,6 +221,7 @@ impl Native {
         Rc::make_mut(&mut self.world).now = now;
         for r in self.recs.values_mut() { if r.next.is_some_and(|n| n <= now) { r.stale = true; } }
         self.replan(cx);
+        self.look_at_rules(cx);
     }
 
     /// Go through the view as it stands: what is marked or new is worked

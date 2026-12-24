@@ -197,6 +197,14 @@ pub trait Host: 'static {
     /// "store" is everything saved ({ key: value }), and "error.<source>" the
     /// words of a source that failed.
     fn data(&self, source: &str) -> Option<Rc<Value>>;
+    /// A source's revision, already the new one when its copies are told of
+    /// a value: by it one change is known in every copy (`when.rs`). None:
+    /// it has none.
+    fn rev(&self, _source: &str) -> Option<u64> { None }
+    /// Whether the copies have been told the widget's first values. One that
+    /// is drawn before they are here answers false until then: what comes
+    /// meanwhile makes no sound.
+    fn loaded(&self) -> bool { true }
     /// Save a key. The copies are told with `store_changed`.
     fn store_set(&self, key: &str, v: Value, done: Done, cx: &mut App);
     fn act(&self, a: Action, cx: &mut App);
