@@ -1425,7 +1425,8 @@
       };
       drawT('');
       if (!rows.length) el('div', 'mm-side__none', p.body, 'No other idea to put it under');
-      p.show();
+      // Ready to type where there is a mouse; on touch the keyboard would cover the list.
+      p.show(touchy() ? null : fq.querySelector('input'));
     }
     function openLink(id) {
       var n = find(id); if (!n) return;
