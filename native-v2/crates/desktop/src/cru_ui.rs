@@ -837,8 +837,7 @@ impl CruScreen {
                 let mbox = w::message_box(i, 1.).appearance(false).bg(gpui::transparent_black()).border_0().rounded_none().p_0().on_paste(paste_files);
                 let (fx, fy) = (gpui_component::Size::Medium.input_px(), gpui_component::Size::Medium.input_py());
                 // (At the right also the 10 the kit's text keeps clear of its edge, so it wraps where the web's does.)
-                // (.crv-type: 13 at 1.5, as the web's; the kit takes its line height from the text style.)
-                div().flex_1().min_w_0().ml(-fx).mr(-fx - T::TEXTAREA_WRAP_ROOM).my(-fy).line_height(relative(T::LH)).child(w::text_box(&fh, mbox, window, cx))
+                div().flex_1().min_w_0().ml(-fx).mr(-fx - T::TEXTAREA_WRAP_ROOM).my(-fy).child(w::text_box(&fh, mbox, window, cx))
             });
             div().id("cru-bar").flex().flex_none().w_full().items_center().gap(T::S_2).pt(T::S_2).px(T::S_3).pb(T::S_4)
                 .child(w::layer(div().flex().flex_none().items_center().gap(T::S_1).child(voice).child(att_btn)))
