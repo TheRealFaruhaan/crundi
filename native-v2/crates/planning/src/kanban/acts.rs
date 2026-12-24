@@ -95,7 +95,28 @@ pub(crate) fn commit(st: &Entity<KStore>, todo: bool, text: String, keep: bool, 
     refresh(st, cx);
     if text.is_empty() || target.is_empty() { return; }
     let body = if todo { json!({ "action": "addTodo", "taskId": target, "text": text }) } else { json!({ "action": "addTask", "title": text, "status": target }) };
-    post(st, cx, body);
+    let (st2, win) = (st.clone(), window.window_handle());
+    send(st, cx, body, move |r, cx| {
+        say(&r, cx);
+        if let Went::Not(_) = r { win.update(cx, |_, window, cx| back_on_line(&st2, todo, target, text, window, cx)).ok(); }
+        load_store(&st2, cx);
+    });
+}
+
+/// Words the server refused, back on their line (opened again when leaving it
+/// had closed it), unless something else is being typed there by now.
+fn back_on_line(st: &Entity<KStore>, todo: bool, target: String, text: String, window: &mut Window, cx: &mut App) {
+    let i = line(st, todo, window, cx);
+    if !i.read(cx).value().is_empty() { return; }
+    let free = with(st, cx, |k| {
+        let at = if todo { &mut k.adding_todo } else { &mut k.adding_task };
+        let free = at.as_ref().is_none_or(|a| *a == target);
+        if free { *at = Some(target); }
+        free
+    });
+    if !free { return; }
+    i.update(cx, |s, cx| s.set_value(text, window, cx));
+    refresh(st, cx);
 }
 
 /// Escape on the line: dropped, closed.
