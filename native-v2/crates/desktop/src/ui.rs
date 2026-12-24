@@ -387,8 +387,8 @@ impl Render for AddressBar {
             .child(div().flex_1().min_w_0().child(w::input(&self.address)))
             .when(logins > 0, |d| d.child(w::icon_button("pw-lock", IconName::Lock, if logins == 1 { "A saved login for this site".to_string() } else { format!("{logins} saved logins for this site") })
                 .on_click(|_, _, _| passwords::site_menu())))
-            .child(spot("net", w::pick_menu_toned("net", IconName::Network, c.net_tip.clone(), "This tab’s network", net_tone, !c.has, || pick_items("net"), |id, _, _| pick("net", id), |on, _, _| popped("net", on))))
-            .child(spot("device", w::pick_menu_toned("device", IconName::Smartphone, c.dev_tip.clone(), "Device size", c.dev_on.then(T::accent), !c.has, || pick_items("dev"), |id, _, _| pick("dev", id), |on, _, _| popped("device", on))))
+            .child(spot("net", bar_menu("net", IconName::Network, c.net_tip.clone().into(), net_tone, !c.has, window, cx)))
+            .child(spot("device", bar_menu("device", IconName::Smartphone, c.dev_tip.clone().into(), c.dev_on.then(T::accent), !c.has, window, cx)))
             .child(w::disabled(w::icon_toggle("annotate", IconName::MessageSquare, "Annotate the page", c.annotating), !c.has).on_click(|_, _, _| { let on = !drawer::with(|d| d.annotating); drawer::annotate(on); }))
             .child(w::disabled(w::icon_button("devtools", IconName::Terminal, "DevTools"), !c.has).on_click(|_, _, _| browser::defer(|| if let Some(i) = drawer::active_tab().and_then(|t| t.panel) { browser::devtools(i); })));
         let root = div().relative().w_full().flex().flex_col().child(bar)
@@ -547,6 +547,70 @@ impl Render for SuggestList {
     }
 }
 
+/// The Network and Device buttons (BD3, BD4; renderBar's .brd-netbtn and
+/// .brd-devbtn): the icon in the tab's tone, off with no tab, drawn open
+/// while its menu shows. The one menu opens under the button's right edge
+/// (netMenu, devMenu: align end), its rows from the drawer (`bar_rows`) as
+/// a model, so an answer that comes while it is open shows in it. The
+/// Network menu opens once the server has said where each network goes out,
+/// and only if the same tab is still the active one.
+fn bar_menu(id: &'static str, icon: IconName, tip: SharedString, tone: Option<Hsla>, off: bool, window: &mut Window, cx: &mut App) -> Div {
+    let anchor = w::Anchor::of(ElementId::from((SharedString::from(format!("{id}:anchor")), 0usize)), window, cx);
+    let mut b = w::disabled(w::icon_button(id, icon, tip), off);
+    if w::menu_opener(cx).as_ref().is_some_and(|o| o.as_ref() == id) { b = w::look(b, w::Kind::Open); }
+    if let Some(c) = tone { b = b.text_color(c).border_color(c); }
+    let a = anchor.clone();
+    let b = b.on_click(move |e, _, cx| {
+        // A press on the button while its menu was open only closed it (the menu's opener rule).
+        if BAR_SHUT.with(|s| s.get()).is_some_and(|(o, at)| o == id && at.elapsed() < std::time::Duration::from_millis(300)) { return; }
+        let (a, keyboard) = (a.clone(), e.is_keyboard());
+        if id != "net" { return open_bar_menu(id, a.bounds(), keyboard, cx); }
+        let tab = drawer::active_tab().map(|t| t.id);
+        crate::hpdrawer::refresh_then(move |cx| {
+            if drawer::with(|d| d.open) && drawer::active_tab().map(|t| t.id) == tab { open_bar_menu(id, a.bounds(), keyboard, cx); }
+        });
+    });
+    div().relative().flex_none().child(b).child(anchor.measure())
+}
+
+thread_local! {
+    /// The bar menu that closed last, and when.
+    static BAR_SHUT: std::cell::Cell<Option<(&'static str, std::time::Instant)>> = const { std::cell::Cell::new(None) };
+}
+
+fn open_bar_menu(id: &'static str, at: Bounds<Pixels>, keyboard: bool, cx: &mut App) {
+    let which = if id == "device" { "dev" } else { id };
+    let model: std::rc::Rc<dyn Fn(&App) -> Vec<w::MenuRow>> = std::rc::Rc::new(move |_| bar_rows(which));
+    let closed = std::rc::Rc::new(move |_: &mut Window, _: &mut App| { BAR_SHUT.with(|s| s.set(Some((id, std::time::Instant::now())))); popped(id, false); });
+    w::open_menu(cx, w::Placement::BelowEnd(at), vec![], w::MenuOpts { keyboard, opener: Some(id.into()), closed: Some(closed), model: Some(model), ..Default::default() },
+        move |pid, _, _| pick(which, &pid));
+    popped(id, true);
+}
+
+/// A bar menu's rows in the one menu's terms: each row with its second line
+/// (a network's way out) and its value at the right (a size), ticked, and a
+/// line before a row that follows an empty group. No title row: the web's
+/// names the menu for a screen reader only (menuAt's label).
+pub(crate) fn bar_rows(which: &str) -> Vec<w::MenuRow> {
+    let (_, items) = drawer::pop_items(which);
+    let mut rows = vec![];
+    let mut sep = false;
+    for p in items {
+        match p.kind {
+            "group" if p.label.is_empty() => sep = true,
+            "group" => { rows.push(w::MenuRow::group(p.label)); sep = false; }
+            "note" => { rows.push(w::MenuRow::note(p.label)); sep = false; }
+            _ => {
+                let mut r = w::MenuRow::item(p.id, p.label).on(p.on).desc(p.desc).value(p.value);
+                r.icon = p.icon;
+                if std::mem::take(&mut sep) { r = r.sep(); }
+                rows.push(r);
+            }
+        }
+    }
+    rows
+}
+
 /// A popover's rows as the widgets crate's pick menu takes them (made when it opens).
 fn pick_items(which: &str) -> Vec<w::PickItem> {
     drawer::pop_items(which).1.into_iter().map(|p| w::PickItem { id: p.id, label: p.label.into(), kind: p.kind, on: p.on, icon: p.icon }).collect()
@@ -565,7 +629,6 @@ fn popped(which: &'static str, open: bool) {
     let which = if which == "device" { "dev" } else { which };
     drawer::with(|d| if open { d.pop = which.to_string() } else if d.pop == which { d.pop.clear() });
     if open && which == "chat" { drawer::fill_chats(); }
-    if open && which == "net" { crate::hp_refresh(); }
 }
 
 /// A control whose place the driver reports (`spots` in the drawer's

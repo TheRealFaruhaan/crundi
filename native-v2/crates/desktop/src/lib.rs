@@ -57,6 +57,7 @@ mod pointer;
 mod pwstore;
 mod rpa;
 pub mod rules;
+mod sizes;
 mod tray;
 pub mod updater;
 mod ui;
@@ -278,7 +279,7 @@ pub fn init_window(shell: &Entity<crundi_shell::Shell>, window: &mut Window, cx:
         if LAST_TAB.with(|t| t.replace(tab.clone())) == "settings" && tab != "settings" { wake::left_settings(); }
         let w = f32::from(nav.read(cx).drawer_w);
         if (drawer::with(|d| d.width) - w).abs() < 0.5 { return; }
-        drawer::with(|d| d.width = w);
+        drawer::with(|d| { d.width = w; d.width_chosen = true; });
         WIDTH_SEQ.with(|s| s.set(s.get() + 1));
         let seq = WIDTH_SEQ.with(|s| s.get());
         web::later(Duration::from_millis(500), move || if WIDTH_SEQ.with(|s| s.get()) == seq { drawer::persist(); });
