@@ -57,6 +57,9 @@ pub struct MenuRow {
     pub key: SharedString,
     /// Ticked (a select's choice, a checked item).
     pub on: bool,
+    /// The current one of a list, lit without a tick (the web's radio row in
+    /// a shell menu: `.ds-mi[aria-checked]` is bg3; its rows have no tick).
+    pub current: bool,
     pub danger: bool,
     /// Unavailable: drawn `t3`, reachable by key, not pickable.
     pub off: bool,
@@ -92,6 +95,7 @@ impl MenuRow {
     pub fn value(mut self, v: impl Into<SharedString>) -> Self { self.value = v.into(); self }
     pub fn key(mut self, k: impl Into<SharedString>) -> Self { self.key = k.into(); self }
     pub fn on(mut self, on: bool) -> Self { self.on = on; self }
+    pub fn current(mut self, c: bool) -> Self { self.current = c; self }
     pub fn danger(mut self) -> Self { self.danger = true; self }
     pub fn off(mut self, off: bool) -> Self { self.off = off; self }
     pub fn armed(mut self, a: bool) -> Self { self.armed = a; self }
@@ -274,7 +278,7 @@ fn item(i: usize, r: &MenuRow, ticks: bool, hi: bool, ring: bool, live: bool) ->
     div().id(("ask-menu", i)).flex().flex_none().items_start().gap(px(10.)).p(T::S_2).rounded(T::R_ITEM)
         .text_size(T::TX).line_height(relative(1.5)).text_color(fg)
         .when(r.armed, |d| d.bg(T::bad_dim()))
-        .when(!r.armed && !off && (r.on || hi), |d| d.bg(T::bg3()))
+        .when(!r.armed && !off && (r.on || r.current || hi), |d| d.bg(T::bg3()))
         // The ring inside the item, only after a key (DS: a menu item under
         // keyboard focus shows bg3 and the ring inside it).
         .when(hi && ring, |d| d.border_2().border_color(T::accent()).p(T::S_2 - px(2.)))

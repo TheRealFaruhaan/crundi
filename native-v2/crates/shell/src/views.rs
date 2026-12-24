@@ -200,6 +200,13 @@ impl Global for ShellHandle {}
 pub fn shell(cx: &App) -> Option<Entity<Shell>> { cx.try_global::<ShellHandle>().and_then(|h| h.0.upgrade()) }
 
 /// More's menu, as a press on More opens it (the driver's "tab-more").
+/// The switcher as a press on `Project ▾` opens it: under the button, the button open (the driver).
+pub(crate) fn open_switcher(cx: &mut App) {
+    let Some(sh) = shell(cx) else { return };
+    let bar = sh.read(cx).top.bar.clone();
+    bar.update(cx, |b, cx| b.press_switcher(cx));
+}
+
 pub(crate) fn open_more(cx: &mut App) {
     let Some(sh) = shell(cx) else { return };
     let bar = sh.read(cx).bar.clone();
@@ -345,6 +352,8 @@ pub fn driver_state(stores: &Stores, cx: &App) -> Value {
         "tabsFold": crate::tabs::fold_props(),
         // The top bar's fold by fit (8.1): its step, what it needs and has.
         "topFit": cx.try_global::<crate::top::TopFitH>().map(|h| h.0.read(cx).props()),
+        // Icon… open: its step, the source line, busy, the error (null when closed).
+        "iconDlg": crate::icon_dlg::driver_state(cx),
         // An open context menu (the project's, the switcher, More).
         "shellMenu": w::menu_props(cx),
         "tgBadge": tg_badge(&u.tg).map(|t| t.0),

@@ -250,6 +250,25 @@ const i0 = await state(); await sleep(2000); const i1 = await state();
 const SHELL_VIEWS = ['top-bar', 'meters', 'top-right', 'conn-badge', 'reconn-line', 'sidebar', 'project-bar', 'sign-in'];
 const changed = SHELL_VIEWS.filter((k) => (i1.renders?.[k] ?? 0) !== (i0.renders?.[k] ?? 0));
 ok('idle: no view of the shell redraws', changed.length === 0, changed);
+// The usage history and Icon… open: nothing of theirs draws but with the ground under them. (An empty
+// workbench's launcher is live, UI Mode's drift, the owner's call: each of its frames draws the window's
+// uncached views again, a modal's body with them; they draw no frame of their own.)
+const moved = (a, b, k) => (b.renders?.[k] ?? 0) - (a.renders?.[k] ?? 0);
+await ui('usage-open');
+await until('the usage history open', (s) => s.usageHistory?.open, 5000);
+await sleep(1200);
+const u0 = await state(); await sleep(3000); const u1 = await state();
+ok('idle: the open usage history draws only with the ground', moved(u0, u1, 'usage-history') <= moved(u0, u1, 'workbench'), [moved(u0, u1, 'usage-history'), moved(u0, u1, 'workbench')]);
+ok('idle: its chart, a cached leaf, draws nothing', moved(u0, u1, 'usage-chart') === 0 && moved(u0, u1, 'meters') === 0, [moved(u0, u1, 'usage-chart'), moved(u0, u1, 'meters')]);
+await ui('usage-close');
+await until('the usage history closed', (s) => !s.usageHistory?.open, 3000);
+await ui('icon-open', 'demo');
+await until('Icon… open', (s) => s.iconDlg?.step === 'now', 5000);
+await sleep(800);
+const c0 = await state(); await sleep(2000); const c1 = await state();
+ok('idle: Icon… draws only with the ground', moved(c0, c1, 'icon-dialog') <= moved(c0, c1, 'workbench'), [moved(c0, c1, 'icon-dialog'), moved(c0, c1, 'workbench')]);
+await ui('icon-close');
+await sleep(300);
 
 // ─── The sidebar ───
 // The names list (the web's crundi_rail_names; none kept is the rail alone).

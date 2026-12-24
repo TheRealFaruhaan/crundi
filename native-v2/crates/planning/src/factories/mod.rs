@@ -111,6 +111,8 @@ pub struct F {
     pub chat_name: String,
     /// The transcripts' live chats on show (view.rs ChatView).
     pub chats: Vec<view::ChatView>,
+    /// The event stream's active runs, every project's (the panel opens a new project's at once from them).
+    state_runs: Vec<Value>,
     /// What the events of the last moments ask to read again, once.
     due: Due,
     due_on: bool,
@@ -301,6 +303,8 @@ pub fn tab(_: &Stores, window: &mut Window, cx: &mut App) -> AnyView {
 /// At start: the tab's badge, the panel's pane kind.
 pub fn init(cx: &mut App) {
     crundi_shell::session::add_keeper(cx, keeper());
+    let away = crundi_shell::keep::Kept::new(cx);
+    cx.set_global(Away(away));
     let badge = store::handles(cx).shown.badge;
     let b2 = badge.clone();
     crundi_shell::register_tab_badge(cx, "factories", &badge, move |_, cx| { let b = b2.read(cx).get().to_string(); (!b.is_empty()).then(|| w::tab_count(b).into_any_element()) });
@@ -372,9 +376,56 @@ pub fn on_signed_out(_: &Stores, cx: &mut App) {
 }
 
 pub fn on_project(_: &Stores, alias: &str, cx: &mut App) {
-    let changed = with(cx, |s| s.panel.project != alias.to_lowercase());
-    if changed && panel_visible(cx) { panel_load(cx); }
+    let p = alias.to_lowercase();
+    let old = with(cx, |s| s.panel.project.clone());
+    if old == p { return; }
+    swap_panel(&old, &p, cx);
+    if panel_visible(cx) { panel_shown(cx); }
 }
+
+/// What the panel held of each project left (redesign-8-2.md 7.5): its lists and the run view it showed,
+/// put away at the switch with no timer of its own, taken back when the project is opened again, and
+/// gone when the project is let go (shell keep).
+struct Away(crundi_shell::keep::Kept<(Panel, Option<Entity<store::RunStore>>)>);
+impl Global for Away {}
+
+/// The switch, before any request: the panel of the project left put away, the new one's taken back
+/// (its run view as it was: no "loading"); with none kept, the run the state names for it is opened at
+/// once, its lists asked for after it (panel_load); with no run going, the run view is closed.
+fn swap_panel(old: &str, p: &str, cx: &mut App) {
+    let (gn, earlier_open) = with(cx, |s| (s.panel.gn + 1, s.panel.earlier_open));
+    // (The tab's viewer is the same run view: only the panel's is put away.)
+    let ours = view::is_panel(cx);
+    let away = cx.try_global::<Away>().map(|a| a.0.clone());
+    if let (false, Some(a)) = (old.is_empty(), away.as_ref()) {
+        let run = ours.then(|| { let r = store::handles(cx).run; r.update(cx, |r, _| r.v.stop_timers()); r });
+        let panel = with(cx, |s| std::mem::take(&mut s.panel));
+        a.put(old, (panel, run));
+    }
+    match away.and_then(|a| a.take(p)) {
+        Some((mut panel, run)) => {
+            // A request out when it was put away was answered to nobody: none is out now.
+            (panel.gn, panel.out, panel.again) = (gn, false, false);
+            with(cx, |s| s.panel = panel);
+            match run {
+                Some(r) if ours || !view::is_open(cx) => view::put_back(r, cx),
+                _ => if ours { view::reset(cx) },
+            }
+        }
+        None => {
+            with(cx, |s| s.panel = Panel { project: p.to_string(), gn, earlier_open, state: if p.is_empty() { "none" } else { "loading" }.into(), ..Default::default() });
+            if ours { view::reset(cx); }
+            let run = with(cx, |s| s.state_runs.iter().find(|r| s_of(r, "project") == p).map(|r| s_of(r, "id"))).filter(|id| !id.is_empty());
+            if let Some(id) = run.filter(|_| panel_visible(cx)) {
+                with(cx, |s| { s.panel.active = Some(id.clone()); s.panel.state = "live".into(); });
+                view::open(&id, true, cx);
+            }
+        }
+    }
+    publish(cx);
+}
+
+fn s_of(v: &Value, k: &str) -> String { s(v, k).to_lowercase() }
 
 pub fn on_tab(tab: &str, cx: &mut App) {
     with(cx, |s| s.cur_tab = tab.to_string());
@@ -399,7 +450,7 @@ pub fn on_batch(_: &Stores, batch: &[Event], cx: &mut App) {
             Event::State(v) => {
                 if let Some(list) = v.get("factoryRuns").and_then(|x| x.as_array()) {
                     let badge = model::badge(list);
-                    let changed = with(cx, |s| { let c = s.badge != badge; s.badge = badge; c });
+                    let changed = with(cx, |s| { s.state_runs = list.clone(); let c = s.badge != badge; s.badge = badge; c });
                     if changed { publish(cx); }
                 }
             }

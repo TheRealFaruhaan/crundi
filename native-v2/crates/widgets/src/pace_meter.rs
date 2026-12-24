@@ -53,13 +53,19 @@ fn track(m: &Pace, compact: bool) -> Div {
 /// One meter (`.ds-meter`): its label, the track, the figure, the pace word
 /// (the over colour when ahead) and, with `show_reset`, the time to reset.
 /// `empty`: no sample, so no figure and no word (unknown is not 0%).
-pub fn pace_meter(label: impl Into<SharedString>, m: &Pace, empty: bool, show_reset: bool) -> Div {
+pub fn pace_meter(label: impl Into<SharedString>, m: &Pace, empty: bool, show_reset: bool) -> Div { meter_of(label.into(), None, m, empty, show_reset) }
+
+/// One meter of a list whose tracks start in one line (the usage history's,
+/// `.shl-um`): its label `label_w` wide, no time to reset beside it.
+pub fn pace_meter_in(label: impl Into<SharedString>, label_w: Pixels, m: &Pace, empty: bool) -> Div { meter_of(label.into(), Some(label_w), m, empty, false) }
+
+fn meter_of(label: SharedString, label_w: Option<Pixels>, m: &Pace, empty: bool, show_reset: bool) -> Div {
     let over = m.over_mix.map(over_colour).unwrap_or(T::pace_amber());
     let word: SharedString = if empty { SharedString::default() } else { m.word.clone().into() };
     div().flex().flex_none().items_center().gap(T::S_2).whitespace_nowrap()
-        .child(div().text_color(T::t3()).child(label.into()))
+        .child(div().text_color(T::t3()).when_some(label_w, |d, w| d.flex_none().w(w)).child(label))
         .child(meter_track(m))
-        .child(div().min_w(T::METER_V_W).font_family(T::MONO_DS).text_color(T::t1())
+        .child(div().min_w(T::METER_V_W).font_family(T::MONO_DS).text_size(T::TX_META).text_color(T::t1())
             .child(if empty { SharedString::default() } else { format!("{}%", crundi_core::pace::round_half_up(m.used)).into() }))
         .when(!word.is_empty(), |d| d.child(div().text_color(if m.ahead { over } else { T::t3() }).child(word)))
         .when(show_reset && !m.reset.is_empty(), |d| d.child(div().font_family(T::MONO_DS).text_color(T::t3()).child(m.reset.clone())))

@@ -205,11 +205,26 @@ pub fn on_batch(_: &Stores, batch: &[Event], cx: &mut App) {
     if again && visible(cx) { load(cx); }
 }
 
+/// Each project's last board, while it is kept (redesign-8-2.md 7.4): a switch back draws it at once,
+/// and the board read again replaces it.
+struct KeptBoards(crundi_shell::keep::Kept<(Value, HashMap<String, Vec<Value>>, HashMap<String, Vec<Value>>)>);
+impl Global for KeptBoards {}
+
 pub fn on_project(_: &Stores, alias: &str, cx: &mut App) {
+    if cx.try_global::<KeptBoards>().is_none() { let k = crundi_shell::keep::Kept::new(cx); cx.set_global(KeptBoards(k)); }
+    let kept = cx.global::<KeptBoards>().0.clone();
     let changed = with(cx, |k| {
         let c = k.project != alias;
+        if c {
+            // The board left is put away (as it was shown: the trash's is not), the new one's taken back.
+            if let (Some(b), true, false) = (k.board.take(), k.state == "ok", k.project.is_empty() || k.view == "trash") { kept.put(&k.project, (b, std::mem::take(&mut k.media_task), std::mem::take(&mut k.media_todo))); }
+            k.menu_open.clear(); k.adding_task = None; k.adding_todo = None; k.clip = None;
+            match kept.take(alias).filter(|_| k.view != "trash") {
+                Some((b, mt, mtd)) => { k.board = Some(b); k.media_task = mt; k.media_todo = mtd; k.state = "ok".into(); }
+                None => { k.board = None; k.media_task.clear(); k.media_todo.clear(); k.state = if alias.is_empty() { "none".into() } else { "loading".into() }; }
+            }
+        }
         k.project = alias.to_string();
-        if c { k.board = None; k.menu_open.clear(); k.adding_task = None; k.adding_todo = None; k.clip = None; k.state = if alias.is_empty() { "none".into() } else { "loading".into() }; }
         c
     });
     if changed { refresh(cx); }

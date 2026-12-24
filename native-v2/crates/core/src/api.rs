@@ -382,6 +382,35 @@ impl Api {
         unreachable!()
     }
 
+    /// A request with a raw body of `content_type` (a picture: PUT
+    /// /api/project-icon/own), or none (an empty DELETE); the answer raw, as
+    /// (status, body), for the caller to read: an older server's 404 or 405
+    /// is an answer too. Status 0: no answer at all.
+    pub fn send_raw(&self, method: &str, path: &str, content_type: &str, body: &[u8]) -> ApiResult<(u16, String)> {
+        let url = format!("{}{}", self.0.base, path);
+        let mut access = self.access();
+        for attempt in 0..2 {
+            let auth = format!("Bearer {access}");
+            let r = match method {
+                "DELETE" => self.0.agent.delete(&url).header("Authorization", &auth).call(),
+                "POST" => self.0.agent.post(&url).header("Authorization", &auth).header("Content-Type", content_type).send(body),
+                _ => self.0.agent.put(&url).header("Authorization", &auth).header("Content-Type", content_type).send(body),
+            };
+            let (status, text) = match r {
+                Ok(mut resp) => (resp.status().as_u16(), resp.body_mut().with_config().limit(16 * 1024 * 1024).read_to_string().unwrap_or_default()),
+                Err(_) => (0, String::new()),
+            };
+            if status == 401 && attempt == 0 {
+                self.refresh_after(&access)?;
+                access = self.access();
+                continue;
+            }
+            if status == 401 { return Err(ApiError::SignedOut); }
+            return Ok((status, text));
+        }
+        unreachable!()
+    }
+
     /// A GET whose body is streamed to `sink` (bytes, and the total when
     /// the server says it); `sink` returns false to stop (a cancel). An
     /// answer other than 200 is read as text instead: (status, text).

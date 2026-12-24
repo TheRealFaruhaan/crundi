@@ -393,6 +393,7 @@ pub fn pump(window: &mut Window, cx: &mut App) {
     if local::worker::take_changed() { crundi_operations::settings_part_changed(cx); }
     web::pump();
     hosts::pump(window, cx);
+    crundi_operations::extras::pump(cx);
     host::pump();
     passwords::pump();
     cru_screen::pump();

@@ -39,7 +39,7 @@ pub mod seg;
 pub mod menu; pub use menu::{still_menu, Anchor, MenuOpts, MenuPic, MenuRow, Placement, RowKind};
 pub use gpui_component::input::{Input, InputEvent, InputState};
 // One file per control (AREAS.md "A new control"), each once.
-pub mod modal; pub use modal::{modal, modal_asks, modal_layer, modal_leave, modal_open, modal_pinned, ModalLayer};
+pub mod modal; pub use modal::{modal, modal_asks, modal_layer, modal_leave, modal_open, modal_pinned, modal_pinned_edge, ModalLayer};
 mod spinner; pub use spinner::spinner;
 pub mod layer; pub use layer::{layer, text_box, watch_focus, Layer};
 mod shimmer; pub use shimmer::shimmer;
@@ -47,7 +47,7 @@ mod markdown; pub use markdown::markdown;
 pub mod tip; pub use tip::{inner, tip, tooltip};
 mod icon; pub use icon::{icon, ico};
 pub mod cru_mark; pub use cru_mark::{cru_mark, cru_mark_kid};
-pub mod pace_meter; pub use pace_meter::{meter_track, no_sample, over_colour, pace_meter, pace_meter_compact, pace_meters, Meters};
+pub mod pace_meter; pub use pace_meter::{meter_track, no_sample, over_colour, pace_meter, pace_meter_compact, pace_meter_in, pace_meters, Meters};
 pub mod project_pic; pub use project_pic::{letters, project_pic, Pic};
 pub mod rail_item; pub use rail_item::{rail, rail_add, rail_dot, rail_foot, rail_foot_box, rail_item};
 pub mod panel_head; pub use panel_head::{panel_frame, panel_head, PanelHead};

@@ -133,16 +133,6 @@ pub fn decided(r: &Value, approve: bool) -> (String, bool) {
 /// What's new: the step shown at `at` of `n` (the last one is the recap).
 pub fn wn_step(steps: &[Value], at: usize) -> Option<&Value> { steps.get(at) }
 
-/// What's new: a kicker's words as the web sets them (upper case, wide
-/// letter-spacing). GPUI has no letter-spacing: a hair space between the
-/// letters is the closest (PLAN.md, Known gaps).
-pub fn wn_kicker(t: &str) -> String {
-    let up = t.to_uppercase();
-    let mut out = String::with_capacity(up.len() * 4);
-    for (i, c) in up.chars().enumerate() { if i > 0 { out.push('\u{200A}'); } out.push(c); }
-    out
-}
-
 /// What's new: the dots, one per step and the recap: "on" (this one),
 /// "done" (before it), "" (still to come).
 pub fn wn_dots(at: usize, k: usize) -> Vec<&'static str> {
@@ -183,7 +173,7 @@ struct St {
     /// never reach the next).
     wn_view: Option<WeakEntity<WhatsNew>>,
     wn_seq: u64,
-    wn_ticking: bool,
+    wn_look: Option<(String, (bool, bool, bool, u64))>,
     /// Every page view the tour made (the driver's count of those still held).
     wn_keys: Vec<String>,
 }
@@ -581,27 +571,19 @@ fn wn_page_seen(b: Bounds<Pixels>, scale: f32, cx: &mut App) {
         st.wn_keys.push(key.clone());
         if let Some(wn) = &mut st.wn { wn.page = Some(WnPage { key, at, url }); }
     });
-    wn_ticker(cx);
 }
 
-/// While a page is live: the tour draws again when it paints (its own
-/// animation), at most every 33 ms.
-fn wn_ticker(cx: &mut App) {
-    if with(cx, |st| std::mem::replace(&mut st.wn_ticking, true)) { return; }
-    cx.spawn(async move |cx: &mut AsyncApp| {
-        let mut last = 0u64;
-        loop {
-            cx.background_executor().timer(Duration::from_millis(33)).await;
-            let go = cx.update(|cx| {
-                let view = with(cx, |st| st.wn.as_ref().and_then(|wn| wn.page.as_ref()).and(st.wn_view.clone()));
-                let Some(v) = view.and_then(|v| v.upgrade()) else { with(cx, |st| st.wn_ticking = false); return false };
-                let now = crate::web::host(cx).map(|h| h.frame_generation()).unwrap_or(0);
-                if now != last { last = now; v.update(cx, |_, cx| cx.notify()); }
-                true
-            });
-            if !go { break; }
-        }
-    }).detach();
+/// The desktop's pump (each wake): the tour draws again when its page's
+/// state moved (its first paint, a load, a failure, a crash). Its later
+/// frames notify it by themselves (the page's texture knows the view that
+/// draws it), so nothing ticks while the page is still.
+pub fn pump(cx: &mut App) {
+    let Some(key) = rd(cx, |st| st.wn.as_ref().and_then(|wn| wn.page.as_ref()).map(|p| p.key.clone())) else { return };
+    let Some(web) = crate::web::host(cx) else { return };
+    let look = (web.frame_painted(&key), web.frame_failed(&key), web.frame_crashed(&key), web.frame_loads(&key));
+    let moved = with(cx, |st| { let now = Some((key, look)); if st.wn_look == now { false } else { st.wn_look = now; true } });
+    if !moved { return; }
+    if let Some(v) = rd(cx, |st| st.wn_view.clone()).and_then(|v| v.upgrade()) { v.update(cx, |_, cx| cx.notify()); }
 }
 
 /// Closed (Skip, Esc, Done): marked seen unless opened from Settings. True when it was open.
@@ -630,6 +612,13 @@ fn wn_key(e: &KeyDownEvent, window: &mut Window, cx: &mut App) {
     cx.stop_propagation();
 }
 
+/// How the tour is laid out (whatsnew.css): wide, the words at the left and
+/// the art at the right; narrow (under 820), the art over the words and the
+/// buttons at the foot; short (520 high at most, 600 wide at least), side by
+/// side again but tight.
+#[derive(Clone, Copy, PartialEq)]
+enum WnFit { Wide, Narrow, Short }
+
 impl Render for WhatsNew {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered("whatsnew");
@@ -638,26 +627,50 @@ impl Render for WhatsNew {
         let last = at == k - 1;
         let step = wn_step(&steps, at).cloned().unwrap_or(Value::Null);
         let vp = window.viewport_size();
-        let copy_w = T::EXTRAS_WN_COPY_MIN.max(vp.width * T::EXTRAS_WN_COPY_SHARE);
+        let fit = if vp.height <= T::EXTRAS_WN_SHORT && vp.width >= T::EXTRAS_WN_SHORT_MIN_W { WnFit::Short } else if vp.width <= T::EXTRAS_WN_NARROW { WnFit::Narrow } else { WnFit::Wide };
         let tag = s(&step, "tag");
-        // The words, on the left.
-        let mut copy = div().flex().flex_col().justify_center().gap(T::SP_12).w(copy_w).h_full().pl(T::SP_48 + T::SP_16).pr(T::SP_48)
-            .child(div().flex().items_center().gap(T::SP_10)
-                .child(div().text_size(T::TEXT_12).font_weight(T::W_BOLD).text_color(T::accent_hover()).child(wn_kicker(if last { "That is everything" } else if tag.is_empty() { "New" } else { &tag })))
-                .when(!last && !s(&step, "version").is_empty(), |d| d.child(div().text_size(T::TEXT_12).font_weight(T::W_SEMIBOLD).text_color(T::text_muted()).child(wn_kicker(&format!("new in {}", s(&step, "version")))))))
-            .child(div().text_size(T::EXTRAS_WN_TITLE).line_height(relative(T::EXTRAS_WN_TITLE_LH)).font_weight(T::W_BOLD).text_color(T::text()).child(if last { "You are up to date".to_string() } else { s(&step, "title") }))
-            .child(div().text_size(T::TEXT_16).text_color(T::text_secondary()).child(if last { "This shows once after each update. You can open it again any time from Settings, under What's new.".to_string() } else { s(&step, "body") }));
-        if !last {
-            for kr in step.get("keys").and_then(|x| x.as_array()).cloned().unwrap_or_default() {
-                let mut keys = div().flex().flex_none().gap(T::SP_4).w(T::EXTRAS_WN_KEY_W);
-                for kk in kr.get("keys").and_then(|x| x.as_array()).cloned().unwrap_or_default() {
-                    keys = keys.child(div().px(T::SP_6).py(T::SP_2).rounded(T::R_CONTROL).border_1().border_color(T::border()).bg(T::bg_secondary())
-                        .font_family(T::MONO).text_size(T::TEXT_12).font_weight(T::W_SEMIBOLD).text_color(T::text()).child(kk.as_str().unwrap_or("").to_string()));
-                }
-                copy = copy.child(div().flex().items_center().gap(T::SP_12).child(keys).child(div().flex_1().min_w_0().text_size(T::TEXT_14).text_color(T::text_secondary()).child(s(&kr, "text"))));
+        // The words (.wn-copy): the eyebrow (the tag, "new in" its version), the title, the body, the keys.
+        let (title_sz, title_mb, body_sz, body_mb, krow_sz, key_w, keys_gap) = match fit {
+            WnFit::Wide => (T::EXTRAS_WN_TITLE, T::S_3, T::EXTRAS_WN_BODY, T::S_5, T::EXTRAS_WN_EYEBROW, T::EXTRAS_WN_KEY_W, T::S_2),
+            WnFit::Narrow => (T::EXTRAS_WN_TITLE_NARROW, T::S_2, T::EXTRAS_WN_BODY, T::S_4, T::TX_TITLE, T::EXTRAS_WN_KEY_W_NARROW, T::S_2),
+            WnFit::Short => (T::EXTRAS_WN_TITLE_SHORT, T::S_1, T::EXTRAS_WN_EYEBROW, T::S_2, T::EXTRAS_WN_EYEBROW, T::EXTRAS_WN_KEY_W, T::S_1),
+        };
+        let mut words = div().flex().flex_col().min_w_0()
+            .child(div().flex().flex_wrap().items_baseline().gap(T::S_2).mb(T::S_2).text_size(T::EXTRAS_WN_EYEBROW).line_height(relative(T::EXTRAS_WN_LH)).text_color(T::t2())
+                .child(if last { "That is everything".to_string() } else if tag.is_empty() { "New".to_string() } else { tag.clone() })
+                .when(!last && !s(&step, "version").is_empty(), |d| d.child(div().text_color(T::t3()).child(format!("new in {}", s(&step, "version"))))))
+            .child(div().mb(title_mb).text_size(title_sz).line_height(relative(T::EXTRAS_WN_TITLE_LH)).font_weight(T::W_600).text_color(T::t1())
+                .child(if last { "You are up to date".to_string() } else { s(&step, "title") }))
+            .child(div().max_w(T::EXTRAS_WN_BODY_MAX).mb(body_mb).text_size(body_sz).line_height(relative(T::EXTRAS_WN_BODY_LH)).text_color(T::t2())
+                .child(if last { "This shows once after each update. You can open it again any time from Settings, under What's new.".to_string() } else { s(&step, "body") }));
+        let key_rows = if last { vec![] } else { step.get("keys").and_then(|x| x.as_array()).cloned().unwrap_or_default() };
+        if !key_rows.is_empty() {
+            let mut keys = div().flex().flex_col().gap(keys_gap);
+            for kr in key_rows {
+                let mut caps = div().flex().flex_none().flex_wrap().gap(T::S_1).w(key_w);
+                for kk in kr.get("keys").and_then(|x| x.as_array()).cloned().unwrap_or_default() { caps = caps.child(w::kbd(kk.as_str().unwrap_or("").to_string())); }
+                keys = keys.child(div().flex().items_baseline().gap(T::S_3).text_size(krow_sz).line_height(relative(T::EXTRAS_WN_LH)).text_color(T::t2())
+                    .child(caps).child(div().flex_1().min_w_0().child(s(&kr, "text"))));
             }
+            words = words.child(keys);
         }
-        // The art (or the recap), on the right.
+        // The art (.wn-art): the frame, its bar, then the step's page live (or the recap).
+        let copy_w = match fit { WnFit::Wide => T::EXTRAS_WN_COPY_MIN.max(vp.width * T::EXTRAS_WN_COPY_SHARE), WnFit::Short => vp.width * T::EXTRAS_WN_SHORT_SHARE, WnFit::Narrow => vp.width };
+        let (art_w, art_h) = match fit {
+            WnFit::Wide => (vp.width - copy_w - T::S_2 - T::EXTRAS_WN_OUT, vp.height - T::EXTRAS_WN_TOP - T::EXTRAS_WN_BOTTOM),
+            WnFit::Short => (vp.width - copy_w - T::S_2 - T::S_4, vp.height - T::EXTRAS_WN_SHORT_TOP - T::EXTRAS_WN_SHORT_ART_BOTTOM),
+            WnFit::Narrow => (vp.width - T::S_4 * 2., (vp.height * T::EXTRAS_WN_NARROW_ART).floor() - T::S_4 - T::EXTRAS_WN_FBAR_H - T::S_1),
+        };
+        let stage_ratio = T::EXTRAS_WN_STAGE_H / T::EXTRAS_WN_STAGE_W;
+        let (frame_w, frame_h) = match fit {
+            // As wide as there is room for, up to 760; as tall as its stage (640 by 400), up to the room.
+            WnFit::Wide | WnFit::Short => {
+                let fw = if fit == WnFit::Wide { T::EXTRAS_WN_FRAME_MAX.min(art_w) } else { art_w };
+                (fw, (T::EXTRAS_WN_FBAR_H + T::S_05 + (fw - T::S_05) * stage_ratio).min(art_h))
+            }
+            // As tall as its room, 640 by 440 at most as wide.
+            WnFit::Narrow => (art_w.min(art_h * (T::EXTRAS_WN_STAGE_W / T::EXTRAS_WN_NARROW_STAGE_H)), art_h),
+        };
         let stage: AnyElement = if !last {
             // The step's page, live: its view's picture once it has painted;
             // until then a quiet spinner; the step's title when it can't load
@@ -682,56 +695,79 @@ impl Render for WhatsNew {
                 .child(inner)
                 .into_any_element()
         } else {
-            let mut rc = div().id("wn-recap").flex().flex_col().flex_1().min_w_0().gap(T::SP_8).px(T::SP_20).py(T::SP_16).overflow_y_scroll();
+            // The recap (.wn-recap): a row a step, a check, its title and tag, a hairline between.
+            let mut rc = div().id("wn-recap").flex().flex_col().flex_1().min_h_0().overflow_y_scroll();
             for (i, st) in steps.iter().enumerate() {
-                rc = rc.child(div().id(("wn-recap-item", i)).flex().items_center().gap(T::SP_12).px(T::SP_12).py(T::SP_10).rounded(T::R_BUBBLE).border_1().border_color(T::border()).bg(T::bg_card())
-                    .cursor_pointer().hover(|d| d.border_color(T::accent()))
-                    .child(div().text_color(T::green()).child(w::icon(IconName::Check, T::ICON_LG)))
-                    .child(div().flex().flex_col().flex_1().min_w_0()
-                        .child(div().text_size(T::TEXT_14).font_weight(T::W_SEMIBOLD).text_color(T::text()).child(s(st, "title")))
-                        .child(div().text_size(T::TEXT_12).text_color(T::text_secondary()).child(s(st, "tag"))))
+                rc = rc.child(div().id(("wn-recap-item", i)).flex().flex_none().items_center().gap(T::S_3).min_h(T::H_ROW).px(T::S_4).py(T::S_2)
+                    .when(i > 0, |d| d.border_t_1().border_color(T::line()))
+                    .cursor_pointer().hover(|d| d.bg(T::bg2()))
+                    .child(div().text_color(T::ok()).child(w::icon(IconName::Check, T::ICON_MD)))
+                    .child(div().flex().flex_col().min_w_0()
+                        .child(div().text_size(T::EXTRAS_WN_EYEBROW).line_height(relative(T::EXTRAS_WN_LH)).font_weight(T::W_500).text_color(T::t1()).child(s(st, "title")))
+                        .child(div().text_size(T::TX_META).line_height(relative(T::EXTRAS_WN_LH)).text_color(T::t2()).child(s(st, "tag"))))
                     .on_click(move |_, _, cx| wn_go(i as i64, cx)));
             }
             rc.into_any_element()
         };
-        let art_title = if last { "In this update".to_string() } else { Some(s(&step, "artTitle")).filter(|t| !t.is_empty()).unwrap_or_else(|| tag.clone()) };
-        let fw = T::EXTRAS_WN_FRAME_MAX.min(vp.width - copy_w - T::SP_48 - T::SP_24);
-        let fh = (fw * (T::EXTRAS_WN_STAGE_H / T::EXTRAS_WN_STAGE_W) + T::SP_32).min(vp.height - T::SP_48 * 4.);
-        let art = div().flex().flex_1().min_w_0().items_center().justify_center().pr(T::SP_48)
-            .child(div().flex().flex_col().w(fw).h(fh).rounded(T::R_BUBBLE).border_1().border_color(T::border()).bg(T::bg_secondary()).overflow_hidden()
-                .child(div().flex().flex_none().items_center().gap(T::SP_8).h(T::SP_32).pl(T::SP_12).border_b_1().border_color(T::border())
-                    .children((0..3).map(|_| w::dot(T::bg_hover())))
-                    .child(div().flex_1().min_w_0().truncate().text_size(T::TEXT_12).font_weight(T::W_SEMIBOLD).text_color(T::text_secondary()).child(art_title)))
-                .child(stage));
-        // The top: the brand, the version, Skip.
-        let top = div().flex().flex_none().items_center().gap(T::SP_10).h(T::CONTROL_LG).mt(T::SP_16).px(T::SP_24)
+        let art_title = if last { "In this update".to_string() } else { Some(s(&step, "artTitle")).filter(|t| !t.is_empty()).unwrap_or_else(|| if tag.is_empty() { "New".to_string() } else { tag.clone() }) };
+        let frame = div().flex().flex_col().flex_none().w(frame_w).h(frame_h).overflow_hidden().rounded(T::R_PANEL).border_1().border_color(T::line_2()).bg(T::bg1())
+            .child(div().flex().flex_none().items_center().h(T::EXTRAS_WN_FBAR_H).px(T::S_4).border_b_1().border_color(T::line())
+                .child(div().flex_1().min_w_0().truncate().text_size(T::EXTRAS_WN_EYEBROW).font_weight(T::W_500).text_color(T::t1()).child(art_title)))
+            .child(stage);
+        // The top (.wn-top): the brand, the version, Skip (hidden on the recap).
+        let side = if fit == WnFit::Wide { T::S_6 } else { T::S_4 };
+        let top = div().absolute().top_0().left_0().right_0().flex().items_center().gap(T::S_2).pt(T::S_4).px(side)
             .child(w::brand_mark(T::BRAND_HEAD))
-            .when(!version.is_empty(), |d| d.child(w::tag(version.clone(), "accent")))
-            .child(div().flex_1().min_w_0())
-            .when(!last, |d| d.child(w::label_icon_button("wn-skip", "Skip", IconName::X, true, w::Look::Quiet, false).rounded(T::R_PILL).on_click(|_, window, cx| wn_close(window, cx))));
-        // The foot: Back, the dots, the count, the hint, Next / Done.
-        let mut dots = div().flex().items_center().gap(T::SP_6);
+            .when(!version.is_empty(), |d| d.child(w::tag(version.clone(), "")))
+            .child(div().flex_1())
+            .child(div().mr(-T::EXTRAS_WN_SKIP_PULL).when(last, |d| d.invisible())
+                .child(w::small_button("wn-skip", "Skip", None, w::Kind::Ghost).on_click(|_, window, cx| wn_close(window, cx))));
+        // The foot (.wn-foot): the dots, the count, the hint, Back (not on the first), Next or Done.
+        let mut dots = div().flex().flex_wrap().items_center().gap(T::EXTRAS_WN_DOT);
         for (i, d) in wn_dots(at, k).into_iter().enumerate() {
-            let c = match d { "on" => T::accent(), "done" => T::accent_edge(), _ => T::bg_hover() };
-            dots = dots.child(div().id(("wn-dot", i)).h(T::SP_6).w(if d == "on" { T::SP_24 } else { T::SP_6 }).rounded(T::R_PILL).bg(c).cursor_pointer()
+            let c = match d { "on" => T::t1(), "done" => T::t3(), _ => T::bg3() };
+            dots = dots.child(div().id(("wn-dot", i)).h(T::EXTRAS_WN_DOT).w(if d == "on" { T::EXTRAS_WN_DOT_ON } else { T::EXTRAS_WN_DOT }).rounded(T::EXTRAS_WN_DOT / 2.).bg(c).cursor_pointer()
                 .on_click(move |_, _, cx| wn_go(i as i64, cx)));
         }
         let at_i = at as i64;
-        let foot = div().flex().flex_none().items_center().gap(T::SP_16).h(T::CONTROL_LG).mb(T::SP_24).pl(T::SP_48 + T::SP_16).pr(T::SP_48)
-            .child(div().when(at == 0, |d| d.invisible()).child(w::label_icon_button("wn-back", "Back", IconName::ChevronLeft, false, w::Look::Quiet, true).on_click(move |_, _, cx| if at_i > 0 { wn_go(at_i - 1, cx) })))
-            .child(dots)
-            .child(div().font_family(T::MONO).text_size(T::TEXT_12).font_weight(T::W_SEMIBOLD).text_color(T::text_muted()).child(format!("{} / {}", at + 1, k)))
-            .child(div().flex_1().min_w_0())
-            .child(div().text_size(T::TEXT_12).text_color(T::text_muted()).child("Arrow keys, or swipe"))
-            .child(w::label_icon_button("wn-next", if last { "Done" } else { "Next" }, if last { IconName::Check } else { IconName::ChevronRight }, !last, w::Look::Primary, true)
-                // .wn-btn.primary: its accent glow alone (no focus ring: F97).
-                .shadow(vec![BoxShadow { color: T::accent().opacity(0.35), offset: point(px(0.), T::SP_8), blur_radius: T::SP_24, spread_radius: px(0.), inset: false }])
-                .on_click(move |_, window, cx| if last { wn_close(window, cx) } else { wn_go(at_i + 1, cx) }));
+        let (btn_h, btn_tx) = match fit { WnFit::Wide => (T::H_FIELD, None), WnFit::Narrow => (T::EXTRAS_WN_BTN_NARROW, Some(T::TX_BAR)), WnFit::Short => (T::EXTRAS_WN_BTN_SHORT, Some(T::EXTRAS_WN_EYEBROW)) };
+        let back = (at > 0).then(|| w::label_icon_button("wn-back", "Back", IconName::ChevronLeft, false, w::Look::Quiet, false).h(btn_h).px(T::S_4)
+            .when_some(btn_tx, |b, t| b.text_size(t)).on_click(move |_, _, cx| wn_go(at_i - 1, cx)));
+        let next = w::label_icon_button("wn-next", if last { "Done" } else { "Next" }, if last { IconName::Check } else { IconName::ChevronRight }, !last, w::Look::Primary, false).h(btn_h).px(T::S_4)
+            .when_some(btn_tx, |b, t| b.text_size(t))
+            .on_click(move |_, window, cx| if last { wn_close(window, cx) } else { wn_go(at_i + 1, cx) });
+        let count = div().font_family(T::MONO_DS).text_size(T::TX_META).line_height(relative(T::EXTRAS_WN_LH)).text_color(T::t3()).child(format!("{} / {}", at + 1, k));
+        let hint = div().text_size(T::TX_META).line_height(relative(T::EXTRAS_WN_LH)).text_color(T::t3()).child("Arrow keys, or swipe");
+        let foot = div().absolute().left_0().right_0().bottom_0().flex().items_center().bg(T::bg0());
+        let foot = match fit {
+            WnFit::Wide => foot.gap(T::S_4).pt(T::S_4).pb(T::S_6).pl(T::EXTRAS_WN_IN).pr(T::EXTRAS_WN_OUT)
+                .child(dots).child(count).child(div().flex_1()).child(hint)
+                .when_some(back, |d, b| d.child(div().mr(-T::S_2).child(b))).child(next),
+            // The dots on a row of their own, centred; Back and a wide Next under them.
+            WnFit::Narrow => foot.flex_wrap().gap_x(T::S_2).gap_y(T::S_3).pt(T::S_3).pb(T::S_4).px(T::S_4)
+                .child(div().w_full().flex().justify_center().child(dots))
+                .when_some(back, |d, b| d.child(b)).child(div().flex_1().flex().child(next.w_full())),
+            WnFit::Short => foot.gap(T::S_4).pt(T::S_2).pb(T::EXTRAS_WN_SHORT_FOOT).pl(T::S_6).pr(T::S_4)
+                .child(dots).child(count).child(div().flex_1()).child(hint)
+                .when_some(back, |d, b| d.child(div().mr(-T::S_2).child(b))).child(next),
+        };
+        // The words and the art, as the window's shape has them.
+        let body = match fit {
+            WnFit::Wide => div().flex().size_full()
+                .child(div().flex().flex_col().justify_center().flex_none().w(copy_w).min_h_0().pt(T::EXTRAS_WN_TOP).pb(T::EXTRAS_WN_BOTTOM).pl(T::EXTRAS_WN_IN).pr(T::EXTRAS_WN_GAP).child(words))
+                .child(div().flex().flex_1().min_w_0().items_center().justify_center().pt(T::EXTRAS_WN_TOP).pb(T::EXTRAS_WN_BOTTOM).pl(T::S_2).pr(T::EXTRAS_WN_OUT).child(frame)),
+            WnFit::Short => div().flex().size_full()
+                .child(div().id("wn-copy").flex().flex_col().flex_none().w(copy_w).min_h_0().overflow_y_scroll().pt(T::EXTRAS_WN_SHORT_TOP).pb(T::EXTRAS_WN_SHORT_BOTTOM).pl(T::S_6).pr(T::S_4).child(words))
+                .child(div().flex().flex_1().min_w_0().items_center().justify_center().pt(T::EXTRAS_WN_SHORT_TOP).pb(T::EXTRAS_WN_SHORT_ART_BOTTOM).pl(T::S_2).pr(T::S_4).child(frame)),
+            WnFit::Narrow => div().flex().flex_col().size_full()
+                .child(div().flex().flex_none().h((vp.height * T::EXTRAS_WN_NARROW_ART).floor()).items_center().justify_center().pt(T::S_4 + T::EXTRAS_WN_FBAR_H).pb(T::S_1).px(T::S_4).child(frame))
+                .child(div().id("wn-copy").flex().flex_col().flex_1().min_h_0().overflow_y_scroll().pt(T::S_4).pb(T::EXTRAS_WN_NARROW_BOTTOM).px(T::S_5).child(words)),
+        };
         let full = div().id("whatsnew").occlude().track_focus(&self.focus).on_key_down(wn_key)
-            .w(vp.width).h(vp.height).flex().flex_col().bg(T::bg()).text_color(T::text()).font(crundi_theme::ui_font())
+            .relative().w(vp.width).h(vp.height).bg(T::bg0()).text_color(T::t1()).font(crundi_theme::ui_font())
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(body)
             .child(top)
-            .child(div().flex().flex_1().min_w_0().min_h_0().items_center().child(copy).child(art))
             .child(foot);
         div().child(deferred(anchored().position(point(px(0.), px(0.))).child(full)).with_priority(2)).into_any_element()
     }
@@ -840,7 +876,7 @@ pub fn props(_window: &mut Window, cx: &mut App) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use super::{acts_of, alias_multi, alias_single, decided, declines, name_wrong, alias_wrong, title_of, wn_dots, wn_kicker, wn_page_url, wn_step};
+    use super::{acts_of, alias_multi, alias_single, decided, declines, name_wrong, alias_wrong, title_of, wn_dots, wn_page_url, wn_step};
     use serde_json::json;
 
     #[::core::prelude::v1::test]
@@ -891,7 +927,6 @@ mod tests {
         let steps = vec![json!({ "title": "A" })];
         assert!(wn_step(&steps, 0).is_some());
         assert!(wn_step(&steps, 1).is_none(), "the recap is past the steps");
-        assert_eq!(wn_kicker("new in 1.2"), "N\u{200A}E\u{200A}W\u{200A} \u{200A}I\u{200A}N\u{200A} \u{200A}1\u{200A}.\u{200A}2");
         assert_eq!(wn_dots(1, 4), ["done", "on", "", ""]);
         assert_eq!(wn_dots(3, 4), ["done", "done", "done", "on"]);
         let page = json!({ "page": "/whatsnew/1.21.6/inbox.html" });

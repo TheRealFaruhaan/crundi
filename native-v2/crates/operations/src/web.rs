@@ -49,8 +49,6 @@ pub trait Host {
     fn frame_resize(&self, key: &str, w: f32, h: f32, scale: f32);
     fn frame_close(&self, key: &str);
     fn frame_exists(&self, key: &str) -> bool;
-    /// Bumped whenever any frame paints.
-    fn frame_generation(&self) -> u64;
     fn frame_failed(&self, key: &str) -> bool;
     fn frame_painted(&self, key: &str) -> bool;
     fn frame_crashed(&self, key: &str) -> bool;
