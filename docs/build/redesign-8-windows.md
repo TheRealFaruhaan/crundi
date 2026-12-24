@@ -250,7 +250,7 @@ A kind is done when its view takes `PanelId.project`, its store is by project, a
 
 One line for each of those owners, from now on: **a store is found by project, a view is given its project, nothing under a panel calls `shell::project(cx)`.**
 
-### 6.1 Where W-C stands (24 Dec, round 8, PC builder 2)
+### 6.1 Where W-C stands (24 Dec, rounds 8 and 9, PC builder 2)
 
 The `crundi_shell::project(cx)` calls left in `workspace` and `planning` (52 outside tests), each sorted:
 
@@ -261,8 +261,14 @@ The `crundi_shell::project(cx)` calls left in `workspace` and `planning` (52 out
   - `KindHead::on_action(|id: &PanelId, action, window, cx| …)`, kept as `on_panel`; `head_of` binds it to the panel being made (`extra::making`, set by `make_panel` while its head is made), through `each` too, so `head.rs` still calls `on_action(key, action)` and is unchanged. Outside a make it falls back to the key in the open project.
   - `launcher::Launch { id: PanelId, kind, place, session }`; a `Launcher` is made with its `PanelId` and launches, remembers its mode and asks the chooser in that project.
   - Windows (W-A, W-B) make a panel with `make_panel(&PanelId { project, key }, …)`; nothing else is needed for a kind to show its project.
-- **Blocked on the workbench (Native's `workbench/src/lib.rs`)**: `MakePane` passes the key, not the `PanelId`, and so do `register_head`'s `on_action` and `launcher::Launch`. Behind it: Git's panel and its Refresh (`workspace/src/lib.rs:148, 214`), a terminal's launch and create (`terms.rs:1342, 1367`), Kanban's panel and Refresh (`kanban/mod.rs:250, 267`), Mindmap's and Notes' new panes (`mindmap/mod.rs:78`, `notes/store.rs:377`), the factory panel's `make` (`panel/view.rs:19`). Files and Media need more: their panel is the tab's one global view, so each needs a view of its own per project before a project can be given to it. `files/mod.rs:190` (a chat's path link) waits for `crundi_shell::OpenPath` to carry the chat's project.
-- **Stores**: by project already for Git, Kanban, the factory benches, terminals and Media's lists; one for all for Files, the Media view, Notes (`S`, with a project per place), Schedule (no panel kind) and the Mindmap's `Data` (every project's ideas in one). Notes' `on_project` still moves every pane to the project opened: right while panes are the open project's, wrong once a window holds another's.
+- **Given its project (round 9, W-C 2)**: every kind's `make` and Refresh take `PanelId.project`.
+  - Git's panel and Refresh; Kanban's panel and Refresh (`store_of(&id.project)`); Mindmap's pane (its filter; the map is one for all, so Refresh reads it all); the factory panel's `make`, and its Refresh reads its own project alone (it read every panel on show).
+  - Notes: a pane attaches in its own project (`attach_in`); `on_project` moves the tab's place and the main window's panes only, a pane of another project stays (`a_project_switch_leaves_another_projects_pane`).
+  - Files and Media: a view of their own for each panel (`files::panel`, `media::panel`, a weak list: it goes with its pane), fixed to its project; the tabs' view follows the open project as before (`follows`). The driver and Esc use `on_screen` (the open project's panel on the Workbench, else the tab's). A file saved tells every Files view of its project (`stores_of`). Tests: `two_projects_panels_side_by_side` (a panel gone is freed and the media event asks nothing for it), `a_panels_store_keeps_its_project`.
+  - A terminal's launch and create: the launcher's `PanelId.project`.
+  - A path clicked in a chat: `crundi_shell::OpenPathChat` (the chat's id, set by one line in `chat/src/log/mod.rs`), and "open-path" opens it in that chat's project (`project_of_chat`).
+- **Left for W-A and W-B**: a terminal's create replaces the launcher in the main workbench (`terms.rs` create's answer), which must become the panel's own workbench or window; `place_of` never says Window yet, so `seen::project_shown` and Kanban's `seen` find a window's project by `keep::open` only.
+- **Stores**: by project for Git, Kanban, the factory benches, terminals, Media's lists and the Files and Media panels' views; one for all for Notes (`S`, with a project per place), Schedule (no panel kind) and the Mindmap's `Data` (every project's ideas in one).
 
 ## 7. Done when
 

@@ -512,6 +512,17 @@ From `~/.cache/crundi-native-logs/builds.tsv` on the PC (`tools/pc-build.sh` wri
 | 24 Dec 18:46, r8 | 9e608857+ | `test -p crundi-planning -- factories` | 6 | 154 s | 2.1 GB | 6.4 GB | 0 |
 | 24 Dec 18:53, r8 | 9e608857+ | client, traces gone (the factory panel's rows and tiles) | 6 | 175 s | 2.4 GB | 5.3 GB | 0 |
 | 24 Dec 19:02, r8 | a8477e73+ | `test -p crundi-workspace -- git::` | 6 | 92 s | 1.6 GB | 5.8 GB | 0 |
+| 24 Dec 19:53, r9 | 1d5644bc+ | `check --tests` workbench, chat, operations, planning, workspace (PanelId) | 6 | 74 s | 1.3 GB | 7.0 GB | 0 |
+| 24 Dec 19:59, r9 | 1d5644bc+ | `test -p crundi-workbench` (no gpui test-support: added) | 6 | 61 s | 1.4 GB | 6.6 GB | 101 |
+| 24 Dec 20:08, r9 | 1d5644bc+ | `test -p crundi-workbench` | 6 | 74 s | 1.4 GB | 7.0 GB | 0 |
+| 24 Dec 20:13, r9 | 1d5644bc+ | `check -p crundi-app --bins` | 6 | 83 s | 1.0 GB | 8.2 GB | 0 |
+| 24 Dec 20:20, r9 | 9c543996+ | `check --tests -p crundi-workspace` (a name clash) | 6 | 52 s | 0.8 GB | 7.9 GB | 101 |
+| 24 Dec 20:26, r9 | 9c543996+ | `check --tests -p crundi-workspace` | 6 | 41 s | 0.7 GB | 8.2 GB | 0 |
+| 24 Dec 20:35, r9 | 9c543996+ | `check --tests` workspace, planning, chat, shell | 6 | 69 s | 1.0 GB | 7.0 GB | 0 |
+| 24 Dec 20:44, r9 | 9c543996+ | `test -p crundi-workspace -p crundi-planning` | 6 | 136 s | 2.0 GB | 6.4 GB | 0 |
+| 24 Dec 20:47, r9 | cfdde39f | client | 6 | 144 s | 2.4 GB | 6.3 GB | 0 |
+| 24 Dec 20:55, r9 | cfdde39f+ | `test -p crundi-workbench` (the close deferred) | 6 | 48 s | 1.6 GB | 7.6 GB | 0 |
+| 24 Dec 20:58, r9 | cfdde39f+ | client (the close deferred: 2ad67d1b) | 6 | 181 s | 2.4 GB | 6.1 GB | 0 |
 **Never on the owner's desktop** (Director, round 8): every program a worker starts on the PC, the client above all, runs through `tools/pc-run.sh`, which unsets Wayland and, unless DISPLAY is an Xvfb already, starts an Xvfb of its own; the suites and picture scripts stop unless DISPLAY is an Xvfb (`test/virtual.mjs`). A client started by hand once opened its windows on the owner's screen (P2, round 7: WAYLAND_DISPLAY inherited).
 
 **The client binary is shared too** (N4, 24 Dec): `~/.cache/crundi-native-target/debug/crundi-v2` is whoever built last; a suite or a shots run right after your build can run another builder's tree (N4's first delivery-2 pictures did). Copy it aside as the build ends (`cp … /tmp/<step>/crundi-v2`) and run with `NATIVE_BIN` on the copy.
