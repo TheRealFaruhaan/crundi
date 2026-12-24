@@ -139,6 +139,9 @@ class FactoryEditorScreens : ScreenshotTest() {
         st.side = SideView.DryRun
     }
     @Test @Config(qualifiers = TABLET) fun wideDryRunWalk() = wide("factories-editor-dryrun-walk-1280", onward { walking(this) })
+    /** Nothing can be added while it walks: the phone's Add and Team sheets. */
+    @Test @Config(qualifiers = PHONE) fun phoneDryRunAdd() = wide("factories-editor-phone-dryrun-add-390", onward { walking(this); side = SideView.Inspect; phoneEdit = true; tab = EditorTab.Add })
+    @Test @Config(qualifiers = PHONE) fun phoneDryRunTeam() = wide("factories-editor-phone-dryrun-team-390", onward { walking(this); side = SideView.Inspect; phoneEdit = true; tab = EditorTab.Team })
     @Test @Config(qualifiers = TABLET) fun wideDryRunUnsupported() = wide("factories-editor-dryrun-unsupported-1280", onward(caps - FactoryDryRun.CAP) { side = SideView.DryRun })
     @Test @Config(qualifiers = TABLET) fun wideOlderServer() = wide("factories-editor-older-server-1280", onward(setOf(FactoryEdit.BRANCHES)) { selectPerson("weblead") })
 

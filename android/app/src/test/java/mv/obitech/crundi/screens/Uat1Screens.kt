@@ -87,6 +87,12 @@ class Uat1Screens : ScreenshotTest() {
     /** The phone's sheet, both lines on so the legend has both groups and the chart both bands. */
     @Test fun usageSheet() = shoot("uat1-usage-sheet") { UsageSheet(usageState(), UsageEvents(), onDismiss = {}) }
 
+    /** Without a spending limit. */
+    @Test @Config(qualifiers = "+w412dp-h1700dp") fun usageSheetNoLimit() = shoot("uat1-usage-sheet-no-limit") {
+        val u = usageState()
+        UsageSheet(u.copy(api = u.api!!.copy(monthlyLimitUsd = 100_000.0, deepgramLimitUsd = 100_000.0, spend = VoiceSpend(claudeUsd = 3.5, deepgramUsd = 1.04, turns = 142))), UsageEvents(), onDismiss = {})
+    }
+
     @Test @Config(qualifiers = "+w412dp-h1700dp") fun usageSheetFull() = shoot("uat1-usage-sheet-full") { UsageSheet(usageState(), UsageEvents(), onDismiss = {}) }
 
     @Test @Config(qualifiers = "+w1000dp-h800dp") fun usageSheetTablet() = shoot("uat1-usage-sheet-tablet") { UsageSheet(usageState(), UsageEvents(), onDismiss = {}, phone = false) }

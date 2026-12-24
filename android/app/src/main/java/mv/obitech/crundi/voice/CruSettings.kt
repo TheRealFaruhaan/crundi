@@ -175,6 +175,10 @@ object CruWords {
     /** 12.0 is "12", 1.15 is "1.15". */
     fun number(n: Double): String = if (n == Math.floor(n)) n.toLong().toString() else "%.2f".format(Locale.US, n).trimEnd('0').trimEnd('.')
     fun money(n: Double): String = "$" + "%.2f".format(Locale.US, n)
+    /** A spending limit as its field shows it: none ([VoiceApi.NO_LIMIT_USD]) is an empty box. */
+    fun limitField(n: Double): String = if (n >= VoiceApi.NO_LIMIT_USD) "" else number(n)
+    /** The limit a field asks for: empty is none (the most the server takes: it has no word for none), a typed 0 stays 0; null: not a number. */
+    fun limitOf(t: String): Double? = if (t.isBlank()) VoiceApi.NO_LIMIT_USD else t.toDoubleOrNull()
     /** 2500 is "2.5 seconds". */
     fun seconds(ms: Int): String = number(ms / 1000.0) + " seconds"
     fun silence(sec: Int): String = when {
@@ -585,9 +589,9 @@ private const val LIM_DEEPGRAM_DAY = "deepgramDay"
 
 /** A limit as its field shows it before anything is typed. */
 private fun VoiceSettings.limitText(k: String): String = when (k) {
-    LIM_CLAUDE -> CruWords.number(monthlyLimitUsd)
+    LIM_CLAUDE -> CruWords.limitField(monthlyLimitUsd)
     LIM_CLAUDE_DAY -> billingDay.toString()
-    LIM_DEEPGRAM -> CruWords.number(deepgramLimitUsd)
+    LIM_DEEPGRAM -> CruWords.limitField(deepgramLimitUsd)
     else -> deepgramBillingDay.toString()
 }
 
@@ -598,7 +602,7 @@ private fun LimitsPart(s: VoiceSettings, text: MutableState<Map<String, String>>
     val put = { k: String -> { t: String -> typed = typed + (k to t) } }
     val claude = now(LIM_CLAUDE); val claudeDay = now(LIM_CLAUDE_DAY); val deepgram = now(LIM_DEEPGRAM); val deepgramDay = now(LIM_DEEPGRAM_DAY)
     var tried by remember { mutableStateOf(false) }
-    val money = { t: String -> if (!tried || t.toDoubleOrNull() != null) null else "Enter a number" }
+    val money = { t: String -> if (!tried || CruWords.limitOf(t) != null) null else "Enter a number" }
     val day = { t: String -> if (!tried || (t.toIntOrNull() ?: 0) in 1..31) null else "1 to 31" }
     val again = { d: String -> if (d.isEmpty()) "" else ", starts again ${spendDay(d)}" }
     val sp = s.spend
@@ -606,14 +610,14 @@ private fun LimitsPart(s: VoiceSettings, text: MutableState<Map<String, String>>
         val reached = listOfNotNull(if (s.limitReached) "the Claude API" else null, if (s.deepgramLimitReached) "Deepgram" else null).joinToString(" and ")
         if (reached.isNotEmpty()) DsAlertLine(DsAlertTone.Warn, "This month’s limit of $reached is reached")
         SettingsCard {
-            SettingsNumberRow("Claude API limit", claude, put(LIM_CLAUDE), "$ a month", desc = "${CruWords.money(sp.claudeUsd)} used, ${sp.turns} requests${again(s.nextReset)}. At the limit Cru stops answering through the API.", error = money(claude), decimal = true)
+            SettingsNumberRow("Claude API limit", claude, put(LIM_CLAUDE), "$ a month", desc = "${CruWords.money(sp.claudeUsd)} used, ${sp.turns} requests${again(s.nextReset)}. At the limit Cru stops answering through the API.", error = money(claude), decimal = true, placeholder = "No limit")
             if (s.periodStart.isNotEmpty()) SettingsNumberRow("Claude API billing day", claudeDay, put(LIM_CLAUDE_DAY), "", error = day(claudeDay))
-            SettingsNumberRow("Deepgram limit", deepgram, put(LIM_DEEPGRAM), "$ a month", desc = "${CruWords.money(sp.deepgramUsd)} used${again(s.deepgramNextReset)}. At the limit the device listens and talks by itself.", error = money(deepgram), decimal = true)
+            SettingsNumberRow("Deepgram limit", deepgram, put(LIM_DEEPGRAM), "$ a month", desc = "${CruWords.money(sp.deepgramUsd)} used${again(s.deepgramNextReset)}. At the limit the device listens and talks by itself.", error = money(deepgram), decimal = true, placeholder = "No limit")
             if (s.deepgramNextReset.isNotEmpty()) SettingsNumberRow("Deepgram billing day", deepgramDay, put(LIM_DEEPGRAM_DAY), "", error = day(deepgramDay))
         }
         SaveEnd("Save limits", busy) {
             tried = true
-            val c = claude.toDoubleOrNull(); val d = deepgram.toDoubleOrNull(); val cd = claudeDay.toIntOrNull(); val dd = deepgramDay.toIntOrNull()
+            val c = CruWords.limitOf(claude); val d = CruWords.limitOf(deepgram); val cd = claudeDay.toIntOrNull(); val dd = deepgramDay.toIntOrNull()
             if (c != null && d != null && cd in 1..31 && dd in 1..31) ev.onLimits(CruLimits(c, cd!!, d, dd!!)) { typed = emptyMap() }
         }
     }

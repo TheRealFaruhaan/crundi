@@ -85,6 +85,7 @@ import mv.obitech.crundi.ui.theme.DsTheme
 import mv.obitech.crundi.ui.theme.DsType
 import mv.obitech.crundi.ui.workspace.media.MediaDialog
 import mv.obitech.crundi.ui.workspace.media.MediaViewer
+import mv.obitech.crundi.ui.workbench.PaneDrop
 import kotlin.math.max
 
 /*
@@ -210,7 +211,7 @@ fun MindMapRoute() {
         MindMapScreen(loader.load, shell.projects, shell.currentProject, cb, boards, media.load, initialSelected = focus, kept = kept)
         ActionError(actions)
     }
-    sendFor?.let { MindSendSheet(it) { sendFor = null } }
+    sendFor?.let { SendToChatSheet(it.effectiveProject, PaneDrop.formatRef("mindmap", it.id), " ") { sendFor = null } }
 }
 
 /** Whether the Mindmap is still on screen (an idea refused after leaving is said in a toast, not on the page). */
