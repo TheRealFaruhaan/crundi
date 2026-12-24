@@ -292,6 +292,23 @@ fn a_restored_page_comes_back_in_its_pane(cx: &mut TestAppContext) {
     assert!(mine.is_some(), "the held words reached the server");
 }
 
+/// The tab's page put in the trash by another client: the tab goes on to the
+/// first page, and what was typed is there when the page is back.
+#[gpui::test]
+fn the_tab_goes_on_from_a_page_trashed_elsewhere(cx: &mut TestAppContext) {
+    let mut t = start(cx);
+    t.open("p2");
+    t.typed("typed on it");
+    t.server_page("p2", |p| p["deleted"] = json!(true));
+    t.cx.update(tab_reload);
+    t.wait(1_500);
+    assert_eq!(t.shown().0, "Plan");
+    t.server_page("p2", |p| p["deleted"] = json!(false));
+    t.open("p2");
+    t.wait(1_500);
+    assert!(t.srv.lock().unwrap().pages.values().any(|p| p["blocks"][0]["text"] == "typed on it"), "the words are kept");
+}
+
 /// H4: a page that could not be read is no page to type on.
 #[gpui::test]
 fn no_editor_without_a_page(cx: &mut TestAppContext) {

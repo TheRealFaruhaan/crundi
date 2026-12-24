@@ -185,9 +185,8 @@ pub(super) fn tab_reload(cx: &mut App) {
         let newest = with(cx, |s| s.tab.list_gen == gen_n);
         match r {
             Ok(ps) => {
-                if newest { with(cx, |s| { s.tab.pages = ps.clone(); s.tab.read = true; s.tab.list_err.clear(); }); rescue(&p, &ps, cx); render("", cx); }
-                let (cur, view) = with(cx, |s| (s.tab.current.clone(), s.tab.view.clone()));
-                if cur.is_none() && view == "pages" {
+                if newest { with(cx, |s| { s.tab.pages = ps.clone(); s.tab.read = true; s.tab.list_err.clear(); }); rescue(&p, &ps, cx); tab_let_go(&p, &ps, cx); render("", cx); }
+                if with(cx, |s| s.tab.current.is_none()) {
                     let busy = busy_ids("", false, cx);
                     let (first, any) = {
                         let live: Vec<&Value> = ps.iter().filter(|p| !p.get("deleted").and_then(|d| d.as_bool()).unwrap_or(false)).collect();
@@ -212,6 +211,18 @@ pub(super) fn tab_reload(cx: &mut App) {
             },
         }
     });
+}
+
+/// The tab's page went to the trash elsewhere: the tab goes on to the first
+/// page, as when it is trashed here. Its unsaved words stay for when it is restored.
+fn tab_let_go(p: &str, pages: &[Value], cx: &mut App) {
+    let Some(id) = rd(cx, |s| s.tab.current.clone()) else { return };
+    if !pages.iter().any(|x| s_id(x) == id && truthy(&x["deleted"])) { return; }
+    hand_over("", cx);
+    let at = at_page(p, &id, cx);
+    with(cx, |s| { if let Some(l) = s.lines.get_mut(&at) { l.rest(); } s.tab.current = None; });
+    tab_empty(Say::Loading, cx);
+    set_open(false, cx);
 }
 
 /// Retry on a list that could not be read: the tab's ("") or a pane's picker.

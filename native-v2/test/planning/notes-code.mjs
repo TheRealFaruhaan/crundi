@@ -209,6 +209,9 @@ async function frame(T, t, api) {
   await T.ui('tab', 'workbench'); await T.ui('tab', 'notes');
   await T.until('NT1: list and page beside each other', (p) => N(p).tab.wide && tabPage(p)?.title === 'Wide and narrow');
   await still(T, t, 'a page open');
+  const gone = await open(T, api, 'Trashed elsewhere', [{ type: 'p', text: 'Words' }]);
+  await api({ action: 'delete', id: gone.id });
+  await T.until('put in the trash by another client, the tab goes on to the first page', (p) => tabPage(p)?.mode === 'editor' && tabPage(p).title === 'Wide and narrow' && N(p).tab.trash === 1);
   await T.act('notes-search', '', 'nowhere');
   await T.until('a search with no answer says so', (p) => N(p).tab.listMsg === 'Nothing matches “nowhere”');
   await T.act('notes-view', 'trash');

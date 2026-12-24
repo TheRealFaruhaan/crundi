@@ -126,7 +126,7 @@ const STATES = [
   ['notes-format', 'quay', async () => { await page('Moorings'); const { box, page: b } = await caret('Who lies'); await mouse('dblclick', b.x + b.w / 2 - 173, box.y + box.h / 2); }],
   ['notes-more', 'quay', async () => { await page('Moorings'); await press('More for this page'); await until('the menu', (s) => s.shellMenu); }],
   ['notes-trash', 'quay', () => act('view', 'trash')],
-  ['notes-nothing', 'quay', () => act('search', '', 'barnacle'), '4b-plain', false, () => act('search', '', '')],
+  ['notes-nothing', 'quay', async () => { await mouse('click', 150, 107); await key('barnacle'); await until('nothing found', (s) => /barnacle/.test(N(s).tab.listMsg)); }, '4b-plain', false, () => act('view', 'pages')],
   ['notes-block-menu', 'quay', async () => { await page('Moorings'); await act('grip', '', '1'); }],
   ['notes-row-menu', 'quay', async () => { await page('Moorings'); await press('More for Moorings'); await until('the menu', (s) => s.shellMenu); }],
   ['notes-slash', 'quay', async () => { await page('Harbour fees'); await caret('Up to 12'); await key('Return'); await key('Return'); await key('/'); await until('the menu', (s) => N(s).float === 'slash'); }, '4b-plain', false, async () => { await ESC(); await key('Backspace'); await key('Backspace'); await sleep(1500); }],
