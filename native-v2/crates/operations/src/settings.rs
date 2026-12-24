@@ -209,7 +209,7 @@ fn post(cx: &mut App, path: &'static str, body: Value, done: impl FnOnce(Result<
 /// 16.2), each with today's section that has what is on it. None: the client
 /// has nothing of it yet.
 const PAGES: &[(&str, Option<&str>)] = &[
-    ("server", Some("server")), ("config", Some("config")), ("backup", Some("backup")), ("chats", None), ("prompt", Some("sysprompt")), ("skills", Some("skills")),
+    ("server", Some("server")), ("config", Some("config")), ("backup", Some("backup")), ("chats", Some("chats")), ("prompt", Some("sysprompt")), ("skills", Some("skills")),
     ("general", Some("usage")), ("voice", Some("voice")), ("kid", None), ("notifications", Some("notify")), ("signin", Some("signin")), ("pin", None),
     ("sessions", Some("session")), ("phone", Some("phone")), ("device", Some("desktop")), ("whatsnew", Some("whatsnew")),
 ];
