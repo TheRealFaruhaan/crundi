@@ -166,8 +166,13 @@ export async function run(T, t) {
     await T.until('panels: the line goes once it loads again', (p) => view(p, GK)?.grant === false && !view(p, GK)?.approved && view(p, GK)?.state === 'ready');
 
     // ── The inline card (as the chat log draws it under widget_open, slot inline) ──
+    // While the widget is in a pane its card says so and holds no page (the web's widget-inline-pane).
     await T.act('panels-card', 'demo', ID, 'chat-x');
     const IK = `wg|inline:chat-x|demo|${ID}`;
+    await t.sleep(800);
+    t.check('panels: in a pane, the inline card has no page of its own', !view(await T.props(), IK), view(await T.props(), IK));
+    await T.act('panels-more', ID, 'cell', 'slot:tab');
+    await T.until('panels: out of the pane, to the tab', (p) => mine(p).widgets.find((w) => w.id === ID)?.slot === 'tab');
     await T.until('panels: the inline card sizes to its content', (p) => view(p, IK)?.painted && view(p, IK)?.measured && view(p, IK)?.height > 0, 30000);
     await T.snap('panels-inline');
     // One that cannot be loaded: the server's words, with Retry.
