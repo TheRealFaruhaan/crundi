@@ -3,8 +3,8 @@
 //!
 //! The chat's records are `conv.agents` (with `conv.agent_msgs`, each
 //! agent's own transcript); their wording is crundi_core::agents'. The
-//! floating dock over the bottom right of the log holds the badges
-//! (commands, then agents), then the recap and the suggestion (suggest.rs).
+//! floating dock over the bottom right of the log, above the band, holds
+//! the badges (commands, then agents).
 //! A badge opens its kind's list, a row opens one record's panel (its
 //! prompt, summary and transcript; a command: its own tool row, open), both
 //! as a sheet over the log. Dismissing is at once here, then POST
@@ -142,10 +142,15 @@ pub fn row(v: &mut LogView, e: &Shown, fs: f32, cx: &mut Context<LogView>) -> Op
     let st = state_of(&a);
     let tid = e.tool_use_id.clone();
     let t = s(&a, "subagentType");
-    Some(w::agent_row(SharedString::from(format!("ag-row-{}", e.id)), super::tools::mark(st == "running", st == "failed", fs),
-            if t.is_empty() { "Agent".to_string() } else { t }, super::tools::one_line(&s(&a, "description")), fs)
-        .on_click(cx.listener(move |v, _, _, cx| open(v, &tid, false, cx)))
-        .into_any_element())
+    // The web's agent row: its description as the verb, its kind, "Transcript ›".
+    let kind = if t.is_empty() { "Agent".to_string() } else { t };
+    let desc = super::tools::one_line(&s(&a, "description"));
+    let me = cx.entity().downgrade();
+    let mut r = w::tool_row(SharedString::from(format!("ag-row-{}", e.id)), crundi_theme::Ico::Network, if desc.is_empty() { kind.clone() } else { desc })
+        .arg(kind).go("Transcript").fs(fs)
+        .on(move |_, cx| { let tid = tid.clone(); let _ = me.update(cx, |v, cx| open(v, &tid, false, cx)); });
+    if st == "running" { r = r.busy(true); }
+    Some(div().id(SharedString::from(format!("ag-rw-{}", e.id))).tooltip(w::tooltip("Open this agent\u{2019}s transcript")).child(r).into_any_element())
 }
 
 /// One badge: the pill (icon, mono count, spinner or green dot).
@@ -157,33 +162,37 @@ fn badge(_v: &LogView, task: bool, n: usize, run: bool, tip: String, on: bool, f
         .into_any_element()
 }
 
-/// Over the bottom right of the log: the floating dock (the badges, then
-/// the recap and the suggestion). None: nothing in it.
+/// Over the bottom right of the log, above the band: the floating dock (the
+/// badges). None: nothing in it.
 pub fn dock(v: &mut LogView, _window: &mut Window, cx: &mut Context<LogView>) -> Option<AnyElement> {
     let fs = v.fs();
     let ((cn, cr, ct), (an, ar, at)) = badges(&v.store.read(cx).conv.agents);
-    let rest = super::suggest::view(v, cx);
     let list = v.ui.agents.list;
-    if cn == 0 && an == 0 && rest.is_none() {
+    if cn == 0 && an == 0 {
         if v.ui.agents.dock_h != 0. { v.ui.agents.dock_h = 0.; cx.notify(); }
         return None;
     }
     // Never taller than the log: it stays inside, clipped at the top.
-    let mut col = div().absolute().right(T::SP_10).bottom(T::SP_8).max_h(relative(0.9)).max_w(T::LOG_DOCK_MAX_W).overflow_hidden().flex().flex_col().justify_end().items_end().gap(T::SP_4);
-    if cn + an > 0 {
-        let mut b = div().flex().justify_end().gap(T::SP_6).occlude();
-        if cn > 0 { b = b.child(badge(v, true, cn, cr, ct, list == Some(true), fs, cx)); }
-        if an > 0 { b = b.child(badge(v, false, an, ar, at, list == Some(false), fs, cx)); }
-        col = col.child(b);
-    }
+    let mut col = div().absolute().right(T::S_3).bottom(T::S_2 + super::band::room(v)).max_h(relative(0.9)).max_w(T::LOG_DOCK_MAX_W).overflow_hidden().flex().flex_col().justify_end().items_end().gap(T::S_1);
+    let mut b = div().flex().justify_end().gap(T::S_2).occlude();
+    if cn > 0 { b = b.child(badge(v, true, cn, cr, ct, list == Some(true), fs, cx)); }
+    if an > 0 { b = b.child(badge(v, false, an, ar, at, list == Some(false), fs, cx)); }
+    col = col.child(b);
     // Its height, for the log's room at the end (after the frame).
     let me = cx.entity().downgrade();
-    col = col.children(rest).child(canvas(move |b, _, cx| {
+    col = col.child(canvas(move |b, _, cx| {
         let h = f32::from(b.size.height);
         let me = me.clone();
         cx.defer(move |cx| { let _ = me.update(cx, |v, cx| if (v.ui.agents.dock_h - h).abs() > 0.5 { v.ui.agents.dock_h = h; cx.notify(); }); });
     }, |_, _, _, _| {}).absolute().inset_0());
     Some(col.into_any_element())
+}
+
+/// The wait line's press for a background command (`task`): its list.
+pub fn show_list(v: &mut LogView, task: bool, cx: &mut Context<LogView>) {
+    v.ui.agents.panel = None;
+    v.ui.agents.list = Some(task);
+    cx.notify();
 }
 
 /// The panel's entries: a command's own tool row from the chat, else the agent's transcript.
@@ -214,15 +223,9 @@ fn entry_el(v: &mut LogView, e: &Shown, task: bool, fs: f32, cx: &mut Context<Lo
             div().flex().flex_col().children(super::md::draw(&b, fs, T::text())).into_any_element()
         }
         "tool" => {
-            // A command's own row, open; an agent's calls fold as in the log.
-            let open = task || v.open.contains(&e.id);
-            let k = e.id.clone();
-            let mut c = w::call_card()
-                .child(w::call_head(SharedString::from(format!("agt-{}", e.id)), super::tools::mark(e.status == "running", e.error, fs), Some((e.title.clone().into(), e.error)), super::tools::one_line(&e.detail), false, fs)
-                    .child(w::fold_chevron(open, fs).text_color(T::text_muted()))
-                    .on_click(cx.listener(move |v, _, _, cx| { if !v.open.remove(&k) { v.open.insert(k.clone()); } cx.notify(); })));
-            if open { c = c.child(div().h(px(1.)).w_full().bg(T::border_subtle())).child(super::tools::body(e, fs)); }
-            c.into_any_element()
+            // A command's own row, open; an agent's calls open as in the log.
+            let open = (task && !v.ui.shut.contains(&e.id)) || super::tools::is_open(v, e, cx);
+            super::tools::step(v, e, open, e.status == "running", fs, cx).into_any_element()
         }
         "thinking" if !e.text.is_empty() => div().pl(T::SP_10).border_l_2().border_color(T::border()).italic().text_size(T::TEXT_12 * fs).text_color(T::text_muted()).child(e.text.clone()).into_any_element(),
         "error" => super::prose::error_box(fs).child(e.text.clone()).into_any_element(),

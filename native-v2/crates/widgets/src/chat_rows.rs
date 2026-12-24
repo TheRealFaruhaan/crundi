@@ -29,11 +29,14 @@ use gpui::{prelude::FluentBuilder as _, *};
 // ─── Tool row ───
 
 pub fn tool_row(id: impl Into<ElementId>, icon: Ico, verb: impl Into<SharedString>) -> ToolRow {
-    ToolRow { id: id.into(), icon, verb: verb.into(), arg: Words::default(), res: SharedString::default(), res_icon: None, since: None, failed: false, group: None, show: Show::Live, on: None }
+    ToolRow { id: id.into(), icon, verb: verb.into(), arg: Words::default(), res: SharedString::default(), res_icon: None, runs: Vec::new(), go: None, since: None, busy: false, failed: false, group: None, sans: false, fs: 1., show: Show::Live, on: None }
 }
 
 #[derive(IntoElement)]
-pub struct ToolRow { id: ElementId, icon: Ico, verb: SharedString, arg: Words, res: SharedString, res_icon: Option<Ico>, since: Option<i64>, failed: bool, group: Option<bool>, show: Show, on: Option<Act> }
+pub struct ToolRow {
+    id: ElementId, icon: Ico, verb: SharedString, arg: Words, res: SharedString, res_icon: Option<Ico>,
+    runs: Vec<(SharedString, Hsla)>, go: Option<SharedString>, since: Option<i64>, busy: bool, failed: bool, group: Option<bool>, sans: bool, fs: f32, show: Show, on: Option<Act>,
+}
 
 impl ToolRow {
     /// What it was given (a path, a command), mono.
@@ -42,6 +45,16 @@ impl ToolRow {
     pub fn result(mut self, r: impl Into<SharedString>, icon: Option<Ico>) -> Self { self.res = r.into(); self.res_icon = icon; self }
     /// It runs, since this time (ms): `bg2`, a spinner and its time.
     pub fn running(mut self, since: i64) -> Self { self.since = Some(since); self }
+    /// Something under it runs (a group): `bg2`, a spinner in the icon's place, the result kept.
+    pub fn busy(mut self, on: bool) -> Self { self.busy = on; self }
+    /// The result in coloured pieces ("+18" `ok`, "−4" `bad`; "2 failed" `bad`, " · 6 tools"), mono 12.
+    pub fn result_runs(mut self, runs: Vec<(SharedString, Hsla)>) -> Self { self.runs = runs; self }
+    /// A way somewhere at the right (an agent's "Transcript ›"): 13 `t2`, its chevron after.
+    pub fn go(mut self, label: impl Into<SharedString>) -> Self { self.go = Some(label.into()); self }
+    /// What it was given in the text's own face (a group's summary), not mono.
+    pub fn sans(mut self) -> Self { self.sans = true; self }
+    /// The chat's text scale (its Aa).
+    pub fn fs(mut self, f: f32) -> Self { self.fs = f; self }
     pub fn failed(mut self, on: bool) -> Self { self.failed = on; self }
     /// A group's row: its chevron in the icon's place, open or not.
     pub fn group(mut self, open: bool) -> Self { self.group = Some(open); self }
@@ -52,24 +65,29 @@ impl ToolRow {
 
 impl RenderOnce for ToolRow {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        let ToolRow { id, icon, verb, arg, res, res_icon, since, failed, group, show, on } = self;
-        let name: SharedString = if arg.is_empty() { verb.clone() } else { format!("{verb} {}", arg.plain()).into() };
+        let ToolRow { id, icon, verb, arg, res, res_icon, runs, go, since, busy, failed, group, sans, fs, show, on } = self;
+        let words = [verb.to_string(), arg.plain().to_string()].into_iter().filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
+        let name: SharedString = words.into();
         let running = since.is_some();
         let icon = match group { Some(true) => Ico::ChevronDown, Some(false) => Ico::ChevronRight, None => icon };
         let res_c = if failed { T::bad() } else { T::t3() };
+        let (tx, meta) = (T::TX * fs, T::TX_META * fs);
+        let mono = |d: Div| d.font_family(T::MONO_DS).text_size(meta);
         let d = div().id(id).flex().items_center().gap(T::S_2).min_w_0().h(T::H_SM).mx(-T::S_2).px(T::S_2).rounded(T::R_CTL)
-            .text_size(T::TX).line_height(relative(T::LH)).text_color(T::t1())
-            .when(running, |d| d.bg(T::bg2()))
+            .text_size(tx).line_height(relative(T::LH)).text_color(T::t1())
+            .when(running || busy, |d| d.bg(T::bg2()))
             .aria_label(name.clone()).when_some(group, |d, open| d.aria_expanded(open))
             .child(crate::find::mark(name))
-            .child(div().flex().flex_none().items_center().justify_center().size(T::IC_ROW).text_color(if failed { T::bad() } else { T::t3() }).child(ico(icon, T::IC_ROW)))
-            .child(div().flex_none().max_w(relative(0.45)).truncate().font_weight(T::W_500).child(verb))
-            .child(div().flex_1().min_w_0().truncate().font_family(T::MONO_DS).text_size(T::TX_META).text_color(T::t2()).child(arg.plain()))
-            .when(running, |d| d.child(div().flex().flex_none().items_center().gap(T::S_1).font_family(T::MONO_DS).text_size(T::TX_META).text_color(T::t3())
-                .child(crate::spinner(T::SPIN)).child(crate::elapsed("t", since.unwrap_or(0)))))
-            .when(!running && (!res.is_empty() || res_icon.is_some()), |d| d.child(div().flex().flex_none().items_center().gap(T::S_1).whitespace_nowrap()
-                .font_family(T::MONO_DS).text_size(T::TX_META).text_color(res_c)
-                .when_some(res_icon, |d, i| d.child(ico(i, T::IC_ROW))).child(res)));
+            .child(div().flex().flex_none().items_center().justify_center().size(T::IC_ROW).text_color(if failed && group.is_none() { T::bad() } else { T::t3() })
+                .child(if running || busy { crate::spinner(T::SPIN).into_any_element() } else { ico(icon, T::IC_ROW).into_any_element() }))
+            .when(!verb.is_empty(), |d| d.child(div().flex_none().max_w(relative(0.45)).truncate().font_weight(T::W_500).child(verb)))
+            .child(div().flex_1().min_w_0().truncate().text_color(T::t2()).map(|d| if sans { d } else { mono(d) }).child(arg.plain()))
+            .when(running, |d| d.child(mono(div()).flex_none().text_color(T::t3()).child(crate::elapsed("t", since.unwrap_or(0)))))
+            .when(!running && !runs.is_empty(), |d| d.child(mono(div()).flex().flex_none().whitespace_nowrap().text_color(T::t3())
+                .children(runs.into_iter().map(|(t, c)| div().text_color(c).child(t)))))
+            .when(!running && (!res.is_empty() || res_icon.is_some()), |d| d.child(mono(div()).flex().flex_none().items_center().gap(T::S_1).whitespace_nowrap().text_color(res_c)
+                .when_some(res_icon, |d, i| d.child(ico(i, T::IC_ROW))).child(res)))
+            .when_some(go, |d, g| d.child(div().flex().flex_none().items_center().gap(T::S_1).whitespace_nowrap().text_color(T::t2()).child(g).child(ico(Ico::ChevronRight, T::IC_ROW))));
         pressed(d, Feel { hover: T::bg2(), press: T::bg2(), show, lit: None }, on)
     }
 }
@@ -116,9 +134,10 @@ impl RenderOnce for DiffView {
             .aria_label(format!("{path}: {}", d.counts()))
             .child(div().flex().items_center().gap(T::S_2).py(T::S_1).px(T::S_3).border_b_1().border_color(T::line()).text_color(T::t3())
                 .child(div().flex_1().min_w_0().truncate().child(path.clone()))
+                // Nothing removed: "+N" alone, never a red "−0" (the web's countsHtml).
                 .child(div().flex().flex_none().gap(T::S_1)
                     .child(div().text_color(T::ok()).child(format!("+{}", d.add)))
-                    .child(div().text_color(T::bad()).child(format!("\u{2212}{}", d.del)))))
+                    .when(d.del > 0, |e| e.child(div().text_color(T::bad()).child(format!("\u{2212}{}", d.del))))))
             .child(div().id("b").flex().max_h(T::DIFF_MAX_H).overflow_scroll().py(T::S_1)
                 .child(div().flex_none().min_w_full().flex().flex_col().children(d.lines.into_iter().map(|l| line(l.kind, l.text)))))
             .when(more, |el| el.child(div().flex().mx(T::S_3).mt(T::S_1).mb(T::S_2).child(

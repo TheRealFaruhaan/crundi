@@ -1,35 +1,37 @@
-//! 2.16: the rest of the log (the web's paint()): the user's bubble (with
-//! "Owner" / "Crundi" over it when the owner or Crundi wrote it), errors,
-//! notices, a turn's end (its time and cost, or the failed turn's box); the
-//! streaming caret under a reply that is still coming (`.cc-cursor`); and
-//! "Go to the newest message" (`.cc-jump`: shown once the reader is a third
-//! of the log up, at least 240 px; a dot when something arrived below).
+//! 2.16 and 8.2: the rest of the log (the web's paint(), chat-log.css): your
+//! message (`.cc-user`: right, `bg3`, radius 12 12 4 12, "Owner" or
+//! "Crundi" over it when the owner or Crundi wrote it), errors and a failed
+//! turn (`.cc-error`: the server's words on `bad_dim`), notices (12.5 `t3`,
+//! centred), a turn's end ("12.4s · $0.0421", mono 12 `t3` between two
+//! lines); no caret while a reply streams (D16: the text grows); and "Go to
+//! the newest message" (`.cc-jump`: shown once the reader is a third of the
+//! log up, at least 240 px; a dot when something arrived below).
 
-use super::{text::{caret_room, Look, CARET_H, CARET_W}, LogView};
+use super::{text::{Look, CARET_H, CARET_W}, LogView};
 use crate::store::Row;
 use crundi_theme::T;
 use crundi_widgets as w;
 use gpui::{prelude::FluentBuilder as _, *};
 use std::time::Duration;
 
-/// A red box (an error, a failed turn's end).
+/// The error box (an error, a failed turn's end): 8 x 12 in, radius 8, `bad` on `bad_dim`, 12.5.
 pub fn error_box(fs: f32) -> Div {
-    div().w_full().px(T::SP_10).py(T::SP_6).rounded(T::R_CONTROL).border_1().border_color(T::red()).bg(T::red_dim())
-        .text_color(T::red()).text_size(T::TEXT_12 * fs)
+    div().w_full().px(T::S_3).py(T::S_2).rounded(T::R_CTL).bg(T::bad_dim())
+        .text_color(T::bad()).text_size(T::TX_DESC * fs).line_height(relative(T::LH))
 }
 
 /// The user's bubble; its links keep its colour (the web's `.cc-user-body a`).
 pub fn bubble(v: &LogView, ix: usize, r: &Row, fs: f32) -> AnyElement {
     let inl = r.plain.clone().unwrap_or_default();
     let by = match r.shown.title.as_str() { "owner" => Some("Owner"), "system" => Some("Crundi"), _ => None };
-    let body = div().max_w(relative(0.82)).px(T::SP_12).py(T::SP_8)
-        .rounded_tl(T::R_BUBBLE).rounded_tr(T::R_BUBBLE).rounded_bl(T::R_BUBBLE).rounded_br(T::R_CHIP)
-        .bg(T::accent_dim()).border_1().border_color(T::accent_edge())
-        .text_size(T::TEXT_13 * fs).line_height(relative(T::LH_CHAT))
-        .child(v.text(ix, 0, r, &inl, Look { color: T::text(), mono: false, bold: false, link: None }));
+    let body = div().max_w(relative(0.85)).px(T::S_3).py(T::S_2)
+        .rounded_tl(T::R_BUBBLE).rounded_tr(T::R_BUBBLE).rounded_bl(T::R_BUBBLE).rounded_br(T::S_1)
+        .bg(T::bg3())
+        .text_size(T::TX * fs).line_height(relative(T::LH))
+        .child(v.text(ix, 0, r, &inl, Look { color: T::t1(), mono: false, bold: false, link: None }));
     match by {
         Some(b) => div().flex().flex_col().items_end()
-            .child(div().mr(T::SP_4).mb(T::SP_2).text_size(T::TEXT_11 * fs).font_weight(T::W_SEMIBOLD).text_color(T::sky()).child(b))
+            .child(div().mr(T::S_1).mb(T::S_05).text_size(T::TX_META * fs).line_height(relative(T::LH)).text_color(T::t3()).child(b))
             .child(body).into_any_element(),
         None => div().flex().justify_end().child(body).into_any_element(),
     }
@@ -39,19 +41,22 @@ pub fn bubble(v: &LogView, ix: usize, r: &Row, fs: f32) -> AnyElement {
 pub fn plain(v: &LogView, ix: usize, r: &Row, fs: f32) -> AnyElement {
     let inl = r.plain.clone().unwrap_or_default();
     let notice = r.shown.kind == "notice";
-    let t = v.text(ix, 0, r, &inl, Look { color: if notice { T::text_muted() } else { T::red() }, mono: false, bold: false, link: None });
+    let t = v.text(ix, 0, r, &inl, Look { color: if notice { T::t3() } else { T::bad() }, mono: false, bold: false, link: None });
     // (A notice wraps within the pane, each line centred, as the web's
     // .cc-notice: never one line wider than the pane, d25b0d2b.)
-    if notice { div().w_full().min_w_0().text_center().text_size(T::TEXT_12 * fs).italic().child(t).into_any_element() } else { error_box(fs).child(t).into_any_element() }
+    if notice { div().w_full().min_w_0().text_center().text_size(T::TX_DESC * fs).line_height(relative(T::LH)).child(t).into_any_element() } else { error_box(fs).child(t).into_any_element() }
 }
 
-/// A turn's end: a hairline, its time and cost centred; a failed turn: the box.
+/// A turn's end: its time and cost between two lines (`.cc-result`); a
+/// failed turn: the server's words in the error box ("This turn failed: …"),
+/// never its bare subtype and never the time line.
 pub fn result(r: &Row, fs: f32) -> AnyElement {
     let e = &r.shown;
     if e.error { return error_box(fs).child(if e.text.is_empty() { SharedString::from("Error") } else { r.text.clone() }).into_any_element(); }
-    // (.cc-result: a dashed hairline over it.)
-    div().w_full().border_t_1().border_dashed().border_color(T::border_subtle())
-        .py(px(3.)).text_center().text_size(T::TEXT_11 * fs).text_color(T::text_muted()).child(e.detail.clone())
+    let line = || div().flex_1().h(px(1.)).bg(T::line());
+    div().w_full().flex().items_center().gap(T::S_3).whitespace_nowrap()
+        .font_family(T::MONO_DS).text_size(T::TX_META).line_height(relative(T::LH)).text_color(T::t3())
+        .child(line()).child(e.detail.clone()).child(line())
         .into_any_element()
 }
 
@@ -64,17 +69,13 @@ pub struct Blink { pub on: bool, drawn: bool, task: Option<Task<()>> }
 
 /// The caret under this row (the reply's last block while it streams): its
 /// gap under the text and whether it is lit.
-pub fn caret_of(v: &mut LogView, r: &Row, _cx: &App) -> Option<(Pixels, bool)> {
-    let b = r.block.as_ref()?;
-    if !b.last || r.shown.status != "streaming" { return None; }
-    v.ui.blink.drawn = true;
-    let fs = v.fs();
-    Some((px(caret_room(&b.kind, fs) - 13. * fs * T::LH_CHAT), v.ui.blink.on))
-}
+/// None: the web has no caret while a reply streams (D16, chat-log.css: the
+/// text grows), so nothing blinks; kept so a caret could come back in one place.
+pub fn caret_of(_v: &mut LogView, _r: &Row, _cx: &App) -> Option<(Pixels, bool)> { None }
 
 /// The caret as a line of its own (under a code block or a table).
 pub fn caret_line(c: (Pixels, bool), fs: f32) -> AnyElement {
-    div().pt(c.0).h(c.0 + px(13. * fs * T::LH_CHAT)).flex().items_center()
+    div().pt(c.0).h(c.0 + px(13. * fs * T::LH)).flex().items_center()
         .child(div().w(px(CARET_W)).h(px(CARET_H)).when(c.1, |d| d.bg(T::accent())))
         .into_any_element()
 }
@@ -135,7 +136,8 @@ pub fn jump(v: &mut LogView, cx: &mut Context<LogView>) -> Option<AnyElement> {
     if d < 60. { v.ui.jump.new = false; }
     if !shown(d, f32::from(v.list.viewport_bounds().size.height)) { return None; }
     let new = v.ui.jump.new;
-    Some(div().absolute().bottom(T::SP_10).left_0().right_0().flex().justify_center()
+    // `.cc-jump`: 12 from the log's right, 12 above the band over its foot.
+    Some(div().absolute().bottom(T::S_3 + super::band::room(v)).right(T::S_3)
         .child(w::log_jump("log-jump", new)
             .tooltip(w::tooltip("Go to the newest message"))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())

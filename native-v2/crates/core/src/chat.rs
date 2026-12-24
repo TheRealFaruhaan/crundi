@@ -489,6 +489,9 @@ pub struct Shown {
     /// When it happened (ms since the epoch; capability `chat-times`): the
     /// day labels, a running step's clock. None from an older server.
     pub at: Option<u64>,
+    /// tool: what came of it, for the right of its row (tools::result_words;
+    /// worked out here, from the whole result, once per change of the entry).
+    pub res: Option<tools::Res>,
 }
 
 fn s(v: &Value, k: &str) -> String {
@@ -533,6 +536,7 @@ fn shown(e: &Value) -> Option<Shown> {
                 tool_use_id: s(e, "toolUseId"),
                 // A show_* call's result (its media: 2.16m), whole.
                 raw: if crate::media::is_show(&name) { json_result(e) } else { Value::Null },
+                res: tools::result_words(&name, &input, e.get("result"), e.get("isError").and_then(|v| v.as_bool()).unwrap_or(false), s(e, "status") == "running"),
                 status: s(e, "status"),
                 error: e.get("isError").and_then(|v| v.as_bool()).unwrap_or(false),
                 note: input.get("description").and_then(|d| d.as_str()).unwrap_or("").to_string(),

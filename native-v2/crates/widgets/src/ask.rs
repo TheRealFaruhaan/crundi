@@ -16,6 +16,7 @@
 //! over the whole window). The operations tab renders it until the shell does.
 
 use crate::{button, danger, input, primary, InputState};
+use crate::form::FieldKind;
 use crundi_theme::{IconName, T};
 use gpui::{prelude::FluentBuilder as _, *};
 use serde_json::{json, Value};
@@ -82,7 +83,8 @@ impl Pending {
     /// What has the keys when it is open: a prompt's box, a form's first
     /// field, a message box's card, a question's Cancel.
     fn first_keys(&self, cx: &App) -> FocusHandle {
-        if let Some(i) = self.input.as_ref().or_else(|| self.x.fields.first().map(|f| &f.1)) { return i.read(cx).focus_handle(cx); }
+        if let Some(i) = self.input.as_ref() { return i.read(cx).focus_handle(cx); }
+        if let Some(f) = self.x.fields.first() { return field_keys(f, cx); }
         if self.buttons.is_some() { self.focus.clone() } else { self.no.clone() }
     }
 }
@@ -95,9 +97,11 @@ struct Extra {
     intro: SharedString,
     lose: Vec<crate::form::Lose>,
     more: usize,
-    /// Each field, its box, and a refusal with the words it was refused for
-    /// (it stands while the box still holds them).
-    fields: Vec<(crate::form::FormField, Entity<InputState>, Option<(SharedString, String)>)>,
+    /// Each field, its box (a check's and a radio group's value is held in
+    /// one too, never drawn), a refusal with the words it was refused for
+    /// (it stands while the box still holds them), and the keys of a check
+    /// (one) or of a radio group's tiles (one each).
+    fields: Vec<Field>,
     alert: Option<SharedString>,
     busy: bool,
     submit: Option<crate::form::Submit>,
@@ -244,7 +248,7 @@ fn open_with(window: &mut Window, cx: &mut App, a: Ask, buttons: Option<Buttons>
     // A form starts in its first field, a prompt in its box (selected), a question on Cancel.
     let p = Pending { a, input, then, buttons, x, foc: 0, ring: false, focus: cx.focus_handle(), no: cx.focus_handle().tab_stop(true), yes: cx.focus_handle().tab_stop(true), scroll: ScrollHandle::new(), keys: None };
     if !crate::overlay::keys_held() {
-        let first = p.input.clone().or_else(|| p.x.fields.first().map(|f| f.1.clone()));
+        let first = p.input.clone().or_else(|| p.x.fields.first().filter(|f| f.0.typed()).map(|f| f.1.clone()));
         if let Some(i) = first { i.update(cx, |s, cx| { s.focus(window, cx); s.select_all(window, cx); }); } else { p.first_keys(cx).focus(window, cx); }
     }
     l.update(cx, |l, cx| { l.pending = Some(p); cx.notify(); });
@@ -260,8 +264,19 @@ pub fn form(window: &mut Window, cx: &mut App, f: crate::form::Form, submit: imp
     let a = Ask { title: f.title.clone(), ok, danger: f.danger, ..Default::default() };
     let fields = f.fields.iter().map(|ff| {
         let (v, ph) = (ff.value.clone(), ff.placeholder.clone());
-        let st = cx.new(|cx| { let mut s = InputState::new(window, cx).placeholder(ph); s.set_value(v, window, cx); s });
-        (ff.clone(), st, None)
+        let kind = ff.kind.clone();
+        let st = cx.new(|cx| {
+            let s = InputState::new(window, cx).placeholder(ph);
+            let mut s = match kind { FieldKind::Secret => s.masked(true), FieldKind::Pin => s.masked(true).validate(|t, _| crate::form::pin_ok(t)), _ => s };
+            s.set_value(v.clone(), window, cx);
+            s
+        });
+        let keys = match &ff.kind {
+            FieldKind::Check => vec![cx.focus_handle().tab_stop(true)],
+            FieldKind::Radio(o) => o.iter().map(|x| cx.focus_handle().tab_stop(x.0 == ff.value)).collect(),
+            _ => vec![],
+        };
+        (ff.clone(), st, None, keys)
     }).collect();
     let width = Some(if f.wide { T::FORM_W_WIDE } else if has_fields { T::FORM_W } else { T::ASK_W });
     let x = Extra { cancel: f.cancel.clone(), intro: f.intro.clone(), lose: f.lose.clone(), more: f.more, fields, submit: Some(Rc::new(submit)), width, ..Default::default() };
@@ -276,7 +291,26 @@ pub fn leave(window: &mut Window, cx: &mut App, words: Option<&str>, then: impl 
     form(window, cx, f, |_, reply, w, cx| reply.done(w, cx), then);
 }
 
-type Field = (crate::form::FormField, Entity<InputState>, Option<(SharedString, String)>);
+type Field = (crate::form::FormField, Entity<InputState>, Option<(SharedString, String)>, Vec<FocusHandle>);
+
+/// Where the keys go in a field: its box, a check, a radio group's chosen tile.
+fn field_keys(f: &Field, cx: &App) -> FocusHandle {
+    match &f.0.kind {
+        FieldKind::Radio(o) => { let v = f.1.read(cx).value(); o.iter().position(|x| x.0 == v.as_ref()).and_then(|i| f.3.get(i)).or(f.3.first()).cloned().unwrap_or_else(|| f.1.read(cx).focus_handle(cx)) }
+        FieldKind::Check => f.3.first().cloned().unwrap_or_else(|| f.1.read(cx).focus_handle(cx)),
+        _ => f.1.read(cx).focus_handle(cx),
+    }
+}
+
+/// A check's or a radio group's value set (the top form's field `i`).
+fn set_field(i: usize, v: String, window: &mut Window, cx: &mut App) {
+    let l = layer(cx);
+    let Some((st, keys, opts)) = l.read(cx).pending.as_ref().and_then(|p| p.x.fields.get(i)).map(|f| (f.1.clone(), f.3.clone(), match &f.0.kind { FieldKind::Radio(o) => Some(o.clone()), _ => None })) else { return };
+    st.update(cx, |s, cx| s.set_value(v.clone(), window, cx));
+    // A radio group: Tab reaches the chosen tile alone.
+    if let Some(o) = opts { for (k, h) in keys.iter().enumerate() { let _ = h.clone().tab_stop(o.get(k).is_some_and(|x| x.0 == v)); } }
+    l.update(cx, |_, cx| cx.notify());
+}
 
 /// A field's refusal while its box still holds the words refused.
 fn standing(f: &Field, cx: &App) -> Option<SharedString> {
@@ -404,7 +438,9 @@ pub fn ask_props(cx: &App) -> Value {
         "focus": if p.foc == 0 { "cancel" } else { "ok" }, "busy": p.x.busy, "alert": p.x.alert.as_ref().map(|s| s.to_string()),
         "intro": p.x.intro.to_string(), "form": p.x.submit.is_some(),
         "under": h.0.read(cx).under.iter().map(|u| u.a.title.to_string()).collect::<Vec<_>>(),
-        "fields": p.x.fields.iter().map(|f| json!({ "name": f.0.name, "value": f.1.read(cx).value().to_string(), "error": standing(f, cx).map(|s| s.to_string()) })).collect::<Vec<_>>(),
+        "fields": p.x.fields.iter().map(|f| json!({ "name": f.0.name, "value": f.1.read(cx).value().to_string(), "error": standing(f, cx).map(|s| s.to_string()),
+            "kind": match &f.0.kind { FieldKind::Text => "text", FieldKind::Secret => "secret", FieldKind::Pin => "pin", FieldKind::Check => "check", FieldKind::Radio(_) => "radio" },
+            "options": match &f.0.kind { FieldKind::Radio(o) => o.iter().map(|x| x.0.clone()).collect::<Vec<_>>(), _ => vec![] } })).collect::<Vec<_>>(),
         "lose": p.x.lose.iter().map(|r| json!({ "mark": r.mark.to_string(), "name": r.name.to_string() })).collect::<Vec<_>>() });
     if let Some(b) = &p.buttons {
         v["buttons"] = json!(b.labels.iter().map(|l| l.to_string()).collect::<Vec<_>>());
@@ -423,7 +459,8 @@ fn foot_key(key: &str, window: &mut Window, cx: &mut App) -> Option<bool> {
     let l = layer(cx);
     let (texty, buttons, no, yes, card, in_text) = match l.read(cx).pending.as_ref() {
         Some(p) => (p.input.is_some() || !p.x.fields.is_empty(), p.buttons.is_some(), p.no.clone(), p.yes.clone(), p.focus.is_focused(window),
-            p.input.iter().chain(p.x.fields.iter().map(|f| &f.1)).any(|i| i.read(cx).focus_handle(cx).contains_focused(window, cx))),
+            p.input.iter().chain(p.x.fields.iter().map(|f| &f.1)).any(|i| i.read(cx).focus_handle(cx).contains_focused(window, cx))
+                || p.x.fields.iter().flat_map(|f| f.3.iter()).any(|h| h.is_focused(window))),
         None => return None,
     };
     match key {
@@ -556,17 +593,62 @@ fn draw(p: &Pending, top: bool, window: &Window, cx: &App) -> AnyElement {
         .when(!x.intro.is_empty(), |d| d.child(crate::form::para(x.intro.clone())))
         .when(!x.lose.is_empty(), |d| d.child(crate::form::lose_list(&x.lose, x.more)))
         .children(p.input.as_ref().map(|i| input(i)));
-    for fld in &x.fields {
+    for (i, fld) in x.fields.iter().enumerate() {
         let (f, st) = (&fld.0, &fld.1);
         let err = standing(fld, cx);
-        body = body.child(div().flex().flex_col()
-            .when(!f.label.is_empty(), |d| d.child(div().mb(T::S_2).text_size(T::TX_META).line_height(relative(1.5)).text_color(T::t2()).child(f.label.clone())))
-            .child(input(st).when(f.mono, |i| i.font_family(T::MONO_DS)).when(err.is_some(), |i| i.border_color(T::bad())))
-            .map(|d| match err {
-                Some(e) => d.child(div().mt(T::S_2).text_size(T::TX_META).line_height(relative(1.5)).text_color(T::bad()).child(e.clone())),
-                None if !f.desc.is_empty() => d.child(div().mt(T::S_2).text_size(T::TX_META).line_height(relative(1.45)).text_color(T::t3()).child(f.desc.clone())),
-                None => d,
-            }));
+        let label = |d: Div| d.when(!f.label.is_empty(), |d| d.child(div().mb(T::S_2).text_size(T::TX_META).line_height(relative(1.5)).text_color(T::t2()).child(f.label.clone())));
+        let under = |d: Div| match err.clone() {
+            Some(e) => d.child(div().mt(T::S_2).text_size(T::TX_META).line_height(relative(1.5)).text_color(T::bad()).child(e)),
+            None if !f.desc.is_empty() => d.child(div().mt(T::S_2).text_size(T::TX_META).line_height(relative(1.45)).text_color(T::t3()).child(f.desc.clone())),
+            None => d,
+        };
+        let el = match &f.kind {
+            // DS › Check: the box, its words 12.5 `t2`, its line 12 `t3` under them; a press or Space flips it.
+            FieldKind::Check => {
+                let on = st.read(cx).value().as_ref() == "true";
+                let h = fld.3.first().cloned().unwrap_or_else(|| cx.focus_handle());
+                let ring = h.is_focused(window) && window.last_input_was_keyboard();
+                let flip = move |window: &mut Window, cx: &mut App| set_field(i, if on { "false".into() } else { "true".into() }, window, cx);
+                let flip2 = flip.clone();
+                div().flex().flex_col().child(div().id(("ask-check", i)).track_focus(&h).flex().items_start().gap(T::S_2).min_w_0().cursor_pointer()
+                    .on_click(move |_, w, cx| flip(w, cx))
+                    .on_key_down(move |e: &KeyDownEvent, w, cx| if e.keystroke.key == "space" { cx.stop_propagation(); flip2(w, cx); })
+                    .child(div().mt(px(1.)).flex_none().rounded(T::R_KEY).when(ring, |d| d.shadow(crate::looks::ring(T::bg2()))).child(crate::check_box(on)))
+                    .child(div().flex().flex_col().min_w_0()
+                        .child(crate::find::mark(f.label.clone()))
+                        .child(div().text_size(T::TX_DESC).line_height(relative(1.5)).text_color(T::t2()).child(f.label.clone()))
+                        .when(!f.desc.is_empty(), |d| d.child(div().mt(T::S_2).text_size(T::TX_META).line_height(relative(1.45)).text_color(T::t3()).child(f.desc.clone())))))
+                    .when_some(err.clone(), |d, e| d.child(div().mt(T::S_2).text_size(T::TX_META).line_height(relative(1.5)).text_color(T::bad()).child(e)))
+            }
+            // DS › Option tiles in a column, 8 apart: a press chooses; the arrows choose the next.
+            FieldKind::Radio(opts) => {
+                let v = st.read(cx).value().to_string();
+                let n = opts.len();
+                let mut col = div().flex().flex_col().gap(T::S_2);
+                for (k, (val, words, line)) in opts.iter().enumerate() {
+                    let Some(h) = fld.3.get(k).cloned() else { continue };
+                    let vals: Vec<String> = opts.iter().map(|o| o.0.clone()).collect();
+                    let keys = fld.3.clone();
+                    let pick = val.clone();
+                    let hk = h.clone();
+                    col = col.child(crate::option_tile(("ask-opt", i * 64 + k), words.clone(), line.clone(), *val == v).track_focus(&h)
+                        .on_click(move |_, w, cx| { hk.focus(w, cx); set_field(i, pick.clone(), w, cx); })
+                        .on_key_down(move |e: &KeyDownEvent, w, cx| {
+                            let d: isize = match e.keystroke.key.as_str() { "down" | "right" => 1, "up" | "left" => -1, _ => return };
+                            cx.stop_propagation();
+                            let j = ((k as isize + d).rem_euclid(n as isize)) as usize;
+                            if let Some(h) = keys.get(j) { h.focus(w, cx); }
+                            set_field(i, vals[j].clone(), w, cx);
+                        }));
+                }
+                under(label(div().flex().flex_col()).child(col))
+            }
+            FieldKind::Secret | FieldKind::Pin => under(label(div().flex().flex_col())
+                .child(crate::secret_field(st).when(f.mono, |i| i.font_family(T::MONO_DS)).when(err.is_some(), |i| i.border_color(T::bad())))),
+            FieldKind::Text => under(label(div().flex().flex_col())
+                .child(input(st).when(f.mono, |i| i.font_family(T::MONO_DS)).when(err.is_some(), |i| i.border_color(T::bad())))),
+        };
+        body = body.child(el);
     }
     let foot = match &p.buttons {
         None => div().flex().flex_wrap().justify_end().items_center().gap(T::S_2).pt(T::S_3).px(T::S_3)
@@ -620,6 +702,7 @@ impl Render for AskLayer {
 #[cfg(test)]
 mod tests {
     use super::{ask, ask_answer, ask_confirm, ask_layer, ask_props, foot_key, form, layer, menu_at, menu_props, Ask, MenuEntry};
+    use crate::form::FieldKind;
     use gpui::{div, point, px, AppContext as _, Context, IntoElement, ParentElement as _, Render, Styled as _, Window};
     use std::rc::Rc;
     use std::cell::RefCell;
@@ -954,6 +1037,77 @@ mod tests {
         };
         assert_eq!(names(vcx, 5, "tab"), vec![false; 5], "Tab never leaves the modal");
         assert_eq!(names(vcx, 5, "shift-tab"), vec![false; 5], "nor Shift+Tab");
+    }
+
+    #[gpui::test]
+    fn a_choice_a_check_and_a_pin_take_tab_and_their_keys(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| { gpui_component::init(cx); crundi_theme::init(cx); crate::init(cx); });
+        let out = cx.update(|cx| cx.focus_handle().tab_stop(true));
+        let o2 = out.clone();
+        let (_, vcx) = cx.add_window_view(move |window, cx| { let h = cx.new(|_| RootHost { out: o2.clone() }); gpui_component::Root::new(h, window, cx) });
+        let vcx: &mut gpui::VisualTestContext = vcx;
+        vcx.update(|window, _| window.activate_window());
+        vcx.run_until_parked();
+        let got: Rc<RefCell<Vec<(String, String)>>> = Rc::default();
+        let g = got.clone();
+        vcx.update(|window, cx| {
+            let f = crate::form::Form { title: "Clear browsing data".into(), ok: "Clear".into(), fields: vec![
+                crate::form::FormField::radio("what", "What", "site", &[("site", "Only this site", "its cookies"), ("all", "Every site", "everything")]),
+                crate::form::FormField::check("history", "Clear the history too", false),
+                crate::form::FormField::pin("pin", "PIN").required(),
+            ], ..Default::default() };
+            form(window, cx, f, move |vals, reply, w, cx| { *g.borrow_mut() = vals; reply.done(w, cx); }, |_, _, _| {});
+        });
+        vcx.run_until_parked();
+        // Where the keys are: "what:<tile>", "history", "pin", "cancel", "ok", "out".
+        let at = |vcx: &mut gpui::VisualTestContext| vcx.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            if out.is_focused(window) { return "out".to_string(); }
+            let l = layer(cx).read(cx);
+            let Some(p) = l.pending.as_ref() else { return "?".into() };
+            if p.no.is_focused(window) { return "cancel".into(); }
+            if p.yes.is_focused(window) { return "ok".into(); }
+            for f in &p.x.fields {
+                if gpui::Focusable::focus_handle(f.1.read(cx), cx).is_focused(window) { return f.0.name.clone(); }
+                for (k, h) in f.3.iter().enumerate() {
+                    if h.is_focused(window) { return match &f.0.kind { FieldKind::Radio(o) => format!("{}:{}", f.0.name, o[k].0), _ => f.0.name.clone() }; }
+                }
+            }
+            "?".into()
+        });
+        let walk = |keys: &str, vcx: &mut gpui::VisualTestContext| -> Vec<String> { keys.split(' ').map(|k| { vcx.simulate_keystrokes(k); at(vcx) }).collect() };
+        let vals = |vcx: &mut gpui::VisualTestContext| vcx.update(|_, cx| ask_props(cx)["fields"].as_array().unwrap().iter().map(|f| f["value"].as_str().unwrap_or("").to_string()).collect::<Vec<_>>());
+        // It starts on the chosen tile; Tab: the check, the PIN, Cancel, round
+        // (the action is off while the PIN is empty: no stop).
+        assert_eq!(at(vcx), "what:site");
+        assert_eq!(walk("tab tab tab tab shift-tab", vcx), ["history", "pin", "cancel", "what:site", "cancel"]);
+        // The arrows choose, and Tab reaches the chosen tile alone.
+        vcx.simulate_keystrokes("tab");
+        assert_eq!(walk("down", vcx), ["what:all"]);
+        assert_eq!(vals(vcx)[0], "all");
+        assert_eq!(walk("down", vcx), ["what:site"], "round to the first");
+        vcx.simulate_keystrokes("up");
+        assert_eq!(walk("tab shift-tab", vcx), ["history", "what:all"]);
+        // Space flips the check.
+        assert_eq!(walk("tab", vcx), ["history"]);
+        vcx.simulate_keystrokes("space");
+        assert_eq!(vals(vcx)[1], "true");
+        vcx.simulate_keystrokes("space");
+        vcx.simulate_keystrokes("space");
+        assert_eq!(vals(vcx)[1], "true");
+        // The PIN takes digits only, hidden; the action waits for it.
+        assert_eq!(vcx.update(|_, cx| ask_props(cx)["fields"][2]["kind"].as_str().map(str::to_string)).as_deref(), Some("pin"));
+        assert_eq!(walk("tab", vcx), ["pin"]);
+        vcx.simulate_input("12a3");
+        vcx.run_until_parked();
+        assert_eq!(vals(vcx)[2], "123");
+        // With its digits the action is a stop again.
+        assert_eq!(walk("tab tab tab", vcx), ["cancel", "ok", "what:all"]);
+        vcx.simulate_keystrokes("shift-tab shift-tab shift-tab");
+        assert_eq!(at(vcx), "pin");
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        assert_eq!(*got.borrow(), vec![("what".to_string(), "all".to_string()), ("history".into(), "true".into()), ("pin".into(), "123".into())]);
     }
 
     #[gpui::test]

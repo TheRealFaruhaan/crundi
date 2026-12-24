@@ -19,7 +19,7 @@
 //!
 //! Only a paragraph, a heading, a quote line, a list item or a rule streams
 //! this way (one element, measured by shaping); a code block or a table,
-//! a log with a goal bar or a parked card, a side question under the reply,
+//! a log with the wait line under it or a parked card, a side question under the reply,
 //! or a log not at its end draws the last row in the list as before.
 
 use super::{prose, LogView};
@@ -68,7 +68,7 @@ pub struct Tail {
     pub(crate) max_ix: usize,
     pub(crate) jump_shown: bool,
     /// As the LogView last drew: a text box of a card had the keys (no paint
-    /// layer), a goal bar or a parked card boxed the log.
+    /// layer), the wait line or a parked card boxed the log.
     pub(crate) typing: bool,
     pub(crate) boxed: bool,
     /// The activity row's own view (activity.rs), the dock's room under it
@@ -225,10 +225,11 @@ impl LogView {
         (self.tail.watched && !self.tail.boxed && t.ix + 1 == n && self.list.is_following_tail() && self.tail.at_foot()).then_some(t)
     }
 
-    /// The list's room under its last row this frame: the agents' dock, and
-    /// the activity row's when its own view draws it at the foot.
+    /// The list's room under its last row this frame: the band over the
+    /// foot, the agents' dock, and the activity row's when its own view
+    /// draws it at the foot.
     pub(crate) fn foot_room(&self, cx: &App) -> Pixels {
-        let room = super::agents::room(self);
+        let room = super::band::room(self) + super::agents::room(self);
         if self.activity(cx) == Some(true) { room + super::activity::height(self.fs()) } else { room }
     }
 

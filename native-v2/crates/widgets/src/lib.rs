@@ -65,7 +65,7 @@ pub mod square; pub use square::{square_button, SquareLook};
 pub mod dropdown; pub use dropdown::{dropdown, dropdown_groups, dropdown_of, dropdown_off, SelectField};
 pub mod tone_button; pub use tone_button::tone_button;
 pub mod stop_button; pub use stop_button::stop_button;
-pub mod choice; pub use choice::{choice_card, choice_mark};
+pub mod choice; pub use choice::{choice_card, choice_mark, option_tile};
 pub mod choice_row; pub use choice_row::choice_row;
 pub mod suggest_row; pub use suggest_row::suggest_row;
 pub mod overlay; pub use overlay::{dialog, hold_keys, keys_held, modal_foot, modal_head, overlay_dialog, overlay_modal, Modal};
@@ -359,12 +359,18 @@ impl RenderOnce for Check {
         div().id(self.id).flex().items_center().gap(T::CHECK_GAP)
             .when(off, |d| d.opacity(T::O_OFF))
             .when(!off, |d| d.cursor_pointer().on_click(move |_, window, cx| f(&!on, window, cx)))
-            .child(div().flex_none().flex().items_center().justify_center().size(T::CHECKBOX).rounded(T::R_KEY).border_1()
-                .border_color(if on { T::t1() } else { T::line_2() }).bg(if on { T::t1() } else { transparent_black() })
-                .when(on, |d| d.text_color(T::bg0()).child(crate::icon(IconName::Check, T::IC_CHEV))))
+            .child(check_box(on))
             // Found by its words (the driver's `find`).
             .when(!label.is_empty(), |d| d.child(find::mark(label.clone())).child(div().min_w_0().text_size(T::TX).text_color(T::t1()).child(label)))
     }
+}
+
+/// DS › Check's box alone: 16, radius 4, a `line_2` edge; on, the `t1`
+/// fill with a `bg0` tick of 12 (the check's, and a form's check field).
+pub fn check_box(on: bool) -> Div {
+    div().flex_none().flex().items_center().justify_center().size(T::CHECKBOX).rounded(T::R_KEY).border_1()
+        .border_color(if on { T::t1() } else { T::line_2() }).bg(if on { T::t1() } else { transparent_black() })
+        .when(on, |d| d.text_color(T::bg0()).child(crate::icon(IconName::Check, T::IC_CHEV)))
 }
 
 /// DS › Segmented control: a `bg0` track with a `line` edge, 2 in; items 24
