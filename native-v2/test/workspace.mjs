@@ -108,56 +108,7 @@ const scratch = join(T.OUT, 'scratch');
 mkdirSync(scratch, { recursive: true });
 const png = join(here, '..', 'crates', 'app', 'assets', 'icon-256.png');
 copyFileSync(png, join(scratch, 'shot.png'));
-// ─── Media ───
-await T.ui('tab', 'media');
-await T.until('Media loads', (s) => W(s).media.state === 'ok');
-copyFileSync(png, join(scratch, 'logo.png'));
-await act('pick-next', join(scratch, 'logo.png'));
-await act('media-upload');
-await T.until('Upload adds a card with its thumbnail', (s) => W(s).media.cards.some((c) => c.name === 'logo.png' && c.kind === 'image' && c.thumb) && s.toast === 'Uploaded 1 file');
-writeFileSync(join(scratch, 'notes.zip'), 'zz');
-await act('pick-next', join(scratch, 'notes.zip'));
-await act('media-upload');
-await T.until('a second card, of another kind', (s) => W(s).media.cards.length === 2 && W(s).media.cards.some((c) => c.kind === 'other'));
-await snap('media');
-await act('media-search', 'logo');
-await T.until('the search filters the cards', (s) => W(s).media.cards.length === 1);
-await act('media-search', 'nothing-like-this');
-await T.until('no match says so', (s) => W(s).media.cards.length === 0);
-await act('media-search', '');
-await act('media-kind', 'kanban');
-await T.until('Kanban shows only what hangs on a card', (s) => W(s).media.kind === 'kanban' && W(s).media.cards.length === 0);
-await act('media-kind', 'all');
-await act('media-scope', 'all');
-await T.until('All projects lists them too', (s) => W(s).media.scope === 'all' && W(s).media.cards.length === 2);
-const logo = W(await T.state()).media.cards.find((c) => c.name === 'logo.png');
-if (logo) {
-  await act('media-open', logo.id);
-  await T.until('View opens the lightbox (a dark layer, not a dialog)', (s) => W(s).media.lightbox === 'logo.png' && !W(s).pointerModal);
-  await t.sleep(600);
-  await snap('media-lightbox');
-  // A press on the dark around the picture closes it.
-  await T.mouse('click', 30, Math.round(W(await T.state()).windowW > 0 ? 600 : 600));
-  await T.until('a press on the dark closes it', (s) => !W(s).media.lightbox);
-  await act('media-open', logo.id);
-  await T.until('View opens it again', (s) => W(s).media.lightbox === 'logo.png');
-  await act('lb-close');
-  await T.until('Close closes it', (s) => !W(s).media.lightbox);
-  await act('media-copy', logo.id);
-  await T.until('Copy path', (s) => s.toast === 'Path copied' && /\.png$/.test(W(s).copied));
-  await act('media-delete', logo.id);
-  await T.until('Delete asks first (media)', (s) => s.dialog?.danger);
-  await T.ui('dialog-answer', 'true');
-  await T.until('then the card goes', (s) => W(s).media.cards.length === 1 && s.toast === 'Deleted');
-}
-// F209: Media reloads each time its tab is shown (loadMedia).
-{
-  await T.ui('tab', 'files');
-  const up = await T.api.http('POST', '/api/media/upload', { name: 'from-elsewhere.png', data: readFileSync(png).toString('base64'), project: 'demo' });
-  t.check('a media file added elsewhere', up.body?.ok, up.body);
-  await T.ui('tab', 'media');
-  await T.until('shows in Media when its tab is shown', (s) => W(s).media.cards.some((c) => c.name === 'from-elsewhere.png'), 4000);
-}
+// Media: test/workspace/media.mjs.
 
 // ─── The workbench: a Claude terminal pane (an Empty Shell) ───
 await T.ui('tab', 'workbench');
