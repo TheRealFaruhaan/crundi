@@ -38,6 +38,13 @@ impl Side {
     fn view(&self) -> Option<AnyView> { match self { Side::None => None, Side::Diff(d, _) => Some(d.clone().into()), Side::Conflict(c, _) => Some(c.clone().into()) } }
 }
 
+/// What of a file is wanted from elsewhere (`git::show_file`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum FileView { History, Blame, Diff }
+/// What another part asked to see: by a path from the project's folder, or a file of a repository it knows.
+#[derive(Clone, Debug)]
+pub enum Want { Path(Show), File { repo: String, file: String, view: FileView } }
+
 pub struct Git {
     pub project: String,
     pub place: Place,
@@ -62,8 +69,8 @@ pub struct Git {
     tool: Option<(Entity<ToolView>, Subscription)>,
     /// Narrow: a commit opened from it stands over it, and its way back goes there.
     from_tool: bool,
-    /// Asked for before the repositories were known (`git::show`), by a path from the project's folder.
-    wanted: Option<Show>,
+    /// Asked for from elsewhere (`git::show`, `git::show_file`) before what it needs was read.
+    wanted: Option<Want>,
     /// Narrow: what is chosen stands over the list; or the diff of a commit's file over the commit.
     over: bool,
     over_commit: bool,
@@ -105,7 +112,7 @@ impl Git {
             g.update(cx, |g, cx| g.set_shown(shown, cx));
             Some((shown, active))
         }, cx);
-        g.update(cx, |g, cx| g.settle(cx));
+        g.update(cx, |g, cx| g.settle(window, cx));
         g
     }
     fn has() -> Has { Has { open_file: true, show_in_files: true, pick: true } }
@@ -127,7 +134,8 @@ impl Git {
     // ── What the store tells ──
     fn heard(&mut self, n: &News, window: &mut Window, cx: &mut Context<Self>) {
         match n.kind {
-            Kind::Repos => { self.settle(cx); if self.store.read(cx).list.is_some() && let Some(w) = self.wanted.take() { self.show(w, window, cx); } cx.notify(); }
+            Kind::Repos => { self.settle(window, cx); if self.store.read(cx).list.is_some() && let Some(w) = self.wanted.take() { self.enter(w, window, cx); } cx.notify(); }
+            Kind::Changes if self.wanted.is_some() => if let Some(w) = self.wanted.take() { self.enter(w, window, cx) },
             Kind::Refs if n.repo == self.repo => cx.notify(),
             Kind::Ops if n.repo == self.repo => {
                 let run = self.store.read(cx).running(&self.repo).map(|o| o.act.clone()).unwrap_or_default();
@@ -156,8 +164,16 @@ impl Git {
         cx.notify();
     }
     /// What hangs on the list of repositories: which one is on show, its remotes, the branches last checked out.
-    fn settle(&mut self, cx: &mut Context<Self>) {
-        self.repo = self.changes.read(cx).repo().to_string();
+    fn settle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let now = self.changes.read(cx).repo().to_string();
+        if now != self.repo {
+            // The list went to another repository: the graph and the screen that stood there were the last one's.
+            self.repo = now;
+            self.close_graph();
+            self.tool = None;
+            self.from_tool = false;
+            if self.mode == Mode::Graph { self.make_graph(window, cx); }
+        }
         let s = self.store.read(cx);
         for r in s.list.iter().flat_map(|l| &l.repos).filter(|r| !r.head.detached && !r.head.branch.is_empty()) { self.last_branch.insert(r.repo.clone(), r.head.branch.clone()); }
         let read = s.has_graph() && s.repo(&self.repo).is_some_and(|r| r.error.is_empty()) && s.refs(&self.repo).is_none_or(|r| r.held.is_none() && !r.reading);
@@ -169,7 +185,8 @@ impl Git {
     fn changed(&mut self, e: &changes::Say, window: &mut Window, cx: &mut Context<Self>) {
         match e {
             changes::Say::Graph => self.set_mode(Mode::Graph, window, cx),
-            changes::Say::Repo => { self.close_graph(); self.tool = None; self.settle(cx); cx.notify(); }
+            // (`set_repo` is heard here too, after its switch was made: what was opened with it stays.)
+            changes::Say::Repo => { self.settle(window, cx); cx.notify(); }
             changes::Say::Chose => { self.over = true; self.beside(window, cx); if !self.wide() { self.focus_side(window, cx); } cx.notify(); }
             changes::Say::Moved => { self.beside(window, cx); cx.notify(); }
         }
@@ -317,9 +334,30 @@ impl Git {
         let t = |k: &str| x.and_then(|x| x[k].as_str()).unwrap_or("").to_string();
         File { file: file.into(), from: t("from"), status: if x.is_some() { t("status") } else { "modified".into() }, staged: x.is_some_and(|x| x["staged"] == true) }
     }
-    /// The same for a path from the project's folder, as Files has it: its repository is found first.
-    pub fn show(&mut self, what: Show, window: &mut Window, cx: &mut Context<Self>) {
+    /// Another part's way in. What it needs may not be read yet: then it opens as soon as it is.
+    pub fn enter(&mut self, what: Want, window: &mut Window, cx: &mut Context<Self>) {
         let Some(l) = self.store.read(cx).list.clone() else { self.wanted = Some(what); return };
+        let (repo, file, view) = match what { Want::Path(w) => return self.show(w, window, cx), Want::File { repo, file, view } => (repo, file, view) };
+        if !l.repos.iter().any(|r| r.repo == repo && r.error.is_empty()) { return self.none_has(&file, cx); }
+        match view {
+            FileView::History => self.open_tool(&repo, Show::History { file }, window, cx),
+            FileView::Blame => self.open_tool(&repo, Show::Blame { file, rev: String::new() }, window, cx),
+            FileView::Diff => {
+                self.set_repo(&repo, window, cx);
+                let Some(changed) = self.store.read(cx).info(&repo).map(|v| v["files"].as_array().is_some_and(|l| l.iter().any(|x| x["file"] == *file))) else {
+                    self.wanted = Some(Want::File { repo, file, view });
+                    return;
+                };
+                self.set_mode(Mode::Changes, window, cx);
+                if !changed { let t = format!("{file} has no changes"); return cx.defer(move |cx| crate::toast(cx, t, w::Toast::Info)); }
+                let f = self.file(&repo, &file, cx);
+                self.said(&repo, Says::Do(if f.status == "conflicted" { Do::OpenConflict(f) } else { Do::OpenDiff(f) }), window, cx);
+            }
+        }
+    }
+    /// The same for a path from the project's folder, as Files has it: its repository is found first.
+    fn show(&mut self, what: Show, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(l) = self.store.read(cx).list.clone() else { return };
         let of = |path: &str| {
             let root = crate::wins::root_of(&self.project, cx);
             // (The deepest one that has it; one above the project knows it by its own folder.)

@@ -61,7 +61,7 @@ const open = async (project) => { await ui('select-project', project); await unt
 async function tab(project) {
   await open(project);
   await ui('tab', 'git');
-  await until('git is read', (g) => g.project === project && g.state === 'ready');
+  await until('git is read', (g) => g.project === project && g.state === 'ok');
   if ((await git()).mode === 'graph') await act('mode', 'changes');
   await act('back'); await act('back');
 }

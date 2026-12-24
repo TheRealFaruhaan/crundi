@@ -69,6 +69,8 @@ pub fn act(op: &str, a: &[String], window: &mut Window, cx: &mut App) -> Option<
             t.update(cx, |t, cx| match s(0).as_str() { "press" => t.press(n, window, cx), "menu" => t.menu(n, crundi_widgets::Placement::At(window.viewport_size().center()), true, cx), "view" => t.view(s(1) == "blame", cx), "swap" => t.swap(cx), "side" => t.set_behind(s(1) == "behind", cx), "end" => t.pick_end(s(1) != "to", true, cx), "more" => t.more(cx), _ => {} });
         }
         "answer" => asks::reply(s(0) == "alt", cx),
+        // from <repo> <file> [history|blame|diff]: as Files opens it.
+        "from" => { let p = store.read(cx).project.clone(); super::show_file(&p, &s(0), &s(1), match s(2).as_str() { "history" => super::screen::FileView::History, "blame" => super::screen::FileView::Blame, _ => super::screen::FileView::Diff }, cx) }
         "band" => { let b = g.read(cx).bands.clone(); b.update(cx, |b, cx| b.press(&s(0), cx)) }
         _ => return Some(json!({ "error": format!("no git-{op}") })),
     }

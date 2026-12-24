@@ -87,12 +87,19 @@ pub fn panel(project: &str, window: &mut Window, cx: &mut App) -> AnyView { Git:
 
 /// Another part's way in (Files' menu): a file's history or blame, by its path from the project's folder, or a comparison
 /// in the repository on show. It opens Git's tab on it; Back leads to what was there.
-pub fn show(project: &str, what: tool::Show, cx: &mut App) {
+pub fn show(project: &str, what: tool::Show, cx: &mut App) { enter(project, screen::Want::Path(what), cx) }
+
+/// The same where the file's repository is known (`repo`: "" for the project's own; `file`: its path in it): its
+/// history, its blame, or its changes.
+pub fn show_file(project: &str, repo: &str, file: &str, view: screen::FileView, cx: &mut App) {
+    enter(project, screen::Want::File { repo: repo.into(), file: file.into(), view }, cx)
+}
+fn enter(project: &str, what: screen::Want, cx: &mut App) {
     if project != crundi_shell::project(cx) { return; }
     crundi_shell::stores(cx).nav.update(cx, |n, cx| n.show_tab("git", cx));
     crate::with_window(cx, move |window, cx| {
         ensure(window, cx);
-        if let Some(g) = current(cx) { g.update(cx, |g, cx| g.show(what, window, cx)); }
+        if let Some(g) = current(cx) { g.update(cx, |g, cx| g.enter(what, window, cx)); }
     });
 }
 

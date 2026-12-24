@@ -193,6 +193,19 @@ if (only !== 'small') {
   await act('commit', 'Step three is quick');
   await until('Amend makes it again', () => git(P, 'log', '-1', '--format=%s') === 'Step three is quick' && git(P, 'rev-parse', 'HEAD') !== first && git(P, 'rev-parse', 'HEAD~1') === git(P, 'rev-parse', `${first}~1`));
 
+  // From Files: a file of a repository inside the project, its history, its blame, and its changes.
+  await act('from', 'tools/helper', 'helper.sh', 'history');
+  await until('a file\'s history, from another part of Crundi', (s) => G(s).tool?.diff?.file === 'helper.sh' && G(s).repo === 'tools/helper');
+  await act('from', '', 'src/server.js', 'blame');
+  await until('its blame', (s) => G(s).repo === '' && /blame/i.test(JSON.stringify(G(s).tool)));
+  await act('mode', 'graph');
+  await act('repo', 'tools/helper');
+  await until('another repository\'s graph', (s) => G(s).repo === 'tools/helper' && G(s).graph?.graph?.rows > 0);
+  await act('from', 'tools/helper', 'helper.sh', 'diff');
+  await until('its changes', (s) => G(s).mode === 'changes' && G(s).diff?.file === 'helper.sh' && G(s).diff.view?.ready);
+  await act('from', '', 'src/server.js', 'diff');
+  await until('and back in the first', (s) => G(s).repo === '' && G(s).diff?.file === 'src/server.js');
+
   // The graph and its search.
   await act('show', 'graph');
   await until('the graph', (s) => G(s).graph?.graph?.rows > 20);
