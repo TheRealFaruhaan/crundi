@@ -563,6 +563,8 @@ impl Host for Live {
             let (Some(live), Some(n)) = (me.upgrade(), r.ok().and_then(|v| v.as_u64())) else { return };
             live.st.borrow_mut().sizes.insert(p, n);
             live.tell(cx, |c, cx| c.sizes_known(cx));
+            // Its rows grew a line: what hosts it elsewhere (a chat's inline card) measures it again.
+            super::super::state(cx).update(cx, |_, cx| cx.notify());
         });
         None
     }

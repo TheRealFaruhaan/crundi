@@ -21,7 +21,9 @@ use std::rc::Rc;
 const MOST: usize = 20 * 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Dl { label: SharedString, row: bool, low: bool, web: bool, name: SharedString, size: Option<u64>,
+pub struct Dl { label: SharedString, row: bool, low: bool,
+    /// In a dense list's row (`Env::low`, not a compact view's).
+    dense: bool, web: bool, name: SharedString, size: Option<u64>,
     /// Its file, whose size the host knows.
     pub file: Option<String>,
 }
@@ -31,7 +33,7 @@ impl Dl {
         let from = p.get("from").cloned().unwrap_or_default();
         let kept = s(&from, "draw").or(s(&from, "file")).and_then(|c| ev.path(c)).map(|v| match v { Value::Array(a) => a.first().cloned().unwrap_or_default(), v => v });
         Dl {
-            label: ev.text(p.get("label")), row: s(p, "style") == Some("row"), low: env.low || env.compact, web: from.get("url").is_some(), name: name(&from, p.get("name"), ev, "").into(), size: kept.and_then(|k| k.get("size")?.as_u64()),
+            label: ev.text(p.get("label")), row: s(p, "style") == Some("row"), low: env.low || env.compact, dense: env.low, web: from.get("url").is_some(), name: name(&from, p.get("name"), ev, "").into(), size: kept.and_then(|k| k.get("size")?.as_u64()),
             file: from.get("path").map(|t| ev.text(Some(t)).trim().to_string()).filter(|p| !p.is_empty() && !elsewhere(p)),
         }
     }
@@ -52,6 +54,9 @@ impl Dl {
         }
         let sub = self.sub(size);
         let row = crate::list::li("go", if !sub.is_empty() { ROW_2 } else if self.low { T::H_SM } else { T::H_CTL }, true, false, None)
+            // In a dense list a row with a second line is as tall as its two
+            // lines (the web's `.wv-list--dense .wv-li` over `.wv-li--2`).
+            .when(self.dense && !sub.is_empty(), |d| d.h_auto().min_h(T::H_SM))
             .child(icon(if self.web { "globe" } else { "file" }, T::IC_ROW, T::t3()))
             .child(div().flex_1().min_w_0().flex().flex_col().child(body(self.label.clone(), T::t1()).truncate()).when(!sub.is_empty(), |d| d.child(mono(sub, T::t2()).truncate())))
             .child(if busy { w::spinner(T::SPIN).into_any_element() } else { div().w(px(16.)).flex().justify_center().child(icon("download", T::IC_ROW, T::t3())).into_any_element() })
