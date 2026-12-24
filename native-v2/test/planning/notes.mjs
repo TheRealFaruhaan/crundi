@@ -13,7 +13,7 @@ import { totpNow } from '../../../src/auth-password.js';
 // The test server stopped by its PID and started again with its data, its
 // folder and its environment (as test/reconnect.mjs), the test's own API
 // signed in again after.
-async function stopServer(t) {
+export async function stopServer(t) {
   const dir = `/tmp/crundi-devtest-${new URL(process.env.CRUNDI_TEST_SERVER).port}`;
   const pid = Number(readFileSync(join(dir, 'server.pid'), 'utf8'));
   const argv = readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').filter(Boolean);
@@ -24,7 +24,7 @@ async function stopServer(t) {
   t.check('the server stopped (by its PID)', !existsSync(`/proc/${pid}`));
   return { dir, argv, cwd, env };
 }
-async function startServer(T, t, { dir, argv, cwd, env }) {
+export async function startServer(T, t, { dir, argv, cwd, env }) {
   const out = openSync(join(dir, 'server.log'), 'a');
   const again = spawn(argv[0], argv.slice(1), { cwd, env, detached: true, stdio: ['ignore', out, out] });
   again.unref();

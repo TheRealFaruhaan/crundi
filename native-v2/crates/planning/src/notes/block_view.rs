@@ -201,7 +201,7 @@ impl PlaceView {
                 let ix = hit_at(&lay_g, p);
                 super::drop_over(&k_g, &i_g, r, c, Some((src_g(ix), Some(ix))), cx);
             })
-            .when(code, |d| d.children(hint))
+            .when(code, |d| d.pt(T::S_05).pb(T::S_2).px(T::S_3).children(hint.map(|h| h.top(T::S_05).left(T::S_3))))
             .when_some(caret_ix, |d, ix| d.child(canvas(|_, _, _| {}, move |_, _, window, _| {
                 if let Some(p) = lay_c.position_for_index(ix) {
                     window.paint_quad(fill(Bounds { origin: p, size: size(sizes::CARET_W, lay_c.line_height()) }, T::t1()));
@@ -259,7 +259,10 @@ impl PlaceView {
         let code = self.text_cell(key, &b.id, -1, -1, &b.text, Text { size: sizes::CODE * k, line: sizes::LH_CODE, weight: T::W_400, ink: T::t1(), hint: "Code", done: false, lang: Some(&hl_lang), nowrap: !b.wrap });
         div().w_full().my(T::S_1).rounded(T::R_CTL).bg(T::bg0()).border_1().border_color(if editing { T::line_2() } else { T::line() })
             .child(head)
-            .child(div().id(sid(format!("nt-code-{key}-{}", b.id))).w_full().pt(T::S_05).pb(T::S_2).px(T::S_3)
+            .child(div().id(sid(format!("nt-code-{key}-{}", b.id))).w_full()
+                // (At rest the room round the code is the words' own, so a
+                // press there puts the caret in them.)
+                .when(editing, |d| d.pt(T::S_05).pb(T::S_2).px(T::S_3))
                 // (T13: up and down go on to the page, as a browser's pre: no turning them sideways.)
                 .when(!b.wrap && !editing, |d| d.flex().overflow_x_scroll().restrict_scroll_to_axis().track_scroll(&scroll))
                 .child(code))

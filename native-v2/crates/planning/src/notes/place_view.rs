@@ -190,8 +190,8 @@ impl PlaceView {
                     cx.defer(move |cx| super::focused(&k, &id, -1, -1, cx));
                 } else {
                     let src = if r >= 0 { row.b.rows.get(r as usize).and_then(|x| x.get(c as usize)).cloned().unwrap_or_default() } else { row.b.text.clone() };
-                    let was = self.edit.replace((id.clone(), r, c));
-                    let same = was.as_ref() == Some(&(id.clone(), r, c)) && self.editing;
+                    self.edit = Some((id.clone(), r, c));
+                    let on = self.editing;
                     self.edit_lang = (r < 0 && row.b.kind == "code").then(|| code_lang(&row.b));
                     self.edit_done = r < 0 && row.b.kind == "todo" && row.b.checked;
                     self.edit_src = src;
@@ -207,8 +207,9 @@ impl PlaceView {
                         let me = cx.entity().downgrade();
                         window.on_next_frame(move |_, cx| { let _ = me.update(cx, |this, cx| if this.editing && this.last_sel == (a, b) { this.report_sel(true, cx) }); });
                     }
-                    if same {
-                        // Still the same block: tell the model as a fresh focus would.
+                    if on {
+                        // The box had the keys already, for this block or
+                        // another, and says nothing: the model is told here.
                         let k = self.key.clone();
                         cx.defer(move |cx| super::focused(&k, &id, r, c, cx));
                     }
