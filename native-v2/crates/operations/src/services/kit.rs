@@ -140,20 +140,6 @@ pub fn open_url(cx: &mut App, url: &str) -> String {
     full
 }
 
-/// A text box over an InputState, made once (needs the window).
-pub fn input(window: &mut Window, cx: &mut App, placeholder: &str) -> Entity<w::InputState> {
-    let ph = placeholder.to_string();
-    cx.new(|cx| w::InputState::new(window, cx).placeholder(ph))
-}
-
-pub fn value(i: &Option<Entity<w::InputState>>, cx: &App) -> String {
-    i.as_ref().map(|i| i.read(cx).value().to_string()).unwrap_or_default()
-}
-
-pub fn set_value(i: &Option<Entity<w::InputState>>, v: &str, window: &mut Window, cx: &mut App) {
-    if let Some(i) = i { let v = v.to_string(); i.update(cx, |s, cx| s.set_value(v, window, cx)); }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
