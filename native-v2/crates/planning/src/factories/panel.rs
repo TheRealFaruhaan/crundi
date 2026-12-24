@@ -55,6 +55,11 @@ pub(super) fn publish_panel(cx: &mut App) -> Body {
 struct Away(crundi_shell::keep::Kept<(Panel, Option<Entity<store::RunStore>>)>);
 impl Global for Away {}
 
+/// The run view project `p` showed when it was put away, if any (its events follow it in the background).
+pub(super) fn away_run(p: &str, cx: &App) -> Option<Entity<store::RunStore>> {
+    cx.try_global::<Away>().and_then(|a| a.0.with(p, |x| x.and_then(|(_, r)| r.clone())))
+}
+
 /// At start.
 pub(super) fn init(cx: &mut App) {
     let away = crundi_shell::keep::Kept::new(cx);

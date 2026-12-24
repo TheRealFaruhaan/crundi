@@ -68,6 +68,10 @@ pub(super) fn run_event(d: &Value, cx: &mut App) {
     let loose = lib && p.is_empty();
     let (sub, view, mine, live) = with(cx, |s| (s.tab.sub.clone(), s.tab.view.clone(), s.panel.project.clone(), s.panel.active.clone()));
     let shown = run::run_id(cx);
+    // A run of a kept project, its view put away: it follows in the background (no drawing).
+    if !lib && !p.is_empty() && p != mine {
+        if let Some(r) = super::panel::away_run(&p, cx).filter(|r| id.is_empty() || r.read(cx).v.id() == id) { super::view::follow_away(&r, cx); }
+    }
     let due = Due {
         page: tab_visible(cx) && sub.is_empty() && ((view == "runs" && !loose) || (view == "library" && lib)),
         run: !lib && run::placed(cx) && (id.is_empty() || id == shown),
