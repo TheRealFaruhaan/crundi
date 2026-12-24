@@ -108,4 +108,48 @@ class CruTurnsTest {
         assertEquals("boom", rig.ui.value.state.notice)
         assertTrue(rig.ui.value.state.phase != Phase.Thinking)
     }
+
+    /** A turn that never reached the server keeps a Resend by its words: the same request again, its answer in their place. */
+    @Test fun aLostTurnIsSentAgainAsItWas() {
+        val rig = TurnRig()
+        val id = thinking(rig)
+        rig.fail(id, offline)
+        assertEquals("Could not reach the server", rig.ui.value.state.notice)
+        assertTrue(rig.msg(id).lost); assertEquals("q$id", rig.ui.value.lost)
+        rig.turns.again("q$id"); rig.settle()
+        assertEquals("the same request", 2, rig.req(id).sends)
+        assertEquals("nothing asked anew", 1, rig.reqs.size)
+        assertEquals(Phase.Thinking, rig.ui.value.state.phase)
+        assertEquals(false, rig.msg(id).lost); assertEquals("", rig.ui.value.lost)
+        // While it is answered a second tap sends nothing.
+        rig.turns.again("q$id"); rig.settle()
+        assertEquals(2, rig.req(id).sends)
+        rig.answer(id, VoiceReply(ok = true, speak = "Here."), which = 1)
+        assertEquals("Here.", rig.msg(id).speak)
+        assertEquals(1, rig.ui.value.history.size)
+    }
+
+    /** Lost, another asked and answered, then the lost one sent again: its answer still comes under its own words. */
+    @Test fun aLostTurnCanBeSentAfterAnother() {
+        val rig = TurnRig()
+        val id = thinking(rig)
+        rig.fail(id, ApiException(502, "Bad gateway"))
+        rig.type("and this?")
+        val next = rig.reqs[1].id
+        assertEquals("", rig.ui.value.lost)
+        assertTrue("its words keep the Resend", rig.msg(id).lost)
+        rig.answer(next, VoiceReply(ok = true, speak = "Second."))
+        rig.turns.again("q$id"); rig.settle()
+        rig.answer(id, VoiceReply(ok = true, speak = "First."), which = 1)
+        assertEquals(listOf("First.", "Second."), rig.ui.value.history.map { it.speak })
+    }
+
+    /** Refused by the server: it arrived, so there is nothing to send again. */
+    @Test fun aRefusedTurnHasNoResend() {
+        val rig = TurnRig()
+        val id = thinking(rig)
+        rig.fail(id, ApiException(500, "No credit left"))
+        assertEquals(false, rig.msg(id).lost)
+        assertEquals("", rig.ui.value.lost)
+    }
 }

@@ -147,6 +147,7 @@ fun CruScreen(
             onSay = { controller.sayAgain(it) },
             onStopSaying = { controller.stopSaying() },
             onDropLive = { controller.dropLive(it) },
+            onResend = { controller.resendLost(it) },
             onVoiceOff = { controller.setVoiceOff(it) },
             services = controller.services,
             // Float Cru as its own bubble (Android 11+), as the Activity offers it.

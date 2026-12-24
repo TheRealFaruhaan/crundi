@@ -23,7 +23,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -232,7 +231,7 @@ internal fun GitCommitDetails(state: GitTabState, page: GitCommitPage, ui: GitUi
     val repo = state.repos.firstOrNull { it.repo == r } ?: return
     val cv = state.commit(r, page.hash)
     val info = cv?.info
-    var parent by remember(page.hash) { mutableIntStateOf(0) }
+    val parent = cv?.parent ?: 0
     var menu by remember { mutableStateOf(false) }
     var form by remember { mutableStateOf<GitMenuForm?>(null) }
     val ctx = state.menuCtx(repo, page.hash, info?.short ?: page.hash.take(7), info?.subject.orEmpty(), info?.parents.orEmpty(), w.phone, body = info?.body.orEmpty())
@@ -271,7 +270,7 @@ internal fun GitCommitDetails(state: GitTabState, page: GitCommitPage, ui: GitUi
                             GitCommitHead(info, page, ui, w, items, menu, { menu = it }, r, cv.patch != null || !state.graphs)
                         }
                         if (page.stash && !state.collaborator) item(key = "stash") { GitStashActions(r, page.hash, ui, w) }
-                        commitFiles(info, parent, { parent = it }, openFile, w) { f -> ui.openDiff(r, f.file, of(f), f.from) }
+                        commitFiles(info, cv.shown, parent, { ui.commitAgainst(r, page.hash, it) }, openFile, w) { f -> ui.openDiff(r, f.file, of(f), f.from) }
                     }
                     if (withDiff) {
                         Box(Modifier.fillMaxWidth().height(DsDimens.Hairline).background(DsColors.Line))
@@ -337,21 +336,23 @@ private fun GitCommitHead(
 
 /** A commit's files, with the parent switch of a merge; [onOpen] opens one's diff. */
 private fun LazyListScope.commitFiles(
-    info: GitCommitInfo, parent: Int, setParent: (Int) -> Unit, openFile: String?, w: GitWhere, onOpen: (GitChangedFile) -> Unit,
+    info: GitCommitInfo, side: GitCommitSide?, parent: Int, setParent: (Int) -> Unit, openFile: String?, w: GitWhere, onOpen: (GitChangedFile) -> Unit,
 ) {
     val pad = if (w.phone) DsDimens.S3 else DsDimens.S4  // the subject's inset over them
     // The design system's parent switch: "Against 1f50fd6" on each item, no label before it (F114).
     if (info.parents.size > 1) item(key = "parents") {
         DsSegmented(info.parents.map { "Against ${it.take(7)}" }, parent, setParent, Modifier.padding(horizontal = pad, vertical = DsDimens.S1))
     }
+    // The files are the chosen parent's own (GitTabStore.commitAgainst): nothing of the first's while they are read.
+    if (side == null) { item(key = "reading") { DsLoading(fill = false) }; return }
     item(key = "fh") {
-        DsSectionHead("Files", Modifier.padding(horizontal = pad), count = info.files.size.toString()) {
-            DiffFigures(info.files.sumOf { it.add }, info.files.sumOf { it.del })
+        DsSectionHead("Files", Modifier.padding(horizontal = pad), count = side.files.size.toString()) {
+            DiffFigures(side.files.sumOf { it.add }, side.files.sumOf { it.del })
         }
     }
-    items(info.files, key = { "f:" + it.file }) { f -> GitCommitFileRow(f, f.file == openFile, w, pad) { onOpen(f) } }
-    if (info.more > 0) item(key = "more") { DsNote("And ${GitWords.files(info.more)} more: the list is cut short", Modifier.padding(pad)) }
-    if (info.files.isEmpty() && info.more == 0) item(key = "none") { DsNote("No files changed", Modifier.padding(pad)) }
+    items(side.files, key = { "f:" + it.file }) { f -> GitCommitFileRow(f, f.file == openFile, w, pad) { onOpen(f) } }
+    if (side.more > 0) item(key = "more") { DsNote("And ${GitWords.files(side.more)} more: the list is cut short", Modifier.padding(pad)) }
+    if (side.files.isEmpty() && side.more == 0) item(key = "none") { DsNote("No files changed", Modifier.padding(pad)) }
 }
 
 /** A file of a commit: its letter, name and folder, +/−. */

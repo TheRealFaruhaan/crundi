@@ -1,15 +1,7 @@
 package mv.obitech.crundi.ui.operations
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -26,7 +18,6 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -35,10 +26,9 @@ import mv.obitech.crundi.api.CrundiJson
 import mv.obitech.crundi.api.errorText
 import mv.obitech.crundi.ui.ds.DsButton
 import mv.obitech.crundi.ui.ds.DsIconButton
-import mv.obitech.crundi.ui.ds.dsFloatShadow
-import mv.obitech.crundi.ui.ds.dsPhone
+import mv.obitech.crundi.ui.ds.DsNoticeBox
+import mv.obitech.crundi.ui.ds.DsNoticePlace
 import mv.obitech.crundi.ui.shell.LocalAppServices
-import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.DsDimens
 import mv.obitech.crundi.ui.theme.DsTheme
 import mv.obitech.crundi.ui.theme.DsType
@@ -84,25 +74,19 @@ internal fun backupSaid(was: BackupStatus?, now: BackupStatus): String? {
     return now.last?.let { if (it.ok) "Backup uploaded" else "Backup failed: " + it.error }
 }
 
-/** At the foot of the page, on the phone as wide as it is, else at its right. */
+/** In the notices' place, as the kid mode card: one line where there is room, else its words and buttons under its name. */
 @Composable
 fun BackupDueCard(onRun: () -> Unit = {}, onSkip: () -> Unit = {}, onClose: () -> Unit = {}) = DsTheme {
-    val phone = dsPhone()
-    Box(Modifier.fillMaxSize().padding(if (phone) DsDimens.S3 else DsDimens.S4), contentAlignment = Alignment.BottomEnd) {
-        Column(
-            (if (phone) Modifier.fillMaxWidth() else Modifier.width(DueW)).dsFloatShadow(DsDimens.RCard)
-                .background(DsColors.Bg2, DsDimens.ShapeCard).border(DsDimens.Hairline, DsColors.Line2, DsDimens.ShapeCard).padding(DsDimens.S3)
-                .semantics { liveRegion = LiveRegionMode.Polite },
-            verticalArrangement = Arrangement.spacedBy(DsDimens.S2),
-        ) {
+    val acts: @Composable () -> Unit = { SettingsButtons { DsButton("Run now", onRun, small = true); DsButton("Skip", onSkip, small = true) } }
+    val words: @Composable (Modifier) -> Unit = { Text("It starts once you have left Crundi, so it does not slow your work.", style = DsType.Desc, modifier = it) }
+    DsNoticePlace { line ->
+        DsNoticeBox(line, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
-                Text("A backup is due", style = DsType.Label, modifier = Modifier.weight(1f))
+                Text("A backup is due", style = DsType.Label, modifier = if (line) Modifier else Modifier.weight(1f))
+                if (line) { words(Modifier.weight(1f)); acts() }
                 DsIconButton("x", "Close", onClose, row = true)
             }
-            Text("It starts once you have left Crundi, so it does not slow your work.", style = DsType.Desc)
-            SettingsButtons { DsButton("Run now", onRun, small = true); DsButton("Skip", onSkip, small = true) }
+            if (!line) { words(Modifier); acts() }
         }
     }
 }
-
-private val DueW = 320.dp

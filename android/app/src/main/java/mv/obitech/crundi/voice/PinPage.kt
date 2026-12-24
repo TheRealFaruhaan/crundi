@@ -38,6 +38,7 @@ import mv.obitech.crundi.ui.operations.SettingsPage
 import mv.obitech.crundi.ui.operations.SettingsPageFrame
 import mv.obitech.crundi.ui.operations.SettingsPart
 import mv.obitech.crundi.ui.operations.SettingsPickRow
+import mv.obitech.crundi.ui.operations.SettingsWhen
 import mv.obitech.crundi.ui.operations.rememberActions
 import mv.obitech.crundi.ui.operations.withNow
 import mv.obitech.crundi.ui.shell.LocalAppServices
@@ -123,12 +124,11 @@ private val LOCK_MODES = listOf("visible" to "Screen visible", "full" to "Full")
 /** An auto lock time: "5 min", "1 hour". */
 fun autoMinutesLabel(m: Int): String = if (m >= 60 && m % 60 == 0) "${m / 60} hour" + (if (m == 60) "" else "s") else "$m min"
 
-/** The PC lock's line under its name. */
-fun lockLine(lock: PcLock, pinSet: Boolean): String = when {
-    !pinSet -> "Set a PIN first"
+/** The PC lock's line under its name: "Locked since 14:02, screen visible" where the server says since when. */
+fun lockLine(lock: PcLock, pinSet: Boolean, now: Long = System.currentTimeMillis(), zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String = when {
+    !pinSet && !lock.on -> "Set a PIN first"
     !lock.on -> "Unlocked"
-    lock.mode == "visible" -> "Locked, screen visible"
-    else -> "Locked"
+    else -> "Locked" + (SettingsWhen.at(lock.since, now, zone).takeIf { it.isNotEmpty() }?.let { " since $it" } ?: "") + (if (lock.mode == "visible") ", screen visible" else "")
 }
 
 /** [form]: the PIN's form open at first, with that in it (pictures). */

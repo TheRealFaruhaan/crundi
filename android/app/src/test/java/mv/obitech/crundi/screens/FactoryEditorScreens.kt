@@ -117,6 +117,8 @@ class FactoryEditorScreens : ScreenshotTest() {
     )
 
     @Test @Config(qualifiers = TABLET) fun wideManager() = wide("factories-editor-manager-1280", onward { selectPerson("weblead") })
+    /** A tablet of 1024 beside the rail: the factory's name stays in the bar. */
+    @Test @Config(qualifiers = "w960dp-h700dp-land") fun narrowBar() = wide("factories-editor-960", onward(validation = panelIssue))
     @Test @Config(qualifiers = TABLET) fun wideEmployee() = wide("factories-editor-employee-1280", onward(validation = panelIssue) { selectPerson("paneldev") })
     @Test @Config(qualifiers = TABLET) fun wideSettings() = wide("factories-editor-settings-1280", onward())
     @Test @Config(qualifiers = TABLET) fun wideIssues() = wide("factories-editor-issues-1280", onward(validation = panelIssue) { side = SideView.Issues })

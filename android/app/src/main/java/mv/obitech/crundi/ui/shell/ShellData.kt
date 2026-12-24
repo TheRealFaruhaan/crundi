@@ -164,6 +164,20 @@ interface AppServices {
 
 val LocalAppServices = staticCompositionLocalOf<AppServices> { error("CrundiTheme content needs LocalAppServices (see AppGraph)") }
 
+/** Opens what waits for the owner (the approvals list); null where there is none. */
+val LocalOpenApprovals = staticCompositionLocalOf<(() -> Unit)?> { null }
+
+/** The projects' names by their aliases, for a screen that has only the alias of one ([projectName]). */
+val LocalProjectNames = androidx.compose.runtime.compositionLocalOf<Map<String, String>> { emptyMap() }
+
+fun List<ProjectSummary>.names(): Map<String, String> = associate { it.alias to it.name.ifEmpty { it.alias } }
+
+/** A project is called by its name, never its alias (owner, 24 Dec); one that is no longer here by the alias kept of it. */
+fun Map<String, String>.nameOf(alias: String): String = this[alias] ?: entries.firstOrNull { it.key.equals(alias, ignoreCase = true) }?.value ?: alias
+
+@androidx.compose.runtime.Composable
+fun projectName(alias: String): String = LocalProjectNames.current.nameOf(alias)
+
 /**
  * A widget chip in the top bar (Q23; phase 6's wf-chip): the widget's [title] (its name in More and to a screen
  * reader), the chip's own [label] and its live [value] (mono), its dot's [tone] when the widget names one, and

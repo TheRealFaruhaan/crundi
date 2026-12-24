@@ -125,4 +125,27 @@ class NoteLineTest {
         assertTrue(said[0], said[0].contains("Your version was saved as “Plan B (your copy)”"))
         assertNull(line.opened())
     }
+
+    /** Words kept for a page deleted for good since: nobody can open it, so the notes read next make them a page again. */
+    @Test fun wordsOfAPageThatIsGoneBecomeAPageWhenTheNotesAreRead() = runTest {
+        val made = mutableListOf<String>()
+        var full = true
+        line.bind({ _, _, _ -> throw ApiException(404, "Page not found") }, { _, _ -> error("no copy") }, { t, b ->
+            if (full) throw ApiException(500, "The disk is full")
+            made += t; NotePage("p2", t, b, version = 1)
+        })
+        val ed = typed()
+        line.leave(ed, this, { said += it })
+        runCurrent()
+        assertTrue(said.single(), said.single().contains("it was deleted elsewhere") && said.single().endsWith("it is tried again when the notes are read next"))
+        full = false
+        NoteLines.rescue("crundi", setOf("p1"), this) { said += it }
+        runCurrent()
+        assertTrue("still in the list: it waits for its page", made.isEmpty())
+        NoteLines.rescue("crundi", setOf("p9"), this) { said += it }
+        runCurrent()
+        assertEquals(listOf("Plan B"), made)
+        assertEquals("This page was deleted elsewhere. What you wrote is a page again: “Plan B”.", said.last())
+        assertNull(line.kept)
+    }
 }

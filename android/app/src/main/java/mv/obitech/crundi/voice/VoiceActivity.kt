@@ -223,6 +223,7 @@ open class VoiceActivity : ComponentActivity() {
                         onSay = { controller.sayAgain(it) },
                         onStopSaying = { controller.stopSaying() },
                         onDropLive = { controller.dropLive(it) },
+                        onResend = { if (waiting) wake(); controller.resendLost(it) },
                         onVoiceOff = { controller.setVoiceOff(it) },
                         services = controller.services,
                         onHoldStart = { if (waiting) wake(); controller.holdStart() },

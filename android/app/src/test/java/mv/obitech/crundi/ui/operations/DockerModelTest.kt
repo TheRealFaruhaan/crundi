@@ -121,6 +121,7 @@ class DockerModelTest {
         assertTrue(forwardMatches("5432", f, null))
         assertTrue(forwardMatches("container", f, d))
         assertFalse(forwardMatches("redis", f, d))
+        assertTrue("by the project's name, as it is shown", forwardMatches("harbour watch", f, d, "Harbour Watch"))
     }
 
     @Test fun dotsAndJobWords() {

@@ -447,4 +447,37 @@ class FactoryEditTest {
         assertEquals("1 department, 7 people, 8 steps · version 4", readLine(onward.copy(version = 4)))
         assertFalse(readLine(onward.copy(version = 0)).contains("version"))
     }
+
+    @Test fun `an output led again to the step it already leads to is no edit`() {
+        val st = FactoryEditorState(FactoryDetail(onward, FactoryValidation(), onwardRaw), caps = setOf(FactoryEdit.FINISH_ONWARD))
+        val e = onward.edges.first { it.source == "weblead" && it.sourceHandle == "finish" }
+        assertTrue(FactoryEdit.connected(onward, "weblead", "finish", e.target)); assertFalse(FactoryEdit.connected(onward, "weblead", "out", e.target))
+        st.startConnect("weblead", "finish")
+        st.tapNode(e.target)
+        assertNull("the connecting is over", st.connect)
+        assertFalse("and nothing changed", st.dirty)
+        assertEquals(onward.edges, st.factory.edges)
+    }
+
+    @Test fun `undo after a conflict does not make it savable again, and leaving says why it is not saved`() {
+        val st = FactoryEditorState(FactoryDetail(onward, FactoryValidation(), onwardRaw))
+        st.mutate { it.copy(name = "Renamed") }
+        st.save = SaveState.Conflict
+        st.undo()
+        assertEquals(SaveState.Conflict, st.save)
+        st.redo()
+        assertEquals(SaveState.Conflict, st.save)
+        assertEquals("Leave without saving?", st.leaveQuestion().title)
+        assertTrue(st.leaveQuestion().body.startsWith("“Renamed” was changed elsewhere, so your last changes are not saved."))
+        st.save = SaveState.Error; st.saveError = "The disk is full"
+        assertEquals("Your last changes to “Renamed” are not saved. The disk is full.", st.leaveQuestion().body)
+        st.drop()
+        assertFalse(st.dirty)
+    }
+
+    @Test fun `a number box holds its value to its bounds, whatever stands in it`() {
+        assertEquals(60, Typed.number("", 15, 3600, none = 60)); assertEquals(15, Typed.number("7", 15, 3600)); assertEquals(3600, Typed.number("99999", 15, 3600))
+        assertEquals(0, Typed.number("0", 0, 1440, least = 5)); assertEquals(5, Typed.number("3", 0, 1440, least = 5))
+        assertEquals(listOf("npm test", "npm run build"), Typed.lines(" npm test \n\n npm run build"))
+    }
 }

@@ -887,7 +887,8 @@ internal fun NHeatmap(c: JsonObject, ctx: BindCtx, modifier: Modifier = Modifier
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsWidgetDimens.HeatGap)) {
             Text(NativeWords.LESS, style = DsWidgetType.Mono11, modifier = Modifier.padding(end = DsDimens.S1))
-            for (l in 0..4) Box(Modifier.size(cellSize).background(heatColor(l), RoundedHeat))
+            // The key is a sign: its cells keep their own size, whatever the grid grows to.
+            for (l in 0..4) Box(Modifier.size(if (compact) DsWidgetDimens.HeatCellCompact else DsWidgetDimens.HeatCell).background(heatColor(l), RoundedHeat))
             Text(NativeWords.MORE, style = DsWidgetType.Mono11, modifier = Modifier.padding(start = DsDimens.S1))
         }
     }

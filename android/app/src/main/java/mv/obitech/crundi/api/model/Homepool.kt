@@ -172,14 +172,14 @@ data class HomepoolOverview(
 
     fun networkName(id: String): String = when {
         id.isEmpty() -> "Unassigned"
-        else -> networks.firstOrNull { it.id == id }?.name ?: id
+        else -> networks.firstOrNull { it.id == id }?.name?.ifEmpty { null } ?: id
     }
 
-    fun nodeName(id: String): String = nodes.firstOrNull { it.id == id }?.name ?: id
+    fun nodeName(id: String): String = nodes.firstOrNull { it.id == id }?.name?.ifEmpty { null } ?: id
     fun keyName(id: String): String = keys.firstOrNull { it.id == id }?.name?.ifEmpty { null } ?: id
 
     val entries: List<HpLogEntry> get() = log.map { o ->
-        val fields = o.filterKeys { it != "at" && it != "what" }.mapValues { (_, v) ->
+        val fields = o.filter { (k, v) -> k != "at" && k != "what" && v !is JsonObject }.mapValues { (_, v) ->
             when (v) {
                 is JsonPrimitive -> v.contentOrNull ?: ""
                 is kotlinx.serialization.json.JsonArray -> v.joinToString(", ") { (it as? JsonPrimitive)?.contentOrNull ?: it.toString() }

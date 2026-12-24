@@ -26248,7 +26248,7 @@
           "source": "dParts",
           "target": "api",
           "label": "API",
-          "wordsX": 741,
+          "wordsX": 793,
           "wordsY": 372,
           "route": [
             {
@@ -27530,7 +27530,7 @@
           "source": "dParts",
           "target": "api",
           "label": "API",
-          "wordsX": 741,
+          "wordsX": 793,
           "wordsY": 372,
           "route": [
             {
@@ -28575,7 +28575,9 @@
           "id": "n1",
           "source": "mgr",
           "target": "rev",
-          "label": "What to look at closely"
+          "label": "What to look at closely",
+          "wordsX": -139,
+          "wordsY": 743
         }
       ]
     },

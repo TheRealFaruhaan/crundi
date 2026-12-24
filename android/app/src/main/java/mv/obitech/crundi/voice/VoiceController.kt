@@ -62,6 +62,8 @@ data class VoiceUi(
     val attachments: List<CruAtt> = emptyList(),
     /** The chat view's key of the turn being answered now ("" when none): its Workings row runs (capability "cru-workings"). */
     val askingKey: String = "",
+    /** The chat view's key of the last turn when it never reached the server ("" when it did): the voice view's Resend. */
+    val lost: String = "",
     /** How many servers this app is paired with: the header names the server only when there is more than one (phase 2 Q9). */
     val servers: Int = 1,
     /** The mic is held (push to talk, O4); [holdCancel]: slid off it, letting go cancels. */
@@ -344,6 +346,15 @@ class VoiceController(
         }
         typedNext = true
         dispatch(VoiceEvent.Typed(t, now()))
+    }
+
+    /** Resend, by a message that never reached the server ([key]: the chat view's). Asleep, it wakes first. */
+    fun resendLost(key: String) {
+        if (!running || _ui.value.state.phase == Phase.Ended) {
+            if (_ui.value.blocked.isNotEmpty()) return
+            stopAll(); open()
+        }
+        turns.again(key)
     }
 
     /** The owner is typing: that counts as activity, so the session does not wind down under him. */

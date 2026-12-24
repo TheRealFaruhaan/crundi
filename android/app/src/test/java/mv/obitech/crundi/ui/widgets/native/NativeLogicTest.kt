@@ -616,4 +616,11 @@ class NativeLogicTest {
         assertEquals(1, Capture.sampleSize(2048, 2048))
         assertEquals(2, Capture.sampleSize(4096, 2048))
     }
+
+    /** Two numbers the same but for a calculation's last digits are one number: round ticks round it, not ten of nothing. */
+    @Test fun nearlyEqualNumbersHaveTheTicksOfOne() {
+        val a = 0.1 + 0.2
+        assertEquals(NChartData.niceScale(0.3, 0.3, false), NChartData.niceScale(0.3, a, false))
+        assertTrue(NChartData.niceScale(0.3, a, false).ticks.let { it.size >= 3 && it.last() - it.first() > 0.01 })
+    }
 }

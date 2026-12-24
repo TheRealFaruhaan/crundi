@@ -900,20 +900,22 @@ private fun RecoverDialog(r: FactoryRun, onDismiss: () -> Unit, onRecover: (Stri
 // ─── The bar (3.4.1) ───
 
 @Composable
-private fun RunBar(r: FactoryRun, mode: RunMode, onMode: (RunMode) -> Unit, ctl: RunControl, now: Long, chatOpen: Boolean, onChat: () -> Unit, frames: FrameFolds? = null) {
+private fun RunBar(r: FactoryRun, mode: RunMode, onMode: (RunMode) -> Unit, ctl: RunControl, now: Long, chatOpen: Boolean, onChat: () -> Unit, frames: FrameFolds? = null) = BoxWithConstraints {
+    val room = maxWidth
     val (word, dot) = RunWords.state(r)
     val depts = remember(r.snapshot) { r.snapshot?.let { FactoryEdit.departments(it).keys }.orEmpty() }
     DsScreenBar(
         Modifier.testTag("fac-run-bar"),
         crumbs = {
+            // The names first, the change request's title after them in what is left (WS-7, A1-10), the state word always whole.
+            Row(Modifier.weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically) {
             DsBreadcrumb(
                 listOf(DsCrumb("Factories", onClick = ctl.cb.onFactories ?: ctl.cb.onBack), DsCrumb(r.factoryName.ifEmpty { "Factory" })) + listOfNotNull(FactoryWords.short(r).ifEmpty { null }?.let { DsCrumb(it, mono = true) }),
-                // The crumbs before the title: two shares of the room to its one, the state word always whole.
-                Modifier.weight(2f, fill = false), icon = "factory",
+                icon = "factory",
             )
-            // The change request's title after them, --t2, the first to give way (WS-7, A1-10).
             RunWords.title(r).takeIf { it.isNotEmpty() }?.let {
                 Text(it, style = DsType.Desc.copy(color = DsColors.T2), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = DsDimens.S2).weight(1f, fill = false).testTag("fac-run-title"))
+            }
             }
             Row(Modifier.padding(start = DsDimens.S2), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.PillGap)) {
                 DsStatusDot(dot)
@@ -928,8 +930,8 @@ private fun RunBar(r: FactoryRun, mode: RunMode, onMode: (RunMode) -> Unit, ctl:
                     DsIconButton("max", "Open all", { frames.openAll() }, modifier = Modifier.testTag("fac-open-all"))
                     DsIconButton("min", "Close all", { frames.closeAll(depts) }, modifier = Modifier.testTag("fac-close-all"))
                 }
-                BarFigures(r, now)
-            } else DsBarMeta {
+                if (room >= DsPlanningDimens.BarFoldMost) BarFigures(r, now, of = room >= DsPlanningDimens.BarFold, handoffs = room >= DsPlanningDimens.BarFoldMore)
+            } else DsBarMeta(if (room < DsPlanningDimens.BarFold) Modifier.weight(.6f, fill = false) else Modifier) {
                 Text(RunWords.started(r), maxLines = 1)
                 if (r.branch.isNotEmpty()) {
                     DsBarSep()
@@ -946,16 +948,18 @@ private fun RunBar(r: FactoryRun, mode: RunMode, onMode: (RunMode) -> Unit, ctl:
 
 /** Time "1:52:10 of 8:00:00", Handoffs "34 of 200", "$18.40": the only part of the bar that ticks, and only while the clock runs. */
 @Composable
-private fun BarFigures(r: FactoryRun, now: Long) {
+private fun BarFigures(r: FactoryRun, now: Long, of: Boolean = true, handoffs: Boolean = true) {
     val f = RunWords.figures(r, now)
     val clock = rememberRunNow(f.since != null)
     val w = FactoryWords.figures(f, if (f.since != null) clock else now)
-    val timeOf = w.timeOf.removePrefix("of ")
-    val handoffsOf = w.handoffsOf.removePrefix("of ")
+    val timeOf = if (of) w.timeOf.removePrefix("of ") else ""
+    val handoffsOf = if (of) w.handoffsOf.removePrefix("of ") else ""
     DsBarMeta(Modifier.testTag("fac-run-figures")) {
         Text(dsFigures("Time ", w.time, if (timeOf.isNotEmpty()) " of " else "", timeOf, figure = DsColors.T1), maxLines = 1)
-        DsBarSep()
-        Text(dsFigures("Handoffs ", w.handoffs, if (handoffsOf.isNotEmpty()) " of " else "", handoffsOf, figure = DsColors.T1), maxLines = 1)
+        if (handoffs) {
+            DsBarSep()
+            Text(dsFigures("Handoffs ", w.handoffs, if (handoffsOf.isNotEmpty()) " of " else "", handoffsOf, figure = DsColors.T1), maxLines = 1)
+        }
         DsBarSep()
         Text(dsFigures("", w.cost, figure = DsColors.T1), maxLines = 1)
     }

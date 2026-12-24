@@ -38,6 +38,7 @@ import mv.obitech.crundi.voice.CruHostState
 import mv.obitech.crundi.voice.CruMsg
 import mv.obitech.crundi.voice.CruShell
 import mv.obitech.crundi.voice.CruStep
+import mv.obitech.crundi.voice.CruTurns
 import mv.obitech.crundi.voice.Phase
 import mv.obitech.crundi.voice.VoiceMore
 import mv.obitech.crundi.voice.VoiceScreen
@@ -118,6 +119,17 @@ class P5CruScreens : ScreenshotTest() {
     }
 
     @Test fun held() = shot("p5-cru-phone-hold") { Cru(ui(Phase.Listening, heard = "Remind me at six").copy(holding = true)) }
+
+    /** A turn that never reached the server, with Resend; and her voice off on this device, a sign in the header. */
+    @Test fun lost() {
+        shot("p8-cru-phone-lost") { Cru(ui(Phase.Listening).let { it.copy(lost = "t3", state = it.state.copy(asked = "Is the build done?", notice = CruTurns.UNREACHABLE, voiceOff = true)) }) }
+        compose.onAllNodesWithContentDescription("Cru's voice is off").onFirst().assertExists()
+        compose.onAllNodesWithText("Resend").onFirst().assertExists()
+    }
+
+    @Test fun chatLost() = shot("p8-cru-phone-chat-lost") {
+        Cru(ui(Phase.Listening, chat = true).let { it.copy(history = it.history + CruMsg(now, "Is the build done?", "", "", key = "t3", lost = true), lost = "t3", state = it.state.copy(notice = CruTurns.UNREACHABLE)) })
+    }
 
     @Test fun chat() {
         shot("p5-cru-phone-chat") { Cru(ui(Phase.Listening, chat = true)) }

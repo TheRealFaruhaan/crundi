@@ -42,6 +42,9 @@ internal class CruTurns(
         var failed: VoiceReply? = null
     }
 
+    /** The turns that never reached the server, by their message's key: each can be sent again ([again]). */
+    private val lost = HashMap<String, Asking>()
+
     /** The turn still waited on, or null once answered. */
     var asking: Asking? = null
         private set
@@ -49,14 +52,35 @@ internal class CruTurns(
     /** Asked as [requestId] (the machine's [turn]): his words in the list at once, then the request on its way. */
     fun ask(requestId: String, turn: Int, typed: Boolean, said: String, send: suspend () -> VoiceReply): Asking {
         ui.update { CruTurn.asked(it, said, now(), requestId) }
-        val me = Asking(requestId, turn, typed, "q$requestId", said, now(), send).also { asking = it }
+        return start(Asking(requestId, turn, typed, "q$requestId", said, now(), send))
+    }
+
+    private fun start(me: Asking): Asking {
+        asking = me
         scope.launch {
-            val r = fetch(send)
+            val r = fetch(me.send)
             // Failed while it is being asked for again: the resend answers, or, failing too, this ends the turn.
             if (!r.ok && me.again) { me.failed = r; return@launch }
             answer(me, r)
         }
         return me
+    }
+
+    /**
+     * Resend, on the message [key] whose turn was lost: the very same request (had it arrived after all, the server
+     * gives its answer and runs nothing twice), its answer in that message's place. Not while another is answered.
+     */
+    fun again(key: String) {
+        val was = lost[key] ?: return
+        if (ui.value.kid?.on == true) return
+        val turn = ui.value.state.turn
+        dispatch(VoiceEvent.Resend(was.said, now()))
+        val s = ui.value.state
+        // The machine took it only when it numbered a new turn.
+        if (s.phase != Phase.Thinking || s.turn == turn) return
+        lost.remove(key)
+        ui.update { CruTurn.asked(it, was.said, now(), was.id) }
+        start(Asking(was.id, s.turn, was.typed, was.key, was.said, now(), was.send))
     }
 
     /**
@@ -103,6 +127,11 @@ internal class CruTurns(
             if (me.shown) { ui.update { it.copy(history = CruChat.worked(it.history, key, r.workings)) }; add("", r.speak, r.show, r.media) }
             else ui.update { it.copy(history = CruChat.answered(it.history, key, me.said, r.speak, r.show, now(), r.media, r.workings)) }
         }
+        // It never got there: his words keep a Resend (not the child's: that screen shows no such thing).
+        if (current && !r.ok && r.error == UNREACHABLE && ui.value.kid?.on != true && ui.value.history.any { it.key == key }) {
+            lost[key] = me
+            ui.update { it.copy(history = CruChat.lost(it.history, key, true), lost = key) }
+        }
         // The turn is over, whatever came or did not: no longer waited on, its Workings row finished (the chevron, the final count).
         ui.update { CruTurn.ended(it, key, r.workings) }
         // Typed: read, not said (no speech made for it, so Cru works without Deepgram); the speaker on its bubble says it.
@@ -120,12 +149,13 @@ internal class CruTurns(
     companion object {
         /** A resend waits this long after the request went: a quick answer needs none. */
         const val RESEND_AFTER_MS = 3_000L
-        const val UNREACHABLE = "I can't reach the server, Sir."
+        const val UNREACHABLE = "Could not reach the server"
 
         /** The request sent, its failure read as an answer (the machine says it and the turn ends). */
         suspend fun fetch(send: suspend () -> VoiceReply): VoiceReply = try { send() } catch (e: ApiException) {
             VoiceReply(ok = false, error = when {
-                e.offline -> UNREACHABLE
+                // A gateway's error (the tunnel between, not Cru) is the way there too.
+                e.offline || e.status in 502..504 -> UNREACHABLE
                 VoiceApi.unsupported(e) -> VoiceApi.UNSUPPORTED
                 else -> e.message
             })

@@ -13,7 +13,10 @@ import mv.obitech.crundi.api.VoiceTurn
  * [media]: what the reply showed (capability "voice-reply-media"), drawn
  * under it (CruReplyMedia): pictures, players, files, frames, cards.
  */
-data class CruMsg(val at: Long, val said: String, val speak: String, val show: String, val live: Boolean = false, val key: String = "", val media: JsonArray = NoMedia, val workings: List<CruStep> = emptyList()) {
+data class CruMsg(val at: Long, val said: String, val speak: String, val show: String, val live: Boolean = false, val key: String = "", val media: JsonArray = NoMedia, val workings: List<CruStep> = emptyList(),
+    /** Sent, and it never reached the server: Resend stands by it. */
+    val lost: Boolean = false,
+) {
     /** Cru's side has something to draw: words, or what it showed. */
     val answered: Boolean get() = speak.isNotEmpty() || show.isNotEmpty() || media.isNotEmpty()
 }
@@ -61,6 +64,10 @@ object CruChat {
         if (t.isEmpty() || current.any { it.key == key }) return current
         return current + CruMsg(at, t, "", "", live = true, key = key)
     }
+
+    /** The message sent as [key] never reached the server ([on]), or is sent again. */
+    fun lost(current: List<CruMsg>, key: String, on: Boolean): List<CruMsg> =
+        if (current.none { it.key == key && it.lost != on }) current else current.map { if (it.key == key) it.copy(lost = on) else it }
 
     /** The answer to the message sent as [key]; added at the end when that message is not there. No [workings]: the live ones stay. */
     fun answered(current: List<CruMsg>, key: String, said: String, speak: String, show: String, at: Long, media: JsonArray? = null, workings: List<VoiceStep>? = null): List<CruMsg> {
@@ -234,7 +241,7 @@ object CruTurn {
     /** Asked as [requestId]: his words in the list at once, and this is the turn waited on. */
     fun asked(ui: VoiceUi, said: String, at: Long, requestId: String): VoiceUi {
         val key = "q$requestId"
-        return ui.copy(history = CruChat.asked(ui.history, said, at, key), askingKey = key)
+        return ui.copy(history = CruChat.lost(CruChat.asked(ui.history, said, at, key), key, false), askingKey = key, lost = "")
     }
 
     /** A live step ('voice-step'): only for the turn still waited on; one that comes after its answer changes nothing. */

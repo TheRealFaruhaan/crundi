@@ -142,6 +142,8 @@ internal object NChartData {
         // chart-ticks.json holds both clients to it.
         var lo = if (zero) min(0.0, lo0) else lo0
         var hi = if (zero) max(0.0, hi0) else hi0
+        // Two numbers the same but for the last digits (0.1 + 0.2 and 0.3) are one number.
+        if (hi - lo <= max(abs(lo), abs(hi)) * 1e-12) hi = lo
         if (hi <= lo) {
             if (lo == 0.0) { lo = 0.0; hi = 1.0 } else { val d = abs(lo) * 0.1; lo -= d; hi = lo + 2 * d }
         }

@@ -1119,4 +1119,15 @@ class FactoryBranchesTest {
         // No view: the canvas works it out from the run, as before.
         assertNull(ServerView.out(null, f)); assertTrue(ServerView.since(null).isEmpty())
     }
+
+    @Test fun `a step in a run shows the server's own row where there is one`() {
+        val run = FactoryGraphFixtures.run
+        val row = mv.obitech.crundi.api.model.ViewRow("tok:1", sub = "Panel dev waits for a permission", subTone = "warn", state = mv.obitech.crundi.api.model.ViewRowState("warn", since = 9L), target = mv.obitech.crundi.api.model.ViewTarget(nodeId = "wa"))
+        val said = run.copy(view = mv.obitech.crundi.api.model.RunView(tree = listOf(row)))
+        val n = node(run.snapshot!!, "wa")
+        assertEquals(NodeLive(mv.obitech.crundi.ui.ds.DsDotKind.Warn, "Panel dev waits for a permission", warn = true, done = false, notStarted = false, since = 9L), RunView(said, live = true).nodeLive(n))
+        // Without a row, and in the replay, the client's own words.
+        assertEquals("Needs you: a permission", RunView(run, live = true).nodeLive(n)!!.sub)
+        assertEquals("Needs you: a permission", RunView(said).nodeLive(n)!!.sub)
+    }
 }

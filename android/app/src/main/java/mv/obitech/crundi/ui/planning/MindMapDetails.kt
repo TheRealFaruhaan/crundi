@@ -46,6 +46,7 @@ import mv.obitech.crundi.api.ApiException
 import mv.obitech.crundi.api.errorText
 import mv.obitech.crundi.api.model.KanbanBoard
 import mv.obitech.crundi.api.model.MediaItem
+import mv.obitech.crundi.api.model.LinkInfo
 import mv.obitech.crundi.api.model.MindMap
 import mv.obitech.crundi.api.model.MindNode
 import mv.obitech.crundi.api.model.Pane
@@ -139,12 +140,16 @@ class MindDetailsCtx(
 /** The line under the text: the link, or the project the idea is scoped to; its icon and tone. Null: neither. */
 internal data class MindLinkLine(val text: String, val icon: String, val tone: androidx.compose.ui.graphics.Color, val open: Boolean)
 
+/** A link in words, also of a card or subtask in the trash (the web's linkWords). */
+internal fun mindLinkWords(li: LinkInfo, name: (String) -> String): String =
+    if (li.kind == "todo") "Subtask ${if (li.done) "done" else "open"}: ${li.text} · in ${li.taskTitle}" + if (li.deleted) ", deleted" else ""
+    else "Kanban: ${li.project.ifEmpty { null }?.let(name).orEmpty()} · ${li.title} [${kanbanTitle(li.status)}${if (li.deleted) ", deleted" else ""}]"
+
 internal fun mindLinkLine(n: MindNode, name: (String) -> String): MindLinkLine? {
     val li = n.linkedTaskInfo
     return when {
         n.linkedTask != null && (li == null || li.missing) -> MindLinkLine("Linked item no longer exists", "unlink", DsColors.Bad, false)
-        li != null && li.kind == "todo" -> MindLinkLine("Subtask ${if (li.done) "done" else "open"}: ${li.text} · in ${li.taskTitle}", "link", DsColors.Ok, true)
-        li != null -> MindLinkLine("Kanban: ${li.project} · ${li.title} [${kanbanTitle(li.status)}${if (li.deleted) ", deleted" else ""}]", "link", DsColors.Ok, true)
+        li != null -> MindLinkLine(mindLinkWords(li, name), if (li.deleted) "unlink" else "link", if (li.deleted) DsColors.Bad else DsColors.Ok, !li.deleted)
         n.project != null -> MindLinkLine("Scoped to project “${name(n.project)}” (no task linked)", "folder", DsColors.T2, false)
         n.effectiveProject != null -> MindLinkLine("In project “${name(n.effectiveProject)}” (from the idea above)", "indent", DsColors.T2, false)
         else -> null
@@ -266,7 +271,7 @@ private fun IdeaEditor(ctx: MindDetailsCtx, n: MindNode, done: () -> Unit) {
 internal fun LinkPicker(
     m: MindMap, n: MindNode, projects: List<ProjectSummary>, current: String?, boards: Map<String, Load<KanbanBoard>>,
     cb: MindMapCallbacks, phone: Boolean = dsPhone(), close: () -> Unit,
-) = DsDialog(close, "Scope to a project — or link a task", phone = phone, closeButton = false) {
+) = DsDialog(close, "Scope to a project, or link a task", phone = phone, closeButton = false) {
     // On the title's and the foot's edge, as every dialog's body (F56).
     Column(Modifier.padding(horizontal = DsDimens.S2)) {
         LinkPickerBody(m, n, projects, current, boards, cb, close)

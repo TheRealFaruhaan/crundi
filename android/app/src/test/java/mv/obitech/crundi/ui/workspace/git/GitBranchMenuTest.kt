@@ -54,4 +54,23 @@ class GitBranchMenuTest {
         rule.waitForIdle()
         assertEquals(1, rule.onAllNodesWithText("origin/theirs").fetchSemanticsNodes().size)
     }
+
+    private fun upstream(form: GitMenuForm.Upstream): List<String?> {
+        val got = ArrayList<String?>()
+        rule.setContent { DsTheme { androidx.compose.foundation.layout.Column { GitUpstreamBody(form, {}) { got += it } } } }
+        rule.onNodeWithText("Save").performClick()
+        rule.waitForIdle()
+        return got
+    }
+
+    /** A branch that is not on the remote starts on None: Save never makes it follow another's branch, the first of the list. */
+    @Test fun aBranchNotOnTheRemoteFollowsNone() = assertEquals(emptyList<String?>(), upstream(GitMenuForm.Upstream("feature/x", null, "origin/feature/x", listOf("origin/dev", "origin/main"))))
+
+    @Test fun aBranchOnTheRemoteIsOfferedItsOwn() = assertEquals(listOf<String?>("origin/x"), upstream(GitMenuForm.Upstream("x", null, "origin/x", listOf("origin/dev", "origin/x"))))
+
+    /** One it follows that is gone there stays chosen, and says so. */
+    @Test fun aGoneUpstreamStays() {
+        assertEquals(emptyList<String?>(), upstream(GitMenuForm.Upstream("x", "origin/x", "origin/x", listOf("origin/dev"))))
+        rule.onNodeWithText("origin/x, no longer there").assertExists()
+    }
 }

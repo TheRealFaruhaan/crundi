@@ -1,11 +1,14 @@
 package mv.obitech.crundi.ui.operations
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -97,6 +100,16 @@ class SettingsPagesTest {
         rule.runOnIdle { assertEquals(SettingsPage.Backup, open) }
     }
 
+    /** The kid mode and backup cards that float over the tabs stay away while the page that says the same is open. */
+    @Test fun aFloatingCardStaysAwayFromItsOwnPage() {
+        var page by androidx.compose.runtime.mutableStateOf<SettingsPage?>(SettingsPage.Backup)
+        rule.setContent { page?.let { SettingsScreen(all, it) } }
+        rule.runOnIdle { assertTrue(SettingsOpen.saysBackup); assertFalse(SettingsOpen.saysKid); page = SettingsPage.Kid }
+        rule.runOnIdle { assertFalse(SettingsOpen.saysBackup); assertTrue(SettingsOpen.saysKid); page = SettingsPage.Pin }
+        rule.runOnIdle { assertFalse(SettingsOpen.saysKid); page = null }
+        rule.runOnIdle { assertEquals(null, SettingsOpen.shown) }
+    }
+
     /** What is typed and not saved is not lost to a press of Back: the page asks first. */
     @Test fun leavingWithSomethingNotSavedAsks() {
         var left = 0
@@ -150,7 +163,7 @@ class SettingsPagesTest {
         rule.onNodeWithText("Screen visible").performClick()
         rule.waitUntil(5_000) { "POST /api/lock/start" in asked() }
         rule.waitUntil(5_000) { rule.onAllNodesWithText("Unlock").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithText("Locked, screen visible").assertIsDisplayed()
+        rule.onNode(hasText("Locked since ", substring = true) and hasText(", screen visible", substring = true)).assertIsDisplayed()
         rule.onNodeWithText("Unlock").performClick()
         rule.waitUntil(5_000) { "POST /api/lock/end" in asked() }
         rule.onNodeWithText("Auto lock").performClick()
@@ -180,6 +193,11 @@ class SettingsPagesTest {
         val l = mv.obitech.crundi.api.PcLock()
         assertEquals("Set a PIN first", lockLine(l, false)); assertEquals("Unlocked", lockLine(l, true))
         assertEquals("Locked", lockLine(l.copy(on = true), true)); assertEquals("Locked, screen visible", lockLine(l.copy(on = true, mode = "visible"), true))
+        // Since when, where the server says so (24 Dec).
+        val utc = java.time.ZoneId.of("UTC"); val now = java.time.Instant.parse("2026-12-24T15:00:00Z").toEpochMilli()
+        val since = java.time.Instant.parse("2026-12-24T14:02:00Z").toEpochMilli()
+        assertEquals("Locked since 14:02, screen visible", lockLine(l.copy(on = true, mode = "visible", since = since), true, now, utc))
+        assertEquals("Locked since 14:02", lockLine(l.copy(on = true, since = since), true, now, utc))
     }
 
     // ─── Access › Phone app ───

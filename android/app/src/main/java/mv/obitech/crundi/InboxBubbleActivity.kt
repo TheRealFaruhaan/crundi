@@ -12,13 +12,17 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.graphics.toArgb
 import mv.obitech.crundi.ui.inbox.InboxThreadRoute
 import mv.obitech.crundi.ui.shell.Host
 import mv.obitech.crundi.ui.shell.LocalAppServices
 import mv.obitech.crundi.ui.shell.LocalHost
+import mv.obitech.crundi.ui.shell.LocalProjectNames
+import mv.obitech.crundi.ui.shell.names
 import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.CrundiTheme
 
@@ -57,7 +61,8 @@ class InboxBubbleActivity : androidx.fragment.app.FragmentActivity() {
         val services = AppGraph.forServer(this, server)
         setContent {
             CrundiTheme {
-                CompositionLocalProvider(LocalAppServices provides services, LocalHost provides host, LocalPinKeeper provides pinKeeper) {
+                val shell by services.shell.state.collectAsStateWithLifecycle()
+                CompositionLocalProvider(LocalAppServices provides services, LocalHost provides host, LocalPinKeeper provides pinKeeper, LocalProjectNames provides remember(shell.projects) { shell.projects.names() }) {
                     Box(Modifier.fillMaxSize().background(DsColors.Bg0).safeDrawingPadding()) {
                         // A new item named while open (the bubble's notification again): the thread again, at that item.
                         androidx.compose.runtime.key(generation) { InboxThreadRoute(thread, open) }

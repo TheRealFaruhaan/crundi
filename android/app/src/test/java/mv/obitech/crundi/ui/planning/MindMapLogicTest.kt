@@ -50,7 +50,7 @@ class MindMapLogicTest {
 
     @Test fun theLinkLineSaysTheCardOrTheScope() {
         val name: (String) -> String = { if (it == "crundi") "Crundi" else it }
-        assertEquals("Kanban: crundi · Old [Done]", mindLinkLine(n("a"), name)!!.text)
+        assertEquals("Kanban: Crundi · Old [Done]", mindLinkLine(n("a"), name)!!.text)
         assertEquals("Scoped to project “Crundi” (no task linked)", mindLinkLine(n("r"), name)!!.text)
         assertEquals("In project “Crundi” (from the idea above)", mindLinkLine(n("b"), name)!!.text)
         assertNull(mindLinkLine(n("g"), name))
@@ -138,5 +138,46 @@ class MindMapLogicTest {
             mindRevealOffset(20f, 60f, 100f, 90f, 1f, androidx.compose.ui.geometry.Offset(-100f, -100f), view, 16f))
         // No view yet: nothing.
         assertNull(mindRevealOffset(0f, 0f, 10f, 10f, 1f, at, androidx.compose.ui.unit.IntSize.Zero, 16f))
+    }
+
+    @Test fun aLinkToADeletedCardIsNotDrawnAsALiveOne() {
+        val li = LinkInfo(kind = "task", project = "crundi", title = "Ship the map", status = "done")
+        fun tag(l: LinkInfo) = mindTags(MindNode("b", "Beta", linkedTask = LinkedTask("crundi", "x"), linkedTaskInfo = l)) { it }.single()
+        assertEquals("kanban", tag(li).icon)
+        assertEquals("unlink", tag(li.copy(deleted = true)).icon)
+        assertEquals("removed", tag(li.copy(deleted = true)).text)
+        assertEquals("Kanban: crundi · Ship the map [Done, deleted]", tag(li.copy(deleted = true)).said)
+        val gone = mindLinkLine(MindNode("b", "Beta", linkedTask = LinkedTask("crundi", "x"), linkedTaskInfo = li.copy(deleted = true))) { "Crundi" }!!
+        assertEquals("Kanban: Crundi · Ship the map [Done, deleted]", gone.text)
+        assertEquals(false, gone.open)
+        assertEquals("Kanban: Crundi · Ship the map [Done]", mindLinkLine(MindNode("b", "Beta", linkedTask = LinkedTask("crundi", "x"), linkedTaskInfo = li)) { "Crundi" }!!.text)
+    }
+
+    /** A new idea typed under one deleted elsewhere goes to the nearest above that is there, or the top, with its words; one under another new idea stays there. */
+    @Test fun anUnsavedIdeaUnderADeletedOneGoesToTheTop() {
+        val kept = MindKept()
+        kept.pending += MindNode("new-1", "Words", parentId = "gone")
+        kept.pending += MindNode("new-2", "Under it", parentId = "new-1")
+        kept.pending += MindNode("new-3", "Fine", parentId = "r")
+        kept.moveOrphans(mapOf("r" to null))
+        assertEquals(listOf(null, "new-1", "r"), kept.pending.map { it.parentId })
+        assertEquals(listOf("Words", "Under it", "Fine"), kept.pending.map { it.text })
+        // The idea above the deleted one is still there: it hangs from that.
+        val two = MindKept()
+        two.moveOrphans(mapOf("r" to null, "a" to "r", "b" to "a"))
+        two.pending += MindNode("new-1", "Words", parentId = "b")
+        two.moveOrphans(mapOf("r" to null))
+        assertEquals("r", two.pending.single().parentId)
+    }
+
+    /** An idea deleted here takes the new ones under it along, however deep; others stay. */
+    @Test fun aDeletedIdeaTakesItsUnsavedOnesAlong() {
+        val kept = MindKept()
+        kept.moveOrphans(mapOf("r" to null, "a" to "r", "b" to "a", "c" to "r"))
+        kept.pending += MindNode("new-1", "Deep", parentId = "b")
+        kept.pending += MindNode("new-2", "Deeper", parentId = "new-1")
+        kept.pending += MindNode("new-3", "Beside", parentId = "c")
+        kept.deleted("a")
+        assertEquals(listOf("Beside"), kept.pending.map { it.text })
     }
 }

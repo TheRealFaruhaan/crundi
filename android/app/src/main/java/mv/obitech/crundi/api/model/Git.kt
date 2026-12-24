@@ -328,6 +328,8 @@ data class GitCommitInfo(
     val files: List<GitChangedFile> = emptyList(),
     /** Files past those listed: "cut short". */
     val more: Int = 0,
+    /** The parent the files are compared with, when one was asked for; null from a server that does not know it. */
+    val against: String? = null,
 )
 
 /** A file a commit, a compare or a preview names, with its +/−. */
