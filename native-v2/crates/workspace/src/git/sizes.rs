@@ -83,3 +83,18 @@ pub const RING: Pixels = px(4.);
 /// `.ds-area`'s padding is 12; the kit's text area adds 10 and 8 of its own inside.
 pub const AREA_PX: Pixels = px(2.);
 pub const AREA_PY: Pixels = px(4.);
+
+// ── A diff (`.gd`, `.gt-dh`) ──
+/// `--gd-row`, `--gd-head`.
+pub const LINE: Pixels = px(20.);
+pub const HUNK: Pixels = px(36.);
+/// `.gd-selbar`.
+pub const SELBAR: Pixels = px(48.);
+/// `@container gtdh`: under these widths of the head its tools fold into "…", its layouts go, then the folder and
+/// Discard's word, then Stage's.
+pub const HEAD_FOLD: Pixels = px(800.);
+pub const HEAD_SEG: Pixels = px(616.);
+pub const HEAD_WORDS: Pixels = px(560.);
+pub const HEAD_STAGE: Pixels = px(416.);
+/// `.gt-top`: a narrow screen's bar.
+pub const TOP: Pixels = px(48.);

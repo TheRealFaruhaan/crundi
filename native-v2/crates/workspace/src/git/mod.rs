@@ -14,6 +14,7 @@ pub mod acts;
 pub mod asks;
 pub mod branches;
 pub mod commit_view;
+pub mod keep;
 pub mod graph;
 pub mod menus;
 pub mod sizes;
@@ -21,3 +22,13 @@ pub mod stashes;
 pub mod store;
 
 pub use old::*;
+
+use gpui::*;
+use std::{cell::Cell, rc::Rc};
+
+/// Where a button stands, for the menu that opens under it.
+pub type Spot = Rc<Cell<Bounds<Pixels>>>;
+pub fn spot(at: &Spot, b: impl IntoElement) -> Div {
+    let at = at.clone();
+    div().relative().flex_none().child(b).child(canvas(move |b, _, _| at.set(b), |_, _, _, _| {}).absolute().inset_0())
+}

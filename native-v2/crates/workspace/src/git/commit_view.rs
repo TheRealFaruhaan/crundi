@@ -67,7 +67,7 @@ fn place(f: &Changed) -> String {
 fn ends(c: &Commit) -> Vec<String> {
     [(c.more > 0).then(|| format!("and {}, not shown", plural(c.more as usize, "more file"))), c.truncated.then(|| "Cut short: the commit is too large to show whole".to_string())].into_iter().flatten().collect()
 }
-fn plus(add: u32, del: u32) -> Div {
+pub fn plus(add: u32, del: u32) -> Div {
     div().flex().flex_none().gap(S::GAP).text_size(T::TX_META).font_family(T::MONO_DS).when(add > 0, |d| d.child(div().text_color(T::ok()).child(format!("+{add}")))).when(del > 0, |d| d.child(div().text_color(T::bad()).child(format!("\u{2212}{del}"))))
 }
 

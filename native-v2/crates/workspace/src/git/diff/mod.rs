@@ -13,8 +13,10 @@
 
 pub mod legacy;
 pub mod model;
+pub mod pane;
 pub mod rows;
 pub mod select;
+pub mod view;
 
 use crundi_core::syntax::{highlight, Syn};
 use model::{DiffFile, Kind, Line, LineRef};
