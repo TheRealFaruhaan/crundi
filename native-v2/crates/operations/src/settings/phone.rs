@@ -106,7 +106,7 @@ impl Body for Phone {
         }
         true
     }
-    fn state(&self, _: &App) -> Value { json!({ "key": key_words(&self.d), "hasKey": t(&self.d, "hasKey"), "relay": relay_words(&self.d), "note": under(&self.d), "lastError": s(&self.d, "lastError"), "missing": matches!(self.base.err, Some(w::LoadError::Missing)) }) }
+    fn state(&self, _: &App) -> Value { json!({ "key": key_words(&self.d), "hasKey": t(&self.d, "hasKey"), "relay": relay_words(&self.d), "note": under(&self.d), "lastError": s(&self.d, "lastError") }) }
 }
 
 impl Render for Phone {

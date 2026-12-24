@@ -88,7 +88,7 @@ impl<B: Body> PageView for Held<B> {
     fn state(&self, cx: &App) -> Value {
         let b = self.0.read(cx);
         let mut v = b.state(cx);
-        if let Some(o) = v.as_object_mut() { o.insert("state".into(), b.base().state().into()); }
+        if let Some(o) = v.as_object_mut() { o.insert("state".into(), b.base().state().into()); o.insert("missing".into(), matches!(b.base().err, Some(LoadError::Missing)).into()); }
         v
     }
     fn lost(&self, cx: &App) -> Option<SharedString> { self.0.read(cx).lost(cx) }
