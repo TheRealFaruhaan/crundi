@@ -25,7 +25,32 @@ enum In { Cmd(Cmd), Pump }
 /// The loop's wake, and when CEF wants its work done next (external message
 /// pump: `on_schedule_message_pump_work`, from any thread).
 static WAKE: OnceLock<Mutex<mpsc::Sender<In>>> = OnceLock::new();
-static PUMP_AT: Mutex<Option<Instant>> = Mutex::new(None);
+static PUMP: Mutex<Pump> = Mutex::new(Pump { soon: false, at: None });
+
+/// CEF's asks for its work: one for now, and one for later. They are kept
+/// apart: Chromium names a delayed task's time once, and does not say it
+/// again while it stands, so an ask for now that replaced it lost it (a new
+/// tab's load and first frame came only at the loop's safety net, a second
+/// apart, or when something else woke the loop).
+struct Pump { soon: bool, at: Option<Instant> }
+
+impl Pump {
+    /// An ask: now (0 or less) beside the later one; later, in its place.
+    fn ask(&mut self, delay_ms: i64, now: Instant) {
+        if delay_ms <= 0 { self.soon = true } else { self.at = Some(now + Duration::from_millis(delay_ms as u64)) }
+    }
+    /// When the work is due: now, the later ask, or `cap` (the safety net).
+    fn due(&self, now: Instant, cap: Instant) -> Instant {
+        if self.soon { now } else { self.at.map_or(cap, |t| t.min(cap)) }
+    }
+    /// The work is done at `now`: what was due then is answered; a later ask stays.
+    fn take(&mut self, now: Instant) -> bool {
+        let due = self.soon || self.at.is_some_and(|t| t <= now);
+        self.soon = false;
+        if self.at.is_some_and(|t| t <= now) { self.at = None; }
+        due
+    }
+}
 
 /// The longest the loop sleeps with nothing asked (a safety net), and with a
 /// DevTools window open (its window's events come outside CEF's pump calls
@@ -33,11 +58,28 @@ static PUMP_AT: Mutex<Option<Instant>> = Mutex::new(None);
 const MAX_SLEEP: Duration = Duration::from_secs(1);
 const DEVTOOLS_SLEEP: Duration = Duration::from_millis(8);
 
+/// After a work call that did something, CEF's work is looked at again this
+/// soon, then twice as late each time it finds nothing, up to MAX_SLEEP.
+/// CEF does not say when a call ended on its time slice with work left, and
+/// while that work stands Chromium asks for nothing new (no ask for 15 s
+/// while a new tab loaded, each step a second apart at MAX_SLEEP). CEF's own
+/// sample looks every 33 ms for ever; this stops looking soon after the
+/// pages are still: an idle host wakes once a second, as before.
+const MIN_POLL: Duration = Duration::from_millis(16);
+/// A work call this long did something (an idle one takes microseconds).
+const BUSY_WORK: Duration = Duration::from_millis(1);
+
+/// The next look after a work call that took `took`: soon after one that
+/// did something or followed a command, else twice the last, at most MAX_SLEEP.
+fn next_poll(last: Duration, took: Duration, commands: bool) -> Duration {
+    if commands || took >= BUSY_WORK { MIN_POLL } else { (last * 2).min(MAX_SLEEP) }
+}
+
 /// CEF wants `do_message_loop_work` in `delay_ms` (now when 0 or less); a
-/// newer call replaces an older one (cef_browser_process_handler_t).
+/// newer delayed call replaces an older one (cef_browser_process_handler_t),
+/// a call for now does not (Pump).
 pub(crate) fn schedule_pump(delay_ms: i64) {
-    let at = Instant::now() + Duration::from_millis(delay_ms.max(0) as u64);
-    *PUMP_AT.lock().unwrap() = Some(at);
+    PUMP.lock().unwrap().ask(delay_ms, Instant::now());
     if let Some(w) = WAKE.get() { let _ = w.lock().unwrap().send(In::Pump); }
 }
 
@@ -99,15 +141,16 @@ pub fn run() -> ! {
     // The commands that came during the check, in order.
     for c in early { if !views::handle(c) { quit(); } }
     // Asleep until a command comes or CEF's work is due (it says when:
-    // external_message_pump), at most MAX_SLEEP; the counters every 2 s,
-    // sent only when they moved.
+    // external_message_pump), or the next look (next_poll), at most
+    // MAX_SLEEP; the counters every 2 s, sent only when they moved.
     const STATS_EVERY: Duration = Duration::from_secs(2);
     let mut stats_at = Instant::now() + STATS_EVERY;
     let mut last_work = Instant::now();
+    let mut poll = MIN_POLL;
     loop {
         let now = Instant::now();
-        let cap = last_work + if views::devtools_open() { DEVTOOLS_SLEEP } else { MAX_SLEEP };
-        let due = PUMP_AT.lock().unwrap().map_or(cap, |t| t.min(cap));
+        let cap = last_work + if views::devtools_open() { DEVTOOLS_SLEEP.min(poll) } else { poll };
+        let due = PUMP.lock().unwrap().due(now, cap);
         let wait = due.min(stats_at).saturating_duration_since(now);
         let mut commands = false;
         let take = |m: In, commands: &mut bool| if let In::Cmd(c) = m { *commands = true; if !views::handle(c) { quit(); } };
@@ -124,10 +167,12 @@ pub fn run() -> ! {
         // CEF's work: when it asked for now, after the app's commands (they
         // post CEF tasks), and at the safety net. What CEF asks for while it
         // works comes in as a new due time.
-        let asked = { let mut p = PUMP_AT.lock().unwrap(); if p.is_some_and(|t| t <= now) { p.take().is_some() } else { false } };
+        let asked = PUMP.lock().unwrap().take(now);
         if asked || commands || now >= cap {
             last_work = now;
+            let t0 = Instant::now();
             cef::do_message_loop_work();
+            poll = next_poll(poll, t0.elapsed(), commands);
         }
     }
 }
@@ -237,4 +282,58 @@ fn mac_helper(exe_dir: &std::path::Path) -> Option<std::path::PathBuf> {
         let exe = e.path().join("Contents").join("MacOS").join(format!("{stem} Helper"));
         exe.exists().then_some(exe)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_ask_for_now_keeps_the_later_one() {
+        let t0 = Instant::now();
+        let cap = t0 + MAX_SLEEP;
+        let mut p = Pump { soon: false, at: None };
+        // Chromium: a delayed task in 16 ms, then work for now.
+        p.ask(16, t0);
+        p.ask(0, t0);
+        assert_eq!(p.due(t0, cap), t0);
+        assert!(p.take(t0));
+        // The work for now is done; the delayed one is still due at 16 ms, not at the safety net.
+        assert_eq!(p.due(t0, cap), t0 + Duration::from_millis(16));
+        let t1 = t0 + Duration::from_millis(16);
+        assert!(p.take(t1));
+        assert_eq!(p.due(t1, cap), cap);
+        assert!(!p.take(t1));
+    }
+
+    #[test]
+    fn it_looks_again_soon_after_work_then_less_and_less() {
+        let quiet = Duration::from_micros(40);
+        // A command, or a call that did something: soon.
+        assert_eq!(next_poll(MAX_SLEEP, quiet, true), MIN_POLL);
+        assert_eq!(next_poll(MAX_SLEEP, Duration::from_millis(12), false), MIN_POLL);
+        // Then twice as late each quiet look, never past the safety net: an idle host wakes once a second.
+        let mut p = MIN_POLL;
+        let mut looks = 0;
+        while p < MAX_SLEEP { p = next_poll(p, quiet, false); looks += 1; }
+        assert_eq!(p, MAX_SLEEP);
+        assert!(looks <= 7, "{looks}");
+        assert_eq!(next_poll(MAX_SLEEP, quiet, false), MAX_SLEEP);
+    }
+
+    #[test]
+    fn a_later_ask_replaces_the_older() {
+        let t0 = Instant::now();
+        let cap = t0 + MAX_SLEEP;
+        let mut p = Pump { soon: false, at: None };
+        p.ask(500, t0);
+        p.ask(20, t0);
+        assert_eq!(p.due(t0, cap), t0 + Duration::from_millis(20));
+        p.ask(5000, t0);
+        assert_eq!(p.due(t0, cap), cap);
+        // Work done early (a command) leaves what is not due yet.
+        p.ask(20, t0);
+        assert!(!p.take(t0 + Duration::from_millis(5)));
+        assert_eq!(p.due(t0, cap), t0 + Duration::from_millis(20));
+    }
 }

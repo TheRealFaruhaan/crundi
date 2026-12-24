@@ -190,6 +190,21 @@ export async function run(T, t) {
   // Tabs: a second, switching, the history.
   const r2 = await T.act('new-tab', `${PAGE}/b`);
   t.check('a second tab', r2.ok, r2);
+  // Its first frame comes with its load, with nothing else moving: the
+  // browser host's loop lost CEF's work (a delayed ask replaced, a call that
+  // ended on its time slice), so a new tab loaded and drew a second a step,
+  // or when something else woke the host (host.rs, Pump and next_poll).
+  {
+    let loadEnd = 0, drawn = 0;
+    for (const end = Date.now() + 60000; Date.now() < end; await t.sleep(40)) {
+      const x = D(await T.state()).tabs.find((x) => x.id === r2.id);
+      if (!loadEnd && x && !x.loading && /page \/b/.test(x.title)) loadEnd = Date.now();
+      if (!drawn && x?.frames > 0) drawn = Date.now();
+      if (loadEnd && (drawn || Date.now() - loadEnd > 3000)) break;
+    }
+    const s = T.D(await T.state()).browserHost || {};
+    t.check(`a new tab's first frame within a second of its load's end (${s.gpu?.mode || 'mode not said'})`, loadEnd > 0 && drawn > 0 && drawn - loadEnd < 1000, { lateMs: drawn ? drawn - loadEnd : 'none in 3 s', host: s.host });
+  }
   p = await T.until('the second tab is active and loads', (p) => D(p).active === r2.id && /page \/b/.test(D(p).tabs[1].title));
   t.check('each tab has its own page', panelOf(T, p, first) !== panelOf(T, p, r2.id), D(p).tabs);
   await T.act('activate', first);
