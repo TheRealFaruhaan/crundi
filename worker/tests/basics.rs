@@ -229,3 +229,35 @@ fn a_second_worker_on_the_pc_exits_with_5() {
     drop(held);
     std::fs::remove_dir_all(&d).ok();
 }
+
+/// The PC client hands the key over in CRUNDI_WORKER_KEY (a command line can be read by
+/// any program on the PC); --key still works for older clients; neither: 64.
+#[test]
+fn the_embedded_worker_takes_its_key_from_the_environment() {
+    use std::process::{Command, Stdio};
+    let d = tmp("envkey");
+    let path = d.join("config.json");
+    let run = |key_arg: bool, key_env: bool| {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_crundi-worker"));
+        c.args(["--embedded", "--server", "http://127.0.0.1:9", "--work-dir"]).arg(d.join("work")).arg("--config").arg(&path);
+        if key_arg { c.args(["--key", "cw_w0123456789.c2VjcmV0"]); }
+        c.env_remove("CRUNDI_WORKER_KEY").env_remove("CRUNDI_WORKER_RESTARTED");
+        if key_env { c.env("CRUNDI_WORKER_KEY", "cw_w0123456789.c2VjcmV0"); }
+        let mut child = c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        let stdin = child.stdin.take().unwrap();
+        let mut first = String::new();
+        let _ = BufReader::new(child.stdout.take().unwrap()).read_line(&mut first);
+        drop(stdin);
+        let out = child.wait_with_output().unwrap();
+        (out.status.code(), first, String::from_utf8_lossy(&out.stderr).to_string())
+    };
+    let (code, _, err) = run(false, false);
+    assert_eq!(code, Some(64), "{err}");
+    assert!(err.contains("CRUNDI_WORKER_KEY"), "{err}");
+    for (arg, env) in [(false, true), (true, false)] {
+        let (code, first, err) = run(arg, env);
+        assert_ne!(code, Some(64), "{err}");
+        assert!(serde_json::from_str::<Value>(first.trim()).is_ok(), "a status line, not {first:?}; {err}");
+    }
+    std::fs::remove_dir_all(&d).ok();
+}
