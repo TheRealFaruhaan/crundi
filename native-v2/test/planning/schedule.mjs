@@ -3,12 +3,16 @@ import { createHmac } from 'node:crypto';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Schedules and webhooks (run by test/planning.mjs), ported from
-// native-gpui/test/planning/schedule.mjs.
+// native-gpui/test/planning/schedule.mjs: the list, a schedule's page over it
+// (`dialog` in the driver's state), its saves, and that nothing moves at rest.
 
 let T;
 const S = (p) => p.planningArea?.schedule;
 const D = (p) => S(p)?.dialog;
-const modal = (p) => !!(p.planningArea?.pointerModal || S(p)?.pointerModal);
+const err = (p, field) => D(p)?.errors?.[field] || '';
+// A select's row by its words: with the other screens' tests run first, the
+// board has their tasks too.
+const nth = async (of, words) => String(of(D(await T.props())).options.indexOf(words));
 const DLG = (p) => p.dialog ?? S(p)?.ask;
 const answer = (ok) => T.ui('dialog-answer', ok ? 'true' : 'false');
 const item = (p, name) => S(p)?.items?.find((x) => x.name === name);
@@ -36,75 +40,73 @@ export async function run(T_, t) {
     && S(p).empty === 'No scheduled tasks for this project' && S(p).hasProject && S(p).filter);
   await sleep(300); await T.snap('planning', 'schedule-empty');
 
-  // ── + Add schedule: the dialog, an Agent run every day, with conditions ──
+  // ── Add: a page of its own, an Agent run every day, with conditions ──
   await T.act('schedule-act', 'add');
-  await T.until('New schedule opens: recurring, every day, Agent', (p) => D(p)?.title === 'New schedule' && D(p).when === 'recurring'
-    && D(p).days.every(Boolean) && D(p).time === '09:00' && D(p).kind === 'agent' && D(p).projects[0] === 'Demo' && modal(p));
+  await T.until('New schedule opens: recurring, every day, Agent', (p) => D(p)?.title === 'New schedule' && D(p).draft.when.mode === 'recurring'
+    && D(p).draft.when.days.length === 7 && D(p).draft.when.time === '09:00' && D(p).draft.action.kind === 'agent' && D(p).project.on === 'Demo' && !D(p).dirty);
   await T.act('schedule-save');
-  await T.until('a name first', (p) => /Give the schedule a name/.test(p.toast) && D(p));
+  await T.until('each reason under its field', (p) => err(p, 'name') === 'Give the schedule a name' && err(p, 'prompt') === 'The agent needs a prompt' && !D(p).saving);
   await T.act('schedule-type', 'name', 'Morning review');
-  await T.act('schedule-save');
-  await T.until('then a prompt', (p) => /The agent needs a prompt/.test(p.toast));
+  await T.until('a change takes its own reason away', (p) => !err(p, 'name') && err(p, 'prompt'));
   await T.act('schedule-type', 'prompt', 'Review the open pull requests');
   await T.act('schedule-pick', 'model', '1');
   await T.act('schedule-seg', 'mode', 'skip');
   await T.act('schedule-day', '0');
   await T.act('schedule-day', '6');
-  await T.until('picks and days kept (typed text survives a redraw)', (p) => D(p).model === 1 && D(p).mode === 'skip'
-    && !D(p).days[0] && !D(p).days[6] && D(p).name === 'Morning review' && D(p).prompt === 'Review the open pull requests');
+  await T.until('picks and days kept (typed text survives a redraw)', (p) => D(p).model.on === 'opus' && D(p).draft.action.mode === 'skip'
+    && D(p).draft.when.days.join() === '1,2,3,4,5' && D(p).name === 'Morning review' && D(p).prompt === 'Review the open pull requests');
   await T.act('schedule-add-cond', 'usage');
   await T.act('schedule-add-cond', 'terminals');
   await T.act('schedule-add-cond', 'kanban');
-  await T.until('three condition rows', (p) => D(p).conds.map((c) => c.title).join() === '5h usage,Open terminals,Kanban'
-    && D(p).conds[2].statuses.join() === 'Backlog,To Do,In Progress,Done' && D(p).tasks.includes('Ship it'));
+  await T.until('three condition rows', (p) => D(p).conds.map((c) => c.title).join() === '5h usage,Open terminals,Card'
+    && D(p).conds[2].status.options.join() === 'Backlog,To do,In progress,Done' && D(p).conds[2].card.options.includes('Ship it'));
   await T.act('schedule-cond-pick', '0', 'op', '1');
   await T.act('schedule-cond-value', '0', '80');
-  // "Ship it" by name: with the other screens' tests run first, the board
-  // has their tasks too, so its place in the list isn't always 1.
-  const ship = D(await T.props()).tasks.indexOf('Ship it');
-  await T.act('schedule-cond-pick', '2', 'task', String(ship));
-  await T.until('a task gives its subtasks', (p) => D(p).conds[2].task === ship && D(p).conds[2].todos.join() === 'whole task,Tests pass');
+  await T.act('schedule-cond-pick', '2', 'task', await nth((d) => d.conds[2].card, 'Ship it'));
+  await T.until('a task gives its subtasks', (p) => D(p).conds[2].card.on === 'Ship it' && D(p).conds[2].todo.options.join() === 'The whole card,Tests pass');
   await T.act('schedule-cond-pick', '2', 'todo', '1');
-  await T.until('a subtask: done or pending', (p) => D(p).conds[2].statuses.join() === 'done,pending' && D(p).conds[2].status === 0);
+  await T.until('a subtask: done or not', (p) => D(p).conds[2].status.options.join() === 'done,not done' && D(p).conds[2].status.on === 'done');
   await sleep(300); await T.snap('planning', 'schedule-dialog-agent');
   await T.act('schedule-remove-cond', '1');
-  await T.until('× removes a row', (p) => D(p).conds.map((c) => c.title).join() === '5h usage,Kanban');
-  await T.act('schedule-save');
-  await T.until('saved and closed; the card shows it', (p) => !D(p) && !modal(p) && item(p, 'Morning review')?.summary === 'Agent · Claude · skip-perms · opus · new session'
-    && item(p, 'Morning review').when === 'Mo,Tu,We,Th,Fr 09:00' && item(p, 'Morning review').conds.join() === '5h usage above 80%,kanban subtask = done');
+  await T.until('× removes a row', (p) => D(p).conds.map((c) => c.title).join() === '5h usage,Card');
+  // Two presses, one after the other: one schedule.
+  await Promise.all([T.act('schedule-save'), T.act('schedule-save')]);
+  await T.until('saved and closed; the row shows it', (p) => !D(p) && item(p, 'Morning review')?.does.endsWith('Review the open pull requests')
+    && /at 09:00, if 5h usage above 80% and /.test(item(p, 'Morning review').when));
+  await sleep(500);
+  t.check('two presses of Save make one', S(await T.props()).items.length === 1, S(await T.props()).items);
 
   // ── One-time, a CLI command ──
   await T.act('schedule-act', 'add');
-  await T.until('the dialog again', (p) => D(p)?.title === 'New schedule' && D(p).name === '');
+  await T.until('a new page', (p) => D(p)?.title === 'New schedule' && D(p).name === '');
   await T.act('schedule-type', 'name', 'Release build');
   await T.act('schedule-seg', 'whenmode', 'once');
   await T.act('schedule-seg', 'kind', 'command');
   await T.act('schedule-type', 'time', '7:5');
   await T.act('schedule-save');
-  await T.until('a date for a one-time run', (p) => /Pick a date for the one-time run/.test(p.toast) && D(p)?.when === 'once');
+  await T.until('a date for a one-time run, and a command', (p) => err(p, 'date') === 'Pick a date for the one-time run' && err(p, 'command') === 'Enter a command' && D(p).draft.when.time === '07:05');
   await T.act('schedule-type', 'date', '2099-12-01');
-  await T.act('schedule-save');
-  await T.until('a command', (p) => /Enter a command/.test(p.toast));
   await T.act('schedule-type', 'command', 'npm run build');
   await T.act('schedule-add-cond', 'usage-week');
   await T.act('schedule-add-cond', 'kanban');
-  await T.act('schedule-cond-pick', '1', 'task', '1');
-  await T.until('a one-time command with its conditions', (p) => D(p).command === 'npm run build' && D(p).date === '2099-12-01'
-    && D(p).conds.map((c) => c.title).join() === 'Weekly usage,Kanban' && D(p).conds[1].statuses[D(p).conds[1].status] === 'Backlog');
+  await T.act('schedule-cond-pick', '1', 'task', await nth((d) => d.conds[1].card, 'Ship it'));
+  await T.until('a one-time command with its conditions', (p) => D(p).command === 'npm run build' && D(p).draft.when.date === '2099-12-01'
+    && D(p).conds.map((c) => c.title).join() === 'Weekly usage,Card' && D(p).conds[1].status.on === 'Backlog');
   await sleep(300); await T.snap('planning', 'schedule-dialog-conditions');
   await T.act('schedule-save');
-  await T.until('saved: once, the time tidied', (p) => !D(p) && item(p, 'Release build')?.when === '2099-12-01 07:05' && item(p, 'Release build').summary === 'Run: npm run build'
-    && item(p, 'Release build').conds.join() === 'weekly usage below 50%,kanban task = backlog');
+  await T.until('saved: once, the time tidied', (p) => !D(p) && item(p, 'Release build')?.when .startsWith('Once, ') && / 2099 at 07:05, if weekly usage below 50% and /.test(item(p, 'Release build').when) && item(p, 'Release build').does.includes('npm run build'));
 
   // ── Service ──
   await T.act('schedule-act', 'add');
-  await T.until('the dialog', (p) => !!D(p));
+  await T.until('a new page', (p) => D(p)?.new);
   await T.act('schedule-seg', 'kind', 'service');
-  await T.until('the project\'s services, and the operations', (p) => D(p).kind === 'service' && D(p).hasServices && D(p).services[0] === 'web' && D(p).op === 'start');
+  await T.until('the project\'s services, and the operations', (p) => D(p).draft.action.kind === 'service' && D(p).service.on === 'web' && D(p).draft.action.op === 'start');
   await T.act('schedule-seg', 'op', 'toggle');
-  await T.until('Toggle picked', (p) => D(p).op === 'toggle');
+  await T.until('Toggle picked', (p) => D(p).draft.action.op === 'toggle');
   await T.act('schedule-close');
-  await T.until('Cancel closes it', (p) => !D(p) && !modal(p));
+  await T.until('Back asks, for it is not saved', (p) => DLG(p)?.title === 'Leave this page?' && D(p));
+  await answer(true);
+  await T.until('Leave: the list again', (p) => !D(p) && !DLG(p));
 
   // ── Opened and closed: nothing changes (no draft is written back, the
   // card's status and the conditions stay as saved) ──
@@ -116,12 +118,12 @@ export async function run(T_, t) {
     await T.until(`${name} opens`, (p) => D(p)?.name === name);
     await sleep(400);
     await T.act('schedule-close');
-    await T.until(`${name} closes`, (p) => !D(p) && !modal(p));
+    await T.until(`${name} closes`, (p) => !D(p) && !DLG(p));
   }
   await sleep(500);
   t.check('opened and closed, the schedules are as they were', (await saved()) === before);
 
-  // ── 4.6 Webhooks: the dialog's "When called" mode ──
+  // ── 4.6 Webhooks: the page's "When called" ──
   await webhooks(t);
 
   // ── Enable switch, filter, live, edit, delete ──
@@ -129,7 +131,7 @@ export async function run(T_, t) {
   await T.act('schedule-act', 'enable', mr.id);
   await T.until('switched off', (p) => item(p, 'Morning review')?.enabled === false);
   await spost({ action: 'add', schedule: { name: 'From elsewhere', project: 'demo', action: { kind: 'command', command: 'date' }, when: { mode: 'recurring', time: '18:00', days: [1] } } });
-  await T.until('a schedule made elsewhere arrives live', (p) => item(p, 'From elsewhere')?.when === 'Mo 18:00');
+  await T.until('a schedule made elsewhere arrives live', (p) => / at 18:00$/.test(item(p, 'From elsewhere')?.when || ''));
   await sleep(300); await T.snap('planning', 'schedule-list');
   await T.act('schedule-act', 'filter');
   await T.until('All projects', (p) => S(p).filter === false && S(p).items.length === 5);
@@ -137,48 +139,102 @@ export async function run(T_, t) {
   await T.until('This project again', (p) => S(p).filter === true);
 
   await T.act('schedule-act', 'edit', mr.id);
-  await T.until('Edit schedule, filled in', (p) => D(p)?.title === 'Edit schedule' && D(p).name === 'Morning review' && D(p).conds.length === 2 && D(p).model === 1);
+  await T.until('its page, filled in', (p) => D(p)?.title === 'Morning review' && D(p).name === 'Morning review' && D(p).conds.length === 2 && D(p).model.on === 'opus');
   await T.act('schedule-type', 'name', 'Morning review (edited)');
   await T.act('schedule-save');
   await T.until('updated', (p) => !D(p) && item(p, 'Morning review (edited)'));
 
   const fe = item(await T.props(), 'From elsewhere');
   await T.act('schedule-act', 'delete', fe.id);
-  await T.until('Delete asks', (p) => DLG(p)?.title === 'Delete schedule "From elsewhere"?');
+  await T.until('Delete asks', (p) => DLG(p)?.title === 'Delete “From elsewhere”?');
   await answer(true);
   await T.until('deleted', (p) => !item(p, 'From elsewhere') && S(p).items.length === 4);
+  await gone(t);
+  await place(t);
+}
+
+// Deleted elsewhere while its page is open: it says so, and the server's
+// reason for refusing the save stands on the page with all that was typed.
+async function gone(t) {
+  await spost({ action: 'add', schedule: { name: 'Short life', project: 'demo', action: { kind: 'command', command: 'date' }, when: { mode: 'recurring', time: '18:00', days: [1] } } });
+  let p = await T.until('it arrives', (p) => item(p, 'Short life'));
+  const id = item(p, 'Short life').id;
+  await T.act('schedule-act', 'edit', id);
+  await T.until('its page', (p) => D(p)?.id === id);
+  await T.act('schedule-type', 'command', 'date -u');
+  await spost({ action: 'delete', id });
+  await T.until('it says that it is gone', (p) => D(p)?.lost && D(p).command === 'date -u');
+  await T.act('schedule-save');
+  p = await T.until('refused, in the server\'s words', (p) => D(p)?.refused === 'Schedule not found' && !D(p).saving);
+  t.check('what was typed is there', D(p).command === 'date -u' && D(p).dirty, D(p));
+  await sleep(300); await T.snap('planning', 'schedule-refused');
+  await T.act('schedule-close');
+  await T.until('leaving asks', (p) => DLG(p)?.title === 'Leave this page?');
+  await answer(true);
+  await T.until('the list again', (p) => !D(p) && !DLG(p));
+}
+
+// A long list keeps its place under an event; and nothing is drawn at rest,
+// on the list nor on a page.
+async function place(t) {
+  for (let i = 0; i < 30; i++) await spost({ action: 'add', schedule: { name: `Row ${i}`, project: 'demo', enabled: false, action: { kind: 'command', command: 'date' }, when: { mode: 'recurring', time: '18:00', days: [1] } } });
+  await T.until('thirty more', (p) => S(p).items.length === 34);
+  await T.act('schedule-scroll', '400');
+  let p = await T.until('scrolled down', (p) => S(p).scroll > 300);
+  const at = S(p).scroll;
+  await spost({ action: 'add', schedule: { name: 'One more', project: 'demo', enabled: false, action: { kind: 'command', command: 'date' }, when: { mode: 'recurring', time: '18:00', days: [1] } } });
+  p = await T.until('one more arrives', (p) => item(p, 'One more'));
+  t.check('an event keeps the place', Math.abs(S(p).scroll - at) < 2, { at, now: S(p).scroll });
+  await still(t, 'the list');
+  await T.act('schedule-act', 'edit', item(p, 'Morning review (edited)').id);
+  await T.until('a page', (p) => D(p)?.board === 'here');
+  await sleep(500);
+  await still(t, 'a page');
+  await T.act('schedule-close');
+  p = await T.until('back', (p) => !D(p));
+  t.check('the list is where it was', Math.abs(S(p).scroll - at) < 2, { at, now: S(p).scroll });
+}
+
+/** Three seconds with nothing done: no part of the tab is drawn again. */
+async function still(t, what) {
+  await sleep(1200);
+  const of = async () => { const r = (await T.props()).renders || {}; return JSON.stringify(['schedule', 'schedule-bar', 'schedule-page'].map((k) => r[k])); };
+  const a = await of();
+  await sleep(3000);
+  const b = await of();
+  t.check(`nothing is drawn for 3 s on ${what}`, a === b && a !== '[null,null,null]', { a, b });
 }
 
 async function webhooks(t) {
   // A background chat called by Grafana: the dialog before the first save.
   await T.act('schedule-act', 'add');
-  await T.until('the dialog', (p) => !!D(p));
+  await T.until('a new page', (p) => D(p)?.new);
   await T.act('schedule-type', 'name', 'Grafana alert');
   await T.act('schedule-seg', 'whenmode', 'webhook');
-  await T.until('When called: key in the URL, no URL before saving', (p) => D(p).when === 'webhook' && D(p).hookAuth === 'key' && D(p).hookUrl === '');
-  await T.act('schedule-save');
-  await T.until('a webhook runs a chat or a service only', (p) => /A webhook can run a background chat or a service action/.test(p.toast));
-  await T.act('schedule-seg', 'kind', 'chat');
+  await T.until('When called: key in the URL, no URL before saving', (p) => D(p).draft.when.mode === 'webhook' && D(p).draft.webhook.auth === 'key' && D(p).hookUrl === '');
+  await T.until('it runs a chat or a service only: a chat', (p) => D(p).draft.action.kind === 'chat');
   await T.act('schedule-seg', 'hookauth', 'signature');
   await T.act('schedule-type', 'ts-header', 'X-Grafana-Alerting-Signature-Timestamp');
-  await T.until('signed: the signature and timestamp headers', (p) => D(p).hookAuth === 'signature' && D(p).sigHeader === 'x-crundi-signature'
-    && D(p).tsHeader === 'X-Grafana-Alerting-Signature-Timestamp' && D(p).cwdHint.endsWith('/proj'));
+  await T.until('signed: the signature and timestamp headers', (p) => D(p).draft.webhook.auth === 'signature' && D(p).sigHeader === 'x-crundi-signature'
+    && D(p).tsHeader === 'X-Grafana-Alerting-Signature-Timestamp');
   await T.act('schedule-save');
-  await T.until('the chat needs a prompt', (p) => /The chat needs a prompt/.test(p.toast));
+  await T.until('the chat needs a prompt', (p) => err(p, 'prompt') === 'The chat needs a prompt');
   await T.act('schedule-type', 'prompt', 'Look into this alert: {{payload.message}}');
   await sleep(300); await T.snap('planning', 'schedule-webhook-new');
   await T.act('schedule-save');
-  await T.until('a new webhook stays open: its URL and secret', (p) => D(p)?.title === 'Edit schedule' && /\/api\/schedule-hook\/[0-9a-f]{16}$/.test(D(p).hookUrl)
-    && D(p).hookSecret.length > 10 && /Saved\. Its URL is below\./.test(p.toast));
+  await T.until('a new webhook stays open: its URL and secret', (p) => D(p)?.title === 'Grafana alert' && !D(p).new && /\/api\/schedule-hook\/[0-9a-f]{16}$/.test(D(p).hookUrl)
+    && D(p).hookSecret.length > 10 && D(p).notice === 'Saved. Its address is below.');
   await sleep(300); await T.snap('planning', 'schedule-webhook-signed');
   await T.act('schedule-seg', 'session', 'resume');
-  await T.until('One ongoing chat: none yet, Create it now', (p) => D(p).session === 'resume' && D(p).sessionId === '');
+  await T.until('One ongoing chat: none yet, Save starts it', (p) => D(p).draft.action.session === 'resume' && D(p).sessionId === '');
   await T.act('schedule-close');
-  await T.until('the card says when it runs', (p) => !D(p) && item(p, 'Grafana alert')?.when === 'When its webhook is called');
+  await T.until('it asks', (p) => DLG(p));
+  await answer(true);
+  await T.until('its row says when it runs', (p) => !D(p) && item(p, 'Grafana alert')?.when === 'When called');
 
   // A service action, called from here over HTTP (a chat would start Claude).
   await T.act('schedule-act', 'add');
-  await T.until('the dialog', (p) => !!D(p));
+  await T.until('a new page', (p) => D(p)?.new);
   await T.act('schedule-type', 'name', 'Deploy hook');
   await T.act('schedule-seg', 'whenmode', 'webhook');
   await T.act('schedule-seg', 'kind', 'service');
@@ -196,7 +252,7 @@ async function webhooks(t) {
 
   // New key: the old URL stops working, the new one works.
   await T.act('schedule-rotate');
-  await T.until('New key asks first', (p) => /The old URL stops working\. Make a new key\?/.test(DLG(p)?.title || ''));
+  await T.until('New key asks first', (p) => DLG(p)?.title === 'Make a new key?');
   await answer(true);
   p = await T.until('a new key in the URL', (p) => D(p)?.hookUrl && D(p).hookUrl !== keyUrl);
   r = await hook(keyUrl, { id: 'call-3' });
@@ -206,7 +262,7 @@ async function webhooks(t) {
 
   // Signed with a secret: the URL loses its key; the secret signs the body.
   await T.act('schedule-seg', 'hookauth', 'signature');
-  p = await T.until('signed: the URL and the secret', (p) => D(p).hookAuth === 'signature' && !/\?key=/.test(D(p).hookUrl) && D(p).hookSecret.length > 10);
+  p = await T.until('signed: the URL and the secret', (p) => D(p).draft.webhook.auth === 'signature' && !/\?key=/.test(D(p).hookUrl) && D(p).hookSecret.length > 10);
   await T.act('schedule-save');
   await T.until('saved (an edit closes)', (p) => !D(p));
   const url = D(p).hookUrl, secret = D(p).hookSecret;
@@ -218,9 +274,9 @@ async function webhooks(t) {
 
   // New secret.
   await T.act('schedule-act', 'edit', item(await T.props(), 'Deploy hook').id);
-  await T.until('reopened, signed', (p) => D(p)?.hookAuth === 'signature' && D(p).hookSecret === secret);
+  await T.until('reopened, signed', (p) => D(p)?.draft.webhook.auth === 'signature' && D(p).hookSecret === secret);
   await T.act('schedule-rotate');
-  await T.until('New secret asks first', (p) => /Calls signed with the old secret stop working/.test(DLG(p)?.title || ''));
+  await T.until('New secret asks first', (p) => DLG(p)?.title === 'Make a new secret?');
   await answer(true);
   p = await T.until('a new secret', (p) => D(p)?.hookSecret && D(p).hookSecret !== secret);
   const raw6 = JSON.stringify({ id: 'call-6' });
@@ -230,5 +286,5 @@ async function webhooks(t) {
   t.check('the new one does', r.status === 200 && r.body?.started, r);
   await T.act('schedule-close');
   await T.act('schedule-reload');
-  await T.until('its card shows the last run', (p) => /^last run /.test(item(p, 'Deploy hook')?.last || ''));
+  await T.until('its row shows the last run', (p) => /^Ran \d\d:\d\d$/.test(item(p, 'Deploy hook')?.last || ''));
 }

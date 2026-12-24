@@ -283,6 +283,9 @@ try {
     ok(cf.eol === 'crlf' && cf.parts.find((p) => 'n' in p).a === 'MAIN\r\n', 'a CRLF conflict keeps its line endings in parts');
     await E.resolve({ dir: r, file: 'crlf.txt', choices: { 0: 'ab' } });
     ok(readFileSync(join(r, 'crlf.txt'), 'utf8') === 'one\r\nMAIN\r\nOTHER\r\nthree\r\n', 'resolved: CRLF exactly as it was');
+    await E.unresolve({ dir: r, file: 'crlf.txt' });
+    await E.resolve({ dir: r, file: 'crlf.txt', text: 'one\ntyped\nthree\n' });
+    ok(readFileSync(join(r, 'crlf.txt'), 'utf8') === 'one\r\ntyped\r\nthree\r\n', 'typed in a text box, which gives plain line ends: the CRLF file keeps its own');
     await E.resolve({ dir: r, file: 'bin.dat', take: 'b' });
     ok(readFileSync(join(r, 'bin.dat'))[1] === 9, 'a binary file resolved by taking a side');
     await E.resolve({ dir: r, file: 'del.txt', action: 'delete' });

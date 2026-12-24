@@ -39,8 +39,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -71,6 +74,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -107,8 +111,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import java.io.ByteArrayOutputStream
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -150,12 +158,34 @@ internal object Capture {
     /** A capture's file name: the one safe-name rule (safe-names.json, spec 4.7 item 6), the same as a download's (F253). */
     fun safeName(n: String) = NativeDownload.fileName(n)
 
-    /** An accept list ("image/png" kinds, ".pdf" endings, a whole "image" family) against a file's name and type. */
-    fun accepts(accept: String?, name: String, mime: String): Boolean {
+    /** What a name's ending says a file is, as every client reads it (scripts/fixtures/native-widgets/file-rules.json). */
+    private val KINDS: Map<String, String> = mapOf(
+        "image" to "png jpg:jpeg jpeg gif webp svg:svg+xml bmp ico:x-icon avif heic heif tif:tiff tiff",
+        "audio" to "mp3:mpeg m4a:mp4 aac ogg oga:ogg opus:ogg wav flac aiff wma:x-ms-wma",
+        "video" to "mp4 m4v:mp4 mov:quicktime webm mkv:x-matroska avi:x-msvideo wmv:x-ms-wmv",
+        "text" to "csv tsv:tab-separated-values txt:plain log:plain md:markdown html htm:html",
+        "application" to "pdf json jsonl:x-ndjson xml zip gz:gzip tar:x-tar db:vnd.sqlite3 sqlite:vnd.sqlite3",
+    ).flatMap { (family, ends) -> ends.split(' ').map { e -> e.substringBefore(':') to family + "/" + e.substringAfter(':') } }.toMap()
+
+    /** A file's kind: what its name's ending says, else the type the system gave; "" when neither tells. */
+    fun kindOf(name: String, type: String): String = KINDS[name.substringAfterLast('.', "").lowercase()] ?: type.lowercase().substringBefore(';').trim()
+
+    /** An accept list (kinds, endings, a whole "image" family) against a file's name and type; an unknown kind is taken at the person's word. */
+    fun accepts(accept: String?, name: String, type: String): Boolean {
         val list = accept?.split(',')?.map { it.trim().lowercase() }?.filter { it.isNotEmpty() }.orEmpty()
-        if (list.isEmpty()) return true
-        val n = name.lowercase(); val m = mime.lowercase()
-        return list.any { a -> when { a.startsWith(".") -> n.endsWith(a); a.endsWith("/*") -> m.startsWith(a.dropLast(1)); else -> m == a } }
+        val low = name.lowercase()
+        val kind = kindOf(name, type)
+        fun says(word: String, k: String) = word == "*/*" || word == "*" || word == k || (word.endsWith("/*") && k.startsWith(word.dropLast(1)))
+        return list.isEmpty() || list.any { a -> if (a.startsWith(".")) low.endsWith(a) else if (kind.isNotEmpty()) says(a, kind) else says(a, "") || KINDS.values.none { says(a, it) } }
+    }
+
+    /** The most a file of this kind may be: a video 60 MB, any other [maxSize], 20 MB at most. */
+    fun most(kind: String, maxSize: Long?): Long = if (kind.startsWith("video/")) MAX_VIDEO else minOf(MAX, maxSize?.takeIf { it > 0 } ?: MAX)
+
+    /** Why one of this kind and [size] is not taken, or null. */
+    fun tooLarge(kind: String, maxSize: Long?, size: Long): String? {
+        val m = most(kind, maxSize)
+        return if (size <= m) null else if (m % (1024 * 1024) == 0L) NativeWords.tooLarge(m / (1024 * 1024)) else NativeWords.largerThan(bytesText(m))
     }
 
     /** The picker's type: one kind when the accept list names one, else anything (checked after). */
@@ -198,12 +228,25 @@ internal object Capture {
 internal class PendingUpload(val name: String, val mime: String, val bytes: ByteArray, val extra: Map<String, JsonElement> = emptyMap()) {
     val progress = mutableFloatStateOf(0f)
     val failed = mutableStateOf<String?>(null)
+    var job: Job? = null
 }
 
 /** A capture field: its uploads and how a finished one lands in the store (or the form's draft). */
 @Stable
 internal class CaptureField(val f: NField, val multiple: Boolean) {
     val pending = mutableStateListOf<PendingUpload>()
+    /** What `draw` draws on. */
+    var pad: DrawPad? = null
+    /** What was not taken at the last choice, a line each, until the next one. */
+    val refused = mutableStateListOf<String>()
+    /** A field of the store keeps a file though the field, or the widget, is gone by then; a form's has no key of its own. */
+    private val keeps get() = f.form == null && f.path.startsWith("store.")
+    private var gone = false
+    /** Files being read or made, not uploading yet. */
+    private var making by mutableIntStateOf(0)
+
+    /** Something of it is still to get there. */
+    val onItsWay: Boolean get() = making > 0 || pending.any { it.failed.value == null } || pad?.unsaved == true
 
     fun files(ctx: BindCtx): List<JsonObject> = when (val v = f.value(ctx)) {
         is JsonArray -> v.mapNotNull { it as? JsonObject }
@@ -211,21 +254,67 @@ internal class CaptureField(val f: NField, val multiple: Boolean) {
         else -> emptyList()
     }
 
+    /** Uploads a new one. A field of one file goes by the last one given. */
+    fun give(p: PendingUpload, ctx: BindCtx) {
+        if (gone && !keeps) return
+        if (!multiple) stopAll()
+        upload(p, ctx)
+    }
+
+    /** Uploads [p], the first time or again. */
     fun upload(p: PendingUpload, ctx: BindCtx) {
         p.failed.value = null
         if (p !in pending) pending += p
-        f.rt.launch {
+        p.job = launch {
             val file = try {
                 f.rt.host.upload(p.name, p.mime, p.bytes) { x -> p.progress.floatValue = x }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) {
-                p.failed.value = mv.obitech.crundi.ui.chats.UploadWords.line(p.name, e)
+                if (p in pending) p.failed.value = mv.obitech.crundi.ui.chats.UploadWords.line(p.name, e)
                 return@launch
             }
-            pending -= p
+            // Taken away meanwhile (removed, cleared, another in its place): it does not come back.
+            if (p !in pending) return@launch
             val kept = JsonObject(file.toJson() + p.extra)
-            f.set(if (multiple) JsonArray(files(ctx) + kept) else kept)
+            pad?.landed(kept.s("ref"))
+            if (gone) keepLate { was -> if (multiple) JsonArray(NativeFile.list(was).map { it.toJson() } + kept) else kept }
+            else f.set(if (multiple) JsonArray(files(ctx) + kept) else kept)
+            pending -= p
         }
     }
+
+    private fun launch(block: suspend CoroutineScope.() -> Unit): Job? = if (keeps) Late.launch(block = block) else f.rt.launch(block)
+    /** Its key takes the file itself; a widget off the screen no longer hears its store, so that is asked for first. */
+    private suspend fun keepLate(value: (JsonElement?) -> JsonElement) {
+        if (f.rt.closed) f.rt.host.storeNow()?.let { f.rt.storeAll(it) }
+        f.rt.setBind(f.path, value(NativeBind.readPath(f.path, f.rt)))
+    }
+    fun emptyLate() { Late.launch { keepLate { JsonNull } } }
+    /** The field left the screen. */
+    fun close() {
+        gone = true
+        if (keeps) pad?.leave() else { stopAll(); pad?.show(null) }
+    }
+    val isGone get() = gone
+
+    /** Reads or makes a file ([block]), which counts as on its way. */
+    fun prepare(block: suspend CoroutineScope.() -> Unit): Job? {
+        making++
+        val job = launch(block)
+        if (job == null) making-- else job.invokeOnCompletion { making-- }
+        return job
+    }
+
+    /** Not wanted any more, on its way or failed. */
+    fun stop(p: PendingUpload) { pending -= p; p.job?.cancel() }
+    fun stopAll() { for (p in pending.toList()) stop(p) }
+
+    /** What waits for its moment (a drawing after its last stroke) goes now. */
+    fun sendNow() { pad?.keep() }
+    /** Once nothing is on its way; false when one did not get there. */
+    suspend fun arrive(): Boolean { snapshotFlow { onItsWay }.first { !it }; return pending.isEmpty() }
+
+    /** Its form was sent: nothing of before is left in it. */
+    fun empty() { stopAll(); refused.clear(); pad?.empty() }
 
     fun remove(ref: String, ctx: BindCtx) {
         val left = files(ctx).filter { it.s("ref") != ref }
@@ -233,11 +322,20 @@ internal class CaptureField(val f: NField, val multiple: Boolean) {
     }
 }
 
+/** Where a file on its way is carried to its key: it outlives the widget's screen. */
+private val Late = CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main.immediate)
+
 @Composable
 private fun rememberCapture(c: JsonObject, kind: String): CaptureField {
     val f = rememberField(c) { v -> checkValue(c, kind, if (NativeFile.list(v).isEmpty()) null else v) }
-    return remember(f) { CaptureField(f, c.b("multiple") == true) }
+    val cf = remember(f) { CaptureField(f, c.b("multiple") == true).also { f.files = it } }
+    DisposableEffect(cf) { onDispose { cf.close() } }
+    return cf
 }
+
+/** What was not taken, each with its reason. */
+@Composable
+private fun NRefused(cf: CaptureField) { for (w in cf.refused) DsFieldError(w) }
 
 /**
  * A kept or uploading file as a row: icon (a 28 picture for a kept image, [thumb]; [lead] in its place, a kept
@@ -292,7 +390,7 @@ private fun NKeptRow(o: JsonObject, cf: CaptureField, ctx: BindCtx, disabled: Bo
 internal fun NPending(cf: CaptureField, ctx: BindCtx) {
     for (p in cf.pending) {
         val failed = p.failed.value
-        NCaptureRow(iconFor(p.mime), p.name, Capture.bytesText(p.bytes.size.toLong()), if (failed == null) p.progress.floatValue else null, { cf.pending -= p })
+        NCaptureRow(iconFor(p.mime), p.name, Capture.bytesText(p.bytes.size.toLong()), if (failed == null) p.progress.floatValue else null, { cf.stop(p) })
         if (failed != null) DsAlertLine(DsAlertTone.Bad, failed, actionLabel = NativeWords.RETRY, onAction = { cf.upload(p, ctx) })
     }
 }
@@ -319,18 +417,16 @@ internal fun NFileField(c: JsonObject, ctx: BindCtx, modifier: Modifier = Modifi
     val cf = rememberCapture(c, "file")
     val context = LocalContext.current
     val accept = c.s("accept")
-    val maxSize = (c.n("maxSize")?.toLong() ?: Capture.MAX).coerceIn(1, Capture.MAX)
-    var problem by remember { mutableStateOf<String?>(null) }
+    val maxSize = c.n("maxSize")?.toLong()
     val disabled = c.containsKey("disabled") && boundCond(c["disabled"], ctx)
     val take: (List<Uri>) -> Unit = { uris ->
-        problem = null
-        cf.f.rt.launch {
+        cf.refused.clear(); cf.f.error.value = null
+        cf.prepare {
             for (uri in uris) {
-                val picked = withContext(Dispatchers.IO) { readPicked(context, uri, maxSize) }
+                val picked = withContext(Dispatchers.IO) { readPicked(context, uri, maxSize, accept) }
                 when {
-                    picked.error != null -> problem = picked.error
-                    !Capture.accepts(accept, picked.name, picked.mime) -> problem = NativeWords.upload(picked.name, "it is not a kind this takes")
-                    else -> cf.upload(PendingUpload(picked.name, picked.mime, picked.bytes!!), ctx)
+                    picked.error != null -> cf.refused += picked.error
+                    else -> cf.give(PendingUpload(picked.name, picked.mime, picked.bytes!!), ctx)
                 }
             }
         }
@@ -349,7 +445,7 @@ internal fun NFileField(c: JsonObject, ctx: BindCtx, modifier: Modifier = Modifi
             )
             for (o in files) key2(o.s("ref")) { NKeptRow(o, cf, ctx, disabled) }
             NPending(cf, ctx)
-            problem?.let { DsFieldError(it) }
+            NRefused(cf)
         }
     }
 }
@@ -359,7 +455,7 @@ private fun key2(k: Any?, content: @Composable () -> Unit) = androidx.compose.ru
 
 private class Picked(val name: String, val mime: String, val bytes: ByteArray?, val error: String?)
 
-private fun readPicked(context: Context, uri: Uri, max: Long): Picked {
+private fun readPicked(context: Context, uri: Uri, maxSize: Long?, accept: String? = null): Picked {
     val r = context.contentResolver
     var name = "file"; var size = -1L
     runCatching {
@@ -367,11 +463,16 @@ private fun readPicked(context: Context, uri: Uri, max: Long): Picked {
             if (cur.moveToFirst()) { name = cur.getString(0) ?: name; size = if (cur.isNull(1)) -1 else cur.getLong(1) }
         }
     }
-    val mime = r.getType(uri) ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "")) ?: "application/octet-stream"
-    if (size > max) return Picked(name, mime, null, NativeWords.upload(Capture.safeName(name), NativeWords.tooLarge(Math.round(max / (1024.0 * 1024.0)))))
-    val bytes = runCatching { r.openInputStream(uri)?.use { s -> s.readNBytesCapped(max + 1) } }.getOrNull() ?: return Picked(name, mime, null, NativeWords.upload(name, "it could not be read"))
-    if (bytes.size > max) return Picked(name, mime, null, NativeWords.upload(Capture.safeName(name), NativeWords.tooLarge(Math.round(max / (1024.0 * 1024.0)))))
-    return Picked(Capture.safeName(name), mime, bytes, null)
+    name = Capture.safeName(name)
+    val type = r.getType(uri).orEmpty()
+    val kind = Capture.kindOf(name, type)
+    val mime = type.ifEmpty { kind }.ifEmpty { "application/octet-stream" }
+    fun no(why: String) = Picked(name, mime, null, NativeWords.upload(name, why))
+    if (!Capture.accepts(accept, name, type)) return no(NativeWords.NOT_A_KIND)
+    Capture.tooLarge(kind, maxSize, size)?.let { return no(it) }
+    val bytes = runCatching { r.openInputStream(uri)?.use { s -> s.readNBytesCapped(Capture.most(kind, maxSize) + 1) } }.getOrNull() ?: return no(NativeWords.UNREAD)
+    Capture.tooLarge(kind, maxSize, bytes.size.toLong())?.let { return no(it) }
+    return Picked(name, mime, bytes, null)
 }
 
 private fun java.io.InputStream.readNBytesCapped(cap: Long): ByteArray {
@@ -403,59 +504,152 @@ internal fun DrawScope.drawStrokes(strokes: List<PadStroke>, k: Float) {
 
 private val PEN_COLOURS = listOf("t1") + (1..8).map { "series-$it" }
 
+/**
+ * What the pad holds: its strokes, and under them the drawing kept before. One rule holds it and its key together: the
+ * pad shows what the key holds. A drawing of its own is its strokes, which can still be undone; another value (another
+ * device's, a form that was reset) takes their place.
+ */
+@Stable
+internal class DrawPad(private val cf: CaptureField, private val ctx: BindCtx) {
+    val strokes = mutableStateListOf<PadStroke>()
+    /** The stroke under the finger. */
+    var live by mutableStateOf<List<Offset>?>(null)
+    /** Counts its changes: it is kept a moment after the last one. */
+    var edits by mutableIntStateOf(0)
+        private set
+    /** Something drawn is not with the server yet, nor being made. */
+    var unsaved by mutableStateOf(false)
+        private set
+    /** The drawing under the strokes, by its ref, and as read. */
+    var base by mutableStateOf(held())
+        private set
+    var picture by mutableStateOf<ImageBitmap?>(null)
+        private set
+    /** What its key holds as the pad knows it, and as it was last looked at. */
+    private var holds = base
+    private var seen = base
+    private var job: Job? = null
+    /** The pen in use: its colour and width. */
+    var pen = "t1" to 2f
+    /** As last drawn. */
+    var size = IntSize.Zero
+    var ground = DsColors.Bg0
+    var density = Density(1f)
+
+    private fun held(): String? = cf.files(ctx).firstOrNull()?.s("ref")
+
+    /** Its strokes are others. */
+    private fun changed() { cf.refused.clear(); cf.f.error.value = null; cf.f.save.edited(); unsaved = true; edits++ }
+    fun add(s: PadStroke) { strokes += s; changed() }
+    fun undo() {
+        if (strokes.isEmpty()) return
+        strokes.removeAt(strokes.lastIndex)
+        changed()
+        // With nothing under them either, there is no drawing any more.
+        if (strokes.isEmpty() && base == null) keep()
+    }
+    /** Nothing on it, and nothing in its key. */
+    fun clear() { cf.stopAll(); cf.refused.clear(); show(null); cf.f.set(JsonNull) }
+
+    /** Nothing drawn on it, [ref] under it. */
+    fun show(ref: String?) {
+        job?.cancel()
+        strokes.clear(); live = null; unsaved = false
+        if (ref != base) picture = null
+        base = ref; holds = ref
+    }
+
+    /** Nothing of before is on it: only what its key holds. */
+    fun empty() = show(held())
+
+    /** Its key holds another file than the pad knows of: that is what it shows. Not over a drawing on its way. */
+    fun follow(ref: String?) {
+        if (cf.onItsWay || live != null || ref == seen) return
+        seen = ref
+        if (ref != holds) show(ref)
+    }
+    /** Its own strokes came to [ref]: they stay. */
+    fun landed(ref: String?) { seen = held(); holds = ref }
+
+    /** Reads the drawing under the strokes, once. */
+    suspend fun read(): ImageBitmap? {
+        val ref = base ?: return null
+        picture?.let { return it }
+        val got = runCatching { Capture.decode(cf.f.rt.host.fetch(ref), Capture.PHOTO_SIDE) }.getOrNull()
+        if (ref == base) picture = got
+        return got
+    }
+
+    /** The pad goes with something on it that nobody has yet: sent now. */
+    fun leave() {
+        live?.let { live = null; strokes += PadStroke(it, pen.first, pen.second); unsaved = true }
+        keep()
+    }
+
+    /** Makes its picture (a PNG at twice its size) and uploads it, now; the one before it, on its way, is not wanted any more. */
+    fun keep() {
+        if (!unsaved || live != null) return
+        job?.cancel()
+        cf.stopAll()
+        if (strokes.isEmpty() && base == null) { unsaved = false; holds = null; if (cf.isGone) cf.emptyLate() else cf.f.set(JsonNull); return }
+        job = cf.prepare {
+            unsaved = false
+            val under = read()
+            val all = strokes.toList()
+            val png = withContext(Dispatchers.Default) { padPng(all, size, ground, density, under) }
+            cf.give(PendingUpload("drawing-${Capture.stamp()}.png", "image/png", png), ctx)
+        }
+    }
+}
+
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun NDraw(c: JsonObject, ctx: BindCtx, modifier: Modifier = Modifier) {
     val cf = rememberCapture(c, "draw")
     val rt = rt()
-    val strokes = remember(cf) { mutableStateListOf<PadStroke>() }
-    var live by remember { mutableStateOf<List<Offset>?>(null) }
+    val pad = remember(cf) { DrawPad(cf, ctx).also { cf.pad = it } }
     var width by remember { mutableFloatStateOf(2f) }
     var colour by remember { mutableStateOf("t1") }
-    var padSize by remember { mutableStateOf(IntSize.Zero) }
     val ratio = NativeMedia.ratio(c.s("ratio")) ?: (4f / 3f)
     val bg = if (c.s("background") == "bg2") DsColors.Bg2 else DsColors.Bg0
     val disabled = c.containsKey("disabled") && boundCond(c["disabled"], ctx)
     val kept = bound(cf, ctx) { cf.files(ctx).firstOrNull() }
     val density = LocalDensity.current
     val still = LocalInspectionMode.current
-    val saved by produceState<ImageBitmap?>(null, kept?.s("ref"), rt.host) {
-        value = null
-        val ref = kept?.s("ref") ?: return@produceState
-        if (still) return@produceState
-        value = runCatching { Capture.decode(rt.host.fetch(ref), Capture.PHOTO_SIDE) }.getOrNull()
-    }
-    // Saved 800 ms after the last stroke: a PNG at twice the pad's size on its background, uploaded once.
-    var edits by remember { mutableIntStateOf(0) }
-    if (edits > 0 && strokes.isNotEmpty()) LaunchedEffect(edits) {
-        delay(SaveTiming.TEXT_IDLE_MS)
-        val png = withContext(Dispatchers.Default) { padPng(strokes.toList(), padSize, bg, density) }
-        cf.pending.clear()
-        cf.upload(PendingUpload("drawing-${Capture.stamp()}.png", "image/png", png), ctx)
-    }
+    pad.ground = bg; pad.density = density; pad.pen = colour to width
+    val busy = cf.onItsWay || pad.live != null
+    LaunchedEffect(pad, kept?.s("ref"), busy) { pad.follow(kept?.s("ref")) }
+    if (!still && pad.base != null) LaunchedEffect(pad, pad.base, rt.host) { pad.read() }
+    // Saved 800 ms after the last stroke, uploaded once.
+    if (pad.unsaved) LaunchedEffect(pad, pad.edits) { delay(SaveTiming.TEXT_IDLE_MS); pad.keep() }
     NFieldFrame(c, ctx, cf.f, modifier) { m ->
         Column(m, verticalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
             val shape = RoundedCornerShape(DsWidgetDimens.ImageR)
             Box(
                 Modifier.widthIn(max = DsWidgetDimens.DrawMaxW).fillMaxWidth().aspectRatio(ratio)
                     .clip(shape).background(bg).border(DsDimens.Hairline, if (cf.f.error.value != null) DsColors.Bad else DsColors.Line2, shape)
-                    .onSizeChanged { padSize = it }
-                    .focusRequester(cf.f.focus)
+                    .onSizeChanged { pad.size = it }
+                    .focusRequester(cf.f.focus).focusable()
                     .semantics { contentDescription = NativeWords.DRAWING_PAD }
-                    .then(if (disabled) Modifier else Modifier.pointerInput(width, colour) {
-                        // Drawing only while the pointer moves: a stroke is recomposed as it grows, nothing between.
-                        detectDragGestures(
-                            onDragStart = { o -> live = listOf(Offset(o.x / size.width, o.y / size.height)) },
-                            onDragEnd = { live?.let { strokes += PadStroke(it, colour, width); edits++ }; live = null },
-                            onDragCancel = { live = null },
-                        ) { ch, _ -> live = (live ?: emptyList()) + Offset((ch.position.x / size.width).coerceIn(0f, 1f), (ch.position.y / size.height).coerceIn(0f, 1f)) }
+                    .then(if (disabled) Modifier else Modifier.pointerInput(pad, width, colour) {
+                        // From the touch itself, a tap a dot; drawing only while the pointer moves: nothing between.
+                        fun at(o: Offset) = Offset((o.x / size.width).coerceIn(0f, 1f), (o.y / size.height).coerceIn(0f, 1f))
+                        awaitEachGesture {
+                            val down = awaitFirstDown()
+                            down.consume()
+                            pad.live = listOf(at(down.position))
+                            try {
+                                drag(down.id) { ch -> ch.consume(); pad.live = pad.live.orEmpty() + at(ch.position) }
+                            } finally {
+                                pad.live?.let { pad.live = null; pad.add(PadStroke(it, colour, width)) }
+                            }
+                        }
                     }),
             ) {
-                val pic = saved
-                if (strokes.isEmpty() && live == null && pic != null) Image(pic, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                pad.picture?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
                 Canvas(Modifier.fillMaxSize()) {
-                    drawStrokes(strokes, density.density)
-                    live?.let { drawStrokes(listOf(PadStroke(it, colour, width)), density.density) }
+                    drawStrokes(pad.strokes, density.density)
+                    pad.live?.let { drawStrokes(listOf(PadStroke(it, colour, width)), density.density) }
                 }
             }
             // One tools row (design system): the pens, the colour component's 24 square swatches, then Undo and Clear,
@@ -467,22 +661,25 @@ internal fun NDraw(c: JsonObject, ctx: BindCtx, modifier: Modifier = Modifier) {
                 }
                 Spacer(Modifier.weight(1f))
                 Row(horizontalArrangement = Arrangement.spacedBy(DsDimens.S1), verticalAlignment = Alignment.CenterVertically) {
-                    DsButton(NativeWords.UNDO, { if (strokes.isNotEmpty()) { strokes.removeAt(strokes.lastIndex); if (strokes.isEmpty()) cf.f.set(JsonNull) else edits++ } }, small = true, icon = "rotate-ccw", enabled = !disabled && strokes.isNotEmpty())
-                    DsButton(NativeWords.CLEAR, { strokes.clear(); live = null; cf.pending.clear(); cf.f.set(JsonNull) }, small = true, icon = "trash", enabled = !disabled && (strokes.isNotEmpty() || kept != null))
+                    DsButton(NativeWords.UNDO, { pad.undo() }, small = true, icon = "rotate-ccw", enabled = !disabled && pad.strokes.isNotEmpty())
+                    DsButton(NativeWords.CLEAR, { pad.clear() }, small = true, icon = "trash", enabled = !disabled && (pad.strokes.isNotEmpty() || kept != null))
                 }
             }
+            for (o in listOfNotNull(kept)) key2(o.s("ref")) { NKeptRow(o, cf, ctx, disabled) }
             NPending(cf, ctx)
+            NRefused(cf)
         }
     }
 }
 
-/** The pad's picture: twice its size, on its background. */
-internal fun padPng(strokes: List<PadStroke>, pad: IntSize, bg: Color, density: Density): ByteArray {
+/** The pad's picture: twice its size, on its background, over the drawing kept before ([under]). */
+internal fun padPng(strokes: List<PadStroke>, pad: IntSize, bg: Color, density: Density, under: ImageBitmap? = null): ByteArray {
     val dpW = pad.width / density.density; val dpH = pad.height / density.density
     val w = (dpW * 2).toInt().coerceIn(2, 2048); val h = (dpH * 2).toInt().coerceIn(2, 2048)
     val bmp = ImageBitmap(w, h)
     CanvasDrawScope().draw(Density(2f), LayoutDirection.Ltr, androidx.compose.ui.graphics.Canvas(bmp), Size(w.toFloat(), h.toFloat())) {
         drawRect(bg)
+        if (under != null) drawImage(under, dstSize = IntSize(w, h))
         drawStrokes(strokes, 2f)
     }
     return ByteArrayOutputStream().also { bmp.asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
@@ -496,23 +693,6 @@ private sealed interface Cam {
     data class Recording(val started: Long) : Cam
     data class Still(val bytes: ByteArray, val bitmap: ImageBitmap) : Cam
     data class Clip(val file: File, val seconds: Int) : Cam
-}
-
-/**
- * Picks one file through the system's picker (the fallback when a camera or microphone cannot be used) and
- * uploads it as the capture; null in a picture or preview.
- */
-@Composable
-private fun rememberPickOne(cf: CaptureField, ctx: BindCtx, type: String, max: Long, onProblem: (String) -> Unit): (() -> Unit)? {
-    val context = LocalContext.current
-    if (LocalActivityResultRegistryOwner.current == null || LocalInspectionMode.current) return null
-    val l = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) cf.f.rt.launch {
-            val picked = withContext(Dispatchers.IO) { readPicked(context, uri, max) }
-            if (picked.error != null) onProblem(picked.error) else { if (!cf.multiple) cf.pending.clear(); cf.upload(PendingUpload(picked.name, picked.mime, picked.bytes!!), ctx) }
-        }
-    }
-    return { l.launch(type) }
 }
 
 @SuppressLint("MissingPermission")
@@ -623,7 +803,7 @@ internal fun NCamera(c: JsonObject, ctx: BindCtx, modifier: Modifier = Modifier)
                     Image(s.bitmap, NativeWords.THE_PHOTO, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                     Foot(this) {
                         DsButton(NativeWords.RETAKE, { cam = Cam.Live }, variant = DsButtonVariant.Ghost, small = true)
-                        DsButton(NativeWords.USE, { cam = Cam.Idle; cf.pending.clear(); cf.upload(PendingUpload("photo.jpg", "image/jpeg", s.bytes), ctx) }, variant = DsButtonVariant.Primary, small = true)
+                        DsButton(NativeWords.USE, { cam = Cam.Idle; cf.give(PendingUpload("photo.jpg", "image/jpeg", s.bytes), ctx) }, variant = DsButtonVariant.Primary, small = true)
                     }
                 }
                 // The clip plays back in the stage (the web's <video controls>), our play and time in the foot with Retake and Use.
@@ -633,10 +813,9 @@ internal fun NCamera(c: JsonObject, ctx: BindCtx, modifier: Modifier = Modifier)
                         time()
                         DsButton(NativeWords.USE, {
                             cam = Cam.Idle
-                            rt.launch {
+                            cf.prepare {
                                 val bytes = withContext(Dispatchers.IO) { s.file.readBytes().also { s.file.delete() } }
-                                cf.pending.clear()
-                                cf.upload(PendingUpload("video.mp4", "video/mp4", bytes), ctx)
+                                cf.give(PendingUpload("video.mp4", "video/mp4", bytes), ctx)
                             }
                         }, variant = DsButtonVariant.Primary, small = true)
                     } } } }
@@ -779,10 +958,9 @@ internal fun NMic(c: JsonObject, ctx: BindCtx, modifier: Modifier = Modifier) {
     fun done() {
         val n = if (atLimit) maxSeconds else secs
         val f = release(true) ?: return
-        rt.launch {
+        cf.prepare {
             val bytes = withContext(Dispatchers.IO) { f.readBytes().also { f.delete() } }
-            if (!cf.multiple) cf.pending.clear()
-            cf.upload(PendingUpload("recording.m4a", "audio/mp4", bytes, mapOf("seconds" to JsonPrimitive(n))), ctx)
+            cf.give(PendingUpload("recording.m4a", "audio/mp4", bytes, mapOf("seconds" to JsonPrimitive(n))), ctx)
         }
     }
     onLimit = { done() }
@@ -825,6 +1003,7 @@ internal fun NMic(c: JsonObject, ctx: BindCtx, modifier: Modifier = Modifier) {
                 sound.failed?.let { DsAlertLine(DsAlertTone.Bad, it, actionLabel = NativeWords.RETRY, onAction = { sound.press() }) }
             }
             NPending(cf, ctx)
+            NRefused(cf)
             refused?.let { NRefusal(it, camera = false) }
             problem?.let { DsAlertLine(DsAlertTone.Bad, it) }
         }

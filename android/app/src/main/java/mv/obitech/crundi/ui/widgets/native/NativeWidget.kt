@@ -47,7 +47,7 @@ import mv.obitech.crundi.ui.theme.DsDimens
  */
 @Composable
 fun rememberNativeRuntime(doc: NativeDoc, context: NativeContext, widget: Any? = null, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): NativeRuntime =
-    remember(widget, doc, context) { NativeRuntime(doc, context, now, zone) }
+    remember(widget, doc, context) { NativeRuntime(doc, context, now, zone, widget = widget?.toString().orEmpty()) }
 
 /** The floor a frame gives a native widget's body: --bg2 in a dock, inline card, popover or chip; --bg1 in a cell; --bg0 in the tab. */
 fun nativeSurface(frame: String): Color = when (frame) {
@@ -66,7 +66,7 @@ fun NativeWidget(rt: NativeRuntime, host: NativeHost, modifier: Modifier = Modif
     val clipboard = LocalClipboardManager.current
     rt.copy = { clipboard.setText(AnnotatedString(it)) }
     rt.sound.context = LocalContext.current
-    DisposableEffect(rt) { onDispose { rt.sound.release() } }
+    DisposableEffect(rt) { rt.opened(); onDispose { rt.sound.release(); rt.closed() } }
     NativeDownloads(rt)
     CompositionLocalProvider(
         LocalNativeRt provides rt,
