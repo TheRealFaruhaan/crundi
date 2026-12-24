@@ -543,7 +543,7 @@ ${TABS_CSS}
         <span class="shl-word" id="shl-word">crundi</span><span class="shl-slash" aria-hidden="true">/</span>
         <button type="button" class="shl-proj" id="shl-proj" data-action="shl-proj" aria-haspopup="menu" aria-expanded="false" title="Switch project"><span class="ds-pic ds-pic--16" id="shl-proj-pic" aria-hidden="true"></span><span class="shl-proj__n" id="current-project">No project</span><i data-ic="chevron-down"></i></button>
       </div>
-      <button type="button" class="shl-search" id="shl-search" data-action="jump-open" title="Jump to a panel, card or chat"><i data-ic="search"></i><span class="shl-search__t">Jump to a panel, card or chat</span><kbd class="ds-kbd" id="shl-search-k">Ctrl K</kbd></button>
+      <button type="button" class="shl-search" id="shl-search" data-action="jump-open" title="Jump to a panel, card or chat" aria-label="Jump to a panel, card or chat"><i data-ic="search"></i><span class="shl-search__t">Jump to a panel, card or chat</span><kbd class="ds-kbd" id="shl-search-k">Ctrl K</kbd></button>
       <span class="shl-fill" aria-hidden="true"></span>
       <span class="wf-chips shl-chips" id="wg-chips" hidden></span>
       <button type="button" class="shl-chipfold" id="shl-chipfold" data-action="shl-chipfold" aria-haspopup="menu" aria-expanded="false" title="Widgets" hidden><span class="ds-dot ds-dot--warn" id="shl-chipfold-dot" aria-hidden="true" hidden></span><span class="shl-chipfold__l">Widgets</span><span class="shl-chipfold__n" id="shl-chipfold-n"></span></button>
@@ -2220,6 +2220,7 @@ ${TABS_CSS}
         const box = document.querySelector('#usage-modal .shl-usage__box');
         if (body && box && body.parentNode !== box) box.insertBefore(body, box.firstChild);
         drawUsageSheetMeters();
+        CrundiDS.overCru($('#usage-modal'), from);
         $('#usage-modal').classList.add('visible');
         const meters = document.getElementById('shl-meters'); if (meters) meters.setAttribute('aria-expanded', 'true');
         usageFrom = from && from.focus ? from : null;

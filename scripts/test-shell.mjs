@@ -248,6 +248,7 @@ ok(!/class="(?:[^"]*\s)?lh-(font|rename)\b/.test(page) && !src.includes("'ds-fie
 ok(src.includes('Checking what this server supports'), 'Icon… waits, unavailable, while the server\'s list is not known (F182)');
 ok(has(fnBody('shlTopFit'), 'shlTopSet', 'scrollWidth', 'takeRecords') && !/setInterval|setTimeout/.test(fnBody('shlTopFit')) && cssRule(shell, '.shl-top--f2', 'display: none') && cssRule(shell, '.shl-top--f4 .ds-conn__t', 'display: none') && cssRule(shell, '.shl-top--f5 .shl-tg', 'display: none') && /\b5\b/.test(fnBody('shlTopFit')) && cssRule(shell, '.shl-where', 'min-width: 152px') && /shlTopLevel >= 3/.test(fnBody('drawMeters')) && /shlTopLevel >= 1/.test(fnBody('shlChipsFit')),
   'the top bar folds by fit, in order (chips, pace word and reset, the stacked pair, the connection\'s word, the Telegram pill), never on a clock, and the name keeps its place (F236, F243, F255; the layout itself: scripts/shell-check.mjs)');
+ok(/id="shl-search"[^>]* aria-label="Jump to a panel, card or chat"/.test(page), 'the search keeps its name when its words are hidden (round 11)');
 
 // ─── UAT round 2 ───
 ok(!/shlCaps\.ready\(\)\.then/.test(fnBody('shlProjectMenu') + fnBody('shlSwitcher') + fnBody('shlPanelMore')) && has(fnBody('shlProjectMenu'), 'rebuild') && has(fnBody('shlSwitcher'), 'rebuild') && has(fnBody('shlCapsRefresh'), 'shlRedrawOpen') && has(fnBody('shlRedrawOpen'), '__shlRebuild') && has(fnBody('shlOpenRows'), 'refresh', '__shlRebuild'),
@@ -467,7 +468,12 @@ ok(has(fnBody('shlOpenRows'), 'rowKey', 'Object.keys(n.dataset)', 'CrundiDS.plac
     'Cru is opened with the contract of 1.1: host, form, formWhy, onDock, onClose, usage, the rings\' usage dialog and the way back to the workbench');
   ok(!/spend:|cruSpend/.test(fnBody('cruFrameOpts')) && !src.includes('function cruSpend'), '  and no spend: the menu\'s spending line is Cru\'s own, one rule on both clients (F11)');
   ok(has(fnBody('openUsageModal'), 'usageFrom = from && from.focus ? from : null') && has(fnBody('closeUsageModal'), 'usageFrom.isConnected', 'back.focus()'), 'the usage dialog opened from the rings gives focus back to them when it closes (F61)');
-  ok(cssRule(shell, '.shl-usage', 'z-index: 1000'), 'the usage dialog sits above floating Cru (900), its scrim over Cru too (F47)');
+  // Floating Cru stands over the page's dialogs (redesign-8-3.md 6, "Floating"); what is opened from her stands over her.
+  const level = (css, sel) => { const m = new RegExp('(?:^|\\n)[^{}\\n]*' + sel.replace(/[.\-]/g, '\\$&') + '(?![\\w-])[^{}\\n]*\\{[^}]*?z-index: (\\d+)').exec(css); return m ? Number(m[1]) : 0; };
+  const cruZ = level(shell, '.shl-cru-float'), dsCss = read('src/design-system/ds.css'), mdCss = read('src/design-system/media.css');
+  ok([level(dsCss, '.ds-sheet--over'), level(dsCss, '.ds-menu'), level(mdCss, '.md-v'), level(shell, '.shl-usage')].every((z) => z >= 1000 && z < cruZ) && cruZ < level(dsCss, '.ds-toast'), 'floating Cru stands over the page\'s dialogs, menus, pictures and usage, under a toast');
+  ok([level(shell, '.shl-usage.is-over-cru'), level(dsCss, '.ds-scrim.is-over-cru'), level(dsCss, '.ds-sheet.is-over-cru'), level(dsCss, '.ds-menu.is-over-cru'), level(mdCss, '.md-v.is-over-cru')].every((z) => z > cruZ && z < level(dsCss, '.ds-toast'))
+    && has(fnBody('openUsageModal'), "CrundiDS.overCru($('#usage-modal'), from)"), '  and what is opened from her (is-over-cru) over her: the usage from her rings (F47), a menu, a sheet, a picture');
   const mark = fnBody('shlMarkLabel');
   ok(has(mark, "'Talk to Cru, ' + n + ' unheard'", "'Talk to Cru'", 'b.title !== label') && !mark.includes('Hey Cru, or tap') && src.includes("attributeFilter: ['title', 'class']"), 'the mark says "Talk to Cru" or "Talk to Cru, N unheard", title and label alike, following the unread class (F57)');
   ok(page.includes('id="shl-cru-split" role="separator" aria-orientation="vertical"') && page.includes('aria-valuenow="380" tabindex="0"') && has(fnBody('cruSetWidth'), "setAttribute('aria-valuenow'")

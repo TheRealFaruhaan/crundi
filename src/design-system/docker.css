@@ -54,7 +54,7 @@
   .dk-row__chips:empty { display: none; }
 }
 @media (max-width: 640px) {
-  .dk-row > .ds-lrow { border-radius: 0; }
+  .dk-row, .dk-row > .ds-lrow { border-radius: 0; }
   .dk-row + .dk-row { border-top: 1px solid var(--line); }
 }
 

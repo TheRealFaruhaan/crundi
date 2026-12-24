@@ -226,6 +226,18 @@
     focusQuiet(layerEl, true, true);
   }
 
+  /**
+   * Floating Cru stands over the page's dialogs (shell.css, 1900); what is opened from her stands over her still. Hers:
+   * its trigger is in her (or in something of hers), or it opens in a press there. What she moves the page to by voice
+   * is the page's, and she stays over it. el gets the class is-over-cru, or loses it.
+   */
+  function overCru(el, trigger) {
+    var mine = function (n) { return !!(n && n.closest && n.closest('.crv, .is-over-cru')); }, e = window.event;
+    var on = mine(trigger) || mine(e && e.target);
+    if (el) el.classList.toggle('is-over-cru', on);
+    return on;
+  }
+
   function openMenu(trigger, menu, opts) {
     if (!trigger || !menu) return;
     // One menu at a time, but for a submenu: its parent (the open menu its trigger is in) stays.
@@ -234,6 +246,7 @@
     if (parent) { while (find('menu') && find('menu') !== parent) closeMenu(false); }
     else closeMenus(false);
     toBody(menu);
+    overCru(menu, trigger);
     menu.hidden = false;
     place(trigger, menu, opts && opts.align, parent ? parent.el : opts && opts.beside);
     menu.classList.add('is-open');
@@ -311,6 +324,10 @@
     scrim.classList.add('ds');
     scrim.classList.toggle('ds-scrim--over', over);
     sheet.classList.toggle('ds-sheet--over', over);
+    // One over a sheet of hers is hers too, also when it opens later than the press (the next question of a form).
+    var under = over ? find('sheet').el : null;
+    scrim.classList.toggle('is-over-cru', overCru(sheet) || !!under && under.classList.contains('is-over-cru'));
+    sheet.classList.toggle('is-over-cru', scrim.classList.contains('is-over-cru'));
     scrim.hidden = false;
     sheet.hidden = false;
     scrim.classList.add('is-open');
@@ -2071,6 +2088,7 @@
       return;
     }
     toBody(pop);
+    overCru(pop, trigger);
     pop.hidden = false;
     var align = opts.align || 'end';
     place(trigger, pop, align, opts.beside);
@@ -4059,6 +4077,7 @@
     closeSubmenu: function () { var l = find('menu'); if (l && l.parent) closeMenu(); },
     placeMenu: function (trigger, menu, opts) { if (trigger && menu && !menu.hidden) place(trigger, menu, opts && opts.align, opts && opts.beside); },
     openSheet: openSheet,
+    overCru: overCru,
     closeSheet: function () { closeSheet(); },
     // One step back, as Esc: the top menu, popover or sheet; false when none is open. A form with words in it asks first.
     back: closeTop,

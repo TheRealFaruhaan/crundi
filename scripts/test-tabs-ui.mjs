@@ -1522,12 +1522,18 @@ async function mmDrags({ run, ok, at, mouse }) {
 // Schedule (3.5): app/vendor/crundi-schedule.js's list and its editor page, on four schedules over two projects.
 const SC_AT = new Date(); SC_AT.setHours(7, 5, 0, 0);
 const SC = { sent: [], list: null, no: null, board: null };   // no: what the list answers instead; board: the same for the board
+// A day still to come whenever this runs (a fixed one goes by): two days from now, as the list and the picker say it.
+const SC_ONCE = (() => {
+  const d = new Date(), y = d.getFullYear(); d.setDate(d.getDate() + 2);
+  const day = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()] + ' ' + d.getDate() + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()], full = day + ' ' + d.getFullYear();
+  return { iso: d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'), full, row: d.getFullYear() === y ? day : full };
+})();
 const scList = () => [
   { id: 's1', name: 'Morning review', project: 'harbour', enabled: true, lastRun: SC_AT.toISOString(), conditions: [{ type: 'usage', metric: '5h', op: 'below', value: 80 }],
     when: { mode: 'recurring', time: '09:00', days: [1, 2, 3, 4, 5] }, action: { kind: 'agent', agent: 'claude', mode: 'normal', model: 'opus', effort: '', session: 'new', prompt: 'Read the overnight logs\nand say what broke' } },
   { id: 's2', name: 'Grafana alerts', project: 'harbour', enabled: false, conditions: [], when: { mode: 'webhook' }, webhook: { auth: 'key', key: 'k123', signatureHeader: 'x-crundi-signature', timestampHeader: '', idempotency: '' },
     action: { kind: 'chat', mode: 'normal', model: '', effort: '', session: 'resume', sessionId: 'a1b2c3d4-0000-4000-8000-000000000000', prompt: 'Look into this alert: {{payload.message}}', cwd: '' } },
-  { id: 's3', name: 'Nightly build', project: 'harbour', enabled: false, conditions: [], when: { mode: 'once', date: '2026-12-24', time: '23:00', days: [] }, action: { kind: 'command', command: 'npm run build' } },
+  { id: 's3', name: 'Nightly build', project: 'harbour', enabled: false, conditions: [], when: { mode: 'once', date: SC_ONCE.iso, time: '23:00', days: [] }, action: { kind: 'command', command: 'npm run build' } },
   { id: 's4', name: 'Restart web', project: 'atlas', enabled: true, conditions: [], when: { mode: 'recurring', time: '03:00', days: [0, 1, 2, 3, 4, 5, 6] }, action: { kind: 'service', serviceKey: 'atlas:web', op: 'toggle' } },
 ];
 TABS.push({
@@ -1565,7 +1571,7 @@ TABS.push({
     ok(r.rows && /^Morning review.*Every weekday at 09:00, if 5h usage below 80%$/.test(r.rows[0].name) && r.rows[0].sub === 'Agent · opus · Read the overnight logs' && /Ran 07:05/.test(r.rows[0].rt) && /ds-dot--ok/.test(r.rows[0].dot) && r.rows[0].sw === 'true' && !r.rows[0].off,
       at + 'a row: the dot, its name and when with its conditions, what it does and the prompt\'s first line, when it last ran, its switch', r);
     ok(r.rows && /When called$/.test(r.rows[1].name) && r.rows[1].sub === 'Background chat · one ongoing chat · Look into this alert: {{payload.message}}' && r.rows[1].off && /ds-dot--idle/.test(r.rows[1].dot)
-      && /Once, Thu 24 Dec at 23:00$/.test(r.rows[2].name) && r.rows[2].sub === 'Runs npm run build' && !r.rows.some((x) => x.tag),
+      && r.rows[2].name.endsWith('Once, ' + SC_ONCE.row + ' at 23:00') && r.rows[2].sub === 'Runs npm run build' && !r.rows.some((x) => x.tag),
       at + 'the background chat has its line; an off one is grey; once says its day; no project tag for one project', r);
     ok(r.title === phone && r.filter === 'Harbour' && /Add/.test(r.add || ''), at + 'the bar: the project filter and Add' + (phone ? ', and the tab\'s name on the phone' : ''), r);
     r = await run(MENU + `click($('.sch-filter')); const ok1 = await pick(/^All projects$/); await wait(() => $$('.sch-item').length === 4); const o = { ok1, tags: $$('.sch-item .ds-tag').map((n) => n.textContent), sub: $$('.sch-item .ds-lrow__sub')[3].innerText }; click($('.sch-filter')); o.ok2 = await pick(/^Harbour$/); await wait(() => $$('.sch-item').length === 3); o.back = $$('.sch-item').length; return o;`);
@@ -1607,7 +1613,7 @@ TABS.push({
     r = await run(MENU + `click($$('.sch-item .ds-lrow').find((n) => /Nightly/.test(n.textContent))); await wait(() => $('.sch-edit .ds-page__foot')); await idle(200); const o = { date: ($('.sch-edit .ds-field--date .ds-field__v') || {}).textContent, cmd: ($$('.sch-edit .sch-field input').find((n) => n.value === 'npm run build') || {}).value };
       click($('.sch-edit [data-k=addcond]')); o.items = await items(); await pick(/card/); await wait(() => $('.sch-cond')); await idle(300); o.cond = $('.sch-cond').textContent; click($('.sch-cond__x')); await idle(100); o.none = !$('.sch-cond');
       click($$('.sch-edit [aria-label=When] .ds-seg__item')[1]); await idle(100); TAB.back(); const d = await wait(() => $('.ds-dlg.is-open'), 1500); o.asked = d && d.textContent; await idle(250); click([...d.querySelectorAll('button')].find((n) => /^Leave$/.test(n.textContent.trim()))); await wait(() => !$('.ds-dlg.is-open')); await idle(200); o.left = !$('.sch-edit'); return o;`);
-    ok(r.date === 'Thu 24 Dec 2026' && r.cmd === 'npm run build' && same(r.items, ['5h usage', 'Weekly usage', 'Open terminals', 'A card’s status']) && /Card.*Pick a card.*is.*Backlog/.test(r.cond || '') && r.none, at + 'once shows its day in the shared picker; a condition is a row with Remove', r);
+    ok(r.date === SC_ONCE.full && r.cmd === 'npm run build' && same(r.items, ['5h usage', 'Weekly usage', 'Open terminals', 'A card’s status']) && /Card.*Pick a card.*is.*Backlog/.test(r.cond || '') && r.none, at + 'once shows its day in the shared picker; a condition is a row with Remove', r);
     ok(/Leave this page\?/.test(r.asked || '') && r.left, at + 'Back with something changed asks first, then leaves', r);
     // UAT 7c, F12: what a schedule was set to and is no longer there is shown as that, and Save asks for another.
     const GO = `const openRow = async (re) => { click($$('.sch-item .ds-lrow').find((n) => re.test(n.textContent))); await wait(() => $('.sch-edit .ds-page__foot')); await idle(250); }; const save = async () => { click($('.sch-edit .ds-page__foot .ds-btn--primary')); await idle(250); }; const errs = () => $$('.sch-edit .ds-dlg__err').map((n) => n.textContent); const leaveIt = async () => { TAB.back(); const d = await wait(() => $('.ds-dlg.is-open'), 600); if (d) { await idle(250); click([...d.querySelectorAll('button')].find((n) => /^Leave$/.test(n.textContent.trim()))); } await wait(() => !$('.sch-edit')); await idle(200); };`;
@@ -2265,7 +2271,7 @@ TABS.push({
   opened: `$('.dk-logbar input') && $$('.dk-ln').length > 2`,
   back: `TAB.back()`,
   closed: `!$('.dk-detail') && $('.dk-v[data-v=containers] .dk-row')`,
-  more: async ({ run, ok, at, w, mobile, shot }) => {
+  more: async ({ run, ok, at, w, mobile, shot, mouse }) => {
     // Going to a view: the segment, or the select under 700.
     const GO = `const vis = (n) => n.getClientRects().length > 0;
       const pick = (label) => wait(() => [...document.querySelectorAll('.ds-sheet__row, .ds-mi')].filter(vis).find((n) => n.textContent.trim().indexOf(label) === 0));
@@ -2294,6 +2300,18 @@ TABS.push({
     await shot('system');
     await run(GO + `await go('containers', 'Containers'); return 1;`);
     ok(r.containers === 7 && /7 containers · 3 running · 1 paused · 3 stopped · 64.4% CPU, of one core · 516 MB memory/.test(r.sum) && same(r.dots, ['ok', 'warn', 'ok', 'idle', 'warn', 'idle', 'idle']) && r.subs[1].indexOf('Up 3 hours (unhealthy) · node:22-slim · atlas') === 0 && r.count === '7', at + 'containers: a row each with its dot and its state in words, the counts over them', r);
+    // The hover's fill goes across the whole row, its chips and its "…" too; on the phone's edge-to-edge rows it has no round corners.
+    {
+      const p = await run(`const b = $('.dk-v[data-v=containers] .dk-row').querySelector('.ds-lrow__name').getBoundingClientRect(); return { x: Math.round(b.left + 4), y: Math.round(b.top + b.height / 2) };`);
+      // A server without a mouse says (hover: none): the page's own hover rules are let through, and the pointer is a real one.
+      if (!mobile) { await run(`const open = (l) => { for (const c of l) { if (c.media && c.media.mediaText === '(hover: hover)') c.media.mediaText = 'all'; if (c.cssRules && !c.selectorText) open(c.cssRules); } }; for (const s of document.styleSheets) open(s.cssRules); return 1;`); await mouse({ action: 'move', x: p.x, y: p.y }); }
+      const h = await run(`await idle(300); const rows = $$('.dk-v[data-v=containers] .dk-row'), cs = getComputedStyle(rows[0]), at = (n) => { for (; n; n = n.parentElement) { const c = getComputedStyle(n).backgroundColor; if (c !== 'rgba(0, 0, 0, 0)') return c; } return ''; };
+        const probe = document.createElement('i'); probe.style.color = 'var(--bg2)'; rows[0].appendChild(probe); const bg2 = getComputedStyle(probe).color; probe.remove();
+        return { bg2, row: cs.backgroundColor, name: at(rows[0].querySelector('.ds-lrow__name')), chips: at(rows[0].querySelector('.dk-row__chips')), more: at(rows[0].querySelector('.dk-row__more')), next: getComputedStyle(rows[1]).backgroundColor, radius: cs.borderTopLeftRadius, line: getComputedStyle(rows[1]).borderTopWidth };`);
+      ok(mobile ? h.radius === '0px' && h.line === '1px' : h.row === h.bg2 && h.name === h.bg2 && h.chips === h.bg2 && h.more === h.bg2 && h.next !== h.bg2, at + (mobile ? 'the rows run edge to edge with straight lines between them' : 'the row under the pointer is filled whole: its name, its chips and its "…"'), h);
+      await shot('row-hover');
+      if (!mobile) await mouse({ action: 'move', x: 2, y: 2 });
+    }
     ok(r.chips.indexOf('8080→80') >= 0 && r.chips.indexOf('web') >= 0, at + 'address chips ' + (w >= 760 ? 'beside the rows' : 'under the rows’ words') + ': ports and forwards', r.chips);
     ok(same(r.stacks, ['atlas', 'web', 'api', 'db', 'harbour', 'app']) && r.folded === 3 && r.keptFold === 3 && r.unfolded === 6 && r.stackMore === 2 && /not found on this machine/.test(r.stackSub.join(' | ')) && /nginx:alpine · 8080→80/.test(r.stackSub.join(' | ')), at + 'stacks: a tree that folds its containers (kept through a refresh), each with its image and ports, and a "…"', r);
     ok(r.images === 6 && /untagged/.test(r.imgSub.join('|')) && r.volumes === 3 && /\/var\/lib\/docker\/volumes\/atlas_pgdata\/_data/.test(r.folder) && r.networks === 5 && r.netNote.filter((x) => x === 'built in').length === 3, at + 'images, volumes (with their folder) and networks', r);

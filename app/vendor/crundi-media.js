@@ -279,6 +279,8 @@
   // Esc closes it, and Tab stays in it, before anything under it (a dialog's sheet) hears them.
   function viewKeys(e) {
     if (!V || !V.open) return;
+    // Cru stands over a picture of the page's: the keys pressed in her are hers.
+    if (e.target && e.target.closest && e.target.closest('.crv') && !V.root.classList.contains('is-over-cru')) return;
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); return; }
     if (e.key !== 'Tab') return;
     var f = Array.prototype.slice.call(V.root.querySelectorAll('button, [href], video, audio, iframe, [tabindex]')).filter(function (n) {
@@ -309,6 +311,8 @@
     V.list = list.map(normal(opts));
     if (!V.open) {
       V.back = opts.from || document.activeElement;
+      // Opened from Cru it stands over her; opened from the page, floating Cru stands over it.
+      if (window.CrundiDS && window.CrundiDS.overCru) window.CrundiDS.overCru(V.root, opts.from);
       V.open = true;
       V.root.hidden = false;
       V.root.classList.add('visible', 'is-open');

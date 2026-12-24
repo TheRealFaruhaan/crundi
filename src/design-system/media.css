@@ -68,6 +68,8 @@
 
 /* ─── The media viewer, over everything (CrundiMedia.view): its bar, then the stage ─── */
 .md-v { position: fixed; inset: 0; z-index: 1004; display: flex; flex-direction: column; background: var(--bg0); color: var(--t1); }
+/* A picture of Cru's own, over floating Cru (1900). */
+.md-v.is-over-cru { z-index: 1904; }
 .md-v[hidden] { display: none; }
 .md-v__bar { gap: var(--s-2); padding-right: var(--s-2); }
 .md-v__w { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
