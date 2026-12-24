@@ -1,7 +1,7 @@
 //! Signed-in devices: this one and the others.
 
 use super::{kit::*, pages::PageView};
-use crundi_theme::IconName;
+use crundi_theme::Ico;
 use crundi_widgets as w;
 use gpui::*;
 use serde_json::{json, Value};
@@ -75,7 +75,7 @@ impl Render for Devices {
             let mine = self.list.iter().find(|x| t(x, "current"));
             let me = cx.entity();
             let mut out_ = vec![part("settings-this", "This device", w::list_card().row(w::set_row("settings-mine", mine.map_or_else(|| "PC app".into(), name)).desc(mine.map(said).unwrap_or_default())
-                .control(w::button("settings-sign-out", "Sign out").icon(IconName::LogOut).on_click(|_, window, cx| out(window, cx)))), "").into_any_element()];
+                .control(w::button("settings-sign-out", "Sign out").icon(icon(Ico::LogOut)).on_click(|_, window, cx| out(window, cx)))), "").into_any_element()];
             let n = self.others().count();
             if n == 0 { return out_; }
             let card = self.others().enumerate().fold(w::list_card(), |c, (i, x)| {

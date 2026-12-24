@@ -134,7 +134,6 @@ export async function runInstall(T, t, ctx) {
   t.check('updates: …after sudo -n true was refused', readFileSync(join(ctx.bin, 'sudo.log'), 'utf8').startsWith('-n true'));
   await T.snap('electron', 'update-no-password-prompt');
   await T.key('Escape');
-  await T.ops('settings-open', 'device');
   p = await T.until('updates: Keep waiting; the prompt closed (126): "The update was not installed."', (p) => p.dialog?.title === 'The update was not installed.', 15000);
   await T.key('Enter');
   await T.until('updates: …OK, and the app carries on', (p) => !p.dialog && !T.exited);
