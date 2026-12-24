@@ -194,7 +194,10 @@ fn the_keys(cx: &mut TestAppContext) {
     draw(cx);
     assert_eq!(s(&see(cx), "tab"), "edit");
     cx.update(|_, cx| { select(Some(Sel::Node("x".into())), cx); publish(cx); });
+    go(cx, "e-tab", "team");
+    cx.simulate_keystrokes("escape");
     draw(cx);
+    assert_eq!((s(&see(cx), "tab"), s(&see(cx), "sel")), ("edit".into(), "node:x".into()), "the team alone");
     cx.simulate_keystrokes("right");
     draw(cx);
     assert_eq!(node(&has(cx), "x")["position"]["x"], json!(496));

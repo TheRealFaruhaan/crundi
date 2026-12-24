@@ -78,16 +78,22 @@ impl Render for EditView {
             _ => div().flex_1().w_full().flex().items_center().justify_center().text_size(T::TX).text_color(T::t3()).child("Loading\u{2026}").into_any_element(),
         };
         div().id("ed").track_focus(&self.focus).key_context("FactoryEditor").relative().size_full().min_h_0().flex().flex_col().bg(T::bg0()).text_color(T::t1())
-            .capture_key_down(|e, _, cx| keys_first(e, cx)).on_key_down(|e, _, cx| keys_last(e, cx))
+            .capture_key_down(|e, window, cx| keys_first(e, window, cx)).on_key_down(|e, _, cx| keys_last(e, cx))
             .child(div().relative().w_full().h(T::H_ROW).flex_none().child(Leaf::full(&self.top)).child(probe))
             .when(f.notes, |d| d.child(div().w_full().flex_none().child(self.notes.clone())))
             .child(body)
     }
 }
 
-/// Ctrl+S anywhere in the editor, also while a box is typed in.
-fn keys_first(e: &KeyDownEvent, cx: &mut App) {
+/// Before a box or the canvas has it: Ctrl+S, also while a box is typed in; and Esc on the canvas while something else
+/// stands in the side, which closes that and leaves the choice.
+fn keys_first(e: &KeyDownEvent, window: &mut Window, cx: &mut App) {
     let k = &e.keystroke;
+    if k.key == "escape" && with(cx, |e| e.side != InSide::None) && flow_view(cx).is_some_and(|c| c.read(cx).takes_esc_last(window, cx)) {
+        esc(cx);
+        cx.stop_propagation();
+        crate::factories::publish(cx);
+    }
     if k.modifiers.secondary(cx) && !k.modifiers.shift && !k.modifiers.alt && k.key == "s" { cx.stop_propagation(); fact("e-save", "key", "", cx); }
 }
 /// The rest: what no box and not the canvas took. Undo, redo, and Esc, which closes one thing.

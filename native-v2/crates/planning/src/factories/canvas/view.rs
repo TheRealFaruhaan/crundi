@@ -797,6 +797,8 @@ impl CanvasView {
         true
     }
 
+    /// The keys are on the canvas and nothing is held there: an Esc is first for what stands beside it.
+    pub fn takes_esc_last(&self, window: &Window, cx: &App) -> bool { self.focus.is_focused(window) && self.grab.is_none() && self.stage.read(cx).connect.is_none() }
     /// A key pressed on the canvas. False: it is not one of its own.
     pub(super) fn key(&mut self, e: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let cmd = e.modifiers.control || e.modifiers.platform;
