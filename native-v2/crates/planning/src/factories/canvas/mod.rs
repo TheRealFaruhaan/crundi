@@ -15,15 +15,10 @@
 //! scales the rest; a run's news lays out the cards whose words changed. Nothing is drawn while nothing changes, but
 //! for the dots of people at work that are in view (`marks.rs`). `tests.rs` counts all of it.
 //!
-//! The editor has it (`editor/`); the run screen keeps its old one until it takes this one (N8), and until then the
-//! driver's `factories-canvas` (`demo.rs`) shows a run on it.
-
-// What only the run screen (N8) will call is not dead.
-#![allow(dead_code)]
+//! The editor has it (`editor/`), the run's screen (`follow.rs`) and the workbench's panel (`panel/view.rs`).
 
 mod bar;
 mod content;
-mod demo;
 mod draw;
 mod map;
 mod marks;
@@ -35,7 +30,6 @@ mod sizes;
 mod tests;
 mod view;
 
-pub use demo::drive;
 pub use crundi_core::flow::edit::{self, Edit, Pick};
 pub use view::{CanvasEvent, CanvasView};
 

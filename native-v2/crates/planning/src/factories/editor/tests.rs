@@ -32,7 +32,7 @@ const NEW: &[&str] = &["factory-branches", "factory-finish-onward", "factory-aut
 /// The tab in a window, on the editor with `f`.
 fn editing(f: Value, cx: &mut TestAppContext) -> &mut VisualTestContext {
     cx.update(|cx| { gpui_component::init(cx); crundi_theme::init(cx); crundi_widgets::init(cx); });
-    let (_, cx) = cx.add_window_view(|window, cx| TabRoot(Screen::new(false, window, cx)));
+    let (_, cx) = cx.add_window_view(|window, cx| TabRoot(Screen::new(window, cx)));
     cx.simulate_resize(size(px(1440.), px(900.)));
     cx.update(|_, cx| { tab(cx, |t| { t.cur_tab = "factories".into(); t.tab.sub = "editor".into(); }); hand::open(f, cx); });
     draw(cx);
@@ -55,7 +55,7 @@ fn the_editor_draws_what_an_edit_changed(cx: &mut TestAppContext) {
     let p = cx.update(|cx| h.edit.read(cx).parts.clone());
     let told = Told::default();
     told.watch("frame", &p.frame, cx); told.watch("top", &p.top, cx); told.watch("notes", &p.notes, cx); told.watch("left", &p.left, cx); told.watch("side", &p.side, cx);
-    told.watch("page", &h.shown.home, cx); told.watch("sheet", &h.shown.sheet, cx); told.watch("tab", &h.shown.tab, cx);
+    told.watch("page", &h.shown.home, cx); told.watch("tab", &h.shown.tab, cx);
     // The same value again: nothing at all.
     cx.update(|cx| edit_field("ed", "name", "Pair", cx));
     assert!(told.take(cx).is_empty());

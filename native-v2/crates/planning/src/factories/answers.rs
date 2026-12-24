@@ -22,12 +22,6 @@ pub fn iso_ms(iso: &str) -> Option<f64> {
     chrono::DateTime::parse_from_rfc3339(iso.trim()).ok().map(|d| d.timestamp_millis() as f64)
 }
 pub fn now_ms() -> f64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as f64).unwrap_or(0.0) }
-/// A local "HH:MM" (Viewer.jsx time()).
-pub fn time_of(iso: &str) -> String {
-    use chrono::TimeZone;
-    let Some(ms) = iso_ms(iso) else { return String::new() };
-    chrono::Local.timestamp_millis_opt(ms as i64).single().map(|d| d.format("%H:%M").to_string()).unwrap_or_default()
-}
 /// The first line, at most n characters ("…" when cut).
 pub fn first(s: &str, n: usize) -> String {
     let t = s.split('\n').next().unwrap_or("");
@@ -106,4 +100,33 @@ pub fn missing_skills_text(list: &[String]) -> String {
 }
 pub fn pin_sub(pass: bool) -> String {
     format!("This factory may use this secret. Its {} is kept in memory for this run only, so the team does not stop to ask; the value is never shown. Skip to be asked when it is first used.", if pass { "passphrase" } else { "PIN" })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn the_badge_counts_what_needs_the_person() {
+        let runs = [json!({ "status": "running", "waitingOn": "ask" }), json!({ "status": "running", "waitingOn": "" }), json!({ "status": "crashed" }), json!({ "status": "finished" })];
+        assert_eq!((badge(&runs).as_str(), badge(&[]).as_str()), ("2", ""));
+    }
+
+    #[test]
+    fn words() {
+        assert_eq!((first("abc\ndef", 160).as_str(), first("abcdef", 4).as_str()), ("abc", "abc…"));
+        assert_eq!((fx_size(0.0).as_str(), fx_size(2048.0).as_str()), ("0", "2.0 KB"));
+        assert_eq!(export_name("My Team!"), "my-team-.factory.json");
+        assert_eq!(cleanup_title(&json!({ "kind": "kept-branch", "branch": "x" })), "Kept branch x");
+    }
+
+    #[test]
+    fn triggers() {
+        let t = json!({ "kind": "schedule", "schedule": { "at": "09:00", "days": [1, 3] }, "needsCards": "todo" });
+        assert_eq!(trigger_when(&t), "At 09:00 on Mon, Wed, if To do has a card");
+        assert_eq!(trigger_when(&json!({ "kind": "kanban", "kanban": { "status": "in_progress" } })), "When a card enters In progress");
+        assert_eq!(trigger_when(&json!({ "kind": "webhook" })), "When its webhook is called");
+        assert_eq!(trigger_when(&json!({ "kind": "schedule", "schedule": { "at": "07:30", "days": [] } })), "At 07:30 every day");
+    }
 }

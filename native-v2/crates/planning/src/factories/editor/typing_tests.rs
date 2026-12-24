@@ -1,8 +1,8 @@
-//! Typing in the boxes of the editor and of a run's pane, key by key, in a
-//! window: what stands in the box, what the model has. No server.
+//! Typing in the boxes of the editor, key by key, in a window: what stands
+//! in the box, what the model has. No server. (A run's: `run/tests.rs`.)
 
 // (No glob: gpui's own `test` would come with it.)
-use crate::factories::{act, editor as edit, answers::s, parts, redraw_tests, testing, view, with, Screen, TabRoot};
+use crate::factories::{act, editor as edit, answers::s, testing, with, Screen, TabRoot};
 use gpui::{TestAppContext, VisualTestContext};
 use serde_json::{json, Value};
 
@@ -19,7 +19,7 @@ fn editing(cx: &mut TestAppContext) -> &mut VisualTestContext {
     cx
 }
 fn tab(cx: &mut TestAppContext) -> &mut VisualTestContext {
-    let (_, cx) = cx.add_window_view(|window, cx| TabRoot(Screen::new(false, window, cx)));
+    let (_, cx) = cx.add_window_view(|window, cx| TabRoot(Screen::new(window, cx)));
     cx.simulate_resize(gpui::size(gpui::px(1400.), gpui::px(1600.)));
     cx
 }
@@ -28,7 +28,7 @@ struct Box_<'a> { cx: &'a mut VisualTestContext, key: String }
 impl Box_<'_> {
     /// The keys go to it, all its text picked.
     fn pick<'a>(cx: &'a mut VisualTestContext, key: &str) -> Box_<'a> {
-        cx.update(|window, cx| match key.strip_prefix("ed|") { Some(k) => edit::fields::focus_key(k, window, cx), None => parts::focus_key(key, window, cx) });
+        cx.update(|window, cx| edit::fields::focus_key(key.trim_start_matches("ed|"), window, cx));
         cx.run_until_parked();
         cx.simulate_keystrokes("secondary-a");
         Box_ { cx, key: key.into() }
@@ -42,7 +42,7 @@ impl Box_<'_> {
         self.cx.update(|window, cx| { window.dispatch_keystroke(keystroke.clone(), cx); window.dispatch_event(gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }), cx); });
         self.cx.run_until_parked();
     }
-    fn shows(&mut self) -> String { let k = self.key.clone(); self.cx.update(|_, cx| match k.strip_prefix("ed|") { Some(k) => edit::fields::shown(k, cx), None => parts::shown(&k, cx) }) }
+    fn shows(&mut self) -> String { let k = self.key.clone(); self.cx.update(|_, cx| edit::fields::shown(k.trim_start_matches("ed|"), cx)) }
     fn leave(&mut self) { self.cx.update(|window, cx| window.blur(cx)); self.cx.run_until_parked(); }
     fn settings(&mut self) -> Value { self.cx.update(|_, cx| edit::test::factory(cx))["settings"].clone() }
 }
@@ -123,33 +123,6 @@ fn undo_shows_in_the_box_that_has_the_keys(cx: &mut TestAppContext) {
     b.cx.update(|_, cx| act("e-undo", "", "", cx));
     b.cx.run_until_parked();
     assert_eq!(b.shows(), was);
-}
-
-#[gpui::test]
-fn a_runs_limits_show_what_apply_sends(cx: &mut TestAppContext) {
-    cx.update(gpui_component::init);
-    let cx = tab(cx);
-    cx.update(|_, cx| {
-        with(cx, |f| { f.cur_tab = "factories".into(); f.tab.sub = "viewer".into(); f.tab.sub_id = "r1".into(); });
-        view::open("r1", false, cx);
-        let mut run = testing::a_run();
-        run["limits"] = json!({ "pauseAt5h": 90, "pauseAtWeek": 90, "maxParallel": 0, "oneAtATimeAbove": 0 });
-        view::test::answer(redraw_tests::answer(run, &[], 0), cx);
-        act("v-limits-open", "", "", cx);
-    });
-    cx.run_until_parked();
-    let mut b = Box_::pick(cx, "limits|pauseAt5h");
-    assert_eq!(b.shows(), "90");
-    b.keys("75");
-    // Something else on the pane is news: it is drawn again.
-    b.cx.update(|_, cx| { let mut run = view::test::run(cx); run["usage"] = json!({ "turns": 9, "costUsd": 1.5, "chats": 1 }); view::test::read(cx); view::test::answer(redraw_tests::answer(run, &[], 0), cx); });
-    b.cx.run_until_parked();
-    assert_eq!((b.shows(), b.cx.update(|_, cx| view::test::limits(cx))["pauseAt5h"].clone()), ("75".into(), json!(75)));
-    for (typed, is) in [("80%", 80), ("7.5", 8), ("abc", 0)] {
-        let mut b = Box_::pick(b.cx, "limits|pauseAt5h");
-        b.keys(typed);
-        assert_eq!(b.cx.update(|_, cx| view::test::limits(cx))["pauseAt5h"], json!(is), "{typed}");
-    }
 }
 
 #[gpui::test]

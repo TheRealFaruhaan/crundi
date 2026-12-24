@@ -13,13 +13,6 @@ use serde_json::Value;
 /// How many earlier runs are listed (the tab has them all).
 pub(super) const EARLIER: usize = 8;
 
-/// The area's `Screen` still makes these two for the panel; its own view draws it now, so they are empty.
-#[derive(Clone, Default, PartialEq, Debug)]
-pub struct Idle;
-pub struct PanelLeaf;
-impl PanelLeaf { pub fn new(cx: &mut App) -> Entity<PanelLeaf> { cx.new(|_| PanelLeaf) } }
-impl Render for PanelLeaf { fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement { div() } }
-
 pub(super) struct IdleView { bench: Entity<Bench>, rest: Entity<Part<Rest>>, scroll: ScrollHandle, _subs: [Subscription; 2] }
 impl IdleView {
     pub(super) fn new(bench: &Entity<Bench>, cx: &mut App) -> Entity<IdleView> {

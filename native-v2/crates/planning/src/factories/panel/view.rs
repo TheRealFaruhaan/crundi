@@ -3,8 +3,8 @@
 //! part is a view of its own that hears its own part of the run, so a change
 //! draws that part and the rest is replayed.
 
-use super::{fit, foot::{self, Foot}, head, idle::IdleView, load, open_chat, open_person, over::Over, pops::RunPop, run_of, sizes as z, Bench, Do, Show};
-use super::super::{canvas::{CanvasEvent, CanvasView, Mode, Source}, cards::Cards, list, answers::{arr, s}, run_store::{self, Control, Run}, run_tree::{Extra, RunTree, Tiles, WaitingCard}, seen, start, store, transcript, Shape};
+use super::{close_over, fit, foot::{self, Foot}, head, idle::IdleView, load, open_chat, open_person, pops::RunPop, run_of, sizes as z, Bench, Do, Show};
+use super::super::{canvas::{CanvasEvent, CanvasView, Mode, Source}, cards::Cards, list, answers::{arr, s}, run_store::{self, Control, Run}, run_tree::{Extra, RunTree, Tiles, WaitingCard}, seen, start, store, transcript::{Talk, TalkEvent, Who}, Shape};
 use crundi_core::flow::live::MonoText;
 use crundi_shell::Stores;
 use crundi_theme::T;
@@ -31,27 +31,26 @@ pub(super) fn make(_: &str, stores: &Stores, window: &mut Window, cx: &mut App) 
     }
 }
 
-/// One project's panel: its body, and the area's dialogs and sheet over it.
+/// One project's panel: its body, and the area's dialogs over it.
 pub(super) struct PanelView {
     bench: Entity<Bench>,
     idle: Entity<IdleView>,
     pub(super) live: Option<Entity<LiveView>>,
     shape: Entity<store::Part<Shape>>,
     dialogs: AnyView,
-    sheet: AnyView,
     _subs: [Subscription; 4],
 }
 
 impl PanelView {
     pub(super) fn new(bench: &Entity<Bench>, window: &mut Window, cx: &mut App) -> Entity<PanelView> {
         let (bench, shape, idle) = (bench.clone(), store::handles(cx).shown.panel, IdleView::new(bench, cx));
-        let (dialogs, sheet) = (start::dialogs(cx), transcript::sheet(cx));
+        let dialogs = start::dialogs(cx);
         let v = cx.new(|cx| PanelView { _subs: [
             cx.observe_in(&bench, window, |v: &mut PanelView, _, window, cx| v.follow(window, cx)),
             cx.observe(&shape, |_, _, cx| cx.notify()),
             cx.observe_window_activation(window, |_, window, cx| looked(window, cx)),
             cx.observe_window_visibility(window, |_, _, window, cx| looked(window, cx)),
-        ], bench, idle, live: None, shape, dialogs, sheet });
+        ], bench, idle, live: None, shape, dialogs });
         v.update(cx, |v, cx| v.follow(window, cx));
         v
     }
@@ -79,7 +78,6 @@ impl Render for PanelView {
                 (Show::Idle | Show::Failed(_), _) => d.child(self.idle.clone().cached(StyleRefinement::default().size_full())),
                 _ => d,
             })
-            .when(shape.sheet, |d| d.child(self.sheet.clone()))
             // (All over, though it draws over the window: a view of no size is not drawn.)
             .when(shape.dialogs, |d| d.child(self.dialogs.clone().cached(StyleRefinement::default().absolute().top_0().left_0().size_full())))
     }
@@ -97,7 +95,7 @@ pub(in super::super) struct LiveView {
     extra: Entity<Extra>,
     foot: Entity<Foot>,
     pop: Entity<RunPop>,
-    over: Option<Entity<Over>>,
+    over: Option<(Entity<Talk>, Subscription)>,
     canvas: Option<Drawn>,
     /// The card open under the canvas's wait line.
     card: Option<(String, Entity<Cards>)>,
@@ -156,8 +154,13 @@ impl LiveView {
     /// Tree or Canvas, the transcript over it.
     fn placed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let over = self.bench.read(cx).over.clone();
-        if self.over.as_ref().map(|o| o.read(cx).chat.clone()) != over.as_ref().map(|o| o.0.clone()) {
-            self.over = over.map(|(chat, name, back)| Over::new(&self.bench, &chat, &name, back, window, cx));
+        if self.over.as_ref().map(|o| o.0.read(cx).who.chat.clone()) != over.as_ref().map(|o| o.0.clone()) {
+            self.over = over.map(|(chat, name, back)| {
+                let project = self.bench.read(cx).project.clone();
+                let talk = Talk::new(Who { chat, project, name, back, ..Default::default() }, true, window, cx);
+                let sub = cx.subscribe(&talk, |v: &mut LiveView, _, e: &TalkEvent, cx| if matches!(e, TalkEvent::Close) { let b = v.bench.clone(); cx.defer(move |cx| close_over(&b, cx)); });
+                (talk, sub)
+            });
         }
         self.lay(cx);
         self.look(cx);
@@ -276,7 +279,7 @@ impl Render for LiveView {
             .child(self.foot.clone().cached(StyleRefinement::default().w_full().h(z::BAR_H).flex_none()))
             .when(self.was.live, |d| d.child(self.safety.mark()))
             .child(self.pop.clone())
-            .children(self.over.clone())
+            .children(self.over.as_ref().map(|o| div().absolute().inset_0().child(o.0.clone())))
     }
 }
 
@@ -284,5 +287,5 @@ impl Render for LiveView {
 pub(super) fn drawn(bench: &Entity<Bench>, cx: &mut App) -> Value {
     let Some(v) = bench.read(cx).view.as_ref().and_then(|v| v.upgrade()) else { return Value::Null };
     let v = v.read(cx);
-    json!({ "card": if v.on_canvas(cx) { v.card.as_ref().map(|c| c.0.clone()) } else { v.waiting.read(cx).opened().map(String::from) }, "pop": v.pop.read(cx).word(), "canvas": v.canvas.as_ref().map(|c| c.view.read(cx).state(cx)), "tree": v.tree.read(cx).ids(cx), "over": v.over.as_ref().map(|o| o.read(cx).chat.clone()), "narrow": v.narrow })
+    json!({ "card": if v.on_canvas(cx) { v.card.as_ref().map(|c| c.0.clone()) } else { v.waiting.read(cx).opened().map(String::from) }, "pop": v.pop.read(cx).word(), "canvas": v.canvas.as_ref().map(|c| c.view.read(cx).state(cx)), "tree": v.tree.read(cx).ids(cx), "over": v.over.as_ref().map(|o| o.0.read(cx).who.chat.clone()), "narrow": v.narrow })
 }

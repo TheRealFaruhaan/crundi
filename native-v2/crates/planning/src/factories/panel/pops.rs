@@ -13,8 +13,8 @@ enum Open { Pause { on_reset: bool }, Recover { note: Entity<w::TextareaState> }
 pub(in super::super) struct RunPop { run: Entity<Run>, open: Option<(Open, Bounds<Pixels>)>, focus: FocusHandle, back: Option<FocusHandle> }
 
 impl RunPop {
-    pub(super) fn new(run: &Entity<Run>, cx: &mut App) -> Entity<RunPop> { let run = run.clone(); cx.new(|cx| RunPop { run, open: None, focus: cx.focus_handle(), back: None }) }
-    pub(super) fn word(&self) -> &'static str { match &self.open { None => "", Some((Open::Pause { .. }, _)) => "pause", Some((Open::Recover { .. }, _)) => "recover" } }
+    pub(in super::super) fn new(run: &Entity<Run>, cx: &mut App) -> Entity<RunPop> { let run = run.clone(); cx.new(|cx| RunPop { run, open: None, focus: cx.focus_handle(), back: None }) }
+    pub(in super::super) fn word(&self) -> &'static str { match &self.open { None => "", Some((Open::Pause { .. }, _)) => "pause", Some((Open::Recover { .. }, _)) => "recover" } }
 
     fn show(&mut self, o: Open, at: Bounds<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         self.back = window.focused(cx);
@@ -34,14 +34,14 @@ impl RunPop {
         self.show(Open::Recover { note: note.clone() }, at, window, cx);
         note.update(cx, |n, cx| n.focus(window, cx));
     }
-    pub(super) fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in super::super) fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.open.take().is_none() { return; }
         // The keys go back to what opened it.
         if let Some(f) = self.back.take() { window.focus(&f, cx); }
         cx.notify();
     }
     /// Its answer: "finish" and "now" for Pause, "" for Recover.
-    pub(super) fn go(&mut self, mode: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in super::super) fn go(&mut self, mode: &'static str, window: &mut Window, cx: &mut Context<Self>) {
         let (key, body) = match &self.open {
             Some((Open::Pause { on_reset }, _)) => ("ctl:pause", json!({ "action": "pause", "mode": mode, "resumeOnReset": on_reset })),
             Some((Open::Recover { note }, _)) => ("ctl:recover", json!({ "action": "recover", "note": note.read(cx).value().to_string() })),

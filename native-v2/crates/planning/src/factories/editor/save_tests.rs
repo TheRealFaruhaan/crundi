@@ -3,7 +3,7 @@
 //! a sign-out; and the lists, when a read fails. Each as it went wrong.
 
 // (No glob: gpui's own `test` would come with it.)
-use crate::factories::{self as fac, act, editor as edit, edit_field, answers::s, on_batch, on_project, on_signed_in, on_signed_out, on_tab, open_run_in_tab, open_sub, save_unsaved, unsaved, unsaved_all, view, with, Screen};
+use crate::factories::{self as fac, act, editor as edit, edit_field, answers::s, on_batch, on_project, on_signed_in, on_signed_out, on_tab, open_run_in_tab, open_sub, save_unsaved, unsaved, unsaved_all, with, Screen};
 use crundi_core::{api::{Api, Tokens}, live::Event};
 use crundi_shell::Stores;
 use crundi_widgets as w;
@@ -70,7 +70,7 @@ fn serve(s: &Mutex<Srv>, mut c: TcpStream) -> Option<()> {
 }
 
 /// A window for the questions and the toasts.
-struct Desk(Option<gpui::Entity<edit::EditView>>);
+struct Desk(Option<gpui::AnyView>);
 impl gpui::Render for Desk {
     fn render(&mut self, _: &mut gpui::Window, cx: &mut gpui::Context<Self>) -> impl gpui::IntoElement { gpui::div().size_full().children(self.0.clone()).child(w::ask_layer(cx)).into_any_element() }
 }
@@ -451,41 +451,67 @@ fn on_a_run<'a>(cx: &'a mut TestAppContext, named: &[&str]) -> T<'a> {
     t.runs(named);
     t.at("runs");
     t.cx.update(|window, _| window.activate_window());
+    let desk = t.desk.clone();
     t.cx.update(|window, cx| {
-        // (The tab's own screen watches the window.)
-        let screen = Screen::new(false, window, cx);
-        cx.set_global(Held(screen));
+        let screen = Screen::new(window, cx);
+        desk.update(cx, |d, cx| { d.0 = Some(screen.into()); cx.notify(); });
         open_sub("viewer", "r1", cx);
-        view::test::answer(fac::redraw_tests::answer(fac::testing::a_run(), &[], 0), cx);
     });
     t.run();
-    t.cx.update(|_, cx| view::test::forget_reads(cx));
+    t.wait(1000);
+    assert_eq!(t.reads(), 1);
     t
 }
-struct Held(#[allow(dead_code)] gpui::Entity<Screen>);
-impl gpui::Global for Held {}
+impl T<'_> {
+    /// How often the run was read since the last look.
+    fn reads(&mut self) -> usize { self.gets().iter().filter(|p| *p == "factory-runs/get").count() }
+}
+
+#[gpui::test]
+fn it_ticks_and_is_read_only_while_on_show_and_live(cx: &mut TestAppContext) {
+    let mut t = on_a_run(cx, &["running"]);
+    let ticking = |t: &mut T| t.cx.update(|_, cx| w::elapsed::ticking(cx));
+    assert!(ticking(&mut t));
+    t.wait(50_000);
+    assert_eq!(t.reads(), 0, "no read every few seconds");
+    t.wait(12_000);
+    assert_eq!(t.reads(), 1);
+    // Another tab: it is not drawn, so nothing ticks. Back: read at once.
+    let desk = t.desk.clone();
+    let was = t.cx.update(|_, cx| { let v = desk.update(cx, |d, cx| { cx.notify(); d.0.take() }); on_tab("kanban", cx); v });
+    t.wait(200_000);
+    assert_eq!((ticking(&mut t), t.reads()), (false, 0));
+    t.cx.update(|_, cx| { on_tab("factories", cx); desk.update(cx, |d, cx| { d.0 = was; cx.notify(); }); });
+    t.wait(1000);
+    assert_eq!((ticking(&mut t), t.reads()), (true, 1));
+    // The run ended: one read says so, and no more.
+    t.runs(&["merged"]);
+    t.event("factoryRun", json!({ "id": "r1", "project": "demo", "status": "merged" }));
+    t.wait(1000);
+    t.reads();
+    t.wait(200_000);
+    assert_eq!((ticking(&mut t), t.reads()), (false, 0));
+}
 
 #[gpui::test]
 fn nothing_ticks_in_a_window_out_of_sight(cx: &mut TestAppContext) {
     let mut t = on_a_run(cx, &["running"]);
-    let ticking = |t: &mut T| t.cx.update(|_, cx| view::test::ticking(cx));
-    let reads = |t: &mut T| t.cx.update(|_, cx| view::test::reads(cx));
-    assert_eq!(ticking(&mut t), [true, true, false]);
+    let ticking = |t: &mut T| t.cx.update(|_, cx| w::elapsed::ticking(cx));
+    assert!(ticking(&mut t));
     for hide in [true, false] {
+        t.reads();
         // Hidden or minimised; then: behind another window.
-        t.cx.update(|_, cx| view::test::forget_reads(cx));
         if hide { t.cx.simulate_visibility_change(gpui::WindowVisibility::Hidden); } else { t.cx.deactivate_window(); }
         t.run();
-        assert_eq!(ticking(&mut t), [false, false, false]);
         t.wait(200_000);
-        assert_eq!(reads(&mut t), 0);
+        assert_eq!((t.reads(), ticking(&mut t)), (0, false), "hidden: {hide}");
         // Events meanwhile wait for it, where it is not seen at all.
-        if hide { t.event("factoryRun", json!({ "id": "r1", "project": "demo" })); t.event("factoryRun", json!({ "id": "r1", "project": "demo" })); t.wait(1000); assert_eq!(reads(&mut t), 0); }
+        if hide { t.event("factoryRun", json!({ "id": "r1", "project": "demo" })); t.event("factoryRun", json!({ "id": "r1", "project": "demo" })); t.wait(1000); assert_eq!(t.reads(), 0); }
         // Back: one read, and it ticks again.
         if hide { t.cx.simulate_visibility_change(gpui::WindowVisibility::Visible); } else { t.cx.update(|window, _| window.activate_window()); }
         t.run();
         t.wait(1000);
-        assert_eq!((reads(&mut t), ticking(&mut t)), (1, [true, true, false]));
+        assert_eq!((t.reads(), ticking(&mut t)), (1, true), "back: {hide}");
     }
 }
 
@@ -522,10 +548,9 @@ fn the_editors_autosaves_are_nothing_to_a_run(cx: &mut TestAppContext) {
     t.triggers(1);
     t.at("panel");
     assert_eq!(t.shows()["panel"]["state"], "live");
-    t.cx.update(|_, cx| view::test::forget_reads(cx));
+    t.gets();
     for _ in 0..3 { t.event("factories", json!({ "id": "f1", "action": "save" })); t.wait(1200); }
     assert!(t.gets().is_empty());
-    assert_eq!(t.cx.update(|_, cx| view::test::reads(cx)), 0);
     // Its own: the run is read, the runs are, the triggers are not while it goes.
     t.event("factoryRun", json!({ "id": "r1", "project": "demo", "status": "waiting" }));
     t.wait(1000);
@@ -660,7 +685,7 @@ fn a_reload_puts_down_what_is_dragged(cx: &mut TestAppContext) {
     let was = at(&mut t);
     let view = t.cx.update(|_, cx| { let h = fac::store::handles(cx); edit::EditView::new(&h.edit, cx) });
     let desk = t.desk.clone();
-    t.cx.update(|_, cx| desk.update(cx, |d, cx| { d.0 = Some(view); cx.notify(); }));
+    t.cx.update(|_, cx| desk.update(cx, |d, cx| { d.0 = Some(view.into()); cx.notify(); }));
     t.wait(600);
     let from = t.cx.update(|_, cx| edit::flow_view(cx).unwrap().read(cx).place_of("w", "", cx)).expect("drawn");
     let (left, off) = (gpui::MouseButton::Left, gpui::Modifiers::default());

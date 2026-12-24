@@ -16,7 +16,7 @@ mod tests;
 
 pub(super) use rows::when;
 pub use home::{Home, ListView};
-use super::{act, cleanup, editor, answers::{self, arr, b, s}, publish, run, start, store::{self, did, send, send_or, toast, with, Part}, triggers, Body};
+use super::{cards::Card, act, cleanup, editor, answers::{self, arr, b, s}, publish, run, start, store::{self, did, send, send_or, toast, with, Part}, triggers, Body};
 use crundi_core::api::{Api, ApiError, ApiResult};
 use crundi_theme::IconName;
 use crundi_widgets as w;
@@ -93,7 +93,7 @@ fn day_of(now: f64) -> i64 { use chrono::{Datelike, TimeZone}; chrono::Local.tim
 pub(super) fn publish_tab(cx: &mut App) -> Body {
     let h = store::handles(cx);
     let f = h.place.read(cx);
-    let body = match f.tab.sub.as_str() { "viewer" => Body::Run(h.run.clone()), "editor" => Body::Edit(h.edit.clone()), "error" => Body::Error(f.tab.sub_error.clone()), _ => Body::Page };
+    let body = match f.tab.sub.as_str() { "viewer" => h.run.clone().map_or(Body::None, Body::Run), "editor" => Body::Edit(h.edit.clone()), "error" => Body::Error(f.tab.sub_error.clone()), _ => Body::Page };
     let badge = f.badge.clone();
     if body == Body::Page && f.cur_tab == "factories" { home::publish(cx); }
     Part::set(&h.shown.badge, badge, cx);
@@ -131,11 +131,12 @@ pub(super) fn runs_of(factory: &str, cx: &mut App) {
 
 /// Open the editor or a run's graph in the tab (openSub()), once the factory
 /// that is in the editor is saved or let go.
-pub(crate) fn open_sub(kind: &'static str, id: &str, cx: &mut App) {
+pub(crate) fn open_sub(kind: &'static str, id: &str, cx: &mut App) { open_at(kind, id, None, cx); }
+fn open_at(kind: &'static str, id: &str, card: Option<Card>, cx: &mut App) {
     let id = id.to_string();
     editor::leave(cx, move |cx| {
         with(cx, |s| { s.tab.sub = kind.to_string(); s.tab.sub_id = id.clone(); });
-        if kind == "viewer" { editor::reset_quiet(cx); run::show(&id, false, cx); } else { editor::open(&id, cx); }
+        if kind == "viewer" { editor::reset_quiet(cx); run::show(&id, card, cx); } else { editor::open(&id, cx); }
         publish(cx);
     });
 }
@@ -153,10 +154,12 @@ pub(crate) fn close_sub(cx: &mut App) {
 }
 
 /// ctx.openTab(runId): the Factories tab, on that run's graph.
-pub(crate) fn open_run_in_tab(id: &str, cx: &mut App) {
+pub(crate) fn open_run_in_tab(id: &str, cx: &mut App) { open_run_at(id, None, cx); }
+/// The same, with the Director's chat at a card of its band ("" the first).
+pub(super) fn open_run_at(id: &str, card: Option<Card>, cx: &mut App) {
     crate::util::show_tab(cx, "factories");
     let id = id.to_string();
-    editor::leave(cx, move |cx| open_sub("viewer", &id, cx));
+    editor::leave(cx, move |cx| open_at("viewer", &id, card, cx));
 }
 
 // ─── Reading the lists ───

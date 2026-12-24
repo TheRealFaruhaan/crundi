@@ -49,6 +49,8 @@ impl HRow {
         if !self.tone.is_empty() { return self.tone; }
         match self.k { "finish" | "merged" => "ok", "escalate" => "warn", "crash" => "bad", _ => "" }
     }
+    /// The first line in one.
+    pub fn words(&self) -> String { if self.who.is_empty() { self.main.clone() } else { format!("{} {}", self.who.join(" to "), self.kind).trim_end().to_string() } }
     /// The second line.
     pub fn under(&self) -> String {
         if !self.who.is_empty() && !self.what.is_empty() { if self.sub.is_empty() { self.what.clone() } else { format!("{}: {}", self.what, self.sub) } } else { self.sub.clone() }

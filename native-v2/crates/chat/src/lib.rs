@@ -5,6 +5,7 @@
 //! workbench's panes in step with the project's running chats, and the
 //! chat's driver actions.
 
+pub mod band;
 pub mod composer;
 // The chat's header (docs/build/redesign-8-2.md 8.1; N4).
 pub mod head;

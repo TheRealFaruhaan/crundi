@@ -2,7 +2,7 @@
 //! and the panel in view, and the events of the last moments gathered into one
 //! read (redesign-8-4a.md 5).
 
-use super::{list::show_tab_view, answers::s, panel::panel_load, parts, run, store::with};
+use super::{list::show_tab_view, answers::s, panel::panel_load, run_store, store::with};
 use gpui::*;
 use serde_json::Value;
 
@@ -32,9 +32,8 @@ pub(super) fn look(window: &Window, cx: &mut App) {
     if was == in_front(cx) { return; }
     // (The workbench may be the one that places the panel now.)
     cx.defer(|cx| {
-        run::sync_ticks(cx);
-        // What came meanwhile is in the next answer.
-        if in_front(cx) { with(cx, |s| s.due.run = true); read_due(cx); }
+        // What came meanwhile.
+        if in_front(cx) { run_store::catch_up(cx); read_due(cx); }
     });
 }
 
@@ -52,9 +51,9 @@ pub(crate) fn panel_visible(cx: &mut App) -> bool {
 
 // ─── What the events ask for ───
 
-/// What to read again: the tab's page, the run on show, the panel's lists.
+/// What to read again: the tab's page, the panel's lists. (A run's own store hears its events itself.)
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
-pub struct Due { pub(super) page: bool, pub(super) run: bool, pub(super) panel: bool }
+pub struct Due { pub(super) page: bool, pub(super) panel: bool }
 
 /// A burst of events is one read, this long after the first.
 const GATHER_MS: u64 = 250;
@@ -67,15 +66,17 @@ pub(super) fn run_event(d: &Value, cx: &mut App) {
     let lib = s(d, "kind") == "factories";
     let loose = lib && p.is_empty();
     let (sub, view, mine, live) = with(cx, |s| (s.tab.sub.clone(), s.tab.view.clone(), s.panel.project.clone(), s.panel.active.clone()));
-    let shown = run::run_id(cx);
     let due = Due {
         page: tab_visible(cx) && sub.is_empty() && (view != "runs" || !loose),
-        run: !lib && run::placed(cx) && (id.is_empty() || id == shown),
         panel: panel_visible(cx) && !(loose && live.is_some()) && (p.is_empty() || p == mine || (!id.is_empty() && live.as_deref() == Some(&id))),
     };
     if due == Due::default() { return; }
-    let first = with(cx, |s| { let d = &mut s.due; (d.page, d.run, d.panel) = (d.page || due.page, d.run || due.run, d.panel || due.panel); !std::mem::replace(&mut s.due_on, true) });
-    if first { parts::after(cx, GATHER_MS, |cx| { with(cx, |s| s.due_on = false); read_due(cx); }); }
+    let first = with(cx, |s| { let d = &mut s.due; (d.page, d.panel) = (d.page || due.page, d.panel || due.panel); !std::mem::replace(&mut s.due_on, true) });
+    if !first { return; }
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        cx.background_executor().timer(std::time::Duration::from_millis(GATHER_MS)).await;
+        cx.update(|cx| { with(cx, |s| s.due_on = false); read_due(cx); });
+    }).detach();
 }
 
 /// Read again what is due and on show; with the window out of sight it waits
@@ -84,6 +85,5 @@ fn read_due(cx: &mut App) {
     if !front(cx).0 { return; }
     let due = with(cx, |s| std::mem::take(&mut s.due));
     if due.page && tab_visible(cx) && with(cx, |s| s.tab.sub.is_empty()) { show_tab_view(cx); }
-    if due.run && run::placed(cx) { run::fetch(cx); }
     if due.panel && panel_visible(cx) { panel_load(cx); }
 }
