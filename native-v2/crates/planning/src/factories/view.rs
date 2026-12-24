@@ -117,7 +117,7 @@ impl V {
     pub(crate) fn stop_timers(&mut self) { self.ticking = Default::default(); }
     pub(crate) fn project(&self) -> String { self.run.as_ref().map(|r| s(r, "project")).unwrap_or_default() }
     /// Its run still moves (nothing known of it yet: it may).
-    fn moving(&self) -> bool { self.run.as_ref().is_none_or(super::going) }
+    fn moving(&self) -> bool { self.run.as_ref().is_none_or(super::run::going) }
 }
 
 pub(crate) fn blank() -> V { V { z: 1.0, tab: "run".into(), ..Default::default() } }
@@ -233,7 +233,7 @@ pub fn open(id: &str, panel: bool, cx: &mut App) {
         let gn = with(cx, |v| v.gn + 1);
         store::show_run(V { open: true, id: id.to_string(), panel, z: 1.0, tab: "run".into(), follow: panel, state: "loading".into(), base, cw, ch, gn, ..Default::default() }, cx);
         build(cx);
-        super::caps(cx, |c, cx| { with(cx, |v| v.pause_opts = c.iter().any(|x| x == "factory-pause-options")); });
+        parts::caps(cx, |c, cx| { with(cx, |v| v.pause_opts = c.iter().any(|x| x == "factory-pause-options")); });
     }
     fetch(cx);
     sync_ticks(cx);
@@ -856,7 +856,7 @@ pub fn act(a: &str, x: &str, y: &str, cx: &mut App) {
 }
 
 /// A usage limit as typed (empty, or no number: 0; the server keeps it in its range).
-fn percent(v: &str) -> i64 { super::edit::typed(v).unwrap_or(0) }
+fn percent(v: &str) -> i64 { super::editor::typed(v).unwrap_or(0) }
 
 pub fn edit(cx: &mut App, form: &str, k: &str, v: &str) {
     match form {
@@ -902,7 +902,7 @@ fn props_of(cx: &mut App) -> Value {
             "timeline": v.timeline.iter().map(|t| json!({ "i": t.i, "main": t.main, "sub": t.sub, "k": t.k })).collect::<Vec<_>>(),
             "asks": v.asks.iter().map(|a| a.prompt.clone()).collect::<Vec<_>>(),
             "waits": v.waits.iter().map(|w| w.head.clone()).collect::<Vec<_>>(),
-            "transcript": (|f: &super::F| json!({ "open": f.chat_open || v.chat.is_some(), "name": v.chat.as_ref().map(|c| c.1.clone()).unwrap_or_else(|| f.chat_name.clone()),
+            "transcript": (|f: &store::F| json!({ "open": f.chat_open || v.chat.is_some(), "name": v.chat.as_ref().map(|c| c.1.clone()).unwrap_or_else(|| f.chat_name.clone()),
                 "chat": v.chat.as_ref().or(f.chat.as_ref()).map(|c| c.0.clone()).unwrap_or_default(), "views": f.chats.iter().map(|c| c.id.clone()).collect::<Vec<_>>() }))(place.read(cx)),
             "waitTimer": v.ticking[Tick::Waits as usize].is_some(),
         });

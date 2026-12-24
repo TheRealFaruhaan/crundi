@@ -710,16 +710,16 @@
       if (o.chip && !(d.chipView && d.chipView.length)) { v.started = true; if (o.onSize) { try { o.onSize(0, 0); } catch (e) { /* host's problem */ } } return; }
       api('/api/widgets/data' + qs(v.project, v.id)).then(function (dd) {
         if (v.destroyed || mine !== v.seq) return;
-        var all = (dd.ok && dd.data) || {}, vals = {}, errs = {};
+        var all = (dd.ok && dd.data) || {}, vals = {}, errs = {}, revs = {};
         for (var k in all) {
           if (!Object.prototype.hasOwnProperty.call(all, k) || !all[k]) continue;
-          vals[k] = all[k].value;
+          vals[k] = all[k].value; revs[k] = all[k].rev;
           if (all[k].error) errs[k] = String(all[k].error);
         }
         try {
           v.native = window.CrundiNative.mount(v.root, {
             view: d.view, chipView: d.chipView || [], chip: !!o.chip, when: d.when || [], density: d.density, widget: v.pkey + '/' + v.id,
-            data: vals, errors: errs, store: (dd.ok && dd.store) || {}, storeDefaults: d.storeDefaults || {}, state: d.state || {},
+            data: vals, errors: errs, revs: revs, store: (dd.ok && dd.store) || {}, storeDefaults: d.storeDefaults || {}, state: d.state || {},
             context: v.nativeContext(),
             call: v.nativeCall, upload: v.nativeUpload, fileUrl: v.fileUrl, download: v.nativeDownload,
             openLink: openLink, toast: function (t) { cfg.toast(String(t == null ? '' : t).slice(0, 200)); },

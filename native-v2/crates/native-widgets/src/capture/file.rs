@@ -40,10 +40,13 @@ fn mime_of(name: &str) -> Option<&'static str> {
 fn words(accept: &str) -> impl Iterator<Item = String> + '_ { accept.split(',').map(|a| a.trim().to_lowercase()).filter(|a| !a.is_empty()) }
 fn says(word: &str, mime: &str) -> bool { word == "*/*" || word == "*" || word == mime || word.strip_suffix("/*").is_some_and(|k| mime.split('/').next() == Some(k)) }
 
-/// Whether a file of this name is of a kind the field takes. What `accept`
-/// names and no ending here stands for is taken at the person's word.
-fn accept_check(accept: &str, name: &str) -> bool {
-    let (low, mime) = (name.to_lowercase(), mime_of(name));
+/// Whether a file of this name is of a kind the field takes: its kind is
+/// what the name's ending says, else what the system gave ("" for none).
+/// What `accept` names and no ending here stands for is taken at the
+/// person's word (scripts/fixtures/native-widgets/file-rules.json).
+fn accept_check(accept: &str, name: &str, given: &str) -> bool {
+    let (low, given) = (name.to_lowercase(), given.split(';').next().unwrap_or("").trim().to_lowercase());
+    let mime = mime_of(name).or(Some(given.as_str()).filter(|g| !g.is_empty()));
     let mut any = false;
     for a in words(accept) {
         any = true;
@@ -72,7 +75,7 @@ impl Rules {
     fn of(m: &FieldM) -> Rules { Rules { accept: s(&m.p, "accept").unwrap_or_default().into(), most: n(&m.p, "maxSize").filter(|m| *m > 0.).map_or(MOST, |m| MOST.min(m as u64)) } }
     /// Why a file of this name and size is not taken.
     fn refuses(&self, name: &str, mime: &str, size: u64) -> Option<String> {
-        if !accept_check(&self.accept, name) { return Some("it is not a kind this takes".into()); }
+        if !accept_check(&self.accept, name, mime) { return Some("it is not a kind this takes".into()); }
         let most = if mime.starts_with("video/") { MOST_VIDEO } else { self.most };
         (size > most).then(|| format!("it is larger than {}", if most % MB == 0 { format!("{} MB", most / MB) } else { bytes(most as f64) }))
     }
@@ -82,15 +85,15 @@ impl Rules {
 type Read = Result<(String, String, Vec<u8>), (String, String)>;
 fn read(m: &Rules, path: &Path) -> Read {
     let name = safe_name(&path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
-    let mime = mime_of(&name).unwrap_or("application/octet-stream");
+    let kind = mime_of(&name).unwrap_or("");
     let no = |why: &str| Err((name.clone(), why.to_string()));
     let Ok(meta) = std::fs::metadata(path) else { return no("it could not be read") };
     if meta.is_dir() { return no("it is a folder"); }
-    if let Some(why) = m.refuses(&name, mime, meta.len()) { return no(&why); }
+    if let Some(why) = m.refuses(&name, kind, meta.len()) { return no(&why); }
     let Ok(bytes) = std::fs::read(path) else { return no("it could not be read") };
     // It may have grown since.
-    if let Some(why) = m.refuses(&name, mime, bytes.len() as u64) { return no(&why); }
-    Ok((name, mime.into(), bytes))
+    if let Some(why) = m.refuses(&name, kind, bytes.len() as u64) { return no(&why); }
+    Ok((name, if kind.is_empty() { "application/octet-stream" } else { kind }.into(), bytes))
 }
 
 impl Leaf {
@@ -169,10 +172,11 @@ mod tests {
 
     #[test]
     fn the_kinds_a_field_takes() {
-        for (a, name, ok) in [
-            ("", "x.exe", true), (".pdf,.txt,image/*", "A.PDF", true), (".pdf,.txt,image/*", "photo.heic", true), (".pdf,.txt,image/*", "a.zip", false), (".pdf,.txt,image/*", "x.exe", false), (".pdf", "pdf", false),
-            ("application/zip", "a.zip", true), ("application/x-odd", "a.odd", true), ("application/x-odd", "a.zip", false), ("*/*", "x", true), ("video/*, ", "a.mov", true), (" , ", "x", true),
-        ] { assert_eq!(accept_check(a, name), ok, "{a} {name}"); }
+        let shared = crate::samples::read("file-rules").unwrap();
+        for r in shared["kinds"].as_array().unwrap() {
+            let (a, name, given) = (r[0].as_str().unwrap(), r[1].as_str().unwrap(), r[2].as_str().unwrap());
+            assert_eq!(Some(accept_check(a, name, given)), r[3].as_bool(), "{r}");
+        }
         assert_eq!(endings(".pdf,application/zip"), ["pdf", "zip"]);
         assert!(endings("image/*").contains(&"jpeg".to_string()));
         for all in ["", "*/*", ".pdf,application/x-odd"] { assert!(endings(all).is_empty(), "{all}"); }
@@ -180,12 +184,13 @@ mod tests {
 
     #[test]
     fn the_size_a_field_takes() {
-        let r = |most: u64| Rules { accept: String::new(), most };
-        assert_eq!(r(5 * MB).refuses("a.txt", "text/plain", 5 * MB), None);
-        assert_eq!(r(5 * MB).refuses("a.txt", "text/plain", 5 * MB + 1).as_deref(), Some("it is larger than 5 MB"));
-        assert_eq!(r(1536 * 1024).refuses("a.txt", "text/plain", 2 * MB).as_deref(), Some("it is larger than 1.5 MB"));
-        assert_eq!(r(300 * 1024).refuses("a.txt", "text/plain", MB).as_deref(), Some("it is larger than 300 KB"));
-        assert_eq!(r(MB).refuses("a.mp4", "video/mp4", 60 * MB), None, "a video has its own");
-        assert_eq!(r(MB).refuses("a.mp4", "video/mp4", 61 * MB).as_deref(), Some("it is larger than 60 MB"));
+        let shared = crate::samples::read("file-rules").unwrap();
+        for r in shared["sizes"].as_array().unwrap() {
+            let most = r[0].as_u64().map_or(MOST, |m| MOST.min(m));
+            assert_eq!(Rules { accept: String::new(), most }.refuses("a", r[1].as_str().unwrap(), r[2].as_u64().unwrap()).as_deref(), r[3].as_str(), "{r}");
+        }
+        let words = &shared["refused"];
+        let kind = Rules { accept: ".pdf".into(), most: MOST }.refuses("a.txt", "", 1);
+        assert_eq!(kind.as_deref(), words["kind"].as_str());
     }
 }

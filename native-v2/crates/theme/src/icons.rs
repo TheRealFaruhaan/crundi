@@ -642,6 +642,7 @@ pub const LUCIDE: &[(&str, Ico)] = &[
     ("icons/mic.svg", Ico::Mic),
     ("icons/mic-off.svg", Ico::MicOff),
     ("icons/minus.svg", Ico::Minus),
+    ("icons/monitor.svg", Ico::Workers),
     ("icons/move-horizontal.svg", Ico::Move),
     ("icons/music.svg", Ico::Music),
     ("icons/network.svg", Ico::Network),
@@ -778,6 +779,7 @@ mod tests {
         assert_eq!(IconName::Mic.path().as_ref(), "icons/mic.svg");
         assert_eq!(IconName::MicOff.path().as_ref(), "icons/mic-off.svg");
         assert_eq!(IconName::Minus.path().as_ref(), "icons/minus.svg");
+        assert_eq!(IconName::Monitor.path().as_ref(), "icons/monitor.svg");
         assert_eq!(IconName::MousePointer2.path().as_ref(), "icons/mouse-pointer-2.svg");
         assert_eq!(IconName::MoveHorizontal.path().as_ref(), "icons/move-horizontal.svg");
         assert_eq!(IconName::Music.path().as_ref(), "icons/music.svg");

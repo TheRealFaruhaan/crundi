@@ -454,9 +454,9 @@ fn dispatch(ty: &str, key: &str, m: Value, reply: Reply) {
             let Some(i2) = i2 else { return reply(json!({ "ok": true, "network": net, "networkLabel": label, "url": "" })) };
             // Answer once the tab's page has loaded again on its new network
             // (as Electron's, which awaits the load), so the next call meets it.
-            wait_created(i2, 0, Box::new(move || wait_settled(i2, 0, Box::new(move || {
+            wait_settled(i2, 0, Box::new(move || {
                 reply(json!({ "ok": true, "network": net, "networkLabel": label, "url": url_of(i2) }))
-            }))));
+            }));
         }
         "browserDrawerAnnotate" => crate::marks::annotate_request(i, key, &m, reply),
         "browserDrawerAnnotations" => crate::marks::annotations_request(i, key, &m, reply),
@@ -510,23 +510,20 @@ fn open(key: &str, m: &Value, reply: Reply) {
     let w = n(m, "width").unwrap_or(1280.0).clamp(200.0, 1920.0) as i32;
     let h = n(m, "height").unwrap_or(720.0).clamp(200.0, 1080.0) as i32;
     let url = Some(s(m, "url")).filter(|u| !u.is_empty()).unwrap_or_else(|| "about:blank".into());
-    let i = browser::open_panel("about:blank", &format!("mem:{key}"));
-    browser::with(|st| { let p = &mut st.panels[i]; p.key = Some(key.to_string()); p.custom = Some((w, h)); });
+    // Made at its size and address at once: the page's first frame is 1000
+    // wide when 1000 was asked, and the answer waits for that address's load
+    // (an eval right after it meets the page, never about:blank).
+    let k = key.to_string();
+    let i = browser::open_panel_with(&url, &format!("mem:{key}"), move |p| { p.key = Some(k); p.custom = Some((w, h)); });
     browser::sync(i);
     crate::hidden_changed();
-    // Loaded once the browser exists (its first frame is about:blank).
-    let key = key.to_string();
-    wait_created(i, 0, Box::new(move || {
-        browser::apply_device(i);
-        load(i, &url, Box::new(move |r| match r {
-            Ok(()) => reply(json!({ "ok": true })),
-            Err(e) => {
-                browser::close_panel(i);
-                crate::hidden_changed();
-                let _ = key;
-                reply(err_v(e))
-            }
-        }));
+    browser::when_loaded(i, Box::new(move || match browser::with(|st| st.panels.get(i).and_then(|p| p.load_error.clone())) {
+        None => reply(json!({ "ok": true })),
+        Some(e) => {
+            browser::close_panel(i);
+            crate::hidden_changed();
+            reply(err_v(e))
+        }
     }));
 }
 
@@ -537,10 +534,6 @@ fn wait_settled(i: usize, tries: u32, then: Box<dyn FnOnce()>) {
     later(Duration::from_millis(50), move || wait_settled(i, tries + 1, then));
 }
 
-fn wait_created(i: usize, tries: u32, then: Box<dyn FnOnce()>) {
-    if browser::with(|st| st.panels[i].browser.is_some()) || tries > 100 { return then(); }
-    later(Duration::from_millis(50), move || wait_created(i, tries + 1, then));
-}
 
 fn drawer_list(m: &Value) -> Value {
     let all = m.get("all").and_then(|v| v.as_bool()).unwrap_or(false);
@@ -575,12 +568,12 @@ fn drawer_open(m: &Value, reply: Reply) {
     if show && project.eq_ignore_ascii_case(&crate::ctx::project()) { drawer::open(); }
     let Some(i) = drawer::find(&id).and_then(|(_, t)| t.panel) else { return reply(err_v("The drawer tab did not load")) };
     let label = drawer::label(&net);
-    wait_created(i, 0, Box::new(move || {
-        load(i, &url, Box::new(move |r| {
-            let mut v = json!({ "ok": true, "tabId": id, "network": net, "networkLabel": label, "url": url_of(i) });
-            if let Err(e) = r { v["warning"] = json!(e); }
-            reply(v)
-        }));
+    // The tab's page was made at the address: its load is waited for, not
+    // started again (a second load let the first's end answer early).
+    browser::when_loaded(i, Box::new(move || {
+        let mut v = json!({ "ok": true, "tabId": id, "network": net, "networkLabel": label, "url": url_of(i) });
+        if let Some(e) = browser::with(|st| st.panels.get(i).and_then(|p| p.load_error.clone())) { v["warning"] = json!(e); }
+        reply(v)
     }));
 }
 
