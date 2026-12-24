@@ -35,6 +35,7 @@
 pub mod model;
 mod words;
 mod store;
+mod sizes;
 mod seen;
 mod data;
 mod parts;

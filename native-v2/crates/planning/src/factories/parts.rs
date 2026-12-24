@@ -6,6 +6,8 @@
 //! the person is typing); a size probe; the server calls and timers; and the
 //! graph canvas (React Flow's: steps, connections, Controls, MiniMap).
 
+#![allow(dead_code)] // The lists and the forms (cloud job AA) no longer use it; the rest goes with the old editor and run.
+
 use super::store::Shared;
 use crundi_theme::{IconName, T};
 use crundi_widgets as w;

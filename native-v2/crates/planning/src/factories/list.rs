@@ -1,85 +1,132 @@
-//! The Factories tab's page: the head with Library, Runs and Cleanup, the
-//! library's cards and templates, the runs; their loads; New, Import, Export,
-//! Copy, Delete and Use a template; and what the tab shows in the page's place
-//! (the editor, a run). The Cleanup page itself is cleanup.rs. Spec:
-//! app/vendor/crundi-factories.js (`mountTab`).
+//! The Factories tab's one screen (10.1): Start, Saved factories, Recent runs
+//! and Triggers side by side, All runs in their place; the loads, New, Import,
+//! Export, Duplicate, Delete and Use this; and what the tab shows instead (the
+//! editor, a run). Library, Runs and Cleanup, the tabs of before, are places in
+//! it: their names go on working. Spec: app/vendor/crundi-factories.js
+//! (`mountTab`).
 //!
-//! `ListView` is all that mod.rs places; `Page` is what it draws.
+//! `Tab` is where the person is; `list/rows.rs` what a row says; `list/home.rs`
+//! what is drawn: `Home`, a part and a leaf per row, and `ListView`, which
+//! places them.
 
-use super::{act, cleanup, editor, model::{self, arr, b, n, s}, parts::{self, btn, get, note, post, Card, Clean, RunRow, Tpl}, publish, run, store::{self, with, Leaf, Part, Shared}, Body};
+mod home;
+mod rows;
+#[cfg(test)]
+mod tests;
+
+pub(super) use rows::when;
+pub use home::{Home, ListView};
+use super::{act, cleanup, editor, model::{self, arr, b, s}, parts::{self, RunRow}, publish, run, start, store::{self, did, send, send_or, toast, with, Part}, triggers, Body};
 use crundi_core::api::{Api, ApiError, ApiResult};
 use crundi_theme::{IconName, T};
 use crundi_widgets as w;
 use gpui::{prelude::FluentBuilder as _, *};
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 
 // ─── State ───
 
+/// Where the person is in the tab.
 #[derive(Default)]
 pub struct Tab {
+    /// "library" (the screen) or "runs" (All runs).
     pub(super) view: String,
     pub(super) sub: String, // "" | editor | viewer | loading | error
     pub(super) sub_id: String,
     pub(super) sub_error: String,
-    pub(super) picks: HashMap<String, bool>,
-    pub(super) busy_tpl: String,
     pub(super) gn: u64,
-    // What the tab shows (the Slint global's properties).
-    pub(super) lib_loading: bool,
-    pub(super) factories: Shared<Vec<Card>>,
-    pub(super) templates: Shared<Vec<Tpl>>,
-    pub(super) runs_loading: bool,
-    pub(super) run_rows: Shared<Vec<RunRow>>,
-    pub(super) clean_loading: bool,
-    pub(super) clean_rows: Shared<Vec<Clean>>,
-    pub(super) clean_days: String,
-    /// The page whose lists are being read, and whether to read once more after.
-    pub(super) out: Option<String>,
+    /// The first answer came.
+    pub(super) loaded: bool,
+    /// The lists are being read, and whether to read once more after.
+    pub(super) out: bool,
     pub(super) again: bool,
-    /// Why the page's list, or the templates, did not come (only told while there is none).
-    pub(super) failed: String,
-    pub(super) tpl_failed: String,
+    /// Why a list did not come (told while there is none).
+    pub(super) failed: Failed,
+    /// The factory that is opened in the list ("": none), and that one was chosen on arrival.
+    pub(super) sel: String,
+    pub(super) sel_init: bool,
+    pub(super) filter: String,
+    pub(super) by_name: bool,
+    /// What is folded, by its name on the web (`crundi.facOpen`).
+    pub(super) open: Map<String, Value>,
+    /// All runs: the state, and the factory ("": every one) they are shown of.
+    pub(super) run_filter: String,
+    pub(super) run_factory: String,
+    pub(super) busy_tpl: String,
+    /// When each row's answer came: its times are told as of then, so that a
+    /// row nothing happened to says the same (never a running clock).
+    asof: HashMap<(char, String), f64>,
+    /// The day of those.
+    day: i64,
+    pub(super) size: home::Size,
 }
 
-/// The tab's page: the one of the three that is picked, and its rows.
 #[derive(Clone, Default, PartialEq, Debug)]
-pub struct Page {
-    view: String, narrow: bool, cols: usize, loading: bool, failed: String, tpl_failed: String,
-    factories: Shared<Vec<Card>>, templates: Shared<Vec<Tpl>>, runs: Shared<Vec<RunRow>>,
-    pub(super) leftovers: Shared<Vec<Clean>>, pub(super) days: String,
-}
+pub(super) struct Failed { pub factories: String, pub runs: String, pub triggers: String }
 
-/// Put in what the page and the tab's badge show now. What the tab shows: its
-/// page, or what is open in the page's place.
+const SORT: &str = "crundi.facSort";
+const OPEN: &str = "crundi.facOpen";
+use store::prefs;
+
+impl Tab {
+    pub(super) fn fresh() -> Tab {
+        Tab {
+            view: "library".into(), run_filter: "all".into(), by_name: prefs::get(SORT) == "name",
+            open: serde_json::from_str::<Value>(&prefs::get(OPEN)).ok().and_then(|v| v.as_object().cloned()).unwrap_or_default(), ..Default::default()
+        }
+    }
+    fn folded(&self, key: &str, open: bool) -> bool { self.open.get(key).and_then(|v| v.as_bool()).unwrap_or(open) }
+    /// When the row `id` of the list `k` was last news.
+    fn at(&self, k: char, id: &str, now: f64) -> f64 { self.asof.get(&(k, id.to_string())).copied().unwrap_or(now) }
+    /// An answer: the rows it changed are news now, the others stay as they were told.
+    fn news(&mut self, k: char, was: &[Value], is: &[Value], now: f64) {
+        let had: HashMap<String, &Value> = was.iter().map(|v| (s(v, "id"), v)).collect();
+        for v in is { let id = s(v, "id"); if had.get(&id) != Some(&v) { self.asof.insert((k, id), now); } }
+    }
+    /// All of it is told as of now (the tab was left and is back; another day began).
+    fn renew(&mut self, now: f64) { self.asof.clear(); self.day = day_of(now); }
+}
+fn day_of(now: f64) -> i64 { use chrono::{Datelike, TimeZone}; chrono::Local.timestamp_millis_opt(now as i64).earliest().map(|d| d.num_days_from_ce() as i64).unwrap_or(0) }
+
+/// What the tab shows: its screen, or what is open in its place. The screen's
+/// parts and the tab's badge are put in.
 pub(super) fn publish_tab(cx: &mut App) -> Body {
     let h = store::handles(cx);
-    let (f, p) = (h.place.read(cx), h.fields.read(cx));
-    let t = &f.tab;
-    let body = match t.sub.as_str() { "viewer" => Body::Run(h.run.clone()), "editor" => Body::Edit(h.edit.clone()), "error" => Body::Error(t.sub_error.clone()), _ => Body::Page };
-    let page = Page { view: t.view.clone(), narrow: parts::bounds_of(p, "fx-tab").map(|b| b.size.width < T::FACTORIES_NARROW).unwrap_or(false), ..Default::default() };
-    let page = Page { failed: t.failed.clone(), tpl_failed: t.tpl_failed.clone(), ..page };
-    let page = match t.view.as_str() {
-        "runs" => Page { loading: t.runs_loading, runs: t.run_rows.clone(), ..page },
-        "cleanup" => Page { loading: t.clean_loading, leftovers: t.clean_rows.clone(), days: t.clean_days.clone(), ..page },
-        _ => Page { loading: t.lib_loading, cols: lib_cols(p), factories: t.factories.clone(), templates: t.templates.clone(), ..page },
-    };
+    let f = h.place.read(cx);
+    let body = match f.tab.sub.as_str() { "viewer" => Body::Run(h.run.clone()), "editor" => Body::Edit(h.edit.clone()), "error" => Body::Error(f.tab.sub_error.clone()), _ => Body::Page };
     let badge = f.badge.clone();
-    Part::set(&h.shown.page, page, cx);
+    if body == Body::Page && f.cur_tab == "factories" { home::publish(cx); }
     Part::set(&h.shown.badge, badge, cx);
     body
 }
 
 // ─── The tab ───
 
-pub(super) fn show_tab_view(cx: &mut App) {
-    let view = with(cx, |s| s.tab.view.clone());
-    match view.as_str() { "runs" => load_runs(cx), "cleanup" => cleanup::load_cleanup(cx), _ => load_library(cx) }
+/// The tab is on show (again): its lists are read.
+pub(super) fn show_tab_view(cx: &mut App) { load(cx); }
+
+/// A place in the screen, by today's names and those of the tabs of before.
+pub(super) fn set_view(v: &str, cx: &mut App) {
+    if v == "cleanup" { return cleanup::open(cx); }
+    cleanup::shut(cx);
+    let now = model::now_ms();
+    with(cx, |s| {
+        s.tab.view = if v == "runs" { "runs" } else { "library" }.into();
+        if v != "runs" { s.tab.run_factory.clear(); }
+        s.tab.renew(now);
+    });
+    load(cx);
 }
 
-pub(super) fn set_view(v: &str, cx: &mut App) {
-    with(cx, |s| { s.tab.view = v.to_string(); s.tab.failed.clear(); s.tab.tpl_failed.clear(); match v { "runs" => s.tab.runs_loading = true, "cleanup" => s.tab.clean_loading = true, _ => s.tab.lib_loading = true } });
-    show_tab_view(cx);
+/// All runs, of one factory (the editor's "Runs").
+#[allow(dead_code)] // The new editor's bar (cloud job AB) is the first to call it.
+pub(super) fn runs_of(factory: &str, cx: &mut App) {
+    let id = factory.to_string();
+    editor::leave(cx, move |cx| {
+        with(cx, |s| { (s.tab.sel, s.tab.run_factory, s.tab.run_filter) = (id.clone(), id, "all".into()); s.tab.view = "runs".into(); });
+        close_sub(cx);
+        publish(cx);
+    });
 }
 
 /// Open the editor or a run's graph in the tab (openSub()), once the factory
@@ -98,7 +145,8 @@ pub(super) fn show_editor(id: &str, cx: &mut App) { with(cx, |s| { s.tab.sub = "
 
 /// closeSub() and show(current). (The editor is left through `editor::leave`.)
 pub(crate) fn close_sub(cx: &mut App) {
-    let was = with(cx, |s| { let w = s.tab.sub.clone(); s.tab.sub.clear(); s.tab.sub_id.clear(); w });
+    let now = model::now_ms();
+    let was = with(cx, |s| { s.tab.renew(now); let w = s.tab.sub.clone(); s.tab.sub.clear(); s.tab.sub_id.clear(); w });
     if was == "viewer" { run::close(cx); }
     if was == "editor" { editor::reset_quiet(cx); }
     show_tab_view(cx);
@@ -108,10 +156,10 @@ pub(crate) fn close_sub(cx: &mut App) {
 pub(crate) fn open_run_in_tab(id: &str, cx: &mut App) {
     crate::util::show_tab(cx, "factories");
     let id = id.to_string();
-    editor::leave(cx, move |cx| { with(cx, |s| s.tab.view = "runs".into()); open_sub("viewer", &id, cx); });
+    editor::leave(cx, move |cx| open_sub("viewer", &id, cx));
 }
 
-// ─── Reading a list ───
+// ─── Reading the lists ───
 
 /// A read's answer among others in one call: one that failed says why in it,
 /// a sign-in that ended ends the call.
@@ -119,55 +167,258 @@ pub(super) fn part(r: ApiResult) -> ApiResult { match r { Err(ApiError::SignedOu
 
 /// The list `k` of an answer; or why there is none (not the same as an empty one).
 pub(super) fn list_in(v: &Value, k: &str) -> Result<Vec<Value>, String> {
-    match v.get(k).and_then(|x| x.as_array()) { Some(l) => Ok(l.clone()), None => Err(parts::err_text(v, "the server did not answer")) }
+    match v.get(k).and_then(|x| x.as_array()) {
+        Some(l) => Ok(l.clone()),
+        None => { let e = s(v, "error"); Err(if e.is_empty() { "the server did not answer".into() } else { e }) }
+    }
 }
 
-/// The page on show reads its lists: one request out, asked again meanwhile
-/// it reads once more after. `put` puts the answer in.
-pub(super) fn read_page(cx: &mut App, work: impl FnOnce(&Api) -> ApiResult + Send + 'static, put: impl FnOnce(&Value, &mut App) + 'static) {
+/// The factories, the runs and the triggers of every project, and the
+/// templates once: one read out, asked again meanwhile it reads once more after.
+pub(super) fn load(cx: &mut App) {
     if crundi_shell::api(cx).is_none() { return; }
-    let gn = with(cx, |s| { let t = &mut s.tab; if t.out.as_ref() == Some(&t.view) { t.again = true; return None; } t.gn += 1; t.out = Some(t.view.clone()); t.again = false; Some(t.gn) });
+    let gn = with(cx, |s| { let t = &mut s.tab; if t.out { t.again = true; return None; } t.gn += 1; t.out = true; t.again = false; Some(t.gn) });
     let Some(gn) = gn else { return };
-    crundi_shell::call(cx, work, move |r, cx| {
+    let templates = store::handles(cx).lists.read(cx).templates.is_empty();
+    crundi_shell::call(cx, move |api| read(api, templates), move |r, cx| {
         if with(cx, |s| s.tab.gn != gn) { return; }
-        let again = with(cx, |s| { s.tab.out = None; std::mem::take(&mut s.tab.again) });
+        let again = with(cx, |s| { s.tab.out = false; std::mem::take(&mut s.tab.again) });
         put(&r.unwrap_or_else(|e| json!({ "error": e })), cx);
         publish(cx);
-        if again { show_tab_view(cx); }
+        if again { load(cx); }
     });
 }
 
-fn load_library(cx: &mut App) {
-    read_page(cx, |api| Ok(json!({ "f": part(api.get("/api/factories"))?, "t": part(api.get("/api/factory-templates"))? })), |v, cx| {
-        let (list, tpls) = (list_in(&v["f"], "factories"), list_in(&v["t"], "templates"));
-        // What did not come leaves what is shown as it is.
-        let have = store::handles(cx).lists.update(cx, |l, _| {
-            let failed = match list { Ok(x) => { store::put_list(&mut l.factories, x); None } Err(e) => l.factories.is_none().then_some(e) };
-            let tpl_failed = match tpls { Ok(x) => { l.templates.put(x); None } Err(e) => l.templates.is_empty().then_some(e) };
-            (failed.unwrap_or_default(), tpl_failed.unwrap_or_default())
-        });
-        with(cx, |s| { (s.tab.failed, s.tab.tpl_failed) = have; s.tab.lib_loading = false; });
-        render_library(cx);
-    });
+fn read(api: &Api, templates: bool) -> ApiResult {
+    Ok(json!({
+        "f": part(api.get("/api/factories"))?, "r": part(api.get("/api/factory-runs"))?, "t": part(api.get("/api/factory-triggers"))?,
+        "p": if templates { part(api.get("/api/factory-templates"))? } else { Value::Null },
+    }))
 }
 
-fn render_library(cx: &mut App) {
-    let busy = with(cx, |s| s.tab.busy_tpl.clone());
-    let (list, tpls) = { let l = store::handles(cx).lists; let l = l.read(cx); (l.factories.clone(), l.templates.clone()) };
-    let list = list.unwrap_or_default();
+/// An answer. What did not come leaves what is shown as it is; why is told
+/// where there is nothing yet. An equal list is no news to anybody.
+pub(super) fn put(v: &Value, cx: &mut App) {
+    let of = |k: &str, name: &str| match v.get(k) { Some(x) => list_in(x, name), None => list_in(v, name) };
+    let (f, r, t) = (of("f", "factories"), of("r", "runs"), of("t", "triggers"));
     let now = model::now_ms();
-    let cards: Vec<Card> = list.iter().map(|f| Card {
-        id: s(f, "id"), name: s(f, "name"), runnable: b(f, "runnable"),
-        chip: if b(f, "runnable") { "Ready".to_string() } else { format!("Draft · {} to fix", n(f, "errorCount") as i64) },
-        desc: { let d = s(f, "description"); if d.is_empty() { "No description.".into() } else { d } },
-        meta: model::factory_meta(f, now),
-    }).collect();
-    let tcards: Vec<Tpl> = tpls.iter().map(|t| Tpl {
-        id: s(t, "id"), name: s(t, "name"), good_for: s(t, "goodFor"), description: s(t, "description"),
-        team: arr(t, "team").iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(", "), busy: busy == s(t, "id"),
-    }).collect();
-    with(cx, |s| { s.tab.factories.put(cards); s.tab.templates.put(tcards); s.tab.lib_loading = false; });
+    let h = store::handles(cx);
+    if with(cx, |s| s.tab.day != day_of(now)) { with(cx, |s| s.tab.renew(now)); }
+    let take = |k: char, list: Result<Vec<Value>, String>, cx: &mut App| -> String {
+        let had = { let l = h.lists.read(cx); match k { 'f' => l.factories.clone(), 'r' => l.runs.clone(), _ => l.triggers.clone() } };
+        match list {
+            Err(e) => if had.is_none() { e } else { String::new() },
+            Ok(is) => {
+                with(cx, |s| s.tab.news(k, had.as_deref().map_or(&[], |v| v.as_slice()), &is, now));
+                h.lists.update(cx, |l, _| store::put_list(match k { 'f' => &mut l.factories, 'r' => &mut l.runs, _ => &mut l.triggers }, is));
+                String::new()
+            }
+        }
+    };
+    let failed = Failed { factories: take('f', f, cx), runs: take('r', r, cx), triggers: take('t', t, cx) };
+    if let Ok(p) = v.get("p").map_or(Err(String::new()), |p| list_in(p, "templates")) { h.lists.update(cx, |l, _| l.templates.put(p)); }
+    with(cx, |s| { s.tab.failed = failed; s.tab.loaded = true; });
+    start::lists_came(cx);
 }
+
+// ─── What is done to a factory ───
+
+/// The factories' own route.
+const AT: &str = "/api/factories";
+
+/// Named, made and opened: a factory with a Director and nothing else.
+fn new_factory(cx: &mut App) {
+    store::window(cx, |window, cx| {
+        let f = w::Form { title: "Name the new factory".into(), fields: vec![w::FormField::new("name", "Name", "New factory")], ok: "Create".into(), ..Default::default() };
+        w::form(window, cx, f, |vals, reply, _, cx| {
+            let name = vals.into_iter().next().map(|v| v.1.trim().to_string()).filter(|v| !v.is_empty()).unwrap_or_else(|| "New factory".into());
+            // Refused, the name stays as typed.
+            send(cx, AT, json!({ "action": "create", "name": name }), move |r, cx| match r {
+                store::Said::No(why, _) => reply.refused(if why.is_empty() { "Could not create it".into() } else { why }, Some("name"), cx),
+                r => {
+                    let made = did(r, "", cx);
+                    store::window(cx, move |window, cx| { reply.done(window, cx); if let Some(v) = made { open_sub("editor", &s(&v["factory"], "id"), cx); } });
+                }
+            });
+        }, |_, _, _| {});
+    });
+}
+
+fn import_factory(cx: &mut App) {
+    crundi_shell::run(cx, || crundi_core::driver::take_pick().or_else(|| rfd::FileDialog::new().add_filter("Factory", &["json"]).pick_file()).map(|p| std::fs::read_to_string(p).map_err(|e| e.to_string())), |text, cx| {
+        let text = match text { Some(Ok(t)) => t, Some(Err(e)) => return toast(cx, &e, w::Toast::Error), None => return };
+        send_or(cx, AT, json!({ "action": "import", "data": text }), "Could not import it", |r, cx| { toast(cx, &imported(&r), w::Toast::Success); load(cx); });
+    });
+}
+/// What came in, and what is left to fix in it.
+fn imported(r: &Value) -> String {
+    let k = arr(&r["validation"], "errors").len();
+    format!("Imported \"{}\"{}", s(&r["factory"], "name"), if b(&r["validation"], "ok") { String::new() } else { format!(". It is a draft: open it to fix {k} problem{}.", if k == 1 { "" } else { "s" }) })
+}
+
+fn name_of(cx: &mut App, id: &str) -> String { store::handles(cx).lists.read(cx).factory(id).map(|f| s(f, "name")).unwrap_or_default() }
+
+/// Before something is done with what the server has of a factory: what the
+/// editor holds of it is saved first. It could not be: `not` ("Not exported")
+/// and why.
+pub(super) fn saved_first(id: &str, not: &'static str, cx: &mut App, go: impl FnOnce(&mut App) + 'static) {
+    let open = with(cx, |s| s.tab.sub == "editor" && s.tab.sub_id == id);
+    if !open || !editor::unsaved(cx) { return go(cx); }
+    editor::save(cx, move |saved, cx| {
+        if saved { return go(cx); }
+        // (Its own words for what is not saved, and why.)
+        let words = match editor::left_words(false, cx) { Some(why) => format!("{not}: {why}"), None => not.to_string() };
+        toast(cx, &words, w::Toast::Error);
+    });
+}
+
+fn export_factory(id: &str, cx: &mut App) {
+    let id = id.to_string();
+    saved_first(&id.clone(), "Not exported", cx, move |cx| {
+        let name = name_of(cx, &id);
+        crundi_shell::call(cx, move |api| api.get(&format!("/api/factories/export?id={}", crate::util::enc(&id))), move |r, cx| {
+            let r = match r { Ok(r) if b(&r, "ok") => r, Ok(r) => return toast(cx, &Some(s(&r, "error")).filter(|e| !e.is_empty()).unwrap_or_else(|| "Could not export it".into()), w::Toast::Error), Err(e) => return toast(cx, &e, w::Toast::Error) };
+            let text = serde_json::to_string_pretty(&r["data"]).unwrap_or_default();
+            let file = model::export_name(&if name.is_empty() { s(&r["data"]["factory"], "name") } else { name });
+            crundi_shell::run(cx, move || {
+                let path = crundi_core::driver::take_pick().or_else(|| rfd::FileDialog::new().set_title(format!("Save {file}")).set_file_name(&file).save_file());
+                path.map(|p| std::fs::write(&p, text).map(|_| p.display().to_string()).map_err(|e| e.to_string()))
+            }, |res, cx| match res { Some(Ok(p)) => toast(cx, &format!("Saved {p}"), w::Toast::Success), Some(Err(e)) => toast(cx, &format!("Not exported: {e}"), w::Toast::Error), None => {} });
+        });
+    });
+}
+
+/// A copy, chosen in the list; from the editor or New factory it is opened.
+fn duplicate(id: &str, open: bool, cx: &mut App) {
+    let id = id.to_string();
+    saved_first(&id.clone(), "Not copied", cx, move |cx| {
+        send_or(cx, AT, json!({ "action": "duplicate", "id": id }), "Could not copy it", move |r, cx| {
+            let new = s(&r["factory"], "id");
+            if open || with(cx, |s| s.tab.sub == "editor") { return open_sub("editor", &new, cx); }
+            with(cx, |s| s.tab.sel = new);
+            load(cx);
+        });
+    });
+}
+
+fn delete_factory(id: &str, cx: &mut App) {
+    let (id, title) = (id.to_string(), format!("Delete \"{}\"?", name_of(cx, id)));
+    ask(cx, title, "Runs that already started keep their own copy", "Delete", true, move |reply, cx| {
+        send(cx, AT, json!({ "action": "delete", "id": id }), move |r, cx| {
+            answered(reply, r, "Could not delete it", cx, |_, cx| { with(cx, |s| s.tab.sel.clear()); load(cx); });
+        });
+    });
+}
+
+/// A question with one yes, red where something is lost. Refused, it stays and says why.
+pub(super) fn ask(cx: &mut App, title: String, body: impl Into<SharedString>, yes: &'static str, danger: bool, go: impl Fn(w::FormReply, &mut App) + 'static) {
+    let f = w::Form { title: title.into(), intro: body.into(), ok: yes.into(), danger, ..Default::default() };
+    store::window(cx, move |window, cx| w::form(window, cx, f, move |_, reply, _, cx| go(reply, cx), |_, _, _| {}));
+}
+/// The answer to what an `ask` did.
+pub(super) fn answered(reply: w::FormReply, r: store::Said, or: &str, cx: &mut App, then: impl FnOnce(Value, &mut App) + 'static) {
+    if let store::Said::No(why, _) = r { return reply.refused(if why.is_empty() { or.to_string() } else { why }, None, cx); }
+    let v = did(r, or, cx);
+    store::window(cx, move |window, cx| { reply.done(window, cx); if let Some(v) = v { then(v, cx); } });
+}
+
+fn use_template(id: &str, cx: &mut App) {
+    if with(cx, |st| !std::mem::replace(&mut st.tab.busy_tpl, id.to_string()).is_empty()) { return; }
+    let name = store::handles(cx).lists.read(cx).template(id).map(|t| s(t, "name")).unwrap_or_default();
+    send(cx, AT, json!({ "action": "fromTemplate", "templateId": id }), move |r, cx| {
+        with(cx, |s| s.tab.busy_tpl.clear());
+        let Some(r) = did(r, "Could not copy it", cx) else { return };
+        toast(cx, &format!("\"{name}\" is in your factories now. Change it however you like."), w::Toast::Success);
+        open_sub("editor", &s(&r["factory"], "id"), cx);
+    });
+}
+
+fn plural(k: usize, one: &str, many: &str) -> String { super::words::plural(k as u64, one, many) }
+
+/// New factory's menu: Blank, From a template…, A copy of….
+fn new_menu(place: w::Placement, keyboard: bool, cx: &mut App) {
+    let l = store::handles(cx).lists.read(cx);
+    let (list, tpls) = (l.factories.clone().unwrap_or_default(), l.templates.clone());
+    let some = |r: w::MenuRow, title: &str, rows: Vec<w::MenuRow>, why: &str, desc: String| if rows.is_empty() { r.unavailable(why.to_string()) } else { r.desc(desc).more([w::MenuRow::title(title.to_string())].into_iter().chain(rows).collect()) };
+    let rows = vec![
+        w::MenuRow::title("New factory"),
+        w::MenuRow::item("blank", "Blank").icon(IconName::Plus).desc("A Director and nothing else yet"),
+        some(w::MenuRow::item("tpls", "From a template…").icon(IconName::Copy), "From a template", tpls.iter().map(|t| w::MenuRow::item(format!("tpl:{}", s(t, "id")), s(t, "name")).desc(s(t, "goodFor"))).collect(), "None on this server", plural(tpls.len(), "template", "templates")),
+        some(w::MenuRow::item("copies", "A copy of…").icon(IconName::Copy), "A copy of", list.iter().map(|f| w::MenuRow::item(format!("copy:{}", s(f, "id")), s(f, "name")).desc(super::words::people_words(f))).collect(), "No factories yet", format!("One of your {}", plural(list.len(), "factory", "factories"))),
+    ];
+    w::open_menu(cx, place, rows, w::MenuOpts { keyboard, opener: Some("fac-new".into()), ..Default::default() }, |id, _, cx| cx.defer(move |cx| match id.split_once(':') {
+        Some(("tpl", x)) => act("use-template", x, "", cx),
+        Some(("copy", x)) => act("copy", x, "open", cx),
+        _ => act("new", "", "", cx),
+    }));
+}
+
+// ─── What a button does ───
+
+pub(super) fn on_act(a: &str, x: &str, y: &str, cx: &mut App) -> bool {
+    match a {
+        "view" => set_view(x, cx),
+        "new" => new_factory(cx),
+        "import" => import_factory(cx),
+        "edit" => open_sub("editor", x, cx),
+        "copy" => duplicate(x, y == "open", cx),
+        "export" => export_factory(x, cx),
+        "delete" => delete_factory(x, cx),
+        "use-template" => use_template(x, cx),
+        "open-run" => open_run_in_tab(x, cx),
+        "sub-back" => close_sub(cx),
+        "retry" => load(cx),
+        // The chosen factory opens in its place; again, it closes.
+        "pick" => with(cx, |s| s.tab.sel = if s.tab.sel == x { String::new() } else { x.into() }),
+        "filter" => with(cx, |s| s.tab.filter = x.into()),
+        "sort" => { let on = x == "name"; if with(cx, |s| std::mem::replace(&mut s.tab.by_name, on) != on) { prefs::set(SORT, if on { "name" } else { "run" }); } }
+        "fold" => {
+            let kept = with(cx, |s| { let on = !s.tab.folded(x, false); s.tab.open.insert(x.into(), json!(on)); Value::Object(s.tab.open.clone()).to_string() });
+            prefs::set(OPEN, &kept);
+        }
+        "runs-of" => with(cx, |s| s.tab.run_factory = x.into()),
+        "run-filter" => with(cx, |s| s.tab.run_filter = x.into()),
+        // A trigger from the list: its own project's, or a new one for the project on show.
+        "list-trigger" => { let p = { let l = store::handles(cx).lists.read(cx); l.triggers.iter().flat_map(|t| t.iter()).find(|t| s(t, "id") == x).map(|t| s(t, "project")) }; let p = p.unwrap_or_else(|| crundi_shell::project(cx)); triggers::open(&p, x, cx); }
+        _ => return false,
+    }
+    true
+}
+
+// ─── The driver ───
+
+/// The driver's "factories-<name>" actions of the tab's page.
+pub(super) fn test_ui(name: &str, _: &[String], _: &mut Window, cx: &mut App) -> Option<Value> {
+    match name {
+        "badge" => Some(json!({ "ok": true, "badge": with(cx, |s| s.badge.clone()) })),
+        _ => None,
+    }
+}
+
+/// The page's part of the area's state. (Cleanup, open over it, is a view of its own by its old name.)
+pub(super) fn state(out: &mut Value, cx: &mut App) {
+    let clean = cleanup::is_open(cx);
+    let l = store::handles(cx).lists.read(cx);
+    let (facs, tpls, runs, trigs) = (l.factories.clone().unwrap_or_default(), l.templates.clone(), l.runs.clone(), l.triggers.clone().unwrap_or_default());
+    let now = model::now_ms();
+    with(cx, |f| {
+        let t = &f.tab;
+        (out["view"], out["sub"], out["subError"], out["badge"]) = (json!(if clean { "cleanup" } else { &t.view }), json!(t.sub), json!(t.sub_error), json!(f.badge));
+        let all = runs.as_deref().map_or(&[][..], |r| r.as_slice());
+        let shown = rows::sorted(&facs, all, &t.filter, t.by_name);
+        out["library"] = json!({
+            "loading": !t.loaded, "empty": facs.is_empty(), "failed": t.failed.factories, "chosen": t.sel, "filter": t.filter, "sort": if t.by_name { "name" } else { "run" }, "three": t.size.three,
+            "factories": shown.iter().map(|v| { let c = rows::saved(v, runs.as_deref().map(|r| r.as_slice()), s(v, "id") == t.sel, t.at('f', &s(v, "id"), now));
+                json!({ "id": c.id, "name": c.name, "runnable": c.ready, "chip": if c.ready { "Ready".to_string() } else { format!("Draft · {} to fix", c.to_fix) }, "desc": c.desc, "meta": c.sub, "open": c.open, "end": format!("{}{}", c.end.text, c.end.mono), "departments": c.departments, "run": c.run.map(|r| r.0) }) }).collect::<Vec<_>>(),
+            "templates": tpls.iter().map(|t| json!({ "id": s(t, "id"), "name": s(t, "name"), "team": arr(t, "team") })).collect::<Vec<_>>(), "templatesOpen": t.folded("templates", false),
+        });
+        let line = |r: &Value| { let x = rows::run(r, true, false, t.at('r', &s(r, "id"), now)); json!({ "id": x.id, "name": x.name, "project": x.project, "chip": super::words::status_word(r), "tone": x.tone, "dot": x.dot, "task": x.task, "line": x.line, "short": x.short, "meta": format!("{} · {}{}", x.at, x.took, if x.cost.is_empty() { String::new() } else { format!(" · {}", x.cost) }) }) };
+        out["runs"] = json!({ "loading": !t.loaded, "failed": t.failed.runs, "filter": t.run_filter, "factory": t.run_factory, "items": all.iter().map(line).collect::<Vec<_>>() });
+        out["triggers"] = json!({ "loading": !t.loaded, "failed": t.failed.triggers, "items": trigs.iter().map(|v| { let x = home::trigger_of(v, &facs, t.at('t', &s(v, "id"), now)); json!({ "id": x.id, "name": x.name, "sub": x.sub, "end": format!("{}{}", x.end.text, x.end.mono), "on": x.on }) }).collect::<Vec<_>>() });
+    });
+}
+
+// ─── Today's panel (cloud job AC draws its own; these go with it) ───
 
 pub(crate) fn run_row(r: &Value, now: f64, earlier: bool) -> RunRow {
     let (chip, cls) = model::status_chip(r);
@@ -175,169 +426,6 @@ pub(crate) fn run_row(r: &Value, now: f64, earlier: bool) -> RunRow {
         id: s(r, "id"), name: s(r, "factoryName"), project: s(r, "project"), chip, tone: model::chip_tone(&cls).to_string(),
         task: s(r, "task"), meta: if earlier { model::earlier_meta(r, now) } else { model::run_meta(r, now) }, ..Default::default()
     }
-}
-
-fn load_runs(cx: &mut App) {
-    read_page(cx, |api| api.get("/api/factory-runs"), |j, cx| {
-        let runs = list_in(j, "runs");
-        let now = model::now_ms();
-        let rows = runs.as_ref().ok().map(|l| l.iter().map(|r| run_row(r, now, false)).collect::<Vec<RunRow>>());
-        let failed = store::handles(cx).lists.update(cx, |l, _| match runs { Ok(x) => { store::put_list(&mut l.runs, x); None } Err(e) => l.runs.is_none().then_some(e) });
-        with(cx, |s| { if let Some(rows) = rows { s.tab.run_rows.put(rows); } s.tab.failed = failed.unwrap_or_default(); s.tab.runs_loading = false; });
-    });
-}
-
-// ─── The library's actions ───
-
-fn new_factory(cx: &mut App) {
-    parts::prompt(cx, "New factory", "Name the new factory", "New factory", "Create", |name, cx| {
-        let Some(name) = name else { return };
-        let name = if name.trim().is_empty() { "New factory".to_string() } else { name };
-        post(cx, "/api/factories", json!({ "action": "create", "name": name }), |r, cx| {
-            if !b(&r, "ok") { parts::toast_error(cx, &parts::err_text(&r, "Could not create it.")); return; }
-            open_sub("editor", &s(&r["factory"], "id"), cx);
-        });
-    });
-}
-
-fn import_factory(cx: &mut App) {
-    crundi_shell::run(cx, || crundi_core::driver::take_pick().or_else(|| rfd::FileDialog::new().add_filter("Factory", &["json"]).pick_file()).and_then(|p| std::fs::read_to_string(p).ok()), |text, cx| {
-        let Some(text) = text else { return };
-        post(cx, "/api/factories", json!({ "action": "import", "data": text }), |r, cx| {
-            if !b(&r, "ok") { parts::toast_error(cx, &parts::err_text(&r, "Could not import it.")); return; }
-            parts::toast_ok(cx, &model::import_toast(&r));
-            load_library(cx);
-        });
-    });
-}
-
-fn name_of(cx: &mut App, id: &str) -> String {
-    store::handles(cx).lists.read(cx).factory(id).map(|f| s(f, "name")).unwrap_or_default()
-}
-
-fn export_factory(id: &str, cx: &mut App) {
-    let name = name_of(cx, id);
-    get(cx, format!("/api/factories/export?id={}", parts::enc(id)), move |r, cx| {
-        if !b(&r, "ok") { parts::toast_error(cx, &parts::err_text(&r, "Could not export it.")); return; }
-        let text = serde_json::to_string_pretty(&r["data"]).unwrap_or_default();
-        let file = model::export_name(&name);
-        crundi_shell::run(cx, move || {
-            let path = crundi_core::driver::take_pick().or_else(|| rfd::FileDialog::new().set_title(format!("Save {file}")).set_file_name(&file).save_file());
-            path.map(|p| std::fs::write(&p, text).map(|_| p.display().to_string()).map_err(|e| e.to_string()))
-        }, |res, cx| match res { Some(Ok(p)) => parts::toast_ok(cx, &format!("Saved {p}")), Some(Err(e)) => parts::toast_error(cx, &e), None => {} });
-    });
-}
-
-fn delete_factory(id: &str, cx: &mut App) {
-    let name = name_of(cx, id);
-    let id = id.to_string();
-    let msg = format!("Delete \"{name}\"? Runs that already started keep their own copy.");
-    parts::confirm(cx, "Delete factory", &msg, "Delete", true, move |ok, cx| {
-        if !ok { return; }
-        post(cx, "/api/factories", json!({ "action": "delete", "id": id }), |r, cx| { if !b(&r, "ok") { parts::toast_error(cx, &parts::err_text(&r, "That did not work.")); } load_library(cx); });
-    });
-}
-
-fn use_template(id: &str, cx: &mut App) {
-    with(cx, |st| st.tab.busy_tpl = id.to_string());
-    let name = store::handles(cx).lists.read(cx).template(id).map(|t| s(t, "name")).unwrap_or_default();
-    render_library(cx);
-    post(cx, "/api/factories", json!({ "action": "fromTemplate", "templateId": id }), move |r, cx| {
-        with(cx, |s| s.tab.busy_tpl.clear());
-        render_library(cx);
-        if !b(&r, "ok") { parts::toast_error(cx, &parts::err_text(&r, "Could not copy it.")); return; }
-        parts::toast_ok(cx, &format!("\"{name}\" is in your factories now. Change it however you like."));
-        open_sub("editor", &s(&r["factory"], "id"), cx);
-    });
-}
-
-// ─── What a button does ───
-
-pub(super) fn on_act(a: &str, x: &str, _: &str, cx: &mut App) -> bool {
-    match a {
-        "view" => set_view(x, cx),
-        "new" => new_factory(cx),
-        "import" => import_factory(cx),
-        "edit" => open_sub("editor", x, cx),
-        "copy" => post(cx, "/api/factories", json!({ "action": "duplicate", "id": x }), |r, cx| { if !b(&r, "ok") { parts::toast_error(cx, &parts::err_text(&r, "That did not work.")); } load_library(cx); }),
-        "export" => export_factory(x, cx),
-        "delete" => delete_factory(x, cx),
-        "use-template" => use_template(x, cx),
-        "open-run" => open_run_in_tab(x, cx),
-        "sub-back" => close_sub(cx),
-        "retry" => show_tab_view(cx),
-        _ => return false,
-    }
-    true
-}
-
-// ─── Drawing ───
-
-/// The tab's page, placed by the area's `Screen` (layout: its one leaf).
-pub struct ListView(Entity<Leaf<Page>>);
-impl ListView {
-    pub fn new(cx: &mut App) -> Entity<ListView> {
-        let h = store::handles(cx);
-        let page = Leaf::new("factories", &h.shown.page, &h.fields, tab_page, cx);
-        cx.new(|_| ListView(page))
-    }
-}
-impl Render for ListView {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement { div().size_full().child(Leaf::full(&self.0)) }
-}
-
-fn lib_cols(p: &parts::P) -> usize {
-    let w = parts::bounds_of(p, "fx-lib").map(|b| f32::from(b.size.width)).unwrap_or(900.0);
-    let (gap, min) = (f32::from(T::SP_12), f32::from(T::FACTORIES_CARD_MIN));
-    (((w + gap) / (min + gap)).floor() as usize).max(1)
-}
-
-fn grid(cols: usize, cells: Vec<AnyElement>) -> Div {
-    let mut out = div().flex().flex_col().gap(T::SP_12).w_full();
-    let mut cells = cells.into_iter().peekable();
-    while cells.peek().is_some() {
-        let mut row = div().flex().gap(T::SP_12).w_full();
-        for i in 0..cols {
-            let c = cells.next();
-            row = row.child(div().flex().flex_col().flex_1().min_w_0().when_some(c, |d, c| d.child(c)));
-            let _ = i;
-        }
-        out = out.child(row);
-    }
-    out
-}
-
-fn factory_card(i: usize, f: &Card) -> AnyElement {
-    let id = f.id.clone();
-    let a = |what: &'static str, id: String| move |_: &ClickEvent, _: &mut Window, cx: &mut App| act(what, &id, "", cx);
-    w::card().flex_1().min_w_0().overflow_hidden().px(T::SP_16).py(T::SP_12).gap(T::SP_8)
-        .child(div().flex().items_center().gap(T::SP_8)
-            .child(div().flex_1().min_w_0().truncate().text_size(T::TEXT_14).font_weight(T::W_SEMIBOLD).child(f.name.clone()))
-            .child(w::tag(f.chip.clone(), if f.runnable { "ok" } else { "warn" })))
-        .child(div().text_size(T::TEXT_12).text_color(T::text_secondary()).line_clamp(2).text_ellipsis().child(f.desc.clone()))
-        .child(div().text_size(T::TEXT_11).text_color(T::text_muted()).truncate().child(f.meta.clone()))
-        .child(div().flex_1())
-        .child(div().flex().flex_wrap().gap(T::SP_6)
-            .child(btn(("fx-edit", i), "Edit", Some(IconName::Pencil), "primary", true, false).on_click(a("edit", id.clone())))
-            .child(btn(("fx-start", i), "Start", Some(IconName::Play), "", f.runnable, false).when(!f.runnable, |b| b.tooltip("Fix it in the editor first")).on_click(a("start-one", id.clone())))
-            .child(btn(("fx-copy", i), "Copy", Some(IconName::Copy), "ghost", true, false).on_click(a("copy", id.clone())))
-            .child(btn(("fx-export", i), "Export", Some(IconName::Download), "ghost", true, false).on_click(a("export", id.clone())))
-            .child(btn(("fx-delete", i), "Delete", Some(IconName::Trash), "ghost-danger", true, false).on_click(a("delete", id))))
-        .into_any_element()
-}
-
-fn template_card(i: usize, t: &Tpl) -> AnyElement {
-    let id = t.id.clone();
-    w::card().flex_1().min_w_0().overflow_hidden().px(T::SP_16).py(T::SP_12).gap(T::SP_8)
-        .child(div().flex().items_center().gap(T::SP_8)
-            .child(div().flex_1().min_w_0().truncate().text_size(T::TEXT_14).font_weight(T::W_SEMIBOLD).child(t.name.clone()))
-            .child(w::tag("Template", "")))
-        .child(div().text_size(T::TEXT_12).text_color(T::text_secondary()).line_clamp(3).text_ellipsis().child(t.good_for.clone()))
-        .child(div().text_size(T::TEXT_11).text_color(T::text_muted()).child(t.description.clone()))
-        .child(div().text_size(T::TEXT_11).text_color(T::text_muted()).child(format!("Team: Manager, {}", t.team)))
-        .child(div().flex_1())
-        .child(div().child(btn(("fx-use", i), "Use this", Some(IconName::Copy), "primary", !t.busy, false).on_click(move |_, _, cx| act("use-template", &id, "", cx))))
-        .into_any_element()
 }
 
 /// A run row (.fx-run): name (and project), status chip, task, meta; a trigger row too.
@@ -364,80 +452,5 @@ pub(super) fn did_not_load(id: &'static str, what: &str, why: &str, again: &'sta
     div().w_full().child(w::error_state(id, format!("Could not load the {what}: {why}"), move |_, _, cx| act(again, "", "", cx))).into_any_element()
 }
 
-fn tab_page(u: &Page, p: &mut parts::P, window: &mut Window, cx: &mut Context<parts::P>) -> AnyElement {
-    let (view, narrow, loading) = (u.view.as_str(), u.narrow, u.loading);
-    let pad = if narrow { T::SP_10 } else { T::SP_16 };
-    let seg_on = match view { "runs" => 1, "cleanup" => 2, _ => 0 };
-    let head = div().flex().flex_none().items_center().gap(T::SP_8).px(pad).py(T::SP_10).border_b_1().border_color(T::border())
-        .child(div().text_size(T::TEXT_15).font_weight(T::W_SEMIBOLD).child("Factories"))
-        .child(w::segmented("fx-seg", &["Library", "Runs", "Cleanup"], seg_on, |i, _, cx| act("view", match i { 1 => "runs", 2 => "cleanup", _ => "library" }, "", cx)))
-        .child(div().flex_1())
-        .when(view == "library", |d| d
-            .child(btn("fx-start-one", "Start one", Some(IconName::Play), "", true, narrow).on_click(|_, _, cx| act("start-one", "", "", cx)))
-            .child(btn("fx-import", "Import", Some(IconName::Upload), "ghost", true, narrow).on_click(|_, _, cx| act("import", "", "", cx)))
-            .child(btn("fx-new", "New factory", Some(IconName::Plus), "primary", true, narrow).on_click(|_, _, cx| act("new", "", "", cx))));
-    let mut body = div().id("fx-body").relative().flex().flex_col().flex_1().min_h_0().overflow_y_scroll().p(pad).gap(T::SP_12);
-    if !u.failed.is_empty() {
-        let what = match view { "runs" => "runs", "cleanup" => "leftovers", _ => "factories" };
-        body = body.child(did_not_load("fx-failed", what, &u.failed, "retry"));
-    }
-    match view {
-        // (Nothing to say of a list nobody knows.)
-        "runs" | "cleanup" if !u.failed.is_empty() => {}
-        "runs" => {
-            let rows = &u.runs;
-            body = body.gap(T::SP_8);
-            if !loading && rows.is_empty() { body = body.child(note("note", "No runs yet. Start a factory from the Library, or from a project's Factory panel.")); }
-            for (i, r) in rows.iter().enumerate() { let id = r.id.clone(); body = body.child(run_row_view(("fx-run", i), r, true, move |cx| act("open-run", &id, "", cx))); }
-        }
-        "cleanup" => {
-            if loading { body = body.child(note("note", "Looking for leftovers…")); } else { body = body.gap(T::SP_10).child(cleanup::cleanup_body(u, p, window, cx)); }
-        }
-        _ => {
-            let (cards, tpls, cols) = (&u.factories, &u.templates, u.cols);
-            body = body.child(div().relative().w_full().h(px(1.)).child(parts::probe(cx.entity(), "fx-lib", |_, _| {})));
-            if loading { body = body.child(note("note", "Loading…")); }
-            if !loading && cards.is_empty() && u.failed.is_empty() {
-                body = body.child(note("note", "No factories of your own yet. A factory is a team: a Manager who owns the change request and employees with personas, wired together as a flow of steps and decisions. Start from one of the templates below, build your own with New factory, or ask any Claude chat to build one for you."));
-            }
-            body = body.child(grid(cols, cards.iter().enumerate().map(|(i, c)| factory_card(i, c)).collect()));
-            if !loading && !u.tpl_failed.is_empty() && u.failed.is_empty() { body = body.child(did_not_load("fx-tpl-failed", "templates", &u.tpl_failed, "retry")); }
-            if !loading && !tpls.is_empty() {
-                body = body.child(div().flex().flex_col().gap(T::SP_2).pt(T::SP_8)
-                    .child(div().text_size(T::TEXT_14).font_weight(T::W_BOLD).child("Templates"))
-                    .child(div().text_size(T::TEXT_12).text_color(T::text_secondary()).child("Modelled on how real teams work. Use one as it is, copy it and change it to fit how your team works, or build your own from scratch.")));
-                body = body.child(grid(cols, tpls.iter().enumerate().map(|(i, t)| template_card(i, t)).collect()));
-            }
-        }
-    }
-    div().relative().flex().flex_col().size_full().min_h_0()
-        .child(parts::probe(cx.entity(), "fx-tab", |_, _| {}))
-        .child(head).child(body).into_any_element()
-}
-
-// ─── The driver ───
-
-/// The driver's "factories-<name>" actions of the tab's page.
-pub(super) fn test_ui(name: &str, _: &[String], _: &mut Window, cx: &mut App) -> Option<Value> {
-    match name {
-        "badge" => Some(json!({ "ok": true, "badge": with(cx, |s| s.badge.clone()) })),
-        _ => None,
-    }
-}
-
 /// A run's or a trigger's row, as the driver reads it.
 pub(super) fn row_props(r: &RunRow) -> Value { json!({ "id": r.id, "name": r.name, "project": r.project, "chip": r.chip, "tone": r.tone, "task": r.task, "meta": r.meta, "off": r.off, "tags": [r.tag1, r.tag2] }) }
-
-/// The page's part of the area's state.
-pub(super) fn state(out: &mut Value, cx: &mut App) {
-    let cols = parts::pwith(cx, |p| lib_cols(p));
-    with(cx, |s| {
-        (out["view"], out["sub"], out["subError"], out["badge"]) = (json!(s.tab.view), json!(s.tab.sub), json!(s.tab.sub_error), json!(s.badge));
-        out["library"] = json!({
-            "loading": s.tab.lib_loading, "empty": s.tab.factories.is_empty(), "cols": cols, "failed": s.tab.failed, "templatesFailed": s.tab.tpl_failed,
-            "factories": s.tab.factories.iter().map(|c| json!({ "id": c.id, "name": c.name, "runnable": c.runnable, "chip": c.chip, "desc": c.desc, "meta": c.meta })).collect::<Vec<_>>(),
-            "templates": s.tab.templates.iter().map(|c| json!({ "id": c.id, "name": c.name, "team": c.team })).collect::<Vec<_>>(),
-        });
-        out["runs"] = json!({ "loading": s.tab.runs_loading, "items": s.tab.run_rows.iter().map(row_props).collect::<Vec<_>>() });
-    });
-}
