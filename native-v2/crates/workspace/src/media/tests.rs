@@ -195,10 +195,10 @@ fn files_dropped_and_one_tried_again(cx: &mut TestAppContext) {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// MD9: Enter on a tile opens the viewer among those on show; Right goes on,
-/// round the end; Esc closes it alone and the keys are back on the tiles.
+/// MD9: a tile opens the viewer among those on show, Next goes round the end,
+/// and closed, the view knows. (Its keys: viewer.rs.)
 #[gpui::test]
-fn the_viewer_and_the_keys_back(cx: &mut TestAppContext) {
+fn the_viewer_among_those_on_show(cx: &mut TestAppContext) {
     let (t, m, cx) = start(cx);
     t.srv.lock().unwrap().lists.insert("one".into(), vec![item("a.csv", "one"), item("b.csv", "one"), item("c.zip", "one")]);
     media(&t, cx);

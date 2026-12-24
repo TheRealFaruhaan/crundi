@@ -54,6 +54,8 @@ pub fn kind_icon(kind: &str) -> Ico { match kind { "video" => Ico::Film, "audio"
 
 /// The widest a tile gets with four across, as three then become four: a picture is made for it.
 const PIC_SIDE: Pixels = px(230.);
+/// A picture's corners, inside its square's line (a box cuts what is in it straight).
+const PIC_R: Pixels = px(7.);
 /// A strip's square and what is in it (`.md-strip__t`).
 pub const SQUARE: Pixels = px(56.);
 const SQUARE_ICON: Pixels = px(16.);
@@ -75,7 +77,7 @@ impl TileView {
             .on_click(move |_, _, cx| whose.open(&id, cx));
         let ext = ext_of(&self.it);
         w::tip(match self.face(SQUARE, window, cx) {
-            Some(p) => d.children(p.map(|p| img(p).size_full().object_fit(ObjectFit::Cover))),
+            Some(p) => d.children(p.map(|p| img(p).size_full().rounded(PIC_R).object_fit(ObjectFit::Cover))),
             None => d.child(div().flex().flex_col().items_center().gap(T::S_1).max_w_full().child(w::ico(kind_icon(&s(&self.it, "kind")), SQUARE_ICON))
                 .when(!ext.is_empty(), |d| d.child(div().max_w_full().truncate().font_family(T::MONO_DS).text_size(SQUARE_TX).line_height(relative(1.)).child(ext)))),
         }, name).into_any_element()
@@ -101,7 +103,7 @@ impl Render for TileView {
         let whose = self.whose.clone();
         let tile = w::tile("picture", name.clone(), sub).ring(self.ring).narrow(self.narrow).more(menu.button(window, cx)).on({ let id = id.clone(); w::act(move |_, cx| whose.open(&id, cx)) });
         let tile = match self.face(PIC_SIDE, window, cx) {
-            Some(Some(p)) => tile.picture(img(p).size_full().object_fit(ObjectFit::Cover)),
+            Some(Some(p)) => tile.picture(img(p).size_full().rounded(PIC_R).object_fit(ObjectFit::Cover)),
             // Its square is empty until it comes.
             Some(None) => tile,
             None => tile.face(kind_icon(&s(&self.it, "kind")), ext_of(&self.it)),
@@ -124,7 +126,7 @@ pub fn menu_of(it: &Value, view: &WeakEntity<MediaView>) -> w::RowMenu {
 }
 
 pub fn rows(it: &Value) -> Vec<w::MenuRow> {
-    let mut rows = vec![w::MenuRow::title(name_of(it)), w::MenuRow::item("download", "Download").icon(IconName::Download)];
+    let mut rows = vec![w::MenuRow::item("download", "Download").icon(IconName::Download)];
     if !s(it, "path").is_empty() { rows.push(w::MenuRow::item("copy", "Copy path").icon(IconName::Copy)); }
     if let Some(l) = link_of(it) { let r = w::MenuRow::item("go", l.go()).icon(l.menu_icon()); rows.push(if l.gone { w::cannot(r, l.text.clone()) } else { r }); }
     rows.push(w::MenuRow::item("delete", "Delete").icon(IconName::Trash).danger().sep());
@@ -158,7 +160,7 @@ impl MediaView {
             (Some(i), _) if i.is_empty() => {
                 let e = if self.target.is_some() { w::empty_state("Nothing attached here yet").icon(Ico::Paperclip).body("Upload files, or drop them here, to attach them.") }
                     else { w::empty_state(if self.all() { "No media yet" } else { "No media in this project yet" }).icon(Ico::Images).body("Upload files, or drop them here. Pictures put on a card or an idea show here too.") };
-                Some(e.action(w::primary_icon("media-first", IconName::Upload, "Upload").on_click(cx.listener(|m, _, _, cx| m.upload(cx)))).into_any_element())
+                Some(e.action(w::button("media-first", "Upload").icon(IconName::Upload).on_click(cx.listener(|m, _, _, cx| m.upload(cx)))).into_any_element())
             }
             _ if !self.q.is_empty() => Some(w::empty_state(format!("Nothing matches \u{201c}{}\u{201d}", self.q)).icon(Ico::Search).into_any_element()),
             _ => Some(w::empty_state(none_left(&self.kind, &self.link)).icon(match self.kind.as_str() { "image" => Ico::Image, "video" => Ico::Film, "audio" => Ico::Music, _ => Ico::Images }).into_any_element()),

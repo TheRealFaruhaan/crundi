@@ -118,6 +118,14 @@ fn test_ui(name: &str, a: &[String], window: &mut Window, cx: &mut App) -> Optio
     let at = || dialog::view(cx).or_else(|| view(cx));
     match name {
         "drop" => { let m = at()?; let files = a.iter().map(Into::into).collect(); m.update(cx, |m, cx| m.dropped(files, cx)); ok(true) }
+        // Files held over the window at x, y, then let go there, or taken away: as the system tells it.
+        "hold" | "let-go" | "take-away" => {
+            let n = |i: usize| px(a.get(i).and_then(|v| v.parse().ok()).unwrap_or(0.));
+            let position = point(n(0), n(1));
+            let e = match name { "hold" => FileDropEvent::Entered { position, paths: ExternalPaths(a.iter().skip(2).map(Into::into).collect()) }, "let-go" => FileDropEvent::Submit { position }, _ => FileDropEvent::Exited };
+            window.defer(cx, move |window, cx| { window.dispatch_event(PlatformInput::FileDrop(e), cx); });
+            ok(true)
+        }
         "show" => { let m = at()?; m.update(cx, |m, cx| m.more_pick(&a.first().cloned().unwrap_or_default(), cx)); ok(true) }
         "retry" | "dismiss" => {
             let m = at()?;

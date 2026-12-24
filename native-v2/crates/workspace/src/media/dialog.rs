@@ -20,7 +20,7 @@ pub struct About {
     pub upload_project: Option<String>,
 }
 
-pub struct Dialog { title: SharedString, view: Entity<MediaView>, back: Option<w::Act> }
+pub struct Dialog { title: SharedString, view: Entity<MediaView>, back: Option<w::Act>, focus: FocusHandle }
 
 struct Handle(Entity<Dialog>);
 impl Global for Handle {}
@@ -35,15 +35,19 @@ pub fn open(title: &str, about: About, changed: Option<Rc<dyn Fn(&mut App)>>, ba
     crate::with_window(cx, move |window, cx| {
         let view = cx.new(|cx| { let mut m = MediaView::with(about, changed, window, cx); (m.follows, m.bare) = (false, true); m.leave = Some(w::act(go_from)); m });
         view.update(cx, |m, cx| m.load(cx));
-        let d = cx.new(|_| Dialog { title, view, back });
+        // The keys are in it from the start (Esc closes it) and go back to where they were.
+        let (focus, from) = (cx.focus_handle(), window.focused(cx).map(|f| f.downgrade()));
+        let d = cx.new(|_| Dialog { title, view, back, focus: focus.clone() });
         cx.set_global(Handle(d.clone()));
-        w::modal_pinned(window, cx, T::FORM_W_WIDE, d.into(), |window, cx| {
+        w::modal_pinned(window, cx, T::FORM_W_WIDE, d.into(), move |window, cx| {
             let Some(d) = cx.try_global::<Handle>().map(|h| h.0.clone()) else { return };
             cx.remove_global::<Handle>();
+            if let (Some(f), false) = (from.as_ref().and_then(|f| f.upgrade()), w::keys_held()) { f.focus(window, cx); }
             if let Some(b) = d.update(cx, |d, _| d.back.take()) { b(window, cx); }
         });
         // It has nothing to lose: Esc and the scrim close it.
         w::modal_asks(cx, |_| w::Dirty::default());
+        if !w::keys_held() { focus.focus(window, cx); }
     });
 }
 
@@ -78,6 +82,6 @@ impl Render for Dialog {
         crundi_core::driver::rendered("media-dialog");
         let head = div().px(T::S_4 + T::S_1).pt(T::S_4).pb(T::S_1).text_size(T::TX_TITLE).font_weight(T::W_500).text_color(T::t1()).child(self.title.clone());
         let body = div().w_full().mt(T::S_2).h((window.viewport_size().height - AROUND).min(BODY_H)).border_y_1().border_color(T::line()).child(self.view.clone().cached(StyleRefinement::default().size_full()));
-        w::dialog("media-dialog", head, body, Some(w::modal_foot().child(w::button("media-dialog-close", "Close").on_click(|_, window, cx| w::close_dialog(window, cx))).into_any_element()))
+        w::dialog("media-dialog", head, body, Some(w::modal_foot().child(w::button("media-dialog-close", "Close").on_click(|_, window, cx| w::close_dialog(window, cx))).into_any_element())).track_focus(&self.focus)
     }
 }

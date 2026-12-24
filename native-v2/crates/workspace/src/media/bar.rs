@@ -17,7 +17,6 @@ impl MediaView {
         let on = |k: &str| TYPES.iter().position(|t| t.0 == k).unwrap_or(0);
         let (me, me2) = (cx.entity().downgrade(), cx.entity().downgrade());
         let bar = w::page_bar()
-            .when(!self.bare, |d| d.child(div().flex_none().text_size(T::TX_TITLE).font_weight(T::W_500).text_color(T::t1()).child("Media")))
             .when(!one && width >= KINDS_W, |d| d.child(w::segmented("media-kinds", &TYPES.map(|t| t.1), on(&self.kind), move |i, _, cx| { let _ = me.update(cx, |m, cx| m.set_type(TYPES[*i].0, cx)); }).flex_none()))
             .when(!one && width < KINDS_W, |d| d.child(w::select("media-kind", TYPES.iter().map(|t| t.1.into()).collect(), Some(on(&self.kind)), "All", false, move |i, _, cx| { let _ = me2.update(cx, |m, cx| m.set_type(TYPES[i].0, cx)); })))
             .child(w::bar_space())
@@ -37,12 +36,12 @@ impl MediaView {
         div().relative().flex_none().child(anchor.measure()).child(w::icon_button("media-more", IconName::Ellipsis, "More").on_click(move |e, _, cx| {
             let Some(m) = me.upgrade() else { return };
             let (rows, me) = (m.read(cx).more_rows(folded), me.clone());
-            w::open_menu(cx, w::Placement::Below(a.bounds()), rows, w::MenuOpts { keyboard: e.is_keyboard(), opener: Some("media-more".into()), ..Default::default() }, move |id, _, cx| { let _ = me.update(cx, |m, cx| m.more_pick(&id, cx)); });
+            w::open_menu(cx, w::Placement::BelowEnd(a.bounds()), rows, w::MenuOpts { keyboard: e.is_keyboard(), opener: Some("media-more".into()), ..Default::default() }, move |id, _, cx| { let _ = me.update(cx, |m, cx| m.more_pick(&id, cx)); });
         }))
     }
 
     pub(super) fn more_rows(&self, folded: bool) -> Vec<w::MenuRow> {
-        let mut rows = vec![w::MenuRow::title("Show")];
+        let mut rows = vec![];
         if folded { rows.push(w::MenuRow::item("scope:project", "This project").on(!self.all())); rows.push(w::MenuRow::item("scope:all", "All projects").on(self.all())); }
         rows.extend(LINKS.iter().enumerate().map(|(i, (id, label))| { let r = w::MenuRow::item(format!("link:{id}"), *label).on(self.link == *id); if folded && i == 0 { r.sep() } else { r } }));
         rows
