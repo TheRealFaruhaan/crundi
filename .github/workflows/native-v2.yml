@@ -122,6 +122,7 @@ jobs:
           compression-level: 0
 
       - name: Unit tests
+        timeout-minutes: 45
         working-directory: native-v2
         run: |
           case "$RUNNER_OS" in
@@ -136,6 +137,7 @@ jobs:
       # Metal on macOS (skips without a Metal device), Vulkan with dma-buf on
       # Linux (skips without it).
       - name: Renderer tests
+        timeout-minutes: 20
         working-directory: native-v2
         env:
           VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.json

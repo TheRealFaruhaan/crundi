@@ -734,7 +734,8 @@ mod tests {
         let mut theirs = HANDLE::default();
         unsafe { DuplicateHandle(GetCurrentProcess(), own, target, &mut theirs, 0, false, DUPLICATE_SAME_ACCESS) }.unwrap();
         unsafe { let _ = CloseHandle(own); let _ = CloseHandle(target); }
-        println!("SLOT {}", theirs.0 as usize);
+        // (On a line of its own: with one thread the test runner has printed "test … ... " first.)
+        println!("\nSLOT {}", theirs.0 as usize);
         use std::io::{BufRead, Write};
         std::io::stdout().flush().unwrap();
         let mut line = String::new();
