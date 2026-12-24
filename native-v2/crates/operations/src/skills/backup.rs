@@ -6,7 +6,7 @@
 //! What the server says of its backups is one thing (`Known`), read at the
 //! sign-in and brought up to date by its events. The page draws again only
 //! when a word of it changed, a run's bar by itself (`Run`), and "A backup is
-//! due" over the app when it comes or goes (`Due`).
+//! due", in the notices' place under the tab bar, when it comes or goes (`Due`).
 
 use super::{common as c, kit::{self, arr, n, num, s, t, Held, Hold}, page::frame_changed, sheet::{self, Field, Kind, Spec}, sizes};
 use crate::{services::kit as net, settings::{frame, pages::PageView}};
@@ -33,8 +33,22 @@ fn known(cx: &mut App) -> Entity<Known> {
     cx.set_global(KnownH(e.clone()));
     e
 }
-/// "A backup is due", for the shell to lay over the window.
-pub fn layer(cx: &mut App) -> AnyView { known(cx).read(cx).due.clone().into() }
+/// "A backup is due" stands with the shell's notices, under kid mode's card,
+/// but not over the page that says the same.
+pub fn init(cx: &mut App) {
+    let due = known(cx).read(cx).due.clone();
+    let view = due.clone();
+    crundi_shell::notices::provide(cx, "backup", 20, &view, move |cx| due.read(cx).shows() && crundi_shell::notices::page(cx) != "backup");
+    let f = frame::ent(cx);
+    cx.observe(&f, |_, cx| fit(cx)).detach();
+}
+
+/// The notices' place knows which page is open under it (the web's `noticesFit`).
+pub fn fit(cx: &mut App) {
+    let on = crundi_shell::try_stores(cx).is_some_and(|s| s.nav.read(cx).tab == "settings");
+    let page = if on { frame::on_show(cx).unwrap_or("") } else { "" };
+    crundi_shell::notices::set_page(cx, page);
+}
 
 fn merge(to: &mut Value, v: &Value) {
     match (to, v) { (Value::Object(o), Value::Object(v)) => o.extend(v.iter().filter(|(k, _)| *k != "ok").map(|(k, v)| (k.clone(), v.clone()))), (o, v) => *o = v.clone() }
@@ -47,11 +61,10 @@ fn learn(v: &Value, cx: &mut App) {
     due(cx);
     if let Some(page) = page.upgrade() { take(&page, d, cx); }
 }
-/// The notice comes, or goes. (Not on the page that says the same.)
-pub fn due(cx: &mut App) {
-    let here = crundi_shell::try_stores(cx).is_some_and(|s| s.nav.read(cx).tab == "settings") && frame::on_show(cx) == Some("backup");
+/// The notice comes, or goes.
+fn due(cx: &mut App) {
     let e = known(cx);
-    let (slot, due) = { let k = e.read(cx); (k.d["waiting"].is_object().then(|| n(&k.d["waiting"], "slot")).filter(|_| !here), k.due.clone()) };
+    let (slot, due) = { let k = e.read(cx); (k.d["waiting"].is_object().then(|| n(&k.d["waiting"], "slot")), k.due.clone()) };
     due.update(cx, |p, cx| if p.slot != slot { p.slot = slot; cx.notify(); });
 }
 
@@ -78,8 +91,8 @@ pub fn on_status(cx: &mut App, v: &Value) {
 
 // ─── A backup is due (`.st-due`) ───
 
-/// The card alone, bottom left over the app, until it is run, skipped, or
-/// closed for this once.
+/// The card in the notices' place, over every tab, until it is run, skipped,
+/// or closed for this once. One line where there is room.
 struct Due { slot: Option<f64>, closed: Option<f64>, busy: bool }
 
 fn due_act(e: &Entity<Due>, path: &'static str, said: &'static str, cx: &mut App) {
@@ -98,13 +111,19 @@ impl Render for Due {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered("backup-notice");
         let act = |id: &'static str, label: &'static str, path: &'static str, said: &'static str| w::disabled(w::small_button(id, label, None, w::Kind::Default), self.busy).on_click({ let me = cx.weak_entity(); move |_, _, cx| if let Some(me) = me.upgrade() { due_act(&me, path, said, cx) } });
-        // (The layer is as large as the window; what is not the card is nothing to a press.)
-        div().size_full().relative().when(self.shows(), |d| d.child(div().id("st-due").occlude().absolute().left(T::S_4).bottom(T::S_4).w(sizes::DUE_W).max_w_full()
-            .p(T::S_3).flex().flex_col().gap(T::S_2).bg(T::bg2()).rounded(T::R_CARD).border_1().border_color(T::line_2())
-            .child(div().flex().items_center().min_h(T::H_PILL).pr(T::S_8).child(div().min_w_0().text_size(T::TX).line_height(relative(T::LH)).font_weight(T::W_500).text_color(T::t1()).child("A backup is due")))
-            .child(kit::words("It starts once you have left Crundi, so it does not slow your work."))
-            .child(kit::acts().child(act("due-run", "Run now", "/api/backup/run", "")).child(act("due-skip", "Skip", "/api/backup/skip", SKIPPED)))
-            .child(div().absolute().top(T::S_3).right(T::S_3).child(w::row_icon_button("due-close", IconName::X, "Close").on_click(cx.listener(|p, _, _, cx| { p.closed = p.slot; cx.notify(); }))))))
+        if !self.shows() { return div().into_any_element(); }
+        let wide = crundi_shell::notices::wide(cx);
+        let close = w::row_icon_button("due-close", IconName::X, "Close").on_click(cx.listener(|p, _, _, cx| { p.closed = p.slot; cx.notify(); }));
+        let title = div().flex_none().text_size(T::TX).line_height(relative(T::LH)).font_weight(T::W_500).text_color(T::t1()).child("A backup is due");
+        let words = kit::words("It starts once you have left Crundi, so it does not slow your work.");
+        let acts = kit::acts().child(act("due-run", "Run now", "/api/backup/run", "")).child(act("due-skip", "Skip", "/api/backup/skip", SKIPPED));
+        let card = div().id("st-due").relative().w_full().max_w(crundi_shell::notices::max_w(cx)).mx_auto().flex().gap(T::S_2).bg(T::bg2()).rounded(T::R_CARD).border_1().border_color(T::line_2());
+        if wide {
+            card.items_center().p(T::S_2).pl(T::S_3).child(title).child(words.flex_1()).child(acts.w_auto().flex_none().flex_nowrap()).child(close)
+        } else {
+            card.flex_col().p(T::S_3).child(div().flex().items_center().min_h(T::H_PILL).pr(T::S_8).child(title)).child(words).child(acts)
+                .child(div().absolute().top(T::S_3).right(T::S_3).child(close))
+        }.into_any_element()
     }
 }
 const SKIPPED: &str = "Skipped. The next one runs on schedule.";
@@ -112,7 +131,7 @@ const SKIPPED: &str = "Skipped. The next one runs on schedule.";
 /// The driver's: `run`, `skip`, `close`.
 pub fn due_press(what: &str, cx: &mut App) -> bool {
     let e = known(cx).read(cx).due.clone();
-    if !e.read(cx).shows() { return false; }
+    if !due_shows(cx) { return false; }
     match what {
         "run" => due_act(&e, "/api/backup/run", "", cx),
         "skip" => due_act(&e, "/api/backup/skip", SKIPPED, cx),
@@ -121,7 +140,7 @@ pub fn due_press(what: &str, cx: &mut App) -> bool {
     }
     true
 }
-pub fn due_shows(cx: &mut App) -> bool { known(cx).read(cx).due.read(cx).shows() }
+pub fn due_shows(cx: &App) -> bool { crundi_shell::notices::shown(cx).contains(&"backup") }
 
 // ─── A run, as it goes (`.st-run`) ───
 
@@ -501,7 +520,6 @@ struct View(Entity<Backup>);
 impl PageView for View {
     fn view(&self) -> AnyView { self.0.clone().into() }
     fn opened(&self, cx: &mut App) {
-        cx.defer(due);
         let p = self.0.read(cx);
         if p.hold.stale() && !p.dirty(cx) { load(&self.0, cx); }
     }
@@ -515,8 +533,6 @@ impl PageView for View {
             cx.notify();
         }); }));
     }
-    fn left(&self, cx: &mut App) { cx.defer(due); }
-    fn hidden(&self, cx: &mut App) { cx.defer(due); }
     fn stale(&self, cx: &mut App) { self.0.update(cx, |p, _| p.hold.old()); }
     fn foot(&self, _: &mut Window, cx: &mut App) -> Vec<AnyElement> {
         let p = self.0.read(cx);

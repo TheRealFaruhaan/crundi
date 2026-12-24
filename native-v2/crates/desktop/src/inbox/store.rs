@@ -671,6 +671,7 @@ pub fn to_link(link: &str, window: &mut Window, cx: &mut App) {
 
 /// A link in the words: the web and mail alone.
 pub fn to_web(url: &str, cx: &mut App) {
+    if crundi_shell::jump::open_link(url, cx) { return; }
     if !["http://", "https://", "mailto:"].iter().any(|p| url.starts_with(p)) { return; }
     if let Err(e) = crundi_shell::session::open_url(url) { say(cx, format!("Could not open the link: {e}")); }
 }

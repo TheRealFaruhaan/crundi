@@ -3,7 +3,7 @@
 
 // (No glob: gpui's own `test` would come with it.)
 use super::page::{Page, View};
-use crate::factories::{answers::{arr, s}, cards::Card, close_sub, detail::DetailView, open_run_in_tab, open_sub, run, run_store::{by_hand, tests::of}, tab_run, testing::{self, Told}, with, Screen, TabRoot};
+use crate::factories::{answers::{arr, s}, cards::Card, close_sub, detail::DetailView, list::open_run_in_tab, open_sub, run, run_store::{by_hand, tests::of}, tab_run, testing::{self, Told}, with, Screen, TabRoot};
 use crundi_widgets as w;
 use gpui::{px, size, Entity, Focusable as _, TestAppContext, VisualTestContext};
 use serde_json::{json, Value};

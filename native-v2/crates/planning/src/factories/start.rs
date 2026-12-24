@@ -99,7 +99,7 @@ pub(super) fn on_act(a: &str, x: &str, _: &str, cx: &mut App) -> bool {
         "st-attach" => current(cx).update(cx, |f, cx| f.attach(cx)),
         "st-unattach" => { let i = x.parse().unwrap_or(usize::MAX); current(cx).update(cx, |f, cx| f.unattach(i, cx)) }
         "st-clear" => current(cx).update(cx, |f, cx| f.clear(cx)),
-        "st-open-active" => { if forms(cx, |d| d.dialog.is_some()) { close_layer(cx) } super::open_run_in_tab(x, cx); }
+        "st-open-active" => { if forms(cx, |d| d.dialog.is_some()) { close_layer(cx) } super::list::open_run_in_tab(x, cx); }
         _ if a.starts_with("pin-") => secrets::act(a, cx),
         _ => return a.starts_with("st-"),
     }

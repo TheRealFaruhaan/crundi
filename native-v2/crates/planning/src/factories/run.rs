@@ -45,7 +45,7 @@ pub(super) fn show(id: &str, at: Option<Card>, cx: &mut App) {
     run_store::read(&run, false, cx);
 }
 /// Its project, as a list or the state says it ("" when neither does: the run's own answer says it).
-fn project_of(id: &str, cx: &mut App) -> String {
+pub(super) fn project_of(id: &str, cx: &mut App) -> String {
     let h = store::handles(cx);
     let of = |l: &[Value]| l.iter().find(|r| s(r, "id") == id).map(|r| s(r, "project")).filter(|p| !p.is_empty());
     let all = h.lists.read(cx).runs.as_ref().and_then(|l| of(l));

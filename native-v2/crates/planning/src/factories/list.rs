@@ -153,8 +153,8 @@ pub(crate) fn close_sub(cx: &mut App) {
     show_tab_view(cx);
 }
 
-/// ctx.openTab(runId): the Factories tab, on that run's graph.
-pub(crate) fn open_run_in_tab(id: &str, cx: &mut App) { open_run_at(id, None, cx); }
+/// ctx.openTab(runId): the Factories tab, on that run's graph. (From outside the area: `open::open_run`.)
+pub(super) fn open_run_in_tab(id: &str, cx: &mut App) { open_run_at(id, None, cx); }
 /// The same, with the Director's chat at a card of its band ("" the first).
 pub(super) fn open_run_at(id: &str, card: Option<Card>, cx: &mut App) {
     crate::util::show_tab(cx, "factories");
@@ -376,7 +376,8 @@ pub(super) fn on_act(a: &str, x: &str, y: &str, cx: &mut App) -> bool {
         "export" => export_factory(x, cx),
         "delete" => delete_factory(x, cx),
         "use-template" => use_template(x, cx),
-        "open-run" => open_run_in_tab(x, cx),
+        // (From elsewhere, the Inbox: it may be another project's, or gone.)
+        "open-run" => if crate::util::current_tab(cx) == "factories" { open_run_at(x, None, cx) } else { super::open_run(x, cx) },
         "sub-back" => close_sub(cx),
         "retry" => load(cx),
         // The chosen factory opens in its place; again, it closes.

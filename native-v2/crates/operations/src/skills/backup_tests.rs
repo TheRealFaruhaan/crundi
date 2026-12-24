@@ -122,7 +122,8 @@ fn a_run_goes_by_itself(cx: &mut TestAppContext) {
 fn a_backup_is_due(cx: &mut TestAppContext) {
     let fake = Fake::start(|path, _| match path { "/api/backup" => json!({ "ok": true, "waiting": null }), _ => json!({ "ok": true }) });
     let cx = window(cx, &fake);
-    let shows = |cx: &mut VisualTestContext| cx.update(|_, cx| due_shows(cx));
+    cx.update(|_, cx| init(cx));
+    let shows = |cx: &mut VisualTestContext| { cx.run_until_parked(); cx.update(|_, cx| due_shows(cx)) };
     known_now(cx, &json!({ "waiting": { "slot": 3 } }));
     assert!(shows(cx));
     assert!(cx.update(|_, cx| due_press("close", cx)));
@@ -130,6 +131,18 @@ fn a_backup_is_due(cx: &mut TestAppContext) {
     assert!(!shows(cx), "closed for this once");
     known_now(cx, &json!({ "waiting": { "slot": 4 } }));
     assert!(shows(cx));
+    // It stands in the notices' place, not over the page that says the same.
+    let tab = |tab: &'static str, page: &'static str, cx: &mut VisualTestContext| cx.update(|_, cx| {
+        crundi_shell::try_stores(cx).unwrap().nav.update(cx, |n, _| n.tab = tab.into());
+        frame::want(page, cx);
+        fit(cx);
+    });
+    tab("settings", "backup", cx);
+    assert!(!shows(cx) && !cx.update(|_, cx| due_press("run", cx)), "not on its own page");
+    cx.update(|_, cx| frame::want("kid", cx));
+    assert!(shows(cx), "another page of Settings");
+    tab("chat", "backup", cx);
+    assert!(shows(cx), "another tab");
     assert!(cx.update(|_, cx| due_press("skip", cx)));
     cx.run_until_parked();
     assert_eq!((fake.posts("/api/backup/skip").len(), shows(cx)), (1, false));
