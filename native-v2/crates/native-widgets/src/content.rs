@@ -85,7 +85,7 @@ impl Badge {
         let (bg, fg) = match self.tone { Tone::Ok => (T::ok_dim(), T::ok()), Tone::Warn => (T::warn_dim(), T::warn()), Tone::Bad => (T::bad_dim(), T::bad()), _ => (T::bg3(), T::t2()) };
         div().flex_none().max_w_full().h(h).px(pad).flex().items_center().gap(GAP_6).rounded(T::R_ITEM).bg(bg).text_color(fg)
             .when(self.dot, |d| d.child(look::dot(look::tone_dot(self.tone))))
-            .child(div().min_w_0().truncate().text_size(size).line_height(h).child(self.text.clone()))
+            .child(div().min_w_0().truncate().text_size(size).line_height(h).child(look::cut(self.text.clone())))
     }
     pub fn draw(&self) -> Div { self.at(BADGE_H, T::S_2, T::TX_META) }
     pub fn chip(&self) -> Div { self.at(px(18.), GAP_6, T::LEAF_CHIP_TEXT) }
@@ -404,25 +404,38 @@ impl Log {
         let frame = panel(ground);
         if self.lines.is_empty() { return frame.child(small("No lines yet", T::t3())); }
         let from = if open { 0 } else { self.lines.len().saturating_sub(self.show) };
-        let line = |(t, lv): &(SharedString, Tone)| mono(t.clone(), if *lv == Tone::Default { T::t2() } else { look::tone_text(*lv) }).min_h(LOG_LINE);
+        let color = |lv: Tone| if lv == Tone::Default { T::t2() } else { look::tone_text(lv) };
         let lines = &self.lines[from..];
         let body = if self.wrap {
-            div().w_full().flex().flex_col().children(lines.iter().map(line)).into_any_element()
+            // Of more than there may be, the newest stay.
+            let mut left = look::MOST_WORDS;
+            let kept = lines.iter().rev().take_while(|l| { let n = l.0.chars().count(); let fits = n <= left; left = left.saturating_sub(n); fits }).count().max(1);
+            div().w_full().flex().flex_col().when(kept < lines.len(), |d| d.child(mono("…", T::t3()).min_h(LOG_LINE)))
+                .children(lines[lines.len() - kept..].iter().map(|(t, lv)| mono(t.clone(), color(*lv)).min_h(LOG_LINE))).into_any_element()
         } else {
             let list: std::rc::Rc<Vec<_>> = std::rc::Rc::new(lines.to_vec());
-            let wide = lines.iter().map(|l| l.0.chars().count()).max().unwrap_or(0) as f32 * MONO_12 + 1.;
-            div().id("lines").w_full().overflow_x_scroll().child(crate::list::cull(list.len(), LOG_LINE, move |i| {
-                let (t, lv) = &list[i];
-                mono(t.clone(), if *lv == Tone::Default { T::t2() } else { look::tone_text(*lv) }).h(LOG_LINE).whitespace_nowrap().into_any_element()
-            }).min_w(px(wide))).into_any_element()
+            unwrapped("lines", list.iter().map(|l| l.0.as_ref()), {
+                let list = list.clone();
+                move |i| { let (t, lv) = &list[i]; mono(t.clone(), color(*lv)) }
+            }).w_full().into_any_element()
         };
         frame.child(body).when(!open && self.lines.len() > self.show, |d| {
-            d.child(div().flex().mt(T::S_1).ml(-T::S_2).child(w::small_button("all", format!("Show all {}", self.lines.len()), None, w::Kind::Ghost).on_click(all)))
+            d.child(div().flex().mt(T::S_1).ml(-T::S_2).child(look::own(w::small_button("all", format!("Show all {}", self.lines.len()), None, w::Kind::Ghost)).on_click(all)))
         })
     }
 }
 /// How far one character of the 12 mono goes (Geist Mono, 0.6 of its size).
 pub const MONO_12: f32 = 7.2;
+
+/// Lines that do not wrap, 18 high each, only those that show built. Wider
+/// than their room, they scroll sideways.
+fn unwrapped<'a>(id: &'static str, lines: impl Iterator<Item = &'a str>, line: impl Fn(usize) -> Div + 'static) -> Stateful<Div> {
+    // A character past the Latin ones may be two wide.
+    let (mut n, mut wide) = (0, 0);
+    for l in lines { n += 1; wide = wide.max(l.chars().take(look::MOST_WORDS + 1).map(|c| if c < '\u{1100}' { 1 } else { 2 }).sum::<usize>()); }
+    div().id(id).overflow_x_scroll().restrict_scroll_to_axis()
+        .child(crate::list::cull(n, LOG_LINE, move |i| line(i).h(LOG_LINE).whitespace_nowrap().into_any_element()).min_w(px(wide as f32 * MONO_12 + 1.)))
+}
 
 /// The box of a log or a piece of code: `bg0` with a `line` edge, `bg1` where the ground is `bg0`.
 fn panel(ground: Hsla) -> Div {
@@ -434,13 +447,19 @@ pub struct Code { pub text: SharedString, language: SharedString, wrap: bool }
 impl Code {
     pub fn read(p: &Value, ev: &Eval) -> Code { Code { text: ev.text(p.get("text")), language: s(p, "language").unwrap_or_default().to_string().into(), wrap: yes(p, "wrap") } }
     pub fn draw(&self, ground: Hsla, copy: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Div {
-        let line = |t: &str| mono(SharedString::from(t.to_string()), T::t2()).min_h(LOG_LINE);
-        let text = if self.wrap { div().flex_1().min_w_0().flex().flex_col().children(self.text.split('\n').map(line)).into_any_element() } else {
-            div().id("code").flex_1().min_w_0().overflow_x_scroll().child(div().flex().flex_col().children(self.text.split('\n').map(|t| line(t).whitespace_nowrap()))).into_any_element()
+        let line = |t: &str| mono(SharedString::from(t.to_string()), T::t2());
+        let text = if self.wrap {
+            div().flex_1().min_w_0().flex().flex_col().children(look::cut(self.text.clone()).split('\n').map(|t| line(t).min_h(LOG_LINE))).into_any_element()
+        } else {
+            // Where each line begins and ends in the text.
+            let mut at = 0;
+            let ends: Vec<(usize, usize)> = self.text.split('\n').map(|l| { let from = at; at += l.len() + 1; (from, from + l.len()) }).collect();
+            let all = self.text.clone();
+            unwrapped("code", self.text.split('\n'), move |i| line(&all[ends[i].0..ends[i].1])).flex_1().min_w_0().into_any_element()
         };
         let bar = div().flex_none().h(CODE_BAR).mt(px(-2.)).mr(-T::S_2).flex().items_center().gap(T::S_2)
             .when(!self.language.is_empty(), |d| d.child(words(self.language.clone(), T::TX_SMALL, 1., T::t3()).font_family(T::MONO_DS).font_weight(T::W_500)))
-            .child(w::row_icon_button("copy", w::IconName::Copy, "Copy").p_0().on_click(copy));
+            .child(look::own(w::row_icon_button("copy", w::IconName::Copy, "Copy")).p_0().on_click(copy));
         panel(ground).child(div().w_full().flex().items_start().gap(T::S_2).child(text).child(bar))
     }
 }

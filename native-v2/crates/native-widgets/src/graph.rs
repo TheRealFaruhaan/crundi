@@ -71,8 +71,14 @@ impl Graph {
                 .children(dot.map(|d| if two { d.mb(px(18.)) } else { d }))
                 .child(div().min_w_0().flex().flex_col().child(body(n.title.clone(), T::t1()).font_weight(T::W_500).whitespace_nowrap()).when(two, |d| d.child(small(n.sub.clone(), T::t2()).whitespace_nowrap()))))
         });
-        div().w_full().child(div().id("graph").w_full().overflow_x_scroll().child(div().relative().w(px(w)).h(px(h)).child(draw::drawing(Rc::new(marks), w, h)).children(boxes)))
+        // Each says which of them it was.
+        let failed = hand.failed_rows(self.rows()).into_iter().map(|(i, words)| {
+            let of = &self.nodes[i].title;
+            look::alert(Tone::Bad, if of.is_empty() { words } else { format!("{of}: {words}").into() }, None).mt(T::S_2)
+        });
+        div().w_full().child(div().id("graph").w_full().overflow_x_scroll().restrict_scroll_to_axis().child(div().relative().w(px(w)).h(px(h)).child(draw::drawing(Rc::new(marks), w, h)).children(boxes))).children(failed)
     }
+    pub fn rows(&self) -> impl Iterator<Item = &Row> { self.nodes.iter().map(|n| &n.row) }
 }
 
 /// The arrow at the end of a line, 9 long and 9 wide.

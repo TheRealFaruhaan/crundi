@@ -4,6 +4,7 @@
 
 use crate::eval::{one_of, s, Eval};
 use crate::leaf::Hand;
+use crate::look;
 use crate::model::Env;
 use crundi_core::nw_layout;
 use crundi_theme::{Ico, T};
@@ -38,7 +39,7 @@ fn kind(variant: Option<&str>, quiet: bool) -> Kind {
 
 /// A button's face: at rest, busy (its -ing word), or off (40%).
 pub fn face(id: impl Into<ElementId>, label: &SharedString, icon: Option<Ico>, kind: Kind, ctl: Ctl, busy: bool, off: bool) -> Button {
-    if busy { return w::busy(id, busy_label(label), kind, ctl); }
+    if busy { return look::own(w::busy(id, busy_label(label), kind, ctl)); }
     let b = w::look(Button::new(id), kind);
     // The kit's sizing takes the kit's icon names; ours go before the words by hand.
     let b = match (ctl, icon) {
@@ -48,7 +49,7 @@ pub fn face(id: impl Into<ElementId>, label: &SharedString, icon: Option<Ico>, k
         (_, Some(i)) => w::sized(b, Some(label.clone()), None, false, ctl).icon(Icon::new(i)),
         _ => w::sized(b, Some(label.clone()), None, false, ctl),
     };
-    w::disabled(b, off)
+    look::own(w::disabled(b, off))
 }
 
 /// An alert's or an empty state's small button.

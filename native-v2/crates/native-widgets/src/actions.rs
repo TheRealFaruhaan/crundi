@@ -21,8 +21,9 @@ impl Fail {
 /// What a run of actions ends with.
 pub type End = Box<dyn FnOnce(Result<(), Fail>, &mut App)>;
 
-/// Actions for one press; `form`: the form it was in, which a save saves.
-pub struct Run { pub steps: Vec<Value>, pub row: Option<Row>, pub press: bool, pub done: Vec<String>, pub form: Option<SharedString> }
+/// Actions for one press; `at`: the rows it was in, where what it names is
+/// looked for first; `form`: the form it was in, which a save saves.
+pub struct Run { pub steps: Vec<Value>, pub row: Option<Row>, pub at: String, pub press: bool, pub done: Vec<String>, pub form: Option<SharedString> }
 
 /// A field's actions, one or a list.
 pub fn list(v: Option<&Value>) -> Vec<Value> {
@@ -56,7 +57,7 @@ fn steps_done(done: &[String]) -> String {
 pub fn run(native: WeakEntity<Native>, mut r: Run, end: End, cx: &mut App) {
     if r.steps.is_empty() { return end(Ok(()), cx); }
     let a = r.steps.remove(0);
-    let (row, press, form) = (r.row.clone(), r.press, r.form.clone());
+    let (row, at, press, form) = (r.row.clone(), r.at.clone(), r.press, r.form.clone());
     let (next, step) = (native.clone(), a.clone());
     // What comes back is handled once whoever told us is done.
     let done: Done = Box::new(move |out, cx| cx.defer(move |cx| match out {
@@ -70,7 +71,7 @@ pub fn run(native: WeakEntity<Native>, mut r: Run, end: End, cx: &mut App) {
             end(Err(Fail { error, line }), cx);
         }
     }));
-    native.update(cx, |n, cx| n.act(&a, row.as_ref(), press, form, done, cx)).ok();
+    native.update(cx, |n, cx| n.act(&a, row.as_ref(), &at, press, form, done, cx)).ok();
 }
 
 /// A toast that needs no answer.
@@ -117,7 +118,8 @@ fn refs(v: Option<&Value>, ev: &Eval) -> Vec<String> {
 
 impl Native {
     /// One action.
-    pub(crate) fn act(&mut self, a: &Value, row: Option<&Row>, press: bool, form: Option<SharedString>, done: Done, cx: &mut Context<Self>) {
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn act(&mut self, a: &Value, row: Option<&Row>, at: &str, press: bool, form: Option<SharedString>, done: Done, cx: &mut Context<Self>) {
         let world = self.world.clone();
         let next = std::cell::Cell::new(None);
         let ev = Eval::new(&world, row, &next);
@@ -131,25 +133,25 @@ impl Native {
                 let url = ev.text(a.get("url")).trim().to_string();
                 if safe_link(&url) { ask(Do::Open { url }, done, cx) } else { done(Err("only http and https addresses open".into()), cx) }
             }
-            "set" => { let v = a.get("value").map_or(Value::Null, |v| nw_bind::eval_literal(v, &ev.ctx())); self.set_key(&word("key"), v, done, cx) }
-            "toggle" => { let on = nw_bind::truthy(ev.path(&word("key")).as_ref()); self.set_key(&word("key"), Value::Bool(!on), done, cx) }
-            "save" => self.save(a, form, done, cx),
+            "set" => { let v = a.get("value").map_or(Value::Null, |v| nw_bind::eval_literal(v, &ev.ctx())); self.set_key(&word("key"), v, done, cx); self.overrule(&word("key"), cx) }
+            "toggle" => { let on = nw_bind::truthy(ev.path(&word("key")).as_ref()); self.set_key(&word("key"), Value::Bool(!on), done, cx); self.overrule(&word("key"), cx) }
+            "save" => self.save(a, at, form, done, cx),
             "copy" => {
                 cx.write_to_clipboard(ClipboardItem::new_string(ev.text(a.get("text")).to_string()));
                 say(&host, "Copied", cx);
                 done(Ok(Value::Null), cx)
             }
             "sort" => {
-                if let Some(l) = self.leaf_of(&word("table")) { let (by, order) = (word("by"), s(a, "order").unwrap_or("toggle").to_string()); l.update(cx, |l, cx| l.sort(&by, &order, cx)); }
+                if let Some(l) = self.leaf_of(&word("table"), at) { let (by, order) = (word("by"), s(a, "order").unwrap_or("toggle").to_string()); l.update(cx, |l, cx| l.sort(&by, &order, cx)); }
                 done(Ok(Value::Null), cx)
             }
             "filter" => {
-                if let Some(l) = self.leaf_of(&word("table")) { let q = ev.text(a.get("value")).to_string(); l.update(cx, |l, cx| l.filter(q, cx)); }
+                if let Some(l) = self.leaf_of(&word("table"), at) { let q = ev.text(a.get("value")).to_string(); l.update(cx, |l, cx| l.filter(q, cx)); }
                 done(Ok(Value::Null), cx)
             }
             "emit" => ask(Do::Event { name: word("name"), payload: a.get("payload").map_or_else(|| json!({}), |p| nw_bind::eval_literal(p, &ev.ctx())) }, done, cx),
             "run" => ask(Do::Run { name: word("name"), params: a.get("params").map_or_else(|| json!({}), |p| nw_bind::eval_literal(p, &ev.ctx())) }, done, cx),
-            "download" => self.download(a, row, press, done, cx),
+            "download" => self.download(a, row, at, press, done, cx),
             // The host plays it, or not (muted, no device): never a failure of the press.
             "sound" => {
                 let (name, file) = (s(a, "sound").map(str::to_string), crate::eval::src(a.get("src"), &ev));

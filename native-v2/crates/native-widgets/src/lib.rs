@@ -12,6 +12,7 @@
 //!   component is told its width by its parent.
 //! - `leaf.rs`: a component that is not a layout is a view of its own,
 //!   cached at its measured size, so a changed value draws that one again.
+//! - `rows.rs`: of long rows only those that show are built.
 //! - The components: `content.rs`, `list.rs`, `table.rs`, `calendar.rs`,
 //!   `inputs.rs` (each field's draft, check and saving), `chart/`,
 //!   `graph.rs` and `svg.rs` (marks of `draw.rs`).
@@ -34,11 +35,13 @@ mod eval;
 mod graph;
 pub mod host;
 mod inputs;
+mod keys;
 mod layout;
 mod leaf;
 mod list;
 mod look;
 mod model;
+mod rows;
 mod runtime;
 pub mod samples;
 mod sizes;
@@ -51,3 +54,5 @@ pub use runtime::Native;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod repairs;

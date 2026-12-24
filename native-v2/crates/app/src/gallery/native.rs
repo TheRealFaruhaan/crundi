@@ -4,6 +4,7 @@
 //! kept in memory: nothing is saved and no server is asked.
 //!
 //!   ui gallery native            the first group
+//!   ui gallery native:states     what the samples do not show (`state`)
 //!   ui gallery native:lists      a group (GROUPS' keys)
 //!   ui gallery native:table      one sample
 //!   ui gallery native:table/560  the same at one width
@@ -12,6 +13,7 @@ use crundi_native_widgets::{chip_face, ChipFace, samples::{self, Memory}, Native
 use crundi_theme::T;
 use crundi_widgets as w;
 use gpui::*;
+use serde_json::{json, Value};
 use std::rc::Rc;
 
 /// The page's groups, in its order.
@@ -21,8 +23,73 @@ const GROUPS: &[(&str, &str, &[&str])] = &[
     ("lists", "Lists", &["list", "table", "checklist", "timeline", "calendar", "heatmap"]),
     ("inputs", "Inputs", &["input", "choice", "date", "slider", "switch", "stepper", "rating", "color", "button", "download", "form"]),
     ("charts", "Charts", &["chart", "graph", "svg"]),
+    ("states", "States", &["failed-rows", "own-row", "folds", "groups", "tall-rows", "long-rows", "long-words", "wide", "form-states"]),
     ("examples", "Whole widgets", &["dashboard-sidebar", "one-line-status", "release-builds", "task-progress"]),
 ];
+/// States the shared samples do not show, of this client's own: rows whose
+/// presses fail, fields in rows, folds that open, long and wide content.
+fn state(name: &str) -> Option<Value> {
+    let run = json!({ "kind": "run", "name": "open" });
+    let rows = |n: usize| (0..n).map(|i| json!({ "id": i, "title": format!("Release {}", i + 1), "sub": format!("Build {}", 4100 + i), "n": 97 * i % 1000, "tags": (0..if i == 20 { 4 } else { 1 }).map(|k| format!("tag {}", k + 1)).collect::<Vec<_>>() })).collect::<Vec<_>>();
+    let options = json!(["One", "Two", "Three"].map(|o| json!({ "value": o, "label": o })));
+    let words = |n: usize| "Words from data that go on for as long as the data does. ".repeat(n);
+    let (view, data, store) = match name {
+        // Press any of them: every press fails, and says so under its own row.
+        "failed-rows" => (json!([
+            { "type": "list", "items": "d.rows", "key": "id", "title": "{{row.title}}", "sub": "{{row.sub}}", "action": run },
+            { "type": "checklist", "items": "d.rows", "key": "id", "text": "{{row.title}}", "action": run },
+            { "type": "table", "items": "d.rows", "key": "id", "columns": [{ "key": "title", "label": "Release" }, { "key": "n", "label": "Files" }], "action": run },
+            { "type": "graph", "nodes": "d.rows", "edges": [{ "from": 0, "to": 1 }, { "from": 1, "to": 2 }], "action": run },
+        ]), json!({ "d": { "rows": rows(3) } }), json!({})),
+        // Send checks the note of its own row (the rows save under one key: a
+        // `bind` is one fixed key, so none has its own).
+        "own-row" => (json!([{ "type": "list", "items": "d.rows", "key": "id", "action": run, "item": [{ "type": "row", "children": [
+            { "type": "input", "id": "note", "label": "Note", "placeholder": "About {{row.title}}", "required": true }, { "type": "button", "label": "Send", "check": "note", "action": run },
+        ] }] }]), json!({ "d": { "rows": rows(3) } }), json!({})),
+        "folds" => (json!([
+            { "type": "section", "title": "Shut at first", "collapsible": true, "collapsed": true, "children": [{ "type": "text", "text": words(4) }, { "type": "button", "label": "A button in it", "action": run }] },
+            { "type": "accordion", "items": [{ "title": "One", "view": { "type": "text", "text": words(3) } }, { "title": "Two", "sub": "With a line under it", "open": true, "view": { "type": "text", "text": words(2) } }] },
+        ]), json!({}), json!({})),
+        // Tab stops once at each; the arrows go on inside it.
+        "groups" => (json!([
+            { "type": "tabs", "items": [{ "label": "First", "view": { "type": "text", "text": "The first" } }, { "label": "Second", "view": { "type": "text", "text": "The second" } }, { "label": "Third", "view": { "type": "text", "text": "The third" } }] },
+            { "type": "choice", "label": "Pills", "bind": "store.p", "style": "pills", "options": options },
+            { "type": "choice", "label": "Segments", "bind": "store.s", "style": "segmented", "options": options },
+            { "type": "rating", "label": "Stars", "bind": "store.r" },
+            { "type": "color", "label": "Colour", "bind": "store.c", "other": true },
+            { "type": "calendar", "month": "2025-12", "select": { "bind": "store.d" } },
+        ]), json!({}), json!({ "p": "Two", "s": "One", "r": 3, "c": "series-2", "d": "2025-12-10" })),
+        "tall-rows" => (json!([{ "type": "table", "items": "d.rows", "key": "id", "columns": [{ "key": "title", "label": "Release", "width": 160 },
+            { "key": "tags", "label": "Tags", "cell": { "type": "stack", "children": [{ "type": "text", "text": "{{row.tags.0}}" }, { "type": "text", "text": "{{row.tags.1}}", "show": "row.tags.1" }, { "type": "text", "text": "{{row.tags.2}}", "show": "row.tags.2" }] } }] }]), json!({ "d": { "rows": rows(24) } }), json!({})),
+        "long-rows" => (json!([{ "type": "list", "items": "d.rows", "key": "id", "item": [{ "type": "stack", "gap": 0, "children": [{ "type": "text", "text": "{{row.title}}" }, { "type": "text", "tone": "meta", "text": "{{row.sub}}" }] }] },
+            { "type": "grid", "items": "d.rows", "key": "id", "columns": 3, "item": [{ "type": "metric", "label": "{{row.title}}", "value": "row.n" }] }]), json!({ "d": { "rows": rows(300) } }), json!({})),
+        // They end after 20,000 characters.
+        "long-words" => (json!([{ "type": "code", "text": "{{d.lines}}" }, { "type": "text", "text": "{{d.words}}" }]), json!({ "d": { "words": words(500), "lines": (0..200).map(|i| format!("line {} of a file that does not wrap and has as many lines as it has", i + 1)).collect::<Vec<_>>().join("\n") } }), json!({})),
+        // The wheel over any of these moves the page; sideways it moves them.
+        "wide" => (json!([
+            { "type": "table", "items": "d.rows", "narrowAs": "table", "columns": [{ "key": "title", "width": 420 }, { "key": "sub", "width": 420 }, { "key": "n", "width": 420 }] },
+            { "type": "log", "lines": [words(4), words(3)] },
+            { "type": "heatmap", "columns": "category", "x": "title", "y": "sub", "value": "n", "items": "d.rows" },
+            { "type": "chart", "kind": "line", "items": "d.rows", "x": "title", "series": [{ "name": "Files", "y": "n" }] },
+        ]), json!({ "d": { "rows": rows(12) } }), json!({})),
+        "form-states" => (json!([{ "type": "form", "id": "f", "reset": true, "submit": { "label": "Send" }, "children": [
+            { "type": "input", "id": "name", "label": "Name", "maxLength": 12, "required": true }, { "type": "slider", "id": "size", "label": "Size", "min": 0, "max": 100 },
+        ] }, { "type": "download", "label": "Get the file", "from": { "path": "out/report.pdf" } }]), json!({}), json!({})),
+        _ => return None,
+    };
+    let sources: serde_json::Map<String, Value> = data.as_object()?.keys().map(|k| (k.clone(), json!({}))).collect();
+    Some(json!({ "manifest": { "sources": sources, "view": view }, "data": data, "store": store }))
+}
+/// A state's host: what is pressed there fails, and a save takes a second.
+fn host_of(name: &str, file: &Value, own: bool) -> Rc<Memory> {
+    let host = Memory::sample(name, file);
+    if own {
+        host.keeps_failing.set(true);
+        host.fail_on(if name == "form-states" { "download" } else { "run" }, "the server cannot be reached");
+        host.delay.set(1000);
+    }
+    host
+}
 const WIDTHS: [u32; 3] = [360, 560, 960];
 
 pub struct Samples { at: String, wide: Option<u32>, shown: Vec<Shown> }
@@ -44,10 +111,12 @@ impl Samples {
         let names: Vec<&str> = GROUPS.iter().find(|g| g.0 == at).map_or_else(|| vec![at], |g| g.2.to_vec());
         self.shown = names.into_iter().filter_map(|n| {
             let example = samples::EXAMPLES.contains(&n);
-            let file = samples::read(&format!("{}/{n}", if example { "examples" } else { "components" }))?;
+            let own = state(n);
+            let is_own = own.is_some();
+            let file = own.or_else(|| samples::read(&format!("{}/{n}", if example { "examples" } else { "components" })))?;
             // An example stands where its manifest says; the rest on the page.
             let place = match file["manifest"]["slot"].as_str().filter(|_| example) { Some("inline") => Place::Inline, Some("cell") => Place::Cell, Some("dock") => Place::Dock, Some("chip") => Place::Pop, _ => Place::Cell };
-            let copies = WIDTHS.into_iter().filter(|w| wide.is_none_or(|x| x == *w)).map(|w| { let host = Memory::sample(n, &file); (w, host.mount(place, cx), host) }).collect();
+            let copies = WIDTHS.into_iter().filter(|w| wide.is_none_or(|x| x == *w)).map(|w| { let host = host_of(n, &file, is_own); (w, host.mount(place, cx), host) }).collect();
             let chip = file["manifest"]["chip"]["view"].is_array().then(|| chip_face(Memory::sample(n, &file), cx));
             Some(Shown { name: n.to_string(), copies, chip })
         }).collect();

@@ -11,8 +11,25 @@ use gpui::*;
 use serde_json::Value;
 use std::rc::Rc;
 
+/// The most of it that is read and drawn: the server looks at the length of
+/// one written in the view only, and at neither the depth nor the figures.
+const MOST_BYTES: usize = 64 * 1024;
+const DEEPEST: usize = 32;
+const MOST_ELEMENTS: usize = 5000;
+/// A dash shorter than this, as drawn, is not seen: the line is whole.
+const LEAST_DASH: f32 = 0.5;
+/// The most dashes of all its lines together, a pixel at least each on
+/// average: more are whole lines too.
+const MOST_DASHES: f32 = 20_000.;
+/// The highest it is drawn.
+const HIGHEST: f32 = 2000.;
+/// Places and lengths further out than this are nowhere on a screen.
+const FAR: f32 = 1e5;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Svg { source: SharedString, width: Option<f32> }
+/// It worked out at a width: its marks and its size.
+pub type Drawn = (Rc<Vec<Mark>>, f32, f32);
 
 impl Svg {
     pub fn read(p: &Value, ev: &Eval) -> Svg {
@@ -20,11 +37,16 @@ impl Svg {
         let source = if given.trim_start().starts_with('<') { given.to_string() } else { ev.path(given).map_or(String::new(), |v| to_text(&v, "")) };
         Svg { source: source.into(), width: n(p, "width").map(|w| w.clamp(24., 960.) as f32) }
     }
-    /// Drawn at the width it asks for, at most what there is.
-    pub fn draw(&self, wide: f32) -> AnyElement {
-        let Some((marks, w, h)) = marks(&self.source) else { return div().into_any_element() };
-        let k = self.width.unwrap_or(w).min(wide) / w;
-        draw::drawing(Rc::new(scaled(marks, k)), w * k, h * k).into_any_element()
+    /// At the width it asks for, at most what there is, and no higher than
+    /// `HIGHEST` (a narrower one then). None: not an svg.
+    pub fn work_out(&self, wide: f32) -> Option<Drawn> {
+        let (marks, w, h) = marks(&self.source)?;
+        let k = (self.width.unwrap_or(w).min(wide) / w).min(HIGHEST / h);
+        if !k.is_finite() || k <= 0. { return None; }
+        Some((Rc::new(scaled(marks, k)), w * k, (h * k).min(HIGHEST)))
+    }
+    pub fn draw(at: &Option<Drawn>) -> AnyElement {
+        match at { Some((m, w, h)) => draw::drawing(m.clone(), *w, *h).into_any_element(), None => div().into_any_element() }
     }
 }
 
@@ -45,11 +67,45 @@ fn moved(op: Op, m: At) -> Op {
 }
 fn scaled(marks: Vec<Mark>, k: f32) -> Vec<Mark> {
     let m = [k, 0., 0., k, 0., 0.];
+    let mut left = MOST_DASHES;
     marks.into_iter().map(|x| match x {
-        Mark::Path { ops, fill, holes, pen } => Mark::Path { ops: ops.into_iter().map(|o| moved(o, m)).collect(), fill, holes, pen: pen.map(|p| Pen { w: p.w * k, dash: p.dash.iter().map(|d| d * k).collect(), ..p }) },
-        Mark::Words(w) => Mark::Words(Words { x: w.x * k, y: w.y * k, size: w.size * k, ..w }),
+        Mark::Path { ops, fill, holes, pen } => {
+            let ops: Vec<Op> = ops.into_iter().map(|o| near(moved(o, m))).collect();
+            let pen = pen.map(|p| Pen { w: (p.w * k).min(FAR), dash: dashes(p.dash.iter().map(|d| d * k).collect(), &ops, &mut left), ..p });
+            Mark::Path { ops, fill, holes, pen }
+        }
+        // Words higher than the drawing may be are not words.
+        Mark::Words(w) => Mark::Words(Words { x: far(w.x * k), y: far(w.y * k), size: (w.size * k).clamp(0., HIGHEST), ..w }),
         q => q,
-    }).collect()
+    }).filter(|m| !matches!(m, Mark::Words(w) if w.size < 0.1)).collect()
+}
+fn far(x: f32) -> f32 { if x.is_finite() { x.clamp(-FAR, FAR) } else { 0. } }
+fn near(op: Op) -> Op { match op { Op::M(x, y) => Op::M(far(x), far(y)), Op::L(x, y) => Op::L(far(x), far(y)), Op::C(c) => Op::C(c.map(far)), Op::Z => Op::Z } }
+/// The dashes a line is drawn in, as drawn: none (a whole line) where they
+/// are too short to be seen, or too many.
+fn dashes(dash: Vec<f32>, ops: &[Op], left: &mut f32) -> Vec<f32> {
+    if dash.is_empty() || dash.iter().any(|d| !d.is_finite() || *d < 0.) || dash.iter().sum::<f32>() < 2. * LEAST_DASH { return vec![]; }
+    // A dot (a dash of nothing with round ends) is one of the least there is.
+    let dash: Vec<f32> = dash.into_iter().map(|d| d.max(LEAST_DASH)).collect();
+    let round: f32 = dash.iter().sum();
+    let many = length(ops) / round * dash.len() as f32;
+    if many > *left { return vec![]; }
+    *left -= many;
+    dash
+}
+/// About how long a path is, never less than it is.
+fn length(ops: &[Op]) -> f32 {
+    let (mut at, mut start, mut sum) = ((0f32, 0f32), (0f32, 0f32), 0f32);
+    let d = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).hypot(a.1 - b.1);
+    for op in ops {
+        match *op {
+            Op::M(x, y) => { at = (x, y); start = at; }
+            Op::L(x, y) => { sum += d(at, (x, y)); at = (x, y); }
+            Op::C(c) => { let (p, q, r) = ((c[0], c[1]), (c[2], c[3]), (c[4], c[5])); sum += d(at, p) + d(p, q) + d(q, r); at = r; }
+            Op::Z => { sum += d(at, start); at = start; }
+        }
+    }
+    sum
 }
 
 /// What an element takes from those round it.
@@ -201,6 +257,7 @@ fn rect(x: f32, y: f32, w: f32, h: f32, rx: f32, ry: f32) -> Vec<Op> {
 
 /// The drawing's marks and its size; None: not an svg.
 fn marks(source: &str) -> Option<(Vec<Mark>, f32, f32)> {
+    if source.len() > MOST_BYTES { return None; }
     let doc = roxmltree::Document::parse(source).ok()?;
     let root = doc.root_element();
     if root.tag_name().name() != "svg" { return None; }
@@ -213,12 +270,16 @@ fn marks(source: &str) -> Option<(Vec<Mark>, f32, f32)> {
     let (ox, oy) = view.as_ref().map_or((0., 0.), |v| (v[0], v[1]));
     let at = if view.is_some() { [k, 0., 0., k, (w - vw * k) / 2. - ox * k, (h - vh * k) / 2. - oy * k] } else { HERE };
     let first = Look { at, fill: Some(Hsla::black()), pen: None, w: 1., dash: vec![], round: false, fill_o: 1., pen_o: 1., o: 1., holes: false, size: 16., weight: 400., anchor: 0., base: 0. };
+    if !(w.is_finite() && h.is_finite()) { return None; }
     let mut out = vec![];
-    walk(root, &first, &mut out);
+    walk(root, &first, 0, &mut MOST_ELEMENTS.clone(), &mut out);
     Some((out, w, h))
 }
-
-fn walk(e: roxmltree::Node, over: &Look, out: &mut Vec<Mark>) {
+/// `at`: how deep it is; `left`: how many more are drawn. What is deeper,
+/// and what comes after the last, is left out.
+fn walk(e: roxmltree::Node, over: &Look, at: usize, left: &mut usize, out: &mut Vec<Mark>) {
+    if at > DEEPEST || *left == 0 { return; }
+    *left -= 1;
     let mut l = over.clone();
     let num = |k: &str| e.attribute(k).and_then(|v| numbers(v).first().copied());
     if let Some(t) = e.attribute("transform") { l.at = then(l.at, transform(t)); }
@@ -241,7 +302,7 @@ fn walk(e: roxmltree::Node, over: &Look, out: &mut Vec<Mark>) {
     if let Some(b) = e.attribute("dominant-baseline") { l.base = match b { "middle" | "central" => 0.35, "hanging" | "text-before-edge" => 0.74, _ => 0. }; }
     let v = |k: &str| num(k).unwrap_or(0.);
     let ops = match e.tag_name().name() {
-        "svg" | "g" => { for k in e.children().filter(roxmltree::Node::is_element) { walk(k, &l, out); } return; }
+        "svg" | "g" => { for k in e.children().filter(roxmltree::Node::is_element) { walk(k, &l, at + 1, left, out); } return; }
         "text" => return words(e, &l, out),
         "path" => path(e.attribute("d").unwrap_or_default()),
         "rect" => { let (w, h) = (v("width"), v("height")); if w <= 0. || h <= 0. { return; } let (rx, ry) = (num("rx"), num("ry")); rect(v("x"), v("y"), w, h, rx.or(ry).unwrap_or(0.), ry.or(rx).unwrap_or(0.)) }
@@ -330,5 +391,62 @@ mod tests {
         let Mark::Words(t) = &m[2] else { panic!() };
         assert_eq!(t.text.as_ref(), "A b");
         assert!(marks("<html/>").is_none() && marks("not one").is_none());
+    }
+
+    fn one(source: String, wide: f32) -> Option<Drawn> { Svg { source: source.into(), width: None }.work_out(wide) }
+    fn pens(d: &Drawn) -> Vec<Vec<f32>> { d.0.iter().filter_map(|m| match m { Mark::Path { pen: Some(p), .. } => Some(p.dash.clone()), _ => None }).collect() }
+
+    #[test]
+    fn i8_only_so_deep() {
+        let nest = |n: usize| format!(r#"<svg viewBox="0 0 10 10">{}<circle r="1"/>{}</svg>"#, "<g>".repeat(n), "</g>".repeat(n));
+        // On the small stack a window's own thread may have (1 MB), and smaller.
+        std::thread::Builder::new().stack_size(256 * 1024).spawn(move || {
+            assert_eq!(one(nest(31), 100.).unwrap().0.len(), 1);
+            assert_eq!(one(nest(32), 100.).unwrap().0.len(), 0, "the circle is one too deep");
+            for n in [200, 9000] { assert!(one(nest(n), 100.).is_none_or(|d| d.0.is_empty())); }
+            // As deep, in its words.
+            let t = format!(r#"<svg viewBox="0 0 10 10"><text x="1" y="2">{}a{}</text></svg>"#, "<tspan>".repeat(4000), "</tspan>".repeat(4000));
+            assert_eq!(one(t, 100.).unwrap().0.len(), 1);
+        }).unwrap().join().unwrap();
+    }
+
+    #[test]
+    fn i8_only_so_long_and_so_many() {
+        let fill = |n: usize| format!(r#"<svg viewBox="0 0 10 10">{}</svg>"#, r#"<g/>"#.repeat(n));
+        assert!(one(format!("{}<!--{}-->", fill(1), "x".repeat(MOST_BYTES)), 100.).is_none(), "more than 64 KB, by a path too");
+        let many = format!(r#"<svg viewBox="0 0 10 10">{}</svg>"#, r#"<path d="M0 0"/>"#.repeat(4000));
+        assert_eq!(one(many, 100.).unwrap().0.len(), 4000);
+        let more = format!(r#"<svg viewBox="0 0 9 9">{}</svg>"#, "<g/>".repeat(4999) + r#"<path d="M0 0"/>"#);
+        assert_eq!(one(more, 100.).unwrap().0.len(), 0, "the 5001st is left out");
+    }
+
+    #[test]
+    fn i8_a_dash_that_can_be_seen() {
+        let line = |dash: &str, view: &str| format!(r#"<svg viewBox="{view}"><line x2="100" stroke="t1" stroke-dasharray="{dash}"/></svg>"#);
+        assert_eq!(pens(&one(line("4 2", "0 0 100 10"), 100.).unwrap()), [vec![4., 2.]]);
+        assert_eq!(pens(&one(line("0.0001", "0 0 100 10"), 100.).unwrap()), [Vec::<f32>::new()]);
+        assert_eq!(pens(&one(line("4 0.0001", "0 0 100 10"), 100.).unwrap()).len(), 1);
+        // As drawn: 4 of a drawing ten thousand wide is nothing on the screen.
+        assert_eq!(pens(&one(line("4 2", "0 0 10000 1000"), 100.).unwrap()), [Vec::<f32>::new()]);
+        assert_eq!(pens(&one(line("3", "0 0 100 10"), 100.).unwrap()), [vec![3.]]);
+        assert_eq!(pens(&one(line("0 6", "0 0 100 10"), 100.).unwrap()), [vec![0.5, 6.]], "dots");
+        // Enough of long lines in fine dashes is whole lines too.
+        let far = format!(r#"<svg viewBox="0 0 100 10">{}</svg>"#, r#"<line x2="90000" stroke="t1" stroke-dasharray="1"/>"#.repeat(9));
+        assert!(pens(&one(far, 100.).unwrap()).iter().all(Vec::is_empty));
+    }
+
+    #[test]
+    fn i8_no_higher_than_a_screen_or_two() {
+        let d = one(r#"<svg viewBox="0 0 1 1000000"><rect width="1" height="1000000"/></svg>"#.into(), 300.).unwrap();
+        assert_eq!(d.2, 2000.);
+        let d = one(r#"<svg viewBox="0 0 100 300"><rect width="1e30" height="4"/><text x="1e30" font-size="1e30" fill="t1">a</text></svg>"#.into(), 300.).unwrap();
+        assert_eq!((d.1, d.2), (100., 300.));
+        for m in d.0.iter() {
+            match m {
+                Mark::Path { ops, .. } => for o in ops { if let Op::L(x, _) = o { assert!(*x <= FAR); } },
+                Mark::Words(w) => assert!(w.size <= HIGHEST && w.x <= FAR),
+                _ => {}
+            }
+        }
     }
 }

@@ -7,6 +7,8 @@
 
 use crate::calendar::day_in;
 use crate::eval::{n, s, yes, Eval};
+use crate::host::Done;
+use crate::keys::Group;
 use crate::leaf::Leaf;
 use crate::look::{self, body, icon, mono, small};
 use crate::model::Env;
@@ -20,7 +22,7 @@ use crundi_widgets::{self as w, InputEvent, InputState, MenuOpts, MenuRow, Place
 use gpui::{prelude::FluentBuilder as _, *};
 use gpui_component::{input::{Input, Textarea}, Icon, Sizable as _, Size};
 use serde_json::Value;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -108,6 +110,22 @@ impl FieldM {
     fn chosen(&self, v: &Value, o: &Opt) -> bool {
         if self.many() { list_of(v).iter().any(|x| same(Some(x), Some(&o.value))) } else { same(Some(v), Some(&o.value)) && !v.is_null() }
     }
+    /// Which of its items Tab reaches when none has the keys, the chosen
+    /// one: None for what is one control, or a box.
+    fn group_at(&self, v: &Value) -> Option<usize> {
+        let first = |on: Option<usize>| Some(on.unwrap_or(0));
+        match self.what {
+            What::Choice if self.style() != "menu" => first(self.opts.iter().position(|o| self.chosen(v, o))),
+            What::Rating => Some(self.stars(v).0.max(1) - 1),
+            What::Color => first(v.as_str().and_then(|c| colours(&self.p).iter().position(|o| o.eq_ignore_ascii_case(c)))),
+            _ => None,
+        }
+    }
+    /// How many stars are on, of how many.
+    fn stars(&self, v: &Value) -> (usize, usize) {
+        let most = self.num("max").unwrap_or(5.).round().clamp(3., 10.) as usize;
+        (to_number(v).unwrap_or(0.).round().clamp(0., most as f64) as usize, most)
+    }
     /// What a value reads as in a text box.
     fn words(&self, v: &Value) -> String { to_text(v, "") }
     /// What is typed, as it is kept: a number where it is one.
@@ -123,6 +141,8 @@ impl FieldM {
         let on = (x / step).round() * step;
         (on * 1e6).round() / 1e6
     }
+    /// What a stepper makes of the words in it.
+    fn stepped(&self, t: &str) -> Value { to_number(&Value::from(t.to_string())).map_or(Value::Null, |x| figure(self.bound(x))) }
     fn empty(&self) -> Value { match self.what { What::Choice if self.many() => Value::Array(vec![]), What::Switch => Value::Bool(false), _ => Value::Null } }
 }
 
@@ -189,15 +209,23 @@ pub struct Field {
     pub status: &'static str,
     seq: u64,
     later: Option<Task<()>>,
+    /// Who waits for the save under way.
+    going: Option<Waiting>,
     clock: Option<Task<()>>,
     text: Option<TextBox>,
     /// The words the box was given last, so its own change is told from ours.
     given: String,
     push: bool,
+    /// The hint the box was given last.
+    pub hint: SharedString,
+    /// Where the caret stands once the box has its words back.
+    caret: Option<usize>,
     /// A colour's own box, once "Other" was pressed.
     hex: Option<Entity<InputState>>,
     subs: Vec<Subscription>,
     pub focus: FocusHandle,
+    /// A choice's segments or pills, the stars, the swatches.
+    keys: Group,
     want: bool,
     drag: Rc<Cell<Option<Bounds<Pixels>>>>,
     anchor: Rc<Cell<Bounds<Pixels>>>,
@@ -206,13 +234,38 @@ pub struct Field {
 impl Field {
     pub fn new(m: &FieldM, cx: &mut App) -> Field {
         Field {
-            value: m.value.clone(), sent: Some(m.value.clone()), dirty: false, editing: false, error: None, retry: false, status: "", seq: 0, later: None, clock: None, text: None, given: String::new(), push: true, hex: None,
-            subs: vec![], focus: cx.focus_handle().tab_stop(true), want: false, drag: Rc::default(), anchor: Rc::default(),
+            value: m.value.clone(), sent: Some(m.value.clone()), dirty: false, editing: false, error: None, retry: false, status: "", seq: 0, later: None, going: None, clock: None, text: None, given: String::new(), push: true, hint: SharedString::default(), caret: None, hex: None,
+            subs: vec![], focus: cx.focus_handle().tab_stop(true), keys: Group::default(), want: false, drag: Rc::default(), anchor: Rc::default(),
         }
+    }
+    pub(crate) fn has_keys(&self, window: &Window) -> bool { self.focus.is_focused(window) || self.keys.focused(window).is_some() }
+    /// It has the keys, in its box too, or is about to.
+    fn wants_keys(&self, window: &Window, cx: &App) -> bool {
+        let boxed = match &self.text { Some(TextBox::One(st)) => st.focus_handle(cx).is_focused(window), Some(TextBox::Many(st)) => st.focus_handle(cx).is_focused(window), None => false };
+        self.want || boxed || self.has_keys(window) || self.hex.as_ref().is_some_and(|st| st.focus_handle(cx).is_focused(window))
     }
     /// A value from the store or from us, not from the person's keys.
     fn put(&mut self, v: Value) { self.sent = Some(v.clone()); self.value = v; self.push = true; }
 }
+
+/// `new` came of `old` by putting something in: as much of that as leaves no
+/// more than `most` characters, and where the caret stands behind it. None:
+/// all of it fits, or nothing was put in.
+fn fits(old: &str, new: &str, most: usize) -> Option<(String, usize)> {
+    let (a, b): (Vec<char>, Vec<char>) = (old.chars().collect(), new.chars().collect());
+    if b.len() <= most { return None; }
+    let head = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+    let tail = a[head..].iter().rev().zip(b[head..].iter().rev()).take_while(|(x, y)| x == y).count();
+    let put = b.len() - head - tail;
+    if put == 0 { return None; }
+    let some = put.min(most.saturating_sub(head + tail));
+    let front: String = b[..head + some].iter().collect();
+    let caret = front.len();
+    Some((front + &b[b.len() - tail..].iter().collect::<String>(), caret))
+}
+
+/// Those told how a save ended.
+type Waiting = Rc<RefCell<Vec<Done>>>;
 
 /// When a change is saved.
 #[derive(Clone, Copy, PartialEq)]
@@ -229,6 +282,13 @@ impl Leaf {
     pub(crate) fn field_told(&mut self) {
         let Some(m) = self.meta() else { return };
         if let Some(f) = self.field.as_mut() && !f.dirty && !f.editing && f.value != m.value { f.put(m.value.clone()); }
+    }
+
+    /// The person left it with nothing of theirs in it: it shows what its key
+    /// holds, which may have come while they were there.
+    fn catch_key(&mut self, cx: &mut Context<Self>) {
+        let Some(m) = self.meta().filter(|m| !m.local()) else { return };
+        if let Some(f) = self.field.as_mut() && !f.dirty && !f.editing && f.value != m.value { f.put(m.value.clone()); self.changed(cx); }
     }
 
     /// The person changed it.
@@ -252,29 +312,71 @@ impl Leaf {
         self.changed(cx);
     }
 
-    /// Save what is not saved yet.
-    pub(crate) fn save_now(&mut self, done: Option<crate::host::Done>, cx: &mut Context<Self>) {
-        let due = self.env.form.is_none() && self.field.as_ref().is_some_and(|f| f.dirty);
-        if due { self.save_field(done, cx) } else if let Some(d) = done { d(Ok(Value::Null), cx) }
+    /// What is typed and not a value yet: a stepper's figure and a colour's
+    /// own box say so on blur, which a press on a button does not bring.
+    pub(crate) fn take_typed(&mut self, cx: &mut Context<Self>) {
+        let (Some(m), Some(f)) = (self.meta(), self.field.as_mut()) else { return };
+        let v = if m.what == What::Stepper {
+            let Some(TextBox::One(st)) = &f.text else { return };
+            let t = st.read(cx).value().to_string();
+            if t == m.words(&f.value) { return; }
+            f.push = true;
+            m.stepped(&t)
+        } else {
+            let Some(t) = f.hex.as_ref().map(|st| st.read(cx).value().trim().to_lowercase()).filter(|t| hex_of(t).is_some()) else { return };
+            Value::from(t)
+        };
+        // Not sent here: who asks for it knows where to.
+        if self.field.as_ref().is_some_and(|f| f.value != v) { self.changes(v, How::Later, cx); }
     }
-    fn save_field(&mut self, done: Option<crate::host::Done>, cx: &mut Context<Self>) {
-        let ok = |done: Option<crate::host::Done>, cx: &mut Context<Self>| if let Some(d) = done { d(Ok(Value::Null), cx) };
-        let (Some(m), Some(f)) = (self.meta(), self.field.as_mut()) else { return ok(done, cx) };
+    /// What its key does not have yet: where it goes and what it is. A
+    /// form's field waits for its form.
+    pub(crate) fn due(&self) -> Option<(String, Value)> {
+        let (m, f) = (self.meta()?, self.field.as_ref()?);
+        if self.env.form.is_some() || m.local() || !f.dirty || f.sent.as_ref() == Some(&f.value) { return None; }
+        Some((m.path.clone()?, f.value.clone()))
+    }
+    /// An action set its key: that is what it shows, whatever was typed.
+    pub(crate) fn overrule(&mut self, cx: &mut Context<Self>) {
+        let (Some(m), Some(f)) = (self.meta(), self.field.as_mut()) else { return };
+        (f.dirty, f.later, f.clock, f.going, f.status, f.error, f.retry) = (false, None, None, None, "", None, false);
+        // A save still under way has nothing more to say here.
+        f.seq += 1;
+        f.put(m.value.clone());
+        self.changed(cx);
+    }
+
+    /// Save what is not saved yet.
+    pub(crate) fn save_now(&mut self, done: Option<Done>, cx: &mut Context<Self>) {
+        let due = self.env.form.is_none() && self.field.as_ref().is_some_and(|f| f.dirty);
+        if due { self.save_field(done, cx) } else { self.wait_for(done, cx) }
+    }
+    /// Told when the save under way ends, or now when there is none.
+    fn wait_for(&mut self, done: Option<Done>, cx: &mut Context<Self>) {
+        let Some(d) = done else { return };
+        match self.field.as_ref().and_then(|f| f.going.as_ref()) { Some(g) => g.borrow_mut().push(d), None => d(Ok(Value::Null), cx) }
+    }
+    fn save_field(&mut self, done: Option<Done>, cx: &mut Context<Self>) {
+        let (Some(m), Some(f)) = (self.meta(), self.field.as_mut()) else { return self.wait_for(done, cx) };
         f.later = None;
-        let Some(path) = m.path.clone().filter(|_| !m.local()) else { return ok(done, cx) };
+        let Some(path) = m.path.clone().filter(|_| !m.local()) else { return self.wait_for(done, cx) };
         // A blur and a change ask for the same save: it goes once.
-        if f.sent.as_ref() == Some(&f.value) { f.dirty = false; return ok(done, cx); }
+        if f.sent.as_ref() == Some(&f.value) { f.dirty = f.going.is_some(); return self.wait_for(done, cx); }
         f.sent = Some(f.value.clone());
         f.seq += 1;
+        let going: Waiting = Rc::new(RefCell::new(done.into_iter().collect()));
+        f.going = Some(going.clone());
         let (mine, at, v) = (f.seq, Instant::now(), f.value.clone());
         f.clock = Some(cx.spawn(async move |me, cx| {
             cx.background_executor().timer(SLOW).await;
             me.update(cx, |me, cx| { if let Some(f) = me.field.as_mut().filter(|f| f.seq == mine) { f.status = "Saving…"; me.changed(cx); } }).ok();
         }));
         let (me, native) = (cx.weak_entity(), self.hand.native.clone());
-        let told: crate::host::Done = Box::new(move |out, cx| cx.defer(move |cx| {
-            me.update(cx, |me, cx| me.saved(mine, at, &out, cx)).ok();
-            if let Some(d) = done { d(out, cx) }
+        let key = path.clone();
+        let told: Done = Box::new(move |out, cx| cx.defer(move |cx| {
+            // Its field may be gone: the failure is at least in the log.
+            if me.update(cx, |me, cx| me.saved(mine, at, &out, cx)).is_err() && let Err(e) = &out { log::warn!("{key} not saved: {e}"); }
+            for d in going.take() { d(out.clone(), cx); }
         }));
         cx.defer(move |cx| { native.update(cx, |n, cx| n.set_key(&path, v, told, cx)).ok(); });
     }
@@ -282,7 +384,7 @@ impl Leaf {
         let Some(f) = self.field.as_mut().filter(|f| f.seq == mine) else { return };
         let had = (f.error.clone(), f.status);
         let slow = f.status == "Saving…" || at.elapsed() > SLOW;
-        (f.clock, f.status) = (None, "");
+        (f.clock, f.status, f.going) = (None, "", None);
         match out {
             Err(e) => { f.sent = None; f.error = Some(format!("Not saved: {e}").into()); f.retry = true; }
             Ok(_) => {
@@ -304,15 +406,32 @@ impl Leaf {
         if f.error != bad { (f.error, f.retry) = (bad, false); self.changed(cx); }
         ok
     }
-    /// Empty it, as a form that was sent does.
-    pub(crate) fn clear(&mut self, cx: &mut Context<Self>) {
-        let (Some(m), Some(f)) = (self.meta(), self.field.as_mut()) else { return };
+    /// Its form saved this: what was typed since is still to be saved.
+    pub(crate) fn sent(&mut self, v: &Value) {
+        if let Some(f) = self.field.as_mut().filter(|f| f.value == *v) { (f.dirty, f.sent) = (false, Some(v.clone())); }
+    }
+    /// Empty it, as a form that sent `v` does; not when more was typed since.
+    pub(crate) fn clear(&mut self, v: &Value, cx: &mut Context<Self>) {
+        let (Some(m), Some(f)) = (self.meta(), self.field.as_mut().filter(|f| f.value == *v)) else { return };
         f.dirty = false;
         f.put(m.empty());
         self.changed(cx);
     }
+    /// Type this into it, without the keys.
+    #[cfg(test)]
+    pub(crate) fn type_in(&mut self, t: &str, cx: &mut Context<Self>) { self.heard(t.into(), &InputEvent::Change, cx) }
+    #[cfg(test)]
+    pub(crate) fn box_of(&self) -> Option<Entity<InputState>> { match self.field.as_ref()?.text.as_ref()? { TextBox::One(st) => Some(st.clone()), TextBox::Many(_) => None } }
+    /// What its box shows.
+    #[cfg(test)]
+    pub(crate) fn shown_words(&self, cx: &App) -> String { match self.field.as_ref().and_then(|f| f.text.as_ref()) { Some(TextBox::One(st)) => st.read(cx).value().to_string(), Some(TextBox::Many(st)) => st.read(cx).value().to_string(), None => String::new() } }
     #[cfg(test)]
     pub(crate) fn put_in(&mut self, v: Value, cx: &mut Context<Self>) { if let Some(f) = self.field.as_mut() { f.push = true; } self.changes(v, How::Now, cx) }
+    /// It is to stay built where it is not seen: it has the keys, or is to
+    /// be brought into view.
+    pub(crate) fn held(&self, window: &Window, cx: &App) -> bool { self.bring || self.days.is_focused(window) || self.field.as_ref().is_some_and(|f| f.wants_keys(window, cx)) }
+    /// Take the keys in the next frame, and be brought into view.
+    pub(crate) fn go_to(&mut self, cx: &mut Context<Self>) { self.bring = true; self.take_focus(cx); }
     /// Take the keys in the next frame.
     pub(crate) fn take_focus(&mut self, cx: &mut Context<Self>) { if let Some(f) = self.field.as_mut() { f.want = true; } cx.notify(); }
 
@@ -322,33 +441,35 @@ impl Leaf {
         let Some(f) = self.field.as_mut() else { return };
         if matches!(m.what, What::Text | What::Number | What::Email | What::Url | What::Stepper | What::Lines) && f.text.is_none() {
             let b = if m.what == What::Lines {
-                let (st, hint) = (cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 6)), m.hint.clone());
-                st.update(cx, |st, cx| st.set_placeholder(hint, window, cx));
+                let st = cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 6));
                 f.subs.push(cx.subscribe(&st, |me: &mut Leaf, st, e: &InputEvent, cx| { let t = st.read(cx).value().to_string(); me.heard(t, e, cx) }));
                 TextBox::Many(st)
             } else {
-                let hint = m.hint.clone();
-                let st = cx.new(|cx| InputState::new(window, cx).placeholder(hint));
+                let st = cx.new(|cx| InputState::new(window, cx));
                 f.subs.push(cx.subscribe(&st, |me: &mut Leaf, st, e: &InputEvent, cx| { let t = st.read(cx).value().to_string(); me.heard(t, e, cx) }));
                 TextBox::One(st)
             };
             f.text = Some(b);
             f.push = true;
         }
+        // A hint may read data.
+        if f.hint != m.hint && let Some(b) = f.text.clone() {
+            f.hint = m.hint.clone();
+            let hint = m.hint.clone();
+            match b { TextBox::One(st) => st.update(cx, |st, cx| st.set_placeholder(hint, window, cx)), TextBox::Many(st) => st.update(cx, |st, cx| st.set_placeholder(hint, window, cx)) }
+        }
         if std::mem::take(&mut f.push) && let Some(b) = f.text.clone() {
-            let t = m.words(&f.value);
+            let (t, caret) = (m.words(&f.value), f.caret.take());
             f.given = t.clone();
-            match b {
-                TextBox::One(st) => st.update(cx, |st, cx| if st.value().as_ref() != t { st.set_value(t, window, cx) }),
-                TextBox::Many(st) => st.update(cx, |st, cx| if st.value().as_ref() != t { st.set_value(t, window, cx) }),
-            }
+            macro_rules! put { ($st:expr) => { $st.update(cx, |st, cx| if st.value().as_ref() != t { st.set_value(t, window, cx); if let Some(c) = caret { st.set_selected_range(c..c, cx); } }) } }
+            match b { TextBox::One(st) => put!(st), TextBox::Many(st) => put!(st) }
         }
         // A colour of its own that is none of those offered shows its box.
         let f = self.field.as_mut().expect("above");
         if m.what == What::Color && yes(&m.p, "other") && f.hex.is_none() && f.value.as_str().is_some_and(|c| hex_of(c).is_some() && !colours(&m.p).iter().any(|o| o.eq_ignore_ascii_case(c))) { self.open_hex(window, cx); }
         let f = self.field.as_mut().expect("above");
         if std::mem::take(&mut f.want) {
-            let h = match &f.text { Some(TextBox::One(st)) => st.focus_handle(cx), Some(TextBox::Many(st)) => st.focus_handle(cx), None => f.focus.clone() };
+            let h = match &f.text { Some(TextBox::One(st)) => st.focus_handle(cx), Some(TextBox::Many(st)) => st.focus_handle(cx), None => match m.group_at(&f.value) { Some(i) => f.keys.at(i, cx), None => f.focus.clone() } };
             window.defer(cx, move |window, cx| h.focus(window, cx));
         }
     }
@@ -362,10 +483,11 @@ impl Leaf {
             InputEvent::Focus => f.editing = true,
             InputEvent::Change => {
                 if t == f.given { return; }
-                // No more than it may hold.
-                if let Some(most) = m.num("maxLength").filter(|x| t.chars().count() as f64 > *x) {
-                    f.value = Value::from(t.chars().take(most as usize).collect::<String>());
-                    f.push = true;
+                // No more than it may hold: what was put in is cut, not what
+                // stands after it, and the caret stays behind it.
+                if let Some((kept, caret)) = m.num("maxLength").and_then(|x| fits(&f.given, &t, x.max(0.) as usize)) {
+                    f.value = Value::from(kept);
+                    (f.push, f.caret) = (true, Some(caret));
                     let v = f.value.clone();
                     return self.changes(v, How::Later, cx);
                 }
@@ -377,10 +499,11 @@ impl Leaf {
                 let blur = matches!(e, InputEvent::Blur);
                 if blur { f.editing = false; }
                 if step {
-                    let v = to_number(&Value::from(t)).map_or(Value::Null, |x| figure(m.bound(x)));
+                    let v = m.stepped(&t);
                     f.push = true;
                     if v != f.value { self.changes(v, How::Now, cx) } else { cx.notify() }
                 } else if form.is_none() && (blur || m.what != What::Lines) { self.save_now(None, cx) }
+                if blur { self.catch_key(cx); }
                 if form.is_some() && !blur && m.what != What::Lines {
                     let (native, key, env) = (self.hand.native.clone(), self.hand.key.clone(), self.env);
                     cx.defer(move |cx| { native.update(cx, |n, cx| if let Some(f) = n.form_at(&key, env) { n.submit(f, cx) }).ok(); });
@@ -422,7 +545,7 @@ impl Leaf {
             // The web keeps the error's gap under the control, error or not.
             div().w_full().flex().items_start().gap(T::S_3).when(bad.is_none(), |d| d.pb(T::S_1)).children(head.map(|h| h.w(LABEL_MAX).flex_none().min_h(T::H_CTL))).child(div().flex_1().min_w_0().flex().flex_col().gap(T::S_1).child(control).children(bad))
         } else { div().w_full().flex().flex_col().gap(T::S_1).children(head).child(control).children(bad) };
-        d.when(m.off, |d| d.opacity(T::O_OFF)).into_any_element()
+        look::own(d.when(m.off, |d| d.opacity(T::O_OFF))).into_any_element()
     }
 
     /// A slider's figure: the drag's own while it lasts.
@@ -435,11 +558,13 @@ impl Leaf {
 
     fn control(&mut self, m: &Rc<FieldM>, wide: f32, bad: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(f) = self.field.as_ref() else { return div().into_any_element() };
-        let (v, focus, off) = (f.value.clone(), f.focus.clone(), m.off);
+        let (v, focus, off, keys) = (f.value.clone(), f.focus.clone(), m.off, f.keys.clone());
+        let stop = m.group_at(&v).filter(|_| !off).map(|on| keys.stop(on, window));
         // On `bg2` a field is a step up, so it is seen.
         let fill = if look::ground(self.hand.place) == T::bg2() { T::bg3() } else { T::bg2() };
         let edge = if bad { T::bad() } else { T::line_2() };
-        let set = |v: Value| { let v = v.clone(); cx.listener(move |me: &mut Leaf, _: &ClickEvent, _, cx| me.changes(v.clone(), How::Now, cx)) };
+        let me = cx.weak_entity();
+        let set = move |v: Value| { let me = me.clone(); move |_: &ClickEvent, _: &mut Window, cx: &mut App| { me.update(cx, |me, cx| me.changes(v.clone(), How::Now, cx)).ok(); } };
         match m.what {
             What::Text | What::Number | What::Email | What::Url => {
                 let Some(TextBox::One(st)) = &f.text else { return div().h(T::H_CTL).into_any_element() };
@@ -470,10 +595,10 @@ impl Leaf {
                     let on = m.opts.iter().position(|o| m.chosen(&v, o));
                     let me = cx.weak_entity();
                     let opts = m.opts.clone();
-                    div().id("seg").w_full().flex().overflow_x_scroll().child(segments("opt", m.opts.iter().map(|o| (o.icon, o.label.clone(), SharedString::default())).collect(), on, bad, off, Some(&focus), move |i, _, cx| {
+                    div().id("seg").w_full().flex().overflow_x_scroll().restrict_scroll_to_axis().child(segments("opt", m.opts.iter().map(|o| (o.icon, o.label.clone(), SharedString::default())).collect(), on, bad, &keys, stop, move |i, _, cx| {
                         let v = opts[i].value.clone();
                         me.update(cx, |me, cx| me.changes(v, How::Now, cx)).ok();
-                    })).into_any_element()
+                    }, cx)).into_any_element()
                 }
                 "pills" => div().w_full().flex().flex_wrap().gap(GAP_6).children(m.opts.iter().enumerate().map(|(i, o)| {
                     let on = m.chosen(&v, o);
@@ -484,7 +609,7 @@ impl Leaf {
                         if l.len() == had { l.push(o.value.clone()); }
                         Value::Array(l)
                     } else { o.value.clone() };
-                    pill(("opt", i), on, o.icon, o.label.clone()).when(i == 0, |d| d.track_focus(&focus)).when(!off, |d| d.on_click(set(next)))
+                    keys.item(pill(("opt", i), on, o.icon, o.label.clone()), i, m.opts.len(), stop, cx).when(!off, |d| d.on_click(set(next)))
                 })).into_any_element(),
                 _ => {
                     let on: Vec<&Opt> = m.opts.iter().filter(|o| m.chosen(&v, o)).collect();
@@ -500,7 +625,7 @@ impl Leaf {
             What::Switch => {
                 let on = crundi_core::nw_bind::truthy(Some(&v));
                 let f = self.field.as_ref().expect("above");
-                ring(div().id("switch").track_focus(&focus)).w_full().min_h(T::H_CTL).flex().items_center().gap(T::S_3).rounded(T::R_ITEM)
+                outline(div().id("switch").track_focus(&focus), &focus, T::R_ITEM, window).w_full().min_h(T::H_CTL).flex().items_center().gap(T::S_3).rounded(T::R_ITEM)
                     .when(!off, |d| d.cursor_pointer().on_click(set(Value::Bool(!on))))
                     .child(div().flex_1().min_w_0().flex().flex_col()
                         .child(div().w_full().flex().items_center().gap(T::S_2).child(body(m.label.clone(), T::t1()).min_w_0()).when(!f.status.is_empty(), |d| d.child(small(f.status, T::t3()).ml_auto().flex_none())))
@@ -508,25 +633,26 @@ impl Leaf {
                     // The row is the control: the switch only shows it.
                     .child(w::switch("sw", on, |_, _, _| {})).into_any_element()
             }
-            What::Slider => self.slider(m, &v, wide, &focus, cx),
+            What::Slider => self.slider(m, &v, wide, &focus, window, cx),
             What::Rating => {
-                let most = m.num("max").unwrap_or(5.).round().clamp(3., 10.) as usize;
-                let cur = to_number(&v).unwrap_or(0.).round().clamp(0., most as f64) as usize;
+                let (cur, most) = m.stars(&v);
                 div().w_full().flex().flex_wrap().gap(T::S_1).children((1..=most).map(|i| {
-                    ring(div().id(("star", i)).when(i == cur.max(1), |d| d.track_focus(&focus))).flex_none().size(STAR).rounded(T::R_KEY).child(star(i <= cur))
+                    outline(keys.item(div().id(("star", i)), i - 1, most, stop, cx), &keys.at(i - 1, cx), T::R_KEY, window).flex_none().size(STAR).rounded(T::R_KEY).child(star(i <= cur))
                         .when(!off, |d| d.cursor_pointer().on_click(set(Value::from(i))))
                 })).into_any_element()
             }
             What::Color => {
                 let cur = v.as_str().unwrap_or_default().to_string();
                 let hex = f.hex.clone();
-                let row = div().w_full().flex().flex_wrap().items_center().gap(T::S_2).children(colours(&m.p).into_iter().enumerate().map(|(i, c)| {
+                let (all, other) = (colours(&m.p), yes(&m.p, "other"));
+                let n = all.len() + other as usize;
+                let row = div().w_full().flex().flex_wrap().items_center().gap(T::S_2).children(all.into_iter().enumerate().map(|(i, c)| {
                     let on = cur.eq_ignore_ascii_case(&c);
-                    ring(w::tip(div().id(("sw", i)), c.clone()).when(i == 0, |d| d.track_focus(&focus))).flex_none().size(SWATCH).flex().items_center().justify_center().rounded(T::R_ITEM).border_2()
+                    outline(keys.item(w::tip(div().id(("sw", i)), c.clone()), i, n, stop, cx), &keys.at(i, cx), T::R_ITEM, window).flex_none().size(SWATCH).flex().items_center().justify_center().rounded(T::R_ITEM).border_2()
                         .border_color(if on { T::t1() } else { transparent_black() })
                         .child(if on { div().size(px(14.)).rounded(px(3.)) } else { div().size_full().rounded(T::R_KEY) }.bg(paint(&c)))
                         .when(!off, |d| d.cursor_pointer().on_click(set(Value::from(c))))
-                })).when(yes(&m.p, "other"), |d| d.child(pill("other", false, None, "Other".into()).when(!off, |d| d.on_click(cx.listener(|me: &mut Leaf, _: &ClickEvent, window, cx| {
+                })).when(other, |d| d.child(keys.item(pill("other", false, None, "Other".into()), n - 1, n, stop, cx).when(!off, |d| d.on_click(cx.listener(|me: &mut Leaf, _: &ClickEvent, window, cx| {
                     me.open_hex(window, cx);
                     if let Some(st) = me.field.as_ref().and_then(|f| f.hex.clone()) { let h = st.focus_handle(cx); window.defer(cx, move |window, cx| h.focus(window, cx)); }
                     me.changed(cx);
@@ -553,12 +679,15 @@ impl Leaf {
         let (Some(m), Some(f)) = (self.meta(), self.field.as_ref()) else { return };
         let rows = m.opts.iter().enumerate().map(|(i, o)| MenuRow::item(i.to_string(), o.label.clone()).on(m.chosen(&f.value, o))).collect();
         let me = cx.weak_entity();
-        let opts = MenuOpts { select: true, opener: Some(self.hand.key.clone()), ..Default::default() };
+        // A press on its opener while it is open closes it: known by the copy
+        // too, for two widgets have parts of one key.
+        let opts = MenuOpts { select: true, opener: Some(format!("{}:{}", self.hand.native.entity_id(), self.hand.key).into()), ..Default::default() };
+        // What is picked is what the menu showed: the options may be others by then.
+        let shown = m.opts.clone();
         w::open_menu(cx, Placement::Below(at), rows, opts, move |id, _, cx| {
-            let me = me.clone();
+            let (me, Some(o)) = (me.clone(), id.parse::<usize>().ok().and_then(|i| shown.get(i).cloned())) else { return };
             cx.defer(move |cx| { me.update(cx, |me, cx| {
                 let (Some(m), Some(f)) = (me.meta(), me.field.as_ref()) else { return };
-                let Some(o) = id.parse::<usize>().ok().and_then(|i| m.opts.get(i).cloned()) else { return };
                 if !m.many() { return me.changes(o.value, How::Now, cx); }
                 let mut l = list_of(&f.value);
                 let had = l.len();
@@ -572,7 +701,7 @@ impl Leaf {
 
     /// The track, what is up to the value filled, a knob of 16, and a tick a
     /// step where they are few. It saves once let go.
-    fn slider(&self, m: &Rc<FieldM>, v: &Value, _wide: f32, focus: &FocusHandle, cx: &mut Context<Self>) -> AnyElement {
+    fn slider(&self, m: &Rc<FieldM>, v: &Value, _wide: f32, focus: &FocusHandle, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(f) = self.field.as_ref() else { return div().into_any_element() };
         let (lo, hi, step) = (m.num("min").unwrap_or(0.), m.num("max").unwrap_or(100.), m.num("step").filter(|s| *s > 0.).unwrap_or(1.));
         let at = to_number(v).unwrap_or(lo).clamp(lo.min(hi), hi.max(lo));
@@ -593,7 +722,9 @@ impl Leaf {
             });
             let (d, m2) = (drag.clone(), me.clone());
             window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
-                let Some(b) = d.get().filter(|_| phase.bubble() && e.pressed_button == Some(MouseButton::Left)) else { return };
+                let Some(b) = d.get().filter(|_| phase.bubble()) else { return };
+                // Let go where the window did not hear it.
+                if e.pressed_button != Some(MouseButton::Left) { d.set(None); m2.update(cx, |me, cx| me.let_go(cx)).ok(); return; }
                 let v = of(e.position.x, b);
                 m2.update(cx, |me, cx| me.slide(v, cx)).ok();
             });
@@ -605,7 +736,7 @@ impl Leaf {
             me.changes(figure(snap(v)), How::Now, cx);
         });
         let inside = |d: Div| d.absolute().left(T::S_2).right(T::S_2).top_0().bottom_0();
-        ring(div().id("slider").track_focus(focus)).relative().w_full().h(T::S_6).rounded(T::R_KEY).when(!off, |d| d.cursor_pointer().on_key_down(keys))
+        outline(div().id("slider").track_focus(focus), focus, T::R_KEY, window).w_full().h(T::S_6).rounded(T::R_KEY).when(!off, |d| d.cursor_pointer().on_key_down(keys))
             .child(div().absolute().left_0().right_0().top(px(10.)).h(TRACK).rounded(px(2.)).bg(T::bg3()))
             .when(steps > 0. && steps < 12., |d| d.child(inside(div()).children((0..=steps as usize).map(|i| div().absolute().top(px(17.)).left(relative(i as f32 / steps as f32)).ml(px(-1.)).w(px(2.)).h(px(6.)).rounded(px(1.)).bg(T::line_2())))))
             .child(inside(div()).left_0().child(div().absolute().left_0().top(px(10.)).h(TRACK).rounded(px(2.)).bg(T::t2()).w(relative(share)).min_w(px(0.))))
@@ -623,34 +754,36 @@ impl Leaf {
         f.editing = false;
         let v = f.value.clone();
         if f.sent.as_ref() != Some(&v) || f.dirty { self.changes(v, How::Now, cx); }
+        self.catch_key(cx);
     }
 }
 
 // ─── The controls of its own ───
 
-/// The keyboard's ring round a control.
+/// The keyboard's ring round a control with no fill: an edge laid over it, as
+/// a shadow lies under the whole of it and would fill it. `f`: its handle.
+fn outline(d: Stateful<Div>, f: &FocusHandle, radius: Pixels, window: &Window) -> Stateful<Div> {
+    let on = w::looks::key_focused(f, window);
+    d.relative().when(on, |d| d.child(w::looks::ring_box(radius)))
+}
+
+/// The keyboard's ring round a filled control.
 fn ring(d: Stateful<Div>) -> Stateful<Div> { d.focusable().tab_stop(true).focus_visible(|s| s.shadow(vec![BoxShadow { color: T::accent(), offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: T::S_05, inset: false }])) }
 
 /// A segmented control whose words come from the widget (DS › Segmented
-/// control), its arrows moving it. Each: an icon, its words, a count.
+/// control). Each: an icon, its words, a count. `stop`: which of them Tab
+/// reaches; none, it is off.
 #[allow(clippy::too_many_arguments)]
-pub fn segments(id: &'static str, items: Vec<(Option<Ico>, SharedString, SharedString)>, on: Option<usize>, bad: bool, off: bool, focus: Option<&FocusHandle>, pick: impl Fn(usize, &mut Window, &mut App) + 'static) -> Div {
+pub fn segments(id: &'static str, items: Vec<(Option<Ico>, SharedString, SharedString)>, on: Option<usize>, bad: bool, keys: &Group, stop: Option<usize>, pick: impl Fn(usize, &mut Window, &mut App) + 'static, cx: &mut App) -> Div {
     let pick = Rc::new(pick);
     let n = items.len();
     div().flex().flex_none().items_center().p(T::S_05).gap(T::S_05).rounded(T::R_CTL).bg(T::bg0()).border_1().border_color(if bad { T::bad() } else { T::line() })
         .children(items.into_iter().enumerate().map(|(i, (ic, label, count))| {
-            let (sel, p, k) = (on == Some(i), pick.clone(), pick.clone());
-            let d = div().id((id, i));
-            // One stop for Tab, as a set of radios has: the one on.
-            let d = match focus { Some(f) if i == on.unwrap_or(0) => d.track_focus(f), _ => d };
-            d.focusable().tab_stop(i == on.unwrap_or(0)).focus_visible(|s| s.shadow(look::inner_ring())).flex().flex_none().items_center().gap(GAP_6).h(T::H_PILL).px(T::SP_10).rounded(T::R_ITEM)
+            let (sel, p) = (on == Some(i), pick.clone());
+            keys.item(look::own(div().id((id, i))), i, n, stop, cx).focus_visible(|s| s.shadow(look::inner_ring())).flex().flex_none().items_center().gap(GAP_6).h(T::H_PILL).px(T::SP_10).rounded(T::R_ITEM)
                 .text_size(T::TX_META).whitespace_nowrap().text_color(if sel { T::t1() } else { T::t2() })
                 .map(|d| if sel { d.bg(T::bg3()) } else { d.hover(|s| s.text_color(T::t1())) })
-                .when(!off, |d| d.cursor_pointer().on_click(move |_, window, cx| p(i, window, cx)).on_key_down(move |e: &KeyDownEvent, window, cx| {
-                    let to = match e.keystroke.key.as_str() { "left" | "up" => (i + n - 1) % n, "right" | "down" => (i + 1) % n, _ => return };
-                    cx.stop_propagation();
-                    k(to, window, cx);
-                }))
+                .when(stop.is_some(), |d| d.cursor_pointer().on_click(move |_, window, cx| p(i, window, cx)))
                 .children(ic.map(|ic| Icon::new(ic).size(T::IC_ROW).flex_none()))
                 .child(label)
                 .when(!count.is_empty(), |d| d.child(div().font_family(T::MONO_DS).text_color(T::t3()).child(count)))
