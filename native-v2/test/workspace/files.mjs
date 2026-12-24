@@ -140,6 +140,15 @@ export async function run(T, t) {
   t.check('worded', s?.workspace.menu.items[0].label === 'Move to \u201cmade\u201d', s?.workspace.menu.items[0]);
   await T.ui('menu-pick', 'copy');
   await T.until('Copy copies it', (s) => existsSync(p('made/notes.txt')) && existsSync(p('docs/notes.txt')) && /^Copied notes.txt/.test(s.toast));
+  // The same with the pointer, onto a folder's row and onto a crumb.
+  if (!row(await T.state(), p('docs/notes.txt'))) await act('files-fold', p('docs'));
+  {
+    const from = await drawn(p('docs/notes.txt')), to = await drawn(p('made')), [x, y] = middle(from.at), [x2, y2] = middle(to.at);
+    await T.mouse('drag', x, y, { toX: x2, toY: y2, steps: 8 });
+    await T.until('a row dragged onto a folder asks too', (s) => s.workspace.menu?.items?.[0]?.id === 'move');
+    await T.ui('menu-pick', 'cancel');
+    await T.until('Cancel leaves it', (s) => !s.workspace.menu && existsSync(p('docs/notes.txt')));
+  }
   // Delete several: named, asked.
   if (!row(await T.state(), p('made/one.txt'))) await act('files-fold', p('made'));
   await T.until('made is unfolded', (s) => row(s, p('made/one.txt')) && row(s, p('made/two.txt')));
@@ -302,6 +311,16 @@ export async function run(T, t) {
   await act('win-arrange', 'tile');
   await T.until('Tile puts them side by side', (s) => { const l = W(s); return l[0].y === l[1].y && l[0].x !== l[1].x; });
   await T.until('the bar gone', (s) => !W(s)[0].arrange, 8000);
+  // One window moved: the list under it and the other window are not drawn again.
+  {
+    const f = W(await T.state()).find((x) => x.front), b0 = (await T.state()).renders;
+    await T.mouse('drag', f.x + 60, f.y + 14, { toX: f.x + 100, toY: f.y + 174, steps: 10 });
+    await T.until('one of the two moved', (s) => Math.abs(W(s).find((x) => x.id === f.id).y - f.y) > 100);
+    const a0 = (await T.state()).renders, d = Object.fromEntries(['files', 'files-list', 'files-tabs', 'files-doc', 'wins-frame', 'wins', 'workbench'].map((k) => [k, (a0[k] || 0) - (b0[k] || 0)]));
+    console.log('  one window moved in 10 steps:', JSON.stringify(d));
+    t.check('moving a window draws no list', d['files-list'] <= 1 && d['files-tabs'] <= 1, d);
+    await T.until('the bar gone again', (s) => !W(s)[0].arrange, 8000);
+  }
 
   // ─── Still: a tree, a file in a tab, two windows (nothing drawn for 3 s) ───
   await act('files-open', p('READ.md'));
