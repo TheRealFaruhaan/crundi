@@ -29,7 +29,7 @@ import { join } from 'node:path';
 
 // In this order: the drawer first (it opens the browser host), the host
 // process last (it kills the app).
-const PARTS = ['drawer', 'host', 'input', 'networks', 'passwords', 'browsers', 'inbox', 'tray', 'pin', 'lock', 'node', 'cru', 'cruscreen', 'kid', 'wake', 'unload', 'hostproc'];
+const PARTS = ['drawer', 'host', 'input', 'networks', 'passwords', 'browsers', 'inbox', 'tray', 'pin', 'lock', 'node', 'cru', 'cruscreen', 'kid', 'kidcard', 'wake', 'unload', 'hostproc'];
 const ONLY = (process.env.ONLY || '').split(',').filter(Boolean);
 
 const bus = process.env.DBUS_SESSION_BUS_ADDRESS || '';

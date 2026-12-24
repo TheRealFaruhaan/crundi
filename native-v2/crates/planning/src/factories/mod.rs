@@ -11,6 +11,7 @@
 //! | module | what |
 //! |---|---|
 //! | list | the tab's page: the start form, saved factories, runs and triggers, their loads and buttons |
+//! | open | a run opened from outside: a notification, a link, the Inbox, a Kanban card |
 //! | cleanup | its Clean up dialog |
 //! | start, triggers | the start form; a trigger's row and dialog |
 //! | secrets | a secret's PIN or passphrase, and its new lock |
@@ -36,6 +37,7 @@ mod store;
 mod sizes;
 mod seen;
 mod list;
+mod open;
 mod cleanup;
 mod start;
 mod triggers;
@@ -61,7 +63,10 @@ use gpui::{prelude::FluentBuilder as _, *};
 use serde_json::{json, Value};
 use store::Part;
 
-pub(crate) use list::{close_sub, open_run_in_tab, open_sub};
+pub(crate) use list::{close_sub, open_sub};
+pub use open::{open_run, open_run_of_chat};
+// (A Kanban card's run line, by the name it calls.)
+pub(crate) use open::open_run as open_run_in_tab;
 pub(crate) use panel::panel_load;
 pub(crate) use seen::{panel_visible, tab_visible};
 pub(crate) use store::with;
@@ -172,12 +177,15 @@ pub fn init(cx: &mut App) {
     crundi_shell::session::add_keeper(cx, keeper());
     panel::init(cx);
     run::band::init(cx);
+    crundi_shell::jump::on_run_link(cx, open::linked);
     // A Director's or employee's chat waiting on the person (kind "factory",
-    // target {runId, id}): its wait line opens the run's screen at that card.
+    // target {runId, id}): its wait line opens the run itself (its project
+    // first, a run that is gone saying so, as every way to a run: open.rs),
+    // the Director's chat at that card.
     crundi_chat::log::wait::on_factory_open(cx, |wt, _, cx| {
         let g = |k: &str| wt.target.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
         let run_id = g("runId");
-        if !run_id.is_empty() { run::open(&run_id, Some(cards::Card(g("id"))), cx); }
+        if !run_id.is_empty() { open::open_run_at_card(&run_id, Some(cards::Card(g("id"))), cx); }
     });
     let badge = store::handles(cx).shown.badge;
     let b2 = badge.clone();

@@ -311,11 +311,31 @@ fn lead_of(stores: &Stores, it: &Item, cx: &App) -> crundi_widgets::Lead {
     let tab_icon = |t: &str| registry::TABS.iter().find(|x| x.0 == t).map(|x| x.2.clone());
     match &it.go {
         Go::Project(a) => Lead::Pic { letters: crundi_widgets::letters(&it.title), image: stores.projects.read(cx).icon_of(a).map(ImageSource::from) },
-        Go::Chat(_) => Lead::Icon(crundi_theme::IconName::MessageSquare),
+        Go::Chat(id) => chat_lead(stores, id, true, cx),
         Go::Card(_) => Lead::Icon(crundi_theme::IconName::SquareKanban),
-        Go::Panel(_) => Lead::Icon(crundi_theme::IconName::LayoutGrid),
+        // A panel: the icon its header draws (a chat's own, else its kind's).
+        Go::Panel(k) => match k.split_once(':') {
+            Some(("live", id)) => chat_lead(stores, id, true, cx),
+            Some(("term", id)) => chat_lead(stores, id, false, cx),
+            Some(("pend", _)) => Lead::Icon(crundi_theme::IconName::Plus),
+            Some(("panel", r)) => tab_icon(r.split(':').next().unwrap_or("")).map(Lead::Icon).unwrap_or(Lead::Icon(crundi_theme::IconName::LayoutGrid)),
+            _ => Lead::Icon(crundi_theme::IconName::LayoutGrid),
+        },
         Go::Tab(t) => tab_icon(t).map(Lead::Icon).unwrap_or(Lead::None),
     }
+}
+
+/// A chat's or terminal's lead: its own icon (`listed_icon`), else its kind's
+/// (a chat's message square, a terminal's prompt), as the web's chatIconEl
+/// or the kind's icon. `chat`: what to take it for when it is not listed.
+fn chat_lead(stores: &Stores, id: &str, chat: bool, cx: &App) -> crundi_widgets::Lead {
+    use crundi_widgets::Lead;
+    let p = stores.projects.read(cx);
+    let row = p.terminals.iter().find(|t| t.get("id").and_then(|i| i.as_str()) == Some(id));
+    if let Some((name, color)) = row.and_then(crundi_core::chat::listed_icon) { return Lead::Chat { name: name.into(), color: color.into() }; }
+    let kind = |t: &Value, k: &str| t.get(k).and_then(|x| x.as_str()) == Some("ui");
+    let is_chat = row.map_or(chat, |t| kind(t, "kind") || kind(t, "paneKind"));
+    Lead::Icon(if is_chat { crundi_theme::IconName::MessageSquare } else { crundi_theme::IconName::Terminal })
 }
 
 impl Render for JumpView {
@@ -374,6 +394,26 @@ impl Render for JumpView {
 /// Ctrl K from anywhere the shell hears it (bubbling: a drawer page and a
 /// terminal's own screen keep it before it comes here).
 pub fn is_ctrl_k(k: &Keystroke) -> bool { k.modifiers.control && !k.modifiers.alt && !k.modifiers.shift && !k.modifiers.platform && k.key == "k" }
+
+// ─── A link to a factory's run (the web's `#factory-run=<id>`) ───
+
+type RunLink = fn(&str, Option<&str>, &mut App) -> bool;
+struct OnRunLink(RunLink);
+impl Global for OnRunLink {}
+
+/// The Factories area opens the runs: `f(id, elsewhere)`, true when it took
+/// it. `elsewhere`: the link, when it names another server than the one
+/// signed in to (which can be this one by its other name).
+pub fn on_run_link(cx: &mut App, f: RunLink) { cx.set_global(OnRunLink(f)); }
+
+/// Follow a link inside the client, if it leads there: a factory's run of
+/// this server, or why it is not there. False: it is for the browser.
+pub fn open_link(link: &str, cx: &mut App) -> bool {
+    let Some((server, id)) = jump::run_link(link) else { return false };
+    let Some(open) = cx.try_global::<OnRunLink>().map(|o| o.0) else { return false };
+    let ours = server.is_empty() || crate::api(cx).is_some_and(|a| a.base().trim_end_matches('/').eq_ignore_ascii_case(server));
+    open(id, (!ours).then_some(link), cx)
+}
 
 #[cfg(test)]
 mod tests {

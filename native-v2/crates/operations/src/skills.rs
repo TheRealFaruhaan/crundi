@@ -62,8 +62,7 @@ pub(crate) fn st(cx: &App) -> &Sk { cx.global::<SkH>().0.read(cx) }
 
 pub fn init(cx: &mut App) {
     let e = ent(cx);
-    let due = backup::layer(cx);
-    crundi_shell::register_overlay(cx, due);
+    backup::init(cx);
     crundi_shell::register_login_restore(cx, &e, open_login_restore, login_restore);
 }
 
@@ -92,7 +91,7 @@ pub fn on_signed_out(cx: &mut App) {
     backup::signed_out(cx);
 }
 /// ("A backup is due" does not stand on the page that says the same.)
-pub fn on_tab(_tab: &str, cx: &mut App) { backup::due(cx); }
+pub fn on_tab(_tab: &str, cx: &mut App) { backup::fit(cx); }
 
 /// The driver's "ops:skills-*" actions (None: not mine). The pages' own
 /// controls are Settings' (`settings-do`, `settings-field`).

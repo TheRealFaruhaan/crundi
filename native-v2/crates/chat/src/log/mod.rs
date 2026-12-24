@@ -698,7 +698,7 @@ pub(crate) fn copy_span(rows: &[Row], at: At) -> Option<(Range<usize>, String, &
 pub(crate) fn open_link(l: &Link, cx: &mut App) {
     match l {
         // (Through the shell's: a test gets the address in CRUNDI_OPEN_URL_FILE, never a browser.)
-        Link::Url(u) => { if let Err(e) = crundi_shell::session::open_url(u) { log::warn!("open {u}: {e}"); } }
+        Link::Url(u) => { if crundi_shell::jump::open_link(u, cx) { return; } if let Err(e) = crundi_shell::session::open_url(u) { log::warn!("open {u}: {e}"); } }
         Link::Path(p) => {
             cx.set_global(crundi_shell::OpenPath(p.clone()));
             // T15: after the click's own event (the window is busy with it
