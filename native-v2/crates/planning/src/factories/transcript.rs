@@ -109,7 +109,7 @@ fn chat_sheet(x: &Sheet, focus: FocusHandle, window: &mut Window, cx: &mut App) 
             .on_mouse_down(MouseButton::Left, |_, _, cx| fact("chat-close", "", "", cx))
             .child(div().id("fx-chat-sheet").track_focus(&focus).flex().flex_col().h_full().w(T::FACTORIES_SHEET_W.min(vp.width)).bg(T::bg()).border_l_1().border_color(T::border())
                 // What is under the scrim is out of sight (the toast keeps off the sheet's controls).
-                .child(w::find::cover())
+                .child(crundi_widgets::find::cover())
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_key_down(|e, _, cx| if e.keystroke.key == "escape" { fact("chat-close", "", "", cx) })
                 .child(div().flex().flex_none().items_center().gap(T::SP_8).px(T::SP_10).py(T::SP_8).border_b_1().border_color(T::border())
