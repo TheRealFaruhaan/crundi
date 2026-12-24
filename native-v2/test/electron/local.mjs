@@ -363,17 +363,16 @@ await ui('server-screen', 'false');
 await until('Cancel: back to the app', (s) => !s.signin?.serverOver && s.signedIn);
 // Settings on the bundled server, now that it has a sign-in method.
 const so = (s) => s.areas?.ops?.settings || {};
+const page = (s, id) => (so(s).page === id && so(s).pages?.[id]) || {};
 await ui('tab', 'settings');
 await until('settings: the tab loads', (s) => so(s).state === 'data');
-await snap('settings-folded');
+await snap('settings-first-page');
 await ui('ops:settings-open', 'desktop');
-await until('settings: Desktop App open', (s) => so(s).open?.desktop === true, 5000);
+await until('settings: This PC open', (s) => page(s, 'device').state === 'data', 5000);
 await snap('settings-desktop-app');
-await ui('ops:settings-open', 'desktop', 'false');
 await ui('ops:settings-open', 'server');
-await until('settings: Server open, its update section loaded', (s) => so(s).open?.server === true && so(s).server?.body === 'data', 15000);
+await until('settings: Updates open, the server read', (s) => page(s, 'server').body === 'data', 15000);
 await snap('settings-server');
-await ui('ops:settings-open', 'server', 'false');
 await ui('tab', 'workbench');
 
 // This PC as a worker: the switch joins it (join-self, kind native) and keeps the key.

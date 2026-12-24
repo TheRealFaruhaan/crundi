@@ -279,3 +279,19 @@ fn each_page_alone(cx: &mut TestAppContext) {
         assert_eq!((at("/page", cx), at("/state", cx)), (json!(p.id), json!("data")), "{}", p.id);
     }
 }
+
+/// Back to production asks nothing and is sent at once, from the control that
+/// is being pressed (for the server, and for this app).
+#[gpui::test]
+fn back_to_production_is_sent_at_once(cx: &mut TestAppContext) {
+    let (f, _) = server(|path, _| (path == "/api/update/status").then(|| json!({ "ok": true, "update": { "current": "1.0.0", "channel": "dev" }, "canRestart": true })));
+    let cx = opened(cx, &f);
+    assert_eq!(at("/pages/server/channel", cx), "dev");
+    ui("settings-do", &["srv-set-channel", "0"], cx);
+    assert_eq!(f.posts("/api/update/channel"), vec![json!({ "channel": "production" })]);
+    cx.update(|_, cx| super::set_update_state(cx, &json!({ "channel": "dev" })));
+    ui("settings-open", &["device"], cx);
+    assert_eq!(at("/pages/device/channel", cx), 1);
+    ui("settings-do", &["upd-set-channel", "0"], cx);
+    assert_eq!(at("/pages/device/channel", cx), 0);
+}

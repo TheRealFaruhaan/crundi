@@ -10,7 +10,7 @@ use crundi_core::{api::{Api, ApiError, ApiResult}, day};
 use crundi_theme::T;
 use crundi_widgets::{self as w, InputEvent, InputState, LoadError, TextareaState};
 use gpui::{prelude::FluentBuilder as _, *};
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::{cell::RefCell, collections::HashMap, rc::Rc, time::Instant};
 
 // ─── A page ───
@@ -60,7 +60,7 @@ pub trait Body: Render + Sized + 'static {
     fn save(&mut self, _: &mut Window, _: &mut Context<Self>) {}
     fn foot(&mut self, _: &mut Window, _: &mut Context<Self>) -> Vec<AnyElement> { vec![] }
     fn act(&mut self, _name: &str, _args: &[String], _: &mut Window, _: &mut Context<Self>) -> bool { false }
-    fn state(&self, _: &App) -> Value { Value::Null }
+    fn state(&self, _: &App) -> Value { json!({}) }
     fn event(&mut self, _: &AreaEvent, _: &mut Context<Self>) {}
     fn project(&mut self, _: &str, _: &mut Context<Self>) {}
 }
@@ -292,7 +292,8 @@ pub fn channel(id: &'static str, dev: bool, desc: impl Into<SharedString>, error
 /// Nothing ever installs an older version, so leaving production is said
 /// before it, not found out after it.
 pub fn to_channel(what: &'static str, dev: bool, window: &mut Window, cx: &mut App, go: impl Fn(&mut App) + 'static) {
-    if !dev { return go(cx); }
+    // (After the press: the page it changes is the one that is handling it.)
+    if !dev { return cx.defer(move |cx| go(cx)); }
     ask(window, cx, format!("Switch {what} to dev releases?"),
         "Dev builds are previews of what is coming and may be less stable.\n\nYou cannot go back to production until a production release newer than your dev build is out: Crundi never installs an older version. A newer production release is always offered on the dev channel too.",
         "Switch to dev", false, move |reply, window, cx| { reply.done(window, cx); go(cx); });
@@ -302,7 +303,7 @@ pub fn to_channel(what: &'static str, dev: bool, window: &mut Window, cx: &mut A
 /// the server answers.
 pub fn restart(window: &mut Window, cx: &mut App) {
     ask(window, cx, "Restart the server?", "This ends every running chat and terminal on it. It comes back by itself in a few seconds.", "Restart", true, |reply, _, cx| {
-        go(cx, |api| meant(api.post("/api/restart", &serde_json::json!({}))), move |r, cx| match r {
+        go(cx, |api| meant(api.post("/api/restart", &json!({}))), move |r, cx| match r {
             Err(e @ ApiError::Status(..)) => reply.refused(why(&e), None, cx),
             // The connection dropping is the restart.
             _ => {
