@@ -54,6 +54,8 @@ pub struct Page {
     /// The refusal has just come: the form moves up by its height, once.
     rise: Rc<Cell<bool>>,
     pub on_keys: FocusHandle,
+    /// Before "Add a condition", which has the keys' place of its own.
+    pub add_keys: FocusHandle,
     pub scroll: ScrollHandle,
     _subs: Vec<Subscription>,
 }
@@ -87,7 +89,7 @@ impl Page {
         let mut p = Page {
             no, d, lists, board: Board::default(), board_no: 0, t: Texts { name, session, cwd, command, sig, ts, idem, address, secret, prompt }, conds: vec![], next_cond: 0,
             errs: vec![], saving: None, refused: None, said: None, lost: false, spots: HashMap::new(), reveal: Rc::default(), rise: Rc::default(),
-            on_keys: cx.focus_handle().tab_index(0).tab_stop(true), scroll: ScrollHandle::new(), _subs: subs,
+            on_keys: cx.focus_handle().tab_index(0).tab_stop(true), add_keys: cx.focus_handle(), scroll: ScrollHandle::new(), _subs: subs,
         };
         for c in p.d.conds().to_vec() { p.cond_row(&c, window, cx); }
         p.keyed(window, cx);
@@ -238,11 +240,14 @@ impl Page {
         cx.notify();
     }
 
-    pub fn remove_cond(&mut self, i: usize, cx: &mut Context<Self>) {
+    /// It goes, and the keys go to "Add a condition".
+    pub fn remove_cond(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
         if i >= self.conds.len() { return; }
         self.d.remove_cond(i);
         self.conds.remove(i);
         self.errs.retain(|e| !matches!(e.0, Field::Cond(_)));
+        self.add_keys.clone().focus(window, cx);
+        window.focus_next(cx);
         cx.notify();
     }
 

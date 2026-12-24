@@ -65,10 +65,10 @@ impl Render for Bar {
 
 /// What can be done with a schedule, from its row and from its page.
 fn menu_rows(x: &Value, on_page: bool) -> Vec<w::MenuRow> {
-    let mut rows = vec![w::MenuRow::title(titled(&ss(x, "name")).to_string())];
+    let mut rows = vec![];
     if !on_page { rows.push(w::MenuRow::item("edit", "Edit").icon(IconName::Pencil)); }
     if !rules::hook_url("", x).is_empty() && rules::when_of(x)["mode"] == "webhook" { rows.push(w::MenuRow::item("copy", "Copy the address").icon(IconName::Copy)); }
-    let sep = rows.len() > 1;
+    let sep = !rows.is_empty();
     let gone = w::MenuRow::item("delete", "Delete").icon(IconName::Trash).danger();
     rows.push(if sep { gone.sep() } else { gone });
     rows
@@ -127,7 +127,7 @@ fn row(s: &Sched, x: &Value, now: i64, services: &Value, window: &mut Window, cx
 
 /// In the list's place: why there is none.
 fn state(s: &Sched) -> Option<AnyElement> {
-    let whole = |e: AnyElement| Some(div().flex().flex_col().flex_1().min_h_0().w_full().max_w(T::PAGE_COL).mx_auto().p(T::S_4).child(e).into_any_element());
+    let whole = |e: AnyElement| Some(div().flex().flex_col().flex_none().w_full().max_w(T::PAGE_COL).mx_auto().p(T::S_4).child(e).into_any_element());
     let Some(rows) = &s.rows else {
         if let Some(e) = &s.err { return whole(w::not_loaded("sched-failed", "the schedules", e, Some(w::act(|_, cx| { store::upd(cx, |s, cx| s.load(cx)); }))).name("schedules").icon(Ico::Clock).into_any_element()); }
         return whole(div().id("sched-loading").flex().flex_1().items_center().justify_center().when(s.slow, |d| d.role(Role::Status).aria_label("Loading schedules").child(w::spinner(T::SPIN))).into_any_element());
@@ -135,7 +135,7 @@ fn state(s: &Sched) -> Option<AnyElement> {
     if !rows.is_empty() { return None; }
     whole(w::empty_state(if s.shows_all() { "No scheduled tasks" } else { "No scheduled tasks for this project" }).icon(Ico::Clock)
         .body("Run an agent, a background chat, a command or a service at a time you set, or when an address is called.")
-        .action(w::small_button("sched-add-first", "Add schedule", Some(IconName::Plus), w::Kind::Primary).on_click(|_, window, cx| store::open(None, window, cx))).into_any_element())
+        .action(w::looks::look(w::icon_label_button("sched-add-first", IconName::Plus, "Add schedule"), w::Kind::Primary).on_click(|_, window, cx| store::open(None, window, cx))).into_any_element())
 }
 
 /// The thumb of a list that is longer than its room.

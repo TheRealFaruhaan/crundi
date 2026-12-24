@@ -59,7 +59,7 @@ fn press(p: &mut Page, name: &str, a: &dyn Fn(usize) -> String, window: &mut Win
         }
         "cond-value" => if let Some(e) = p.conds.get(n(0)).and_then(|c| c.number.clone()) { e.update(cx, |s, cx| s.set_value(a(1), window, cx)); p.numbered(n(0), &a(1), cx); },
         "add-cond" => p.add_cond(&a(0), window, cx),
-        "remove-cond" => p.remove_cond(n(0), cx),
+        "remove-cond" => p.remove_cond(n(0), window, cx),
         "on" => p.set_on(a(0) == "true", cx),
         "save" => p.save(window, cx),
         "close" => p.leave(window, cx),

@@ -110,10 +110,10 @@ impl Page {
         }
         let anchor = w::Anchor::of("sched-add-cond-at", window, cx);
         let (at, me) = (anchor.clone(), cx.entity().downgrade());
-        out.push(div().flex().child(div().relative().child(anchor.measure()).child(w::small_button("sched-add-cond", "Add a condition", Some(IconName::Plus), w::Kind::Default).on_click(move |e, _, cx| {
+        out.push(div().flex().track_focus(&self.add_keys).child(div().relative().child(anchor.measure()).child(w::small_button("sched-add-cond", "Add a condition", Some(IconName::Plus), w::Kind::Default).on_click(move |e, _, cx| {
             let me = me.clone();
             let row = |id: &str, words: &'static str, icon| w::MenuRow::item(id, words).icon(icon);
-            let rows = vec![w::MenuRow::title("Add a condition"), row("usage", "5h usage", IconName::Zap), row("usage-week", "Weekly usage", IconName::Zap), row("terminals", "Open terminals", IconName::Terminal), row("kanban", "A card’s status", IconName::Kanban)];
+            let rows = vec![row("usage", "5h usage", IconName::Zap), row("usage-week", "Weekly usage", IconName::Zap), row("terminals", "Open terminals", IconName::Terminal), row("kanban", "A card’s status", IconName::Kanban)];
             let o = w::MenuOpts { keyboard: e.is_keyboard(), opener: Some("sched-add-cond".into()), ..Default::default() };
             w::open_menu(cx, w::Placement::Below(at.bounds()), rows, o, move |kind, window, cx| { let _ = me.update(cx, |p, cx| p.add_cond(&kind, window, cx)); });
         }))).into_any_element());
@@ -140,12 +140,12 @@ impl Page {
             fields = fields.child(div().flex_1().flex_basis(sizes::COND_CARD_W).min_w_0().child(self.select(id("ctask"), choice.card, waits, cx, pick("task")).invalid(bad)));
             if let Board::Failed(why) = &self.board {
                 let again = act(cx, |p, _, cx| p.load_board(cx));
-                fields = fields.child(w::tip(div().id("retry"), why.clone()).child(w::small_button(id("retry"), "Retry", Some(IconName::RefreshCw), w::Kind::Default).on_click(move |_, window, cx| again(window, cx))));
+                fields = fields.child(w::tip(div().id(id("retry-tip")), why.clone()).child(w::small_button(id("retry"), "Retry", Some(IconName::RefreshCw), w::Kind::Default).on_click(move |_, window, cx| again(window, cx))));
             }
             if let Some(todo) = choice.todo { fields = fields.child(narrow(self.select(id("ctodo"), todo, false, cx, pick("todo")))); }
             fields = fields.child(div().flex_none().text_size(T::TX_DESC).text_color(T::t2()).child("is")).child(narrow(self.select(id("cst"), choice.status, false, cx, pick("status"))));
         }
-        let gone = act(cx, move |p, _, cx| if let Some(i) = p.conds.iter().position(|c| c.no == no) { p.remove_cond(i, cx) });
+        let gone = act(cx, move |p, window, cx| if let Some(i) = p.conds.iter().position(|c| c.no == no) { p.remove_cond(i, window, cx) });
         let row = div().flex().flex_col().justify_center().w_full().min_w_0().min_h(T::H_ROW).py(T::S_2).pl(T::S_3).pr(T::S_2)
             .child(div().flex().flex_wrap().items_center().gap_x(T::S_3).gap_y(T::S_2).w_full().min_w_0()
                 .child(div().flex_none().w(sizes::COND_NAME_W).text_size(T::TX).line_height(relative(T::LH)).font_weight(T::W_500).child(rules::cond_name(&c)))

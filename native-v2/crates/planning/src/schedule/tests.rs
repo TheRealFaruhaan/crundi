@@ -402,3 +402,58 @@ fn an_event_keeps_the_place(cx: &mut TestAppContext) {
     act(cx, "reload", &[]);
     assert_eq!((on(cx, |s, _| s.list.logical_scroll_top().item_ix), all(cx)["items"].as_array().unwrap().len()), (top, 81));
 }
+
+// SC13: a refused press takes the keys to the first field that is wrong.
+#[gpui::test]
+fn the_keys_go_to_the_first_reason(cx: &mut TestAppContext) {
+    let f = plain();
+    let cx = edit(cx, &f);
+    fn at(cx: &mut VisualTestContext, f: super::draft::Field) -> (bool, bool) {
+        cx.update(|window, cx| { let p = store::get(cx).unwrap().read(cx).page.clone().unwrap(); let k = &p.read(cx).spots[&f].keys; (k.contains_focused(window, cx), k.is_focused(window)) })
+    }
+    use super::draft::Field::*;
+    act(cx, "save", &[]);
+    assert_eq!(at(cx, Cond(0)), (true, false), "the card's select, not the row");
+    savable(cx);
+    act(cx, "day", &["1"]);
+    act(cx, "save", &[]);
+    assert_eq!((at(cx, Days), page(cx)["errors"].clone()), ((true, false), json!({ "days": "Pick at least one day" })));
+    act(cx, "type", &["name", " "]);
+    act(cx, "save", &[]);
+    assert_eq!(at(cx, Name), (true, false));
+    // A row removed: "Add a condition" has them.
+    act(cx, "remove-cond", &["2"]);
+    assert!(cx.update(|window, cx| { let p = store::get(cx).unwrap().read(cx).page.clone().unwrap(); let k = &p.read(cx).add_keys; k.contains_focused(window, cx) && !k.is_focused(window) }));
+}
+
+// Ctrl+Enter saves, from a box and from outside of one; Esc is Back, and asks.
+#[gpui::test]
+fn the_pages_keys(cx: &mut TestAppContext) {
+    let f = plain();
+    let cx = tab(cx, &f);
+    act(cx, "act", &["add"]);
+    act(cx, "type", &["name", "Keys"]);
+    cx.simulate_keystrokes("ctrl-enter");
+    cx.run_until_parked();
+    assert_eq!(page(cx)["errors"], json!({ "prompt": "The agent needs a prompt" }), "from the name's box");
+    // (The prompt has the keys now: Ctrl+Enter there is no new line.)
+    act(cx, "type", &["prompt", "Look"]);
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert_eq!((&all(cx)["ask"]["title"], &page(cx)["name"]), (&json!("Leave this page?"), &json!("Keys")));
+    act(cx, "ask-answer", &["false"]);
+    act(cx, "day", &["1"]);
+    act(cx, "remove-cond", &["9"]);
+    act(cx, "add-cond", &["terminals"]);
+    act(cx, "remove-cond", &["0"]);
+    cx.simulate_keystrokes("ctrl-enter");
+    cx.run_until_parked();
+    assert!(page(cx).is_null(), "from a button");
+    let sent = saves(&f);
+    assert_eq!((sent.len(), &sent[0]["schedule"]["action"]["prompt"]), (1, &json!("Look")));
+    // Nothing changed: Esc goes back at once.
+    act(cx, "act", &["edit", "s1"]);
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(page(cx).is_null() && all(cx)["ask"].is_null());
+}
