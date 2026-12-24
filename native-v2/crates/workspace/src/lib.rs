@@ -36,9 +36,8 @@ use gpui::*;
 use serde_json::{json, Value};
 use std::rc::Rc;
 
-/// What the server can do (its handshake's capabilities), asked when first
-/// needed and again after each connection: it may be another version then.
-/// (4a: delivery 2's `caps::has` takes this place.)
+/// What the server can do, for `files/doc.rs` and today's Git tab, which ask off the UI thread. (Everything else asks
+/// `crundi_shell::caps`; this goes with those two.)
 pub(crate) mod caps {
     use crundi_core::api::Api;
     use std::sync::Mutex;
@@ -246,7 +245,8 @@ pub fn init(cx: &mut App) {
             terms::route(batch, cx);
             if batch.iter().any(|e| matches!(e, Event::Connected(true))) { caps::forget(); terms::resubscribe(cx); }
             if batch.iter().any(|e| matches!(e, Event::State(_))) { terms::sync(stores, cx); }
-            // A repository moved: the Git on screen asks once, however many say so.
+            // A repository moved, or an operation went on: the store of its project hears it.
+            for e in batch { if let Event::Server(n, v) = e && matches!(n.as_str(), "git" | "git-op") { git::store::event(n, v, cx); } }
             let open = crundi_shell::project(cx);
             if batch.iter().any(|e| matches!(e, Event::Server(n, v) if n == "git" && v.get("project").and_then(|p| p.as_str()) == Some(open.as_str()))) {
                 if let Some(g) = git::view(cx) { g.update(cx, |g, cx| g.moved(&open, cx)); }

@@ -49,6 +49,7 @@ impl Fail {
     pub fn older() -> Fail { Fail::new("unsupported-server", OLDER) }
     /// The sign-in ended before the answer came: nobody is told of it.
     pub fn late() -> Fail { Fail::new("signed-out", "") }
+    pub fn offline() -> Fail { Fail::new("offline", "The server cannot be reached. Check the connection and try again.") }
     fn read(v: Value) -> Fail {
         let code = match v["code"].as_str() { Some(c) => c, None => "git" };
         let error = match v["error"].as_str() { Some(e) if !e.is_empty() => e, _ => "Git could not do it" };
@@ -69,7 +70,7 @@ pub fn read(r: ApiResult) -> Option<Answer> {
         Err(ApiError::Status(404, m)) => Err(Fail::new("no-project", &m)),
         Err(ApiError::Status(403, m)) => Err(Fail::new("forbidden", if m.is_empty() { "Git could not do it" } else { &m })),
         Err(ApiError::Status(n, m)) => Err(Fail { detail: if m.is_empty() { format!("The server answered {n}") } else { m }, ..Fail::new("git", "Git could not do it") }),
-        Err(ApiError::Net(_)) => Err(Fail::new("offline", "The server cannot be reached")),
+        Err(ApiError::Net(_)) => Err(Fail::offline()),
     })
 }
 
@@ -78,8 +79,14 @@ pub fn read(r: ApiResult) -> Option<Answer> {
 pub struct Caps { pub repos: bool, pub graph: bool, pub commit_act: bool }
 
 impl Caps {
-    /// Blocking when it is not known yet.
-    pub fn read(api: &Api) -> Caps { let has = |n| crate::caps::has(api, n); Caps { repos: has("git-repos"), graph: has("git-graph"), commit_act: has("git-commit-act") } }
+    pub fn of(list: &[String]) -> Caps { let has = |n: &str| list.iter().any(|c| c == n); Caps { repos: has("git-repos"), graph: has("git-graph"), commit_act: has("git-commit-act") } }
+    /// What the shell knows of the server; asked for here (blocking) while it does not know yet. None: not reached.
+    fn read(known: Option<Caps>, api: &Api) -> Option<Caps> {
+        known.or_else(|| {
+            let h = crundi_core::api::handshake(api.base()).ok()?;
+            Some(Caps::of(&h.pointer("/server/capabilities").and_then(Value::as_array).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect::<Vec<_>>()).unwrap_or_default()))
+        })
+    }
 }
 
 // ─── What the server says ───
@@ -396,7 +403,7 @@ pub struct GitStore {
     conflicts: Option<String>,
     asks: Vec<Ask>,
     news: Vec<News>,
-    _session: Option<Subscription>,
+    _session: Option<(Subscription, Subscription)>,
 }
 
 impl EventEmitter<News> for GitStore {}
@@ -820,6 +827,12 @@ impl GitStore {
     pub fn took(&mut self, turn: u64, ask: Ask, r: Answer) -> Next {
         if turn != self.turn { return Next::Nothing; }
         match ask {
+            // Not reached: whatever waited for it hears that.
+            Ask::Caps if self.caps.is_none() => {
+                let Err(f) = r else { return Next::Nothing };
+                for a in std::mem::take(&mut self.asks) { self.took(turn, a, Err(f.clone())); }
+                if std::mem::take(&mut self.waits) { self.took_repos(Err(f), false); return self.ended(); }
+            }
             Ask::Caps => if std::mem::take(&mut self.waits) { let f = std::mem::take(&mut self.fresh); self.ask_repos(f); },
             Ask::Repos { fresh, .. } => { self.took_repos(r, fresh); if !self.asks.contains(&Ask::Older) { return self.ended(); } }
             Ask::Older => { self.took_older(r); return self.ended(); }
@@ -852,13 +865,15 @@ pub fn online(cx: &App) -> bool {
 }
 /// One question to the server ("" asks only what it can do), off the UI thread: what it can do, and its answer (None:
 /// the sign-in ended).
-fn wire(cx: &mut App, path: String, body: Option<Value>, done: impl FnOnce(Caps, Option<Answer>, &mut App) + 'static) {
+fn wire(cx: &mut App, path: String, body: Option<Value>, done: impl FnOnce(Option<Caps>, Option<Answer>, &mut App) + 'static) {
     #[cfg(test)]
     if wired::on() { return wired::put(path, body, Box::new(done)); }
     let Some(api) = crundi_shell::api(cx) else { return };
+    let known = crundi_shell::caps::list(cx).map(|l| Caps::of(&l));
     crundi_shell::run(cx, move || {
-        let caps = Caps::read(&api);
-        (caps, if path.is_empty() { Some(Ok(Value::Null)) } else { read(match body { Some(b) => api.post(&path, &b), None => api.get(&path) }) })
+        // (Not reached is not a server that can do nothing.)
+        let Some(caps) = Caps::read(known, &api) else { return (None, Some(Err(Fail::offline()))) };
+        (Some(caps), if path.is_empty() { Some(Ok(Value::Null)) } else { read(match body { Some(b) => api.post(&path, &b), None => api.get(&path) }) })
     }, move |(caps, r), cx| done(caps, r, cx));
 }
 
@@ -866,7 +881,7 @@ fn wire(cx: &mut App, path: String, body: Option<Value>, done: impl FnOnce(Caps,
 #[cfg(test)]
 pub mod wired {
     use super::*;
-    type Done = Box<dyn FnOnce(Caps, Option<Answer>, &mut App)>;
+    type Done = Box<dyn FnOnce(Option<Caps>, Option<Answer>, &mut App)>;
     pub struct Sent { pub path: String, pub body: Value, done: Done }
     thread_local! { static WIRE: std::cell::RefCell<Option<Vec<Sent>>> = const { std::cell::RefCell::new(None) }; }
 
@@ -879,7 +894,7 @@ pub mod wired {
     /// Answer the first question whose path has `what` in it; gives back what was sent with it. None: the sign-in ended.
     pub fn answer(what: &str, caps: Caps, r: Option<Answer>, cx: &mut App) -> Value {
         let s = WIRE.with(|w| { let mut w = w.borrow_mut(); let w = w.as_mut().unwrap(); let i = w.iter().position(|s| s.path.contains(what)).unwrap_or_else(|| panic!("nothing asked of {what}")); w.remove(i) });
-        (s.done)(caps, r, cx);
+        (s.done)(Some(caps), r, cx);
         s.body
     }
 }
@@ -897,7 +912,17 @@ pub fn of(project: &str, cx: &mut App) -> Entity<GitStore> {
     let s = own.pop().unwrap_or_else(|| cx.new(|cx| {
         let session = crundi_shell::stores(cx).session;
         let sub = cx.observe(&session, |s: &mut GitStore, _, cx| if crundi_shell::api(cx).is_none() && s.caps.is_some() { s.reset(); s.pump(cx); });
-        GitStore { _session: Some(sub), ..GitStore::new(project) }
+        // It came back as another version: what it can do now is what counts.
+        let caps = crundi_shell::caps::entity(cx);
+        let can = cx.observe(&caps, |s: &mut GitStore, _, cx| {
+            let Some(new) = crundi_shell::caps::list(cx).map(|l| Caps::of(&l)) else { return };
+            if s.caps.is_none_or(|c| c == new) { return; }
+            s.reset();
+            s.caps = Some(new);
+            if s.asker.shown { s.refresh(true); }
+            s.pump(cx);
+        });
+        GitStore { _session: Some((sub, can)), ..GitStore::new(project) }
     }));
     rest.push(s.clone());
     if rest.len() > KEEP { rest.remove(0); }
@@ -940,7 +965,7 @@ impl GitStore {
             wire(cx, path, None, move |caps, r, cx| {
                 let Some(r) = r else { return crate::signed_out(cx) };
                 let _ = me.update(cx, |s, cx| {
-                    s.caps = Some(caps);
+                    if caps.is_some() { s.caps = caps; }
                     if s.took(turn, ask, r) == Next::Arm { s.arm(cx); }
                     s.pump(cx);
                 });
@@ -972,7 +997,7 @@ impl GitStore {
         wire(cx, path, body, move |caps, r, cx| {
             if r.is_none() { crate::signed_out(cx); }
             let r = r.filter(|_| me.upgrade().is_some_and(|s| s.read(cx).turn == turn));
-            if r.is_some() { let _ = me.update(cx, |s, _| { s.caps.get_or_insert(caps); }); }
+            if r.is_some() { let _ = me.update(cx, |s, _| { if s.caps.is_none() { s.caps = caps; } }); }
             done(r, cx);
         });
     }
@@ -1119,6 +1144,22 @@ pub mod tests {
         /// The server started again: it does not know this one.
         pub fn forget_for_tests(&mut self, id: &str) { self.took_op(id, Err(Fail::new("not-found", "x"))); }
     }
+    #[test]
+    fn a_server_not_reached_is_not_an_old_one() {
+        let mut s = GitStore::new("demo");
+        s.asker.see(true, true);
+        s.refresh(false);
+        s.want("", true);
+        s.read_refs("");
+        assert_eq!(s.asks[0], Ask::Caps);
+        assert_eq!(give(&mut s, Err(Fail::offline())), Next::Arm, "it asks again in 8 s, and not before");
+        assert!(s.asks.is_empty() && s.caps.is_none() && !s.older());
+        assert_eq!(s.error, Some(Fail::offline()));
+        assert!(!s.refs("").unwrap().reading);
+        s.refresh(false);
+        assert_eq!(s.asks, [Ask::Caps]);
+    }
+
     /// The graph read again.
     pub fn again(s: &mut GitStore, rows: Value) { s.reread_graph(""); give(s, Ok(json!({ "ok": true, "rev": "h", "cursor": null, "rows": rows }))); }
     fn told(s: &mut GitStore) -> Vec<(String, Kind)> { std::mem::take(&mut s.news).into_iter().map(|n| (n.repo, n.kind)).collect() }

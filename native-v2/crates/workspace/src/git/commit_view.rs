@@ -441,9 +441,7 @@ pub fn driver(a: &[String], window: &mut Window, cx: &mut App) -> Value {
     if cx.try_global::<Tried>().is_none() {
         let v = cx.new(|cx| Try::new(&repo, window, cx));
         cx.set_global(Tried(v.clone()));
-        crundi_shell::registry::register(cx, crundi_shell::registry::Area::new(TAB).tab(TAB, move |_, _, _| v.clone().into()).on_batch(|_, batch, cx| for e in batch {
-            if let crundi_core::live::Event::Server(n, v) = e && matches!(n.as_str(), "git" | "git-op") { super::store::event(n, v, cx); }
-        }));
+        crundi_shell::registry::register(cx, crundi_shell::registry::Area::new(TAB).tab(TAB, move |_, _, _| v.clone().into()));
     }
     let v = cx.global::<Tried>().0.clone();
     if v.read(cx).project != project || v.read(cx).screens.read(cx).repo != repo {
