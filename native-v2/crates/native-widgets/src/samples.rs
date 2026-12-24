@@ -34,6 +34,8 @@ pub struct Memory {
     pub asked: RefCell<Vec<Do>>,
     /// What fails, and with which words: "store", "event", "run", "prompt".
     fail: RefCell<Option<(String, String)>>,
+    /// It fails every time, not once.
+    pub keeps_failing: Cell<bool>,
     uploads: Cell<u64>,
     /// How long a save takes to be answered, in ms.
     pub delay: Cell<u64>,
@@ -41,7 +43,7 @@ pub struct Memory {
 
 impl Memory {
     pub fn new(doc: Doc, data: Value, store: Value) -> Rc<Memory> {
-        Rc::new(Memory { doc: Rc::new(doc), data: RefCell::new(data), store: RefCell::new(store), copies: RefCell::default(), asked: RefCell::default(), fail: RefCell::default(), uploads: Cell::new(0), delay: Cell::new(0) })
+        Rc::new(Memory { doc: Rc::new(doc), data: RefCell::new(data), store: RefCell::new(store), copies: RefCell::default(), asked: RefCell::default(), fail: RefCell::default(), keeps_failing: Cell::new(false), uploads: Cell::new(0), delay: Cell::new(0) })
     }
     /// A sample's, at its own time in UTC.
     pub fn sample(name: &str, sample: &Value) -> Rc<Memory> {
@@ -68,7 +70,10 @@ impl Memory {
     }
     /// The next thing of this kind fails with these words.
     pub fn fail_on(&self, kind: &str, words: &str) { *self.fail.borrow_mut() = Some((kind.into(), words.into())); }
-    fn failing(&self, kind: &str) -> Option<String> { self.fail.borrow_mut().take_if(|f| f.0 == kind).map(|f| f.1) }
+    fn failing(&self, kind: &str) -> Option<String> { 
+        if self.keeps_failing.get() { return self.fail.borrow().as_ref().filter(|f| f.0 == kind).map(|f| f.1.clone()); }
+        self.fail.borrow_mut().take_if(|f| f.0 == kind).map(|f| f.1)
+    }
     pub fn stored(&self, key: &str) -> Option<Value> { self.store.borrow().get(key).cloned() }
 }
 

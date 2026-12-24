@@ -846,3 +846,18 @@ fn i28_a_slider_let_go_unheard_is_let_go(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(field(&native, "s", cx).0, json!(20), "and hears of others again");
 }
+
+#[gpui::test]
+fn i26_what_does_not_show_in_a_cell_takes_no_room(cx: &mut TestAppContext) {
+    let _g = alone();
+    init(cx);
+    let hidden = json!({ "type": "text", "text": "x", "show": "row.no" });
+    let table = |kids: Value| json!({ "type": "table", "items": [{ "a": 1 }, { "a": 2 }], "columns": [{ "key": "a", "cell": { "type": "stack", "children": kids } }] });
+    let mut high = vec![];
+    for kids in [json!([{ "type": "text", "text": "A few words" }]), json!([{ "type": "text", "text": "A few words" }, hidden, hidden, hidden])] {
+        let host = widget(table(kids), json!({}), json!({}));
+        let (native, cx) = mount(&host, 560., cx);
+        high.push(f32::from(place(&native, "0", cx).size.height));
+    }
+    assert_eq!(high, [96., 96.], "a head and two rows of one line");
+}

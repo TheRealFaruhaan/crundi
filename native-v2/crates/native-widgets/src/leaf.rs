@@ -93,8 +93,9 @@ impl Hand {
         match &p.model {
             Model::Pile { across, gap } => {
                 let d = div().flex().gap(px(*gap as f32)).min_w_0();
-                let d = if *across { d.items_center() } else { d.flex_col() };
-                d.children(p.kids.iter().map(|k| hand.piece(k, row, room))).into_any_element()
+                let d = if *across { d.items_center() } else { d.w_full().flex_col() };
+                // One that is not shown takes no gap either.
+                d.children(p.kids.iter().filter(|k| k.show).map(|k| hand.piece(k, row, room))).into_any_element()
             }
             Model::Sub => match self.subs.borrow().get(&p.key) { Some(l) => Seat { leaf: l.clone(), fit: Fit::Hug(room.max(1.)), base: self.base }.into_any_element(), None => div().into_any_element() },
             m => {
