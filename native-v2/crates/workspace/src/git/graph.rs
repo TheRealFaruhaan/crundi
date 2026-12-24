@@ -800,7 +800,8 @@ pub fn empty(icon: Ico, title: impl Into<SharedString>, words: impl Into<w::Word
 
 /// What could not be read, in the server's words, with Retry; or that the server has none of it.
 pub fn failed(id: impl Into<ElementId>, what: &str, f: &Fail, retry: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> AnyElement {
-    if f.code == "unsupported-server" { return empty(Ico::GitBranch, format!("This server does not support {what}"), "Update the server to use it.").into_any_element(); }
+    // (The web's words: Git for the repository itself.)
+    if f.code == "unsupported-server" { return empty(Ico::GitBranch, format!("This server does not support {}", if what == "the repository" { "Git" } else { what }), "Update the server to use it.").into_any_element(); }
     let why = [if f.error == "Git could not do it" && !f.detail.is_empty() { "" } else { &f.error }, &f.detail].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(". ");
     div().p(T::S_3).child(w::alert_line(format!("Could not load {what}: {why}")).child(w::small_button(id, "Retry", Some(IconName::RefreshCw), w::Kind::Default).on_click(retry))).into_any_element()
 }

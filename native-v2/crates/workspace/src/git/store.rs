@@ -552,7 +552,7 @@ impl GitStore {
         let v = match r {
             Ok(v) => v,
             Err(f) => {
-                let f = if f.code == "offline" || f.code == "no-project" { f } else { Fail { detail: f.error, ..Fail::new("not-a-repo", "Not a git repository") } };
+                let f = if matches!(f.code.as_str(), "offline" | "no-project" | "unsupported-server") { f } else { Fail { detail: f.error, ..Fail::new("not-a-repo", "Not a git repository") } };
                 if f.code == "offline" && self.list.is_some() { if self.stale.as_ref() != Some(&f) { self.stale = Some(f); self.tell("", Kind::Repos); } return; }
                 if self.error.as_ref() != Some(&f) { self.error = Some(f); self.list = None; self.places.clear(); self.tell("", Kind::Repos); }
                 return;
@@ -1463,6 +1463,17 @@ pub mod tests {
         // It never runs again.
         s.track(op("op-running"));
         assert!(!s.ops[0].runs() && told(&mut s).is_empty());
+    }
+
+    #[test]
+    fn a_server_without_git_says_so() {
+        let mut s = GitStore::new("demo");
+        s.refresh(false);
+        s.caps = Some(Caps::default());
+        give(&mut s, Ok(Value::Null));
+        // Its info answers 404 "Not found" too (the route is not there): the server's, not the folder's.
+        give(&mut s, Err(Fail::older()));
+        assert!(s.list.is_none() && s.error.as_ref().unwrap().code == "unsupported-server");
     }
 
     #[test]
