@@ -78,7 +78,7 @@ pub fn on_event(e: &AreaEvent, cx: &mut App) {
 }
 pub fn on_project(_alias: &str, cx: &mut App) { store::sync_projects(cx); load_if_shown(cx); }
 pub fn on_signed_in(cx: &mut App) { store::sync_projects(cx); load_if_shown(cx); }
-pub fn on_signed_out(cx: &mut App) { store::forget(cx); }
+pub fn on_signed_out(cx: &mut App) { store::forget(cx); forward_form::shut(cx); }
 pub fn on_tab(tab: &str, cx: &mut App) { store::show(tab == "services", cx); }
 
 // ─── The driver ───

@@ -218,6 +218,19 @@ fn sent_to_the_owner(cx: &mut TestAppContext) {
     assert_eq!(note(cx), "");
 }
 
+/// Signed out: nothing of that server stays, the open form neither.
+#[gpui::test]
+fn signed_out(cx: &mut TestAppContext) {
+    let s = Srv::new(vec![]);
+    let cx = testkit::window(cx, &s.fake);
+    ui("services-load", &[], cx);
+    ui("services-expose", &["demo:web", "path"], cx);
+    assert_eq!(shown(cx)["form"]["name"], "web");
+    cx.update(|_, cx| super::on_signed_out(cx));
+    let p = shown(cx);
+    assert!(p["form"].is_null() && p["loaded"] == false && p["cards"].as_array().unwrap().is_empty());
+}
+
 /// Public is asked about; not published, the form is as it was and nothing is sent.
 #[gpui::test]
 fn publishing_asks(cx: &mut TestAppContext) {

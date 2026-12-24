@@ -208,6 +208,9 @@ fn close(s: WeakEntity<Sheet>, cx: &mut App) {
     cx.defer(move |cx| kit::with_window(cx, move |window, cx| if s.update(cx, |s, _| { s.busy = false; !s.gone }).unwrap_or(false) { w::close_dialog(window, cx); }));
 }
 
+/// Signed out: a form for that server is no more.
+pub(super) fn shut(cx: &mut App) { let s = LAST.with(|l| l.borrow().clone()); close(s, cx); }
+
 impl Sheet {
     fn new(f: Shape, then: Then, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let port = cx.new(|cx| w::InputState::new(window, cx).placeholder("3000"));

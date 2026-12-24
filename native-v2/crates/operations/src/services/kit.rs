@@ -90,12 +90,12 @@ pub fn why(e: &ApiError) -> String {
 }
 
 /// Work with the server off the UI thread, then `done` on it. An ended
-/// sign-in signs out, and `done` is not called.
+/// sign-in signs out first (`done` hears of it: a form that waits is let go).
 pub fn go<T: Send + 'static>(cx: &mut App, work: impl FnOnce(&Api) -> ApiResult<T> + Send + 'static, done: impl FnOnce(ApiResult<T>, &mut App) + 'static) {
     let Some(api) = crundi_shell::api(cx) else { return };
-    crundi_shell::run(cx, move || work(&api), move |r, cx| match r {
-        Err(ApiError::SignedOut) => { let s = crundi_shell::stores(cx); s.session.update(cx, |s, cx| s.sign_out("Your sign-in ended. Sign in again.", cx)); }
-        r => done(r, cx),
+    crundi_shell::run(cx, move || work(&api), move |r, cx| {
+        if matches!(r, Err(ApiError::SignedOut)) { let s = crundi_shell::stores(cx); s.session.update(cx, |s, cx| s.sign_out("Your sign-in ended. Sign in again.", cx)); }
+        done(r, cx)
     });
 }
 
