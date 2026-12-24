@@ -535,7 +535,12 @@ impl PlaceView {
                 else { super::drop_text(&kd, &d.plain(), cx); }
                 cx.stop_propagation();
             } })
-            .child(canvas({ let key = key.clone(); move |b, _, cx| super::store(cx).update(cx, |s, _| if let Some(i) = super::idx(s, &key) { s.places[i].page_box = (f32::from(b.origin.x), f32::from(b.origin.y), f32::from(b.size.width), f32::from(b.size.height)); }) }, |_, _, _, _| {}).absolute().size_full())
+            .child(canvas({ let (key, me) = (key.clone(), cx.entity().downgrade()); move |b, _, cx| {
+                let w = f32::from(b.size.width);
+                let was = super::store(cx).update(cx, |s, _| super::idx(s, &key).map(|i| std::mem::replace(&mut s.places[i].page_box, (f32::from(b.origin.x), f32::from(b.origin.y), w, f32::from(b.size.height))).2));
+                // (The selection's bar folds to its icons under 520: drawn again when the page crosses it.)
+                if was.is_some_and(|was| sel_narrow(was) != sel_narrow(w)) { cx.defer(move |cx| { let _ = me.update(cx, |_, cx| cx.notify()); }); }
+            } }, |_, _, _, _| {}).absolute().size_full())
             .child(page_list);
         let mut over = div().relative().flex_1().min_h_0().w_full().overflow_hidden().child(scroll).child(list_bar("nt-page-y", &self.page));
         // In a pane nothing else says whether it is saved.
@@ -553,15 +558,24 @@ impl PlaceView {
         // The blocks chosen: a bar over the page, not in it.
         if p.sel_count > 0 {
             let n = p.sel_count;
+            let narrow = sel_narrow({ let s = self.store.read(cx); super::idx(s, &key).map(|i| s.places[i].page_box.2).unwrap_or_default() });
             let act = |a: &'static str| { let k = key.clone(); move |_: &ClickEvent, _: &mut Window, cx: &mut App| super::sel_act(&k, a, cx) };
+            // Under 520 its buttons are their icons and the count is cut, so they fit beside it (the web's .nt-selbar).
+            let (copy, all, del) = (sid(format!("nt-sel-copy-{key}")), sid(format!("nt-sel-all-{key}")), sid(format!("nt-sel-del-{key}")));
+            let (copy, all, del) = if narrow {
+                (w::icon_button(copy, IconName::Copy, "Copy as Markdown (Ctrl+C)"), w::ico_button(all, Ico::CheckSquare, "Select every block (Ctrl+Shift+A)"), w::icon_button(del, IconName::Trash, "Delete the selected blocks"))
+            } else {
+                (w::small_button(copy, "Copy", Some(IconName::Copy), w::Kind::Ghost).tooltip("Copy as Markdown (Ctrl+C)"), w::small_button(all, "Select all", None, w::Kind::Ghost).tooltip("Select every block (Ctrl+Shift+A)"),
+                 w::small_button(del, "Delete", Some(IconName::Trash), w::Kind::Ghost).tooltip("Delete the selected blocks"))
+            };
             over = over.child(div().id(sid(format!("nt-selbar-{key}"))).occlude().absolute().top_0().left_0().right_0().h(T::H_ROW).flex().items_center().gap(T::S_1).px(T::S_3)
                 .bg(T::bg1()).border_b_1().border_color(T::line())
                 .child(grip(&key, "", "Drag the selection onto a chat or terminal", false, cx))
-                .child(div().flex_none().ml(T::S_1).mr(sizes::BLOCK_GAP).text_size(T::TX_DESC).text_color(T::t2()).whitespace_nowrap().child(if n == 1 { "1 block selected".to_string() } else { format!("{n} blocks selected") }))
+                .child(div().map(|d| if narrow { d.flex_initial().min_w_0().overflow_hidden().text_ellipsis() } else { d.flex_none() }).ml(T::S_1).mr(sizes::BLOCK_GAP).text_size(T::TX_DESC).text_color(T::t2()).whitespace_nowrap().child(if n == 1 { "1 block selected".to_string() } else { format!("{n} blocks selected") }))
                 .child(w::bar_space())
-                .child(w::small_button(sid(format!("nt-sel-copy-{key}")), "Copy", Some(IconName::Copy), w::Kind::Ghost).tooltip("Copy as Markdown (Ctrl+C)").on_click(act("copy")))
-                .child(w::small_button(sid(format!("nt-sel-all-{key}")), "Select all", None, w::Kind::Ghost).tooltip("Select every block (Ctrl+Shift+A)").on_click(act("all")))
-                .child(w::small_button(sid(format!("nt-sel-del-{key}")), "Delete", Some(IconName::Trash), w::Kind::Ghost).text_color(T::bad()).tooltip("Delete the selected blocks").on_click(act("delete")))
+                .child(copy.on_click(act("copy")))
+                .child(all.on_click(act("all")))
+                .child(del.text_color(T::bad()).on_click(act("delete")))
                 .child(w::icon_button(sid(format!("nt-sel-x-{key}")), IconName::X, "Clear the selection (Esc)").on_click(act("clear"))));
         }
         let again = key.clone();
@@ -572,3 +586,6 @@ impl PlaceView {
             .into_any_element()
     }
 }
+
+/// The selection's bar folds to its icons at a page of 520 or less (the web's container query on .nt-selbar).
+fn sel_narrow(w: f32) -> bool { w > 0. && w <= sizes::BAR_SMALL }
