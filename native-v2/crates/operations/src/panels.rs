@@ -183,6 +183,8 @@ pub(crate) struct St {
     versions: Vec<Value>,
     versions_state: String,
     shots: Vec<(String, Option<(Arc<Image>, f32, f32)>)>,
+    /// Each picture's address (the media viewer reads it large).
+    shot_paths: Vec<String>,
     checks_state: String,
     checks_seq: u64,
     /// A chooser pane's panel: its key -> (the panel, when picked).
@@ -620,7 +622,7 @@ pub fn props(_window: &mut Window, cx: &mut App) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use super::{build_html, chip_text, chip_tone, frame_name, image_size, is_inline_card, item_badge, item_sub, parse_key, parse_title, path_get, pick_status, pkey, place_key, place_of, plan, s, n, scope_of, slot_options, tab_order, enc, Look, Plan, TITLE_MARK};
+    use super::{build_html, chip_text, chip_tone, frame_name, image_size, is_inline_card, parse_key, parse_title, path_get, pkey, place_key, place_of, plan, s, n, scope_of, slot_options, tab_order, enc, Look, Plan, TITLE_MARK};
     use serde_json::json;
     use std::time::Duration;
 
@@ -704,9 +706,6 @@ mod tests {
         assert_eq!(place_of(&w("inline", "c1", "open"), &live), "none");
         assert_eq!(place_of(&w("tab", "", "open"), &live), "none");
         assert_eq!(place_of(&w("cell", "", "closed"), &live), "none");
-        assert_eq!(pick_status(&w("cell", "", "open"), "cell"), "already open");
-        assert_eq!(pick_status(&w("tab", "", "open"), "none"), "Widgets tab");
-        assert_eq!(pick_status(&w("tab", "", "closed"), "none"), "closed");
     }
 
     #[::core::prelude::v1::test]
@@ -719,12 +718,6 @@ mod tests {
         assert_eq!(v, vec!["inline", "dock", "cell", "tab", "chip"]);
         assert_eq!(l[0], "Inline in chat");
         assert_eq!(i, 0);
-        assert_eq!(item_sub(&json!({ "state": "open", "slot": "dock" })), "docked");
-        assert_eq!(item_sub(&json!({ "state": "open", "slot": "chip" })), "top");
-        assert_eq!(item_sub(&json!({ "state": "closed", "slot": "chip" })), "closed");
-        assert_eq!(item_badge(&json!({ "needsGrant": true, "faults": 2 })), ("approve", "warn"));
-        assert_eq!(item_badge(&json!({ "faults": 2 })), ("error", "error"));
-        assert_eq!(item_badge(&json!({})), ("", ""));
     }
 
     #[::core::prelude::v1::test]

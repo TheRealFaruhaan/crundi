@@ -41,6 +41,10 @@ pub(crate) const DOCK_SIDE_SHARE: f32 = 0.42;
 pub(crate) const DOCK_SHARE: f32 = 0.44;
 /// The least a dock's frame is given (the web's maxHeight floor).
 pub(crate) const DOCK_MIN: Pixels = px(120.);
+/// `.wf-tab__bar`: the Widgets tab's bar.
+pub(crate) const BAR_H: Pixels = px(40.);
+/// `.wf-tab__side`: Checks and History, at most this wide.
+pub(crate) const SIDE_MAX: Pixels = px(920.);
 /// A web page that has not said ready in this long did not start.
 pub const STALL: Duration = Duration::from_secs(8);
 
