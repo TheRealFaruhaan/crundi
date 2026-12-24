@@ -334,7 +334,7 @@ impl Viewer {
             return match it.kind {
                 Kind::Pdf => area.size_full(),
                 Kind::Sound => area.w(SOUND_W).max_w_full().mx(T::S_4).h(T::WS_ML_AUDIO_H).rounded(T::R_CTL),
-                _ => area.absolute().inset(T::S_6).rounded(T::R_CTL),
+                _ => return div().size_full().p(T::S_6).child(area.size_full().rounded(T::R_CTL).child(page)).into_any_element(),
             }.child(page).into_any_element();
         }
         // Nothing here draws it.
@@ -366,5 +366,83 @@ impl Render for Viewer {
             .focus_trap("viewer-trap", &self.focus);
         // Over the dialogs (overlay.rs, 1) and their questions (2, drawn before it); the PC lock and Cru are 3.
         deferred(anchored().position(point(px(0.), px(0.))).child(root)).with_priority(2).into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core::prelude::v1::test;
+    use std::cell::RefCell;
+
+    /// A window with something that has the keys, and the viewer over it as the shell draws it.
+    struct Under { focus: FocusHandle, keys: Rc<RefCell<Vec<String>>> }
+    impl Render for Under {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let keys = self.keys.clone();
+            div().size_full().track_focus(&self.focus).on_key_down(move |e, _, _| keys.borrow_mut().push(e.keystroke.key.clone())).children(viewer(cx))
+        }
+    }
+
+    type Waiting = Rc<RefCell<Vec<(SharedString, Done)>>>;
+    fn item(name: &str, kind: Kind, wait: &Waiting) -> Item {
+        let (name, wait) = (SharedString::from(name.to_string()), wait.clone());
+        Item { key: name.clone(), kind, name: name.clone(), ext: "".into(), size: Some(2048), linked: None, load: Some(Rc::new(move |done, _| wait.borrow_mut().push((name.clone(), done)))), url: Some(Rc::new(|_| "http://127.0.0.1/x".into())), save: None }
+    }
+    fn a_pic() -> Option<Pic> { Some(Pic { image: Arc::new(RenderImage::new(vec![image::Frame::new(image::RgbaImage::new(2, 2))])), own: None }) }
+
+    fn start(cx: &mut TestAppContext) -> (Entity<Under>, Waiting, &mut VisualTestContext) {
+        cx.update(|cx| { gpui_component::init(cx); crundi_theme::init(cx); crundi_widgets::init(cx); init(cx); });
+        let (u, cx) = cx.add_window_view(|window, cx| { let focus = cx.focus_handle(); focus.focus(window, cx); Under { focus, keys: Rc::default() } });
+        (u, Rc::default(), cx)
+    }
+    fn at(cx: &mut VisualTestContext) -> (Option<u64>, String) { cx.update(|_, cx| { let p = props(cx); (p["at"].as_u64(), p["stage"].as_str().unwrap_or("").to_string()) }) }
+
+    #[gpui::test]
+    fn left_and_right_go_round_and_esc_closes_it_alone(cx: &mut TestAppContext) {
+        let (u, wait, cx) = start(cx);
+        let backs = Rc::new(RefCell::new(0));
+        let (b, w2) = (backs.clone(), wait.clone());
+        cx.update(|_, cx| open(vec![item("a.png", Kind::Picture, &w2), item("b.zip", Kind::Other, &w2), item("c.png", Kind::Picture, &w2)], 0, Some(w::act(move |_, _| *b.borrow_mut() += 1)), cx));
+        cx.run_until_parked();
+        assert_eq!(at(cx), (Some(0), "loading".into()));
+        cx.simulate_keystrokes("left");
+        assert_eq!(at(cx), (Some(2), "loading".into()));
+        // The first one's picture comes only now: it is not shown in the place of the third.
+        let (name, done) = wait.borrow_mut().remove(0);
+        assert_eq!(name, "a.png");
+        cx.update(|_, cx| done(a_pic(), cx));
+        assert_eq!(at(cx), (Some(2), "loading".into()));
+        let (_, done) = wait.borrow_mut().remove(0);
+        cx.update(|_, cx| done(a_pic(), cx));
+        cx.run_until_parked();
+        assert_eq!(at(cx), (Some(2), "picture".into()));
+        cx.simulate_keystrokes("right right");
+        assert_eq!(at(cx), (Some(1), "none".into()), "a file it cannot show");
+        assert!(u.read_with(cx, |u, _| u.keys.borrow().is_empty()), "nothing under it heard a key");
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+        assert_eq!((at(cx).0, *backs.borrow()), (None, 1));
+        cx.simulate_keystrokes("x");
+        assert_eq!(*u.read_with(cx, |u, _| u.keys.clone()).borrow(), ["x"], "the keys are back, and Esc went no further");
+    }
+
+    #[gpui::test]
+    fn a_picture_that_is_none_says_so_and_a_page_is_let_go(cx: &mut TestAppContext) {
+        let (_u, wait, cx) = start(cx);
+        let drawn: Rc<RefCell<Vec<String>>> = Rc::default();
+        let d = drawn.clone();
+        cx.update(|_, cx| set_page_host(cx, move |key, _, _, _| { d.borrow_mut().push(key.to_string()); div().into_any_element() }));
+        let w2 = wait.clone();
+        cx.update(|_, cx| open(vec![item("film.mp4", Kind::Video, &w2), item("not.png", Kind::Picture, &w2)], 0, None, cx));
+        cx.run_until_parked();
+        assert_eq!((at(cx), drawn.borrow().last().cloned()), ((Some(0), "page".into()), Some("viewer-film.mp4".into())));
+        cx.simulate_keystrokes("right");
+        cx.run_until_parked();
+        drawn.borrow_mut().clear();
+        let (_, done) = wait.borrow_mut().remove(0);
+        cx.update(|_, cx| done(None, cx));
+        cx.run_until_parked();
+        assert_eq!((at(cx), drawn.borrow().len()), ((Some(1), "none".into()), 0), "the film is drawn no more");
     }
 }
