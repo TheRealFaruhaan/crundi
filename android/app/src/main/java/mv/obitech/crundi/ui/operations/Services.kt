@@ -45,6 +45,7 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import mv.obitech.crundi.api.ApiException
 import mv.obitech.crundi.api.CrundiClient
@@ -242,6 +243,27 @@ fun serviceLine(s: Service, collaborator: Boolean = false): String {
         (if (s.status == "crashed") ": it ended with an error. Its log says why." else "") + (addedBy(s, collaborator)?.let { " · $it" } ?: "")
 }
 
+/** What is said once [s] was started ([done]: "Started" or "Restarted"): it runs, or it ended again at once. The web's words. */
+fun startedNote(s: Service, done: String): Actions.Note {
+    val name = s.name.ifEmpty { s.key }
+    return when {
+        s.running -> Actions.Note("$done $name", false)
+        serviceDot(s) == DsDotKind.Bad -> Actions.Note("$name ended with an error. Its log says why.", true)
+        else -> Actions.Note("$name has ended. Its log says more.", false, info = true)
+    }
+}
+
+/** A service that ends right after its start has done so by then, and the list says it. */
+private const val STARTED_LOOK_MS = 600L
+
+/** Starts it with [start], looks how it is a moment later, and says so; a list that cannot be read leaves it at started. */
+internal suspend fun Actions.startService(api: CrundiClient, s: Service, done: String, start: suspend (String) -> Unit) {
+    start(s.key)
+    delay(STARTED_LOOK_MS)
+    val now = try { api.services.list().firstOrNull { it.key == s.key } } catch (e: ApiException) { null }
+    note = startedNote(now ?: s.copy(status = "running"), done)
+}
+
 /** What the figures were measured on: its process, or its containers; null when it does not run. */
 fun measuredOn(s: Service, st: ServiceStats?): String? = when {
     !s.running -> null
@@ -319,9 +341,9 @@ fun ServicesRoute() {
                 actions.note = Actions.Note(if (r.pendingApproval) SENT_SERVICE else "Registered ${s.name}", false)
                 reload()
             },
-            onStart = { s -> actions.run(s.key, "Started ${s.name}", reload) { api.services.start(s.key) } },
+            onStart = { s -> actions.run(s.key, after = reload) { actions.startService(api, s, "Started", api.services::start) } },
             onStop = { s -> actions.run(s.key, "Stopped ${s.name}", reload) { api.services.stop(s.key) } },
-            onRestart = { s -> actions.run(s.key, "Restarted ${s.name}", reload) { api.services.restart(s.key) } },
+            onRestart = { s -> actions.run(s.key, after = reload) { actions.startService(api, s, "Restarted", api.services::restart) } },
             onDelete = { s -> if (open == s.key) open = null; actions.run(s.key, "Deleted ${s.key}", reload) { api.services.delete(s.key) } },
             onToggleLogs = { s -> readLog(s.key) },
             onSetPort = { s, port ->
@@ -424,7 +446,7 @@ fun ServicesScreen(state: ServicesState, events: ServicesEvents = ServicesEvents
                 Modifier.padding(horizontal = DsDimens.S3, vertical = DsDimens.S2),
             )
             state.note?.let { n ->
-                DsAlertLine(if (n.error) DsAlertTone.Bad else DsAlertTone.Done, n.text, Modifier.fillMaxWidth().padding(DsDimens.S2), actionLabel = "Dismiss", onAction = events.onCloseNote)
+                DsAlertLine(if (n.error) DsAlertTone.Bad else if (n.info) DsAlertTone.Info else DsAlertTone.Done, n.text, Modifier.fillMaxWidth().padding(DsDimens.S2), actionLabel = "Dismiss", onAction = events.onCloseNote)
             }
             when (val s = state.services) {
                 Load.Loading -> DsLoading()

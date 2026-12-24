@@ -74,6 +74,11 @@ internal object NativeActions {
         }
     }
 
+    /** The store keys whose files the prompts of [action] take along. */
+    fun attached(action: JsonElement?): Set<String> =
+        (when (action) { is JsonArray -> action.toList(); null -> emptyList(); else -> listOf(action) })
+            .flatMap { a -> (a as? JsonObject)?.takeIf { it.s("kind") == "prompt" }?.a("attach").orEmpty().mapNotNull { it.str() } }.toSet()
+
     /** Saves a form's fields as one write: store.set with the form's object. */
     suspend fun saveForm(rt: NativeRuntime, id: String): String? {
         val f = rt.forms[id] ?: return null
