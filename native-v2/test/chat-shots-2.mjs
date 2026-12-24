@@ -102,6 +102,13 @@ const STATES = [
   ['upload-alert', chain(upload('lanes.pdf'), () => until('the alert line', (s) => s.composer?.alert, 8000)), 'upload-failed'],
   ['uploads', chain(() => ui('alert-dismiss'), upload('lanes of the market, drawn by hand.pdf', 1024), upload('stalls.csv', 4096), () => sleep(1300)), 'upload-going'],
   ['composer-held', chain(() => ui('alert-dismiss'), write('/autocompact 600k'), () => ui('composer-send'), () => sleep(700)), 'held'],
+  // 9.5: the head's key opens the popover; "Pre-authorise a secret" opens the form, the first switched on.
+  ['secrets', chain(() => ui('sec-open'), () => until('the popover', (s) => s.secretsDialog && s.secretsDialog.grants?.length, 6000)), 'head'],
+  ['secrets-none', chain(() => ui('sec-open'), () => until('the popover, loaded', (s) => s.secretsDialog && !s.secretsDialog.loading, 6000)), 'secrets-none'],
+  ['secrets-form', chain(() => ui('sec-open'), () => until('the popover, loaded', (s) => s.secretsDialog && !s.secretsDialog.loading, 6000), () => ui('sec-form'), () => ui('sec-tick', 'MAP_TILES_KEY')), 'secrets-none'],
+  // 9.1: voice mode on (the front's listen socket says the words): the recorder in the field's place.
+  ['recorder', chain(() => ui('mic-tap'), () => until('recording', (s) => s.composer?.recording, 6000), () => sleep(2500)), 'recorder'],
+  ['recorder-silent', chain(() => ui('mic-tap'), () => until('recording', (s) => s.composer?.recording, 6000), () => sleep(1500)), 'recorder-silent'],
 ];
 
 for (const [name, how, sc, o = {}] of STATES) {
@@ -123,6 +130,8 @@ for (const [name, how, sc, o = {}] of STATES) {
     await picture(size[0] === 1440 ? `${name}-native` : `${name}-${size[0]}-native`);
     await d.send({ cmd: 'key', text: 'Escape', mods: [] });
     await ui('later-list-close');
+    await ui('sec-close');
+    await ui('voice-escape');
     await ui('composer-text', '');
   }
 }

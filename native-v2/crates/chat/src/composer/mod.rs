@@ -79,9 +79,10 @@ pub struct Composer {
     pub(crate) queue: queue::State,
     pub(crate) attach: attach::State,
     pub(crate) later: later::State,
-    /// The pill whose menu is open ("mode" | "model", and its submenu), and where.
-    pub(crate) menu: Option<(String, String)>,
-    pub(crate) menu_at: Bounds<Pixels>,
+    /// The pill whose menu is open ("mode" | "model").
+    pub(crate) menu: Option<String>,
+    /// Its rows as they are now (the menu's model reads them; `menus::follow`).
+    pub(crate) menu_rows: std::rc::Rc<std::cell::RefCell<Vec<w::MenuRow>>>,
     /// The pill menu's generation (as later.rs's): a late `closed` of a menu
     /// already replaced leaves the new one alone.
     pub(crate) menu_gen: u64,
@@ -93,6 +94,8 @@ pub struct Composer {
     pub(crate) held_cmd: Option<String>,
     /// An Auto-compact size held for the turn's end.
     pub(crate) ac_pending: Option<Win>,
+    /// This chat's secrets popover was drawn (the next close redraws).
+    sec_shown: bool,
     _subs: Vec<Subscription>,
 }
 
@@ -106,16 +109,16 @@ impl Composer {
         let meta_e = store.read(cx).composer.clone();
         let sh = menus::shared(cx);
         let pings = later::pings(cx);
+        let pop = secrets::pop_host(cx);
         let mut subs = vec![
             cx.observe_in(&meta_e, window, |this: &mut Self, m: Entity<ChatComposer>, window, cx| { let n = m.read(cx).0.clone(); this.meta_changed(n, window, cx); }),
             // The lists or the defaults came: an open menu shows them (its rows were made when it opened).
-            cx.observe_in(&sh, window, |this: &mut Self, _, window, cx| {
-                if let Some((k, sub)) = this.menu.clone() {
-                    let (k, sub): (&'static str, &'static str) = (if k == "mode" { "mode" } else { "model" }, match sub.as_str() { "effort" => "effort", "compact" => "compact", _ => "" });
-                    let at = this.menu_at;
-                    menus::reopen(this, k, sub, at, window, cx);
-                }
-                cx.notify();
+            cx.observe(&sh, |this: &mut Self, _, cx| { menus::follow(this, cx); cx.notify(); }),
+            // The secrets popover opened or closed: drawn by its chat's composer (9.5).
+            cx.observe(&pop, |this: &mut Self, _, cx| {
+                let mine = secrets::pop_chat(cx).as_deref() == Some(this.id.as_str());
+                crundi_workbench::secrets_open(cx, &format!("live:{}", this.id), mine);
+                if mine || this.sec_shown { cx.notify(); }
             }),
             cx.observe(&pings, |this: &mut Self, p, cx| { let p = p.read(cx); let (chats, projects, seq) = (p.chats.clone(), p.projects.clone(), p.seq); let _ = seq; later::pinged(this, &later::Pings { seq, chats, projects }, cx); }),
             cx.observe_in(&stores.projects, window, |this: &mut Self, _, window, cx| {
@@ -148,7 +151,7 @@ impl Composer {
         let mut c = Composer {
             store, id, meta, input, stores, exited, ctrl, enter_hover, stop_armed: false, stop_gen: 0, height: px(96.), width: px(0.), origin: Point::default(), panel_h: px(0.),
             last_text: String::new(), parked, shown: (None, String::new(), None), slash: Default::default(), queue: Default::default(), attach: attach::State::new(),
-            later: Default::default(), menu: None, menu_at: Bounds::default(), menu_gen: 0, anchors: Default::default(), held_cmd: None, ac_pending: None, _subs: subs,
+            later: Default::default(), menu: None, menu_rows: Default::default(), menu_gen: 0, anchors: Default::default(), held_cmd: None, ac_pending: None, sec_shown: false, _subs: subs,
         };
         if parked { drafts::set_parked(&mut c, true, window, cx); }
         drafts::restore(&mut c, window, cx);
@@ -181,6 +184,8 @@ impl Composer {
         if (self.ac_pending.is_some() || self.held_cmd.is_some()) && (n.context != self.meta.context || !n.running) { self.ac_pending = None; self.held_cmd = None; }
         self.meta = n;
         if self.meta.running && !ran { menus::load(cx, false); }
+        // An open menu shows what has changed (a `meta` that arrived, a choice taken back).
+        menus::follow(self, cx);
         // Retry's bytes are kept only while their line shows.
         let up = match self.meta.alert.as_ref().and_then(|a| a.retry.as_ref()) { Some(Retry::Upload(id)) => Some(id.clone()), _ => None };
         self.attach.line_shows(up.as_deref());
@@ -456,6 +461,12 @@ impl Composer {
     /// The send-key hint folds under 569 of the bar, the meter under 483.
     fn shows_keys(&self) -> bool { self.width == px(0.) || self.bar_w() > px(569.) }
     fn shows_meter(&self) -> bool { self.width == px(0.) || self.bar_w() > px(483.) }
+
+    /// The context meter's values (no tokens: not drawn).
+    fn ctx(&self) -> w::Ctx {
+        let c = self.meta.context.as_ref();
+        w::Ctx { tokens: c.map(|c| c.tokens as f64), window: c.map_or(0., |c| c.window as f64), compact_at: c.map_or(0., |c| c.compact_at as f64), raised_from: c.and_then(|c| c.raised_from).map_or(0., |r| r as f64) }
+    }
 }
 
 /// The chat is listed as ended (or parked) by the event stream.
@@ -512,8 +523,9 @@ impl Render for Composer {
         let focused = focus.is_focused(window);
         let field = if recording { voice::rec_box(self, cx) } else {
             // The field has no box of its own: the composer's card is its box (DS › Composer bar).
+            // (`.cc-input`: 13/1.5, at least 36 high.)
             let mbox = w::message_box(&self.input, fs).appearance(false).bg(gpui::transparent_black()).border_0().rounded_none().p_0()
-                .max_h(self.field_max()).on_paste(attach::paste_handler(cx));
+                .line_height(relative(T::LH)).min_h(T::COMPOSER_TEXT_MIN).max_h(self.field_max()).on_paste(attach::paste_handler(cx));
             // The text box pads itself (gpui-component's medium size): taken back,
             // so the text stands where the card's padding puts it, as on the web.
             let (fx, fy) = (gpui_component::Size::Medium.input_px(), gpui_component::Size::Medium.input_py());
@@ -542,44 +554,49 @@ impl Render for Composer {
             } else { w::icon_button("stop", IconName::Square, "Stop this turn (press twice)").into_any_element() };
             w::tip(div().id("stop-w").child(b).on_click(cx.listener(|this, _, _, cx| this.stop(cx))), if self.stop_armed { "Press again to stop this turn" } else { "Stop this turn (press twice)" }).into_any_element()
         });
-        let send = if recording {
-            div().flex().items_center().gap(T::S_2).child(voice::strip(self, cx)).child(voice::cancel_x(self, cx)).into_any_element()
-        } else {
+        let send = {
             let me = cx.entity().downgrade();
             let me2 = me.clone();
             let off = exited;
             let tip = if busy { "Queue: it goes in after this step" } else { "Send" };
             let send_a = w::Anchor::of("cc-send-a", window, cx);
             self.anchors[2] = send_a.clone();
-            div().relative().flex_none().child(w::split_button("cc-send", if busy { IconName::Layers } else { IconName::ArrowUp }, tip, self.later.menu_open, off,
-                move |_, window, cx| { let _ = me.update(cx, |c, cx| c.send(window, cx)); },
-                move |b, _, window, cx| { let _ = me2.update(cx, |c, cx| { c.later.at = b; later::open_menu(c, window, cx); }); },
-                window, cx)).child(send_a.measure()).into_any_element()
+            div().relative().flex_none().child(w::split("cc-send", if busy { IconName::Layers } else { IconName::ArrowUp }, tip).open(self.later.menu_open).off(off)
+                .on_main(move |_, window, cx| { let _ = me.update(cx, |c, cx| c.send(window, cx)); })
+                .on_more(move |b, _, window, cx| { let _ = me2.update(cx, |c, cx| { c.later.at = b; later::open_menu(c, window, cx); }); }))
+                .child(send_a.measure()).into_any_element()
         };
-        let bar = div().flex().items_center().gap(px(6.)).min_w_0().mt(T::S_1)
+        // (`.cc-bar`: 4 apart, 4 under the field.)
+        let bar = div().flex().items_center().gap(T::S_1).min_w_0().mt(T::S_1)
             .child(attach::button(self, cx))
             .child(menus::mode_pill(self, window, cx))
             .child(menus::model_pill(self, window, cx))
+            // DS › Context meter: hidden while unknown and where the bar has no room.
+            .when(self.shows_meter(), |d| d.child(w::ctx_meter("cc-ctx", self.ctx(), false)))
             .child(div().flex_1().min_w_0())
             .children(keys)
             .children(voice::mic(self, cx))
             .children(stop)
             .child(send);
 
-        let the_box = div().relative().flex().flex_col().min_w_0().pt(px(10.)).pr(px(6.)).pb(px(6.)).pl(T::S_3)
+        // (The web's `.cc-inrow`: 8 in all round over the DS's 10 6 6 12;
+        // recording, the recorder stands 4 under the box's top: `.is-rec`.)
+        let the_box = div().relative().flex().flex_col().min_w_0().p(T::S_2).when(recording, |d| d.pt(T::S_1))
             .border_1().border_color(T::line_2()).rounded(T::R_CARD).bg(T::bg2())
             .when(exited, |d| d.opacity(T::O_OFF))
             .when(focused, |d| d.child(w::looks::ring_box(T::R_CARD)))
             .child(div().relative().flex().min_w_0().max_h(self.field_max()).child(field)
-                .children(slash::render(self, cx).map(|l| div().absolute().bottom_full().left(-T::S_3).right(-px(6.)).mb(px(14.)).child(l))))
+                // (`.cc-slash`: over the box, its edges the box's, 4 above it: out past the 8 padding and the 1 edge.)
+                .children(slash::render(self, cx).map(|l| { let out = T::S_2 + px(1.); div().absolute().bottom_full().left(-out).right(-out).mb(out + T::S_1).child(l) })))
             .child(w::layer(bar));
 
         // The alert line (9.4): the words, Retry where it can, Dismiss.
         let alert = self.meta.alert.clone().map(|a| {
             let retry = a.retry.clone();
-            w::alert_line(a.text.clone())
-                .when_some(retry, |d, r| d.child(w::button("alert-retry", "Retry").on_click(cx.listener(move |this, _, window, cx| this.retry(r.clone(), window, cx)))))
-                .child(w::row_icon_button("alert-x", IconName::X, "Dismiss").on_click(cx.listener(|this, _, _, cx| this.store.update(cx, |s, cx| s.clear_alert(cx)))))
+            let (me, me2) = (cx.entity().downgrade(), cx.entity().downgrade());
+            w::alert("cc-alert", a.text.clone())
+                .when_some(retry, |d, r| d.act("Retry", move |window, cx| { let _ = me.update(cx, |this, cx| this.retry(r.clone(), window, cx)); }))
+                .dismiss(move |_, cx| { let _ = me2.update(cx, |this, cx| this.store.update(cx, |s, cx| s.clear_alert(cx))); })
                 .into_any_element()
         });
 
@@ -599,7 +616,20 @@ impl Render for Composer {
         let at = if more.size.width > px(0.) && self.later.items.len() > 3 { point(more.right(), more.top() - T::S_1) } else { point(self.origin.x + self.width - T::S_2, self.origin.y) };
         let list = later::list(self, cx).map(|l| deferred(anchored().anchor(gpui::Anchor::BottomRight)
             .position(at).snap_to_window_with_margin(T::S_2)
-            .child(div().w(px(360.)).child(l))).with_priority(1));
+            // (As wide as its rows, up to the popover's widest: long messages are cut there.)
+            .child(div().when(matches!(&self.later.list, Some(Ok(_))), |d| d.w(T::POP_MAX_W)).child(l))).with_priority(1));
+
+        // The secrets popover (9.5), under the pane's header at its right end, as the header's menus.
+        let sec = secrets::pop_for(&self.id, cx);
+        self.sec_shown = sec.is_some();
+        // Under the key (its right edge at the key's, 4 below), or, the key in
+        // "…", under the header's end; no header known: under the body's top.
+        let at = match crundi_workbench::secrets_spot(cx, &format!("live:{}", self.id)) {
+            Some((_, Some(k))) if k.size.width > px(0.) => point(k.right(), k.bottom() + T::S_1),
+            Some((h, _)) if h.size.width > px(0.) => point(h.right() - T::S_1, h.bottom() + T::S_1),
+            _ => point(self.origin.x + self.width - T::S_1, self.origin.y + self.height - self.panel_h.max(self.height) + T::S_1),
+        };
+        let sec = sec.map(|v| deferred(anchored().anchor(gpui::Anchor::TopRight).position(at).snap_to_window_with_margin(T::S_2).child(v)).with_priority(1));
 
         let col = div().relative().flex().flex_col().w_full().max_w(T::FULL_CHAT_W + T::S_2 * 2.).mx_auto().px(T::S_2).pb(T::S_2).gap(T::S_1)
             .children(voice::vline(self, cx))
@@ -611,7 +641,7 @@ impl Render for Composer {
             .child(measure);
         div().w_full().bg(T::bg())
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| if e.keystroke.key == "escape" && this.later.list_open { later::close_list(this, cx); cx.stop_propagation(); }))
-            .child(col).children(list)
+            .child(col).children(list).children(sec)
     }
 }
 

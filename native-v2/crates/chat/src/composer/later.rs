@@ -42,8 +42,11 @@ pub struct State {
     /// The project's list while it is shown: its rows, or the words in its place.
     pub list: Option<Result<Vec<Value>, String>>,
     pub list_open: bool,
-    /// The chevron's bounds (the menu opens over it, from its start, as the web's).
+    /// Send's bounds as its chevron was pressed (the menu opens over the
+    /// chevron, from its start, as the web's).
     pub at: Bounds<Pixels>,
+    /// The open menu's rows as they are now (its model reads them; `follow`).
+    rows: std::rc::Rc<std::cell::RefCell<Vec<w::MenuRow>>>,
     pub menu_open: bool,
     /// The menu's generation: a menu replaced or reopened is closed late
     /// (its `closed` runs after the new one opened), and must not shut the new one.
@@ -126,7 +129,7 @@ pub fn load_rows(c: &mut Composer, cx: &mut Context<Composer>) {
             let Ok(d) = r else { return };
             if let Some(w) = d.get("limitWarmup").and_then(|x| x.as_bool()) {
                 let was = c.later.warm.replace(w);
-                if was != Some(w) && c.later.menu_open { show_menu(c, cx); }
+                if was != Some(w) { follow(c, cx); }
             }
             if seq != c.later.seq { return; }
             let Some(items) = d.get("items").and_then(|x| x.as_array()) else { return };
@@ -156,34 +159,20 @@ pub fn rows(c: &mut Composer, window: &mut Window, cx: &mut Context<Composer>) -
         let when = rules::when_words(it, &now);
         let text = s(it, "text");
         let (a, b) = (it.clone(), it.clone());
-        col = col.child(w::tip(div().id(("cc-srow", i)).flex().items_center().gap(T::S_2).min_w_0().h(T::H_CTL).pl(T::S_3).pr(T::S_1)
-            .border_1().border_dashed().border_color(T::line_2()).rounded(T::R_CTL).text_color(T::t2())
-            .child(div().flex_none().text_color(T::t3()).child(w::icon(IconName::Clock, T::IC_ROW)))
-            .child(when_text(&when))
-            .child(div().flex_1().min_w_0().truncate().text_size(T::TX_DESC).child(text.clone()))
-            .child(w::row_icon_button(("cc-srow-edit", i), IconName::Pencil, "Edit this scheduled message").on_click(cx.listener(move |this, _, window, cx| edit(this, &a, window, cx))))
-            .child(w::row_icon_button(("cc-srow-x", i), IconName::X, "Cancel this scheduled message").on_click(cx.listener(move |this, _, _, cx| cancel(this, &b, false, cx)))),
-            format!("Sends {when}: {text}")).into_any_element());
+        let me = cx.entity().downgrade();
+        let me2 = me.clone();
+        col = col.child(w::sched_row(("cc-srow", i), when, text)
+            .on_edit(move |window, cx| { let _ = me.update(cx, |c, cx| edit(c, &a, window, cx)); })
+            .on_cancel(move |_, cx| { let _ = me2.update(cx, |c, cx| cancel(c, &b, false, cx)); }));
     }
     if more > 0 {
         let more_a = w::Anchor::of("cc-srow-more-a", window, cx);
         c.later.more_at = more_a.clone();
-        col = col.child(div().id("cc-srow-more").relative().child(more_a.measure()).self_start().ml(T::S_2).px(T::S_1).rounded(T::R_CTL).text_size(T::TX_META).line_height(px(24.)).text_color(T::t2()).cursor_pointer()
-            .hover(|d| d.text_color(T::t1())).child(rules::more_words(more))
-            .on_click(cx.listener(|this, _, _, cx| open_list(this, cx))));
+        let me = cx.entity().downgrade();
+        col = col.child(w::sched_more("cc-srow-more", rules::more_words(more), move |_, cx| { let _ = me.update(cx, |c, cx| open_list(c, cx)); })
+            .relative().child(more_a.measure()));
     }
     Some(col.into_any_element())
-}
-
-/// "16:42", "tomorrow 09:00": the figures in mono, the words in the UI face.
-fn when_text(when: &str) -> Div {
-    let mut d = div().flex().flex_none().items_baseline().text_size(T::TX_META).text_color(T::t2()).whitespace_nowrap();
-    for (i, part) in when.split(' ').enumerate() {
-        let mono = part.len() >= 4 && part.contains(':') && part.chars().all(|c| c.is_ascii_digit() || c == ':');
-        if i > 0 { d = d.child(" "); }
-        d = d.child(if mono { div().font_family(T::MONO_DS).child(part.to_string()) } else { div().child(part.to_string()) });
-    }
-    d
 }
 
 /// Cancel one (DELETE /api/chat-schedule/:id); `quiet`: an edit's old copy.
@@ -212,6 +201,7 @@ fn edit(c: &mut Composer, it: &Value, window: &mut Window, cx: &mut Context<Comp
 /// The field changed: emptied while editing drops the edit (the old copy stays).
 pub fn text_changed(c: &mut Composer, text: &str, window: &mut Window, cx: &mut Context<Composer>) {
     if c.later.editing.is_some() && text.trim().is_empty() { end_edit(c, EditEnd::Emptied, window, cx); }
+    follow(c, cx);
 }
 
 /// The edit is over: the old copy cancelled when it was sent or replaced,
@@ -236,34 +226,47 @@ pub fn menu(c: &Composer, cx: &App) -> Menu {
 /// Send's chevron: the menu over it; the warmer asked as it opens.
 pub fn open_menu(c: &mut Composer, _window: &mut Window, cx: &mut Context<Composer>) {
     load_rows(c, cx);
-    show_menu(c, cx);
-}
-
-/// The menu, with what is known now (again when the warmer's answer comes while it is open).
-fn show_menu(c: &mut Composer, cx: &mut Context<Composer>) {
-    let m = menu(c, cx);
-    let items: Vec<crundi_core::models::Item> = m.items().into_iter().cloned().collect();
+    *c.later.rows.borrow_mut() = super::menus::rows_of(&menu(c, cx));
     c.later.menu_open = true;
     c.later.menu_gen += 1;
     let this_gen = c.later.menu_gen;
     cx.notify();
     let me = cx.entity().downgrade();
     let me2 = me.clone();
-    // (Opened by a click: the chevron's bounds; by the driver: Send's, whose end is the chevron's.)
-    // (Send's arrow is as wide as it is high: the chevron is the rest.)
-    let send = c.anchors[2].bounds();
-    let chevron = Bounds::new(point(send.origin.x + send.size.height, send.origin.y), size((send.size.width - send.size.height).max(px(1.)), send.size.height));
-    let at = if c.later.at.size.width > px(0.) { c.later.at } else if send.size.width > px(0.) { chevron } else { Bounds::new(point(px(800.), px(800.)), size(px(50.), px(28.))) };
-    let opts = w::MenuOpts { opener: Some("cc-send".into()), closed: Some(std::rc::Rc::new(move |_, cx| { let _ = me2.update(cx, |c, cx| if c.later.menu_open && c.later.menu_gen == this_gen { c.later.menu_open = false; cx.notify(); }); })), ..Default::default() };
-    w::open_menu(cx, w::Placement::Above(at), super::menus::rows_of(&m), opts, move |id, window, cx| {
-        let Some(it) = id.parse::<usize>().ok().and_then(|i| items.get(i).cloned()) else { return };
-        if it.off { return; }
-        let _ = me.update(cx, |c, cx| match it.act {
-            Act::Later(tr) => schedule(c, tr, window, cx),
-            Act::Pick => { let me = cx.entity(); window.defer(cx, move |window, cx| open_pick(me, window, cx)); }
-            _ => {}
+    // Send's bounds (the chevron's press, else where it was last drawn): its
+    // main half is as wide as it is high, the chevron is the rest.
+    let send = if c.later.at.size.width > px(0.) { c.later.at } else { c.anchors[2].bounds() };
+    let at = if send.size.width > px(0.) {
+        Bounds::new(point(send.origin.x + send.size.height, send.origin.y), size((send.size.width - send.size.height).max(px(1.)), send.size.height))
+    } else { Bounds::new(point(px(800.), px(800.)), size(px(50.), px(28.))) };
+    let cell = c.later.rows.clone();
+    let opts = w::MenuOpts {
+        opener: Some("cc-send".into()),
+        closed: Some(std::rc::Rc::new(move |_, cx| { let _ = me2.update(cx, |c, cx| if c.later.menu_open && c.later.menu_gen == this_gen { c.later.menu_open = false; cx.notify(); }); })),
+        // It follows what it shows (the warmer's answer, the field emptied).
+        model: Some(std::rc::Rc::new(move |_| cell.borrow().clone())),
+        ..Default::default()
+    };
+    w::open_menu(cx, w::Placement::Above(at), Vec::new(), opts, move |id, window, cx| {
+        let Ok(ix) = id.parse::<usize>() else { return };
+        let _ = me.update(cx, |c, cx| {
+            // The item as it is now.
+            let Some(it) = menu(c, cx).items().get(ix).map(|i| (*i).clone()) else { return };
+            if it.off { return; }
+            match it.act {
+                Act::Later(tr) => schedule(c, tr, window, cx),
+                Act::Pick => { let me = cx.entity(); window.defer(cx, move |window, cx| open_pick(me, window, cx)); }
+                _ => {}
+            }
         });
     });
+}
+
+/// The open menu shows what is known now.
+pub(crate) fn follow(c: &mut Composer, cx: &mut Context<Composer>) {
+    if !c.later.menu_open { return; }
+    *c.later.rows.borrow_mut() = super::menus::rows_of(&menu(c, cx));
+    cx.defer(w::menu_refresh);
 }
 
 /// Schedule what is in the field with `trigger`.
@@ -382,27 +385,29 @@ pub fn list(c: &Composer, cx: &mut Context<Composer>) -> Option<AnyElement> {
     let now = chrono::Local::now();
     let body: AnyElement = match &c.later.list {
         None => div().px(T::S_2).py(T::S_1).text_size(T::TX_META).text_color(T::t2()).child("Loading\u{2026}").into_any_element(),
-        Some(Err(e)) => div().px(T::S_2).pt(px(6.)).pb(T::S_1).text_size(T::TX_META).text_color(T::t2()).child(e.clone()).into_any_element(),
+        Some(Err(e)) => div().pt(T::GAP_6).px(T::S_2).pb(T::S_1).text_size(T::TX_META).line_height(relative(T::LH)).text_color(T::t2()).child(e.clone()).into_any_element(),
         Some(Ok(items)) => div().flex().flex_col().children(items.iter().enumerate().map(|(i, it)| {
             let it2 = it.clone();
-            div().flex().items_center().gap(T::S_2).p(T::S_2).rounded(T::R_ITEM)
-                .child(div().flex_none().self_start().mt(T::S_05).text_color(T::t3()).child(w::icon(IconName::Clock, T::IC_ROW)))
-                .child(div().flex_1().min_w_0().flex().flex_col()
-                    .child(div().truncate().text_size(T::TX).font_weight(T::W_500).text_color(T::t1()).child(s(it, "text")))
-                    .child(div().truncate().text_size(T::TX_META).text_color(T::t2()).child(rules::list_sub(i, it))))
-                .child(when_text(&rules::when_words(it, &now)))
+            // DS › Two-line row (`.ds-row--2`, 48 high), its status a clock: the
+            // message 13/500 over its chat, when it goes, Cancel beside it.
+            div().flex().flex_none().items_center().gap(T::S_1).h(T::H_ROW).pr(T::S_1).text_size(T::TX).line_height(relative(T::LH))
+                .child(div().flex().flex_1().items_center().gap(T::S_2).min_w_0().h_full().px(T::S_2)
+                    .child(div().flex_none().flex().text_color(T::t3()).child(w::icon(IconName::Clock, T::IC_ROW)))
+                    .child(div().flex_1().min_w_0().flex().flex_col()
+                        .child(div().truncate().font_weight(T::W_500).text_color(T::t1()).child(s(it, "text")))
+                        .child(div().truncate().text_size(T::TX_META).text_color(T::t2()).child(rules::list_sub(i, it))))
+                    .child(w::when_mono(&rules::when_words(it, &now)).text_size(T::TX_META).text_color(T::t2())))
                 .child(w::row_icon_button(("cc-slist-x", i), IconName::X, "Cancel this scheduled message").on_click(cx.listener(move |this, _, _, cx| cancel(this, &it2, false, cx))))
         })).into_any_element(),
     };
-    // (A press outside or Esc closes it, as the web's popover: no ×.)
-    Some(div().id("cc-slist").occlude().on_mouse_down_out(cx.listener(|this, _, _, cx| close_list(this, cx))).flex().flex_col().p(px(6.)).max_h(px(420.)).overflow_y_scroll()
-        .bg(T::bg2()).border_1().border_color(T::line_2()).rounded(T::R_CARD).shadow(T::shadow_float())
-        .child(div().flex().items_start().gap(T::S_2).pt(px(6.)).px(T::S_2).pb(T::S_2)
-            .child(div().flex_1().flex().flex_col()
-                .child(div().text_size(T::TX).font_weight(T::W_500).text_color(T::t1()).child("Scheduled messages"))
-                .child(div().text_size(T::TX_META).text_color(T::t2()).child("For this project")))
-)
-        .child(body)
+    // DS › Popover (the web's openPop): a press outside or Esc closes it; a
+    // press on "and N more" is not outside (it loads the list again).
+    let me = cx.entity().downgrade();
+    let more = c.later.more_at.bounds();
+    Some(w::pop("cc-slist").title("Scheduled messages").desc("For this project")
+        .row(div().id("cc-slist-body").max_h(px(420.)).overflow_y_scroll().child(body))
+        .when(more.size.width > px(0.), |p| p.trigger(more))
+        .on_close(move |_, cx| { let _ = me.update(cx, |c, cx| close_list(c, cx)); })
         .into_any_element())
 }
 

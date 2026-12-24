@@ -171,9 +171,9 @@ pub fn mode_pill(c: &mut Composer, window: &mut Window, cx: &mut Context<Compose
     let anchor = w::Anchor::of("cc-mode-a", window, cx);
     let a = anchor.clone();
     c.anchors[0] = anchor.clone();
-    let open = c.menu.as_ref().is_some_and(|(k, _)| k == "mode");
+    let open = c.menu.as_deref() == Some("mode");
     w::tip(w::select_pill("cc-mode", Some(lead_icon(md.icon)), label, open).child(anchor.measure())
-        .on_click(cx.listener(move |this, _, window, cx| open_menu(this, "mode", "", a.bounds(), window, cx))),
+        .on_click(cx.listener(move |this, _, window, cx| open_menu(this, "mode", a.bounds(), window, cx))),
         format!("Permission mode: {}. Change", md.name)).into_any_element()
 }
 
@@ -186,75 +186,108 @@ pub fn model_pill(c: &mut Composer, window: &mut Window, cx: &mut Context<Compos
     let anchor = w::Anchor::of("cc-model-a", window, cx);
     let a = anchor.clone();
     c.anchors[1] = anchor.clone();
-    let open = c.menu.as_ref().is_some_and(|(k, _)| k == "model");
+    let open = c.menu.as_deref() == Some("model");
     w::tip(w::select_pill("cc-model", None, label, open).min_w(px(36.)).child(anchor.measure())
-        .on_click(cx.listener(move |this, _, window, cx| open_menu(this, "model", "", a.bounds(), window, cx))), tip).into_any_element()
+        .on_click(cx.listener(move |this, _, window, cx| open_menu(this, "model", a.bounds(), window, cx))), tip).into_any_element()
 }
 
 // ─── The menus ───
 
-/// The menu's rows for the one menu (ids are the items' indexes).
-pub(crate) fn rows_of(menu: &Menu) -> Vec<w::MenuRow> {
+/// The menu's rows for the one menu. A row's id is its item's index
+/// (`sub:index` for a submenu's); a row that opens a submenu in place is
+/// named by it ("effort", "compact"). A submenu's own way back is the menu's
+/// (menu.rs draws it), so the model's back row is left out.
+pub(crate) fn rows_of(menu: &Menu) -> Vec<w::MenuRow> { rows_in(menu, "") }
+
+fn rows_in(menu: &Menu, sub: &str) -> Vec<w::MenuRow> {
     let mut out = vec![w::MenuRow::title(menu.title.clone())];
     if !menu.desc.is_empty() { out.push(w::MenuRow::desc_line(menu.desc.clone())); }
-    let mut sep = false;
-    let mut ix = 0;
+    let (mut sep, mut back, mut n) = (false, false, 0usize);
     for r in &menu.rows {
+        // The item's index in `menu.items()`, as the pick finds it.
+        let ix = n;
+        if matches!(r, Row::Item(_)) { n += 1; }
         match r {
-            Row::Sep => sep = true,
+            Row::Sep => { if back { back = false; } else { sep = true; } }
             Row::Note(t) => { out.push(w::MenuRow::note(t.clone())); sep = false; }
+            Row::Item(i) if i.act == Act::Open("") => back = true,
             Row::Item(i) => {
-                let mut row = w::MenuRow::item(ix.to_string(), i.title.clone()).desc(i.desc.clone()).on(i.checked && !i.switch).off(i.off);
+                back = false;
+                let id = match &i.act { Act::Open(s) => s.to_string(), _ if sub.is_empty() => ix.to_string(), _ => format!("{sub}:{ix}") };
+                let mut row = w::MenuRow::item(id, i.title.clone()).on(i.checked && !i.switch);
+                row = if i.off { row.unavailable(i.desc.clone()) } else { row.desc(i.desc.clone()) };
                 if let Some(l) = i.lead { row = row.icon(lead_icon(l)); }
                 if let Some(k) = &i.key { row = row.key(k.clone()); }
-                if let Some(v) = &i.value { row = row.value(if i.more { format!("{v} \u{203a}") } else { v.clone() }); } else if i.more { row = row.value("\u{203a}"); }
+                if let Some(v) = &i.value { row = row.value(v.clone()); }
                 if i.switch { row = row.switch(i.checked); }
+                if i.keep { row = row.keep(); }
                 if sep { row = row.sep(); sep = false; }
                 out.push(row);
-                ix += 1;
             }
         }
     }
     out
 }
 
-/// The menu for a pill ("mode", "model" with its submenu).
+/// The menu for a pill ("mode", "model" or one of its submenus).
 fn menu_for(c: &Composer, which: &str, sub: &str, cx: &App) -> Menu {
     with_facts(c, cx, |f| if which == "mode" { m::mode_menu(f) } else { m::model_menu(f, sub) })
 }
 
-/// Open a pill's menu over it (again, with `sub`, after a row that keeps it open).
-pub fn open_menu(c: &mut Composer, which: &'static str, sub: &'static str, at: Bounds<Pixels>, window: &mut Window, cx: &mut Context<Composer>) {
-    load(cx, true);
-    show(c, which, sub, at, window, cx);
+/// A pill's rows as the menu draws them: the model menu's Effort and
+/// Auto-compact carry their rows, opened in place.
+fn pill_rows(c: &Composer, which: &str, cx: &App) -> Vec<w::MenuRow> {
+    let mut rows = rows_of(&menu_for(c, which, "", cx));
+    if which == "model" {
+        for sub in ["effort", "compact"] {
+            let kids = rows_in(&menu_for(c, which, sub, cx), sub);
+            if let Some(r) = rows.iter_mut().find(|r| r.id == sub && !r.off) { *r = std::mem::take(r).more(kids); }
+        }
+    }
+    rows
 }
 
-fn show(c: &mut Composer, which: &'static str, sub: &'static str, at: Bounds<Pixels>, _window: &mut Window, cx: &mut Context<Composer>) {
-    let menu = menu_for(c, which, sub, cx);
-    c.menu = Some((which.to_string(), sub.to_string()));
-    c.menu_at = at;
+/// Open a pill's menu over it.
+pub fn open_menu(c: &mut Composer, which: &'static str, at: Bounds<Pixels>, _window: &mut Window, cx: &mut Context<Composer>) {
+    load(cx, true);
+    *c.menu_rows.borrow_mut() = pill_rows(c, which, cx);
+    c.menu = Some(which.to_string());
     c.menu_gen += 1;
     let this_gen = c.menu_gen;
     cx.notify();
     let me = cx.entity().downgrade();
     let me2 = me.clone();
-    let opts = w::MenuOpts { opener: Some(format!("cc-{which}").into()), closed: Some(std::rc::Rc::new(move |_, cx| { let _ = me2.update(cx, |c, cx| if c.menu.is_some() && c.menu_gen == this_gen { c.menu = None; cx.notify(); }); })), ..Default::default() };
-    let items: Vec<m::Item> = menu.items().into_iter().cloned().collect();
-    w::open_menu(cx, w::Placement::Above(at), rows_of(&menu), opts, move |id, window, cx| {
-        let Some(it) = id.parse::<usize>().ok().and_then(|i| items.get(i).cloned()) else { return };
-        let _ = me.update(cx, |c, cx| act(c, which, &it, window, cx));
+    let cell = c.menu_rows.clone();
+    let opts = w::MenuOpts {
+        opener: Some(format!("cc-{which}").into()),
+        closed: Some(std::rc::Rc::new(move |_, cx| { let _ = me2.update(cx, |c, cx| if c.menu.is_some() && c.menu_gen == this_gen { c.menu = None; cx.notify(); }); })),
+        // What it shows follows the chat: `follow` puts the rows here and asks for them.
+        model: Some(std::rc::Rc::new(move |_| cell.borrow().clone())),
+        ..Default::default()
+    };
+    w::open_menu(cx, w::Placement::Above(at), Vec::new(), opts, move |id, window, cx| {
+        let (sub, ix) = id.split_once(':').unwrap_or(("", id.as_str()));
+        let Ok(ix) = ix.parse::<usize>() else { return };
+        let sub = sub.to_string();
+        let _ = me.update(cx, |c, cx| {
+            // The item as it is now (the rows follow the chat while the menu is open).
+            let it = menu_for(c, which, &sub, cx).items().get(ix).map(|i| (*i).clone());
+            if let Some(it) = it { act(c, &it, window, cx); }
+        });
     });
 }
 
-/// The open menu again, with what is known now (not asked again).
-pub(crate) fn reopen(c: &mut Composer, which: &'static str, sub: &'static str, at: Bounds<Pixels>, window: &mut Window, cx: &mut Context<Composer>) {
-    show(c, which, sub, at, window, cx);
+/// The open pill menu follows what the chat shows now (a `meta`, the
+/// shared lists, a choice made): its rows again, the keys on their row.
+pub(crate) fn follow(c: &mut Composer, cx: &mut Context<Composer>) {
+    let Some(which) = c.menu.clone() else { return };
+    *c.menu_rows.borrow_mut() = pill_rows(c, &which, cx);
+    cx.defer(w::menu_refresh);
 }
 
-/// A row chosen.
-fn act(c: &mut Composer, which: &'static str, it: &m::Item, window: &mut Window, cx: &mut Context<Composer>) {
+/// A row chosen (one that keeps the menu open is redrawn by `follow`).
+fn act(c: &mut Composer, it: &m::Item, _window: &mut Window, cx: &mut Context<Composer>) {
     if it.off { return; }
-    let at = c.menu_at;
     match &it.act {
         Act::Mode(id) => choose_mode(c, id, cx),
         Act::UseDefault => use_as_default(c, cx),
@@ -263,16 +296,9 @@ fn act(c: &mut Composer, which: &'static str, it: &m::Item, window: &mut Window,
         Act::Ultracode(on) => set_ultracode(c, *on, cx),
         Act::Compact(v) => set_autocompact(c, *v, cx),
         Act::CompactLive(v) => set_autocompact_live(c, *v, cx),
-        Act::Open(sub) => { let sub: &'static str = sub; let me = cx.entity(); cx.defer(move |cx| super::in_window(cx, move |window, cx| me.update(cx, |c, cx| open_menu(c, which, sub, at, window, cx)))); return; }
         _ => {}
     }
-    // A row that keeps the menu open: drawn again over the same pill, on what was chosen.
-    if it.keep {
-        let sub: &'static str = match c.menu.as_ref().map(|(_, s)| s.as_str()) { Some("effort") => "effort", Some("compact") => "compact", _ => "" };
-        let me = cx.entity();
-        cx.defer(move |cx| super::in_window(cx, move |window, cx| me.update(cx, |c, cx| open_menu(c, which, sub, at, window, cx))));
-    }
-    let _ = window;
+    follow(c, cx);
 }
 
 /// Each of these edits the chat's store at once and sends it; refused, it is taken back.
@@ -355,11 +381,11 @@ fn set_autocompact_live(c: &mut Composer, v: Win, cx: &mut Context<Composer>) {
     let st = c.store.clone();
     post_chat(&st, "autocompact", json!({ "window": v.json(), "live": true }), "Could not change auto-compact", |_, _| {}, move |r, s, cx| {
         if s_of(r, "from") == "turn-end" {
-            let _ = me.update(cx, |c, cx| { c.ac_pending = Some(v); cx.notify(); });
+            let _ = me.update(cx, |c, cx| { c.ac_pending = Some(v); follow(c, cx); cx.notify(); });
             super::toast(cx, &format!("Auto-compact {} from the end of this turn", v.words()), false);
             return;
         }
-        let _ = me.update(cx, |c, cx| { c.ac_pending = None; cx.notify(); });
+        let _ = me.update(cx, |c, cx| { c.ac_pending = None; follow(c, cx); cx.notify(); });
         if let Some(ctx) = r.get("context").filter(|x| x.is_object()) {
             let mut conv = crundi_core::chat::Conversation::default();
             conv.apply(&json!({ "type": "meta", "context": ctx }));
@@ -381,10 +407,11 @@ pub fn test_ui(c: &mut Composer, name: &str, args: &[String], window: &mut Windo
         // Opens a pill's menu as a click would ("mode" | "model", and a submenu).
         "composer-menu" => {
             let which: &'static str = if a(0) == "mode" { "mode" } else { "model" };
-            let sub: &'static str = match a(1).as_str() { "effort" => "effort", "compact" => "compact", _ => "" };
             let pill = c.anchors[if which == "mode" { 0 } else { 1 }].bounds();
             let at = if pill.size.width > px(0.) { pill } else { Bounds::new(point(px(200.), px(800.)), size(px(80.), px(24.))) };
-            open_menu(c, which, sub, at, window, cx);
+            open_menu(c, which, at, window, cx);
+            // A submenu, opened in place as its row would.
+            if !a(1).is_empty() { w::menu_pick(&a(1), window, cx); }
         }
         "composer-shared-load" => load(cx, true),
         _ => return None,
@@ -403,7 +430,7 @@ pub fn state(c: &Composer, cx: &App) -> Value {
     }).collect::<Vec<_>>();
     json!({
         "modeKey": md.id, "mode": md.name, "modeShort": md.short, "modelPill": format!("{fam}{ver}"),
-        "menu": c.menu.as_ref().map(|(k, s)| json!({ "which": k, "sub": s })),
+        "menu": c.menu.as_ref().map(|k| json!({ "which": k, "sub": w::menu_props(cx).get("sub").cloned().unwrap_or(Value::Null) })),
         "modeMenu": rows(menu_for(c, "mode", "", cx)),
         "modelMenu": rows(menu_for(c, "model", "", cx)),
         "acPending": c.ac_pending.map(|w| w.words()),

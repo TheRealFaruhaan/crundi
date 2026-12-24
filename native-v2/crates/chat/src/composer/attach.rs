@@ -10,7 +10,7 @@ use super::Composer;
 use crundi_core::attach as rules;
 use crundi_theme::{IconName, T};
 use crundi_widgets as w;
-use gpui::{prelude::FluentBuilder as _, *};
+use gpui::*;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -26,17 +26,11 @@ pub fn button(_c: &mut Composer, cx: &mut Context<Composer>) -> AnyElement {
     w::icon_button("attach", IconName::Paperclip, "Attach a file").on_click(cx.listener(|this, _, _, cx| pick(this, cx))).into_any_element()
 }
 
-/// The upload rows (`cc-up`): the name, its bar (2 parts to the name's 1),
-/// "N%" then "saving" in mono.
+/// The upload rows (DS › Chat panel, `upload_row`): a row per file, by its id.
 pub fn rows(c: &Composer) -> Option<AnyElement> {
     if c.attach.rows.is_empty() { return None; }
     Some(div().flex().flex_col().gap(T::S_1).min_w_0().children(c.attach.rows.iter().map(|u| {
-        div().flex().items_center().gap(T::S_2).min_w_0().h(T::H_PILL).px(T::S_3)
-            // (The name as wide as its words, then a third of what is left; the bar two thirds: the web's flex 1 1 auto and 2 1 0.)
-            .child(div().flex_auto().min_w_0().truncate().text_size(T::TX_META).text_color(T::t2()).child(u.name.clone()))
-            .child(div().flex_basis(relative(0.)).min_w(px(40.)).map(|mut d| { d.style().flex_grow = Some(2.); d }).h(px(4.)).rounded(px(2.)).bg(T::bg3()).overflow_hidden()
-                .child(div().h_full().w(relative(u.frac())).rounded(px(2.)).bg(T::t2())))
-            .child(div().flex_none().min_w(px(30.)).flex().justify_end().font_family(T::MONO_DS).text_size(T::TX_META).text_color(T::t3()).child(u.label()))
+        w::upload_row(SharedString::from(format!("cc-up-{}", u.id)), u.name.clone(), u.frac())
     })).into_any_element())
 }
 
