@@ -542,4 +542,7 @@ pub(crate) fn reload_id(id: &str, cx: &mut App) {
     let pk = with(cx, |st| pkey(&st.project));
     let keys: Vec<String> = with(cx, |st| st.views.iter().filter(|(_, v)| v.id == id && (v.alias == GLOBAL || pkey(&v.alias) == pk)).map(|(k, _)| k.clone()).collect());
     for k in keys { load(&k, cx); }
+    // A native widget: its host reads it again.
+    let p = rd(cx, |st| st.project.clone());
+    if rd(cx, |st| by_id(st, id).is_some_and(|w| super::frame::is_native(&w))) { super::host::reload(&alias_of(&p, id, cx), id, cx); }
 }

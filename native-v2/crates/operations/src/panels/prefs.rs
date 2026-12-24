@@ -7,10 +7,7 @@
 //!
 //! CRUNDI_WIDGET_GRACE_SECS and CRUNDI_WIDGET_PAGES override them for the
 //! tests.
-//!
-//! "Mute sounds" of a native widget is kept here too, per widget on this
-//! device as the web's (its local storage `crundi_widget_muted:<pkey>/<id>`):
-//! "widgetMuted", a list of "<pkey>/<id>".
+
 
 use crundi_theme::T;
 use crundi_widgets as w;
@@ -102,10 +99,8 @@ pub fn cap(cx: &App) -> usize { get(cx).cap(std::env::var("CRUNDI_WIDGET_PAGES")
 /// At the app's start: read, the host's idle floor set, and with the warm
 /// browser on, the browser started once the window is up.
 pub fn init(cx: &mut App) {
-    let raw = crundi_shell::local::client_raw();
-    let p = Prefs::from_json(&raw);
+    let p = Prefs::from_json(&crundi_shell::local::client_raw());
     cx.set_global(PrefsG(p));
-    cx.set_global(MutedG(muted_from(&raw)));
     crundi_webview::set_idle_floor(grace(cx));
     if p.warm {
         cx.spawn(async move |cx: &mut AsyncApp| {
@@ -132,36 +127,14 @@ pub fn set(p: Prefs, cx: &mut App) {
 
 // ─── Mute sounds ───
 
-struct MutedG(Vec<String>);
-impl Global for MutedG {}
+/// Is a native widget's sound muted on this PC? Kept by its host
+/// (host/sound.rs, "widgetsMuted" in client.json, as the web's muteKey).
+pub fn muted(project: &str, id: &str, cx: &App) -> bool { super::host::muted(&super::alias_of(project, id, cx), id, cx) }
 
-/// The muted widgets kept in client.json ("<pkey>/<id>").
-pub fn muted_from(v: &Value) -> Vec<String> {
-    v.get("widgetMuted").and_then(|x| x.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default()
-}
-
-fn mute_key(project: &str, id: &str) -> String { format!("{}/{id}", super::pkey(project)) }
-
-/// Is a widget's sound muted on this device?
-pub fn muted(project: &str, id: &str, cx: &App) -> bool {
-    let k = mute_key(project, id);
-    cx.try_global::<MutedG>().is_some_and(|m| m.0.contains(&k))
-}
-
-/// Mute sounds on or off for a widget: kept, the other keys left as they are.
+/// Mute sounds on or off for a widget; its "…" and the tab's bar show it.
 pub fn toggle_mute(project: &str, id: &str, cx: &mut App) {
-    let k = mute_key(project, id);
-    let mut list = cx.try_global::<MutedG>().map(|m| m.0.clone()).unwrap_or_default();
-    if let Some(i) = list.iter().position(|x| *x == k) { list.remove(i); } else { list.push(k); }
-    cx.set_global(MutedG(list.clone()));
-    let mut v = crundi_shell::local::client_raw();
-    if !v.is_object() { v = json!({}); }
-    v["widgetMuted"] = json!(list);
-    let f = client_file();
-    if let Some(d) = f.parent() { let _ = std::fs::create_dir_all(d); }
-    if std::fs::write(&f, serde_json::to_string_pretty(&v).unwrap_or_default()).is_err() {
-        super::toast_error(cx, "The setting could not be saved");
-    }
+    let on = !muted(project, id, cx);
+    super::host::set_muted(&super::alias_of(project, id, cx), id, on, cx);
     super::bump(cx);
 }
 
@@ -169,8 +142,7 @@ pub fn toggle_mute(project: &str, id: &str, cx: &mut App) {
 pub fn props(cx: &App) -> Value {
     let p = get(cx);
     json!({ "minutes": p.minutes, "pages": p.pages, "warm": p.warm, "graceSecs": grace(cx).as_secs_f64(), "cap": cap(cx),
-        "hostIdleSecs": crundi_webview::idle_grace().as_secs_f64(), "hostWarm": crundi_webview::warm(),
-        "muted": cx.try_global::<MutedG>().map(|m| m.0.clone()).unwrap_or_default() })
+        "hostIdleSecs": crundi_webview::idle_grace().as_secs_f64(), "hostWarm": crundi_webview::warm() })
 }
 
 // ─── Settings › Desktop App ───
@@ -221,9 +193,6 @@ mod tests {
         assert_eq!(v["mini"], false);
         assert_eq!(Prefs::from_json(&v), Prefs { minutes: 15, pages: 3, warm: true });
         assert!(Prefs::default().into_json(Value::Null).is_object());
-        // Mute sounds: a list of "<pkey>/<id>"; anything else is none.
-        assert_eq!(muted_from(&json!({ "widgetMuted": ["p/a", 3, "p/b"] })), vec!["p/a", "p/b"]);
-        assert!(muted_from(&json!({ "widgetMuted": "p/a" })).is_empty());
     }
 
     #[::core::prelude::v1::test]

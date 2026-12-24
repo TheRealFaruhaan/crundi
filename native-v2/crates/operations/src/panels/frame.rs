@@ -246,7 +246,7 @@ pub(crate) fn body(project: &str, id: &str, at: &At, max_h: Pixels, window: &mut
     let key = key_of(&at.frame(), project, id, cx);
     let native = rd(cx, |st| by_id(st, id).is_some_and(|w| is_native(&w)) || st.views.get(&key).is_some_and(|v| v.native));
     if native {
-        let el = host::body(project, id, at.place(), window, cx);
+        let el = host::body(&alias_of(project, id, cx), id, at.place(), window, cx);
         return div().flex().flex_col().w_full().min_w_0().map(|d| if at.auto() { d.flex_none().max_h(max_h) } else { d.flex_1().min_h_0() }).child(el).into_any_element();
     }
     let page = ensure_view(&key, cx);

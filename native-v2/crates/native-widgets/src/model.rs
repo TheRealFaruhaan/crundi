@@ -79,8 +79,8 @@ impl Piece {
 }
 
 /// Whether this client draws it. One it does not know, and the ones still to
-/// come (the camera, the microphone), are left out, named once in the log.
-pub fn landed(k: Kind) -> bool { !matches!(k, Kind::Unknown | Kind::Camera | Kind::Mic) }
+/// come (the camera), are left out, named once in the log.
+pub fn landed(k: Kind) -> bool { !matches!(k, Kind::Unknown | Kind::Camera) }
 
 /// Whether a component is drawn at all now (`show`, `hide`). A log's own
 /// `show` is how many lines it shows, not a condition.

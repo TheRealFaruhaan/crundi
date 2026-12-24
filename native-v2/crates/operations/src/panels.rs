@@ -157,6 +157,12 @@ pub fn place_key(frame: &str, project: &str, id: &str, global: bool) -> String {
     frame_key(frame, if global { GLOBAL } else { project }, id)
 }
 
+/// The project a widget of the list belongs to: "_global" for a global one
+/// (the native host's and the mute's key).
+pub(crate) fn alias_of(project: &str, id: &str, cx: &App) -> String {
+    if rd(cx, |st| by_id(st, id).is_some_and(|w| flag(&w, "global"))) { GLOBAL.to_string() } else { project.to_string() }
+}
+
 /// `place_key` for a widget of the list (global as the list says).
 pub(crate) fn key_of(frame: &str, project: &str, id: &str, cx: &App) -> String {
     let global = rd(cx, |st| by_id(st, id).is_some_and(|w| flag(&w, "global")));
