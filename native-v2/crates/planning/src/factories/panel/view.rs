@@ -93,7 +93,7 @@ pub(in super::super) struct LiveView {
     pub(super) run: Entity<Run>,
     pub(super) waiting: Entity<WaitingCard>,
     tiles: Entity<Tiles>,
-    tree: Entity<RunTree>,
+    pub(super) tree: Entity<RunTree>,
     extra: Entity<Extra>,
     foot: Entity<Foot>,
     pop: Entity<RunPop>,

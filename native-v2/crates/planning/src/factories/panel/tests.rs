@@ -186,3 +186,30 @@ fn the_panel_keeps_its_view_of_a_run_and_makes_another_for_another(cx: &mut Test
     cx.run_until_parked();
     cx.update(|_, cx| assert!(v.read(cx).live.is_none()));
 }
+
+#[gpui::test]
+fn what_comes_after_a_finish_stands_in_its_department(cx: &mut TestAppContext) {
+    cx.update(|cx| { crundi_shell::init(cx); gpui_component::init(cx); });
+    let (b, r) = cx.update(|cx| { let x = live("demo", "r7", "finish-onward-after", cx); set_view(&x.0, false, cx); x });
+    let (_v, cx) = drawn(&b, cx);
+    for file in ["finish-onward-after", "finish-onward-round2"] {
+        cx.update(|_, cx| { give(&r, run("r7", "demo", file), &[], cx); });
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            let tree = b.read(cx).view.as_ref().unwrap().upgrade().unwrap().read(cx).tree.clone();
+            let rows = r.read(cx).parts.tree.read(cx).get();
+            let after: Vec<_> = rows.iter().filter(|x| x.kind == "after").collect();
+            assert!(!after.is_empty(), "{file}");
+            // (A department the server gives closed is opened by "Open all".)
+            tree.update(cx, |t, cx| t.all(true, cx));
+            for a in &after {
+                let dept = rows.iter().find(|x| x.id == a.parent).unwrap_or_else(|| panic!("{file}: {} stands in nothing", a.id));
+                assert!(dept.kind == "department" && a.level == dept.level + 1, "{file}: {} in {}", a.name, dept.name);
+                assert!(tree.read(cx).ids(cx).iter().any(|id| *id == a.id), "{file}: {} is not drawn", a.name);
+            }
+            // Folded away with it.
+            tree.update(cx, |t, cx| t.all(false, cx));
+            assert!(after.iter().all(|a| !tree.read(cx).ids(cx).iter().any(|id| *id == a.id)), "{file}");
+        });
+    }
+}
