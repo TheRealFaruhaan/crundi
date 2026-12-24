@@ -50,18 +50,18 @@ fn tools(a: &About, room: Room) -> Vec<Tool> {
     t
 }
 
-fn rows(name: &str, a: &About) -> Vec<w::MenuRow> {
+fn rows(a: &About) -> Vec<w::MenuRow> {
     let item = |id: &str, label: &'static str, icon: IconName| w::MenuRow::item(id, label).icon(icon);
-    let mut out = vec![w::MenuRow::title(name.to_string())];
+    let mut out = vec![];
     if a.text { out.push(item("find", "Find", IconName::Search).key("Ctrl F")); }
     if a.svg { out.push(if a.source { item("picture", "Show the picture", IconName::Image) } else { item("source", "Edit the source", IconName::Pencil) }); }
     let mut g = vec![];
     if a.git && a.in_git { g.push(item("git", "Open in Git", IconName::GitCompare)); }
     if a.git { g.push(item("history", "File history", IconName::Clock)); g.push(item("blame", "Blame", IconName::User)); }
     let n = out.len();
-    for (i, r) in g.into_iter().enumerate() { out.push(if i == 0 && n > 1 { r.sep() } else { r }); }
+    for (i, r) in g.into_iter().enumerate() { out.push(if i == 0 && n > 0 { r.sep() } else { r }); }
     let path = item("path", "Copy the path", IconName::Copy);
-    out.push(if out.len() > 1 { path.sep() } else { path });
+    out.push(if !out.is_empty() { path.sep() } else { path });
     out.push(item("download", "Download", IconName::Download));
     if !a.win { out.push(item("window", "Open in a window", IconName::Square)); } else if a.home { out.push(item("dock", "Put it back in the Files tab", IconName::Dock)); }
     out.push(item("again", "Read it again", IconName::RefreshCw));
@@ -70,7 +70,7 @@ fn rows(name: &str, a: &About) -> Vec<w::MenuRow> {
 
 /// The menu's rows for a file, now.
 pub fn menu(id: u32, cx: &App) -> Vec<w::MenuRow> {
-    wins::layer(cx).and_then(|l| l.read(cx).get(id).map(|wn| rows(&base_name(&wn.file), &about(wn, cx)))).unwrap_or_default()
+    wins::layer(cx).and_then(|l| l.read(cx).get(id).map(|wn| rows(&about(wn, cx)))).unwrap_or_default()
 }
 
 /// A tool or a row of the menu.
@@ -125,7 +125,7 @@ mod tests {
     use core::prelude::v1::test;
 
     fn ids(t: &[Tool]) -> String { t.iter().map(|t| t.0).collect::<Vec<_>>().join(" ") }
-    fn menu_ids(a: &About) -> String { rows("a", a).iter().map(|r| format!("{}{}", if r.sep { "| " } else { "" }, if r.id.is_empty() { "#" } else { &r.id })).collect::<Vec<_>>().join(" ") }
+    fn menu_ids(a: &About) -> String { rows(a).iter().map(|r| format!("{}{}", if r.sep { "| " } else { "" }, r.id)).collect::<Vec<_>>().join(" ") }
 
     #[test]
     fn the_tools_of_a_file_by_where_it_is() {
@@ -146,9 +146,9 @@ mod tests {
     #[test]
     fn a_files_menu() {
         let a = About { text: true, can: true, home: true, ..Default::default() };
-        assert_eq!(menu_ids(&a), "# find | path download window again");
-        assert_eq!(menu_ids(&About { git: true, in_git: true, win: true, ..a }), "# find | git history blame | path download dock again");
-        assert_eq!(menu_ids(&About { svg: true, text: false, win: true, home: false, ..a }), "# source | path download again");
-        assert_eq!(menu_ids(&About { svg: true, source: true, ..a }), "# find picture | path download window again");
+        assert_eq!(menu_ids(&a), "find | path download window again");
+        assert_eq!(menu_ids(&About { git: true, in_git: true, win: true, ..a }), "find | git history blame | path download dock again");
+        assert_eq!(menu_ids(&About { svg: true, text: false, win: true, home: false, ..a }), "source | path download again");
+        assert_eq!(menu_ids(&About { svg: true, source: true, ..a }), "find picture | path download window again");
     }
 }

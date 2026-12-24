@@ -232,7 +232,7 @@ impl Render for FilesView {
                 Some(b) => div().flex_1().min_h_0().w_full().child(AnyView::from(b).cached(full())),
                 None => div().flex().flex_col().flex_1().min_h_0().child(w::empty_state("No file open").icon(crundi_theme::Ico::File).body("Double-click one to read or edit it here.")),
             });
-        let root = div().id("files-view").relative().flex().flex_col().size_full().min_w_0().min_h_0().bg(T::bg0()).text_color(T::t1()).text_size(T::TX).line_height(relative(T::LH)).child(measure);
+        let root = div().id("files-view").relative().flex().flex_col().size_full().min_w_0().min_h_0().text_color(T::t1()).text_size(T::TX).line_height(relative(T::LH)).child(measure);
         if file { return root.child(right()); }
         // (The bar is as high as it is: a row more for the search in a narrow one.)
         root.when(!none, |d| d.child(self.bar.clone()))
@@ -274,6 +274,10 @@ pub fn act(op: &str, a: &[String], window: &mut Window, cx: &mut App) -> Option<
         "new" => { let d = target(cx); menus::create(&st, s(0) == "folder", d, window, cx) }
         "paste" => { let d = target(cx); st.update(cx, |st, cx| st.paste(d, cx)) }
         "upload" => { let d = target(cx); st.update(cx, |st, cx| st.pick_upload(d, cx)) }
+        // Files of this PC, given as paths, for the folder New and Upload are for.
+        "put" => { let d = target(cx); let l = a.iter().map(std::path::PathBuf::from).collect(); st.update(cx, |st, cx| st.add_files(l, d, cx)) }
+        // What failed, and what waits to be put somewhere, let go.
+        "forget" => st.update(cx, |st, cx| { st.forget_clip(cx); st.ups.retain(|u| !matches!(u.state, transfers::State::Failed(_))); st.downs.retain(|d| !matches!(d.state, transfers::State::Failed(_))); cx.emit(Part::Transfers); }),
         "uploads-off" => st.update(cx, |st, cx| st.ups_off(cx)),
         "download" => { let p = st.read(cx).project.clone(); let size = st.read(cx).entry(&s(0)).map_or(-1, |e| e.size); download(&p, &s(0), size, cx) }
         "source" => { let p = crundi_shell::project(cx); wins::open_source(&p, &s(0), cx) }

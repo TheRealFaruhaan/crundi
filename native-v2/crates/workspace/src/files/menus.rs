@@ -28,7 +28,7 @@ fn items(n: usize) -> String { if n == 1 { String::new() } else { format!(" {n} 
 
 /// One row's menu.
 pub fn row_items(e: &Entry, a: &About) -> Vec<w::MenuRow> {
-    let mut out = vec![w::MenuRow::title(e.name.clone()), item("open", "Open", if e.is_dir { IconName::Folder } else { IconName::File })];
+    let mut out = vec![item("open", "Open", if e.is_dir { IconName::Folder } else { IconName::File })];
     if !e.is_dir { out.push(item("window", "Open in a window", IconName::Square)); }
     if !e.is_dir && rules::is_source_picture(&e.name) { out.push(item("source", "Edit the source", IconName::Pencil)); }
     out.push(item("select", "Select", IconName::SquareCheck));
@@ -60,8 +60,8 @@ pub fn row_items(e: &Entry, a: &About) -> Vec<w::MenuRow> {
 }
 
 /// The menu of several chosen rows.
-pub fn many_items(n: usize, files: usize, a: &About) -> Vec<w::MenuRow> {
-    let mut out = vec![w::MenuRow::title(format!("{n} selected"))];
+pub fn many_items(files: usize, a: &About) -> Vec<w::MenuRow> {
+    let mut out = vec![];
     if a.inside { out.push(item("cut", "Cut", IconName::Scissors).key("Ctrl X")); out.push(item("copy", "Copy", IconName::Copy).key("Ctrl C")); }
     out.push(item("path", "Copy the paths", IconName::Copy));
     if files > 0 { group(&mut out, vec![item("download", if files == 1 { "Download".to_string() } else { format!("Download {files} files") }, IconName::Download)]); }
@@ -69,9 +69,9 @@ pub fn many_items(n: usize, files: usize, a: &About) -> Vec<w::MenuRow> {
     out
 }
 
-/// The menu on the list's empty space: the folder on show, `said`.
-pub fn space_items(said: &str, a: &About) -> Vec<w::MenuRow> {
-    let mut out = vec![w::MenuRow::title(said.to_string()), item("new-file", "New file", IconName::Plus), may(item("new-folder", "New folder", IconName::Folder), a.rename)];
+/// The menu on the list's empty space: the folder on show.
+pub fn space_items(a: &About) -> Vec<w::MenuRow> {
+    let mut out = vec![item("new-file", "New file", IconName::Plus), may(item("new-folder", "New folder", IconName::Folder), a.rename)];
     if let Some(n) = a.clip { group(&mut out, vec![item("paste", format!("Paste{} here", items(n)), IconName::Clipboard)]); }
     out
 }
@@ -89,14 +89,14 @@ impl FilesStore {
     pub fn menu_rows(&mut self, path: &str, cx: &mut Context<Self>) -> Vec<w::MenuRow> {
         let Some(e) = self.entry(path) else { return vec![] };
         let a = self.about(path, cx);
-        if self.many(path) { let c = self.chosen(); return many_items(c.len(), c.iter().filter(|e| !e.is_dir).count(), &a); }
+        if self.many(path) { let c = self.chosen(); return many_items(c.iter().filter(|e| !e.is_dir).count(), &a); }
         if !self.pick { self.pick_one(path, cx); }
         row_items(&e, &a)
     }
     pub fn space_rows(&self, cx: &App) -> Vec<w::MenuRow> {
         // Outside the project, and over a search, there is nothing to make here.
         let Some(d) = self.dir.as_ref().filter(|d| d.inside && self.found.is_none() && self.lost.is_none()) else { return vec![] };
-        space_items(&self.said(&d.path), &self.about(&d.path, cx))
+        space_items(&self.about(&d.path, cx))
     }
 }
 
@@ -296,14 +296,14 @@ mod tests {
     #[test]
     fn a_rows_menu() {
         let a = About { inside: true, manager: None, clip: None, rename: true, git: false };
-        assert_eq!(ids(&row_items(&e("a.js", false), &a)), "# open window select | cut copy path rename | new-file new-folder download | delete");
-        assert_eq!(ids(&row_items(&e("src", true), &About { clip: Some(2), manager: Some("Explorer".into()), rename: false, ..a.clone() })), "# open select | cut copy paste-in paste path rename- | new-file new-folder- | ext | delete");
-        assert_eq!(ids(&row_items(&e("x.svg", false), &About { git: true, manager: Some("Finder".into()), ..a.clone() })), "# open window source select | cut copy path rename | history blame | new-file new-folder download | ext reveal | delete");
+        assert_eq!(ids(&row_items(&e("a.js", false), &a)), "open window select | cut copy path rename | new-file new-folder download | delete");
+        assert_eq!(ids(&row_items(&e("src", true), &About { clip: Some(2), manager: Some("Explorer".into()), rename: false, ..a.clone() })), "open select | cut copy paste-in paste path rename- | new-file new-folder- | ext | delete");
+        assert_eq!(ids(&row_items(&e("x.svg", false), &About { git: true, manager: Some("Finder".into()), ..a.clone() })), "open window source select | cut copy path rename | history blame | new-file new-folder download | ext reveal | delete");
         // Outside the project nothing is changed.
-        assert_eq!(ids(&row_items(&e("a.js", false), &About { inside: false, ..a.clone() })), "# open window select | path | download");
-        assert_eq!(ids(&many_items(3, 2, &a)), "# cut copy path | download | delete");
-        assert_eq!(ids(&many_items(2, 0, &About { inside: false, ..a.clone() })), "# path");
-        assert_eq!(ids(&space_items("p", &About { clip: Some(1), rename: false, ..a })), "# new-file new-folder- | paste");
+        assert_eq!(ids(&row_items(&e("a.js", false), &About { inside: false, ..a.clone() })), "open window select | path | download");
+        assert_eq!(ids(&many_items(2, &a)), "cut copy path | download | delete");
+        assert_eq!(ids(&many_items(0, &About { inside: false, ..a.clone() })), "path");
+        assert_eq!(ids(&space_items(&About { clip: Some(1), rename: false, ..a })), "new-file new-folder- | paste");
     }
 
     #[test]

@@ -30,6 +30,8 @@ pub const TAB_IN: Pixels = px(10.);
 pub const TAB_GAP: Pixels = px(6.);
 /// `.cm-content`: the room over a text's first line (the editor has 2 of it).
 pub const TEXT_TOP: Pixels = px(6.);
+/// `.fl-foot--up .ds-mline`.
+pub const SHARE_W: Pixels = px(72.);
 /// `.fw__r`: a window's edges and corners.
 pub const EDGE: Pixels = px(6.);
 pub const CORNER: Pixels = px(14.);

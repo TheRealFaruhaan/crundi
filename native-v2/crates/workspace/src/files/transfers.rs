@@ -115,8 +115,7 @@ impl FilesStore {
     /// Rows dropped on a folder: which of the two, since a drop does not say.
     pub fn drop_on(&mut self, paths: Vec<String>, to: String, name: &str, at: Point<Pixels>, cx: &mut Context<Self>) {
         if !self.may_drop(&paths, &to) { return; }
-        let title = if paths.len() == 1 { base_name(&paths[0]) } else { format!("{} items", paths.len()) };
-        let rows = vec![w::MenuRow::title(title), w::MenuRow::item("move", format!("Move to \u{201c}{name}\u{201d}")).icon(IconName::Scissors), w::MenuRow::item("copy", format!("Copy to \u{201c}{name}\u{201d}")).icon(IconName::Copy), w::MenuRow::item("cancel", "Cancel").icon(IconName::X).sep()];
+        let rows = vec![w::MenuRow::item("move", format!("Move to \u{201c}{name}\u{201d}")).icon(IconName::Scissors), w::MenuRow::item("copy", format!("Copy to \u{201c}{name}\u{201d}")).icon(IconName::Copy), w::MenuRow::item("cancel", "Cancel").icon(IconName::X).sep()];
         let me = cx.entity().downgrade();
         w::open_menu(cx, w::Placement::At(at), rows, w::MenuOpts::default(), move |id, _, cx| {
             let _ = me.update(cx, |f, cx| match id.as_str() {

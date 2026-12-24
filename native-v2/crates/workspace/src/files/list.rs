@@ -9,6 +9,9 @@ use std::path::PathBuf;
 pub struct ListView {
     store: Entity<FilesStore>,
     pub focus: FocusHandle,
+    /// The ring is on the row the keys are at: they came by the keyboard, or moved.
+    ring: bool,
+    _in: Option<Subscription>,
     pub scroll: UniformListScrollHandle,
     /// The folder and the search the rows are of: at another, from the top.
     of: (String, Option<String>),
@@ -58,7 +61,7 @@ impl ListView {
             if l.of != of { l.of = of; l.scroll.scroll_to_item(0, ScrollStrategy::Top); }
             cx.notify();
         });
-        ListView { store: store.clone(), focus: cx.focus_handle().tab_index(0).tab_stop(true), scroll: UniformListScrollHandle::new(), of: Default::default(), at: Default::default(), _sub }
+        ListView { store: store.clone(), focus: cx.focus_handle().tab_index(0).tab_stop(true), ring: false, _in: None, scroll: UniformListScrollHandle::new(), of: Default::default(), at: Default::default(), _sub }
     }
 
     /// The keys come to it (Down in the search).
@@ -69,6 +72,7 @@ impl ListView {
     }
 
     fn go(&mut self, i: usize, shift: bool, cx: &mut Context<Self>) {
+        self.ring = true;
         self.store.update(cx, |s, cx| s.go_row(i, shift, cx));
         self.scroll.scroll_to_item(i, ScrollStrategy::Nearest);
         cx.notify();
@@ -151,14 +155,18 @@ impl ListView {
         };
         let e = r.entry();
         let (name, dir) = (e.map_or("..", |e| &e.name), e.is_none_or(|e| e.is_dir));
-        let (sel, cut, open) = { let s = st.read(cx); (e.is_some() && s.is_on(&p), e.is_some() && s.is_cut(&p), matches!(r, Row::Entry { open: true, .. })) };
+        let (on, pick, cut, open) = { let s = st.read(cx); (e.is_some() && s.is_on(&p), e.is_some() && s.pick, e.is_some() && s.is_cut(&p), matches!(r, Row::Entry { open: true, .. })) };
+        // Several are being chosen: a box each, no bar and no "…".
+        let sel = on && !pick;
         let menu_open = w::menu_opener(cx).is_some_and(|o| o.as_ref() == format!("file:{p}"));
         let tip = match e { None => "The folder above", Some(_) if tree && dir => "Double-click to unfold. Drag onto a chat or a terminal to insert its path", Some(_) => "Double-click to open. Drag onto a chat or a terminal to insert its path" };
         let mut d = w::tip(base(level).id(("file", i)), tip).group("fl-row").text_color(T::t1()).cursor_pointer().hover(|s| s.bg(T::bg2()))
-            .role(if tree { Role::TreeItem } else { Role::ListBoxOption }).aria_label(name.to_string()).aria_selected(sel)
-            .when(sel, |d| d.bg(T::bg2()).child(div().absolute().left_0().top(BAR_IN).bottom(BAR_IN).w(T::S_05).rounded(px(1.)).bg(T::accent())))
+            .role(if tree { Role::TreeItem } else { Role::ListBoxOption }).aria_label(name.to_string()).aria_selected(on)
+            .when(on, |d| d.bg(T::bg2()))
+            .when(sel, |d| d.child(div().absolute().left_0().top(BAR_IN).bottom(BAR_IN).w(T::S_05).rounded(px(1.)).bg(T::accent())))
             .when(cut, |d| d.opacity(CUT_O))
             .when(ring, |d| d.child(div().absolute().inset_0().rounded(T::R_CTL).border(T::S_05).border_color(T::accent())));
+        if pick { let (s2, p2) = (st.clone(), p.clone()); d = d.child(div().id("box").flex().flex_none().on_click(|_, _, cx| cx.stop_propagation()).child(w::check("check", "", on, move |_, _, cx| { cx.stop_propagation(); s2.update(cx, |s, cx| s.toggle(&p2, cx)) }))); }
         if tree {
             let (s2, p2) = (st.clone(), p.clone());
             d = d.child(div().id("fold").flex().flex_none().items_center().justify_center().w(STEP).h_full().ml(-T::S_05).mr(-T::S_1).text_color(T::t3())
@@ -171,7 +179,7 @@ impl ListView {
             .child(div().flex().items_center().flex_1().min_w_0().overflow_hidden().whitespace_nowrap()
                 .child(div().min_w_0().truncate().child(name_words(name, found.as_deref())))
                 .children(folder.map(|f| div().ml(T::S_2).min_w_0().flex_shrink(1000.).truncate().text_size(T::TX_META).text_color(T::t3()).child(f))))
-            .children(size.map(|z| div().flex_none().pr(T::S_1).font_family(T::MONO_DS).text_size(T::TX_META).text_color(T::t3()).map(|d| if sel || menu_open { d.invisible() } else { d.group_hover("fl-row", |s| s.invisible()) }).child(z)));
+            .children(size.map(|z| div().flex_none().pr(T::S_1).font_family(T::MONO_DS).text_size(T::TX_META).text_color(T::t3()).map(|d| if pick { d } else if sel || menu_open { d.invisible() } else { d.group_hover("fl-row", |s| s.invisible()) }).child(z)));
         // What a drop on a folder's row does, rows of Files or files of the computer.
         if dir {
             let (a, b, c) = (st.clone(), st.clone(), st.clone());
@@ -187,10 +195,12 @@ impl ListView {
             d = d.on_drag(drag, move |x, grab, _, cx| { let words = x.label.clone(); cx.new(|_| Ghost { icon: gi, words, grab }) });
             let (s2, p2) = (st.clone(), p.clone());
             d = d.on_mouse_down(MouseButton::Right, move |e, _, cx| { cx.stop_propagation(); open_row_menu(&s2, &p2, w::Placement::At(e.position), false, cx) });
+            if !pick {
             let at = w::Anchor::of(ElementId::Name(format!("more:{p}").into()), window, cx);
             let (s2, p2, a) = (st.clone(), p.clone(), at.clone());
             d = d.child(div().absolute().right(T::S_05).top(T::S_05).child(at.measure()).map(|d| if sel || menu_open { d } else { d.invisible().group_hover("fl-row", |s| s.visible()) })
                 .child(w::row_icon_button("more", IconName::Ellipsis, "More").on_click(move |e, _, cx| { cx.stop_propagation(); open_row_menu(&s2, &p2, w::Placement::BelowEnd(a.bounds()), e.is_keyboard(), cx) })));
+            }
         }
         let (seen, p3) = (self.at.clone(), p.clone());
         d = d.child(canvas(move |b, _, _| { seen.borrow_mut().insert(p3.clone(), b); }, |_, _, _, _| {}).absolute().inset_0());
@@ -198,6 +208,7 @@ impl ListView {
         d.on_click(cx.listener(move |l, e: &ClickEvent, window, cx| {
             cx.stop_propagation();
             l.focus.focus(window, cx);
+            l.ring = false;
             let m = e.modifiers();
             let plain = !(m.control || m.platform || m.shift);
             if e.click_count() == 2 && plain { return l.open_row(&r2, cx); }
@@ -231,8 +242,8 @@ impl ListView {
         let mut e = w::empty_state("This folder is empty").icon(Ico::Folder);
         if d.inside {
             let (a, b, p, p2) = (self.store.clone(), self.store.clone(), d.path.clone(), d.path.clone());
-            e = e.action(w::small_button("empty-new", "New file", Some(IconName::Plus), w::Kind::Default).on_click(move |_, window, cx| menus::create(&a, false, p.clone(), window, cx)))
-                .action(w::small_button("empty-upload", "Upload", Some(IconName::Upload), w::Kind::Default).on_click(move |_, _, cx| b.update(cx, |s, cx| s.pick_upload(p2.clone(), cx))));
+            e = e.action(w::icon_label_button("empty-new", IconName::Plus, "New file").on_click(move |_, window, cx| menus::create(&a, false, p.clone(), window, cx)))
+                .action(w::icon_label_button("empty-upload", IconName::Upload, "Upload").on_click(move |_, _, cx| b.update(cx, |s, cx| s.pick_upload(p2.clone(), cx))));
         }
         mid(e.into_any_element())
     }
@@ -262,8 +273,9 @@ fn open_row_menu(st: &Entity<FilesStore>, path: &str, at: w::Placement, keyboard
 }
 
 impl Render for ListView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered("files-list");
+        if self._in.is_none() { let f = self.focus.clone(); self._in = Some(cx.on_focus_in(&f, window, |l, window, cx| { let on = window.last_input_was_keyboard(); if l.ring != on { l.ring = on; cx.notify(); } })); }
         self.at.borrow_mut().clear();
         let (n, tree, stale) = { let s = self.store.read(cx); (s.rows.len(), s.tree(), s.stale.clone().filter(|_| s.lost.is_none())) };
         let note = self.note(cx);
@@ -272,7 +284,7 @@ impl Render for ListView {
         let me = cx.entity().downgrade();
         let rows = (n > 0).then(|| uniform_list("files-rows", n, cx.processor(|l, range: std::ops::Range<usize>, window, cx| {
             let (rows, at) = { let s = l.store.read(cx); (s.rows.clone(), s.at()) };
-            let ring = l.focus.is_focused(window) && window.last_input_was_keyboard();
+            let ring = l.ring && l.focus.is_focused(window);
             range.filter_map(|i| rows.get(i).map(|r| l.row(i, r, ring && at == Some(i), window, cx))).collect::<Vec<_>>()
         })).track_scroll(&self.scroll).px(T::S_2).pt(T::S_1).pb(T::S_3).map(|l| if instead.is_some() { l.w_full().h(ROW + T::S_4).flex_none() } else { l.size_full() }));
         div().flex().flex_col().size_full().min_h_0().text_color(T::t1()).text_size(T::TX).line_height(relative(T::LH))

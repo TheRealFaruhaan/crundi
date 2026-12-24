@@ -237,10 +237,10 @@ impl Render for DocView {
             Shown::Cannot(why) => {
                 let (p, f, n) = (wn.project.clone(), wn.file.clone(), wn.size);
                 w::empty_state("This file cannot be shown here").icon(Ico::from_name(rules::icon(&wn.file, false)).unwrap_or(Ico::File)).body(why.clone())
-                    .action(w::small_button("doc-download", "Download", Some(IconName::Download), w::Kind::Default).on_click(move |_, _, cx| download(&p, &f, n, cx))).into_any_element()
+                    .action(w::icon_label_button("doc-download", IconName::Download, "Download").on_click(move |_, _, cx| download(&p, &f, n, cx))).into_any_element()
             }
             Shown::Gone(why) => w::empty_state("This file is not there").icon(Ico::AlertCircle).body(why.clone())
-                .action(w::small_button("doc-retry", "Retry", Some(IconName::RefreshCw), w::Kind::Default).on_click(move |_, _, cx| wins::read(id, cx))).into_any_element(),
+                .action(w::icon_label_button("doc-retry", IconName::RefreshCw, "Retry").on_click(move |_, _, cx| wins::read(id, cx))).into_any_element(),
             Shown::Failed(why) => div().p(T::S_3).child(w::not_loaded("doc-failed", name, &w::LoadError::Said(why.clone().into()), retry())).into_any_element(),
         };
         let strip = self.strip(cx);

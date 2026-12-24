@@ -272,7 +272,7 @@ fn put_text(id: u32, doc: Doc, kept: Option<Kept>, cx: &mut App) -> bool {
         let Some((text, line, edit)) = l.read(cx).get(id).and_then(|w| Some((w.doc.as_ref()?.text().to_string(), w.line, w.edit))) else { return };
         // Undo goes back to the file as it is on disk.
         let st = cx.new(|cx| {
-            let mut st = w::code_text(&file, "", true, window, cx).searchable(false);
+            let mut st = w::code_text(&file, "", false, window, cx).searchable(false);
             st.set_value(text, window, cx);
             if let Some(t) = typed { st.replace_all(t, window, cx); }
             st

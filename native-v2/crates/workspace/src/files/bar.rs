@@ -5,7 +5,10 @@ use super::{list::{paths_of, ring_row}, menus, sizes::*, store::*, *};
 use crundi_core::files as rules;
 use crundi_theme::Ico;
 
-pub struct Bar { store: Entity<FilesStore>, pub search: Entity<w::BarSearch>, list: Entity<super::list::ListView>, crumbs: ScrollHandle, was: (String, bool), _subs: Vec<Subscription> }
+pub struct Bar { store: Entity<FilesStore>, pub search: Entity<w::BarSearch>, list: Entity<super::list::ListView>, crumbs: ScrollHandle, was: (String, bool), /** Its start is out of sight. */ cut: bool, _subs: Vec<Subscription> }
+
+/// In a workbench panel, not in its tab.
+fn in_panel(cx: &App) -> bool { crundi_shell::stores(cx).nav.read(cx).tab != "files" }
 
 impl Bar {
     pub fn new(store: &Entity<FilesStore>, list: &Entity<super::list::ListView>, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -19,18 +22,18 @@ impl Bar {
                 cx.notify();
             }),
         ];
-        Bar { store: store.clone(), search, list: list.clone(), crumbs: ScrollHandle::new(), was: Default::default(), _subs }
+        Bar { store: store.clone(), search, list: list.clone(), crumbs: ScrollHandle::new(), was: Default::default(), cut: false, _subs }
     }
 
     pub fn typing(&self, window: &Window, cx: &App) -> bool { self.search.read(cx).input().read(cx).focus_handle(cx).is_focused(window) }
     pub fn type_words(&self, q: &str, window: &mut Window, cx: &mut Context<Self>) { let q = q.to_string(); self.search.update(cx, |s, cx| s.set_value(&q, window, cx)); }
 
     fn new_menu(&self, at: Bounds<Pixels>, keyboard: bool, cx: &mut Context<Self>) {
-        let (dir, said) = { let s = self.store.read(cx); let d = s.target(); (d.clone(), s.said(&d)) };
+        let dir = self.store.read(cx).target();
         let st = self.store.clone();
         let rename = crundi_shell::caps::has(cx, "files-rename") != Some(false);
         let folder = w::MenuRow::item("folder", "New folder").icon(IconName::Folder);
-        let rows = vec![w::MenuRow::title(format!("In {said}")), w::MenuRow::item("file", "New file").icon(IconName::File), if rename { folder } else { folder.unavailable(menus::NOT_HERE) }];
+        let rows = vec![w::MenuRow::item("file", "New file").icon(IconName::File), if rename { folder } else { folder.unavailable(menus::NOT_HERE) }];
         w::open_menu(cx, w::Placement::BelowEnd(at), rows, w::MenuOpts { keyboard, opener: Some("files-new".into()), ..Default::default() }, move |id, window, cx| menus::create(&st, id == "folder", dir.clone(), window, cx));
     }
 
@@ -64,6 +67,7 @@ impl Bar {
                     w::open_menu(cx, w::Placement::Below(a.bounds()), rows, w::MenuOpts { keyboard: e.is_keyboard(), opener: Some("files-above".into()), ..Default::default() }, move |p, _, cx| st.update(cx, |s, cx| s.go(p, cx)));
                 })).child(sep());
         }
+        let ground = if in_panel(cx) { T::bg1() } else { T::bg0() };
         let last = steps.len().saturating_sub(1);
         for (i, c) in steps.into_iter().enumerate() {
             if i > 0 { row = row.child(sep()); }
@@ -74,9 +78,17 @@ impl Bar {
         // Longer than its place: its end is in sight, and its start fades to say there is more.
         let key = self.store.read(cx).dir.as_ref().map(|d| d.path.clone()).unwrap_or_default();
         let wide = self.store.read(cx).wide;
-        if self.was != (key.clone(), wide) { self.was = (key, wide); self.crumbs.scroll_to_item(usize::MAX.min(last * 2 + 1)); let me = cx.entity().downgrade(); let h = self.crumbs.clone(); window.on_next_frame(move |_, cx| { let m = h.max_offset().x; if h.offset().x != -m { h.set_offset(point(-m, px(0.))); let _ = me.update(cx, |_, cx| cx.notify()); } }); }
-        let cut = self.crumbs.offset().x < px(0.);
-        div().relative().flex().min_w_0().flex_shrink(1.).child(row).when(cut, |d| d.child(div().absolute().left_0().top_0().bottom_0().w(T::S_6).bg(linear_gradient(90., linear_color_stop(T::bg0(), 0.), linear_color_stop(T::bg0().opacity(0.), 1.)))))
+        let moved = self.was != (key.clone(), wide);
+        self.was = (key, wide);
+        let (me, h) = (cx.entity().downgrade(), self.crumbs.clone());
+        // (How long it is, is known once it is laid out.)
+        window.on_next_frame(move |_, cx| {
+            let m = h.max_offset().x;
+            if moved && h.offset().x != -m { h.set_offset(point(-m, px(0.))); }
+            let cut = h.offset().x < px(0.) && m > px(0.);
+            let _ = me.update(cx, |b, cx| if moved && m > px(0.) || b.cut != cut { b.cut = cut; cx.notify(); });
+        });
+        div().relative().flex().min_w_0().flex_shrink(1.).child(row).when(self.cut, |d| d.child(div().absolute().left_0().top_0().bottom_0().w(T::S_6).bg(linear_gradient(90., linear_color_stop(ground, 0.), linear_color_stop(ground.opacity(0.), 1.)))))
     }
 
     /// Down in the field goes to the list.
@@ -106,8 +118,9 @@ impl Render for Bar {
             .when(makes, |d| d
                 .child(div().relative().flex_none().child(at.measure()).child(w::icon_button("files-new", IconName::Plus, "New file or folder").on_click(cx.listener(move |b, e: &ClickEvent, _, cx| b.new_menu(a.bounds(), e.is_keyboard(), cx)))))
                 .child(w::icon_button("files-upload", IconName::Upload, format!("Upload to {to}")).on_click(cx.listener(|b, _, _, cx| b.store.update(cx, |s, cx| { let t = s.target(); s.pick_upload(t, cx) })))))
-            .child(w::icon_button("files-refresh", IconName::RefreshCw, "Refresh").on_click(cx.listener(|b, _, _, cx| { let st = b.store.clone(); cx.defer(move |cx| refresh_all(&st, cx)) })));
-        div().flex().flex_col().w_full().text_color(T::t1()).bg(T::bg0()).child(bar).when(!wide && !out, |d| d.child(div().flex().w_full().px(T::S_3).py(T::S_2).child(self.field(cx))))
+            // (A panel's own head has it.)
+            .when(!in_panel(cx), |d| d.child(w::icon_button("files-refresh", IconName::RefreshCw, "Refresh").on_click(cx.listener(|b, _, _, cx| { let st = b.store.clone(); cx.defer(move |cx| refresh_all(&st, cx)) }))));
+        div().flex().flex_col().w_full().text_color(T::t1()).child(bar).when(!wide && !out, |d| d.child(div().flex().w_full().px(T::S_3).py(T::S_2).child(self.field(cx))))
     }
 }
 
