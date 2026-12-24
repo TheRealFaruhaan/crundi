@@ -625,7 +625,7 @@ impl Leaf {
             What::Switch => {
                 let on = crundi_core::nw_bind::truthy(Some(&v));
                 let f = self.field.as_ref().expect("above");
-                ring(div().id("switch").track_focus(&focus)).w_full().min_h(T::H_CTL).flex().items_center().gap(T::S_3).rounded(T::R_ITEM)
+                outline(div().id("switch").track_focus(&focus), &focus, T::R_ITEM, window).w_full().min_h(T::H_CTL).flex().items_center().gap(T::S_3).rounded(T::R_ITEM)
                     .when(!off, |d| d.cursor_pointer().on_click(set(Value::Bool(!on))))
                     .child(div().flex_1().min_w_0().flex().flex_col()
                         .child(div().w_full().flex().items_center().gap(T::S_2).child(body(m.label.clone(), T::t1()).min_w_0()).when(!f.status.is_empty(), |d| d.child(small(f.status, T::t3()).ml_auto().flex_none())))
@@ -633,11 +633,11 @@ impl Leaf {
                     // The row is the control: the switch only shows it.
                     .child(w::switch("sw", on, |_, _, _| {})).into_any_element()
             }
-            What::Slider => self.slider(m, &v, wide, &focus, cx),
+            What::Slider => self.slider(m, &v, wide, &focus, window, cx),
             What::Rating => {
                 let (cur, most) = m.stars(&v);
                 div().w_full().flex().flex_wrap().gap(T::S_1).children((1..=most).map(|i| {
-                    keys.item(ring(div().id(("star", i))), i - 1, most, stop, cx).flex_none().size(STAR).rounded(T::R_KEY).child(star(i <= cur))
+                    outline(keys.item(div().id(("star", i)), i - 1, most, stop, cx), &keys.at(i - 1, cx), T::R_KEY, window).flex_none().size(STAR).rounded(T::R_KEY).child(star(i <= cur))
                         .when(!off, |d| d.cursor_pointer().on_click(set(Value::from(i))))
                 })).into_any_element()
             }
@@ -648,7 +648,7 @@ impl Leaf {
                 let n = all.len() + other as usize;
                 let row = div().w_full().flex().flex_wrap().items_center().gap(T::S_2).children(all.into_iter().enumerate().map(|(i, c)| {
                     let on = cur.eq_ignore_ascii_case(&c);
-                    keys.item(ring(w::tip(div().id(("sw", i)), c.clone())), i, n, stop, cx).flex_none().size(SWATCH).flex().items_center().justify_center().rounded(T::R_ITEM).border_2()
+                    outline(keys.item(w::tip(div().id(("sw", i)), c.clone()), i, n, stop, cx), &keys.at(i, cx), T::R_ITEM, window).flex_none().size(SWATCH).flex().items_center().justify_center().rounded(T::R_ITEM).border_2()
                         .border_color(if on { T::t1() } else { transparent_black() })
                         .child(if on { div().size(px(14.)).rounded(px(3.)) } else { div().size_full().rounded(T::R_KEY) }.bg(paint(&c)))
                         .when(!off, |d| d.cursor_pointer().on_click(set(Value::from(c))))
@@ -701,7 +701,7 @@ impl Leaf {
 
     /// The track, what is up to the value filled, a knob of 16, and a tick a
     /// step where they are few. It saves once let go.
-    fn slider(&self, m: &Rc<FieldM>, v: &Value, _wide: f32, focus: &FocusHandle, cx: &mut Context<Self>) -> AnyElement {
+    fn slider(&self, m: &Rc<FieldM>, v: &Value, _wide: f32, focus: &FocusHandle, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(f) = self.field.as_ref() else { return div().into_any_element() };
         let (lo, hi, step) = (m.num("min").unwrap_or(0.), m.num("max").unwrap_or(100.), m.num("step").filter(|s| *s > 0.).unwrap_or(1.));
         let at = to_number(v).unwrap_or(lo).clamp(lo.min(hi), hi.max(lo));
@@ -736,7 +736,7 @@ impl Leaf {
             me.changes(figure(snap(v)), How::Now, cx);
         });
         let inside = |d: Div| d.absolute().left(T::S_2).right(T::S_2).top_0().bottom_0();
-        ring(div().id("slider").track_focus(focus)).relative().w_full().h(T::S_6).rounded(T::R_KEY).when(!off, |d| d.cursor_pointer().on_key_down(keys))
+        outline(div().id("slider").track_focus(focus), focus, T::R_KEY, window).w_full().h(T::S_6).rounded(T::R_KEY).when(!off, |d| d.cursor_pointer().on_key_down(keys))
             .child(div().absolute().left_0().right_0().top(px(10.)).h(TRACK).rounded(px(2.)).bg(T::bg3()))
             .when(steps > 0. && steps < 12., |d| d.child(inside(div()).children((0..=steps as usize).map(|i| div().absolute().top(px(17.)).left(relative(i as f32 / steps as f32)).ml(px(-1.)).w(px(2.)).h(px(6.)).rounded(px(1.)).bg(T::line_2())))))
             .child(inside(div()).left_0().child(div().absolute().left_0().top(px(10.)).h(TRACK).rounded(px(2.)).bg(T::t2()).w(relative(share)).min_w(px(0.))))
@@ -760,7 +760,14 @@ impl Leaf {
 
 // ─── The controls of its own ───
 
-/// The keyboard's ring round a control.
+/// The keyboard's ring round a control with no fill: an edge laid over it, as
+/// a shadow lies under the whole of it and would fill it. `f`: its handle.
+fn outline(d: Stateful<Div>, f: &FocusHandle, radius: Pixels, window: &Window) -> Stateful<Div> {
+    let on = w::looks::key_focused(f, window);
+    d.relative().when(on, |d| d.child(w::looks::ring_box(radius)))
+}
+
+/// The keyboard's ring round a filled control.
 fn ring(d: Stateful<Div>) -> Stateful<Div> { d.focusable().tab_stop(true).focus_visible(|s| s.shadow(vec![BoxShadow { color: T::accent(), offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: T::S_05, inset: false }])) }
 
 /// A segmented control whose words come from the widget (DS › Segmented

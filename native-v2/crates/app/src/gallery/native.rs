@@ -41,7 +41,8 @@ fn state(name: &str) -> Option<Value> {
             { "type": "table", "items": "d.rows", "key": "id", "columns": [{ "key": "title", "label": "Release" }, { "key": "n", "label": "Files" }], "action": run },
             { "type": "graph", "nodes": "d.rows", "edges": [{ "from": 0, "to": 1 }, { "from": 1, "to": 2 }], "action": run },
         ]), json!({ "d": { "rows": rows(3) } }), json!({})),
-        // Send checks the note of its own row.
+        // Send checks the note of its own row (the rows save under one key: a
+        // `bind` is one fixed key, so none has its own).
         "own-row" => (json!([{ "type": "list", "items": "d.rows", "key": "id", "action": run, "item": [{ "type": "row", "children": [
             { "type": "input", "id": "note", "label": "Note", "placeholder": "About {{row.title}}", "required": true }, { "type": "button", "label": "Send", "check": "note", "action": run },
         ] }] }]), json!({ "d": { "rows": rows(3) } }), json!({})),
