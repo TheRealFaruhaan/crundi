@@ -93,8 +93,7 @@ fn figures(pc: &Value) -> Div {
         }))).into_any_element()
     };
     let edit = small_ico("workers-labels", "Edit", Ico::Tag, w::Kind::Ghost).on_click(|_, window, cx| dialogs::labels(window, cx));
-    let mut name = w::sect("workers-labels-head", "Labels").right(edit);
-    if !labels.is_empty() { name = name.n(labels.len()); }
+    let name = w::sect("workers-labels-head", "Labels").n(labels.len()).right(edit);
     div().flex().flex_col().min_w_0().child(div().mb(T::S_6).child(card))
         .child(section(name).child(meta("Jobs ask for labels. The ones in grey come from the PC itself; yours are in white."))
             .when(!labels.is_empty(), |d| d.child(div().mt(T::S_2).flex().flex_wrap().gap(T::S_1).children(labels.into_iter().map(|l| { let t = w::tag(l.clone(), ""); if own.contains(&l) { t.text_color(T::t1()) } else { t } })))))
@@ -104,7 +103,7 @@ fn figures(pc: &Value) -> Div {
 fn set_words(title: &'static str, desc: String) -> Div {
     div().flex().flex_col().flex_1().min_w_0().child(w::find::mark(title)).child(div().font_weight(T::W_500).child(title)).child(div().text_size(T::TX_META).line_height(relative(T::LH)).text_color(T::t2()).child(desc))
 }
-fn set_row(i: usize) -> Div { div().flex().items_center().gap(T::S_3).min_h(T::H_ROW).py(sizes::PAD_6).when(i > 0, |d| d.border_t_1().border_color(T::line())) }
+fn set_row(i: usize) -> Div { div().when(i == 0, |d| d.mt(T::S_1)).flex().items_center().gap(T::S_3).min_h(T::H_ROW).py(sizes::PAD_6).when(i > 0, |d| d.border_t_1().border_color(T::line())) }
 
 impl Page {
     fn may(&self, s: &Store, pc: &Value, window: &Window) -> Div {

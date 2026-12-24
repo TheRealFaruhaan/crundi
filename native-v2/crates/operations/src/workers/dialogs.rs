@@ -92,6 +92,7 @@ struct Sheet {
     alert: SharedString,
     /// What was typed is not the folder's name.
     wrong: SharedString,
+    judged: String,
     busy: bool,
     gone: bool,
     _sub: Option<Subscription>,
@@ -177,11 +178,12 @@ impl Sheet {
         let name = typed.map(|f| cx.new(|cx| w::InputState::new(window, cx).placeholder(f)));
         let sub = name.as_ref().map(|e| cx.subscribe_in(e, window, |s: &mut Sheet, _, e: &w::InputEvent, _, cx| match e {
             w::InputEvent::PressEnter { .. } => s.answer(cx),
-            w::InputEvent::Change => { s.wrong = "".into(); cx.notify() }
+            // (A letter's Change may be heard after the Enter that judged it.)
+            w::InputEvent::Change => { if s.typed(cx) != s.judged { s.wrong = "".into(); } cx.notify() }
             _ => {}
         }));
         let n = match &what { What::Free(_) => 1, What::Copies { ticks, .. } if ticks.len() > 1 => ticks.len(), _ => 0 };
-        Sheet { pc, title, what, report, now: w::elapsed::now_ms(), name, ways: (0..n).map(|_| stop(cx)).collect(), no: stop(cx), trap: cx.focus_handle(), alert: "".into(), wrong: "".into(), busy: false, gone: false, _sub: sub }
+        Sheet { pc, title, what, report, now: w::elapsed::now_ms(), name, ways: (0..n).map(|_| stop(cx)).collect(), no: stop(cx), trap: cx.focus_handle(), alert: "".into(), wrong: "".into(), judged: String::new(), busy: false, gone: false, _sub: sub }
     }
     fn typed(&self, cx: &App) -> String { self.name.as_ref().map(|e| e.read(cx).value().to_string()).unwrap_or_default() }
     fn dirty(&self, cx: &App) -> w::Dirty {
@@ -219,7 +221,7 @@ impl Sheet {
 
     fn answer(&mut self, cx: &mut Context<Self>) {
         if self.busy || self.gone || self.waits(cx) { return; }
-        (self.alert, self.wrong) = ("".into(), "".into());
+        (self.alert, self.wrong, self.judged) = ("".into(), "".into(), self.typed(cx));
         let (mut body, said) = match self.request(cx) {
             Ok(x) => x,
             Err(why) => { if self.name.is_some() { self.wrong = why.into() } else { self.alert = why.into() } return cx.notify(); }
@@ -286,7 +288,7 @@ impl Render for Sheet {
             What::Free(i) => {
                 parts.push(words("Removes the folders of chats that are over and whose work the server has. Nothing in use and nothing that holds work is touched; a chat started again later makes its folder anew.").into_any_element());
                 parts.push(self.select(*i, window, cx).into_any_element());
-                parts.push(words(figures(&rules::free_words(&self.estimate(*i)))).into_any_element());
+                parts.push(div().mt(T::S_1).text_size(T::TX_DESC).line_height(relative(T::LH_DESC)).text_color(T::t2()).child(figures(&rules::free_words(&self.estimate(*i))).el(Some(T::t1()))).into_any_element());
                 ("Free space", IconName::Trash, w::Kind::Primary)
             }
             What::Goes { of, own, .. } => {

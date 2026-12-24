@@ -13,8 +13,8 @@ pub const CODE_LH: f32 = 1.3;
 pub const CODE_GAP: Pixels = px(2.64);
 /// The shell's box with its 4 round it (`.wk-term`: 360, padding 4).
 pub const TERM_H: Pixels = px(368.);
-/// A copy's row (`.wk-cp`: `min-height: 44px`; its columns 16, the rest, what it takes, 24).
-pub const COPY_H: Pixels = px(44.);
+/// A copy's row (`.wk-cp`: 6 over and under its name, 13 at 1.5, and its line, 12 at 1.5; its columns 16, the rest, what it takes, 24).
+pub const COPY_H: Pixels = px(49.5);
 pub const COPY_LEAD: Pixels = px(16.);
 /// The bar of what is chosen (`.wk-chosen`: `min-height: 40px`), and where it stays in view (`top` -12 in the page's 16).
 pub const CHOSEN_H: Pixels = px(40.);

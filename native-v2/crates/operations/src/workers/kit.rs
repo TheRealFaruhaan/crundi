@@ -11,8 +11,8 @@ pub fn meta(t: impl Into<w::Words>) -> Div { meta_box().child(t.into().el(None))
 pub fn meta_box() -> Div { div().mt(T::S_1).min_w_0().text_size(T::TX_META).line_height(relative(T::LH)).text_color(T::t3()) }
 /// A paragraph of the join card, 12.5 `t2` (`.wk-p`).
 pub fn para(t: impl Into<SharedString>) -> Div { div().mt(sizes::PAD_6).text_size(T::TX_DESC).line_height(relative(T::LH_DESC)).text_color(T::t2()).child(t.into()) }
-/// A section under its name, 4 apart (`.wk-sect`).
-pub fn section(name: impl IntoElement) -> Div { div().flex().flex_col().min_w_0().child(div().mb(-T::S_1).child(name)) }
+/// A section under its name; what comes first in it keeps its own 4 or 8 over it (`.wk-sect`: 4, which a larger margin takes in).
+pub fn section(name: impl IntoElement) -> Div { div().flex().flex_col().min_w_0().child(div().mb(-T::S_2).child(name)) }
 /// Its buttons in a row (`.wk-acts`).
 pub fn acts() -> Div { div().mt(T::S_2).flex().flex_wrap().items_center().gap(T::S_2) }
 /// A command in mono with its Copy (`.wk-cmd`).

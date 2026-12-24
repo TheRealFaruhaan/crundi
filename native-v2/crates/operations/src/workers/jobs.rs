@@ -19,8 +19,13 @@ fn body(s: &Store, j: &rules::Job, output: &Entity<w::LogView>) -> Div {
     div().pr(T::S_2).pb(T::S_2).pl(T::S_2 + T::S_4 + T::S_3).flex().flex_col()
         .when(j.running, |d| d.child(acts().child(small_ico("workers-job-cancel", "Cancel", Ico::Stop, w::Kind::Danger).on_click(move |_, _, cx| store::cancel_job(&id, cx)))))
         .map(|d| match &s.output {
-            Some(v) => d.children(said(kit::s(v, "error"), true)).children(said(kit::strs(v, "notes").join("\n"), false)).child(div().mt(T::S_2).child(w::output_box(output))),
-            None => d.child(div().flex().justify_center().py(T::S_4).child(w::spinner(T::SPIN))),
+            Some(v) => {
+                let (error, notes) = (kit::s(v, "error"), kit::strs(v, "notes").join("\n"));
+                // (Right under its words; 8 under the button where it has none.)
+                let bare = error.is_empty() && notes.is_empty();
+                d.children(said(error, true)).children(said(notes, false)).child(div().when(bare, |d| d.mt(T::S_2)).child(w::output_box(output)))
+            }
+            None => d.child(div().flex().justify_center().py(T::S_6).child(w::spinner(T::SPIN))),
         })
 }
 
@@ -31,7 +36,7 @@ pub fn section(s: &Store, pc: &Value, output: &Entity<w::LogView>) -> Div {
     if n > 0 { name = name.n(n); }
     let old = kit::t(pc, "online") && !kit::t(pc, "canRunJobs");
     let d = super::kit::section(name).child(meta(if old { "This worker is too old to run commands. Update it on the PC." } else { "Commands chats ran here (worker_run)." }));
-    let Some(list) = list else { return d.child(div().flex().justify_center().py(T::S_4).child(w::spinner(T::SPIN))) };
+    let Some(list) = list else { return d.child(div().flex().justify_center().py(T::S_6).child(w::spinner(T::SPIN))) };
     if n == 0 { return d.child(meta("None yet. A chat runs one with worker_run, a release build for example.")); }
     d.child(div().mt(T::S_1).flex().flex_col().children(list.iter().take(MOST).map(|j| {
         let j = rules::job(j, s.now);

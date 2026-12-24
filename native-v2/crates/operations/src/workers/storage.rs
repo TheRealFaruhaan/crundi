@@ -45,7 +45,7 @@ fn disk(storage: &Value, report: &Value) -> Option<Div> {
     let said = format!("{} free of {}, Crundi keeps {}", rules::size(free), rules::size(total), rules::size(crundi));
     let bar = |share: f64, c: Hsla| div().absolute().top_0().bottom_0().left_0().w(relative(share as f32)).rounded(sizes::LINE_R).bg(c);
     let square = |c: Hsla, t: &'static str| div().flex().items_center().gap(sizes::PAD_6).child(div().flex_none().size(sizes::SWATCH).rounded(sizes::SWATCH_R).bg(c)).child(t);
-    Some(div().mt(T::S_1).mb(T::S_2)
+    Some(div().mt(T::S_1).mb(T::S_1)
         .child(div().flex().flex_wrap().items_baseline().justify_between().gap_x(T::S_3).gap_y(T::S_1)
             .child(div().child(w::mono(rules::size(free)).text(" free of ").mono(rules::size(total)).el(None)))
             .child(div().text_size(T::TX_META).text_color(T::t3()).child(w::words("Crundi keeps ").mono(rules::size(crundi)).text(format!(" ({}%)", (ours * 100.).round())).el(Some(T::t1())))))
@@ -163,7 +163,7 @@ fn copy_row(pc: &str, l: &Line, act: bool, window: &mut Window, cx: &mut App) ->
     let row = row_body(div().id(ElementId::Name(format!("workers-copy-row-{id}").into())), lead, name, sub, l.bytes.clone(), l.cache.clone())
         .role(Role::ListItem).cursor_pointer().when(l.on, |d| d.bg(T::bg2())).hover(|d| d.bg(T::bg2()))
         .on_click(move |e, _, cx| by_press.open(w::Placement::At(e.position()), false, cx));
-    let row = if act { let b = menu.button(window, cx); row.child(b) } else { row };
+    let row = if act { let b = menu.button(window, cx); row.child(b) } else { row.child(div().flex_none().w(T::H_PILL)) };
     menu.on(row, window, cx).into_any_element()
 }
 
@@ -228,7 +228,7 @@ pub fn section(s: &Store, pc: &Value, chosen: &Chosen, page: WeakEntity<super::p
     let d = super::kit::section(head).relative();
     match state {
         StorageState::NoServer => return d.child(meta("Not supported by this version of the server. Update Crundi on the server to see and clean up what Crundi keeps on this PC.")),
-        StorageState::Loading => return d.child(div().flex().justify_center().py(T::S_4).child(w::spinner(T::SPIN))),
+        StorageState::Loading => return d.child(div().flex().justify_center().py(T::S_6).child(w::spinner(T::SPIN))),
         StorageState::Revoked => return d.child(meta("Its key was revoked, so nothing can be measured or removed on it. What it holds stays on the PC.")),
         _ => {}
     }

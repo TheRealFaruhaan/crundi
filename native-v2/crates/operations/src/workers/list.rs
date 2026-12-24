@@ -108,7 +108,9 @@ impl Render for List {
         let s = self.store.read(cx);
         let scroll = s.list_scroll.clone();
         let failed = s.error.is_some();
-        let state = state(s).map(|e| div().flex().flex_col().flex_none().mb(T::S_2).child(e));
+        // (With no rows under it, it stands in the middle.)
+        let alone = s.pcs().is_empty();
+        let state = state(s).map(|e| div().flex().flex_col().flex_shrink_0().when(alone, |d| d.flex_grow(1.).justify_center()).mb(T::S_2).child(e));
         let card = (s.adding.is_some() || !s.codes.is_empty()).then(|| add_card(s, &base));
         let rows: Vec<AnyElement> = s.pcs().iter().map(|pc| row(s, pc)).collect();
         // (A failure stands over the card, an empty list under it.)

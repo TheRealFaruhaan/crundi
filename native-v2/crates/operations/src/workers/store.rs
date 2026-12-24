@@ -140,7 +140,11 @@ impl Store {
 pub fn sync_caps(cx: &mut App) {
     let now = (caps::has(cx, "workers"), caps::has(cx, "worker-storage"));
     if read(cx, |s| (s.can, s.can_store) == now) { return; }
-    upd(cx, |s, _| (s.can, s.can_store) = now);
+    upd(cx, |s, _| {
+        (s.can, s.can_store) = now;
+        // Asked before this was known: a server that can not measure has said nothing.
+        if s.can_store == Some(false) { s.storage.clear(); s.asked.clear(); }
+    });
     if read(cx, |s| s.shown) { load(cx); }
 }
 
@@ -334,6 +338,7 @@ fn arm(cx: &mut App) {
 fn set_storage(id: &str, v: Value, cx: &mut App) {
     let e = ent(cx);
     e.update(cx, |s, cx| {
+        if s.can_store == Some(false) { return; }
         for r in [s.storage.get(id), Some(&v)].into_iter().flatten().filter_map(|x| x.get("report")) { s.names.note(r); }
         if s.storage.get(id) == Some(&v) { return; }
         s.storage.insert(id.into(), v);
@@ -455,7 +460,7 @@ pub fn add(cx: &mut App) {
         if alone { back(cx); }
         upd(cx, |s, _| {
             s.asking_code = false;
-            if let Ok(v) = &r { s.adding = Some(Adding { code: kit::s(v, "code"), expires: rules::time_of(v, "expiresAt"), asked: Instant::now() }); }
+            if let Ok(v) = &r { s.adding = Some(Adding { code: kit::s(v, "code"), expires: rules::time_of(v, "expiresAt"), /* (The list asked for with it does not judge it.) */ asked: Instant::now() + std::time::Duration::from_millis(5) }); }
             s.list_scroll.set_offset(point(px(0.), px(0.)));
         });
         if let Err(no) = r { kit::err(cx, &no.why); }
