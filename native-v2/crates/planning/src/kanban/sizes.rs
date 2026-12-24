@@ -48,5 +48,11 @@ pub const O_CLONE: f32 = 0.92;
 pub const DRAG_AFTER: Pixels = px(6.);
 /// `.jump-flash`: the ring's width.
 pub const FLASH_W: Pixels = px(2.);
-/// The scrollbar's room under the board.
+/// The toolbar's line: Board | List with its edge, the tallest on it.
+pub const BAR_H: Pixels = px(30.);
+/// What the kit's text area puts between its edge and the text itself, on top
+/// of the padding it is given (its `input_px`, `input_py`).
+pub const AREA_IN_X: Pixels = px(10.);
+pub const AREA_IN_Y: Pixels = px(6.);
+/// The scrollbar's room under the board, and beside a list.
 pub const BAR_ROOM: Pixels = px(6.);

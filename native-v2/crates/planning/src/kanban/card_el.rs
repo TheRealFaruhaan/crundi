@@ -42,6 +42,10 @@ fn mid(y: Pixels, row: Pixels, h: Pixels) -> Pixels { y + r((row - h) / 2.) }
 /// The room a button has around what is in it: its padding and its clear edge.
 fn small_pad() -> Pixels { T::BTN_PAD_X_SM + px(1.) }
 
+/// Between its icon and its label: the kit's own 0.5 rem, which
+/// `w::small_button` cannot change from outside (the design has `BTN_GAP`).
+fn small_gap(window: &Window) -> Pixels { rems(0.5).to_pixels(window.rem_size()) }
+
 struct Pen<'a> { l: Laid, marks: Marks, live: bool, lit: Option<&'a str>, window: &'a mut Window, cx: &'a App }
 
 impl Pen<'_> {
@@ -167,7 +171,8 @@ fn meta(p: &mut Pen, cd: &Card, x0: Pixels, y: Pixels, iw: Pixels) -> Pixels {
     let gap = T::S_3;
     // What is in from the end: "…", or "+ Subtask".
     let label = p.text("Subtask", T::BTN_TEXT_SM, T::BTN_WEIGHT, T::t2(), 1.25, None, None);
-    let end = if cd.compact { small_pad() * 2. + T::BTN_ICON + T::BTN_GAP + label.w } else { T::ICON_BTN_ROW };
+    let sg = small_gap(p.window);
+    let end = if cd.compact { small_pad() * 2. + T::BTN_ICON + sg + label.w } else { T::ICON_BTN_ROW };
     let mut x = x0;
     let stat = (cd.total > 0).then(|| p.mono(&format!("{}/{}", cd.done, cd.total), T::t3()));
     let clip_w = if cd.media > 0 { p.count(None, IconName::Paperclip, cd.media, "clip", "") } else { px(0.) };
@@ -245,7 +250,7 @@ fn meta(p: &mut Pen, cd: &Card, x0: Pixels, y: Pixels, iw: Pixels) -> Pixels {
         if !p.live {
             p.l.draw.icon(IconName::Plus, b(ex + small_pad(), mid(y, row, T::BTN_ICON), T::BTN_ICON, T::BTN_ICON), T::t2());
             let h = label.h;
-            p.l.draw.text(label, point(ex + small_pad() + T::BTN_ICON + T::BTN_GAP, mid(y, row, h)));
+            p.l.draw.text(label, point((ex + small_pad() + T::BTN_ICON + sg).floor(), mid(y, row, h)));
         }
         p.hit(b(ex, y, end, row), "sub".into(), "Subtask");
     } else { p.more(ex, y, "menu".into(), "Task actions", true); }

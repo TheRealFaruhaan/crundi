@@ -9,10 +9,11 @@ use crundi_widgets::{self as w, IconName};
 use gpui::{prelude::FluentBuilder as _, *};
 use std::rc::Rc;
 
-/// The drawing of a live card, and what it tells (its words, its boxes).
+/// The drawing of a live card, and what it tells (its words, its boxes): over
+/// the card's edge too (an absolute child stands inside it).
 fn drawing(l: Rc<Laid>, card: Rc<Card>, col: String, here: Here) -> impl IntoElement {
     let l2 = l.clone();
-    canvas(move |b, window, _| tell(&l, &card, &col, &here, b, window), move |b, _, window, cx| crate::paint::paint_draw(&l2.draw, b.origin, window, cx)).absolute().top_0().left_0().size_full()
+    canvas(move |b, window, _| tell(&l, &card, &col, &here, b, window), move |b, _, window, cx| crate::paint::paint_draw(&l2.draw, b.origin, window, cx)).absolute().top(px(-1.)).left(px(-1.)).right(px(-1.)).bottom(px(-1.))
 }
 
 /// A box of the card's, against its edge (an absolute child stands inside
@@ -21,12 +22,13 @@ fn place(b: &Bounds<Pixels>) -> Div { div().absolute().left(b.origin.x - px(1.))
 
 /// The card's own little controls (`.kan-meta__b`, `.kan-run`): their words
 /// are the drawing's; here is their fill, their tip and their press.
-fn over(id: ElementId, at: &Bounds<Pixels>, name: &str, tip: String, card: &str, inp: &Inputs, press: impl Fn(&mut Window, &mut App) + 'static) -> Stateful<Div> {
+fn over(id: ElementId, at: &Bounds<Pixels>, name: &str, tip: String, open: bool, card: &str, inp: &Inputs, press: impl Fn(&mut Window, &mut App) + 'static) -> Stateful<Div> {
     let (key, hover, view) = ((card.to_string(), name.to_string()), inp.lit.clone(), inp.view);
     place(at).id(id).rounded(T::R_CTL).cursor_pointer().hover(|d| d.bg(T::bg3()))
         .tab_index(0).focus_visible(|d| d.border_2().border_color(T::accent()))
         .aria_label(SharedString::from(tip.clone())).role(Role::Button)
-        .tooltip(w::tooltip(tip))
+        // (None while what it opens is open: it would lie over it.)
+        .map(|d| if open { d.bg(T::bg3()) } else { d.tooltip(w::tooltip(tip)) })
         .on_hover(move |on, _, cx| { let mut h = hover.borrow_mut(); if *on { *h = Some(key.clone()) } else if h.as_ref() == Some(&key) { *h = None } drop(h); cx.notify(view); })
         .on_click(move |_, window, cx| press(window, cx))
 }
@@ -75,8 +77,8 @@ pub(super) fn card_el(card: &Rc<Card>, col: &str, dragged: bool, open: &str, car
         match name.split_once(':').map(|x| x.0).unwrap_or(name) {
             "menu" => el = el.child(more(cid("kanban-menu"), b, "Task actions", open == "menu", move |e, window, cx| go(e.is_keyboard(), window, cx))),
             "sub" => el = el.child(place(b).child(w::small_button(cid("kanban-sub"), "Subtask", Some(IconName::Plus), w::Kind::Ghost).on_click(move |e, window, cx| go(e.is_keyboard(), window, cx)))),
-            "clip" => el = el.child(over(cid("kanban-clip"), b, name, "Attachments".into(), &id, inp, move |window, cx| go(false, window, cx)).when(open == "clip", |d| d.bg(T::bg3()))),
-            "mm" => el = el.child(over(cid("kanban-mm"), b, name, "Linked ideas in the Mind map".into(), &id, inp, move |window, cx| go(false, window, cx))),
+            "clip" => el = el.child({ let on = open == "clip"; over(cid("kanban-clip"), b, name, "Attachments".into(), on, &id, inp, move |window, cx| go(false, window, cx)) }),
+            "mm" => el = el.child(over(cid("kanban-mm"), b, name, "Linked ideas in the Mind map".into(), false, &id, inp, move |window, cx| go(false, window, cx))),
             "run" => {
                 let line = cd.run.as_ref().map(|r| r.line.clone()).unwrap_or_default();
                 el = el.child(if inp.guest {
@@ -84,7 +86,7 @@ pub(super) fn card_el(card: &Rc<Card>, col: &str, dragged: bool, open: &str, car
                     place(b).id(cid("kanban-run")).when(!line.is_empty(), |d| d.tooltip(w::tooltip(line))).into_any_element()
                 } else {
                     let tip = if line.is_empty() { "Open the run".to_string() } else { format!("Open the run: {line}") };
-                    over(cid("kanban-run"), b, name, tip, &id, inp, move |window, cx| go(false, window, cx)).into_any_element()
+                    over(cid("kanban-run"), b, name, tip, false, &id, inp, move |window, cx| go(false, window, cx)).into_any_element()
                 });
             }
             _ => {}
@@ -130,7 +132,7 @@ fn sub_row(cd: &Rc<Card>, i: usize, b: &Bounds<Pixels>, card_w: Pixels, l: &Laid
     }
     if let Some(h) = at(&format!("tmedia:{id}")) {
         let (st, t, d) = (here.st.clone(), task.clone(), id.clone());
-        row = row.child(over(eid("kanban-tmedia", &key), &h, &format!("tmedia:{id}"), "Subtask media".into(), &task, inp, move |_, cx| super::media_todo(&st, &t, &d, cx)));
+        row = row.child(over(eid("kanban-tmedia", &key), &h, &format!("tmedia:{id}"), "Subtask media".into(), false, &task, inp, move |_, cx| super::media_todo(&st, &t, &d, cx)));
     }
     if let Some(h) = at(&format!("more:{id}")) {
         let name = format!("more:{id}");

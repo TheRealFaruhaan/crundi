@@ -97,7 +97,7 @@ impl Overlay {
             let icon = match s(it, "kind").as_str() { "video" => IconName::Film, "audio" => IconName::Music, "pdf" => IconName::FileText, "image" => IconName::Image, _ => IconName::File };
             let st = self.here.st.clone();
             grid = grid.child(square(("kanban-thumb", i), s(it, "originalName")).border_color(T::line()).bg(T::bg3())
-                .map(|d| match pic { Some(p) => d.child(img(ImageSource::Image(p)).size_full().object_fit(ObjectFit::Cover)), None => d.child(w::icon(icon, THUMB_IC)) })
+                .map(|d| match pic { Some(p) => d.child(img(ImageSource::Image(p)).size_full().rounded(T::R_CTL - px(1.)).object_fit(ObjectFit::Cover)), None => d.child(w::icon(icon, THUMB_IC)) })
                 .on_click(move |_, _, cx| super::open_media(&st, &id, cx)));
         }
         let (st, st2, task) = (self.here.st.clone(), self.here.st.clone(), c.task.clone());

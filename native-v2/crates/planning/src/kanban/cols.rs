@@ -11,13 +11,15 @@ use gpui::{prelude::FluentBuilder as _, *};
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
 /// Splice a list for what changed between two item vectors (the common
-/// head and tail kept, measured as they were).
-pub(super) fn splice_diff<I: PartialEq>(list: &ListState, old: &[I], new: &[I]) -> bool {
+/// head and tail kept, measured as they were). `focus`: what holds the keys in
+/// a row, so that the list goes on drawing it out of sight (else a line being
+/// typed on would lose the keys, and close, as a card above it grows).
+pub(super) fn splice_diff<I: PartialEq>(list: &ListState, old: &[I], new: &[I], focus: impl Fn(&I) -> Option<FocusHandle>) -> bool {
     let pre = old.iter().zip(new.iter()).take_while(|(a, b)| a == b).count();
     if pre == old.len() && pre == new.len() { return false; }
     let max_suf = old.len().min(new.len()) - pre;
     let suf = old.iter().rev().zip(new.iter().rev()).take(max_suf).take_while(|(a, b)| a == b).count();
-    list.splice(pre..old.len() - suf, new.len() - pre - suf);
+    list.splice_focusable(pre..old.len() - suf, new[pre..new.len() - suf].iter().map(focus));
     true
 }
 
@@ -174,6 +176,8 @@ pub(super) fn on_card(d: Div, s: &Spot, enter: Option<&FocusHandle>, inp: &Input
         .on_mouse_down(MouseButton::Right, move |e, _, cx| { cx.stop_propagation(); menus::right_click(&h, &id, e.position, cx) })
         .on_key_down(move |e: &KeyDownEvent, window, cx| {
             if w::is_menu_key(&e.keystroke) { cx.stop_propagation(); menus::card_key(&h2, &id2, cx); }
+            // (Pressed before the attachments it opened have taken the keys.)
+            else if e.keystroke.key == "escape" && h2.st.read(cx).clip.is_some() { cx.stop_propagation(); super::clip_close(&h2.st, cx); }
             else if f.as_ref().is_some_and(|f| f.is_focused(window)) && !e.is_held && matches!(e.keystroke.key.as_str(), "enter" | "space") { cx.stop_propagation(); act(&h2, "edit-task", &id2, "", window, cx); }
         })
 }
@@ -241,6 +245,24 @@ pub(super) fn centre_item(list: &ListState, ix: usize) -> bool {
     true
 }
 
+/// The same for a list that measures only what it is near to: a step nearer
+/// each frame (never past the rows measured by the last), true once there.
+fn centre_step(list: &ListState, ix: usize) -> bool {
+    let vp = list.viewport_bounds();
+    if vp.size.height <= px(0.) { return false; }
+    let Some(b) = list.bounds_for_item(ix) else { list.scroll_to(ListOffset { item_ix: ix, offset_in_item: px(0.) }); return false };
+    let by = b.top() - vp.top() - (vp.size.height - b.size.height) / 2.;
+    if by.abs() < px(1.) { return true; }
+    let was = list.logical_scroll_top();
+    list.scroll_by(by.clamp(-OVERDRAW, OVERDRAW));
+    // (At the list's end or start: as near as it goes.)
+    let now = list.logical_scroll_top();
+    now.item_ix == was.item_ix && now.offset_in_item == was.offset_in_item
+}
+
+/// What a list measures beyond what it shows.
+const OVERDRAW: Pixels = px(192.);
+
 /// A row to bring into sight once the list has measured it: in the middle
 /// (a card shown from elsewhere), or by as little as it takes (a line being
 /// typed on). At this render, or after the next frames (a few tries).
@@ -288,7 +310,7 @@ pub struct Lane {
 
 impl Lane {
     pub(super) fn new(kind: Kind, here: &Here, focus: Focus, card_w: Pixels, hscroll: ScrollHandle, cx: &mut Context<Self>) -> Self {
-        let list = ListState::new(0, ListAlignment::Top, T::SP_48 * 4.);
+        let list = ListState::new(0, ListAlignment::Top, OVERDRAW);
         // (A column's height is its cards': all of them are measured.)
         let list = if matches!(kind, Kind::Col(_)) { list.measure_all() } else { list };
         let l = list.clone();
@@ -316,7 +338,12 @@ impl Lane {
         // A line opened to type on, or a card with one: in sight.
         let typing = |rs: &[LRow]| rs.iter().position(|r| matches!(r, LRow::Card(s) if s.card.adding) || matches!(r, LRow::Foot { adding: true, .. }));
         let opened = typing(&rows).filter(|_| typing(&self.rows).is_none());
-        let changed = splice_diff(&self.list, &self.rows, &rows) | (col != self.col) | (k.all_live != self.all_live) | shown.is_some();
+        let keys = |r: &LRow| match r {
+            LRow::Card(s) | LRow::Li(s) => Some(focus_of(&self.focus, &s.card.id, cx)),
+            LRow::Foot { adding: true, .. } => k.task_input.as_ref().map(|i| i.focus_handle(cx)),
+            _ => None,
+        };
+        let changed = splice_diff(&self.list, &self.rows, &rows, keys) | (col != self.col) | (k.all_live != self.all_live) | shown.is_some();
         if !changed { return false; }
         if let Some(ix) = opened { self.bring = Some(Bring { ix, middle: false, tries: 0 }); }
         if let Some((n, ix)) = shown { self.revealed = n; self.bring = Some(Bring { ix, middle: true, tries: 0 }); }
@@ -360,8 +387,8 @@ impl Render for Lane {
         } else { None };
         if keyed != self.keyed { self.keyed = keyed; if let Some(ix) = keyed { self.bring = Some(Bring { ix, middle: false, tries: 0 }); self.column_into_view(); } }
         if let Some(b) = self.bring {
-            let done = if b.middle { centre_item(&self.list, b.ix) } else { self.list.scroll_to_reveal_item(b.ix); self.list.bounds_for_item(b.ix).is_some() };
-            if done || b.tries >= 4 { self.bring = None; } else { self.bring = Some(Bring { tries: b.tries + 1, ..b }); cx.on_next_frame(window, |_, _, cx| cx.notify()); }
+            let done = if b.middle { if col { centre_item(&self.list, b.ix) } else { centre_step(&self.list, b.ix) } } else { self.list.scroll_to_reveal_item(b.ix); self.list.bounds_for_item(b.ix).is_some() };
+            if done || b.tries >= if b.middle { 16 } else { 4 } { self.bring = None; } else { self.bring = Some(Bring { tries: b.tries + 1, ..b }); cx.on_next_frame(window, |_, _, cx| cx.notify()); }
         }
         let k = self.here.st.read(cx);
         let inp = Inputs { here: self.here.clone(), task: k.task_input.clone(), todo: k.todo_input.clone(), cards: self.cards.clone(), live: self.live.clone(), lit: self.lit.clone(), view: cx.entity_id(),
@@ -391,7 +418,10 @@ impl Render for Lane {
         }
         if self.here.boxes.borrow().pressing { self.hot = None; }
         if self.hot.is_none() { *self.lit.borrow_mut() = None; }
-        let (hot, all, kind, card_w, rows) = (self.hot, self.all_live, self.kind, self.card_w, self.rows.clone());
+        // (Where the whole panel scrolls, its bar stands beside the rows, inside
+        // the panel's 12: the web's scrollbar gutter.)
+        let gutter = if !col && self.max > px(0.5) { BAR_ROOM } else { px(0.) };
+        let (hot, all, kind, card_w, rows) = (self.hot, self.all_live, self.kind, self.card_w - gutter, self.rows.clone());
         let body = list(self.list.clone(), move |ix, window, cx| rows.get(ix).map(|r| row_el(r, kind, card_w, &inp, all || hot == Some(ix), window, cx)).unwrap_or_else(|| div().into_any_element())).size_full();
         let ls = self.list.clone();
         let (vh, off) = (ls.viewport_bounds().size.height, -ls.scroll_px_offset_for_scrollbar().y);
@@ -417,7 +447,8 @@ impl Render for Lane {
         }, |_, _, _, _| {}).absolute().top_0().left_0().size_full();
         // A card held near the top or bottom scrolls it (the web's wbAutoScroll).
         let body = w::edge_scroll::<w::RefDrag>(div().id("kanban-rows"), w::Scroller::List(self.list.clone()), false, true, cx.entity_id())
-            .relative().w_full().flex_1().min_h_0().child(w::layer(body)).children(bar);
+            .relative().w_full().flex_1().min_h_0().child(div().size_full().pr(gutter).child(w::layer(body)))
+            .child(div().absolute().top_0().bottom_0().right(if col { px(0.) } else { T::S_3 }).w(BAR_ROOM).children(bar));
         div().id("kanban-lane").relative().size_full().flex().flex_col().min_h_0()
             // The pointer onto another card: that card gets the live controls.
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {

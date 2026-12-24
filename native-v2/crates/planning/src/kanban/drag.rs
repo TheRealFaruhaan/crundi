@@ -15,6 +15,8 @@ pub(crate) fn press(h: &Here, id: &str, title: &str, at: Point<Pixels>, cx: &mut
     let card = {
         let mut b = h.boxes.borrow_mut();
         b.rest_press = None;
+        // (The click of this press is its own, however soon after a drag.)
+        b.drag_ended = None;
         if b.controls.iter().any(|(t, _, c)| t == id && c.has(x, y)) { return; }
         b.cards.iter().find(|(_, c, _)| c == id).map(|x| x.2).unwrap_or_default()
     };

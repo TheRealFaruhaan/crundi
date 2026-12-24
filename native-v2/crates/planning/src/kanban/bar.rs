@@ -66,7 +66,7 @@ impl Render for Toolbar {
         let pick = move |i: &usize, window: &mut Window, cx: &mut App| act(&h, "layout", "", if *i == 1 { "list" } else { "board" }, window, cx);
         let seg = if seg_icons { w::segmented_icons("kanban-layout", &[&[IconName::Kanban], &[IconName::List]], on, pick) } else { w::segmented("kanban-layout", &["Board", "List"], on, pick) };
         // One paint layer (w::layer): the bar is replayed every frame.
-        w::layer(div().w_full().p(T::S_3).child(div().w_full().h(T::H_SM).flex().items_center().gap(T::S_2).min_w_0()
+        w::layer(div().w_full().p(T::S_3).child(div().w_full().h(BAR_H).flex().items_center().gap(T::S_2).min_w_0()
             .child(add.on_click(go("add-task"))).children(tools).child(div().flex_1().min_w_0()).child(seg)))
     }
 }

@@ -4,12 +4,13 @@
 //! reads it as `ask` and answers it with "ask-answer". (`w::form` has text
 //! lines only, so its rows are laid out here, as it lays its own.)
 
-use super::{acts::{refused, send, went_words}, board, load_store, KStore};
+use super::{acts::{refused, send, went_words}, board, load_store, sizes::{AREA_IN_X, AREA_IN_Y}, KStore};
 use crate::util::{self, prefs, s};
 use crundi_theme::T;
 use crundi_widgets as w;
 use gpui::{prelude::FluentBuilder as _, *};
 use serde_json::{json, Value};
+use std::{cell::Cell, rc::Rc};
 
 pub struct TaskForm {
     st: Entity<KStore>,
@@ -20,6 +21,9 @@ pub struct TaskForm {
     /// The columns: (status, label).
     cols: Vec<(String, String)>,
     on: usize,
+    /// The keys on the column's field, and where it is.
+    col_focus: FocusHandle,
+    col_at: Rc<Cell<Bounds<Pixels>>>,
     /// What it opened with: title, column, description.
     was: (String, String, String),
     busy: bool,
@@ -62,7 +66,7 @@ pub(super) fn edit(st: &Entity<KStore>, id: &str, window: &mut Window, cx: &mut 
 fn open(st: &Entity<KStore>, id: Option<String>, was: (String, String, String), cols: Vec<(String, String)>, window: &mut Window, cx: &mut App) {
     let view = cx.new(|cx| {
         let title = cx.new(|cx| { let mut i = w::InputState::new(window, cx); i.set_value(was.0.clone(), window, cx); i });
-        let desc = cx.new(|cx| { let mut a = w::TextareaState::new(window, cx).auto_grow(4, 12); a.set_value(was.2.clone(), window, cx); a });
+        let desc = cx.new(|cx| { let mut a = w::TextareaState::new(window, cx).auto_grow(5, 12); a.set_value(was.2.clone(), window, cx); a });
         title.update(cx, |i, cx| { i.focus(window, cx); i.select_all(window, cx); });
         let subs = vec![
             cx.subscribe_in(&title, window, |this: &mut TaskForm, _, ev: &w::InputEvent, window, cx| match ev {
@@ -72,7 +76,7 @@ fn open(st: &Entity<KStore>, id: Option<String>, was: (String, String, String), 
             }),
             cx.subscribe_in(&desc, window, |_, _, ev: &w::InputEvent, window, cx| if let w::InputEvent::PressEnter { secondary: true, .. } = ev { window.defer(cx, |window, cx| answer(true, window, cx)); }),
         ];
-        TaskForm { st: st.clone(), id, on: cols.iter().position(|c| c.0 == was.1).unwrap_or(0), title, desc, cols, was, busy: false, alert: None, _subs: subs }
+        TaskForm { st: st.clone(), id, on: cols.iter().position(|c| c.0 == was.1).unwrap_or(0), title, desc, cols, col_focus: cx.focus_handle().tab_index(0).tab_stop(true), col_at: Rc::default(), was, busy: false, alert: None, _subs: subs }
     });
     cx.default_global::<Open>().0 = Some(view.clone());
     let (me, asks) = (view.clone(), view.downgrade());
@@ -159,12 +163,34 @@ pub fn props(cx: &App) -> Value {
         "choices": f.cols.iter().map(|c| c.0.clone()).collect::<Vec<_>>(), "choiceLabels": f.cols.iter().map(|c| c.1.clone()).collect::<Vec<_>>() })
 }
 
+impl TaskForm {
+    /// The column's field. (`w::select` is no stop of Tab, so its box here is
+    /// one: Enter, Space and the arrows open the same choices.)
+    fn column(&self, busy: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        const ID: &str = "kanban-form-col";
+        let me = cx.entity().downgrade();
+        let pick = Rc::new(move |i: usize, cx: &mut App| { let _ = me.update(cx, |f, cx| { f.on = i; f.alert = None; cx.notify(); }); });
+        let cols: Vec<SharedString> = self.cols.iter().map(|c| c.1.clone().into()).collect();
+        let rows: Vec<w::MenuRow> = cols.iter().enumerate().map(|(i, l)| w::MenuRow::item(i.to_string(), l.clone()).on(i == self.on)).collect();
+        let (at, at2, focus, pick2) = (self.col_at.clone(), self.col_at.clone(), self.col_focus.clone(), pick.clone());
+        let el = div().id("kanban-form-col-keys").flex().flex_col().rounded(T::R_CTL);
+        let el = if busy { el } else { w::looks::key_focus(el, &self.col_focus, T::R_CTL, window) };
+        el.on_key_down(move |e, window, cx| {
+            if !focus.is_focused(window) || e.is_held || !matches!(e.keystroke.key.as_str(), "enter" | "space" | "up" | "down") { return; }
+            cx.stop_propagation();
+            let pick = pick2.clone();
+            w::open_menu(cx, w::Placement::Below(at.get()), rows.clone(), w::MenuOpts { select: true, keyboard: true, opener: Some(ID.into()), ..Default::default() }, move |i, _, cx| if let Ok(i) = i.parse() { pick(i, cx) });
+        })
+            .child(canvas(move |b, _, _| at2.set(b), |_, _, _, _| {}).absolute().size_full())
+            .child(w::select(ID, cols, Some(self.on), "", busy, move |i, _, cx| pick(i, cx)))
+            .into_any_element()
+    }
+}
+
 impl Render for TaskForm {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let field = |label: &'static str, el: AnyElement| div().flex().flex_col().gap(T::S_2)
             .child(div().text_size(T::TX_META).line_height(relative(T::LH)).text_color(T::t2()).child(w::find::mark(label)).child(label)).child(el);
-        let me = cx.entity().downgrade();
-        let cols: Vec<SharedString> = self.cols.iter().map(|c| c.1.clone().into()).collect();
         let empty = self.title.read(cx).value().trim().is_empty();
         let busy = self.busy;
         div().flex().flex_col().text_color(T::t1())
@@ -172,8 +198,8 @@ impl Render for TaskForm {
             .child(div().flex().flex_col().gap(T::S_3).px(T::S_3).py(T::S_1)
                 .children(self.alert.clone().map(w::alert_line))
                 .child(field("Title", w::input(&self.title).disabled(busy).into_any_element()))
-                .child(field("Column", w::select("kanban-form-col", cols, Some(self.on), "", busy, move |i, _, cx| { let _ = me.update(cx, |f, cx| { f.on = i; f.alert = None; cx.notify(); }); }).into_any_element()))
-                .child(field("Description", w::textarea(&self.desc).disabled(busy).into_any_element())))
+                .child(field("Column", self.column(busy, window, cx)))
+                .child(field("Description", w::textarea(&self.desc).px(T::S_3 - AREA_IN_X).py(T::S_3 - AREA_IN_Y).disabled(busy).into_any_element())))
             .child(div().flex().justify_end().gap(T::S_2).px(T::S_3).pt(T::S_3)
                 .child(w::disabled(w::button("kanban-form-cancel", "Cancel"), busy).on_click(|_, window, cx| window.defer(cx, w::modal_leave)))
                 .map(|d| d.child(if busy { w::busy("kanban-form-ok", if self.id.is_some() { "Saving\u{2026}" } else { "Adding\u{2026}" }, w::Kind::Primary, w::Ctl::Normal) }

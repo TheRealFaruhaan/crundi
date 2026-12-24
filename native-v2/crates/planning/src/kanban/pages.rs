@@ -34,6 +34,7 @@ fn page_bar(id: &'static str, l: &ListState, window: &mut Window, cx: &mut App, 
     let (vh, max, off) = (l.viewport_bounds().size.height, l.max_offset_for_scrollbar().y.max(px(0.)), -l.scroll_px_offset_for_scrollbar().y);
     let l = l.clone();
     w::scrollbar(id, true, vh.into(), (vh + max).into(), off.into(), px(0.), window, cx, move |to, _, cx| { l.set_offset_from_scrollbar(point(px(0.), px(-to))); cx.notify(view); })
+        .map(|bar| div().absolute().top_0().bottom_0().right(T::S_3).w(BAR_ROOM).child(bar).into_any_element())
 }
 
 pub struct TrashView { here: Here, rows: Rc<Vec<TRow>>, list: ListState, _sub: Subscription }
@@ -48,7 +49,7 @@ impl TrashView {
     fn sync(&mut self, cx: &App) -> bool {
         let k = self.here.st.read(cx);
         let rows = trash_rows(&k.trash, |key| k.folds.contains(key));
-        let changed = splice_diff(&self.list, &self.rows, &rows);
+        let changed = splice_diff(&self.list, &self.rows, &rows, |_| None);
         if changed { self.rows = Rc::new(rows); }
         changed
     }
@@ -78,7 +79,7 @@ impl Render for TrashView {
         let view = cx.entity_id();
         let bar = page_bar("kanban-trash-bar", &self.list, window, cx, view);
         div().id("kanban-trash").relative().size_full()
-            .child(list(self.list.clone(), move |ix, _, _| rows.get(ix).map(|r| trow_el(r, &here)).unwrap_or_else(|| div().into_any_element())).size_full())
+            .child(div().size_full().when(bar.is_some(), |d| d.pr(BAR_ROOM)).child(list(self.list.clone(), move |ix, _, _| rows.get(ix).map(|r| trow_el(r, &here)).unwrap_or_else(|| div().into_any_element())).size_full()))
             .children(bar)
     }
 }
@@ -95,7 +96,7 @@ impl HistView {
     fn sync(&mut self, cx: &App) -> bool {
         let h = self.here.st.read(cx).history.clone();
         if Rc::ptr_eq(&h, &self.rows) { return false; }
-        let changed = splice_diff(&self.list, &self.rows, &h);
+        let changed = splice_diff(&self.list, &self.rows, &h, |_| None);
         self.rows = h;
         changed
     }
@@ -118,9 +119,9 @@ impl Render for HistView {
         let view = cx.entity_id();
         let bar = page_bar("kanban-history-bar", &self.list, window, cx, view);
         div().id("kanban-history").relative().size_full()
-            .child(if n == 0 { div().px(T::S_3).child(empty("No history yet")).into_any_element() } else {
+            .child(div().size_full().when(bar.is_some(), |d| d.pr(BAR_ROOM)).child(if n == 0 { div().px(T::S_3).child(empty("No history yet")).into_any_element() } else {
                 list(self.list.clone(), move |ix, _, _| rows.get(ix).map(|r| hist_row(r, ix + 1 == n)).unwrap_or_else(|| div().into_any_element())).size_full().into_any_element()
-            })
+            }))
             .children(bar)
     }
 }

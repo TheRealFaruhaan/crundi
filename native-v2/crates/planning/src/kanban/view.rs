@@ -68,8 +68,9 @@ impl Host {
         let hscroll = ScrollHandle::new();
         let focus = Focus::default();
         // (The board's sideways edge scroll for its own drag, F225: kept by
-        // the Msg view, which redraws the board's offset.)
-        let msg = cx.new(|cx| { let mut m = Msg::new(here.st.clone(), cx); let hs = hscroll.clone(); m._edge = Some(super::own_edge(&here.drag, w::Scroller::Handle(hs.clone()), move || hs.bounds(), true, false, cx)); m });
+        // the Msg view, which redraws the board's offset. The margins beside
+        // the board count as its edges.)
+        let msg = cx.new(|cx| { let mut m = Msg::new(here.st.clone(), cx); let hs = hscroll.clone(); m._edge = Some(super::own_edge(&here.drag, w::Scroller::Handle(hs.clone()), move || hs.bounds().dilate(T::S_3), true, false, cx)); m });
         let lane = |kind, cx: &mut App| cx.new(|cx| Lane::new(kind, &here, focus.clone(), px(0.), hscroll.clone(), cx));
         Host {
             msg,
@@ -122,13 +123,13 @@ impl Host {
             let w = f32::from(b.size.width);
             if (me.width.get() - w).abs() > 0.5 { me.width.set(w); let me = me.clone(); cx.defer(move |cx| me.width_changed(cx)); }
         }, |_, _, _, _| {}).absolute().top_0().left_0().size_full();
-        let root = div().relative().size_full().flex().flex_col().min_h_0().bg(T::bg1()).text_color(T::t1()).child(measure);
+        let root = div().relative().size_full().flex().flex_col().min_h_0().text_color(T::t1()).child(measure);
         if state != "ok" || self.width.get() <= 0. {
             return root.child(self.msg.clone().cached(StyleRefinement::default().size_full())).into_any_element();
         }
         // (Placed at no size: its notify is the host's re-layout.)
         let root = root.child(self.msg.clone().cached(StyleRefinement::default().absolute().top_0().left_0().size_0()))
-            .child(self.toolbar.clone().cached(StyleRefinement::default().w_full().h(T::H_SM + T::S_3 * 2.).flex_none()));
+            .child(self.toolbar.clone().cached(StyleRefinement::default().w_full().h(BAR_H + T::S_3 * 2.).flex_none()));
         let fill = StyleRefinement::default().w_full().flex_1().min_h_0();
         let root = root.child(match view.as_str() {
             "trash" => self.trash.clone().cached(fill).into_any_element(),
@@ -144,13 +145,14 @@ impl Host {
                 // re-layout, which draws the new offset (F135).
                 let edge = w::edge_scroll::<w::RefDrag>(div().id("kanban-board"), w::Scroller::Handle(self.hscroll.clone()), true, false, self.msg.entity_id());
                 // (Each column has the focus ring's room, 4, on both sides:
-                // with it the columns stand 8 apart and 12 from the edges.)
-                let board = edge.size_full().overflow_x_scroll().track_scroll(&self.hscroll).px(T::S_3 - T::S_1).pb(if over { BAR_ROOM } else { px(0.) }).flex().items_start()
+                // with it the columns stand 8 apart, and 12 from the edges,
+                // which is where the board ends too.)
+                let board = edge.size_full().overflow_x_scroll().track_scroll(&self.hscroll).pb(if over { BAR_ROOM } else { px(0.) }).flex().items_start()
                     .children(cols.iter().take(n).map(|c| {
                         let h = c.read(cx).needed;
                         c.clone().cached(StyleRefinement::default().w(g.col_w + T::S_2).h(h).max_h_full().min_h_0().flex_none())
                     }));
-                div().relative().w_full().flex_1().min_h_0().mb(T::S_3 - T::S_1).child(board).child(self.hbar.clone()).into_any_element()
+                div().relative().mx(T::S_3 - T::S_1).flex_1().min_h_0().mb(T::S_3 - T::S_1).child(board).child(self.hbar.clone()).into_any_element()
             }
         });
         root.child(self.overlay.clone().cached(StyleRefinement::default().absolute().top_0().left_0().size_full())).into_any_element()
@@ -164,7 +166,7 @@ impl Render for BoardBar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (h, view) = (self.scroll.clone(), cx.entity_id());
         let (w_, max, at) = (h.bounds().size.width, h.max_offset().x, -h.offset().x);
-        div().absolute().left_0().right_0().bottom_0().h(BAR_ROOM).children(w::scrollbar("kanban-hbar", false, w_.into(), (w_ + max).into(), at.into(), px(0.), window, cx, move |to, _, cx| {
+        div().absolute().left(T::S_1).right(T::S_1).bottom_0().h(BAR_ROOM).children(w::scrollbar("kanban-hbar", false, (w_ - T::S_1 * 2.).into(), (w_ - T::S_1 * 2. + max).into(), at.into(), px(0.), window, cx, move |to, _, cx| {
             h.set_offset(point(-px(to).clamp(px(0.), h.max_offset().x), px(0.)));
             cx.notify(view);
         }))

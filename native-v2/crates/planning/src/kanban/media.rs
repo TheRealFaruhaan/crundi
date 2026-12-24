@@ -38,6 +38,13 @@ pub(crate) fn clip_open(h: &Here, t: &str, btn: Box4, cx: &mut App) {
 
 pub(crate) fn clip_close(st: &Entity<KStore>, cx: &mut App) { if with(st, cx, |k| k.clip.take().is_some()) { refresh(st, cx); } }
 
+/// A drawing (`util::image_format` knows the painted kinds by their first bytes).
+fn is_svg(b: &[u8]) -> bool {
+    let head = String::from_utf8_lossy(&b[..b.len().min(1024)]);
+    let t = head.trim_start_matches('\u{feff}').trim_start();
+    t.starts_with("<svg") || ((t.starts_with("<?xml") || t.starts_with("<!--") || t.starts_with("<!DOCTYPE svg")) && t.contains("<svg"))
+}
+
 /// The task attachments' pictures, each loaded once.
 pub(crate) fn load_thumbs(st: &Entity<KStore>, cx: &mut App) {
     let items: Vec<Value> = with(st, cx, |k| k.media_task.values().flatten().filter(|it| s(it, "kind") == "image").cloned().collect());
@@ -50,7 +57,7 @@ pub(crate) fn load_thumbs(st: &Entity<KStore>, cx: &mut App) {
         let st = st.clone();
         crundi_shell::run(cx, move || api.get_bytes(&path).ok(), move |r, cx| {
             if let Some((200, bytes)) = r {
-                if let Some(f) = util::image_format(&bytes) {
+                if let Some(f) = util::image_format(&bytes).or_else(|| is_svg(&bytes).then_some(ImageFormat::Svg)) {
                     // (Only the attachments' popover draws them: nothing else is told.)
                     st.update(cx, |k, cx| { k.thumbs.insert(id, Some(Arc::new(Image::from_bytes(f, bytes)))); if k.clip.is_some() { cx.notify(); } });
                 }
