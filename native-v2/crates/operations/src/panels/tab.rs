@@ -314,17 +314,17 @@ pub(crate) fn tab_list(window: &mut Window, cx: &mut App) -> AnyElement {
         lines.push(Line::Head("Widgets", false));
     }
     lines.extend(rest.iter().cloned().map(|w| Line::Row(w, false)));
-    let failed: HashMap<String, bool> = top.iter().chain(rest.iter()).map(|w| { let id = s(w, "id"); let f = failed_in_tab(&id, &project, cx); (id, f) }).collect();
-    let draw = |i: usize, l: &Line| match l {
+    let failed: Rc<HashMap<String, bool>> = Rc::new(top.iter().chain(rest.iter()).map(|w| { let id = s(w, "id"); let f = failed_in_tab(&id, &project, cx); (id, f) }).collect());
+    let (sel2, failed2) = (selected.clone(), failed.clone());
+    let draw = move |i: usize, l: &Line| match l {
         Line::Head(t, first) => group_head(t, *first),
-        Line::Row(wv, in_top) => { let id = s(wv, "id"); list_row(i, wv, *in_top, id == selected, failed.get(&id).copied().unwrap_or(false)) }
+        Line::Row(wv, in_top) => { let id = s(wv, "id"); list_row(i, wv, *in_top, id == sel2, failed2.get(&id).copied().unwrap_or(false)) }
     };
     let rows = top.len() + rest.len();
     let list: AnyElement = if rows > VIRTUAL_OVER {
         // Many: only the lines in sight are made (a head as tall as a row).
-        let drawn: Vec<AnyElement> = lines.iter().enumerate().map(|(i, l)| div().h(T::H_CTL + T::S_05).flex().flex_col().justify_end().child(draw(i, l)).into_any_element()).collect();
-        let cell = Rc::new(std::cell::RefCell::new(drawn.into_iter().map(Some).collect::<Vec<_>>()));
-        uniform_list("wg-list", lines.len(), move |range, _, _| range.map(|i| cell.borrow_mut()[i].take().unwrap_or_else(|| div().into_any_element())).collect())
+        let lines = Rc::new(lines);
+        uniform_list("wg-list", lines.len(), move |range, _, _| range.map(|i| div().h(T::H_CTL + T::S_05).flex().flex_col().justify_end().child(draw(i, &lines[i])).into_any_element()).collect())
             .size_full().p(T::S_2).into_any_element()
     } else {
         div().id("wg-list").flex().flex_col().gap(T::S_05).p(T::S_2).size_full().overflow_y_scroll()
