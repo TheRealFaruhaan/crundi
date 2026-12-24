@@ -117,7 +117,7 @@ impl Render for List {
             let rows: Vec<AnyElement> = s.view().map(|x| row(s, x, window, cx)).collect();
             let loose = s.loose();
             let forwards = (!loose.is_empty()).then(|| forwards::section(s, &loose, window, cx));
-            (rows, state(s, s.view().next().is_none()), s.note.as_ref().map(|n| n.text), forwards, s.list_scroll.clone())
+            (rows, state(s, s.view().next().is_none()), s.note.as_ref().map(|n| n.text.clone()), forwards, s.list_scroll.clone())
         });
         div().relative().size_full().min_h_0().text_color(T::t1())
             .child(div().id("services-list").size_full().min_h_0().flex().flex_col().overflow_y_scroll().track_scroll(&scroll).p(T::S_2)

@@ -40,7 +40,7 @@ pub(crate) struct Opts {
 
 /// What came of it: it is there, at `url`, or it waits for the owner.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct Added { pub pending: bool, pub host: String, pub url: String, pub mode: String, pub port: i64 }
+pub(crate) struct Added { pub pending: bool, pub host: String, pub url: String, pub mode: String, pub port: i64, /** The old address put back while the owner is asked (an older server). */ pub kept: Option<String> }
 pub(crate) type Done = Rc<dyn Fn(&Added, &mut App)>;
 
 /// Open it. `done` once the forward is there, or sent to the owner.
@@ -304,7 +304,9 @@ fn send(me: WeakEntity<Sheet>, cx: &mut App) {
     let Some(s) = me.upgrade() else { return };
     let (body, watch, key, asks_port) = { let s = s.read(cx); (s.body(cx), s.is.watch, s.is.key.clone(), s.is.port == 0) };
     let at = if key.is_empty() { None } else { store::read(cx, |s| Standing::of(s, &key)) };
-    let how = reach::How { replace: crundi_shell::caps::has(cx, "forward-replace") == Some(true), guest: store::read(cx, |s| s.guest) };
+    // Not known whether the server can (it could not be asked): replace too, as the
+    // web's does; an older server then only says that the name is in use.
+    let how = reach::How { replace: crundi_shell::caps::has(cx, "forward-replace") != Some(false), guest: store::read(cx, |s| s.guest) };
     let (mode, port) = (kit::s(&body, "mode"), kit::n(&body, "port") as i64);
     kit::go(cx, move |api| reach::send(api, at.as_ref(), &body, watch, how), move |r, cx| {
         let sent = r.unwrap_or_else(|e: ApiError| Sent { refused: Some(kit::why(&e)), ..Default::default() });
@@ -319,7 +321,7 @@ fn send(me: WeakEntity<Sheet>, cx: &mut App) {
         let host = if f.host.is_empty() { me.upgrade().map(|s| s.read(cx).typed(cx)).unwrap_or_default() } else { f.host };
         let done = me.upgrade().and_then(|s| match &s.read(cx).then { Then::Add(d) => Some(d.clone()), _ => None });
         close(me, cx);
-        if let Some(d) = done { d(&Added { pending: kit::waits(&sent.answer), host, url: f.url, mode, port }, cx); }
+        if let Some(d) = done { d(&Added { pending: kit::waits(&sent.answer), host, url: f.url, mode, port, kept: sent.kept.clone() }, cx); }
     });
 }
 

@@ -141,7 +141,7 @@ pub fn props(_window: &mut Window, cx: &mut App) -> Value {
     let (on, all) = count(s.view());
     json!({
         "shown": s.shown, "loaded": s.list.is_some(), "loading": s.loading, "error": s.error.as_ref().map(|e| match e { w::LoadError::Missing => "missing".to_string(), w::LoadError::Said(t) => t.to_string() }),
-        "count": format!("{on} of {all} running"), "all": s.mixed(), "wide": s.wide, "sel": s.open().map(|x| x.key.clone()), "note": s.note.as_ref().map(|n| n.text),
+        "count": format!("{on} of {all} running"), "all": s.mixed(), "wide": s.wide, "sel": s.open().map(|x| x.key.clone()), "note": s.note.as_ref().map(|n| n.text.to_string()),
         "regOpen": s.registering, "form": form, "cards": cards, "others": others, "polling": s.watch.as_ref().is_some_and(|w| w.asking(cx)),
         "lastUrl": s.last_url, "projects": s.projects.iter().map(|p| p.0.clone()).collect::<Vec<_>>(),
     })

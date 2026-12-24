@@ -26,7 +26,7 @@ pub struct Log { pub lines: Option<Vec<String>>, pub error: String, pub busy: bo
 
 /// A line over the list, until what it waits for is there.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Note { pub text: &'static str, until: Until }
+pub struct Note { pub text: SharedString, until: Until }
 #[derive(Clone, Debug, PartialEq)]
 pub enum Until {
     /// A service of this name in this project.
@@ -446,7 +446,7 @@ pub fn read_log(key: &str, cx: &mut App) {
 // ─── Doing things ───
 
 /// A line over the list, until what it waits for is there.
-pub fn note(text: &'static str, until: Until, cx: &mut App) { upd(cx, |s, _| s.note = Some(Note { text, until })); }
+pub fn note(text: impl Into<SharedString>, until: Until, cx: &mut App) { let text = text.into(); upd(cx, |s, _| s.note = Some(Note { text, until })); }
 pub fn drop_note(cx: &mut App) { upd(cx, |s, _| s.note = None); }
 
 /// Start, stop or start it again: "Starting" until the state says so.
