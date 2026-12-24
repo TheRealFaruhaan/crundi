@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -68,6 +69,7 @@ import mv.obitech.crundi.ui.ds.DsTextArea
 import mv.obitech.crundi.ui.ds.DsTreeItem
 import mv.obitech.crundi.ui.ds.DsTreeRow
 import mv.obitech.crundi.ui.ds.dsFieldHeight
+import mv.obitech.crundi.ui.ds.dsHardKeyboard
 import mv.obitech.crundi.ui.ds.dsPhone
 import mv.obitech.crundi.ui.shell.ProjectSummary
 import mv.obitech.crundi.ui.theme.DsColors
@@ -348,6 +350,10 @@ internal fun MovePickerBody(m: MindMap, n: MindNode, cb: MindMapCallbacks, close
     val i = siblings.indexOfFirst { it.id == n.id }
     var q by remember { mutableStateOf("") }
     val places = remember(m, n.id) { movePlaces(m, n) }
+    // With a keyboard attached the search has the keys at once; without one it waits for a tap, so no keyboard comes up by itself.
+    val keys = dsHardKeyboard()
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { if (keys) runCatching { focus.requestFocus() } }
     Column(verticalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
         Column(Modifier.fillMaxWidth()) {
             if (i > 0) DsMenuItem("Move up", { cb.onMove(n, n.parentId, i - 1); close() }, icon = "chevron-up", tick = false)
@@ -355,7 +361,7 @@ internal fun MovePickerBody(m: MindMap, n: MindNode, cb: MindMapCallbacks, close
             if (n.parentId != null) DsMenuItem("Make it a top-level idea", { cb.onMove(n, null, null); close() }, icon = "arrow-up", tick = false)
         }
         DsFieldLabel("Put it under")
-        DsSearchField(q, { q = it }, Modifier.fillMaxWidth(), placeholder = "Search ideas…", height = dsFieldHeight())
+        DsSearchField(q, { q = it }, Modifier.fillMaxWidth(), placeholder = "Search ideas…", height = dsFieldHeight(), focus = focus)
         val s = q.trim()
         val rows = if (s.isEmpty()) places else places.filter { it.name.contains(s, true) }.map { it.copy(level = 0) }
         if (places.isEmpty()) Text("No other idea to put it under", style = DsType.Desc.copy(color = DsColors.T3))
