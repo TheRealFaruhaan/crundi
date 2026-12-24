@@ -484,7 +484,7 @@ pub fn init(cx: &mut App) {
     crundi_workbench::register_kind(cx, crundi_workbench::PaneKind {
         prefix: "panel:widget",
         chat: false,
-        make: Rc::new(|key, _, _window, cx| {
+        make: Rc::new(|pid, _, _window, cx| { let key = pid.key.as_str();
             let sig = state(cx);
             let k = key.to_string();
             let k2 = k.clone();

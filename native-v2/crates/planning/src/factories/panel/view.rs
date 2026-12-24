@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 use std::rc::Rc;
 
 /// A panel for the workbench: the open project's as it is placed, that project's from then on.
-pub(super) fn make(_: &str, stores: &Stores, window: &mut Window, cx: &mut App) -> PaneParts {
+pub(super) fn make(_: &crundi_workbench::PanelId, stores: &Stores, window: &mut Window, cx: &mut App) -> PaneParts {
     let project = stores.projects.read(cx).open.to_lowercase();
     let bench = super::bench(&project, cx);
     // Placed (again): read on its first draw.

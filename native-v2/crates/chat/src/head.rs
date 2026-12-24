@@ -283,7 +283,7 @@ pub fn register(cx: &mut App) {
         })
         .more_top(|key, cx| top_rows(key.trim_start_matches("live:"), cx))
         .more(|key, cx| more_rows(key.trim_start_matches("live:"), cx))
-        .on_action(|key, action, window, cx| {
+        .on_action(|pid, action, window, cx| { let key = pid.key.as_str();
             let id = key.trim_start_matches("live:").to_string();
             act(&id, action, window, cx);
         }));

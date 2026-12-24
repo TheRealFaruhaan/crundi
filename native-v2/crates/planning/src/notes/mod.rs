@@ -75,7 +75,7 @@ pub fn init(cx: &mut App) {
     crundi_workbench::register_kind(cx, crundi_workbench::PaneKind {
         prefix: "panel:notes",
         chat: false,
-        make: Rc::new(|key, _, window, cx| {
+        make: Rc::new(|pid, _, window, cx| { let key = pid.key.as_str();
             watch_workbench(cx);
             let v = place_view::place_view(key, window, cx);
             let (v2, v3) = (v.clone(), v.clone());
@@ -97,7 +97,7 @@ pub fn init(cx: &mut App) {
             let open = rd(cx, |s| idx(s, key).is_some_and(|i| s.places[i].page.is_some()));
             crundi_workbench::HeadExtra { buttons: if open { vec![crundi_workbench::HeadButton::icon("notes-pages", IconName::Files, "Pages: open another page here")] } else { vec![] }, ..Default::default() }
         })
-        .on_action(|key, what, _, cx| if what == "notes-pages" { switch_to_picker(key, cx); })
+        .on_action(|pid, what, _, cx| if what == "notes-pages" { switch_to_picker(&pid.key, cx); })
         .size(|_, cx| Some(crundi_workbench::TextSize { now: rd(cx, |s| s.font), base: FONT_BASE, lo: FONT_LO, hi: FONT_HI })));
     // The editor's keys come before the text box's own.
     cx.intercept_keystrokes(|e, window, cx| {

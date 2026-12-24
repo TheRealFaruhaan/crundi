@@ -225,7 +225,7 @@ pub fn init(cx: &mut App) {
     wb::register_kind(cx, PaneKind {
         prefix: "term:",
         chat: true,
-        make: Rc::new(|key, stores, window, cx| {
+        make: Rc::new(|pid, stores, window, cx| { let key = pid.key.as_str();
             let id = terms::id_of(key);
             let parts = terms::ensure(&id, window, cx);
             let (s2, id2, projects) = (stores.clone(), id.clone(), stores.projects.clone());
@@ -349,7 +349,7 @@ fn test_ui(stores: &crundi_shell::Stores, name: &str, a: &[String], window: &mut
         "launch" => {
             let key = if s(0).starts_with("pend:") { s(0) } else { wb::workbench(cx)?.update(cx, |w, _| w.keys().into_iter().find(|k| k.starts_with("pend:")))? };
             let kind = if s(1) == "shell" { wb::launcher::LaunchKind::Shell } else { wb::launcher::LaunchKind::Terminal };
-            let mut l = wb::launcher::launch_of(&key, kind, cx).unwrap_or(wb::launcher::Launch { key: key.clone(), kind, place: None, session: wb::launcher::LaunchSession::New });
+            let mut l = wb::launcher::launch_of(&key, kind, cx).unwrap_or(wb::launcher::Launch { id: wb::PanelId { project: crundi_shell::project(cx), key: key.clone() }, kind, place: None, session: wb::launcher::LaunchSession::New });
             if !s(2).is_empty() { l.place = Some(s(2)); }
             terms::launch(&l, cx);
             return ok;

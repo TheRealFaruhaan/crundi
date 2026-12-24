@@ -16,3 +16,6 @@ crundi-theme.workspace = true
 crundi-widgets.workspace = true
 crundi-shell.workspace = true
 chrono.workspace = true
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }

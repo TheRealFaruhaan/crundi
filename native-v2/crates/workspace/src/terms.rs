@@ -1342,7 +1342,7 @@ pub fn launch(l: &crundi_workbench::launcher::Launch, cx: &mut App) {
     use crundi_workbench::launcher::LaunchKind;
     let project = crundi_shell::project(cx);
     if project.is_empty() { return crate::toast(cx, "Select a project first".into(), w::Toast::Error); }
-    let (key, place) = (l.key.clone(), l.place.clone().unwrap_or_default());
+    let (key, place) = (l.id.key.clone(), l.place.clone().unwrap_or_default());
     if l.kind == LaunchKind::Shell { return create(&key, true, "", "", &place, cx); }
     if let Some(choose) = crundi_workbench::launcher::chooser(cx) {
         let (k, p) = (key.clone(), place.clone());
