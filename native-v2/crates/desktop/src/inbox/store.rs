@@ -3,10 +3,9 @@
 //! it as a page (tab id "inbox", no tab button); the live "inbox" event keeps
 //! it and the sidebar's count current. An older server (404) or a
 //! collaborator (403) has none: the Inbox button then stays quiet.
-
 //!
-//! Ported from the Slint client's src/desktop/inbox.rs; the page is
-//! inbox_ui.rs, drawn from this state.
+//! What the server says and what is asked of it; the page (mod.rs) is drawn
+//! from this state.
 
 use crate::ctx as kit;
 use crundi_webview::later;
