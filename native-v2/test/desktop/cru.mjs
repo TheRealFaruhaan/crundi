@@ -311,7 +311,7 @@ export async function run(T, t) {
     await t.sleep(600);
     const bare = join(T.OUT, 'cru-spot-bare.png'), rung = join(T.OUT, 'cru-spot-rung.png');
     await T.d.send({ cmd: 'snapshot', path: bare });
-    await T.act('cru-ui-go', JSON.stringify({ id: 'hl1', tab: 'inbox', highlight: 'Mark all read', note: 'This button' }));
+    await T.act('cru-ui-go', JSON.stringify({ id: 'hl1', tab: 'inbox', highlight: 'Refresh', note: 'This button' }));
     const p = await T.until('show_in_crundi with a highlight: the words found', (p) => C(p).lastAck?.id === 'hl1', 8000);
     {
       await t.sleep(400);
