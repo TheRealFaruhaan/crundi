@@ -1,256 +1,283 @@
-//! The dialogs: add a node, give or change access, and their drawing.
+//! Access as a page: give it, change it, or approve a request with changes.
+//! What a key was made for is fixed; what was not touched is not sent.
 
-use super::*;
+use super::{once, rules::{self, Typed, TypedErrs}, sheet, sizes, store::{self, View}};
+use crate::services::kit::{self, n, s, strs, t};
+use crundi_core::hp_words as hp;
+use crundi_theme::{IconName, T};
+use crundi_widgets as w;
+use gpui::{prelude::FluentBuilder as _, *};
+use serde_json::{json, Value};
 
-pub(super) fn set_dlg(h: &mut Hp, d: Dlg, title: &str, ok: &str) {
-    h.dlg = d;
-    h.dlg_n += 1;
-    h.dlg_title = title.into();
-    h.dlg_label = ok.into();
-    h.scroll = ScrollHandle::new();
+/// What it was opened for.
+#[derive(Clone, Debug, PartialEq)]
+pub enum For { New, Key(String), Request(String) }
+
+const KINDS: [(&str, &str); 3] = [("software", "Software"), ("project", "Project"), ("chat", "Chat")];
+const QUICK: [(i64, &str); 4] = [(1, "1 day"), (7, "7 days"), (30, "30 days"), (0, "Never")];
+const DAY: i64 = 86_400_000;
+
+/// The boxes of words, in the page's order.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum In { Name, Chat, Cap, Slots, From }
+
+pub struct Editor {
+    of: For,
+    title: String,
+    /// The key or the request as it was opened.
+    base: Value,
+    kind: String,
+    project: String,
+    projects: Vec<sheet::Choice>,
+    nets: Vec<(String, String, bool)>,
+    fb: bool,
+    block: bool,
+    expires: String,
+    /// The quick end that stands ("Never" when none was set).
+    quick: Option<usize>,
+    boxes: [Entity<w::InputState>; 5],
+    kind_at: FocusHandle,
+    project_at: FocusHandle,
+    was: Typed,
+    first: String,
+    errs: TypedErrs,
+    no_net: bool,
+    alert: String,
+    busy: bool,
+    scroll: ScrollHandle,
+    _subs: Vec<Subscription>,
 }
 
-pub(super) fn close_dlg(cx: &mut App) {
-    with(cx, |h, _| set_dlg(h, Dlg::None, "", ""));
-    // What waited for it, now.
-    if let Some(l) = with(cx, |h, _| h.later.pop_front()) { show_later(l, cx); }
-}
-
-/// Show it now, or once the dialog on show is closed.
-pub(super) fn show_later(l: Later, cx: &mut App) {
-    if handle(cx).read(cx).dlg != Dlg::None { with(cx, |h, _| h.later.push_back(l)); return; }
-    match l {
-        Later::Node(node, title) => show_node_setup(&node, &title, cx),
-        Later::Secret(r, name) => show_secret(&r, &name, cx),
-    }
-}
-
-/// A dialog's OK is sent: `Some(n)`, the dialog's number, or None while an
-/// earlier press of it waits for its answer.
-pub(super) fn start_busy(cx: &mut App) -> Option<u64> {
-    with(cx, |h, cx| { if h.busy == Some(h.dlg_n) { return None; } h.busy = Some(h.dlg_n); cx.notify(); Some(h.dlg_n) })
-}
-
-/// Its answer: whether that dialog is still the one open.
-pub(super) fn end_busy(n: u64, cx: &mut App) -> bool {
-    with(cx, |h, cx| { if h.busy == Some(n) { h.busy = None; cx.notify(); } h.dlg_n == n })
-}
-
-pub(super) fn open_node_dialog(window: &mut Window, cx: &mut App) {
-    let nets = home_nets(&data(cx));
-    let sel = nets.iter().position(|n| ss(n, "id") == "home").map(|i| i + 1).unwrap_or(0);
-    set_input(window, cx, |i| &i.n_name, "");
-    let fh = with(cx, |h, _| {
-        h.n_nets = std::iter::once("No network yet".to_string()).chain(nets.iter().map(|n| ss(n, "name"))).collect();
-        h.n_net_ids = std::iter::once(String::new()).chain(nets.iter().map(|n| ss(n, "id"))).collect();
-        h.n_net = sel;
-        set_dlg(h, Dlg::Node, "Add a node", "Make node");
-        h.inputs.as_ref().unwrap().n_name.clone()
-    });
-    fh.update(cx, |s, cx| s.focus(window, cx));
-}
-
-pub(super) fn open_key_dialog(k: Option<Value>, request: Option<String>, window: &mut Window, cx: &mut App) {
-    let edit = k.as_ref().filter(|k| !ss(k, "id").is_empty() && request.is_none()).map(|k| ss(k, "id"));
-    let k = k.unwrap_or_else(|| json!({ "kind": "software", "networks": ["server"], "slots": 8 }));
-    let kind_key = ss(&k, "kind");
-    let kind = KINDS.iter().position(|x| *x == kind_key);
-    let projects = session::get(cx).projects.clone();
-    let labels: Vec<String> = std::iter::once("\u{2014}".to_string()).chain(projects.iter().map(|p| { let n = ss(p, "name"); if n.is_empty() { ss(p, "alias") } else { n } })).collect();
-    let pids: Vec<String> = std::iter::once(String::new()).chain(projects.iter().map(|p| ss(p, "alias"))).collect();
-    let psel = pids.iter().position(|a| !a.is_empty() && *a == ss(&k, "project")).unwrap_or(0);
-    let d = data(cx);
-    let nets: Vec<String> = arr(&d, "networks").into_iter().map(|n| ss(n, "id")).collect();
-    let want: Vec<String> = arr(&k, "networks").into_iter().map(|x| x.as_str().unwrap_or("").to_string()).collect();
-    let slots = match k.get("slots") { Some(Value::Null) | None => "8".to_string(), Some(x) => x.to_string() };
-    let from = { let a: Vec<String> = arr(&k, "allowFrom").into_iter().map(|x| x.as_str().unwrap_or("").to_string()).collect(); if a.is_empty() { "homepool".to_string() } else { a.join(", ") } };
-    set_input(window, cx, |i| &i.k_name, &ss(&k, "name"));
-    set_input(window, cx, |i| &i.k_chat, &ss(&k, "chatId"));
-    set_input(window, cx, |i| &i.k_exp, &k.get("expiresAt").and_then(|x| x.as_f64()).map(rules::show_local).unwrap_or_default());
-    set_input(window, cx, |i| &i.k_cap, &format!("{}", rules::n(&k, "dailyCapMb") as i64));
-    set_input(window, cx, |i| &i.k_slots, &slots);
-    set_input(window, cx, |i| &i.k_from, &from);
-    let (title, ok) = if edit.is_some() { (format!("Change access \"{}\"", ss(&k, "name")), "Save") } else if request.is_some() { ("Approve with changes".to_string(), "Approve") } else { ("Give access".to_string(), "Give access") };
-    with(cx, |h, cx| {
-        h.k_kind = kind.unwrap_or(KINDS.len());
-        h.k_kind_other = if kind.is_some() { String::new() } else { match kind_key.as_str() { "" => "Other", "browser" => "PC browser", x => x }.to_string() };
-        h.k_kind_locked = edit.is_some() || kind.is_none();
-        h.k_projects = labels;
-        h.k_project_ids = pids;
-        h.k_project = psel;
-        h.k_project_locked = edit.is_some() || request.is_some();
-        h.k_nets_on = nets.iter().map(|n| want.contains(n)).collect();
-        h.k_net_ids = nets;
-        h.k_fb = t(&k, "fallbackToServer");
-        h.k_block = t(&k, "portBlock");
-        h.k_was = h.typed(cx);
-        h.k_errs = Default::default();
-        set_dlg(h, Dlg::Key { edit, request }, &title, ok);
+pub fn open(of: For, window: &mut Window, cx: &mut App) {
+    let Some(base) = store::read(cx, |s| match &of {
+        For::New => Some(json!({ "kind": "software", "networks": ["server"], "slots": 8 })),
+        For::Key(id) => s.one("keys", id).cloned(),
+        For::Request(id) => s.one("requests", id).map(|r| {
+            let mut b = json!({ "slots": 8 });
+            for k in ["kind", "name", "project", "chatId", "chatTitle", "networks"] { if let Some(v) = r.get(k).filter(|v| !v.is_null()) { b[k] = v.clone(); } }
+            if b["networks"].is_null() { b["networks"] = json!(["server"]); }
+            b
+        }),
+    }) else { return };
+    let (nets, projects) = store::read(cx, |s| (kit::arr(s.d(), "networks").into_iter().map(|x| (kit::s(x, "id"), kit::s(x, "name"))).collect(), s.projects.clone()));
+    let e = cx.new(|cx| Editor::new(of, base, nets, projects, window, cx));
+    if e.read(cx).shows_name() { let i = e.read(cx).at(In::Name).clone(); window.defer(cx, move |window, cx| i.update(cx, |i, cx| i.focus(window, cx))); }
+    store::upd(cx, |s| {
+        s.from_key = if let View::Key(id) = &s.view { Some(id.clone()) } else { None };
+        (s.view, s.edit) = (View::Edit, Some(e));
     });
 }
 
-/// readKey(): the access dialog as the server takes it, or what cannot be read
-/// in it. A key being changed has its kind and whose it is for good, so they
-/// are not sent (nor is what the dialog does not show): the server keeps what
-/// is left out, a browsing key's lists among it.
-pub(super) fn read_key(h: &Hp, cx: &App) -> Result<Value, TypedErrs> {
-    let Dlg::Key { edit, request } = &h.dlg else { return Ok(Value::Null) };
-    let edit = edit.is_some();
-    let kind = KINDS.get(h.k_kind).copied();
-    let software = kind == Some("software") && request.is_none();
-    let mut out = rules::read_typed(&h.typed(cx), edit.then_some(&h.k_was), now_ms(), software)?;
-    let mut set = |k: &str, v: Value| { out.insert(k.into(), v); };
-    set("networks", json!(h.k_net_ids.iter().zip(&h.k_nets_on).filter(|(_, on)| **on).map(|(id, _)| id.clone()).collect::<Vec<_>>()));
-    set("fallbackToServer", json!(h.k_fb));
-    let name = h.val(|i| &i.k_name, cx).trim().to_string();
-    if !name.is_empty() { set("name", json!(name)); }
-    if let Some(kind) = kind.filter(|_| !edit) {
-        set("kind", json!(kind));
-        set("project", json!(h.k_project_ids.get(h.k_project).cloned().unwrap_or_default()));
-        set("chatId", json!(h.val(|i| &i.k_chat, cx).trim()));
-    }
-    if kind == Some("software") {
-        set("portBlock", json!(h.k_block));
-        set("allowFrom", json!(h.val(|i| &i.k_from, cx).split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect::<Vec<_>>()));
-    }
-    Ok(Value::Object(out))
+/// The way back to what it was opened from, asked about first when something would be lost.
+pub fn leave(window: &mut Window, cx: &mut App) {
+    let Some(e) = store::read(cx, |s| s.edit.clone()) else { return };
+    let dirty = e.read(cx).dirty(cx);
+    w::leave_if(dirty, window, cx, w::act(|_, cx| close(cx)));
+}
+fn close(cx: &mut App) {
+    store::upd(cx, |s| { s.edit = None; s.view = s.from_key.take().map_or(View::List, View::Key); });
 }
 
-pub(super) fn dlg_ok(cx: &mut App) {
-    let e = handle(cx);
-    let dlg = e.read(cx).dlg.clone();
-    match dlg {
-        Dlg::Node => {
-            let (name, net) = { let h = e.read(cx); (h.val(|i| &i.n_name, cx).trim().to_string(), h.n_net_ids.get(h.n_net).cloned().unwrap_or_default()) };
-            if name.is_empty() { toast(cx, "Give the node a name", w::Toast::Error); return; }
-            let Some(n) = start_busy(cx) else { return };
-            act(cx, json!({ "action": "node-add", "name": name, "network": net }), "", move |r, cx| {
-                let mine = end_busy(n, cx);
-                let Some(r) = r else { return };
-                if mine { close_dlg(cx); }
-                // Its code is shown this once: after the dialog on show, if another is.
-                show_later(Later::Node(r["node"].clone(), format!("Node \"{name}\" is ready")), cx);
+impl Editor {
+    fn new(of: For, base: Value, nets: Vec<(String, String)>, projects: Vec<(String, String)>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let want = strs(&base, "networks");
+        let from = strs(&base, "allowFrom");
+        let slots = if base["slots"].is_null() { "8".into() } else { n(&base, "slots").to_string() };
+        let expires = base["expiresAt"].as_f64().map(rules::show_local).unwrap_or_default();
+        let first = [s(&base, "name"), s(&base, "chatId"), n(&base, "dailyCapMb").to_string(), slots, if from.is_empty() { "homepool".into() } else { from.join(", ") }];
+        let hints = ["e.g. insta-scraper", "the chat\u{2019}s id", "", "", "homepool, loopback, 172.21.0.0/16"];
+        let boxes: [Entity<w::InputState>; 5] = std::array::from_fn(|i| cx.new(|cx| w::InputState::new(window, cx).placeholder(hints[i]).default_value(first[i].clone())));
+        let subs = boxes.iter().enumerate().map(|(i, b)| cx.subscribe_in(b, window, move |e: &mut Self, _, ev: &w::InputEvent, window, cx| match ev {
+            w::InputEvent::Change => { match i { 0 => e.errs.name.clear(), 2 => e.errs.cap.clear(), 3 => e.errs.slots.clear(), _ => {} } cx.notify() }
+            w::InputEvent::PressEnter { .. } => e.answer(window, cx),
+            _ => {}
+        })).collect();
+        let (kind, project) = (s(&base, "kind"), s(&base, "project"));
+        let mut list: Vec<sheet::Choice> = std::iter::once((String::new(), "\u{2014}".to_string())).chain(projects.into_iter().map(|(a, n)| { let n = if n.is_empty() { a.clone() } else { n }; (a, n) })).collect();
+        if !project.is_empty() && !list.iter().any(|p| p.0 == project) { list.push((project.clone(), project.clone())); }
+        let stop = || cx.focus_handle().tab_index(0).tab_stop(true);
+        let mut e = Editor {
+            title: match &of { For::New => "Give access".into(), For::Key(_) => format!("Change {}", rules::name_of(&base)), For::Request(_) => "Approve with changes".into() },
+            nets: nets.into_iter().map(|(id, name)| { let on = want.contains(&id); (id, name, on) }).collect(),
+            fb: t(&base, "fallbackToServer"), block: t(&base, "portBlock"), quick: expires.is_empty().then_some(3), expires, projects: list, kind, project, boxes,
+            kind_at: stop(), project_at: stop(), was: Typed::default(), first: String::new(), errs: TypedErrs::default(), no_net: false, alert: String::new(), busy: false,
+            scroll: ScrollHandle::new(), _subs: subs, of, base,
+        };
+        e.was = e.typed(cx);
+        e.first = e.sig(cx);
+        e
+    }
+    fn at(&self, b: In) -> &Entity<w::InputState> { &self.boxes[b as usize] }
+    fn val(&self, b: In, cx: &App) -> String { self.at(b).read(cx).value().to_string() }
+    fn typed(&self, cx: &App) -> Typed { Typed { expires: self.expires.clone(), cap: self.val(In::Cap, cx), slots: self.val(In::Slots, cx), name: self.val(In::Name, cx) } }
+    /// Everything it holds, to tell whether something was changed.
+    fn sig(&self, cx: &App) -> String {
+        let on: Vec<&str> = self.nets.iter().filter(|n| n.2).map(|n| n.0.as_str()).collect();
+        json!([self.kind, self.project, on, self.fb, self.block, self.expires, self.boxes.iter().map(|b| b.read(cx).value().to_string()).collect::<Vec<_>>()]).to_string()
+    }
+    pub fn dirty(&self, cx: &App) -> bool { !self.busy && self.sig(cx) != self.first }
+    /// What it is for was settled when the key was made, or asked for.
+    fn locked(&self) -> bool { self.of != For::New }
+    fn software(&self) -> bool { self.kind == "software" }
+    /// A project's or a chat's key is named by whose it is; any other (the PC browser's too) by hand.
+    fn shows_name(&self) -> bool { !matches!(self.kind.as_str(), "project" | "chat") }
+
+    /// The key as the server takes it, or what cannot be read in it. One that
+    /// is changed has its kind and whose it is for good, so they are not sent
+    /// (nor is what the page does not show): the server keeps what is left
+    /// out, a browsing key's lists among it.
+    fn key(&self, cx: &App) -> Result<Value, TypedErrs> {
+        let edit = matches!(self.of, For::Key(_));
+        let named = self.software() && !matches!(self.of, For::Request(_));
+        let mut out = rules::read_typed(&self.typed(cx), edit.then_some(&self.was), rules::now_ms() as f64, named)?;
+        let mut set = |k: &str, v: Value| { out.insert(k.into(), v); };
+        set("networks", json!(self.nets.iter().filter(|n| n.2).map(|n| &n.0).collect::<Vec<_>>()));
+        set("fallbackToServer", json!(self.fb));
+        let name = self.val(In::Name, cx).trim().to_string();
+        if !name.is_empty() { set("name", json!(name)); }
+        if !edit {
+            set("kind", json!(self.kind));
+            set("project", json!(self.project));
+            set("chatId", json!(self.val(In::Chat, cx).trim()));
+        }
+        if self.software() {
+            set("portBlock", json!(self.block));
+            set("allowFrom", json!(self.val(In::From, cx).split(',').map(str::trim).filter(|s| !s.is_empty()).collect::<Vec<_>>()));
+        }
+        Ok(Value::Object(out))
+    }
+
+    fn answer(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        if self.busy { return; }
+        self.no_net = !self.nets.iter().any(|n| n.2);
+        let read = self.key(cx);
+        self.errs = read.as_ref().err().cloned().unwrap_or_default();
+        cx.notify();
+        let (Ok(key), false) = (read, self.no_net) else { return };
+        (self.busy, self.alert) = (true, String::new());
+        let (payload, words) = match &self.of {
+            For::New => (json!({ "action": "key-add", "key": key }), "Access given"),
+            For::Key(id) => (json!({ "action": "key-update", "id": id, "key": key }), "Saved"),
+            For::Request(id) => (json!({ "action": "request-decide", "id": id, "approve": true, "changes": key }), "Approved"),
+        };
+        let (me, new, name) = (cx.entity(), self.of == For::New, s(&key, "name"));
+        cx.defer(move |cx| store::send(payload, cx, move |r, cx| {
+            // An answer for a page that was left (and maybe another opened) changes nothing on screen.
+            let mine = store::read(cx, |s| s.edit.as_ref() == Some(&me));
+            let v = match r {
+                Err(e) if mine => return me.update(cx, |x, cx| { (x.busy, x.alert) = (false, e); cx.notify(); }),
+                Err(e) => return kit::err(cx, &e),
+                Ok(v) => v,
+            };
+            if mine { close(cx); if new { store::set_tab(rules::Tab::Access, cx); } }
+            store::said(&v, words, cx);
+            // The secret is shown this once, also when its page was left meanwhile.
+            if new { once::secret(&v, &[name, s(&v["key"], "name"), "Access".into()].into_iter().find(|n| !n.is_empty()).unwrap(), cx); }
+        }));
+    }
+
+    fn set_quick(&mut self, i: usize, cx: &mut Context<Self>) {
+        let days = QUICK[i].0;
+        self.expires = if days == 0 { String::new() } else { rules::show_local((rules::now_ms() + days * DAY) as f64) };
+        self.quick = Some(i);
+        self.errs.expires.clear();
+        cx.notify();
+    }
+    fn set_when(&mut self, v: String, cx: &mut Context<Self>) {
+        self.quick = v.is_empty().then_some(3);
+        self.expires = v;
+        self.errs.expires.clear();
+        cx.notify();
+    }
+    fn set_net(&mut self, i: usize, on: bool, cx: &mut Context<Self>) { if let Some(n) = self.nets.get_mut(i) { n.2 = on; } if on { self.no_net = false; } cx.notify(); }
+
+    fn card(&self, window: &Window, cx: &mut Context<Self>) -> w::list_card::ListCard {
+        let me = cx.weak_entity();
+        let put = |f: fn(&mut Self, String)| { let me = me.clone(); move |v: &str, _: &mut Window, cx: &mut App| { let v = v.to_string(); let _ = me.update(cx, |e, cx| { f(e, v); cx.notify(); }); } };
+        let off = self.busy;
+        let word = |k: &str| rules::kind_word(k);
+        let kinds: Vec<sheet::Choice> = KINDS.iter().map(|k| (k.0.to_string(), k.1.to_string())).collect();
+        let mut card = w::list_card().row(if self.locked() { w::set_row("hp-e-kind", "For").value(word(&self.kind)).desc("Fixed once made") } else {
+            w::set_row("hp-e-kind", "For").desc("Software: a scraper, script or container, with a login of its own. Project: every chat of a project. Chat: one chat.")
+                .field(sheet::select("hp-e-kind-pick", "For", &kinds, &self.kind, off, &self.kind_at, put(|e, v| e.kind = v), window))
+        });
+        if self.shows_name() { card = card.row(w::set_row("hp-e-name", "Name").stack().error(self.errs.name.clone()).control(w::invalid(w::input(self.at(In::Name)).disabled(off), !self.errs.name.is_empty()))); }
+        else {
+            let named = self.projects.iter().find(|p| p.0 == self.project).map_or("\u{2014}", |p| &p.1).to_string();
+            card = card.row(if self.locked() { w::set_row("hp-e-project", "Project").value(named) } else {
+                w::set_row("hp-e-project", "Project").field(sheet::select("hp-e-project-pick", "Project", &self.projects, &self.project, off, &self.project_at, put(|e, v| e.project = v), window))
             });
         }
-        Dlg::Key { edit, request } => {
-            let read = read_key(e.read(cx), cx);
-            let typed = e.read(cx).typed(cx);
-            let key = match read {
-                Ok(k) => k,
-                Err(errs) => { with(cx, |h, _| h.k_errs = (typed, errs)); return; }
-            };
-            if arr(&key, "networks").is_empty() { toast(cx, "Pick at least one network", w::Toast::Error); return; }
-            let Some(n) = start_busy(cx) else { return };
-            let close = move |r: Option<Value>, cx: &mut App| { if end_busy(n, cx) && r.is_some() { close_dlg(cx); } };
-            if let Some(req) = request {
-                act(cx, json!({ "action": "request-decide", "id": req, "approve": true, "changes": key }), "Approved", close);
-            } else if let Some(id) = edit {
-                act(cx, json!({ "action": "key-update", "id": id, "key": key }), "Saved", close);
-            } else {
-                let name = { let n = ss(&key, "name"); if n.is_empty() { "Access".to_string() } else { n } };
-                act(cx, json!({ "action": "key-add", "key": key }), "", move |r, cx| {
-                    let mine = end_busy(n, cx);
-                    let Some(r) = r else { return };
-                    if mine { close_dlg(cx); }
-                    // The secret is shown this once: after the dialog on show, if another is.
-                    if !ss(&r, "secret").is_empty() { show_later(Later::Secret(r, name), cx); }
-                });
-            }
+        if self.kind == "chat" {
+            card = card.row(if self.locked() { w::set_row("hp-e-chat", "Chat").value(hp::chat_name(&self.base, true)) } else {
+                w::set_row("hp-e-chat", "Chat id").stack().desc("Easier: let the chat ask with homepool_request, then approve it.").control(w::input(self.at(In::Chat)).disabled(off).font_family(T::MONO_DS))
+            });
         }
-        _ => close_dlg(cx),
+        let checks = div().flex().flex_wrap().gap_x(T::S_4).gap_y(T::S_2).children(self.nets.iter().enumerate().map(|(i, (_, name, on))| w::check(("hp-e-net", i), name.clone(), *on, cx.listener(move |e, on: &bool, _, cx| e.set_net(i, *on, cx)))));
+        card = card.row(w::set_row("hp-e-nets", "Networks it may use").stack().error(if self.no_net { "Pick at least one network" } else { "" }).control(checks)
+                .desc("With more than one, its slots spread over all of them and each slot stays on one exit, as the standalone homepool does. A login can pin one with user@network."))
+            .row(w::set_row("hp-e-fb", "Fall back to the server").desc("When none of its networks is up. Off: with no exit up, connections are refused rather than quietly leaving from the server.")
+                .control(w::switch("hp-e-fb-on", self.fb, cx.listener(|e, on: &bool, _, cx| { e.fb = *on; cx.notify(); }))));
+        let when = { let me = me.clone(); w::when("hp-e-when", w::WhenKind::DateTime, &self.expires, w::WhenOpts { optional: true, ..Default::default() }, move |v, _, cx| { let _ = me.update(cx, |e, cx| e.set_when(v, cx)); }).full() };
+        let quick = w::segmented("hp-e-quick", &QUICK.map(|q| q.1), self.quick.unwrap_or(usize::MAX), cx.listener(|e, i: &usize, _, cx| e.set_quick(*i, cx)));
+        card = card.row(w::set_row("hp-e-exp", "Expires").stack().error(self.errs.expires.clone()).desc(if t(&self.base, "expiresAt") { "" } else { "Never: until you revoke it." })
+                .control(div().flex().flex_wrap().items_center().gap(T::S_2).w_full().child(div().flex_none().child(quick)).child(div().flex_1().flex_basis(sizes::WHEN_MIN_W).min_w_0().child(when))))
+            .row(w::set_row("hp-e-cap", "Data cap per day").desc("0: no cap").error(self.errs.cap.clone())
+                .field(w::invalid(w::input(self.at(In::Cap)).disabled(off).suffix(div().text_size(T::TX_META).text_color(T::t3()).child("MB a day")), !self.errs.cap.is_empty())))
+            .row(w::set_row("hp-e-slots", "Slots").desc("Identities that should each keep one exit (one per account), from 0 to 32").error(self.errs.slots.clone())
+                .field(w::invalid(w::input(self.at(In::Slots)).disabled(off), !self.errs.slots.is_empty())));
+        if self.software() {
+            card = card.row(w::set_row("hp-e-block", "Port block").desc("For software that cannot send a proxy login (Chromium with SOCKS): ports of its own, with no login.")
+                .control(w::switch("hp-e-block-on", self.block, cx.listener(|e, on: &bool, _, cx| { e.block = *on; cx.notify(); }))));
+            if self.block { card = card.row(w::set_row("hp-e-from", "Who may use the ports").stack().desc("Docker network names, loopback, or address ranges. Nothing else can.").control(w::input(self.at(In::From)).disabled(off).font_family(T::MONO_DS))); }
+        }
+        card
+    }
+
+    fn ok(&self) -> (&'static str, Option<IconName>) { match self.of { For::New => ("Give access", Some(IconName::Key)), For::Key(_) => ("Save", None), For::Request(_) => ("Approve", Some(IconName::Check)) } }
+
+    // ─── For the driver ───
+
+    pub fn props(&self, cx: &App) -> Value {
+        json!({
+            "title": self.title, "ok": self.ok().0, "kind": self.kind, "locked": self.locked(), "project": self.project, "nets": self.nets.iter().map(|n| json!([n.1, n.2])).collect::<Vec<_>>(),
+            "name": self.val(In::Name, cx), "chat": self.val(In::Chat, cx), "cap": self.val(In::Cap, cx), "slots": self.val(In::Slots, cx), "from": self.val(In::From, cx),
+            "fb": self.fb, "block": self.block, "expires": self.expires, "quick": self.quick.map(|q| QUICK[q].1), "busy": self.busy, "alert": self.alert, "dirty": self.dirty(cx),
+            "errs": { "name": self.errs.name, "cap": self.errs.cap, "slots": self.errs.slots, "expires": self.errs.expires, "nets": if self.no_net { "Pick at least one network" } else { "" } },
+        })
+    }
+    pub fn drive(&mut self, what: &str, v: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let mut put = |b: In, cx: &mut Context<Self>| { let v = v.to_string(); self.at(b).clone().update(cx, |i, cx| i.set_value(v, window, cx)); };
+        match what {
+            "name" => { put(In::Name, cx); self.errs.name.clear() }
+            "chat" => put(In::Chat, cx),
+            "cap" => { put(In::Cap, cx); self.errs.cap.clear() }
+            "slots" => { put(In::Slots, cx); self.errs.slots.clear() }
+            "from" => put(In::From, cx),
+            "kind" if !self.locked() => self.kind = v.into(),
+            "project" if !self.locked() => self.project = v.into(),
+            "nets" => { let want: Vec<&str> = v.split(',').collect(); for n in &mut self.nets { n.2 = want.contains(&n.0.as_str()); } self.no_net = false; }
+            "fb" => self.fb = v == "true",
+            "block" => self.block = v == "true",
+            "expires" => self.set_when(v.into(), cx),
+            "quick" => if let Some(i) = QUICK.iter().position(|q| q.1 == v) { self.set_quick(i, cx) },
+            "ok" => self.answer(window, cx),
+            _ => {}
+        }
+        cx.notify();
     }
 }
 
-pub(super) fn field_err(d: Div, err: &str) -> Div {
-    d.when(!err.is_empty(), |d| d.child(div().text_size(T::TEXT_12).text_color(T::red()).child(err.to_string())))
-}
-
-/// A field: its label over the control (and a hint under it).
-pub(super) fn field(label: &str, control: impl IntoElement, hint: &str) -> Div {
-    div().flex().flex_col().gap(T::SP_4).child(w::field_label(label.to_string())).child(control).when(!hint.is_empty(), |d| d.child(meta(hint.to_string())))
-}
-
-impl Hp {
-    pub(super) fn dialog_body(&self, cx: &App) -> Vec<AnyElement> {
-        let Some(i) = &self.inputs else { return vec![] };
-        let mut out: Vec<AnyElement> = vec![];
-        match &self.dlg {
-            Dlg::Node => {
-                out.push(field("NAME", w::input(&i.n_name), "").into_any_element());
-                let nets = interned(&self.n_nets);
-                out.push(field("NETWORK", div().flex().child(w::dropdown("hp-n-net", &nets, self.n_net, false, |i, _, cx| with(cx, |h, _| h.n_net = i))),
-                    "A friend\u{2019}s line is a network of its own: make one first if it does not exist (Network button).").into_any_element());
-            }
-            Dlg::Key { .. } => {
-                let errs = self.errs(cx);
-                let mut kinds = vec!["Software", "Project", "Chat"];
-                if !self.k_kind_other.is_empty() { kinds.push(intern(&self.k_kind_other)); }
-                out.push(field("FOR", div().flex().child(w::dropdown("hp-k-kind", &kinds, self.k_kind, self.k_kind_locked, |i, _, cx| with(cx, |h, _| h.k_kind = i))),
-                    "Software: a scraper, script or container, with a login of its own. Project: every chat of a project. Chat: one chat.").into_any_element());
-                if self.k_kind == 0 || self.k_kind >= KINDS.len() { out.push(field_err(field("NAME", w::input(&i.k_name), ""), &errs.name).into_any_element()); }
-                if self.k_kind == 1 || self.k_kind == 2 {
-                    let projects = interned(&self.k_projects);
-                    out.push(field("PROJECT", div().flex().child(w::dropdown("hp-k-project", &projects, self.k_project, self.k_project_locked, |i, _, cx| with(cx, |h, _| h.k_project = i))), "").into_any_element());
-                }
-                if self.k_kind == 2 { out.push(field("CHAT ID", w::input(&i.k_chat).disabled(self.k_project_locked), "Easier: let the chat ask with homepool_request, then approve it.").into_any_element()); }
-                let d = self.data.clone().unwrap_or_default();
-                let checks = div().flex().flex_wrap().gap(T::SP_12).children(self.k_net_ids.iter().zip(&self.k_nets_on).enumerate().map(|(n, (id, on))| {
-                    w::check(eid("k-net", id), rules::net_name(&d, id), *on, move |on, _, cx| { let on = *on; with(cx, |h, _| if let Some(x) = h.k_nets_on.get_mut(n) { *x = on; }) })
-                }));
-                out.push(field("NETWORKS IT MAY USE", checks, "With more than one, its slots spread over all of them and each slot stays on one exit, as the standalone homepool does. A login can pin one with user@network.").into_any_element());
-                out.push(div().flex().flex_col().gap(T::SP_4)
-                    .child(w::check("hp-k-fb", "Fall back to the server when none of them is up", self.k_fb, |on, _, cx| { let on = *on; with(cx, |h, _| h.k_fb = on) }))
-                    .child(meta("Off: with no exit up, connections are refused rather than quietly leaving from the server.")).into_any_element());
-                out.push(field_err(field("EXPIRES", w::input(&i.k_exp), "Empty: until you revoke it."), &errs.expires).into_any_element());
-                out.push(div().flex().gap(T::SP_12)
-                    .child(field_err(field("DATA CAP PER DAY (MB, 0 = NONE)", w::input(&i.k_cap), ""), &errs.cap).flex_1().min_w_0())
-                    .child(field_err(field("SLOTS", w::input(&i.k_slots), ""), &errs.slots).flex_1().min_w_0()).into_any_element());
-                out.push(meta("Slots: identities that should each keep one exit (one per account).").into_any_element());
-                if self.k_kind == 0 {
-                    out.push(div().flex().flex_col().gap(T::SP_6)
-                        .child(w::check("hp-k-block", "Port block, for software that cannot send a proxy login (Chromium with SOCKS)", self.k_block, |on, _, cx| { let on = *on; with(cx, |h, _| h.k_block = on) }))
-                        .child(w::input(&i.k_from))
-                        .child(meta("Who may use the ports: Docker network names, loopback, or address ranges. Nothing else can.")).into_any_element());
-                }
-            }
-            Dlg::Show => {
-                if !self.show_warn.is_empty() { out.push(use_el("warn".into(), &use_line("", "warn", &self.show_warn)).into_any_element()); }
-                if let Some((runs, n)) = self.qr.clone() {
-                    out.push(div().flex().child(div().size(T::HOMEPOOL_QR).p(T::SP_8).rounded(T::R_FIELD).bg(T::white())
-                        .child(canvas(|_, _, _| (), move |b, _, window, _| {
-                            let m = b.size.width / n;
-                            for (x, y, w) in &runs {
-                                window.paint_quad(fill(Bounds::new(point(b.origin.x + m * *x, b.origin.y + m * *y), size(m * *w, m)), T::bg()));
-                            }
-                        }).size_full())).into_any_element());
-                }
-                out.push(div().flex().flex_col().gap(T::SP_10).children(self.show_items.iter().enumerate().map(|(n, u)| use_el(format!("show-{n}"), u))).into_any_element());
-                if !self.show_warn2.is_empty() { out.push(use_el("warn2".into(), &use_line("", "warn", &self.show_warn2)).into_any_element()); }
-            }
-            Dlg::None => {}
-        }
-        out
-    }
-
-    pub(super) fn dialog(&self, window: &Window, cx: &App) -> AnyElement {
-        let mut acts = div().flex().justify_end().gap(T::SP_8).pt(T::SP_12).px(T::SP_8).pb(T::SP_4);
-        if self.dlg_label.is_empty() {
-            acts = acts.child(w::primary("hp-dlg-done", "Done").on_click(|_, _, cx| close_dlg(cx)));
-        } else {
-            acts = acts.child(w::button("hp-dlg-cancel", "Cancel").on_click(|_, _, cx| close_dlg(cx)))
-                .child(w::disabled(w::primary("hp-dlg-ok", self.dlg_label.clone()), self.busy == Some(self.dlg_n)).on_click(|_, _, cx| dlg_ok(cx)));
-        }
-        let children = vec![
-            // .hp-dlg h3: the title alone (no ×: Cancel / Done, Esc and the scrim close it).
-            div().px(T::SP_8).pt(T::SP_8).pb(T::SP_10).text_size(T::TEXT_16).font_weight(T::W_BOLD).text_color(T::text()).child(self.dlg_title.clone()).into_any_element(),
-            div().flex().flex_col().gap(T::SP_12).px(T::SP_8).children(self.dialog_body(cx)).into_any_element(),
-            acts.into_any_element(),
-        ];
-        let m = w::Modal {
-            id: "hp-dlg", width: T::HOMEPOOL_DLG_W, focus: self.focus.clone(), scroll: self.scroll.clone(),
-            on_close: Rc::new(|_, cx| close_dlg(cx)),
-            on_key: Rc::new(|e, _, cx| if e.keystroke.key == "escape" { close_dlg(cx) }),
-        };
-        w::overlay_modal(m, window, children).into_any_element()
+impl Render for Editor {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crundi_core::driver::rendered("homepool-editor");
+        let from = if matches!(self.of, For::Request(_)) { "Requests" } else { "Access" };
+        let bar = w::page_bar().child(div().min_w_0().child(w::crumbs("hp-here", None, vec![w::crumb(from, leave), w::crumb_here(self.title.clone())]))).child(w::bar_space());
+        let (ok, icon) = self.ok();
+        let ok = if self.busy { w::busy("hp-e-ok", ok, w::Kind::Primary, w::Ctl::Normal) } else { w::primary("hp-e-ok", ok).when_some(icon, |b, i| b.icon(gpui_component::Icon::new(i))).on_click(cx.listener(|e, _, window, cx| e.answer(window, cx))) };
+        // (The page is given how it stands: the dirty question is asked where it is left.)
+        w::view_page("hp-edit").form().bar(bar).scroll(&self.scroll).alone(!self.shows_name()).back(leave)
+            .section(div().flex().flex_col().gap(T::S_3).min_w_0().child(self.card(window, cx)).when(!self.alert.is_empty(), |d| d.child(w::notice("hp-e-said", w::Tone::Bad, self.alert.clone()))))
+            .foot(w::button("hp-e-no", "Cancel").on_click(|_, window, cx| leave(window, cx))).foot(ok)
     }
 }

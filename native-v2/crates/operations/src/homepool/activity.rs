@@ -1,15 +1,19 @@
-//! The activity log.
+//! Activity: the answered requests, and every change in a log that is read
+//! and searched, not a list of cards.
 
-use super::*;
+use super::{networks as net, rules, store::Store};
+use crundi_theme::T;
+use crundi_widgets as w;
+use gpui::*;
 
-pub(super) fn activity(m: &Model) -> Vec<AnyElement> {
-    let mut d = div().flex().flex_col().flex_none().gap(T::SP_4).p(T::SP_12).rounded(T::R_FIELD).border_1().border_color(T::border()).bg(T::bg_secondary());
-    if m.log.is_empty() { d = d.child(meta("Nothing yet.")); }
-    for e in &m.log {
-        d = d.child(div().flex().gap(T::SP_8).font_family(T::MONO).text_size(T::TEXT_12)
-            .child(div().flex_none().text_color(T::text_muted()).child(e.at.clone()))
-            .child(div().flex_none().text_color(T::text()).child(e.what.clone()))
-            .when(!e.subj.is_empty(), |d| d.child(div().flex_1().min_w_0().truncate().font_weight(T::W_BOLD).text_color(T::text()).child(e.subj.clone()))));
+pub fn view(st: &Store, log: &Entity<w::LogView>, n: usize) -> Vec<AnyElement> {
+    let proj = |a: &str| st.project_name(a);
+    let mut out: Vec<AnyElement> = vec![];
+    let done = rules::answered(st.d(), &proj, st.now);
+    if !done.is_empty() {
+        out.push(div().child(w::sect("hp-answered", "Requests").n(done.len())).children(done.into_iter().map(|(id, dot, title, sub, said)| w::lrow(ElementId::Name(format!("hp-ans-{id}").into()), title).dot(dot, false).sub(sub).rt(said, ""))).into_any_element());
     }
-    vec![d.into_any_element()]
+    let sect = w::sect("hp-changes", "Changes");
+    out.push(div().child(if n > 0 { sect.n(n) } else { sect }).child(div().mt(T::S_1).child(if n > 0 { w::output_box(log).into_any_element() } else { net::para("Nothing yet. Every grant and every change is written here.").into_any_element() })).into_any_element());
+    out
 }
