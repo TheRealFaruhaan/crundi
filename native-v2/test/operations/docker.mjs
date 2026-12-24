@@ -72,7 +72,7 @@ export async function run(T, t) {
     const mine = (s) => Object.fromEntries(Object.entries(s.renders || {}).filter(([k]) => k.startsWith('docker') || k === 'ops-row'));
     let more = [];
     for (let i = 0; i < 3; i++) {
-      await t.sleep(i ? 5000 : 3500); // (one more poll takes in what turned)
+      await t.sleep(6500); // (a poll, each 5 s at most, takes in what turned)
       const age = ages(), a = mine(await T.state());
       await t.sleep(3000);
       const b = mine(await T.state());
