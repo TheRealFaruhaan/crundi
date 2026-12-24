@@ -198,6 +198,7 @@ impl PageView for View {
     fn view(&self) -> AnyView { self.0.clone().into() }
     // Each time it is opened: the server tells nobody that the PIN changed.
     fn opened(&self, cx: &mut App) { load(&self.0, cx); }
+    fn stale(&self, cx: &mut App) { self.0.update(cx, |p, _| p.hold.old()); }
     fn dirty(&self, _: &App) -> bool { false }
     fn save(&self, _: &mut Window, _: &mut App) {}
     fn act(&self, name: &str, args: &[String], window: &mut Window, cx: &mut App) -> bool {
@@ -213,7 +214,7 @@ impl PageView for View {
         let p = self.0.read(cx);
         let kid = frame::know(cx, |k| k.kid["on"] == true);
         let (on, minutes, mode) = p.auto();
-        json!({ "hold": p.hold.state(), "set": p.set, "kid": kid, "lock": p.lock.is_object().then(|| lock_line(p.set, &p.lock)), "locked": p.lock["on"] == true, "mode": p.lock["mode"], "since": p.lock["since"],
+        json!({ "state": p.hold.word(), "hold": p.hold.state(), "set": p.set, "kid": kid, "lock": p.lock.is_object().then(|| lock_line(p.set, &p.lock)), "locked": p.lock["on"] == true, "mode": p.lock["mode"], "since": p.lock["since"],
             "auto": { "on": p.hold.on("auto", on), "minutes": p.hold.text("after", &kit::num(minutes)), "mode": p.hold.text("as", mode), "off": !p.set }, "form": sheet::state(cx) })
     }
 }

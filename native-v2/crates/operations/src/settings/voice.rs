@@ -64,11 +64,6 @@ pub struct Voice {
     _subs: Vec<Subscription>,
 }
 
-thread_local! { static PAGE: std::cell::RefCell<WeakEntity<Voice>> = std::cell::RefCell::new(WeakEntity::new_invalid()); }
-
-/// What another area draws here (`voice-device`) is not as it was.
-pub fn heard(cx: &mut App) { let _ = PAGE.with(|p| p.borrow().clone()).update(cx, |_, cx| cx.notify()); }
-
 impl Voice {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut subs = vec![];
@@ -355,7 +350,6 @@ impl Render for Voice {
 
 pub fn make(window: &mut Window, cx: &mut App) -> Box<dyn PageView> {
     let e = cx.new(|cx| Voice::new(window, cx));
-    PAGE.with(|p| *p.borrow_mut() = e.downgrade());
     Box::new(View(e))
 }
 
@@ -370,6 +364,7 @@ impl View {
 }
 
 impl PageView for View {
+    fn stale(&self, cx: &mut App) { self.0.update(cx, |p, _| p.hold.old()); }
     fn view(&self) -> AnyView { self.0.clone().into() }
     fn opened(&self, cx: &mut App) { if self.0.read(cx).hold.stale() && !self.0.read(cx).dirty(cx) { load(&self.0, cx); } }
     fn dirty(&self, cx: &App) -> bool { self.0.read(cx).dirty(cx) }
@@ -425,7 +420,7 @@ impl PageView for View {
         let v = &p.set;
         let text = |k: &str| p.hold.text(k, &if v[k].is_number() { kit::num(n(v, k)) } else { s(v, k) });
         let (away, allow) = p.away();
-        json!({ "hold": p.hold.state(), "brain": text("brain"), "model": text("model"), "effort": text("effort"), "speechRate": text("speechRate"), "volume": text("volume"), "pauseMs": text("pauseMs"), "cliIdleMinutes": text("cliIdleMinutes"), "screenCloseSeconds": text("screenCloseSeconds"),
+        json!({ "state": p.hold.word(), "hold": p.hold.state(), "brain": text("brain"), "model": text("model"), "effort": text("effort"), "speechRate": text("speechRate"), "volume": text("volume"), "pauseMs": text("pauseMs"), "cliIdleMinutes": text("cliIdleMinutes"), "screenCloseSeconds": text("screenCloseSeconds"),
             "voice": p.voices.named(&s(v, "ttsVoice")), "voices": p.voices.state(), "stats": p.stats.len(),
             "admin": p.hold.on("adminMode", t(v, "adminMode")), "away": away, "allow": allow,
             "limits": p.typed(cx), "wrong": p.wrong, "reached": spend::reached(v), "keys": KEYS.map(|k| t(v, k.1)), "typed": (0..3).map(|i| !p.key(i, cx).is_empty()).collect::<Vec<_>>(), "dirty": p.dirty(cx),

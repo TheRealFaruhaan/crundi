@@ -10,7 +10,7 @@
   "Copy": "copy", "CornerDownLeft": "corner-down-left", "Crown": "crown", "Download": "download",
   "Ellipsis": "more", "EllipsisVertical": "more", "ExternalLink": "external-link", "Eye": "eye", "EyeOff": "eye-off",
   "Factory": "factory", "File": "file", "Files": "pages", "FileText": "file-text", "Film": "film", "Flag": "flag",
-  "Folder": "folder", "Funnel": "filter", "GitBranch": "git-branch", "GitCompare": "git-compare", "GitMerge": "git-merge",
+  "Folder": "folder", "ListTree": "tree", "Dock": "dock", "Funnel": "filter", "GitBranch": "git-branch", "GitCompare": "git-compare", "GitMerge": "git-merge",
   "Globe": "globe", "Grid2x2": "grid", "GripVertical": "grip", "HardDrive": "hard-drive", "Hexagon": null,
   "House": "homepool", "Image": "image", "Images": "images", "Info": "info", "Kanban": "kanban", "Key": "key", "Keyboard": "keyboard",
   "Layers": "layers", "LayoutDashboard": "layout", "LayoutGrid": "grid", "LayoutPanelLeft": "split-right",

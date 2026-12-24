@@ -59,7 +59,7 @@ export async function setup(ctx) {
 export async function run(T, t, ctx) {
   const D = T.D;
   const U = (p) => D(p).updater || {};
-  const st = (p) => p.areas.ops.settings.desktop;
+  const st = (p) => p.areas.ops.settings.pages?.device || {};
   const tray = (p) => (D(p).tray?.menu || []).find((m) => m.id === 'update') || {};
   let p = await T.state();
   t.check('updates: on by default, production, this build 8.0.0, the client\'s Linux feed', U(p).enabled === true && U(p).channel === 'production' && U(p).current === '8.0.0' && U(p).feed === 'client-linux.yml', U(p));
@@ -72,7 +72,8 @@ export async function run(T, t, ctx) {
   t.check('updates: …the next check a day away', U(p).nextCheckMs > 23 * 3600e3, U(p).nextCheckMs);
   await T.snap('electron', 'update-available-prompt');
   await T.key('Escape');
-  p = await T.until('updates: Esc is Later: closed, the update offered in Settings', (p) => !p.dialog && st(p).status === 'Update available — v9.0.0' && st(p).dot === true);
+  await T.ops('settings-open', 'device');
+  p = await T.until('updates: Esc is Later: closed, the update offered in Settings', (p) => !p.dialog && st(p).words === '9.0.0 is available' && p.areas.ops.settings.list.find((r) => r.id === 'device').news === '9.0.0 of the app is available');
   await T.act('update-check');
   await t.sleep(2500);
   p = await T.state();
@@ -80,7 +81,7 @@ export async function run(T, t, ctx) {
 
   // Dev: the newest release of either kind with the feed file (not the draft, not one without it).
   await T.ops('settings-do', 'upd-set-channel', '1');
-  await T.until('updates: Dev asks first', (p) => /the desktop app/.test(p.dialog?.message || ''));
+  await T.until('updates: Dev asks first', (p) => p.dialog?.title === 'Switch the PC app to dev releases?');
   // Nothing drawn while the question waits, nor once it is cancelled (round 6 saw
   // the workbench redraw ~500 times in 15 s after a cancelled switch; P1, round 7).
   const still = async (what) => {
@@ -97,7 +98,7 @@ export async function run(T, t, ctx) {
   p = await T.until('updates: Enter is Cancel: closed, still production', (p) => !p.dialog && U(p).channel === 'production');
   await still('updates: …and nothing is drawn after it, for 3 s');
   await T.ops('settings-do', 'upd-set-channel', '1');
-  await T.until('updates: Dev asks again', (p) => /the desktop app/.test(p.dialog?.message || ''));
+  await T.until('updates: Dev asks again', (p) => p.dialog?.title === 'Switch the PC app to dev releases?');
   // A question's Enter presses the button the keys are on, Cancel at first (CrundiDS.ask): → to the action, then Enter.
   await T.key('Right');
   await T.key('Enter');
@@ -109,7 +110,7 @@ export async function run(T, t, ctx) {
   t.check('updates: …its buttons, Not now the default', JSON.stringify(p.dialog?.buttons) === JSON.stringify(['Restart & Install', 'Not now']) && p.dialog.ok === 'Not now', p.dialog);
   const file = U(p).file || '';
   t.check('updates: the .deb downloaded whole, its sha512 as the feed says', file.endsWith(deb('9.1.0-dev.2')) && existsSync(file) && sha(readFileSync(file)) === sha(PAYLOAD['9.1.0-dev.2']), file);
-  t.check('updates: Settings says it is ready; the tray "Restart to Install Update"', st(p).status === 'Dev build available — v9.1.0-dev.2 (ready)' && st(p).downloaded === true && tray(p).label === 'Restart to Install Update', [st(p), tray(p)]);
+  t.check('updates: Settings says it is ready; the tray "Restart to Install Update"', st(p).words === 'Dev build 9.1.0-dev.2 is ready to install' && st(p).downloaded === true && tray(p).label === 'Restart to Install Update', [st(p), tray(p)]);
   await T.snap('electron', 'update-ready-prompt');
   await T.key('Enter');
   p = await T.until('updates: Enter is Not now', (p) => !p.dialog);
@@ -133,6 +134,7 @@ export async function runInstall(T, t, ctx) {
   t.check('updates: …after sudo -n true was refused', readFileSync(join(ctx.bin, 'sudo.log'), 'utf8').startsWith('-n true'));
   await T.snap('electron', 'update-no-password-prompt');
   await T.key('Escape');
+  await T.ops('settings-open', 'device');
   p = await T.until('updates: Keep waiting; the prompt closed (126): "The update was not installed."', (p) => p.dialog?.title === 'The update was not installed.', 15000);
   await T.key('Enter');
   await T.until('updates: …OK, and the app carries on', (p) => !p.dialog && !T.exited);

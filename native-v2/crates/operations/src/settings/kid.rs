@@ -230,6 +230,7 @@ struct View(Entity<Kid>);
 impl PageView for View {
     fn view(&self) -> AnyView { self.0.clone().into() }
     fn opened(&self, cx: &mut App) { if self.0.read(cx).hold.stale() { load(&self.0, cx); } }
+    fn stale(&self, cx: &mut App) { self.0.update(cx, |p, _| p.hold.old()); }
     fn dirty(&self, _: &App) -> bool { false }
     fn save(&self, _: &mut Window, _: &mut App) {}
     fn act(&self, name: &str, args: &[String], window: &mut Window, cx: &mut App) -> bool {
@@ -259,7 +260,7 @@ impl PageView for View {
         let v = &p.set;
         let (improve, from, to) = p.night();
         let words = |e: &Entity<w::LogView>| e.read(cx).buf().text(false);
-        json!({ "hold": p.hold.state(), "on": on(cx), "pinSet": frame::know(cx, |k| k.kid["pinSet"] == true), "chattiness": p.hold.text("kidChattiness", &s(v, "kidChattiness")), "voice": p.hold.text("kidVoice", &s(v, "kidVoice")),
+        json!({ "state": p.hold.word(), "hold": p.hold.state(), "on": on(cx), "pinSet": frame::know(cx, |k| k.kid["pinSet"] == true), "chattiness": p.hold.text("kidChattiness", &s(v, "kidChattiness")), "voice": p.hold.text("kidVoice", &s(v, "kidVoice")),
             "pause": p.hold.text("kidPauseMs", &kit::num(n(v, "kidPauseMs"))), "reflex": p.hold.on("kidReflex", v["kidReflex"] != false), "improve": improve, "from": from, "to": to, "name": p.name,
             "remembers": words(&p.remembers), "told": words(&p.told), "note": p.note.read(cx).state(cx), "progress": p.progress.read(cx).state(), "games": p.games.read(cx).state(), "form": sheet::state(cx) })
     }

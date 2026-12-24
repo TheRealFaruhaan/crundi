@@ -60,13 +60,17 @@ const STATES = [
   ['settings-updating', '4b-updating', 'server'],
   ['settings-update-failed', '4b-update-failed', 'server'],
   ['settings-config', '4b-plain', 'config'],
+  ['settings-chats-page', '4b-plain', 'chats'],
   ['settings-prompt', '4b-plain', 'prompt'],
   ['settings-general', '4b-plain', 'general'],
   ['settings-notifications', '4b-plain', 'notifications'],
   ['settings-signin', '4b-plain', 'signin'],
+  ['settings-oauth', '4b-plain', 'signin', async () => { await ui('ops:settings-do', 'oauth-save', 'google'); await sleep(500); }],
+  ['settings-password', '4b-plain', 'signin', async () => { await ui('ops:settings-field', 'new-password', 'too short'); await sleep(500); }],
   ['settings-sessions', '4b-plain', 'sessions'],
   ['settings-phone', '4b-plain', 'phone'],
-  ['settings-device', '4b-plain', 'device'],
+  ['settings-pairing', '4b-plain', 'phone', async () => { await ui('ops:settings-do', 'phone-connect'); await sleep(1200); }],
+  ['settings-device-app', '4b-plain', 'device'],
   ['settings-leave', '4b-plain', 'config', async () => { await ui('ops:settings-field', 'projects-dir', '/srv/projects/berths'); await ui('ops:settings-open', 'server'); await sleep(500); }],
   ['settings-old', '4b-plain', process.env.SHOTS_PAGE || 'voice'],
 ];
@@ -94,7 +98,7 @@ for (const [name, sc, page, how, size] of STATES) {
   await sleep(1600);
   if (how) await how();
   await picture(`${name}-native`);
-  if (how) await d.send({ cmd: 'ui', name: 'dialog-answer', args: ['true'] });
+  if (how) for (const x of [['dialog-answer', 'true'], ['ops:settings-do', 'form-cancel'], ['ops:settings-do', 'pair-close'], ['dialog-answer', 'true']]) { await ui(...x); await sleep(200); }
   if (process.env.SHOTS_DEBUG) console.log(JSON.stringify((await state()).areas?.ops?.settings));
 }
 app.kill();

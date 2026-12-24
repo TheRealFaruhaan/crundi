@@ -68,6 +68,8 @@ pub trait PageView {
     fn step(&self, _cx: &App) -> Option<SharedString> { None }
     /// Back out of that step (it asks itself, where words would be lost).
     fn up(&self, _window: &mut Window, _cx: &mut App) {}
+    /// What it shows may be old, however fresh it was read.
+    fn stale(&self, _cx: &mut App) {}
     /// A live event, for every page made so far.
     fn event(&self, _e: &AreaEvent, _cx: &mut App) {}
     /// Another project was opened.

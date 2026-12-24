@@ -186,6 +186,33 @@ pub fn forget(cx: &mut App) {
     learn(cx, |k| { let app = std::mem::take(&mut k.app); *k = Know { app, ..Default::default() }; });
 }
 
+/// The server came back: what the list and the page on show say is asked again
+/// (what is typed stays), the other pages when they are opened.
+pub fn again(cx: &mut App) {
+    if ent(cx).read(cx).asked { ask(cx); }
+    for p in made(cx) { p.stale(cx); }
+    if let Some(p) = current(cx) { p.opened(cx); }
+}
+
+/// What `id` shows is old: it is read when it is opened next.
+pub fn stale(id: &str, cx: &mut App) { let p = ent(cx).read(cx).pages.get(id).cloned(); if let Some(p) = p { p.stale(cx); } }
+
+/// What another area put in a slot changed: the page on show is drawn again.
+pub fn parts_changed(cx: &mut App) {
+    let Some(e) = cx.try_global::<FrameH>().map(|h| h.0.clone()) else { return };
+    let f = e.read(cx);
+    if let Some(p) = f.cur.and_then(|id| f.pages.get(id).cloned()) { cx.notify(p.view().entity_id()); }
+}
+
+/// The driver: `id`'s page, made and read as if it was opened, but not shown.
+pub fn have(id: &str, window: &mut Window, cx: &mut App) {
+    let Some(p) = page(id).filter(|p| !ent(cx).read(cx).pages.contains_key(p.id)) else { return };
+    let v: Rc<dyn PageView> = Rc::from((p.make)(window, cx));
+    ent(cx).update(cx, |f, _| f.pages.insert(p.id, v.clone()));
+    v.opened(cx);
+    v.left(cx);
+}
+
 /// The driver: a control of the page on show, else of another one made.
 pub fn act(name: &str, args: &[String], window: &mut Window, cx: &mut App) -> bool { made(cx).iter().any(|p| p.act(name, args, window, cx)) }
 
