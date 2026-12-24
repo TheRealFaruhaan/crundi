@@ -56,6 +56,25 @@ pub struct Saved {
     /// "c:…", "k:…", "j:…", "t:…"; the web's localStorage.crundi_jump_recent).
     #[serde(default)]
     pub jump_recent: Vec<String>,
+    /// Where the person was in each project's workbench (the web's
+    /// crundi_wb_place; redesign-8-2.md 7.3): a switch, or a new start, comes
+    /// back to it.
+    #[serde(default)]
+    pub wb_place: std::collections::HashMap<String, WbPlace>,
+}
+
+/// One project's place in the workbench: the panel in focus, how far the
+/// grid was scrolled, and a panel over the whole workbench ("" for none).
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct WbPlace {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub focus: String,
+    #[serde(default)]
+    pub left: f32,
+    #[serde(default)]
+    pub top: f32,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub full: String,
 }
 
 pub fn config_dir() -> PathBuf {

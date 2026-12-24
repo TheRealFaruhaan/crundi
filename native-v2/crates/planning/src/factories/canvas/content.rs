@@ -2,13 +2,13 @@
 //! it what is hovered, chosen or dragged. Each is a view of its own, so a pan moves them as they were recorded, and a
 //! hover or a choice draws only its own few lines and never the drawing under it.
 
-use super::draw::{box_live, line_tone, paint_path, Drawn, Kept, LineTone, Look};
+use super::draw::{box_live, faint, line_tone, line_width, paint_path, Drawn, Kept, LineTone, Look};
 use super::edit::Pick;
 use super::say::Live;
 use super::scene::{grow, note_port, port_at, toggle_rect, Hit, Scene};
 use super::sizes as z;
 use super::Mode;
-use crundi_core::driver::rendered;
+use super::rendered;
 use crundi_core::flow::model::{Line, NodeKind, Rect};
 use crundi_core::flow::route::{p, P};
 use crundi_theme::{Ico, T};
@@ -23,6 +23,8 @@ pub struct Stage {
     pub mode: Mode,
     pub scene: Option<Rc<Scene>>,
     pub live: Rc<Live>,
+    /// A past moment is shown: its dots stand still.
+    pub past: bool,
     pub zoom: f32,
     /// Where the factory's (0, 0) is, from the canvas's corner.
     pub pan: (f32, f32),
@@ -62,9 +64,9 @@ pub enum Hand {
 
 impl Stage {
     pub fn new(mode: Mode) -> Self {
-        Stage { mode, scene: None, live: Rc::default(), zoom: 1.0, pan: (0.0, 0.0), at: Point::default(), size: (0.0, 0.0), sel: None, ring: None, hot: None, tip: None, panning: false, lifted: None, connect: None, hand: Hand::None, kept: Kept::default() }
+        Stage { mode, scene: None, past: false, live: Rc::default(), zoom: 1.0, pan: (0.0, 0.0), at: Point::default(), size: (0.0, 0.0), sel: None, ring: None, hot: None, tip: None, panning: false, lifted: None, connect: None, hand: Hand::None, kept: Kept::default() }
     }
-    pub fn look(&self) -> Look { Look::at(self.zoom, self.mode.runs()) }
+    pub fn look(&self) -> Look { Look::at(self.zoom, self.mode.runs() && !self.past) }
     /// The factory's point under a place on the canvas.
     pub fn world(&self, x: f32, y: f32) -> P { p(((x - self.pan.0) / self.zoom) as f64, ((y - self.pan.1) / self.zoom) as f64) }
     /// Where a point of the factory is on the canvas.
@@ -148,6 +150,7 @@ impl Stage {
         let (view, look, live) = (self.view(margin), self.look(), self.live.clone());
         let (cards, lines) = scene.seen(&view);
         let kept = &mut self.kept;
+        let (wide, left) = line_width(self.zoom, window);
         let put = |id: &str, r: &Rect, rad: f32, out: &mut Ink| if let Some(c) = &self.connect {
             if c.allowed.contains(id) { out.lit.push((*r, rad)); } else if c.from != id { out.dim.push((*r, rad)); }
         };
@@ -170,7 +173,7 @@ impl Stage {
             if self.lifted.as_ref().is_some_and(|x| *x == l.source || *x == l.target) { continue; }
             let x = live.lines.get(&l.id);
             let tone = line_tone(l, x, scene.bad_lines.contains(&l.id));
-            if let Some(path) = kept.line(l) { out.lines.push((path, if self.connect.is_some() { tone.stroke().opacity(z::O_DIM) } else { tone.stroke() })); }
+            if let Some(path) = kept.line(l, wide) { out.lines.push((path, tone.stroke().opacity(if self.connect.is_some() { left * z::O_DIM } else { left }))); }
             if let Some(d) = kept.words(l, x, tone, look, window, cx) { out.words.push((p(l.words_at.x - d.w as f64 / 2.0, l.words_at.y - d.h as f64 / 2.0), d)); }
         }
         // A job the Director handed out: a dashed line straight to its person's step.
@@ -178,7 +181,7 @@ impl Stage {
             let from = dir.at.ports.iter().find(|t| t.handle != "finish").map_or(p(dir.at.rect.cx(), dir.at.rect.b()), |t| t.at);
             for to in live.jobs.iter().filter_map(|id| scene.card(id)).filter(|c| c.at.id != dir.at.id) {
                 let (pts, mid) = way(from, to.at.input);
-                if let Some(path) = kept.path(&pts, super::draw::Dash::Job, z::LINE_W) { out.lines.push((path, T::accent())); }
+                if let Some(path) = kept.path(&pts, super::draw::Dash::Job, wide) { out.lines.push((path, T::accent().opacity(left))); }
                 let d = kept.job(look, window, cx);
                 out.words.push((p(mid.x - d.w as f64 / 2.0, mid.y - d.h as f64 / 2.0), d));
             }
@@ -226,7 +229,7 @@ fn port(pl: &Place, q: P, c: Hsla, on: bool, dashed: bool, window: &mut Window) 
     let (f, c) = if on { (T::accent(), T::accent()) } else { (T::bg0(), c) };
     // (Its edge is see-through in the tokens: on the ground's own colour, over the card's.)
     window.paint_quad(quad(b, Corners::all(s / 2.), T::bg0(), Edges::default(), transparent_black(), BorderStyle::Solid));
-    window.paint_quad(quad(b, Corners::all(s / 2.), f, Edges::all(pl.px(z::PORT_EDGE).max(px(0.75))), c, if dashed { BorderStyle::Dashed } else { BorderStyle::Solid }));
+    window.paint_quad(quad(b, Corners::all(s / 2.), f, Edges::all(pl.px(z::PORT_EDGE).max(px(0.75))), faint(c, f32::from(pl.px(z::PORT_EDGE)), window), if dashed { BorderStyle::Dashed } else { BorderStyle::Solid }));
 }
 
 /// The ring round a chosen step: 1 of the ground's colour, then 2 of `c`.
@@ -243,7 +246,7 @@ impl Ink {
             let r = pl.rect(&f.r);
             let rad = Corners::all(pl.px(z::FRAME_R)).clamp_radii_for_quad_size(r.size);
             if let Some(c) = f.fill { window.paint_quad(quad(r, rad, c, Edges::default(), transparent_black(), BorderStyle::Solid)); }
-            outline(r, pl.px(z::FRAME_R), pl.px(z::FRAME_EDGE).max(px(0.75)), f.edge, BorderStyle::Dashed, window);
+            outline(r, pl.px(z::FRAME_R), pl.px(z::FRAME_EDGE).max(px(0.75)), faint(f.edge, f32::from(pl.px(z::FRAME_EDGE)), window), BorderStyle::Dashed, window);
             if let Some(h) = &f.head { h.paint(pl.at(p(f.r.x, f.r.y)), zoom, window, cx); }
         });
         let o = pl.at(p(0.0, 0.0));
@@ -289,7 +292,7 @@ impl Render for Over {
             if let Some(Pick::Node(id)) = &s.sel && !held(id) && let Some((r, rad)) = shape(id) { rings.push((r, rad, T::accent())); }
             // The chosen line, once more in the accent, 2 wide, over what crosses it.
             let line = match &s.sel { Some(Pick::Edge(id)) => scene.line(id).filter(|l| !held(&l.source) && !held(&l.target)), _ => None }.and_then(|l| {
-                let path = s.kept.path(&l.points, if super::scene::is_note(l) { super::draw::Dash::Note } else { super::draw::Dash::None }, z::LINE_W_SEL)?;
+                let path = s.kept.path(&l.points, if super::scene::is_note(l) { super::draw::Dash::Note } else { super::draw::Dash::None }, z::LINE_W_SEL.max(line_width(s.zoom, window).0))?;
                 let d = s.kept.words(l, s.live.lines.get(&l.id), LineTone::Sel, look, window, cx).map(|d| (p(l.words_at.x - d.w as f64 / 2.0, l.words_at.y - d.h as f64 / 2.0), d));
                 Some((path, d))
             });
@@ -362,6 +365,7 @@ impl Render for InHand {
         let (lines, words, card, target, zoom, sheet) = self.stage.update(cx, |s, cx| {
             let (zoom, sheet, look, live) = (s.zoom, s.sheet(), s.look(), s.live.clone());
             let (mut lines, mut words): (Lines, Vec<(P, Rc<Drawn>)>) = (vec![], vec![]);
+            let (wide, left) = line_width(zoom, window);
             let mut card = None;
             let mut target = None;
             let Some(scene) = s.scene.clone() else { return (lines, words, card, target, zoom, sheet) };
@@ -370,7 +374,7 @@ impl Render for InHand {
                 Hand::Step { id, at, lines: ls } => {
                     for l in ls {
                         // (Not kept: each stands for one moment of the drag.)
-                        if let Some(path) = super::draw::line_path(&l.points, if super::scene::is_note(l) { super::draw::Dash::Note } else { super::draw::Dash::None }, z::LINE_W) { lines.push((Rc::new(path), line_tone(l, live.lines.get(&l.id), scene.bad_lines.contains(&l.id)).stroke())); }
+                        if let Some(path) = super::draw::line_path(&l.points, if super::scene::is_note(l) { super::draw::Dash::Note } else { super::draw::Dash::None }, wide) { lines.push((Rc::new(path), line_tone(l, live.lines.get(&l.id), scene.bad_lines.contains(&l.id)).stroke().opacity(left))); }
                         if let Some(d) = s.kept.words(l, live.lines.get(&l.id), line_tone(l, None, false), look, window, cx) { words.push((p(l.words_at.x - d.w as f64 / 2.0, l.words_at.y - d.h as f64 / 2.0), d)); }
                     }
                     if let Some(c) = scene.card(id) {
@@ -385,7 +389,7 @@ impl Render for InHand {
                     }
                 }
                 Hand::Line { points, note } => {
-                    if let Some(path) = super::draw::line_path(points, if *note { super::draw::Dash::Note } else { super::draw::Dash::None }, z::LINE_W) { lines.push((Rc::new(path), T::accent())); }
+                    if let Some(path) = super::draw::line_path(points, if *note { super::draw::Dash::Note } else { super::draw::Dash::None }, wide) { lines.push((Rc::new(path), T::accent().opacity(left))); }
                     target = s.connect.as_ref().and_then(|c| c.over.as_deref()).and_then(|id| scene.card(id).map(|c| (c.at.rect, corner(c.small))).or_else(|| scene.closed(id).map(|f| (f.at.rect, z::FRAME_R))));
                 }
             }

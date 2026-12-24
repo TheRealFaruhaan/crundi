@@ -2,8 +2,8 @@
 //! (docs/build/redesign-8-4b.md 3.3 and 15.3). The node itself is the desktop
 //! area's (`desktop/src/homepool.rs`), which knows this crate and not the
 //! other way round: it gives a `NodeHost` at start. A build without it has
-//! none, and no card. The card (homepool/this_pc.rs) comes with the Homepool
-//! job: nobody calls any of this yet.
+//! none, and no card (`this_pc.rs`). Which network it is in is the server's
+//! matter, not the node's: the card asks the server to move it.
 
 use gpui::{App, Global};
 use serde_json::Value;
@@ -24,8 +24,6 @@ pub trait NodeHost {
     fn stop(&self) -> Result<(), String>;
     /// Stop sharing: the server and the key are forgotten.
     fn forget(&self) -> Result<(), String>;
-    /// "Move to…": into another of the server's networks, by its id.
-    fn move_to(&self, network: &str) -> Result<(), String>;
     /// Its last lines, the oldest first.
     fn log(&self) -> Vec<String>;
 }

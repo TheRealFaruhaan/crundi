@@ -1,18 +1,19 @@
-//! The Docker tab's pure rules (app/vendor/crundi-docker.js; as the Slint
-//! client's src/ops/docker/fmt.rs): numbers, times, states, ports, the
-//! filter, ANSI colour as runs (with the filter's matches marked), the
-//! charts' series, a forward's suggested name and the shell's screen. Unit-tested.
+//! The Docker tab's pure rules (app/vendor/crundi-docker.js): numbers, times,
+//! states, ports, the filter, a log line's time, the charts' series, what a
+//! clean-up is called and what the groups of forwards are. Unit-tested.
 
+use crundi_core::day::{date_text, DateOpts};
 use serde_json::Value;
 
-/// bytes(): "—" for nothing, "512 B", "1.5 KB", "120 MB" (three digits round).
+/// bytes(): "—" for nothing, "512 B", "1.5 KB", "24 MB", "120 MB".
 pub fn bytes(n: Option<f64>) -> String {
     let Some(n) = n.filter(|x| x.is_finite()) else { return "—".into() };
     if n < 1024.0 { return format!("{} B", n.round() as i64); }
     let u = ["KB", "MB", "GB", "TB"];
     let (mut v, mut i) = (n / 1024.0, 0);
     while v >= 1024.0 && i < u.len() - 1 { v /= 1024.0; i += 1; }
-    if v >= 100.0 { format!("{} {}", v.round() as i64, u[i]) } else { format!("{:.1} {}", v, u[i]) }
+    let t = if v >= 100.0 { format!("{}", v.round()) } else { format!("{:.1}", (v * 10.0).round() / 10.0) };
+    format!("{} {}", t.strip_suffix(".0").unwrap_or(&t), u[i])
 }
 
 /// pct(): "—", "3.4%", "120%".
@@ -39,9 +40,9 @@ pub fn now_ms() -> f64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as f64).unwrap_or(0.0)
 }
 
-/// ago(): "just now", "5 min ago", "3 h ago", "4 days ago", "2 months ago", "3 years ago".
+/// ago(): "just now", "5 min ago", "3 h ago", "4 days ago", "2 months ago", "3 years ago"; "" for no time.
 pub fn ago_at(now: f64, t: &Value) -> String {
-    let Some(ms) = ms_of(t).filter(|m| *m > 0.0) else { return "—".into() };
+    let Some(ms) = ms_of(t).filter(|m| *m > 0.0) else { return String::new() };
     let s = ((now - ms) / 1000.0).max(0.0).floor() as i64;
     if s < 60 { return "just now".into(); }
     let m = s / 60; if m < 60 { return format!("{m} min ago"); }
@@ -53,12 +54,10 @@ pub fn ago_at(now: f64, t: &Value) -> String {
 
 pub fn ago(t: &Value) -> String { ago_at(now_ms(), t) }
 
-/// when(): the local date and time, then (ago); "—" for Docker's zero time.
+/// when(): "24 Oct, 14:05 (3 days ago)", as every date in Crundi; "" for Docker's zero time.
 pub fn when(iso: &Value) -> String {
-    let Some(ms) = ms_of(iso).filter(|m| *m >= 86400000.0) else { return "—".into() };
-    let local = chrono::DateTime::from_timestamp_millis(ms as i64).map(|d| d.with_timezone(&chrono::Local));
-    let Some(local) = local else { return "—".into() };
-    format!("{} ({})", local.format("%-d/%-m/%Y, %H:%M:%S"), ago(iso))
+    let Some(ms) = ms_of(iso).filter(|m| *m >= 86400000.0) else { return String::new() };
+    format!("{} ({})", date_text(&chrono::Local, ms as i64, now_ms() as i64, DateOpts { today: true, ..Default::default() }), ago(iso))
 }
 
 /// stateKey(): unhealthy when a running container fails its check, else its state.
@@ -66,6 +65,11 @@ pub fn state_key(c: &Value) -> String {
     let st = c.get("state").and_then(|x| x.as_str()).unwrap_or("");
     if c.get("health").and_then(|x| x.as_str()) == Some("unhealthy") && st == "running" { return "unhealthy".into(); }
     if st.is_empty() { "exited".into() } else { st.into() }
+}
+
+/// The dot of a container's state, and the tone of its line: the status is always in words beside it.
+pub fn dot_of(c: &Value) -> &'static str {
+    match state_key(c).as_str() { "running" => "ok", "paused" | "restarting" | "unhealthy" => "warn", "dead" => "bad", _ => "idle" }
 }
 
 /// portText(): "8080/tcp" unpublished; "127.0.0.1:80→8080", "80→53/udp".
@@ -86,104 +90,32 @@ pub fn matches(filter: &str, parts: &[String]) -> bool {
     filter.to_lowercase().split_whitespace().all(|w| hay.contains(w))
 }
 
-/// slug(): a forward's suggested name from a service or container name.
-pub fn slug(text: &str) -> String {
-    let mut out = String::new();
-    let mut dash = false;
-    for c in text.to_lowercase().chars() {
-        if c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' {
-            if c == '-' { if !dash { out.push('-'); } dash = true; } else { out.push(c); dash = false; }
-        } else if !dash { out.push('-'); dash = true; }
-    }
-    let t: String = out.trim_matches('-').chars().take(32).collect();
-    let t = t.trim_end_matches('-').to_string();
-    if t.is_empty() { "app".into() } else { t }
-}
+/// plural(): "1 stack", "2 stacks".
+pub fn plural(n: usize, one: &str) -> String { if n == 1 { format!("1 {one}") } else { format!("{n} {one}s") } }
 
-// ─── ANSI colour ───
+// ─── What is cleaned, and what is behind a forward ───
 
-/// One run of a log line: its text, its colour (30..37, 0 none) and bold.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Run { pub text: String, pub color: u8, pub bold: bool }
+/// A clean-up: its name for the server, in the menu, and its question.
+pub struct Prune { pub kind: &'static str, pub label: &'static str, pub title: &'static str, pub body: &'static str, pub ok: &'static str }
+pub const PRUNES: [Prune; 6] = [
+    Prune { kind: "containers", label: "Remove stopped containers…", title: "Remove every stopped container?", body: "Their writable layers go; running ones are kept. A stopped container may be one someone means to start again.", ok: "Remove" },
+    Prune { kind: "images", label: "Clean untagged images…", title: "Remove untagged images?", body: "Images with no tag (left behind by builds and pulls) are removed.", ok: "Remove" },
+    Prune { kind: "images-all", label: "Clean unused images…", title: "Remove every unused image?", body: "Every image no container uses is removed, tagged or not. It is pulled or built again when it is next needed.", ok: "Remove" },
+    Prune { kind: "volumes", label: "Clean unused volumes…", title: "Delete every unused volume and its data?", body: "Data in volumes no container uses is deleted for good, named volumes too.", ok: "Delete" },
+    Prune { kind: "networks", label: "Clean unused networks…", title: "Remove unused networks?", body: "Networks no container is on are removed. Docker’s own stay.", ok: "Remove" },
+    Prune { kind: "build", label: "Clear the build cache…", title: "Clear the whole build cache?", body: "It is made again by the next build, which is slower for it.", ok: "Clear" },
+];
 
-/// The web's ansiHtml(): SGR colours (30-37, 90-97 as 30-37), bold, reset;
-/// every other escape is dropped.
-pub fn ansi_runs(text: &str) -> Vec<Run> {
-    let mut out: Vec<Run> = Vec::new();
-    let (mut color, mut bold) = (0u8, false);
-    let mut cur = String::new();
-    let chars: Vec<char> = text.chars().collect();
-    let mut i = 0;
-    let flush = |cur: &mut String, out: &mut Vec<Run>, color: u8, bold: bool| {
-        if !cur.is_empty() { out.push(Run { text: std::mem::take(cur), color, bold }); }
-    };
-    while i < chars.len() {
-        if chars[i] == '\u{1b}' && i + 1 < chars.len() && chars[i + 1] == '[' {
-            let mut j = i + 2;
-            while j < chars.len() && (chars[j].is_ascii_digit() || chars[j] == ';' || chars[j] == '?') { j += 1; }
-            if j < chars.len() && chars[j].is_ascii_alphabetic() {
-                let params: String = chars[i + 2..j].iter().collect();
-                if chars[j] == 'm' {
-                    flush(&mut cur, &mut out, color, bold);
-                    let params = if params.is_empty() { "0".to_string() } else { params };
-                    for c in params.split(';') {
-                        let c: u32 = c.parse().unwrap_or(0);
-                        match c {
-                            0 => { color = 0; bold = false; }
-                            1 => bold = true,
-                            39 => color = 0,
-                            30..=37 => color = c as u8,
-                            90..=97 => color = (c - 60) as u8,
-                            _ => {}
-                        }
-                    }
-                }
-                i = j + 1;
-                continue;
-            }
-        }
-        cur.push(chars[i]);
-        i += 1;
-    }
-    flush(&mut cur, &mut out, color, bold);
-    out
-}
+/// The forwards by what is behind each (`crundi-forward-form.js`, GROUPS): one list for Docker, Info and Android.
+pub struct Group { pub state: &'static str, pub title: &'static str, pub help: &'static str, pub dot: &'static str }
+pub const GROUPS: [Group; 4] = [
+    Group { state: "orphaned", title: "Nothing behind it", help: "No container publishes this port and nothing answers on it. Left over from something that is gone, most likely.", dot: "warn" },
+    Group { state: "stopped", title: "Container stopped", help: "The container that publishes this port is not running.", dot: "bad" },
+    Group { state: "container", title: "Running container", help: "", dot: "ok" },
+    Group { state: "other", title: "Another program", help: "Something on this machine answers on the port, but not a container.", dot: "idle" },
+];
 
-/// stripAnsi().
-pub fn strip_ansi(text: &str) -> String {
-    ansi_runs(text).into_iter().map(|r| r.text).collect()
-}
-
-/// One piece of a log line as drawn: its text, its colour (30..37, 0
-/// none), bold, and whether it is a match of the filter (the web's <mark>).
-#[derive(Clone, Debug, PartialEq)]
-pub struct Piece { pub text: String, pub color: u8, pub bold: bool, pub marked: bool }
-
-/// A log line's runs, cut where the filter matches (any case). Tabs read as
-/// spaces; other control characters are dropped.
-pub fn pieces(text: &str, highlight: &str) -> Vec<Piece> {
-    let hl = highlight.to_lowercase();
-    let mut out = Vec::new();
-    for r in ansi_runs(text) {
-        let t: String = r.text.chars().map(|c| if c == '\t' { ' ' } else { c }).filter(|c| !c.is_control()).collect();
-        let lower = t.to_lowercase();
-        // Matching on the lower-cased text is only safe while the case
-        // change keeps byte offsets (ASCII); otherwise no mark.
-        if hl.is_empty() || lower.len() != t.len() {
-            if !t.is_empty() { out.push(Piece { text: t, color: r.color, bold: r.bold, marked: false }); }
-            continue;
-        }
-        let mut at = 0;
-        while let Some(k) = lower[at..].find(&hl) {
-            let s = at + k;
-            if s > at { out.push(Piece { text: t[at..s].to_string(), color: r.color, bold: r.bold, marked: false }); }
-            out.push(Piece { text: t[s..s + hl.len()].to_string(), color: r.color, bold: r.bold, marked: true });
-            at = s + hl.len();
-        }
-        if at < t.len() { out.push(Piece { text: t[at..].to_string(), color: r.color, bold: r.bold, marked: false }); }
-    }
-    out
-}
+// ─── A log line ───
 
 /// The web's log record: a leading Docker timestamp split off.
 pub fn split_ts(line: &str) -> (String, String) {
@@ -218,7 +150,7 @@ pub fn series(values: &[Option<f64>]) -> Vec<f32> {
     values.iter().rev().take(CHART_N).rev().map(|v| v.unwrap_or(0.0) as f32).collect()
 }
 
-/// The largest value of a few series (and a hint).
+/// The largest value of a few series, and `hint` at least.
 pub fn chart_max(series: &[&[Option<f64>]], hint: f64) -> f64 {
     let mut m = hint;
     for s in series { for v in s.iter().flatten() { if *v > m { m = *v; } } }
@@ -245,6 +177,7 @@ mod tests {
         assert_eq!(bytes(None), "—");
         assert_eq!(bytes(Some(512.0)), "512 B");
         assert_eq!(bytes(Some(1536.0)), "1.5 KB");
+        assert_eq!(bytes(Some(25165824.0)), "24 MB");
         assert_eq!(bytes(Some(163762176.0)), "156 MB");
         assert_eq!(bytes(Some(12541480960.0)), "11.7 GB");
         assert_eq!(pct(Some(3.456)), "3.5%");
@@ -259,8 +192,11 @@ mod tests {
         assert_eq!(ago_at(now, &json!(now / 1000.0 - 600.0)), "10 min ago");
         assert_eq!(ago_at(now, &json!(now / 1000.0 - 5.0 * 86400.0)), "5 days ago");
         assert_eq!(ago_at(now, &json!(now / 1000.0 - 90.0 * 86400.0)), "3 months ago");
-        assert_eq!(ago_at(now, &json!("not a date")), "—");
-        assert_eq!(when(&json!("0001-01-01T00:00:00Z")), "—");
+        assert_eq!(ago_at(now, &json!("not a date")), "");
+        assert_eq!(when(&json!("0001-01-01T00:00:00Z")), "");
+        // No slashes, no seconds.
+        assert_eq!(when(&json!("2020-06-15T12:00:00Z")).split(", ").next(), Some("15 Jun 2020"));
+        assert_eq!((plural(1, "stack"), plural(0, "stack")), ("1 stack".into(), "0 stacks".into()));
     }
 
     #[::core::prelude::v1::test]
@@ -274,28 +210,11 @@ mod tests {
     }
 
     #[::core::prelude::v1::test]
-    fn filter_and_slug() {
+    fn the_filter() {
         let parts = vec!["homepool-chisel".to_string(), "jpillora/chisel".to_string()];
         assert!(matches("", &parts));
         assert!(matches("CHISEL home", &parts));
         assert!(!matches("chisel redis", &parts));
-        assert_eq!(slug("My_App  Web"), "my-app-web");
-        assert_eq!(slug("--"), "app");
-    }
-
-    #[::core::prelude::v1::test]
-    fn ansi() {
-        let r = ansi_runs("a\u{1b}[31mred\u{1b}[0m b\u{1b}[1;92mok\u{1b}[39m\u{1b}[2K");
-        assert_eq!(r, vec![
-            Run { text: "a".into(), color: 0, bold: false },
-            Run { text: "red".into(), color: 31, bold: false },
-            Run { text: " b".into(), color: 0, bold: false },
-            Run { text: "ok".into(), color: 32, bold: true },
-        ]);
-        assert_eq!(strip_ansi("\u{1b}[33mwarn\u{1b}[0m: x"), "warn: x");
-        let p = pieces("  GET /x \u{1b}[31mget\u{1b}[0m", "get");
-        assert_eq!(p.iter().map(|x| (x.text.as_str(), x.color, x.marked)).collect::<Vec<_>>(), vec![("  ", 0, false), ("GET", 0, true), (" /x ", 0, false), ("get", 31, true)]);
-        assert!(pieces("", "").is_empty());
     }
 
     #[::core::prelude::v1::test]

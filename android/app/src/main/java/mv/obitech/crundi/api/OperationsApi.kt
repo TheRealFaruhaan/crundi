@@ -68,9 +68,16 @@ class ServicesApi internal constructor(private val rpc: Rpc) {
 
 /** Forwards: a port on this machine reached at a subdomain or /tunnel/<name>/. */
 class ForwardsApi internal constructor(private val rpc: Rpc) {
+    companion object {
+        /** Capability: [add] with replace changes the forward of that name in one step; the old one stands until then. */
+        const val REPLACE = "forward-replace"
+        /** While the server's capabilities are not known it is asked all the same: an older one only says that the name is in use. */
+        fun replaces(capabilities: Set<String>) = capabilities.isEmpty() || REPLACE in capabilities
+    }
+
     suspend fun list(): Forwards = rpc.read(rpc.get("/api/forwards"), null)
     suspend fun options(): ForwardOptions = rpc.read(rpc.get("/api/forwards/options"), null)
-    suspend fun add(f: NewForward): Forward = rpc.read(rpc.post("/api/forwards", mapOf("name" to f.name, "port" to f.port, "mode" to f.mode, "public" to f.public, "description" to f.description, "project" to f.project)), "forward")
+    suspend fun add(f: NewForward): Forward = rpc.read(rpc.post("/api/forwards", mapOf("name" to f.name, "port" to f.port, "mode" to f.mode, "public" to f.public, "description" to f.description, "project" to f.project, "replace" to if (f.replace) true else null)), "forward")
     suspend fun remove(host: String) { rpc.delete("/api/forwards/${seg(host)}") }
     /** Watch it (tell the person when it goes down or comes back). */
     suspend fun setWatch(host: String, watch: Boolean): Forward = rpc.read(rpc.patch("/api/forwards/${seg(host)}", mapOf("watch" to watch)), "forward")

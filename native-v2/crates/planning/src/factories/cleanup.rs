@@ -3,7 +3,7 @@
 //! itself. A form of its own over the window.
 
 use super::list::{answered, ask, list_in};
-use super::model::{self, arr, n, s};
+use super::answers::{self, arr, n, s};
 use super::sizes as z;
 use super::start::{self, frame, put_up, words, Sheet};
 use super::store::{self, did, send, Said};
@@ -129,13 +129,13 @@ impl Form {
         let warn = warning(it);
         let figure = |t: String| div().font_family(T::MONO_DS).text_size(T::TX_META).line_height(relative(z::LH_META)).text_color(T::t2()).child(t);
         // The whole row is the check.
-        div().id(("left", i)).flex().items_start().gap(T::S_3).py(T::S_2).px(T::S_1).border_t_1().border_color(T::line()).cursor_pointer().tab_index(0).role(Role::CheckBox).aria_label(model::cleanup_title(it)).aria_toggled(if on { Toggled::True } else { Toggled::False })
+        div().id(("left", i)).flex().items_start().gap(T::S_3).py(T::S_2).px(T::S_1).border_t_1().border_color(T::line()).cursor_pointer().tab_index(0).role(Role::CheckBox).aria_label(answers::cleanup_title(it)).aria_toggled(if on { Toggled::True } else { Toggled::False })
             .focus_visible(|d| d.bg(T::bg3())).on_click(move |_, _, cx| { let _ = me.update(cx, |f, cx| f.pick(&id, !on, cx)); })
             .child(div().flex_none().mt(T::S_05).child(w::check("box", "", on, |_, _, _| {})))
             .child(div().flex_1().min_w_0().flex().flex_col().gap(T::S_05)
-                .child(w::find::mark(model::cleanup_title(it))).child(div().text_size(T::TX).line_height(relative(T::LH)).font_weight(T::W_500).text_color(T::t1()).child(model::cleanup_title(it)))
-                .child(meta(model::cleanup_meta(it), T::t3())).child(meta(s(it, "why"), T::t3())).when(!warn.is_empty(), |d| d.child(meta(warn, T::warn()))))
-            .child(div().flex_none().flex().flex_col().items_end().gap(T::S_05).child(figure(model::cleanup_size(it))).child(figure(model::cleanup_age(it))))
+                .child(w::find::mark(answers::cleanup_title(it))).child(div().text_size(T::TX).line_height(relative(T::LH)).font_weight(T::W_500).text_color(T::t1()).child(answers::cleanup_title(it)))
+                .child(meta(answers::cleanup_meta(it), T::t3())).child(meta(s(it, "why"), T::t3())).when(!warn.is_empty(), |d| d.child(meta(warn, T::warn()))))
+            .child(div().flex_none().flex().flex_col().items_end().gap(T::S_05).child(figure(answers::cleanup_size(it))).child(figure(answers::cleanup_age(it))))
             .into_any_element()
     }
 }
@@ -198,7 +198,7 @@ pub(super) fn state(out: &mut Value, cx: &mut App) {
     out["cleanup"] = match form(cx) {
         None => json!({ "open": false, "loading": false, "items": [] }),
         Some(f) => { let f = f.read(cx); json!({ "open": true, "loading": f.items.is_none() && f.failed.is_empty(), "failed": f.failed, "days": f.days, "busy": f.working,
-            "items": f.items.iter().flatten().map(|it| json!({ "id": s(it, "id"), "title": model::cleanup_title(it), "meta": model::cleanup_meta(it), "size": model::cleanup_size(it), "age": model::cleanup_age(it), "picked": f.picks.contains(&s(it, "id")), "warn": warning(it) })).collect::<Vec<_>>() }) }
+            "items": f.items.iter().flatten().map(|it| json!({ "id": s(it, "id"), "title": answers::cleanup_title(it), "meta": answers::cleanup_meta(it), "size": answers::cleanup_size(it), "age": answers::cleanup_age(it), "picked": f.picks.contains(&s(it, "id")), "warn": warning(it) })).collect::<Vec<_>>() }) }
     };
 }
 

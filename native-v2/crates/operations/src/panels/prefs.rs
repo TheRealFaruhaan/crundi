@@ -147,7 +147,7 @@ pub fn part(_window: &mut Window, cx: &mut App) -> AnyElement {
     let (pl, pv, pi) = choices(&PAGES, p.pages, pages_label);
     div().flex().flex_col().gap(T::SP_12)
         .child(row("Keep widget pages loaded for",
-            "A widget in the Panels tab or in a pane of its own comes back at once, as you left it, within this time. Elsewhere 30 seconds.",
+            "A widget in the Widgets tab or in a pane of its own comes back at once, as you left it, within this time. Elsewhere 30 seconds.",
             w::select("widget-minutes", ml, Some(mi), "", false, move |i, _, cx| {
                 let v = mv.get(i).copied().unwrap_or(10);
                 set(Prefs { minutes: v, ..get(cx) }, cx);

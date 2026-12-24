@@ -94,6 +94,22 @@ class FilesTouchTest {
         back(); rule.runOnIdle { assertNull(s.doc); assertFalse(s.showing) }
     }
 
+    /** The band's Close asks too: the text on the screen is the only copy there is. */
+    @Test fun closingAFileDeletedOnDiskAsksBeforeItsTextIsLost() {
+        phone()
+        row("hold.js").performClick()
+        rule.onNodeWithContentDescription("Edit").performClick(); rule.waitForIdle()
+        rule.onNode(hasSetTextAction()).performTextInput("// kept\n")
+        rule.runOnIdle { port.disk.remove("$SEATS/hold.js"); s.recheck(s.doc!!) }
+        rule.onNodeWithText("hold.js is no longer on disk").assertIsDisplayed()
+        rule.onNodeWithText("Close").performClick()
+        rule.onNodeWithText("Discard your changes?").assertIsDisplayed()
+        rule.onNodeWithText("Cancel").performClick()
+        rule.runOnIdle { assertTrue(s.doc!!.dirty && s.doc!!.text.text.startsWith("// kept\n")) }
+        rule.onNodeWithText("Close").performClick(); rule.onNodeWithText("Discard").performClick()
+        rule.runOnIdle { assertTrue(s.docs.isEmpty()); assertFalse("$SEATS/hold.js" in port.disk) }
+    }
+
     @Test fun theMenuIsASheetAndMakesAFolder() {
         phone()
         rule.onNodeWithContentDescription("New file or folder").performClick()

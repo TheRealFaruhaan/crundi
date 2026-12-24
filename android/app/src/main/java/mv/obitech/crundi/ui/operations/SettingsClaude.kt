@@ -275,6 +275,10 @@ internal fun projectPromptOf(list: Load<List<Project>>, project: String?): Load<
     is Load.Ready -> list.value.firstOrNull { it.alias == project }?.let { Load.Ready(it.systemPrompt.orEmpty()) } ?: Load.Failed("the server does not list ${project ?: "it"}")
 }
 
+/** "214 of 8000", or "8003 of 8000, 3 too long". */
+internal fun promptCount(n: Int, max: Int) = "$n of $max" + if (n > max) ", ${n - max} too long" else ""
+internal fun promptTooLong(max: Int) = "Not saved: a prompt has at most $max characters"
+
 @Composable
 fun PromptScreen(state: PromptState, onSave: (String, String?) -> Unit = { _, _ -> }, onChanged: (Boolean) -> Unit = {}, onRetry: () -> Unit = {}, onCloseNote: () -> Unit = {}, onBack: () -> Unit = {}) {
     SettingsPageFrame(SettingsPage.Prompt, state.note, onCloseNote, onBack) {
@@ -285,21 +289,23 @@ fun PromptScreen(state: PromptState, onSave: (String, String?) -> Unit = { _, _ 
             // The project's is sent only when it is known and was changed: unread, it would be sent empty and wipe it.
             // A space at an end is no change: the server keeps the words without it.
             val changed = now != null && mine.trim() != now.trim()
+            // Never cut what is pasted without a word: too long is said, and Save refuses it.
             val max = s.systemPromptMax
+            val toast = rememberToast()
             val unsaved = all.trim() != s.systemPrompt.trim() || changed
             SettingsUnsaved(unsaved)
             // Not known yet, it says nothing: words typed before the page was left are still to be compared.
             // Said as it is drawn, not a moment later: a project picked in that moment must find it said.
             if (state.project == null || now != null) SideEffect { onChanged(unsaved) }
-            SettingsColumn(foot = { DsButton("Save", { onSave(all, if (changed) mine else null) }, variant = DsButtonVariant.Primary, busy = state.busy == "save") }) {
-                SettingsPart("Everywhere", end = { DsFieldNote("${all.length} of $max") }) {
-                    DsTextArea(all, { all = it.take(max) }, Modifier.fillMaxWidth(), placeholder = "Prefer small commits. Ask before installing anything globally.", panel = true, minLines = 6, maxLines = 14)
+            SettingsColumn(foot = { DsButton("Save", { if (maxOf(all.length, mine.length) > max) toast(promptTooLong(max)) else onSave(all, if (changed) mine else null) }, variant = DsButtonVariant.Primary, busy = state.busy == "save") }) {
+                SettingsPart("Everywhere", end = { DsFieldNote(promptCount(all.length, max), bad = all.length > max) }) {
+                    DsTextArea(all, { all = it }, Modifier.fillMaxWidth(), placeholder = "Prefer small commits. Ask before installing anything globally.", panel = true, minLines = 6, maxLines = 14)
                 }
-                if (state.project != null) SettingsPart("Just ${state.project}", note = "Read last, so it wins where the two disagree.", end = if (now == null) null else { { DsFieldNote("${mine.length} of $max") } }) {
+                if (state.project != null) SettingsPart("Just ${state.project}", note = "Read last, so it wins where the two disagree.", end = if (now == null) null else { { DsFieldNote(promptCount(mine.length, max), bad = mine.length > max) } }) {
                     val l = state.projectPrompt
                     if (l is Load.Failed) NotLoaded("this project’s prompt", l.message, null, onRetry, fill = false)
                     else if (l is Load.Loading) DsLoading(fill = false)
-                    else DsTextArea(mine, { mine = it.take(max) }, Modifier.fillMaxWidth(), placeholder = "This repo deploys on merge to main. Never push directly.", panel = true, minLines = 6, maxLines = 14)
+                    else DsTextArea(mine, { mine = it }, Modifier.fillMaxWidth(), placeholder = "This repo deploys on merge to main. Never push directly.", panel = true, minLines = 6, maxLines = 14)
                 } else SettingsWords("Open a project to give it a prompt of its own.")
                 SettingsWords("Added to every chat and terminal that starts from now on: one already open keeps the words it began with. Scheduled jobs do not get it, so an edit here cannot change what runs unattended.")
             }

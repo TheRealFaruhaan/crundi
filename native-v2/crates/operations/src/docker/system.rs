@@ -1,87 +1,93 @@
-//! The engine and its disk use.
+//! The engine, what is on it, the disk use, and the clean-ups.
 
-use super::*;
+use super::{fmt::{bytes, num, plural, PRUNES}, kit::{self, arr, n, s as ss, strs}, rows, store};
+use crundi_theme::{Ico, IconName, T};
+use crundi_widgets as w;
+use gpui::*;
+use serde_json::{json, Value};
 
-pub(super) fn load_disk(cx: &mut App) {
-    if upd(cx, |s| std::mem::replace(&mut s.disk_loading, true)) { return; }
-    get(cx, "/api/docker/system/df".into(), |r, cx| {
-        upd(cx, |s| {
-            s.disk_loading = false;
-            s.disk = Some(match r { Ok(d) => d.get("disk").cloned().unwrap_or(Value::Null), Err(e) => json!({ "error": eo(&e, "Could not measure") }) });
-        });
+/// What the engine says of itself: a name, its value, whether it is words, whether it is copied.
+pub fn facts(e: &Value) -> Vec<(&'static str, String, bool, bool)> {
+    let api = ss(e, "apiVersion");
+    let some = |s: String, or: &str| if s.is_empty() { or.into() } else { s };
+    let machine = [Some(n(e, "cpus") as usize).filter(|n| *n > 0).map(|n| plural(n, "CPU")), num(e, "memory").filter(|m| *m > 0.).map(|m| bytes(Some(m))), Some(ss(e, "arch")).filter(|a| !a.is_empty())];
+    [
+        ("Engine", format!("{}{}", ss(e, "version"), if api.is_empty() { String::new() } else { format!(" (API {api})") }), false, false),
+        ("Compose", some(ss(e, "compose"), "not installed"), false, false),
+        ("System", ss(e, "os"), true, false),
+        ("Kernel", ss(e, "kernel"), false, false),
+        ("Machine", machine.into_iter().flatten().collect::<Vec<_>>().join(" · "), false, false),
+        ("Storage", ss(e, "storageDriver"), false, false),
+        ("Cgroups", ss(e, "cgroup"), false, false),
+        ("Data", ss(e, "rootDir"), false, true),
+        ("Name", ss(e, "name"), false, false),
+    ].into_iter().filter(|r| !r.1.is_empty()).collect()
+}
+pub fn contents(e: &Value) -> [(&'static str, String); 2] {
+    let k = |k: &str| n(e, k) as i64;
+    [("Containers", format!("{} ({} running, {} paused, {} stopped)", k("containers"), k("running"), k("paused"), k("stopped"))), ("Images", k("images").to_string())]
+}
+
+/// Its disk use, by kind: its name, what is said, the clean-up, and whether there is something to free.
+pub struct Use { pub label: &'static str, pub desc: String, pub tip: String, pub kind: &'static str, pub can: bool }
+pub fn disk_rows(d: &Value) -> Vec<Use> {
+    [("Images", "images", "images-all", "Cleaning removes every image no container uses"), ("Stopped containers", "containers", "containers", "Their writable layers; running ones are kept"),
+     ("Volumes", "volumes", "volumes", "Data in volumes no container uses. Deleted for good"), ("Build cache", "build", "build", "Made again by the next build")]
+        .into_iter().filter_map(|(label, key, kind, more)| {
+            let x = d.get(key).filter(|x| !x.is_null())?;
+            let (err, free) = (ss(x, "error"), num(x, "reclaimable"));
+            let desc = if err.is_empty() { format!("{} · {}, {} can be freed. {more}", plural(n(x, "count") as usize, "item"), bytes(num(x, "size")), bytes(free)) } else { err.clone() };
+            Some(Use { label, desc, tip: if err.is_empty() { String::new() } else { ss(x, "detail") }, kind, can: !err.is_empty() || free.unwrap_or(0.) > 0. || kind == "containers" })
+        }).collect()
+}
+
+/// A name, then its card.
+pub fn section(key: &'static str, title: &'static str, card: impl IntoElement) -> Div { div().flex().flex_col().min_w_0().child(w::sect(key, title)).child(card) }
+/// Two of them side by side where there is room.
+pub fn two(wide: bool, a: Div, b: Div) -> Div { let d = div().flex().min_w_0(); if wide { d.items_start().gap(T::S_4).child(a.flex_1()).child(b.flex_1()) } else { d.flex_col().gap(T::S_6).child(a).child(b) } }
+pub fn help(text: impl Into<SharedString>) -> Div { div().text_size(T::TX_DESC).line_height(relative(1.5)).text_color(T::t2()).child(text.into()) }
+
+pub fn sections(e: Option<&Value>, disk: Option<&Result<Value, w::LoadError>>, wide: bool) -> Vec<AnyElement> {
+    let Some(e) = e else { return vec![] };
+    let warns = strs(e, "warnings");
+    let mut out: Vec<AnyElement> = vec![];
+    if !warns.is_empty() { out.push(div().flex().flex_col().gap(T::S_2).children(warns.into_iter().enumerate().map(|(i, t)| w::notice(("docker-warn", i), w::Tone::Warn, t))).into_any_element()); }
+    let eng = w::kv("docker-engine", facts(e).into_iter().map(|(k, v, words, copy)| { let r = w::kv_row(k, v); let r = if words { r.words() } else { r }; if copy { r.copy() } else { r } }));
+    let cont = w::kv("docker-contents", contents(e).into_iter().map(|(k, v)| w::kv_row(k, v)));
+    out.push(two(wide, section("docker-s-engine", "Engine", w::list_card().block(eng)), section("docker-s-contents", "Contents", w::list_card().block(cont))).into_any_element());
+    if let Some(Err(w::LoadError::Missing)) = disk { out.push(w::empty_state("This server does not support measuring disk use").icon(Ico::HardDrive).into_any_element()); return out; }
+    let body = match disk {
+        None => div().flex().child(w::empty_state("Measuring").icon(Ico::HardDrive).body("Docker walks every layer for this, which can take a while.")),
+        Some(Err(e)) => { let why = match e { w::LoadError::Said(s) => s.clone(), _ => "".into() }; div().child(w::failed("docker-disk-err", if why.is_empty() { "Could not measure".into() } else { why }, Some(w::act(|_, cx| store::load_disk(cx))))) }
+        Some(Ok(d)) => div().flex().flex_col().gap(T::S_2).child(disk_rows(d).into_iter().fold(w::list_card(), |card, u| {
+            let kind = u.kind;
+            let b = w::small_button(ElementId::Name(format!("docker-clean-{kind}").into()), "Clean", Some(IconName::Trash), w::Kind::Danger);
+            let b = if u.can { b.on_click(move |_, window, cx| ask_prune(kind, window, cx)) } else { w::disabled(b, true).tooltip("Nothing to free") };
+            card.row(w::set_row(u.label, u.label).desc(u.desc).tip(u.tip).control(b))
+        })).child(help("Docker is shared by every project on this machine. A stopped container may be one someone means to start again.")),
+    };
+    out.push(section("docker-s-disk", "Disk use", body).into_any_element());
+    out
+}
+
+/// A clean-up, asked first; then what is on show is read again.
+pub fn ask_prune(kind: &str, window: &mut Window, cx: &mut App) {
+    let Some(p) = PRUNES.iter().find(|p| p.kind == kind) else { return };
+    let body = json!({ "kind": p.kind });
+    rows::ask(p.title.into(), format!("{} Docker is shared by every project on this machine.", p.body), p.ok, window, cx, move |api| api.post("/api/docker/prune", &body), |d, cx| {
+        let freed = num(&d, "reclaimed").filter(|b| *b > 0.).map(|b| format!(", freed {}", bytes(Some(b)))).unwrap_or_default();
+        kit::ok(cx, &format!("Removed {}{freed}", ss(&d, "removed")));
+        store::forget_disk(cx);
+        store::reload(cx);
     });
 }
 
-pub(super) struct Disk { pub(super) label: &'static str, pub(super) note: String, pub(super) count: String, pub(super) size: String, pub(super) reclaim: String, pub(super) kind: &'static str, pub(super) arm: &'static str, pub(super) enabled: bool }
-
-impl Docker {
-    /// System: the engine, the contents, the warnings, the disk's state and rows.
-    pub(super) fn system(&self) -> (Vec<(String, String)>, Vec<(String, String)>, Vec<String>, (&'static str, String), Vec<Disk>) {
-        let Some(e) = self.data.get("system").filter(|e| e.is_object()) else { return (vec![], vec![], vec![], ("measuring", String::new()), vec![]) };
-        let compose = ss(e, "compose");
-        let engine = [
-            ("Docker", format!("{} (API {})", ss(e, "version"), ss(e, "apiVersion"))),
-            ("Compose", if compose.is_empty() { "not installed".into() } else { compose }),
-            ("System", ss(e, "os")), ("Kernel", ss(e, "kernel")),
-            ("Machine", format!("{} CPUs \u{b7} {} \u{b7} {}", ss(e, "cpus"), bytes(num(e, "memory")), ss(e, "arch"))),
-            ("Storage", ss(e, "storageDriver")), ("Cgroups", ss(e, "cgroup")), ("Data", ss(e, "rootDir")),
-        ].into_iter().filter(|(_, v)| !v.is_empty()).map(|(k, v)| kv(k, &v)).collect();
-        let contents = vec![
-            kv("Containers", &format!("{} ({} running, {} paused, {} stopped)", ss(e, "containers"), ss(e, "running"), ss(e, "paused"), ss(e, "stopped"))),
-            kv("Images", &ss(e, "images")),
-        ];
-        let (state, rows) = match &self.disk {
-            None => (("measuring", String::new()), vec![]),
-            Some(k) if k.get("error").is_some() => (("error", ss(k, "error")), vec![]),
-            Some(k) => {
-                let row = |label: &'static str, key: &str, kind: &'static str, arm: &'static str, note: &str| -> Option<Disk> {
-                    let x = k.get(key).filter(|x| x.is_object())?;
-                    if x.get("error").is_some() {
-                        return Some(Disk { label, note: ss(x, "error"), count: "\u{2014}".into(), size: "\u{2014}".into(), reclaim: "\u{2014}".into(), kind, arm, enabled: true });
-                    }
-                    Some(Disk { label, note: note.into(), count: ss(x, "count"), size: bytes(num(x, "size")), reclaim: bytes(num(x, "reclaimable")), kind, arm, enabled: kit::n(x, "reclaimable") > 0.0 || kind == "containers" })
-                };
-                (("data", String::new()), [
-                    row("Images", "images", "images-all", "Remove every image no container uses?", "Cleaning removes every image no container uses"),
-                    row("Stopped containers", "containers", "containers", "Remove every stopped container?", "Their writable layers; running ones are kept"),
-                    row("Volumes", "volumes", "volumes", "Delete every unused volume and its data?", "Data in volumes no container uses. Deleted for good."),
-                    row("Build cache", "build", "build", "Clear the whole build cache?", "Rebuilt on the next build"),
-                ].into_iter().flatten().collect())
-            }
-        };
-        (engine, contents, strs(e, "warnings"), state, rows)
-    }
-
-    pub(super) fn render_system(&self) -> Div {
-        let (engine, contents, warnings, (dstate, derr), disk) = self.system();
-        let p = div().flex().flex_col().gap(T::SP_12);
-        if engine.is_empty() { return p.child(quiet("Loading\u{2026}")); }
-        let mut d = dk_sec("DISK USE");
-        match dstate {
-            "measuring" => d = d.child(quiet("Measuring\u{2026} Docker walks every layer for this, which can take a while.")),
-            "error" => d = d.child(quiet(derr)),
-            _ => {
-                let cols = |a: Div, b: Div, c: Div, e: Div, f: AnyElement| div().flex().items_center().gap(T::SP_8).px(T::SP_8)
-                    .child(a.flex_1().min_w_0()).child(b.w(T::DOCKER_NUM_W).flex().justify_end()).child(c.w(T::DOCKER_MEM_W + T::SP_12).flex().justify_end())
-                    .child(e.w(T::DOCKER_MEM_W + T::SP_24).flex().justify_end()).child(div().w(T::DOCKER_MEM_W).flex().justify_end().child(f));
-                d = d.child(cols(group_title("WHAT"), group_title("COUNT"), group_title("SIZE"), group_title("RECLAIMABLE"), div().into_any_element()).pb(T::SP_6))
-                    .child(div().h(px(1.)).w_full().bg(T::border()));
-                let num = |v: String| div().font_family(T::MONO).text_size(T::TEXT_12).text_color(T::text_secondary()).child(v);
-                for (i, r) in disk.into_iter().enumerate() {
-                    if i > 0 { d = d.child(w::rule()); }
-                    let kind = r.kind;
-                    d = d.child(cols(div().flex().flex_col().child(div().text_size(T::TEXT_13).text_color(T::text()).child(r.label))
-                            .when(!r.note.is_empty(), |x| x.child(div().font_family(T::MONO).text_size(T::TEXT_11).text_color(T::text_muted()).child(r.note.clone()))),
-                        num(r.count), num(r.size), num(r.reclaim),
-                        w::arm_button(("dk-disk-clean", i), "Clean", Some(IconName::Trash), r.arm, move |_, cx| prune(kind, cx)).look("danger").disabled(!r.enabled).into_any_element()).py(T::SP_8));
-                }
-                d = d.child(quiet("Docker is shared by every project on this machine. A stopped container may be one someone means to start again."));
-            }
-        }
-        p.child(div().flex().gap(T::SP_12)
-                .child(dk_sec("ENGINE").flex_1().min_w_0().children(engine.iter().map(|(k, v)| dk_kv(k, v, false))))
-                .child(dk_sec("CONTENTS").flex_1().min_w_0().children(contents.iter().map(|(k, v)| dk_kv(k, v, false)))
-                    .children(warnings.into_iter().map(|w| div().font_family(T::MONO).text_size(T::TEXT_12).text_color(T::yellow()).child(w)))))
-            .child(d)
-    }
+/// For the driver.
+pub fn props(e: Option<&Value>, disk: Option<&Result<Value, w::LoadError>>) -> Value {
+    json!({
+        "engine": e.map(|e| facts(e).into_iter().map(|f| json!([f.0, f.1])).collect::<Vec<_>>()).unwrap_or_default(),
+        "contents": e.map(|e| contents(e).into_iter().map(|f| json!([f.0, f.1])).collect::<Vec<_>>()).unwrap_or_default(),
+        "warnings": e.map(|e| arr(e, "warnings").len()).unwrap_or(0),
+        "disk": match disk { None => json!("measuring"), Some(Err(_)) => json!("error"), Some(Ok(d)) => disk_rows(d).into_iter().map(|u| json!({ "label": u.label, "desc": u.desc, "can": u.can })).collect() },
+    })
 }

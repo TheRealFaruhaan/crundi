@@ -17,11 +17,11 @@ type More = Rc<dyn Fn(Bounds<Pixels>, &ClickEvent, &mut Window, &mut App)>;
 
 /// The button: its id, the main half's icon and name.
 pub fn split(id: &'static str, icon: IconName, tip: impl Into<SharedString>) -> Split {
-    Split { id, icon, tip: tip.into(), open: false, off: false, busy: false, only: false, main: None, more: None }
+    Split { id, icon, tip: tip.into(), open: false, off: false, busy: false, only: false, main_w: T::ICON_BTN, main: None, more: None }
 }
 
 #[derive(IntoElement)]
-pub struct Split { id: &'static str, icon: IconName, tip: SharedString, open: bool, off: bool, busy: bool, only: bool, main: Option<Main>, more: Option<More> }
+pub struct Split { id: &'static str, icon: IconName, tip: SharedString, open: bool, off: bool, busy: bool, only: bool, main_w: Pixels, main: Option<Main>, more: Option<More> }
 
 impl Split {
     /// Its menu is open (the chevron white).
@@ -32,6 +32,8 @@ impl Split {
     pub fn busy(mut self, on: bool) -> Self { self.busy = on; self }
     /// The main half alone (no chevron).
     pub fn only(mut self, on: bool) -> Self { self.only = on; self }
+    /// The main half's width (28; a terminal's Send is 32: shell.css `.shl-tin .ds-split__main`).
+    pub fn main_w(mut self, w: Pixels) -> Self { self.main_w = w; self }
     pub fn on_main(mut self, f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self { self.main = Some(Rc::new(f)); self }
     /// The chevron, with the whole button's bounds (for the menu under it).
     pub fn on_more(mut self, f: impl Fn(Bounds<Pixels>, &ClickEvent, &mut Window, &mut App) + 'static) -> Self { self.more = Some(Rc::new(f)); self }
@@ -39,14 +41,14 @@ impl Split {
 
 impl RenderOnce for Split {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Split { id, icon, tip, open, off, busy, only, main, more } = self;
+        let Split { id, icon, tip, open, off, busy, only, main_w, main, more } = self;
         let anchor = crate::Anchor::of((id, 1usize), window, cx);
         let a = anchor.clone();
         let half = |d: Stateful<Div>, live: bool| d.flex().flex_none().items_center().justify_center().h(T::ICON_BTN).bg(T::t1()).text_color(T::bg0())
             .when(live, |d| d.cursor_pointer().hover(|d| d.bg(T::white())));
         let main_live = !off && !busy;
         let face = if busy { crate::spinner(T::SPIN).color(T::bg0()).into_any_element() } else { crate::icon_of(icon, T::IC).into_any_element() };
-        let main_half = half(div().id((id, 2usize)), main_live).w(T::ICON_BTN).map(|d| if only { d.rounded(T::R_CTL) } else { d.rounded_l(T::R_CTL) })
+        let main_half = half(div().id((id, 2usize)), main_live).w(main_w).map(|d| if only { d.rounded(T::R_CTL) } else { d.rounded_l(T::R_CTL) })
             .role(Role::Button).aria_label(tip.clone())
             .child(face).child(crate::find::label_mark(tip.clone()))
             .when_some(main.filter(|_| main_live), |d, f| d.on_click(move |e, w, cx| f(e, w, cx)));

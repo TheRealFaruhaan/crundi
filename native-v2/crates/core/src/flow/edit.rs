@@ -23,7 +23,7 @@ pub enum Edit {
     Move { id: String, x: f64, y: f64 },
     /// An output (or "note") led to a step.
     Connect { source: String, handle: String, target: String },
-    /// A step of a kind ("employee:<id>", "decision:yesno|one|many", "join", "ask", "wait") added near a place.
+    /// A step of a kind ("employee:<id>", "manager:<id>", "decision:yesno|one|many", "join", "ask", "wait") added near a place.
     Add { kind: String, x: f64, y: f64 },
     DeleteNode(String),
     DeleteEdge(String),
@@ -129,7 +129,8 @@ pub fn new_node(kind: &str, x: f64, y: f64) -> Value {
     let (t, a) = kind.split_once(':').unwrap_or((kind, ""));
     let mut base = json!({ "id": gen_id("n_"), "type": t, "label": "", "position": { "x": coord(x), "y": coord(y) } });
     match t {
-        "employee" => { base["employeeId"] = json!(a); }
+        // (A manager's own node: someone who is one, dragged in from the team.)
+        "employee" | "manager" => { base["employeeId"] = json!(a); }
         "decision" => {
             let opts = if a == "yesno" { json!([]) } else { json!([{ "id": gen_id("o_"), "label": "Option 1" }, { "id": gen_id("o_"), "label": "Option 2" }]) };
             base["decision"] = json!({ "kind": a, "question": "", "options": opts, "answeredBy": null });
@@ -249,16 +250,20 @@ pub fn cannot_delete(f: &Value, p: &Pick) -> Option<String> {
             let n = node(f, id)?;
             if is_fixed(Some(n)) { return Some("Start, the Director and the Result are always there.".into()); }
             if !is_manager_node(Some(n)) { return None; }
-            let many = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
-            let b = branches_of(Some(n)).len();
-            let held = departments(f).get(id).map_or(0, |d| d.own.len());
-            let why = if b > 0 { format!("Remove its branches first: the department still has {}", many(b, "branch", "branches")) }
-                else if held > 0 { format!("Its department still holds {}: take {} out of its frame first (or use Undo if you just switched this on)", many(held, "step", "steps"), if held == 1 { "it" } else { "them" }) }
-                else { return None };
+            let why = holds(f, id)?;
             let who = one_line(&tree::shown_name(tree::person(f, tree::employee_id(n))));
             Some(format!("{}'s node cannot be deleted yet. {why}.", if who.is_empty() { "This manager" } else { &who }))
         }
     }
+}
+
+/// Why a manager's node cannot stop being one (None: it can): its department still holds branches or steps.
+pub(super) fn holds(f: &Value, id: &str) -> Option<String> {
+    let many = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+    let b = branches_of(node(f, id)).len();
+    if b > 0 { return Some(format!("Remove its branches first: the department still has {}", many(b, "branch", "branches"))); }
+    let held = departments(f).get(id).map_or(0, |d| d.own.len());
+    (held > 0).then(|| format!("Its department still holds {}: take {} out of its frame first (or use Undo if you just switched this on)", many(held, "step", "steps"), if held == 1 { "it" } else { "them" }))
 }
 
 /// Near a place where no step stands: down by 80, and every twentieth try a column to the right (convert.js freeSpot).

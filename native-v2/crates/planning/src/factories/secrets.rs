@@ -3,7 +3,7 @@
 //! old PIN (crundi-secret-lock.js, `upgrade`). Neither is ever written out,
 //! kept, or in what the driver sees.
 
-use super::model::{self, arr, s};
+use super::answers::{self, arr, s};
 use super::sizes as z;
 use super::start::{self, field, frame, line, put_up, Boxes, Sheet, Typed};
 use super::store::{self, Said};
@@ -116,7 +116,7 @@ impl Render for Unlock {
         let box_ = line(self, &key, |e| w::secret_state(e.placeholder(hint)), window, cx);
         let mut body = vec![];
         if self.list.len() > 1 { body.push(start::hint(format!("Secret {} of {}", self.i + 1, self.list.len())).into_any_element()); }
-        body.push(start::words(model::pin_sub(l.pass)).into_any_element());
+        body.push(start::words(answers::pin_sub(l.pass)).into_any_element());
         body.push(field(if l.pass { "Passphrase" } else { "PIN" }, false, "", w::invalid(w::input(&box_).font_family(T::MONO_DS), bad)).into_any_element());
         body.push(div().id("err").role(Role::Alert).min_h(z::ERR_H).text_size(T::TX_META).line_height(relative(z::LH_META)).text_color(T::bad()).child(self.err.clone()).into_any_element());
         let foot = (vec![w::ghost("pin-skip", "Skip").on_click(cx.listener(|f, _, _, cx| if !f.busy { f.next(cx) })).into_any_element()], vec![

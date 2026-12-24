@@ -2,7 +2,7 @@
 //! a factory, the earlier runs, the triggers with Add a trigger.
 
 use super::{fold, load, run_store::tone_of, sizes as z, Bench, Rest, Show};
-use super::super::{list, model::{self, arr, b, s}, start, store::Part, triggers, words};
+use super::super::{list, answers::{self, arr, b, s}, start, store::Part, triggers, words};
 use chrono::{Datelike, Local, TimeZone as _, Timelike};
 use crundi_core::{flow::live, time};
 use crundi_theme::{Ico, IconName, T};
@@ -12,13 +12,6 @@ use serde_json::Value;
 
 /// How many earlier runs are listed (the tab has them all).
 pub(super) const EARLIER: usize = 8;
-
-/// The area's `Screen` still makes these two for the panel; its own view draws it now, so they are empty.
-#[derive(Clone, Default, PartialEq, Debug)]
-pub struct Idle;
-pub struct PanelLeaf;
-impl PanelLeaf { pub fn new(cx: &mut App) -> Entity<PanelLeaf> { cx.new(|_| PanelLeaf) } }
-impl Render for PanelLeaf { fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement { div() } }
 
 pub(super) struct IdleView { bench: Entity<Bench>, rest: Entity<Part<Rest>>, scroll: ScrollHandle, _subs: [Subscription; 2] }
 impl IdleView {
@@ -36,7 +29,7 @@ impl Render for IdleView {
         let retry = { let p = project.clone(); move || { let p = p.clone(); w::act(move |_, cx| { let p = p.clone(); cx.defer(move |cx| load(&p, cx)); }) } };
         if let Show::Failed(why) = &self.bench.read(cx).show { return page.child(div().p(T::S_3).child(w::failed("fi-failed", format!("Could not load the runs: {why}"), Some(retry())))); }
         let r = self.rest.read(cx).get();
-        let now = model::now_ms();
+        let now = answers::now_ms();
         let folds = |runs: bool| { let b = self.bench.clone(); move |_: &mut Window, cx: &mut App| { let b = b.clone(); cx.defer(move |cx| fold(&b, runs, None, cx)); } };
         let (start_p, add_p) = (project.clone(), project.clone());
         let mut d = div().w_full().min_w_0().flex().flex_col().p(T::S_3)
@@ -64,7 +57,7 @@ impl Render for IdleView {
 /// The run's row: its line, when it was started, how long it took and what it cost.
 fn run_row(i: usize, r: &Value, now: f64) -> AnyElement {
     let ((dot, live_), (line, tone)) = (words::run_dot(r), words::run_line(r));
-    let at = model::iso_ms(&s(r, "createdAt")).map(|t| time::when(&Local, t as i64, now as i64)).unwrap_or_default();
+    let at = answers::iso_ms(&s(r, "createdAt")).map(|t| time::when(&Local, t as i64, now as i64)).unwrap_or_default();
     let f = words::run_figures(r, now);
     let cost = words::run_cost(r).map(|c| w::words(" · ").mono(live::money(c))).unwrap_or_default();
     let took = match f.since { Some(ms) => RtLine::both(RtLine::since(ms), cost), None => RtLine::both(w::part::mono(live::work_time(f.elapsed_ms)), cost) };
@@ -75,7 +68,7 @@ fn run_row(i: usize, r: &Value, now: f64) -> AnyElement {
 
 /// The trigger's row: what fires it, and when it does next or did last.
 fn trigger_row(i: usize, t: &Value, project: &str, now: f64) -> AnyElement {
-    let (on, name, when) = (b(t, "enabled"), s(t, "name"), model::trigger_when(t));
+    let (on, name, when) = (b(t, "enabled"), s(t, "name"), answers::trigger_when(t));
     let waiting = arr(t, "queue").len();
     let sub = if waiting > 0 { format!("{when}, {waiting} waiting") } else { when.clone() };
     let icon = match s(t, "kind").as_str() { "schedule" => Ico::Calendar, "kanban" => Ico::Kanban, "webhook" => Ico::Link, "tag" => Ico::Branch, _ => Ico::Zap };
@@ -90,7 +83,7 @@ pub(super) fn fires(t: &Value, now: i64) -> w::Words {
     // (A time of today is its hour; a day to come reads as the web's dayWord says it: "Today" too, so its hour.)
     let word = |at: i64| match (time::day_word(&Local, at, now).as_str(), Local.timestamp_millis_opt(at).earliest()) { ("Today", Some(d)) => format!("{:02}:{:02}", d.hour(), d.minute()), (x, _) => x.to_string() };
     if let Some(at) = next(t, now) { return w::words("Next ").mono(word(at)); }
-    match arr(t, "history").first().and_then(|h| model::iso_ms(&s(h, "at"))) { Some(at) => w::words("Last ").mono(word(at as i64)), None => w::words("Never fired") }
+    match arr(t, "history").first().and_then(|h| answers::iso_ms(&s(h, "at"))) { Some(at) => w::words("Last ").mono(word(at as i64)), None => w::words("Never fired") }
 }
 
 /// When a schedule fires next (the web's `nextAt`); its days are the week's, Sunday 0; none said is every day.

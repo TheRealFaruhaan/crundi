@@ -41,18 +41,18 @@ pub fn look(d: Stateful<Div>, on: bool) -> Stateful<Div> {
 }
 
 /// An item `i` of `n` that calls `pick(i)` when pressed.
-pub(crate) fn item<P: Fn(&usize, &mut Window, &mut App) + 'static + ?Sized>(id: impl Into<ElementId>, on: bool, pick: Rc<P>, i: usize, _n: usize) -> Stateful<Div> {
+pub fn item<P: Fn(&usize, &mut Window, &mut App) + 'static + ?Sized>(id: impl Into<ElementId>, on: bool, pick: Rc<P>, i: usize, _n: usize) -> Stateful<Div> {
     look(div().id(id), on).cursor_pointer().on_click(move |_, w, cx| pick(&i, w, cx))
 }
 
 /// An item with its keys: `group` names the control (its items' focus
 /// handles are kept under it), `i` of `n`, `on` the chosen one (the tab stop).
-pub(crate) fn keys(item: Stateful<Div>, group: impl Into<SharedString>, i: usize, n: usize, on: bool, pick: Rc<dyn Fn(&usize, &mut Window, &mut App)>) -> SegItem {
+pub fn keys(item: Stateful<Div>, group: impl Into<SharedString>, i: usize, n: usize, on: bool, pick: Rc<dyn Fn(&usize, &mut Window, &mut App)>) -> SegItem {
     SegItem { item, group: group.into(), i, n, on, pick }
 }
 
 #[derive(IntoElement)]
-pub(crate) struct SegItem { item: Stateful<Div>, group: SharedString, i: usize, n: usize, on: bool, pick: Rc<dyn Fn(&usize, &mut Window, &mut App)> }
+pub struct SegItem { item: Stateful<Div>, group: SharedString, i: usize, n: usize, on: bool, pick: Rc<dyn Fn(&usize, &mut Window, &mut App)> }
 
 impl RenderOnce for SegItem {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {

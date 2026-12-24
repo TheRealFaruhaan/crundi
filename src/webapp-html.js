@@ -2240,6 +2240,8 @@ ${TABS_CSS}
     function spendDay(iso) {
       return CrundiDS.dateText(String(iso || '').slice(0, 10) + 'T12:00', { clock: false, year: false }) || String(iso || '');
     }
+    // The most the server takes for a limit is what Settings saves for none.
+    function spendOf(used, limit) { return limit >= 100000 ? fmtUsd(used) + ', no limit' : fmtUsd(used) + ' of ' + fmtUsd(limit); }
     async function loadApiSpend() {
       const box = $('#uc-api');
       if (!box) return;
@@ -2256,7 +2258,7 @@ ${TABS_CSS}
         const climit = Number(d.monthlyLimitUsd) || 0, cused = Number(sp.claudeUsd) || 0;
         const dlimit = Number(d.deepgramLimitUsd) || 0, dused = Number(sp.deepgramUsd) || 0;
         const turns = Number(sp.turns) || 0;
-        $('#uc-api-amount').textContent = fmtUsd(cused) + ' of ' + fmtUsd(climit);
+        $('#uc-api-amount').textContent = spendOf(cused, climit);
         bar('#uc-api-fill', cused, climit);
         const meta = $('#uc-api-meta');
         meta.textContent = turns + (turns === 1 ? ' request' : ' requests') + (d.nextReset ? ' · restarts ' + day(d.nextReset) : '');
@@ -2265,7 +2267,7 @@ ${TABS_CSS}
         warn('#uc-api-warn', !!d.limitReached, 'Limit reached: voice stops until it restarts');
         const dg = $('#uc-dg');
         if (dg) {
-          $('#uc-dg-amount').textContent = fmtUsd(dused) + ' of ' + fmtUsd(dlimit);
+          $('#uc-dg-amount').textContent = spendOf(dused, dlimit);
           bar('#uc-dg-fill', dused, dlimit);
           $('#uc-dg-meta').textContent = 'Listening and speaking' + (d.deepgramNextReset ? ' · restarts ' + day(d.deepgramNextReset) : '');
           warn('#uc-dg-warn', !!d.deepgramLimitReached, 'Limit reached: the phone\\'s own voice and recogniser take over');
@@ -5053,7 +5055,25 @@ ${TABS_CSS}
         },
       });
     }
-    function notesCommon() { return { project: currentProject, apiFetch, toast, clientId: notesClientId, dragBlock: notesDragBlock }; }
+    // Send to a chat (a block's menu, the selection's bar): the project's chats; the Markdown goes into the chosen one's
+    // message box, as a block dropped on it does (insertRefToTarget), and that chat comes into view. A parked chat takes
+    // no words until it is resumed, as with a drop.
+    function notesChats() { return liveTermsForProject().filter(t => t.kind === 'ui' || (t.kind === 'parked' && t.paneKind === 'ui')); }
+    function notesSendWhy() { return notesChats().length ? '' : 'This project has no chat open'; }
+    function notesSendBlock(md, trigger) {
+      if (!md || !md.trim()) { toast('Nothing to send: it is empty', ''); return; }
+      const why = notesSendWhy();
+      if (why) { toast(why, ''); return; }
+      const r = trigger.getBoundingClientRect();
+      CrundiDS.menuAt(r.left, r.bottom + 4, notesChats().map(t => ({
+        label: t.title || 'Chat', icon: 'message-square', off: t.kind === 'parked', desc: t.kind === 'parked' ? 'Resume this pane first' : '',
+        run: () => {
+          if (goToChat(t.id) && chatViews.has(t.id)) insertRefToTarget({ kind: 'term', id: t.id }, md);
+          else toast('Could not open ' + (t.title || 'that chat'), 'error');
+        },
+      })), { trigger, title: 'Send to a chat', desc: "It goes into the chat's message box, to send from there." });
+    }
+    function notesCommon() { return { project: currentProject, apiFetch, toast, clientId: notesClientId, dragBlock: notesDragBlock, sendBlock: notesSendBlock, sendWhy: notesSendWhy }; }
     function mountNotesCell(cell, body) {
       const prev = notesViews.get(cell.id);
       if (prev && prev.body === body && prev.pageId === (cell.pageId || null)) return;

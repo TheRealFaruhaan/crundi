@@ -151,6 +151,13 @@
 .nt-selbar.on { display: flex; }
 .nt-selbar__n { margin: 0 6px 0 var(--s-1); color: var(--t2); white-space: nowrap; }
 .nt-selbar__sp { flex: 1 1 0; min-width: 0; }
+/* Select all is words alone, as on Android. A narrow page (the phone, a small pane): its buttons are their icons, so they fit beside the count. */
+.nt-selbar { container: nt-selbar / inline-size; }
+@container nt-selbar (min-width: 520.02px) { .nt-selbar__all > .ic { display: none; } }
+@container nt-selbar (max-width: 520px) {
+  .nt-selbar__n { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .nt-selbar > .ds-btn > span { display: none; }
+}
 
 /* The format bar over selected words (and, on a touch screen, the format keys over the keyboard). */
 .nt-fmt { position: fixed; z-index: 1002; display: flex; align-items: center; gap: 2px; padding: var(--s-1); border: 1px solid var(--line-2); border-radius: 10px; background: var(--bg2); box-shadow: var(--shadow-float); }

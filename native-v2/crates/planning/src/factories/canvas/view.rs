@@ -13,7 +13,7 @@ use super::scene::{self, Hit, Scene, SceneIn};
 use super::sizes as z;
 use super::{Mode, Source};
 use crate::util;
-use crundi_core::driver::rendered;
+use super::rendered;
 use crundi_core::flow::model::{canvas as place, CanvasIn, Line, Rect};
 use crundi_core::flow::route::{simplify, smooth_step, Handle, Side, P};
 use crundi_core::flow::tree;
@@ -56,6 +56,8 @@ const DRAG_AT: f32 = 3.0;
 pub enum CanvasEvent {
     /// A step or a connection was chosen, or nothing (its panel opens).
     Picked(Option<Pick>),
+    /// A still press on the empty ground, also with nothing chosen before it.
+    Ground,
     /// A step was pressed twice: in a run, its person's transcript.
     Open(String),
     /// A sentence that says why something was not done, or what else was (toasted here too).
@@ -173,13 +175,18 @@ impl CanvasView {
             };
             (f, s.validation.clone(), live)
         };
+        let mut says_as_before = true;
         if !self.says_of.as_ref().is_some_and(|(f, v)| Arc::ptr_eq(f, &factory) && Arc::ptr_eq(v, &validation)) {
-            self.says = scene::says(&factory, &validation);
+            let says = scene::says(&factory, &validation);
+            says_as_before = says == self.says;
+            self.says = says;
             self.says_of = Some((factory.clone(), validation.clone()));
         }
         let sizes = scene::sizes(&factory, &self.says, &live, &mut Measured { ruler: &mut self.ruler, cx });
         let input = SceneIn { closed: self.closed.clone(), validation: (*validation).clone(), tokens: vec![], sizes };
-        if self.made.as_ref().is_some_and(|(f, i)| Arc::ptr_eq(f, &factory) && *i == input) {
+        if self.made.as_ref().is_some_and(|(f, i)| *i == input && (Arc::ptr_eq(f, &factory) || (says_as_before && scene::drawn_alike(f, &factory)))) {
+            // (Words that no card shows: the drawing stays, and goes with the factory as it is now.)
+            if let Some(m) = &mut self.made { m.0 = factory; }
             // (Its scene may still be on its way: then it takes the news of then with it.)
             if self.build.is_none() { self.take_live(live, cx); }
             return;
@@ -265,13 +272,13 @@ impl CanvasView {
 
     /// The run's news on a scene that stays: only the views whose words changed are told.
     fn take_live(&mut self, live: Live, cx: &mut Context<Self>) {
-        let was = self.stage.read(cx).live.clone();
+        let (was, was_past) = { let s = self.stage.read(cx); (s.live.clone(), s.past) };
         let had_out = self.bar.read(cx).has_out();
         self.set_live(live, cx);
         // Out now came or went: the room it leaves is another.
         if self.auto && self.placed && had_out != self.bar.read(cx).has_out() { self.fit(true, cx); }
         let now = self.stage.read(cx).live.clone();
-        if !was.draws_as(&now) {
+        if !was.draws_as(&now) || was_past != self.stage.read(cx).past {
             self.content.update(cx, |_, cx| cx.notify());
             let dots = |l: &Live| l.cards.iter().map(|(k, c)| (k.clone(), c.dot)).collect::<HashMap<_, _>>();
             if dots(&was) != dots(&now) { self.picture.update(cx, |_, cx| cx.notify()); }
@@ -283,15 +290,16 @@ impl CanvasView {
     fn set_live(&mut self, mut live: Live, cx: &mut Context<Self>) {
         let Some(scene) = self.stage.read(cx).scene.clone() else { return };
         if self.mode == Mode::Dry { say::dry_closed(&mut live, &self.source.read(cx).holders, &scene.hidden_by); }
+        let past = self.mode.runs() && !self.source.read(cx).live;
         let busy: Vec<Busy> = if !self.mode.runs() { vec![] } else {
             let cards = scene.cards.iter().map(|c| (c.at.id.clone(), c.at.rect, false));
             let boxes = scene.frames.iter().filter(|f| f.at.closed).map(|f| (say::closed_key(&f.at.id), f.at.rect, true));
-            cards.chain(boxes).filter_map(|(key, rect, closed)| { let l = live.cards.get(&key)?; (l.at_work() || l.since.is_some()).then(|| Busy { rect, closed, moving: l.at_work(), since: l.since, key }) }).collect()
+            cards.chain(boxes).filter_map(|(key, rect, closed)| { let l = live.cards.get(&key)?; ((l.at_work() && !past) || l.since.is_some()).then(|| Busy { rect, closed, moving: l.at_work() && !past, since: l.since, key }) }).collect()
         };
         let same = busy.len() == self.busy.len() && busy.iter().zip(&self.busy).all(|(a, b)| a.key == b.key && a.rect == b.rect && a.moving == b.moving && a.since == b.since);
         if !same { self.busy = busy; cx.notify(); }
         self.active = live.active.clone();
-        self.stage.update(cx, |s, _| s.live = Rc::new(live));
+        self.stage.update(cx, |s, _| { s.live = Rc::new(live); s.past = past; });
         self.tell_bar(cx);
     }
 
@@ -404,6 +412,25 @@ impl CanvasView {
         self.select(Some(Pick::Node(id.to_string())), cx);
         self.reveal(id, cx);
     }
+    /// A problem's step, chosen and in the middle of the view, near enough to read (the web's pickIssue).
+    pub fn go_to(&mut self, id: &str, cx: &mut Context<Self>) {
+        let s = self.stage.read(cx);
+        let Some(r) = s.scene.as_ref().and_then(|c| c.rect(id)) else { return };
+        let (zoom, size) = (s.zoom.max(z::GO_TO_ZOOM), s.size);
+        self.select(Some(Pick::Node(id.to_string())), cx);
+        self.auto = false;
+        self.glide_to(zoom, (size.0 / 2.0 - r.cx() as f32 * zoom, size.1 / 2.0 - (r.y as f32 + z::GO_TO_DOWN) * zoom), 300, cx);
+    }
+    /// Another mode of the same canvas, where it stands: the editor's Dry run, and back.
+    pub fn set_mode(&mut self, mode: Mode, cx: &mut Context<Self>) {
+        if self.mode == mode { return; }
+        self.let_go(cx);
+        (self.mode, self.auto) = (mode, false);
+        self.stage.update(cx, |s, _| s.mode = mode);
+        self.bar.update(cx, |b, cx| b.set_mode(mode, cx));
+        self.sync(cx);
+        cx.notify();
+    }
     /// Pan as little as brings it into view.
     fn reveal(&mut self, id: &str, cx: &mut Context<Self>) {
         let s = self.stage.read(cx);
@@ -446,18 +473,20 @@ impl CanvasView {
         if cx.reduce_motion() { self.look(zoom, pan, cx); return; }
         let mid = |z: f32, p: (f32, f32)| ((w_ / 2.0 - p.0) / z, (h / 2.0 - p.1) / z);
         let (a, b) = (mid(z0, p0), mid(zoom, pan));
-        let n = (ms / 16).max(1) as i32;
+        // (By the clock: a PC that draws slowly takes fewer steps, not a longer way.)
+        let from = cx.background_executor().now();
         self.glide = Some(cx.spawn(async move |me, cx| {
-            for i in 1..=n {
+            loop {
                 cx.background_executor().timer(Duration::from_millis(16)).await;
-                let t = i as f32 / n as f32;
+                let t = ((cx.background_executor().now() - from).as_secs_f32() * 1000.0 / ms.max(1) as f32).min(1.0);
+                let over = t >= 1.0;
                 let t = t * t * (3.0 - 2.0 * t);
                 let go = me.update(cx, |v, cx| {
                     let zt = z0 * (zoom / z0).powf(t);
                     let (x, y) = (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
-                    if i == n { v.look(zoom, pan, cx); } else { v.look(zt, (w_ / 2.0 - x * zt, h / 2.0 - y * zt), cx); }
+                    if over { v.look(zoom, pan, cx); } else { v.look(zt, (w_ / 2.0 - x * zt, h / 2.0 - y * zt), cx); }
                 });
-                if go.is_err() { return; }
+                if over || go.is_err() { return; }
             }
         }));
     }
@@ -714,7 +743,10 @@ impl CanvasView {
             Grab::Press { hit, from } => if !far(at, from) || self.hit(at, cx) == hit {
                 match hit { Hit::Toggle(id) => { let close = !self.is_closed(&id); self.fold(&[id], close, cx); } h => self.select(h.pick(), cx) }
             },
-            Grab::Pan { press, moved, .. } => if !moved && let Some(h) = press { self.select(h.pick(), cx); },
+            Grab::Pan { press, moved, .. } => if !moved && let Some(h) = press {
+                self.select(h.pick(), cx);
+                if h == Hit::Ground { cx.emit(CanvasEvent::Ground); }
+            },
             Grab::Step { id, at: stood, by, moved, .. } => {
                 if !moved { self.select(Some(Pick::Node(id)), cx); return; }
                 self.auto = false;
@@ -730,8 +762,8 @@ impl CanvasView {
         }
     }
 
-    /// Nothing in hand: what was lifted is where it stood.
-    fn let_go(&mut self, cx: &mut Context<Self>) {
+    /// Nothing in hand: what was lifted is where it stood. (The editor's, before it reads the factory again.)
+    pub fn let_go(&mut self, cx: &mut Context<Self>) {
         self.grab = None;
         self.panning(false, cx);
         self.stage.update(cx, |s, _| { s.hand = Hand::None; s.lifted = None; s.connect = None; });
@@ -766,6 +798,8 @@ impl CanvasView {
         true
     }
 
+    /// The keys are on the canvas and nothing is held there: an Esc is first for what stands beside it.
+    pub fn takes_esc_last(&self, window: &Window, cx: &App) -> bool { self.focus.is_focused(window) && self.grab.is_none() && self.stage.read(cx).connect.is_none() }
     /// A key pressed on the canvas. False: it is not one of its own.
     pub(super) fn key(&mut self, e: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let cmd = e.modifiers.control || e.modifiers.platform;

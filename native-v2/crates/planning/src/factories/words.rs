@@ -10,7 +10,7 @@
 // The screens that draw these come after this file.
 #![allow(dead_code)]
 
-use super::model::{arr, b, iso_ms, n, s};
+use super::answers::{arr, b, iso_ms, n, s};
 use crundi_core::{flow::live::{self, Dot, Figures, MonoText, Tone}, time};
 use serde_json::Value;
 
@@ -20,7 +20,7 @@ pub fn plural(k: u64, one: &str, many: &str) -> String { format!("{k} {}", if k 
 // ─── Figures ───
 
 /// What is left of a wait: "2 h 5 min", "12 min", "40 s", "any moment".
-pub fn left(iso: &str, now: f64) -> String { super::model::left(iso, now) }
+pub fn left(iso: &str, now: f64) -> String { super::answers::left(iso, now) }
 
 /// "0", "512 B", "1.5 KB", "3.0 GB".
 pub fn size(bytes: f64) -> String {

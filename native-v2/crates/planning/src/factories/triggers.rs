@@ -6,8 +6,7 @@
 mod look;
 
 use super::list::{self, answered, ask};
-use super::model::{self, arr, b, n, s, COLUMNS};
-use super::parts::RunRow;
+use super::answers::{self, arr, b, n, s, COLUMNS};
 use super::start::{self, put_up, Boxes, Sheet, Typed, MERGE};
 use super::store::{self, did, send, Said, Shared};
 use super::with as fwith;
@@ -21,15 +20,6 @@ use std::fmt;
 const BUSY: [&str; 3] = ["manager", "queue", "skip"];
 const KINDS: [&str; 3] = ["kanban", "schedule", "webhook"];
 const AT: &str = "/api/factory-triggers";
-
-/// A trigger's row in today's panel, with its times as of `now`.
-pub(super) fn trigger_row(t: &Value, now: f64) -> RunRow {
-    let q = arr(t, "queue").len();
-    RunRow {
-        id: s(t, "id"), name: s(t, "name"), task: model::trigger_when(t), meta: model::trigger_last(t, now), off: !b(t, "enabled"),
-        tag1: if b(t, "enabled") { String::new() } else { "off".into() }, tag2: if q > 0 { format!("{q} waiting") } else { String::new() }, ..Default::default()
-    }
-}
 
 // ─── Its words ───
 
@@ -176,7 +166,7 @@ impl Form {
         let mut f = Form {
             project: is, projects, factories: None, failed: String::new(), fresh: false, factory: s(&t, "factoryId"), kind: of(&KINDS, s(&t, "kind"), 0),
             at: Some(s(&t["schedule"], "at")).filter(|a| !a.is_empty()).unwrap_or_else(|| "09:00".into()), days: arr(&t["schedule"], "days").iter().filter_map(|d| d.as_i64()).collect(), column: of(&cols, s(&t["kanban"], "status"), 1),
-            merge: of(&MERGE, s(&t, "mergeMode"), 0), busy: of(&BUSY, s(&t, "ifBusy"), 1), needs: cols.iter().position(|c| *c == s(&t, "needsCards")).map(|i| i + 1).unwrap_or(0), on: t.get("enabled").is_none_or(model::truthy), signed: s(wh, "auth") == "signature",
+            merge: of(&MERGE, s(&t, "mergeMode"), 0), busy: of(&BUSY, s(&t, "ifBusy"), 1), needs: cols.iter().position(|c| *c == s(&t, "needsCards")).map(|i| i + 1).unwrap_or(0), on: t.get("enabled").is_none_or(answers::truthy), signed: s(wh, "auth") == "signature",
             boxes: Boxes::default(), sections: vec![], shown: false, sample_open: false, history_open: false, preview: None, work: "", wrong: false, trap: cx.focus_handle(), scroll: ScrollHandle::new(), first: Value::Null, saved,
         };
         for (k, v) in [("name", s(&t, "name")), ("title", s(&t["cr"], "title")), ("sig-h", Some(s(wh, "signatureHeader")).filter(|h| !h.is_empty()).unwrap_or_else(|| "x-crundi-signature".into())), ("ts-h", s(wh, "timestampHeader")), ("idem", s(wh, "idempotency"))] { f.boxes.put(k, v, cx); }

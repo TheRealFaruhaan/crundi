@@ -5,6 +5,7 @@
 //! workbench's panes in step with the project's running chats, and the
 //! chat's driver actions.
 
+pub mod band;
 pub mod composer;
 // The chat's header (docs/build/redesign-8-2.md 8.1; N4).
 pub mod head;
@@ -268,7 +269,7 @@ pub fn init(cx: &mut App) {
             "new-chat" => {
                 let project = stores.projects.read(cx).open.clone();
                 let s = stores.clone();
-                let body = crundi_core::resume::create_body(&project, false, "new", "");
+                let body = crundi_core::resume::create_body(&project, "new", "", "");
                 crundi_shell::call(cx, move |api| api.post("/api/ui-sessions/create", &body), move |r, cx| {
                     if let Some(id) = r.ok().and_then(|v| v.get("id").and_then(|i| i.as_str()).map(String::from)) {
                         let _ = store(cx, &id);

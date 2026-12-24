@@ -36,7 +36,9 @@ data class Forward(
 @Serializable data class ForwardChoice(val id: String, val label: String = "", val example: String = "", val available: Boolean = true, val setup: String = "", val caveat: String = "", val suggestedDomain: String = "")
 @Serializable data class ForwardOptions(val domain: String = "", val choices: List<ForwardChoice> = emptyList())
 
-data class NewForward(val port: Int, val name: String? = null, val mode: String? = null, val public: Boolean? = null, val description: String? = null, val project: String? = null)
+data class NewForward(val port: Int, val name: String? = null, val mode: String? = null, val public: Boolean? = null, val description: String? = null, val project: String? = null,
+    /** The forward of that name, when there is one, becomes this one in one step ([mv.obitech.crundi.api.ForwardsApi.REPLACE]). */
+    val replace: Boolean = false)
 
 // ─── Docker ───
 

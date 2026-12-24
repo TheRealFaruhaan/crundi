@@ -5,7 +5,7 @@
 use super::content::Stage;
 use super::sizes as z;
 use super::view::CanvasView;
-use crundi_core::driver::rendered;
+use super::rendered;
 use crundi_core::flow::live::Dot;
 use crundi_core::flow::model::Rect;
 use crundi_core::flow::route::{p, P};

@@ -145,6 +145,9 @@ impl Line {
 
     pub fn resting(&self) -> bool { self.resting }
 
+    /// Its page was deleted for good, and its words are being made one again.
+    pub fn gone(&self) -> bool { self.gone }
+
     /// Changes with every step, so that a timer set before it is no longer meant.
     pub fn turn(&self) -> u64 { self.turn }
 
@@ -253,7 +256,7 @@ impl Line {
                 Out::More
             }
             Answer::Refused(e) => {
-                let e = if run.copy { format!("it was changed elsewhere, and a copy of yours could not be saved: {e}") } else { e };
+                let e = if run.copy && self.gone { format!("it was deleted elsewhere, and what you wrote could not be made a page again: {e}") } else if run.copy { format!("it was changed elsewhere, and a copy of yours could not be saved: {e}") } else { e };
                 // The next try asks for their page anew (a copy already made
                 // is written again, not made twice).
                 self.theirs = None;
@@ -295,6 +298,12 @@ impl Lines {
     pub fn drop(&mut self, k: &Key) { self.0.remove(k); }
     /// Its editor went: the line stays only for what it holds.
     pub fn leave(&mut self, k: &Key) { if self.0.get(k).is_some_and(|l| !l.unsaved()) { self.0.remove(k); } }
+
+    /// The pages of `project` that `who` left words for, not on their way
+    /// now: those in the trash too.
+    pub fn waiting(&self, who: &str, project: &str) -> Vec<Key> {
+        self.0.values().filter(|l| l.key.who == who && l.key.project == project && l.unsaved() && !l.busy()).map(|l| l.key.clone()).collect()
+    }
 
     /// The lines of `who` that hold words for the server. What was put in the
     /// trash is not among them, nor what someone else signed in here typed.
@@ -579,6 +588,15 @@ mod tests {
         assert_eq!(sends(&mut l), ("create".into(), "".into(), "mine".into(), 0));
         assert_eq!(l.answer(Answer::Saved { version: Some(1), page: json!({ "id": "n", "title": "mine", "version": 1 }) }), Out::Rehomed { title: "mine".into(), id: "n".into() });
         assert!(!l.unsaved());
+        // Refused there too: why, in those words, and they are still held.
+        let mut l = line();
+        l.hand(w("mine"));
+        l.next();
+        l.answer(Answer::Refused("Page not found".into()));
+        l.next();
+        assert!(l.gone());
+        assert_eq!(l.answer(Answer::Refused("disk full".into())), Out::Kept("it was deleted elsewhere, and what you wrote could not be made a page again: disk full".into()));
+        assert!(l.unsaved());
     }
 
     #[test]

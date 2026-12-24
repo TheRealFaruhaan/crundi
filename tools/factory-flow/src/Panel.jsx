@@ -399,8 +399,9 @@ export function personKind(f, r) {
  * The left column (3.3.2): Add to the flow, then the Team by department.
  * selNode: the node selected (Branch and Note need one); onAdd(kind);
  * onBranch(); onNote(targetNodeId); onPerson(rosterId); onAddPerson(template).
+ * dry: a Dry run is on, which adds nothing: all of it is greyed and says so.
  */
-export function LeftColumn({ f, selNode, selPerson, onAdd, onBranch, onNote, onPerson, onAddPerson, errorsByEmployee, canBranch }) {
+export function LeftColumn({ f, selNode, selPerson, onAdd, onBranch, onNote, onPerson, onAddPerson, errorsByEmployee, canBranch, dry = false }) {
   const [menu, openMenu] = useMenu();
   const [fold, setFold] = useState(() => new Set());
   const [shut, setShut] = useState({ add: false, team: false });
@@ -408,7 +409,8 @@ export function LeftColumn({ f, selNode, selPerson, onAdd, onBranch, onNote, onP
   const isAgent = (n) => n && (n.type === 'employee' || n.type === 'manager');
   const branchOk = canBranch && selNode && selNode.type === 'manager';
   const noteOk = isAgent(selNode);
-  const why = (k) => k === 'branch' ? (!canBranch ? 'This server does not support managers and branches' : branchOk ? '' : 'Select a manager or the Director first') : k === 'note' ? (noteOk ? '' : 'Select a person\'s step first: the note starts there') : '';
+  const dryWhy = dry ? 'End the dry run first' : '';
+  const why = (k) => dryWhy ? dryWhy : k === 'branch' ? (!canBranch ? 'This server does not support managers and branches' : branchOk ? '' : 'Select a manager or the Director first') : k === 'note' ? (noteOk ? '' : 'Select a person\'s step first: the note starts there') : '';
   const click = (row, el) => {
     if (why(row.kind)) return;
     if (row.kind === 'decision') return openMenu(el, { title: 'Decision', items: [{ id: 'decision:yesno', title: 'Yes or no', icon: 'decide' }, { id: 'decision:one', title: 'Pick one', icon: 'decide' }, { id: 'decision:many', title: 'Pick any', desc: 'Runs them in parallel; comes with its Join', icon: 'decide' }], onPick: it => onAdd(it.id) });
@@ -423,6 +425,7 @@ export function LeftColumn({ f, selNode, selPerson, onAdd, onBranch, onNote, onP
   const people = new Set(palettePeople(f).map(r => r.id));
   return (
     <div className="ff-left-in">
+      {dry && <p className="ff-hint ff-left__why" role="status">Nothing can be added during a dry run. End it first.</p>}
       <Sect title="Add to the flow" open={!shut.add} onToggle={() => setShut(s => ({ ...s, add: !s.add }))} />
       {!shut.add && (
         <div className="ff-addrows">
@@ -450,7 +453,7 @@ export function LeftColumn({ f, selNode, selPerson, onAdd, onBranch, onNote, onP
               </button>
               {!fold.has(g.id) && g.people.map(p => {
                 const r = f.roster.find(x => x.id === p.id);
-                const draggable = people.has(p.id);
+                const draggable = !dry && people.has(p.id);
                 return (
                   <button key={p.id} type="button" role="treeitem" className={cx('ff-team__p', selPerson === p.id && 'is-sel')} draggable={draggable}
                     onDragStart={draggable ? (e) => drag(e, personKind(f, r)) : undefined} onClick={() => onPerson(p.id)} title={draggable ? 'Tap to open; drag onto the canvas to add a step for them' : ''}>
@@ -462,7 +465,7 @@ export function LeftColumn({ f, selNode, selPerson, onAdd, onBranch, onNote, onP
               })}
             </div>
           ))}
-          <Btn v="ghost" sm icon="plus" className="ff-team__add" onClick={(e) => openMenu(e.currentTarget, { title: 'Add a person', desc: 'Templates are starting points: change the persona however you like', items: personaItems(), onPick: it => onAddPerson(it.id || null) })}>Add a person</Btn>
+          <Btn v="ghost" sm icon="plus" className="ff-team__add" disabled={dry} title={dryWhy} onClick={(e) => openMenu(e.currentTarget, { title: 'Add a person', desc: 'Templates are starting points: change the persona however you like', items: personaItems(), onPick: it => onAddPerson(it.id || null) })}>Add a person</Btn>
         </div>
       )}
       {menu}

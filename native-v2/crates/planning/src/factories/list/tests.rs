@@ -18,7 +18,7 @@ fn on_show(cx: &mut TestAppContext) -> &mut VisualTestContext {
     cx.update(crundi_theme::init);
     cx.update(w::init);
     cx.update(|cx| with(cx, |f| f.cur_tab = "factories".into()));
-    let (_, cx) = cx.add_window_view(|window, cx| TabRoot(Screen::new(false, window, cx)));
+    let (_, cx) = cx.add_window_view(|window, cx| TabRoot(Screen::new(window, cx)));
     cx.simulate_resize(gpui::size(gpui::px(1440.), gpui::px(900.)));
     cx.update(|_, cx| { put(&answer(vec![a_run("r1", ""), a_run("r2", "")]), cx); publish(cx); });
     cx.run_until_parked();

@@ -88,8 +88,8 @@ class Actions(private val scope: CoroutineScope) {
     var note by mutableStateOf<Note?>(null)
     var busy by mutableStateOf<String?>(null)
 
-    /** [info]: neither done nor failed, only worth knowing. */
-    data class Note(val text: String, val error: Boolean, val info: Boolean = false)
+    /** [info]: neither done nor failed, only worth knowing. [waits]: what it says is still to come; it stays until that is there. */
+    data class Note(val text: String, val error: Boolean, val info: Boolean = false, val waits: Awaited? = null)
 
     /** Run [block]; [key] marks what is busy (a row's key) so its buttons can wait. */
     fun run(key: String = "", done: String? = null, after: () -> Unit = {}, block: suspend () -> Unit) {
@@ -114,8 +114,8 @@ class Actions(private val scope: CoroutineScope) {
 fun rememberActions(): Actions {
     val scope = rememberCoroutineScope()
     val a = remember(scope) { Actions(scope) }
-    // A done-note goes by itself after a few seconds; an error stays until closed.
-    LaunchedEffect(a.note) { if (a.note?.error == false) { delay(4000); a.note = null } }
+    // A done-note goes by itself after a few seconds; an error, and one that waits for something, stays until closed.
+    LaunchedEffect(a.note) { if (a.note?.error == false && a.note?.waits == null) { delay(4000); a.note = null } }
     return a
 }
 

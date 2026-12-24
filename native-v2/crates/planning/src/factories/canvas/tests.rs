@@ -4,35 +4,29 @@ use super::draw::kept::{self, Made};
 use super::scene::{Hit, Scene, SceneIn};
 use super::*;
 use core::prelude::v1::test;
-use crundi_core::driver::renders;
 use crundi_core::flow::model::{canvas, NodeKind};
 use crundi_core::flow::route::p;
 use gpui::{point, AppContext as _, px, size, Entity, Keystroke, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext};
 use serde_json::json;
 use std::collections::HashSet;
-use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
-
-/// The counters are the process's: one window at a time counts. (The canvas is the window's root here, so its frame, a
-/// layout, renders with every draw of it: it is not counted.)
-static ONE: Mutex<()> = Mutex::new(());
 
 fn data() -> Value { serde_json::from_str(include_str!("../../../../../../android/app/src/test/resources/api/factory-canvas.json")).unwrap() }
 fn example() -> Value { serde_json::from_str(include_str!("../../../../../../scripts/fixtures/flow-canvas/factories/crundi-redesign.json")).map(|v: Value| v.get("factory").cloned().unwrap_or(v)).unwrap() }
 
-struct Bench<'a> { view: Entity<CanvasView>, source: Entity<Source>, cx: &'a mut VisualTestContext, _one: MutexGuard<'static, ()> }
+struct Bench<'a> { view: Entity<CanvasView>, source: Entity<Source>, cx: &'a mut VisualTestContext }
 
+/// (The canvas is the window's root here, so its frame, a layout, renders with every draw of it: no test asks for it.)
 const VIEWS: [&str; 10] = ["canvas-frame", "canvas-ground", "canvas-content", "canvas-over", "canvas-hand", "canvas-bar", "canvas-map", "canvas-map-window", "canvas-dot", "canvas-clock"];
 
 impl<'a> Bench<'a> {
     fn new(source: Source, mode: Mode, cx: &'a mut TestAppContext) -> Bench<'a> {
-        let one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         cx.update(|cx| { gpui_component::init(cx); crundi_theme::init(cx); crundi_widgets::init(cx); });
         let source = cx.update(|cx| cx.new(|_| source));
         let s = source.clone();
         let (view, cx) = cx.add_window_view(move |_, cx| CanvasView::new(s, mode, cx));
         cx.simulate_resize(size(px(1200.), px(800.)));
-        let mut b = Bench { view, source, cx, _one: one };
+        let mut b = Bench { view, source, cx };
         b.still();
         b
     }
@@ -42,13 +36,11 @@ impl<'a> Bench<'a> {
     /// What `f` made the views do.
     fn drew(&mut self, f: impl FnOnce(&mut Self)) -> (HashMap<String, i64>, Made) {
         self.draw();
-        let n = |r: &Value, k: &str| r.get(k).and_then(Value::as_i64).unwrap_or(0);
-        let was = renders();
+        super::DREW.take();
         kept::take();
         f(self);
         self.draw();
-        let now = renders();
-        (VIEWS.iter().map(|k| (k.to_string(), n(&now, k) - n(&was, k))).filter(|k| k.1 != 0).collect(), kept::take())
+        (super::DREW.take().into_iter().filter(|k| VIEWS.contains(&k.0)).map(|k| (k.0.to_string(), k.1)).collect(), kept::take())
     }
     fn act<R>(&mut self, f: impl FnOnce(&mut CanvasView, &mut gpui::Window, &mut Context<CanvasView>) -> R) -> R { let v = self.view.clone(); self.cx.update(|w, cx| v.update(cx, |v, cx| f(v, w, cx))) }
     fn state(&mut self) -> Value { let v = self.view.clone(); self.cx.update(|_, cx| v.read(cx).state(cx)) }
@@ -667,4 +659,77 @@ fn a_fit_is_as_react_flows() {
     // A tall one with a card at the bottom: moved up clear of it.
     let (z, (_, y)) = view::framed(&crundi_core::flow::model::Rect { x: 0.0, y: 0.0, w: 400.0, h: 1000.0 }, (1200.0, 800.0), [24.0, 216.0, 190.0, 216.0], 1.0);
     assert!((z - 0.586).abs() < 0.001 && (y - 24.0).abs() < 0.01, "{z} {y}");
+}
+
+/// What the editor asks of it (job AB): words no card shows make no new drawing, a press on the ground is told, a
+/// problem's step comes to the middle, and its Dry run is the same canvas.
+#[gpui::test]
+fn words_no_card_shows_make_no_new_drawing(cx: &mut TestAppContext) {
+    let mut b = Bench::new(Source::of_factory(dept()), Mode::Edit, cx);
+    let write = |b: &mut Bench, f: &dyn Fn(&mut Value)| { let mut v = b.factory(); f(&mut v); let s = b.source.clone(); b.cx.update(|_, cx| s.update(cx, |s, cx| { s.change(v, Some("k"), cx); })); };
+    let (_, made) = b.drew(|b| write(b, &|f| { f["roster"][1]["persona"] = json!("Careful"); f["settings"]["rules"] = json!(["Read"]); }));
+    assert_eq!(made, Made::default());
+    assert_eq!(b.factory()["roster"][1]["persona"], "Careful");
+    // A name is on the card: that is made again, and what was typed before it is still there.
+    let (_, made) = b.drew(|b| write(b, &|f| f["roster"][1]["name"] = json!("Somebody else")));
+    assert!(made != Made::default());
+    assert_eq!(b.factory()["roster"][1]["persona"], "Careful");
+}
+
+#[gpui::test]
+fn the_editor_hears_of_the_ground_and_goes_to_a_step(cx: &mut TestAppContext) {
+    let mut b = Bench::new(Source::of_factory(chain(12)), Mode::Edit, cx);
+    let heard = std::rc::Rc::new(std::cell::RefCell::new(vec![]));
+    let (v, h) = (b.view.clone(), heard.clone());
+    b.cx.update(|_, cx| cx.subscribe(&v, move |_, e: &CanvasEvent, _| h.borrow_mut().push(e.clone())).detach());
+    let id = first_person(&b.factory());
+    b.act(|v, _, cx| v.go_to(&id, cx));
+    for _ in 0..40 { b.cx.executor().advance_clock(Duration::from_millis(16)); std::thread::sleep(Duration::from_millis(10)); b.draw(); }
+    b.still();
+    assert!(b.look().0 > 0.89, "{:?}", b.look());
+    let at = b.at(&id, "");
+    assert!((f32::from(at.x) - 600.).abs() < 3., "{at:?}");
+    assert!(matches!(&heard.borrow()[..], [CanvasEvent::Picked(Some(Pick::Node(n)))] if *n == id));
+    heard.borrow_mut().clear();
+    let empty = point(px(40.), px(200.));
+    b.press(empty); b.let_go(empty);
+    b.press(empty); b.let_go(empty);
+    assert!(matches!(&heard.borrow()[..], [CanvasEvent::Picked(None), CanvasEvent::Ground, CanvasEvent::Ground]), "{:?}", heard.borrow());
+}
+
+#[gpui::test]
+fn the_dry_run_is_the_same_canvas(cx: &mut TestAppContext) {
+    let mut b = Bench::new(Source::of_factory(dept()), Mode::Edit, cx);
+    let id = first_person(&b.factory());
+    b.act(|v, _, cx| v.zoom_by(1.2, cx));
+    b.still();
+    let (was, look) = (b.factory(), b.look());
+    b.act(|v, _, cx| v.set_mode(Mode::Dry, cx));
+    b.still();
+    assert_eq!(b.look(), look, "it stands where it stood");
+    let at = b.at(&id, "");
+    b.drag(at, at + point(px(120.), px(0.))); b.let_go(at + point(px(120.), px(0.)));
+    b.key("delete");
+    assert_eq!(b.factory(), was, "nothing in it can be edited");
+    b.act(|v, _, cx| v.set_mode(Mode::Edit, cx));
+    b.still();
+    let at = b.at(&id, "");
+    b.drag(at, at + point(px(120.), px(0.))); b.let_go(at + point(px(120.), px(0.)));
+    assert_ne!(b.factory(), was);
+}
+/// A glide takes its time by the clock, and ends where it was going.
+#[gpui::test]
+fn a_glide_is_over_in_its_time(cx: &mut TestAppContext) {
+    let f = example();
+    let id = first_person(&f);
+    let mut b = Bench::new(Source::of_factory(f), Mode::Edit, cx);
+    let zoom = |b: &mut Bench| b.state()["zoom"].as_f64().unwrap();
+    let was = zoom(&mut b);
+    b.act(|c, _, cx| c.go_to(&id, cx));
+    let wait = |b: &mut Bench, ms| { b.cx.run_until_parked(); b.cx.executor().advance_clock(Duration::from_millis(ms)); b.cx.run_until_parked(); };
+    wait(&mut b, 150);
+    let mid = zoom(&mut b);
+    wait(&mut b, 170);
+    let to = super::sizes::GO_TO_ZOOM as f64;
+    assert!(was < mid && mid < to && (zoom(&mut b) - to).abs() < 1e-6, "{was} {mid}");
 }

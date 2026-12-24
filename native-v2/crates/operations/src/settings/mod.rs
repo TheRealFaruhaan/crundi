@@ -10,7 +10,6 @@
 //! | local | what is kept on this PC; the What's new row |
 //! | kit, form, pairing | what the pages share: a page's loading, controls and boxes; a dialog with fields; Connect a phone |
 //! | rules | the pure rules of Cru's page |
-//! | legacy | today's bodies, for the pages that are not built yet |
 //!
 //! Skills and Backup and restore are `skills`'.
 
@@ -22,7 +21,6 @@ mod form;
 mod general;
 mod kid;
 mod kit;
-pub(crate) mod legacy;
 mod local;
 mod notify;
 mod pairing;
@@ -46,8 +44,6 @@ use serde_json::{json, Map, Value};
 
 // What the parts of a page reach through here.
 pub(crate) use frame::parts_changed;
-use legacy::voice_status;
-use rules::js_num;
 
 /// Settings, on a page: by its name, or the name of a section that is on it
 /// now (`pages::OLD`). The tab comes on show, wherever the person is; a page
@@ -82,7 +78,7 @@ pub fn view(tab: &str, _window: &mut Window, cx: &mut App) -> Option<AnyView> { 
 pub fn on_event(e: &AreaEvent, cx: &mut App) { frame::event(e, cx); }
 pub fn on_project(alias: &str, cx: &mut App) { frame::project(alias, cx); }
 pub fn on_signed_in(_cx: &mut App) {}
-pub fn on_signed_out(cx: &mut App) { form::shut(cx); pairing::shut(cx); legacy::on_signed_out(cx); frame::forget(cx); }
+pub fn on_signed_out(cx: &mut App) { form::shut(cx); pairing::shut(cx); frame::forget(cx); }
 pub fn on_tab(tab: &str, cx: &mut App) { frame::show(tab == "settings", cx); }
 
 // ─── The driver ───
@@ -144,15 +140,17 @@ pub fn test_ui(name: &str, args: &[String], window: &mut Window, cx: &mut App) -
         "settings-back" => ok(frame::back(window, cx), "nowhere to go back to"),
         "settings-field" if field(first, args, window, cx) => ok(true, ""),
         "settings-do" if press(first, args.get(1..).unwrap_or(&[]), window, cx) => ok(true, ""),
-        _ => legacy::test_ui(name, args, cx),
+        "settings-field" => ok(false, "no such field"),
+        "settings-do" => ok(false, "no such control"),
+        _ => None,
     }
 }
 
 /// This screen's part of the area's props (under "settings"): the frame's and
-/// its pages', what dialog is open, and the old names of what is not built yet.
+/// its pages', and what dialog is open.
 pub fn props(_window: &mut Window, cx: &mut App) -> Value {
     let on = frame::on_show(cx);
-    let mut v = legacy::props(cx);
+    let mut v = json!({});
     if let (Some(o), Value::Object(f)) = (v.as_object_mut(), frame::state(cx)) {
         o.insert("state".into(), on.and_then(|id| f["pages"][id]["state"].as_str()).unwrap_or("loading").into());
         o.extend(f);

@@ -3103,12 +3103,13 @@
     // The words in the sans, the amounts alone in mono tabular figures (the line is markup: every value goes through esc).
     var num = function (t) { return '<span class="ds-mono crv-spend__n">' + esc(t) + '</span>'; };
     var money = function (v) { return num('$' + (Number(v) || 0).toFixed(2)); };
-    var cap = function (v) { v = Number(v) || 0; return num('$' + (v >= 100 || v === Math.floor(v) ? v.toFixed(0) : v.toFixed(2))); };
+    // The most the server takes for a limit is what Settings saves for none.
+    var cap = function (v) { v = Number(v) || 0; return v >= 100000 ? ', no limit' : ' of ' + num('$' + (v >= 100 || v === Math.floor(v) ? v.toFixed(0) : v.toFixed(2))); };
     var parts = [];
-    if (sp && sp.claude) parts.push('Claude ' + money(sp.claude.used) + ' of ' + cap(sp.claude.limit));
-    else if (legacy && (st.brain || 'api') === 'api') parts.push('Claude ' + money(legacy.claudeUsd) + ' of ' + cap(st.monthlyLimitUsd));
-    if (sp && sp.deepgram) parts.push('Deepgram ' + money(sp.deepgram.used) + ' of ' + cap(sp.deepgram.limit));
-    else if (legacy) parts.push('Deepgram ' + money(legacy.deepgramUsd) + ' of ' + cap(st.deepgramLimitUsd || 200));
+    if (sp && sp.claude) parts.push('Claude ' + money(sp.claude.used) + cap(sp.claude.limit));
+    else if (legacy && (st.brain || 'api') === 'api') parts.push('Claude ' + money(legacy.claudeUsd) + cap(st.monthlyLimitUsd));
+    if (sp && sp.deepgram) parts.push('Deepgram ' + money(sp.deepgram.used) + cap(sp.deepgram.limit));
+    else if (legacy) parts.push('Deepgram ' + money(legacy.deepgramUsd) + cap(st.deepgramLimitUsd || 200));
     return parts.join(' · ');
   }
   function moreMenu(trigger) {

@@ -40,6 +40,8 @@ pub const STATE_AT: (f32, f32) = (8.0, 6.0);
 pub const STATE_GAP: f32 = 2.0;
 pub const CLOCK: (f32, f32) = (11.0, 14.0);
 pub const DOT: f32 = 6.0;
+/// The dot's pulse, in pictures a second.
+pub const DOT_FPS: f32 = 24.0;
 /// .ff-warnmark.
 pub const WARN_ICON: f32 = 12.0;
 pub const WARN_OUT: f32 = 7.0;
@@ -113,6 +115,9 @@ pub const ZOOM_MIN: f32 = 0.15;
 pub const ZOOM_MAX: f32 = 2.0;
 /// A press on the strip's buttons (React Flow's zoomIn).
 pub const ZOOM_BY: f32 = 1.2;
+/// A problem gone to: at least this near, its step's top this far over the middle (Editor.jsx pickIssue).
+pub const GO_TO_ZOOM: f32 = 0.9;
+pub const GO_TO_DOWN: f32 = 40.0;
 /// Words lower than this on the screen are left out.
 pub const WORDS_MIN: f32 = 4.0;
 /// Under this width the legend and the Out now card are folded and there is no minimap (canvas.jsx NARROW).
