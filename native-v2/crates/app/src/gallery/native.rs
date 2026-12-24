@@ -19,7 +19,7 @@ use std::rc::Rc;
 /// The page's groups, in its order.
 const GROUPS: &[(&str, &str, &[&str])] = &[
     ("layout", "Layout", &["stack", "row", "grid", "split", "section", "tabs", "accordion", "card", "divider"]),
-    ("content", "Content", &["text", "heading", "icon", "badge", "alert", "empty", "metric", "kv", "progress", "countdown", "log", "code", "image"]),
+    ("content", "Content", &["text", "heading", "icon", "badge", "alert", "empty", "metric", "kv", "progress", "countdown", "log", "code", "image", "audio"]),
     ("lists", "Lists", &["list", "table", "checklist", "timeline", "calendar", "heatmap"]),
     ("inputs", "Inputs", &["input", "choice", "date", "slider", "switch", "stepper", "rating", "color", "button", "download", "form"]),
     ("charts", "Charts", &["chart", "graph", "svg"]),

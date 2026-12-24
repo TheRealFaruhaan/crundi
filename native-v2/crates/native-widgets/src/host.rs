@@ -19,8 +19,7 @@ pub struct Doc {
     /// The linted view (a component) and the chip's face (an array).
     pub view: Value,
     pub chip_view: Value,
-    /// What it does by itself when its data turns so: `[{ if, do }]`, for the
-    /// host (nothing here runs them).
+    /// What it does by itself when its data turns so: `[{ if, do }]` (`when.rs`).
     pub when: Value,
     /// The names of its sources, where they are declared: what a view reads
     /// besides is found in it.
@@ -153,6 +152,44 @@ pub struct Upload {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct UploadId(pub u64);
 
+/// What a player plays.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Track {
+    /// A file of the widget, its uploads or its project (`/api/widgets/file`).
+    File(String),
+    /// An https address, fetched without our sign-in.
+    Web(String),
+}
+/// A sound to play for an `audio`: `told` hears how it goes, from any moment
+/// after `play` is called.
+pub struct Play {
+    pub track: Track,
+    /// It begins again at its end, and never ends.
+    pub looped: bool,
+    pub told: Rc<dyn Fn(Played, &mut App)>,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub enum Played {
+    /// How long it is, in seconds, once that is known (never, for a stream).
+    Length(f64),
+    /// It was paused by something else: another sound of the widget.
+    Paused,
+    /// It played to its end, and stands there.
+    Ended,
+    /// Why it cannot play ("": it could not be fetched). It is let go then.
+    Failed(String),
+}
+/// A sound that plays or is paused. Let go, it stops, and tells nothing more.
+pub trait Player {
+    fn play(&self, cx: &mut App);
+    fn pause(&self, cx: &mut App);
+    /// To this second; `at` says so from then on.
+    fn seek(&self, seconds: f64, cx: &mut App);
+    /// Where it stands, in seconds. Asked four times a second while it plays
+    /// and is on the screen: it answers from what it knows.
+    fn at(&self) -> f64;
+}
+
 /// A widget, as Operations hands it over: one per widget, not per copy.
 pub trait Host: 'static {
     fn doc(&self) -> Rc<Doc>;
@@ -165,4 +202,7 @@ pub trait Host: 'static {
     fn act(&self, a: Action, cx: &mut App);
     fn file(&self, path: &str) -> FileRef;
     fn upload(&self, f: Upload, cx: &mut App) -> UploadId;
+    /// Play this at once. One sound a widget at a time: it pauses the one
+    /// before (which is told), as a `Do::Sound` does.
+    fn play(&self, p: Play, cx: &mut App) -> Rc<dyn Player>;
 }

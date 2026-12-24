@@ -60,6 +60,9 @@ pub const TROW: Pixels = px(32.);
 pub const SORT_H: Pixels = px(24.);
 /// `.wv-field--step`, `.wv-field--hex`.
 pub const FIELD_W: Pixels = px(140.);
+/// `.wv-audio__bar`: the least it takes, and a browser's range with no width.
+pub const BAR_MIN: Pixels = px(24.);
+pub const BAR_W: Pixels = px(129.);
 /// `.wv-star`, `.wv-sw`, `.wv-range`'s knob.
 pub const STAR: Pixels = px(18.);
 pub const SWATCH: Pixels = px(24.);

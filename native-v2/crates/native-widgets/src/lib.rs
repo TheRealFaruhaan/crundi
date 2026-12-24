@@ -16,6 +16,7 @@
 //! - The components: `content.rs`, `list.rs`, `table.rs`, `calendar.rs`,
 //!   `inputs.rs` (each field's draft, check and saving), `chart/`,
 //!   `graph.rs` and `svg.rs` (marks of `draw.rs`).
+//! - `player.rs`: the `audio` row; the host plays (`Host::play`).
 //! - `download.rs`: files made here (a table, a value, a chart) or the host's.
 //! - `chip.rs`: the widget's own face in the top bar.
 //!
@@ -41,6 +42,7 @@ mod leaf;
 mod list;
 mod look;
 mod model;
+mod player;
 mod rows;
 mod runtime;
 pub mod samples;
@@ -49,10 +51,12 @@ mod svg;
 mod table;
 
 pub use chip::{chip_face, ChipFace};
-pub use host::{Action, Doc, Do, Done, Export, FileRef, Host, Place, Upload, UploadId};
+pub use host::{Action, Doc, Do, Done, Export, FileRef, Host, Place, Play, Played, Player, Track, Upload, UploadId};
 pub use runtime::Native;
 
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod repairs;
+#[cfg(test)]
+mod sounds;

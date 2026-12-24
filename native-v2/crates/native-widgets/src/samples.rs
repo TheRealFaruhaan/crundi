@@ -2,12 +2,13 @@
 //! host kept in memory, for the gallery and the tests: it saves nothing and
 //! asks no server.
 
-use crate::host::{Action, Do, Doc, Done, FileRef, Host, Place, Upload, UploadId};
+use crate::host::{Action, Do, Doc, Done, FileRef, Host, Place, Play, Played, Player, Track, Upload, UploadId};
 use crate::runtime::Native;
-use gpui::{App, Entity, WeakEntity};
+use gpui::{App, BackgroundExecutor, Entity, Task, WeakEntity};
 use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
+use std::time::{Duration, Instant};
 
 /// The components with a sample, in the order the web's page shows them.
 pub const COMPONENTS: [&str; 47] = [
@@ -32,18 +33,22 @@ pub struct Memory {
     store: RefCell<Value>,
     copies: RefCell<Vec<WeakEntity<Native>>>,
     pub asked: RefCell<Vec<Do>>,
-    /// What fails, and with which words: "store", "event", "run", "prompt".
+    /// What fails, and with which words: "store", "event", "run", "prompt",
+    /// "sound".
     fail: RefCell<Option<(String, String)>>,
     /// It fails every time, not once.
     pub keeps_failing: Cell<bool>,
     uploads: Cell<u64>,
     /// How long a save takes to be answered, in ms.
     pub delay: Cell<u64>,
+    /// What was played, and what plays now.
+    pub played: RefCell<Vec<Track>>,
+    playing: Slot,
 }
 
 impl Memory {
     pub fn new(doc: Doc, data: Value, store: Value) -> Rc<Memory> {
-        Rc::new(Memory { doc: Rc::new(doc), data: RefCell::new(data), store: RefCell::new(store), copies: RefCell::default(), asked: RefCell::default(), fail: RefCell::default(), keeps_failing: Cell::new(false), uploads: Cell::new(0), delay: Cell::new(0) })
+        Rc::new(Memory { doc: Rc::new(doc), data: RefCell::new(data), store: RefCell::new(store), copies: RefCell::default(), asked: RefCell::default(), fail: RefCell::default(), keeps_failing: Cell::new(false), uploads: Cell::new(0), delay: Cell::new(0), played: RefCell::default(), playing: Slot::default() })
     }
     /// A sample's, at its own time in UTC.
     pub fn sample(name: &str, sample: &Value) -> Rc<Memory> {
@@ -98,6 +103,7 @@ impl Host for Memory {
     }
     fn act(&self, a: Action, cx: &mut App) {
         let kind = match &a.what { Do::Event { .. } => "event", Do::Run { .. } => "run", Do::Prompt { .. } => "prompt", Do::Download { .. } => "download", _ => "" };
+        if matches!(a.what, Do::Sound { .. }) { hush(&self.playing, cx); }
         let out = self.failing(kind).map_or(Ok(Value::Null), Err);
         self.asked.borrow_mut().push(a.what);
         (a.done)(out, cx)
@@ -107,5 +113,58 @@ impl Host for Memory {
         self.uploads.set(self.uploads.get() + 1);
         (f.done)(Err("the samples keep no files".into()), cx);
         UploadId(self.uploads.get())
+    }
+    fn play(&self, p: Play, cx: &mut App) -> Rc<dyn Player> {
+        self.played.borrow_mut().push(p.track);
+        hush(&self.playing, cx);
+        let tone = Rc::new_cyclic(|me| Tone { me: me.clone(), clock: cx.background_executor().clone(), at: Cell::new(0.), since: Cell::new(None), looped: p.looped, told: p.told, ends: RefCell::default(), slot: self.playing.clone() });
+        if let Some(e) = self.failing("sound") { (tone.told)(Played::Failed(e), cx); return tone; }
+        (tone.told)(Played::Length(TONE), cx);
+        tone.play(cx);
+        tone
+    }
+}
+
+/// How long every sound here is, in seconds.
+pub const TONE: f64 = 64.;
+/// The sound that plays, one at a time.
+type Slot = Rc<RefCell<Weak<Tone>>>;
+/// What plays stops for another sound, and says so.
+fn hush(slot: &Slot, cx: &mut App) {
+    let was = slot.take();
+    if let Some(t) = was.upgrade().filter(|t| t.since.get().is_some()) { t.pause(cx); (t.told)(Played::Paused, cx); }
+}
+/// A sound nobody hears: it only keeps its place.
+struct Tone { me: Weak<Tone>, clock: BackgroundExecutor, at: Cell<f64>, since: Cell<Option<Instant>>, looped: bool, told: Rc<dyn Fn(Played, &mut App)>, ends: RefCell<Option<Task<()>>>, slot: Slot }
+impl Player for Tone {
+    fn play(&self, cx: &mut App) {
+        self.at.set(self.at());
+        self.since.set(None);
+        hush(&self.slot, cx);
+        *self.slot.borrow_mut() = self.me.clone();
+        self.since.set(Some(self.clock.now()));
+        if self.looped { return; }
+        let (me, left) = (self.me.clone(), Duration::from_secs_f64((TONE - self.at.get()).max(0.)));
+        *self.ends.borrow_mut() = Some(cx.spawn(async move |cx| {
+            cx.background_executor().timer(left).await;
+            let Some(me) = me.upgrade() else { return };
+            me.at.set(TONE);
+            me.since.set(None);
+            cx.update(|cx| (me.told)(Played::Ended, cx));
+        }));
+    }
+    fn pause(&self, _: &mut App) {
+        self.at.set(self.at());
+        self.since.set(None);
+        self.ends.borrow_mut().take();
+    }
+    fn seek(&self, seconds: f64, cx: &mut App) {
+        let on = self.since.take().is_some();
+        self.at.set(seconds.clamp(0., TONE));
+        if on { self.play(cx); }
+    }
+    fn at(&self) -> f64 {
+        let at = self.at.get() + self.since.get().map_or(0., |s| (self.clock.now() - s).as_secs_f64());
+        if self.looped { at % TONE } else { at.min(TONE) }
     }
 }

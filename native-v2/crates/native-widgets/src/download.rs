@@ -61,7 +61,7 @@ impl Dl {
 }
 
 /// An address and not a file ("https:", "\\server").
-fn elsewhere(p: &str) -> bool {
+pub fn elsewhere(p: &str) -> bool {
     p.starts_with("//") || p.starts_with("\\\\") || p.starts_with("/\\") || p.starts_with("\\/")
         || p.split_once(':').is_some_and(|(a, _)| a.starts_with(|c: char| c.is_ascii_alphabetic()) && a.chars().all(|c| c.is_ascii_alphanumeric() || "+.-".contains(c)))
 }
