@@ -181,8 +181,8 @@ fn note(n: &Note, _: &mut Window, _: &mut App) -> AnyElement {
 
 /// A small button with one of Crundi's own icons (`small_button` takes the kit's names, which have no history).
 fn small_ico(id: &'static str, icon: Ico, words: &'static str) -> gpui_component::button::Button {
-    w::look(gpui_component::button::Button::new(id), w::Kind::Ghost).rounded(T::BTN_RADIUS).flex_none().child(w::find::mark(words)).h(T::BTN_H_SM).px(T::BTN_PAD_X_SM).gap(T::BTN_GAP)
-        .child(w::ico(icon, T::BTN_ICON)).child(div().min_w_0().whitespace_nowrap().text_size(T::BTN_TEXT_SM).font_weight(T::BTN_WEIGHT).child(words))
+    w::look(gpui_component::button::Button::new(id), w::Kind::Ghost).rounded(T::R_CTL).flex_none().child(w::find::mark(words)).h(T::H_SM).px(z::BTN_PX).gap(T::S_2)
+        .child(w::ico(icon, T::IC)).child(div().min_w_0().whitespace_nowrap().text_size(T::TX_META).font_weight(T::W_500).child(words))
 }
 
 fn bar(x: &Bar, window: &mut Window, cx: &mut App) -> AnyElement {
