@@ -702,9 +702,9 @@ fn fs_quad(input: QuadVarying) -> @location(0) vec4<f32> {
             // used by browsers, but also avoids dashes from different segments
             // overlapping when dash size is smaller than the border width.
             //
-            // Dash pattern: (2 * border width) dash, (1 * border width) gap
-            let dash_length_per_width = 2.0;
-            let dash_gap_per_width = 1.0;
+            // Dash pattern: (3 * border width) dash, (2 * border width) gap (crundi patch (k))
+            let dash_length_per_width = 3.0; // crundi patch (k): the web's 3 on, 2 off (was 2.0)
+            let dash_gap_per_width = 2.0; // crundi patch (k) (was 1.0)
             let dash_period_per_width = dash_length_per_width + dash_gap_per_width;
 
             // Since the dash size is determined by border width, the density of

@@ -91,6 +91,7 @@ pub mod status_line; pub use status_line::{status_line, LineTone};
 pub mod spark; pub use spark::{spark, Series};
 pub mod paint;
 pub mod toast; pub use toast::{toast_layer, Toast, ToastLayer};
+pub mod win; pub use win::{layers, main_window_id, set_main_window};
 pub mod fields; pub use fields::{set_date, set_time, date_input, datetime_input, date_state, date_value, datetime_state, datetime_value, number_input, number_state, number_value, option_buttons, readonly_box, time_input, time_state, time_value, DatePickerEvent, ReadOnly, TimeFieldEvent};
 
 mod head_button;
@@ -201,7 +202,12 @@ pub fn armed(b: Button, on: bool) -> Button { if on { look(b, Kind::Armed) } els
 
 /// Make the looks that need the theme, and every field's still caret (call
 /// once, after crundi_theme::init).
-pub fn init(cx: &mut App) { looks::init(cx); code_view::code_ready(cx); }
+pub fn init(cx: &mut App) {
+    looks::init(cx);
+    code_view::code_ready(cx);
+    // A window that closes drops its layers (win.rs).
+    cx.on_window_closed(|cx, id| win::closed(id, cx)).detach();
+}
 
 /// The danger look on a button built elsewhere (an arm button).
 pub fn danger_look(b: Button, armed_now: bool) -> Button { look(b, if armed_now { Kind::Armed } else { Kind::Danger }) }
@@ -843,18 +849,18 @@ pub fn toast_text(cx: &App) -> SharedString {
         .filter(|(_, at)| at.elapsed() < std::time::Duration::from_millis(3500)).map(|(t, _)| t).unwrap_or_default()
 }
 
-pub fn toast(_window: &mut Window, cx: &mut App, text: impl Into<SharedString>, kind: Toast) {
+pub fn toast(window: &mut Window, cx: &mut App, text: impl Into<SharedString>, kind: Toast) {
     let text: SharedString = text.into();
     cx.set_global(LastToast(Some((text.clone(), std::time::Instant::now()))));
-    // One toast at a time, as the web's: a new one replaces the one on show.
-    toast::show(cx, text, kind);
+    // One toast at a time, as the web's: a new one replaces the one on show (in that window).
+    toast::show_in(win::slot(window, cx), cx, text, kind);
 }
 
 /// Take every toast down (an error that an action has since answered, as a
 /// right PIN after a wrong one).
-pub fn clear_toasts(_window: &mut Window, cx: &mut App) {
+pub fn clear_toasts(window: &mut Window, cx: &mut App) {
     cx.set_global(LastToast(None));
-    toast::clear(cx);
+    toast::clear_in(win::slot(window, cx), cx);
 }
 
 // ─── Dividers ───

@@ -23,8 +23,9 @@ thread_local! {
     static OVER: Cell<bool> = const { Cell::new(false) };
     /// Where the pointer last moved over a control with its own tooltip
     /// inside a tipped element (`inner`): there the outer tip gives way, so a
-    /// row's tip does not cover its More button's (F160).
-    static INNER_AT: Cell<Option<Point<Pixels>>> = const { Cell::new(None) };
+    /// row's tip does not cover its More button's (F160). With its window:
+    /// each window's pointer is its own.
+    static INNER_AT: Cell<Option<(WindowId, Point<Pixels>)>> = const { Cell::new(None) };
     /// The last tip drawn: its words, whether they showed, when (the test
     /// driver's `last_drawn`).
     static LAST: std::cell::RefCell<(SharedString, bool, Option<std::time::Instant>)> = const { std::cell::RefCell::new((SharedString::new_static(""), false, None)) };
@@ -56,7 +57,7 @@ impl Render for TipView {
     fn render(&mut self, window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         // Muted (shown right after a press) or over an inner control with
         // its own tooltip: nothing.
-        let hide = self.muted || INNER_AT.with(|c| c.get()) == Some(window.mouse_position());
+        let hide = self.muted || INNER_AT.with(|c| c.get()) == Some((window.window_handle().window_id(), window.mouse_position()));
         LAST.with(|l| *l.borrow_mut() = (self.text.clone(), !hide, Some(std::time::Instant::now())));
         if hide { return div(); }
         // As wide as the room right of the pointer allows (the text wraps),
@@ -111,5 +112,5 @@ pub fn pointer_moved() {
 /// Mark a control with its own tooltip (gpui-component's, as a Button's)
 /// that sits inside a tipped element: over it the outer tip gives way.
 pub fn inner<E: InteractiveElement>(el: E) -> E {
-    el.on_mouse_move(|e: &MouseMoveEvent, _, _| INNER_AT.with(|c| c.set(Some(e.position))))
+    el.on_mouse_move(|e: &MouseMoveEvent, window, _| INNER_AT.with(|c| c.set(Some((window.window_handle().window_id(), e.position)))))
 }

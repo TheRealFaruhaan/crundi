@@ -59,8 +59,6 @@ pub struct Shell {
     tabs: HashMap<String, AnyView>,
     missing: HashMap<String, Entity<NotBuilt>>,
     drawer: Option<Drawer>,
-    modal: Entity<w::ModalLayer>,
-    ask: AnyView,
     dragging: bool,
     /// Cru's docked column (slots::CruCol): what it shows, its splitter's drag (from the pointer's x and the width then)
     /// and its focus (a separator in the tab order: the arrow keys move it).
@@ -142,8 +140,6 @@ impl Shell {
             cx.observe(&cru_col, move |this, _, cx| { relay(this, cx); cx.notify(); }),
         ];
         let lay = ShellLayout::of(&stores, &widths, &cru_col, cx);
-        let modal = w::modal_layer(cx);
-        let ask = w::ask_layer(cx);
         // A focused element gone (a closed drawer's field, Cru's screen): the focus goes to its
         // nearest focusable ancestor still drawn, else to the window's root, never to nothing
         // (GPUI sends keys along the focused element's path only: with none, the window's own
@@ -156,7 +152,7 @@ impl Shell {
         subs.push(cx.observe_window_activation(window, |_, window, cx| crate::presence::set_focused(window.is_window_active(), cx)));
         crate::presence::set_focused(window.is_window_active(), cx);
         cx.set_global(ShellHandle(cx.entity().downgrade()));
-        Shell { stores, top, side, bar, sign_in, widths, tabs: HashMap::new(), missing: HashMap::new(), drawer: None, modal, ask, dragging: false, cru_col, cru_drag: None, cru_split_focus: cx.focus_handle().tab_index(0).tab_stop(true), drag_from: (px(0.), px(0.)), press: BarPress::default(), overlays: cx.try_global::<crate::Overlays>().map(|o| o.0.clone()).unwrap_or_default(), top_overlays: cx.try_global::<crate::TopOverlays>().map(|o| o.0.clone()).unwrap_or_default(), notices: crate::notices::layer(cx), jump: cx.new(|cx| crate::jump::JumpView::new(stores2.clone(), cx)), root_focus: cx.focus_handle(), ptt_held: false, seen_focus: None, lay, _subs: subs }
+        Shell { stores, top, side, bar, sign_in, widths, tabs: HashMap::new(), missing: HashMap::new(), drawer: None, dragging: false, cru_col, cru_drag: None, cru_split_focus: cx.focus_handle().tab_index(0).tab_stop(true), drag_from: (px(0.), px(0.)), press: BarPress::default(), overlays: cx.try_global::<crate::Overlays>().map(|o| o.0.clone()).unwrap_or_default(), top_overlays: cx.try_global::<crate::TopOverlays>().map(|o| o.0.clone()).unwrap_or_default(), notices: crate::notices::layer(cx), jump: cx.new(|cx| crate::jump::JumpView::new(stores2.clone(), cx)), root_focus: cx.focus_handle(), ptt_held: false, seen_focus: None, lay, _subs: subs }
     }
 
     /// The browser drawer's view (Desktop registers it).
@@ -280,8 +276,7 @@ impl Render for Shell {
         if !l.signed_in || l.server_over {
             return root.child(self.sign_in.clone().cached(StyleRefinement::default().size_full()))
                 .child(self.notices.clone().cached(StyleRefinement::default().absolute().top_0().left_0().size_full()))
-                .child(self.modal.clone())
-                .child(self.ask.clone())
+                .child(w::layers(window, cx))
                 .into_any_element();
         }
         let (tab, drawer_open, drawer_w) = (l.tab, l.drawer_open, l.drawer_w);
@@ -399,8 +394,7 @@ impl Render for Shell {
             .children(self.overlays.iter().map(|v| v.clone().cached(StyleRefinement::default().absolute().top_0().left_0().size_full())))
             .child(self.notices.clone().cached(StyleRefinement::default().absolute().top_0().left_0().size_full()))
             .child(self.jump.clone().cached(StyleRefinement::default().absolute().top_0().left_0().size_full()))
-            .child(self.modal.clone())
-            .child(self.ask.clone())
+            .child(w::layers(window, cx))
             .children(self.top_overlays.iter().map(|v| v.clone().cached(StyleRefinement::default().absolute().top_0().left_0().size_full())))
             .into_any_element()
     }

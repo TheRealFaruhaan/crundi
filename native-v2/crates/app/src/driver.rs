@@ -32,6 +32,48 @@ pub fn handle(r: Request, stores: &Stores, window: &mut Window, cx: &mut App) {
     r.answer(answer);
 }
 
+/// The window a command is for (windows spec 3.10): `"window"` as the
+/// `windows` list names it ("main", or a panel window's id); without it the
+/// main one, never "the first". None: the main window is closed (Wayland's
+/// hide, F127) and none was named. Err: the one named is not there.
+pub fn window_for(r: &Request, cx: &App) -> Result<Option<AnyWindowHandle>, String> {
+    let want = r.str("window");
+    if want.is_empty() || want == "main" { return Ok(crundi_shell::main_window(cx)); }
+    cx.windows().into_iter().find(|w| window_name(w.window_id(), cx) == want).map(Some).ok_or_else(|| format!("no window \"{want}\""))
+}
+
+/// A window's name in the driver: "main", or its id (a panel window's
+/// "<project>/<key>" once W-B has them).
+fn window_name(id: WindowId, cx: &App) -> String {
+    if crundi_shell::main_window(cx).is_some_and(|m| m.window_id() == id) { "main".into() } else { id.as_u64().to_string() }
+}
+
+/// Every window of ours, the main one first (windows spec 3.10): its name,
+/// whether it is the main one, its project and panel (W-B's panel windows;
+/// null here), its title, bounds, whether it is active and visible, and how
+/// many frames it has drawn (`draws`: a still window's stands still).
+fn windows(window: &mut Window, cx: &mut App) -> Value {
+    let here = window.window_handle().window_id();
+    let info = |w: &Window, name: String, main: bool| {
+        let b = w.bounds();
+        json!({ "id": name, "main": main, "project": null, "panel": null, "title": null,
+            "bounds": { "x": f32::from(b.origin.x), "y": f32::from(b.origin.y), "w": f32::from(b.size.width), "h": f32::from(b.size.height) },
+            "active": w.is_window_active(), "visible": w.is_visible(), "draws": w.crundi_frames() })
+    };
+    // (This window is being updated: GPUI leaves it out of `cx.windows()`.)
+    let name = window_name(here, cx);
+    let main = name == "main";
+    let mut all = vec![info(window, name, main)];
+    for h in cx.windows() {
+        if h.window_id() == here { continue; }
+        let name = window_name(h.window_id(), cx);
+        let main = name == "main";
+        if let Ok(v) = cx.update_window(h, |_, w, _| info(w, name, main)) { all.push(v); }
+    }
+    all.sort_by_key(|v| !v["main"].as_bool().unwrap_or(false));
+    Value::Array(all)
+}
+
 /// With the window closed to hide it (Wayland, F127): the tray's state and picks.
 pub fn windowless(r: Request) {
     let name = match r.name() { "ui" => r.str("name"), "props" => "state".into(), n => n.to_string() };
@@ -68,6 +110,7 @@ fn state(stores: &Stores, window: &mut Window, cx: &mut App) -> Map<String, Valu
     // keys: on Wayland, the compositor's "activated"), its bounds.
     let b = window.bounds();
     m.insert("window".into(), json!({ "active": window.is_window_active(), "gliding": window.gliding(), "x": f32::from(b.origin.x), "y": f32::from(b.origin.y), "w": f32::from(b.size.width), "h": f32::from(b.size.height) }));
+    m.insert("windows".into(), windows(window, cx));
     for a in registry::list(cx) {
         // Merged one level deep: two areas each giving "areas": {<theirs>}
         // keep both (a plain extend let the last area's replace the others').

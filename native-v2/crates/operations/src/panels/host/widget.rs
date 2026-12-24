@@ -9,7 +9,7 @@ use super::files::{self, Down, Pic, Way};
 use super::sound::{self, Playing};
 use gpui::*;
 use serde_json::{json, Map, Value};
-use std::{cell::{Cell, RefCell}, collections::{BTreeSet, HashMap}, rc::{Rc, Weak}, time::{Duration, Instant}};
+use std::{cell::{Cell, RefCell}, collections::{BTreeSet, HashMap, HashSet}, rc::{Rc, Weak}, time::{Duration, Instant}};
 
 /// How it stands, as a copy draws it.
 #[derive(Clone, Debug, PartialEq)]
@@ -91,7 +91,8 @@ impl Widget {
             let doc = Doc::of_answer(format!("{}/{}", super::super::pkey(&scope), self.id), d);
             let new = { let mut st = self.live.st.borrow_mut(); st.voice = d["voice"] == true; !(self.made > 0 && had == State::Ready && same(&st.doc, &doc)) || { st.doc_meta(&doc); false } };
             if new { self.live.st.borrow_mut().doc = Rc::new(doc); }
-            self.live.st.borrow_mut().sizes = r["sizes"].as_object().into_iter().flatten().filter_map(|(k, v)| Some((k.clone(), v.as_u64()?))).collect();
+            // (The rows' own sizes are asked again as they are drawn: a file may have changed.)
+            { let mut st = self.live.st.borrow_mut(); st.sizes = r["sizes"].as_object().into_iter().flatten().filter_map(|(k, v)| Some((k.clone(), v.as_u64()?))).collect(); st.sized.clear(); }
             self.live.forget_pics(new, cx);
             self.live.take(data, None, cx);
             if new { self.made += 1; self.live.st.borrow_mut().there = true; }
@@ -200,6 +201,8 @@ struct St {
     saves: HashMap<String, Saves>,
     calls: Vec<Instant>,
     sizes: HashMap<String, u64>,
+    /// The download rows' files whose size was asked for (once each).
+    sized: HashSet<String>,
     /// The pictures asked for, in that order, by their paths.
     pics: Vec<(String, Pic)>,
     /// What goes up or comes down.
@@ -545,6 +548,25 @@ impl Host for Live {
             }
         };
         FileRef { image: Some(pic.source()), size }
+    }
+    fn file_size(&self, path: &str, cx: &mut App) -> Option<u64> {
+        let url = {
+            let mut st = self.st.borrow_mut();
+            if let Some(n) = st.sizes.get(path) { return Some(*n); }
+            // A row's own path (`{{row.path}}`, not asked with the document):
+            // asked once, as the web's row asks with a HEAD when it is shown.
+            if path.is_empty() || path.contains("://") || st.over || st.sized.len() >= 64 || !st.sized.insert(path.into()) { return None; }
+            self.file_url(path, false)
+        };
+        let (me, p) = (self.me.clone(), path.to_string());
+        crundi_shell::call(cx, move |api| Ok(json!(files::size(api, &url))), move |r, cx| {
+            let (Some(live), Some(n)) = (me.upgrade(), r.ok().and_then(|v| v.as_u64())) else { return };
+            live.st.borrow_mut().sizes.insert(p, n);
+            live.tell(cx, |c, cx| c.sizes_known(cx));
+            // Its rows grew a line: what hosts it elsewhere (a chat's inline card) measures it again.
+            super::super::state(cx).update(cx, |_, cx| cx.notify());
+        });
+        None
     }
     fn upload(&self, f: Upload, cx: &mut App) -> UploadId { self.send(f, cx) }
     fn stop_upload(&self, id: UploadId, _: &mut App) { self.stop(id.0); }

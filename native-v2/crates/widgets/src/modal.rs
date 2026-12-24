@@ -12,6 +12,10 @@
 //! A body with fields says what is changed in it (`modal_asks`): Esc and the
 //! scrim then close it too, and with much changed (`Dirty::asks`) "Leave
 //! this page?" comes first. Its Cancel and its × call `modal_leave`.
+//!
+//! One modal layer for each window (win.rs): `modal` opens it over the
+//! window it is given; the calls with only `cx` go to the window being
+//! updated now.
 
 use crate::Dirty;
 use crate::overlay::{overlay_dialog_view, overlay_modal, Modal};
@@ -39,62 +43,68 @@ struct Open {
 #[derive(Default)]
 pub struct ModalLayer(Option<Open>);
 
-struct Host(Entity<ModalLayer>);
-impl Global for Host {}
+/// The modal layer of the window being drawn or updated now (made the
+/// first time; the shell draws it, `win::layers`).
+pub fn modal_layer(cx: &mut App) -> Entity<ModalLayer> { layer_in(crate::win::slot_now(cx), cx) }
 
-/// The window's modal layer (made the first time; the shell draws it).
-pub fn modal_layer(cx: &mut App) -> Entity<ModalLayer> {
-    if let Some(h) = cx.try_global::<Host>() { return h.0.clone(); }
-    let e = cx.new(|_| ModalLayer::default());
-    cx.set_global(Host(e.clone()));
-    // Tab with the keys outside the open modal (nothing took them when it
-    // opened, or a press behind let them go): they go to its card first, so
-    // the window's root moves them inside it (overlay.rs traps them there).
-    let weak = e.downgrade();
-    cx.intercept_keystrokes(move |ev, window, cx| {
-        if ev.keystroke.key != "tab" || ev.keystroke.modifiers.control || ev.keystroke.modifiers.alt || ev.keystroke.modifiers.platform { return; }
-        let Some(l) = weak.upgrade() else { return };
-        let Some(f) = l.read(cx).0.as_ref().map(|o| o.focus.clone()) else { return };
-        // A question over it has the keys (ask.rs), and the lock holds them.
-        if crate::overlay::keys_held() || crate::ask::asking(cx) || f.contains_focused(window, cx) { return; }
-        f.focus(window, cx);
-    }).detach();
-    e
+/// `slot`'s modal layer (made the first time).
+pub(crate) fn layer_in(slot: crate::win::Slot, cx: &mut App) -> Entity<ModalLayer> {
+    crate::win::get_or(slot, cx, |slot, cx| {
+        let e = cx.new(|_| ModalLayer::default());
+        // Tab with the keys outside the open modal (nothing took them when it
+        // opened, or a press behind let them go): they go to its card first, so
+        // the window's root moves them inside it (overlay.rs traps them there).
+        let weak = e.downgrade();
+        cx.intercept_keystrokes(move |ev, window, cx| {
+            // Its own window's keys only.
+            if crate::win::slot(window, cx) != slot { return; }
+            if ev.keystroke.key != "tab" || ev.keystroke.modifiers.control || ev.keystroke.modifiers.alt || ev.keystroke.modifiers.platform { return; }
+            let Some(l) = weak.upgrade() else { return };
+            let Some(f) = l.read(cx).0.as_ref().map(|o| o.focus.clone()) else { return };
+            // A question over it has the keys (ask.rs), and the lock holds them.
+            if crate::overlay::keys_held() || crate::ask::asking(cx) || f.contains_focused(window, cx) { return; }
+            f.focus(window, cx);
+        }).detach();
+        e
+    })
 }
 
+/// The open modal of the window being updated now.
+fn here(cx: &App) -> Option<Entity<ModalLayer>> { crate::win::get(crate::win::slot_now(cx), cx) }
+
 /// Open the modal over the window (replacing one already open).
-pub fn modal(_window: &mut Window, cx: &mut App, width: Pixels, body: AnyView, on_close: impl Fn(&mut Window, &mut App) + 'static) {
-    open(cx, width, body, Rc::new(on_close), false);
+pub fn modal(window: &mut Window, cx: &mut App, width: Pixels, body: AnyView, on_close: impl Fn(&mut Window, &mut App) + 'static) {
+    open(window, cx, width, body, Rc::new(on_close), false);
 }
 
 /// Open a modal whose body view draws `w::dialog(head, body, foot)`: the
 /// head and footer stay in view, the body scrolls (the web's sched-modal).
-pub fn modal_pinned(_window: &mut Window, cx: &mut App, width: Pixels, body: AnyView, on_close: impl Fn(&mut Window, &mut App) + 'static) {
-    open(cx, width, body, Rc::new(on_close), true);
+pub fn modal_pinned(window: &mut Window, cx: &mut App, width: Pixels, body: AnyView, on_close: impl Fn(&mut Window, &mut App) + 'static) {
+    open(window, cx, width, body, Rc::new(on_close), true);
 }
 
 /// `modal_pinned` as tall as `edge` from the window's edges leaves (the usage history's 20).
-pub fn modal_pinned_edge(_window: &mut Window, cx: &mut App, width: Pixels, edge: Pixels, body: AnyView, on_close: impl Fn(&mut Window, &mut App) + 'static) {
-    open_in(cx, width, body, Rc::new(on_close), true, Some(edge));
+pub fn modal_pinned_edge(window: &mut Window, cx: &mut App, width: Pixels, edge: Pixels, body: AnyView, on_close: impl Fn(&mut Window, &mut App) + 'static) {
+    open_in(window, cx, width, body, Rc::new(on_close), true, Some(edge));
 }
 
 /// `modal` with its top `top` of the window down whatever it holds, so a
 /// dialog whose steps differ in height does not move (the web's resume
 /// chooser: 15vh).
-pub fn modal_top(_window: &mut Window, cx: &mut App, width: Pixels, top: f32, body: AnyView, on_close: impl Fn(&mut Window, &mut App) + 'static) {
-    open_in(cx, width, body, Rc::new(on_close), false, None);
-    modal_layer(cx).update(cx, |l, _| if let Some(o) = l.0.as_mut() { o.top = Some(top); });
+pub fn modal_top(window: &mut Window, cx: &mut App, width: Pixels, top: f32, body: AnyView, on_close: impl Fn(&mut Window, &mut App) + 'static) {
+    open_in(window, cx, width, body, Rc::new(on_close), false, None);
+    layer_in(crate::win::slot(window, cx), cx).update(cx, |l, _| if let Some(o) = l.0.as_mut() { o.top = Some(top); });
 }
 
-fn open(cx: &mut App, width: Pixels, body: AnyView, on_close: Rc<dyn Fn(&mut Window, &mut App)>, pinned: bool) { open_in(cx, width, body, on_close, pinned, None) }
+fn open(window: &Window, cx: &mut App, width: Pixels, body: AnyView, on_close: Rc<dyn Fn(&mut Window, &mut App)>, pinned: bool) { open_in(window, cx, width, body, on_close, pinned, None) }
 
-fn open_in(cx: &mut App, width: Pixels, body: AnyView, on_close: Rc<dyn Fn(&mut Window, &mut App)>, pinned: bool, edge: Option<Pixels>) {
+fn open_in(window: &Window, cx: &mut App, width: Pixels, body: AnyView, on_close: Rc<dyn Fn(&mut Window, &mut App)>, pinned: bool, edge: Option<Pixels>) {
     let open = Open { width, body, on_close, focus: cx.focus_handle(), scroll: ScrollHandle::new(), pinned, edge, dirty: None, top: None };
-    modal_layer(cx).update(cx, |l, cx| { l.0 = Some(open); cx.notify(); });
+    layer_in(crate::win::slot(window, cx), cx).update(cx, |l, cx| { l.0 = Some(open); cx.notify(); });
 }
 
-/// A view modal is open.
-pub fn modal_open(cx: &App) -> bool { cx.try_global::<Host>().is_some_and(|h| h.0.read(cx).0.is_some()) }
+/// A view modal is open (in the window being updated now).
+pub fn modal_open(cx: &App) -> bool { here(cx).is_some_and(|h| h.read(cx).0.is_some()) }
 
 /// The open modal's body is a form: `f` counts its changed fields when it is
 /// about to close. Call it after `modal` or `modal_pinned`.
@@ -103,7 +113,7 @@ pub fn modal_asks(cx: &mut App, f: impl Fn(&App) -> Dirty + 'static) { modal_lay
 /// What Esc, the scrim, Cancel and × of a form do: close it, or ask first
 /// when much would be lost.
 pub fn modal_leave(window: &mut Window, cx: &mut App) {
-    let Some(h) = cx.try_global::<Host>().map(|h| h.0.clone()) else { return };
+    let Some(h) = crate::win::get::<ModalLayer>(crate::win::slot(window, cx), cx) else { return };
     let Some((asks, body, keys)) = h.read(cx).0.as_ref().map(|o| (o.dirty.as_ref().is_some_and(|f| f(cx).asks()), o.body.entity_id(), window.focused(cx))) else { return };
     if !asks { close(window, cx); return; }
     crate::leave(window, cx, None, move |yes, window, cx| {
@@ -115,7 +125,13 @@ pub fn modal_leave(window: &mut Window, cx: &mut App) {
 
 /// Close it (Esc, the driver, the body's own answer); `on_close` runs.
 pub(crate) fn close(window: &mut Window, cx: &mut App) -> bool {
-    let Some(h) = cx.try_global::<Host>().map(|h| h.0.clone()) else { return false };
+    let Some(h) = crate::win::get::<ModalLayer>(crate::win::slot(window, cx), cx) else { return false };
+    cancel(&h, window, cx)
+}
+
+/// Close `h`'s modal, if one is open; `on_close` runs in `window` (its own,
+/// or the main one when its window closed: win.rs).
+pub(crate) fn cancel(h: &Entity<ModalLayer>, window: &mut Window, cx: &mut App) -> bool {
     let Some(open) = h.update(cx, |l, cx| { let o = l.0.take(); if o.is_some() { cx.notify(); } o }) else { return false };
     (open.on_close)(window, cx);
     true

@@ -253,6 +253,10 @@ pub trait Host: 'static {
     fn store_set(&self, key: &str, v: Value, done: Done, cx: &mut App);
     fn act(&self, a: Action, cx: &mut App);
     fn file(&self, path: &str) -> FileRef;
+    /// A download row's file's size: what is known of it. A host that has to
+    /// ask (a path made from a row, `{{row.path}}`) asks once, then tells the
+    /// copies with `Native::sizes_known`.
+    fn file_size(&self, path: &str, _cx: &mut App) -> Option<u64> { self.file(path).size }
     /// Keep a file: `done` with what the server says of it (`{ ref, name,
     /// size, mime, at }`, or that in `file`), or why not.
     fn upload(&self, f: Upload, cx: &mut App) -> UploadId;

@@ -184,7 +184,14 @@ impl LogView {
         let head = store.read(cx).head.clone();
         let ticks = crate::widgets::tick(cx);
         let subs = vec![
-            cx.observe(&ticks, |this: &mut Self, _, cx| if this.ui.widgets { cx.notify(); }),
+            // A widget opened, moved, changed or grew (its rows' sizes came):
+            // the rows with a card under them are measured again, as a card
+            // that changed height in place would keep its old one in the list.
+            cx.observe(&ticks, |this: &mut Self, _, cx| if this.ui.widgets {
+                let ids: Vec<String> = this.store.read(cx).rows.iter().filter(|r| !r.shown.widget.is_empty()).map(|r| r.id.clone()).collect();
+                for i in ids { this.remeasure(&i, cx); }
+                cx.notify();
+            }),
             // The wait line comes or goes: the log's column takes it or lets it go.
             // So does the ended line under the last row (activity.rs).
             cx.observe(&head, |this: &mut Self, h, cx| {
@@ -435,7 +442,9 @@ impl LogView {
             (a < b).then_some(a..b.min(text.len()))
         });
         let hot = self.hot.as_ref().filter(|h| h.0 == row && h.1 == part).map(|h| h.2.clone());
-        HitText { st: StyledText::new(text).with_runs(runs_hot(inl, look, sel, hot)), row, part, hits: self.hits.clone() }.into_any_element()
+        let runs = runs_hot(inl, look, sel, hot);
+        let dots = path_spans(inl, &runs);
+        HitText { st: StyledText::new(text).with_runs(runs), row, part, hits: self.hits.clone(), dots }.into_any_element()
     }
 
     /// A block of Claude's text: one div (its text style, and the row's

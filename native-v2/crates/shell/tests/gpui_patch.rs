@@ -788,3 +788,161 @@ fn a_list_laid_out_again_puts_each_row_in_the_a11y_tree_once(cx: &mut TestAppCon
         assert!(ix >= top, "a row of the first try stayed in the tree: {ix}");
     }
 }
+
+// ─── (j) a view's window listeners follow the window that draws it ───
+
+type Log = Rc<std::cell::RefCell<Vec<(&'static str, gpui::WindowId)>>>;
+
+/// Hears focus, blur, activation, bounds and visibility of "its" window,
+/// and writes down what and from which.
+struct Probe { handle: gpui::FocusHandle, _subs: Vec<gpui::Subscription> }
+impl Probe {
+    fn new(log: Log, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let handle = cx.focus_handle();
+        let at = |w: &Window| w.window_handle().window_id();
+        let (a, b, c, d, e) = (log.clone(), log.clone(), log.clone(), log.clone(), log);
+        let _subs = vec![
+            cx.on_focus(&handle, window, move |_, w, _| a.borrow_mut().push(("focus", at(w)))),
+            cx.on_blur(&handle, window, move |_, w, _| b.borrow_mut().push(("blur", at(w)))),
+            cx.observe_window_activation(window, move |_, w, _| c.borrow_mut().push(("activation", at(w)))),
+            cx.observe_window_bounds(window, move |_, w, _| d.borrow_mut().push(("bounds", at(w)))),
+            cx.observe_window_visibility(window, move |_, _, w, _| e.borrow_mut().push(("visibility", at(w)))),
+        ];
+        Probe { handle, _subs }
+    }
+}
+impl Render for Probe {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().size_full().track_focus(&self.handle).child("probe")
+    }
+}
+
+/// A window's root: draws `probe` if it has one, and only reads `peek`.
+struct Host { probe: Option<Entity<Probe>>, peek: Option<Entity<Probe>> }
+impl Render for Host {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(p) = &self.peek { let _ = p.read(cx).handle.is_focused(window); }
+        div().size_full().children(self.probe.clone())
+    }
+}
+
+fn frame(cx: &mut TestAppContext, w: gpui::WindowHandle<Host>) {
+    cx.update_window(w.into(), |_, window, cx| window.draw(cx).clear(cx)).unwrap();
+}
+
+/// Everything the probe heard since the last call, emptied.
+fn heard(log: &Log) -> Vec<(&'static str, gpui::WindowId)> { std::mem::take(&mut *log.borrow_mut()) }
+
+/// Each event of a window once: visibility (hidden and back), a resize,
+/// and activation (this window, then the other one).
+fn poke(cx: &mut TestAppContext, w: gpui::WindowHandle<Host>, other: Option<gpui::WindowHandle<Host>>) {
+    cx.simulate_window_visibility_change(w.into(), gpui::WindowVisibility::Hidden);
+    cx.simulate_window_visibility_change(w.into(), gpui::WindowVisibility::Visible);
+    cx.simulate_window_resize(w.into(), size(px(640.), px(480.)));
+    w.update(cx, |_, window, _| window.activate_window()).unwrap();
+    cx.run_until_parked();
+    if let Some(o) = other { o.update(cx, |_, window, _| window.activate_window()).unwrap(); cx.run_until_parked(); }
+}
+
+#[gpui::test]
+fn j_a_moved_view_hears_the_window_that_draws_it(cx: &mut TestAppContext) {
+    let log: Log = Rc::default();
+    let w1 = cx.add_window(|_, _| Host { probe: None, peek: None });
+    let w2 = cx.add_window(|_, _| Host { probe: None, peek: None });
+    let (id1, id2) = (w1.window_id(), w2.window_id());
+    let l = log.clone();
+    let probe = w1.update(cx, |h, window, cx| {
+        let p = cx.new(|cx| Probe::new(l, window, cx));
+        h.probe = Some(p.clone());
+        cx.notify();
+        p
+    }).unwrap();
+    frame(cx, w1);
+    frame(cx, w2);
+    heard(&log);
+
+    // Drawn in window 1: it hears 1, and nothing of 2.
+    poke(cx, w2, None);
+    assert!(heard(&log).iter().all(|(_, w)| *w == id1), "nothing of window 2 while drawn in 1");
+    poke(cx, w1, Some(w2));
+    let got = heard(&log);
+    for what in ["visibility", "bounds", "activation"] {
+        assert!(got.iter().any(|e| *e == (what, id1)), "{what} of window 1 while drawn there: {got:?}");
+    }
+    assert!(got.iter().all(|(_, w)| *w == id1), "only window 1: {got:?}");
+
+    // Moved: window 1 lets go and draws, then window 2 draws it.
+    w1.update(cx, |h, _, cx| { h.probe = None; cx.notify(); }).unwrap();
+    frame(cx, w1);
+    w2.update(cx, |h, _, cx| { h.probe = Some(probe.clone()); cx.notify(); }).unwrap();
+    frame(cx, w2);
+    heard(&log);
+
+    // Focus and blur in window 2: each once, from 2.
+    w2.update(cx, |_, window, cx| probe.read(cx).handle.clone().focus(window, cx)).unwrap();
+    frame(cx, w2);
+    assert_eq!(heard(&log), vec![("focus", id2)], "focus once, from window 2");
+    w2.update(cx, |_, window, cx| window.blur(cx)).unwrap();
+    frame(cx, w2);
+    assert_eq!(heard(&log), vec![("blur", id2)], "blur once, from window 2");
+
+    // Window 1's events reach it no more; window 2's do.
+    poke(cx, w1, None);
+    let got = heard(&log);
+    assert!(got.iter().all(|(_, w)| *w == id2), "nothing of window 1 after the move: {got:?}");
+    poke(cx, w2, Some(w1));
+    let got = heard(&log);
+    for what in ["visibility", "bounds", "activation"] {
+        assert!(got.iter().any(|e| *e == (what, id2)), "{what} of window 2 after the move: {got:?}");
+    }
+    assert!(got.iter().all(|(_, w)| *w == id2), "only window 2: {got:?}");
+
+    // Window 1 closed: it still hears 2 (focus goes to the active window: 2 again).
+    w1.update(cx, |_, window, _| window.remove_window()).unwrap();
+    cx.run_until_parked();
+    w2.update(cx, |_, window, _| window.activate_window()).unwrap();
+    cx.run_until_parked();
+    heard(&log);
+    w2.update(cx, |_, window, cx| probe.read(cx).handle.clone().focus(window, cx)).unwrap();
+    frame(cx, w2);
+    cx.simulate_window_resize(w2.into(), size(px(500.), px(400.)));
+    let got = heard(&log);
+    assert_eq!(got.iter().filter(|e| **e == ("focus", id2)).count(), 1, "focus once with window 1 gone: {got:?}");
+    assert!(got.iter().any(|e| *e == ("bounds", id2)), "bounds of window 2 with window 1 gone: {got:?}");
+}
+
+#[gpui::test]
+fn j_a_view_never_drawn_or_only_read_hears_its_own_window(cx: &mut TestAppContext) {
+    let log: Log = Rc::default();
+    let w1 = cx.add_window(|_, _| Host { probe: None, peek: None });
+    let w2 = cx.add_window(|_, _| Host { probe: None, peek: None });
+    let (id1, id2) = (w1.window_id(), w2.window_id());
+    // Made in window 1, drawn by nobody.
+    let l = log.clone();
+    let probe = w1.update(cx, |_, window, cx| cx.new(|cx| Probe::new(l, window, cx))).unwrap();
+    frame(cx, w1);
+    frame(cx, w2);
+    heard(&log);
+    poke(cx, w2, None);
+    assert!(heard(&log).iter().all(|(_, w)| *w == id1), "never drawn: nothing of window 2");
+    poke(cx, w1, None);
+    assert!(heard(&log).iter().any(|e| *e == ("bounds", id1)), "never drawn: its own window 1");
+
+    // Drawn by window 1 and read in window 2's render: it stays with 1.
+    w1.update(cx, |h, _, cx| { h.probe = Some(probe.clone()); cx.notify(); }).unwrap();
+    w2.update(cx, |h, _, cx| { h.peek = Some(probe.clone()); cx.notify(); }).unwrap();
+    frame(cx, w1);
+    frame(cx, w2);
+    heard(&log);
+    poke(cx, w2, None);
+    let got = heard(&log);
+    assert!(got.iter().all(|(_, w)| *w != id2), "read by window 2, drawn by 1: nothing of 2: {got:?}");
+    // (Focus goes to the active window: 1 again.)
+    w1.update(cx, |_, window, _| window.activate_window()).unwrap();
+    cx.run_until_parked();
+    heard(&log);
+    w1.update(cx, |_, window, cx| probe.read(cx).handle.clone().focus(window, cx)).unwrap();
+    frame(cx, w1);
+    frame(cx, w2);
+    assert_eq!(heard(&log), vec![("focus", id1)], "its focus from window 1");
+}

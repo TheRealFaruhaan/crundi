@@ -8,6 +8,8 @@
 // What the server can do (3.2), read at sign-in and on every reconnect.
 pub mod caps;
 pub mod downloads;
+pub mod gate;
+pub use gate::{gate, Gate};
 pub mod conn;
 pub mod lifecycle;
 // The jump list's data (Ctrl K).
@@ -58,13 +60,22 @@ pub use slots::{cru_column_width, register_login_restore, register_tab_badge, re
 pub use usage::Usage;
 pub use views::{cru_room, shell, Drawer, Shell};
 
-/// A toast from code that has no window at hand (a server call's answer).
+/// A toast from code that has no window at hand (a server call's answer):
+/// in the main window (windows spec 3.2).
 pub fn toast(cx: &mut App, text: impl Into<SharedString>, kind: crundi_widgets::Toast) {
     let text: SharedString = text.into();
     cx.defer(move |cx| {
-        let Some(h) = cx.active_window().or_else(|| cx.windows().first().copied()) else { return };
+        let Some(h) = main_window(cx) else { return };
         let _ = h.update(cx, move |_, window, cx| crundi_widgets::toast(window, cx, text, kind));
     });
+}
+
+/// The main window (windows spec 3.10): the one the app named when it opened
+/// it (`crundi_widgets::set_main_window`), never "the first" or "the active"
+/// one; with none named (the gallery, a test), the only window there is.
+/// None while it is closed (× on Wayland, until Open).
+pub fn main_window(cx: &App) -> Option<AnyWindowHandle> {
+    crundi_widgets::win::window_of(crundi_widgets::win::Slot::Main, cx)
 }
 
 use crundi_core::api::{Api, ApiError, ApiResult};

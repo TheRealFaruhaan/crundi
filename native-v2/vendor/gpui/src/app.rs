@@ -963,6 +963,21 @@ pub struct App {
         FxHashMap<EntityId, FxHashMap<WindowId, WindowInvalidator>>,
     pub(crate) tracked_entities: FxHashMap<WindowId, FxHashSet<EntityId>>,
     pub(crate) current_window_by_entity: FxHashMap<EntityId, WindowId>,
+    /// crundi patch (j): the window listeners of views (`Context::on_focus`,
+    /// `on_focus_in`, `on_blur`, `on_focus_out`, `observe_window_activation`,
+    /// `observe_window_bounds`, `observe_window_visibility`), one set for all
+    /// windows: every window calls them, and each acts only in the window
+    /// that draws its view now (`crundi_hears`), so a view drawn by another
+    /// window takes its focus, blur, activation and visibility from there.
+    /// `crundi_drawn_in` is that window for each view with such a listener:
+    /// the window it was made in until a window's frame draws it as a view
+    /// (`crundi_note_drawn`), then the last window that did. Reading a view
+    /// in another window's render does not move it.
+    pub(crate) crundi_drawn_in: std::cell::RefCell<FxHashMap<EntityId, WindowId>>,
+    pub(crate) crundi_focus_listeners: SingleSubscriberSet<crate::window::AnyWindowFocusListener>,
+    pub(crate) crundi_activation_observers: SingleSubscriberSet<crate::window::AnyObserver>,
+    pub(crate) crundi_bounds_observers: SingleSubscriberSet<crate::window::AnyObserver>,
+    pub(crate) crundi_visibility_observers: SingleSubscriberSet<crate::window::AnyVisibilityObserver>,
     #[cfg(any(feature = "inspector", debug_assertions))]
     pub(crate) inspector_renderer: Option<crate::InspectorRenderer>,
     #[cfg(any(feature = "inspector", debug_assertions))]
@@ -1057,6 +1072,11 @@ impl App {
                 tracked_entities: FxHashMap::default(),
                 window_invalidators_by_entity: FxHashMap::default(),
                 current_window_by_entity: FxHashMap::default(),
+                crundi_drawn_in: Default::default(),
+                crundi_focus_listeners: SingleSubscriberSet::new(),
+                crundi_activation_observers: SingleSubscriberSet::new(),
+                crundi_bounds_observers: SingleSubscriberSet::new(),
+                crundi_visibility_observers: SingleSubscriberSet::new(),
                 event_listeners: SubscriberSet::new(),
                 release_listeners: SubscriberSet::new(),
                 keystroke_observers: SingleSubscriberSet::new(),
@@ -2219,6 +2239,7 @@ impl App {
                 self.event_listeners.remove(&entity_id);
                 self.window_invalidators_by_entity.remove(&entity_id);
                 self.current_window_by_entity.remove(&entity_id);
+                self.crundi_drawn_in.get_mut().remove(&entity_id); // crundi patch (j)
                 for release_callback in self.release_listeners.remove(&entity_id) {
                     release_callback(entity.as_mut(), self);
                 }
@@ -2341,6 +2362,35 @@ impl App {
         let window_id = *self.current_window_by_entity.get(&entity_id)?;
         self.update_window_id(window_id, |_, window, cx| f(window, cx))
             .ok()
+    }
+
+    /// crundi patch (j): a view gets a window listener; until a frame draws
+    /// it, it hears `home`, the window it was made in.
+    pub(crate) fn crundi_listen(&self, view: EntityId, home: WindowId) {
+        self.crundi_drawn_in.borrow_mut().entry(view).or_insert(home);
+    }
+
+    /// crundi patch (j): the window being updated now (an event's, a frame's,
+    /// a task's that runs in a window), innermost first; None outside any.
+    /// The client's layers (menus, dialogs, toasts) go to it.
+    pub fn crundi_window_now(&self) -> Option<WindowId> {
+        self.window_update_stack.last().copied()
+    }
+
+    /// crundi patch (j): whether `window` is where a view's window listeners
+    /// act now.
+    pub(crate) fn crundi_hears(&self, view: EntityId, window: WindowId) -> bool {
+        self.crundi_drawn_in.borrow().get(&view) == Some(&window)
+    }
+
+    /// crundi patch (j): `window` has drawn a frame; the listening views it
+    /// drew as views hear it from now on.
+    pub(crate) fn crundi_note_drawn(&mut self, window: WindowId, tree: &crate::DispatchTree) {
+        for (view, at) in self.crundi_drawn_in.get_mut().iter_mut() {
+            if *at != window && tree.crundi_draws_view(*view) {
+                *at = window;
+            }
+        }
     }
 
     fn ensure_window(&mut self, entity_id: EntityId, window: WindowId) {

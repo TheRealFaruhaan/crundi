@@ -444,6 +444,19 @@ await T.until('let go, the move ends', (s) => !s.drag, 3000);
   s = await T.until('T7: a new pane comes wholly into view in the strip', (s) => { const l = s.leaves.find((x) => x.key && !before.has(x.key)); return l && l.x >= s.grid.x - 1 && l.x + l.w <= s.grid.x + s.grid.w + 1; }, 5000);
   { const st = await T.state(); console.log('  T7 new pane:', JSON.stringify({ grid: st.grid, leaves: st.leaves.map((l) => [l.id, l.key, Math.round(l.x), Math.round(l.w)]) })); }
   await snap('t7-strip-scrollbar');
+  // The drawer opened narrows the strip: its scroll stays where it stands (the
+  // web's #term-grid), the focused pane at the right is not pulled into view,
+  // so the first pane does not slide off to the left.
+  for (let i = 0; i < 40 && (await scrollOf()) > 0.5; i++) await T.mouse('wheel', at[0], at[1], { dx: 200 });
+  const w0 = (await T.state()).grid.w;
+  await T.ui('desktop:drawer', 'true');
+  s = await T.until('(the drawer open, the strip narrower)', (s) => s.areas?.desktop?.drawer?.open && s.grid.w < w0 - 100, 8000);
+  await t.sleep(400);
+  s = await T.state();
+  const first = s.leaves.filter((l) => l.key).sort((a, b) => a.x - b.x)[0];
+  t.check('the drawer opened: the strip keeps its scroll, the first pane in place', s.grid.scroll < 0.5 && first && Math.abs(first.x - (s.grid.x + 6)) <= 1.5, { scroll: s.grid.scroll, grid: s.grid, first: first && [first.key, first.x] });
+  await T.ui('desktop:drawer', 'false');
+  await T.until('(the drawer closed)', (s) => !s.areas?.desktop?.drawer?.open && s.grid.w >= w0 - 1, 8000);
 }
 // ─── Kinetic scrolling: a touchpad's scroll glides on, a wheel's does not ───
 // (vendor/gpui patch (f): the one scroll path every list and pane uses.)
@@ -501,11 +514,13 @@ await T.d.send({ cmd: 'resize', w: 1440, h: 900 });
   await T.ui('toasts-clear');
   const quiet = await T.settle(1500, 15000);
   console.log(`  settled before the idle check: ${quiet}`);
-  const r0 = (await T.state()).renders || {}, f0 = T.frames.mark();
+  const r0 = (await T.state()).renders || {}, f0 = T.frames.mark(), w0 = await T.windows();
   await t.sleep(3000);
-  const r1 = (await T.state()).renders || {}, frames = T.frames.since(f0).frames;
+  const r1 = (await T.state()).renders || {}, frames = T.frames.since(f0).frames, w1 = await T.windows();
   const d = Object.fromEntries(Object.keys(r1).map((k) => [k, (r1[k] || 0) - (r0[k] || 0)]).filter(([, v]) => v));
   t.check(`a still workbench of ${s.panes.length} panels moves no counter in 3 s, and draws no frame`, Object.keys(d).length === 0 && frames === 0, { d, frames, panes: s.panes });
+  // The driver's windows (windows spec 3.10): the main one, first, by name; its frames stand still.
+  t.check('the driver lists the main window, first, its frames standing still while idle', w0.length === 1 && w0[0].id === 'main' && w0[0].main && w0[0].draws > 0 && w1[0]?.draws === w0[0].draws, { w0, w1 });
   await snap('five-panels');
 }
 await T.end();

@@ -168,6 +168,10 @@ impl Native {
         match v { Some(v) => { store.insert(key.into(), v); } None => { store.remove(key); } }
         self.reached(&[Dep::Store(Some(key.into()))], cx);
     }
+    /// The host learnt the size of a download row's file: those rows are drawn again.
+    pub fn sizes_known(&mut self, cx: &mut Context<Self>) {
+        for r in self.recs.values() { if matches!(r.leaf.read(cx).model, crate::model::Model::Download(_)) { r.leaf.update(cx, |_, cx| cx.notify()); } }
+    }
     /// Hidden, nothing of it ticks.
     pub fn set_seen(&mut self, on: bool, cx: &mut Context<Self>) {
         if self.seen == on { return; }

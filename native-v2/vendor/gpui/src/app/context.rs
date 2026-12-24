@@ -399,8 +399,12 @@ impl<'a, T: 'static> Context<'a, T> {
         window: &mut Window,
         mut callback: impl FnMut(&mut T, &mut Window, &mut Context<T>) + 'static,
     ) -> Subscription {
+        // (crundi patch (j): heard in the window that draws the view now.)
         let view = self.weak_entity();
-        window.bounds_observers.insert(Box::new(move |window, cx| {
+        let id = view.entity_id();
+        self.app.crundi_listen(id, window.window_handle().window_id());
+        self.crundi_bounds_observers.insert(Box::new(move |window, cx| {
+            if !cx.crundi_hears(id, window.window_handle().window_id()) { return true; }
             view.update(cx, |view, cx| callback(view, window, cx))
                 .is_ok()
         }))
@@ -412,10 +416,13 @@ impl<'a, T: 'static> Context<'a, T> {
         window: &mut Window,
         mut callback: impl FnMut(&mut T, &mut Window, &mut Context<T>) + 'static,
     ) -> Subscription {
+        // (crundi patch (j): heard in the window that draws the view now.)
         let view = self.weak_entity();
-        window
-            .activation_observers
+        let id = view.entity_id();
+        self.app.crundi_listen(id, window.window_handle().window_id());
+        self.crundi_activation_observers
             .insert(Box::new(move |window, cx| {
+                if !cx.crundi_hears(id, window.window_handle().window_id()) { return true; }
                 view.update(cx, |view, cx| callback(view, window, cx))
                     .is_ok()
             }))
@@ -428,10 +435,13 @@ impl<'a, T: 'static> Context<'a, T> {
         window: &mut Window,
         mut callback: impl FnMut(&mut T, WindowVisibility, &mut Window, &mut Context<T>) + 'static,
     ) -> Subscription {
+        // (crundi patch (j): heard in the window that draws the view now.)
         let view = self.weak_entity();
-        window
-            .visibility_observers
+        let id = view.entity_id();
+        self.app.crundi_listen(id, window.window_handle().window_id());
+        self.crundi_visibility_observers
             .insert(Box::new(move |visibility, window, cx| {
+                if !cx.crundi_hears(id, window.window_handle().window_id()) { return true; }
                 view.update(cx, |view, cx| callback(view, visibility, window, cx))
                     .is_ok()
             }))
@@ -524,8 +534,12 @@ impl<'a, T: 'static> Context<'a, T> {
     ) -> Subscription {
         let view = self.weak_entity();
         let focus_id = handle.id;
+        // (crundi patch (j): heard in the window that draws the view now.)
+        let id = view.entity_id();
+        self.app.crundi_listen(id, window.window_handle().window_id());
         let (subscription, activate) =
-            window.new_focus_listener(Box::new(move |event, window, cx| {
+            self.crundi_focus_listeners.insert_pending(Box::new(move |event, window, cx| {
+                if !cx.crundi_hears(id, window.window_handle().window_id()) { return true; }
                 view.update(cx, |view, cx| {
                     if event.previous_focus_path.last() != Some(&focus_id)
                         && event.current_focus_path.last() == Some(&focus_id)
@@ -550,8 +564,12 @@ impl<'a, T: 'static> Context<'a, T> {
     ) -> Subscription {
         let view = self.weak_entity();
         let focus_id = handle.id;
+        // (crundi patch (j): heard in the window that draws the view now.)
+        let id = view.entity_id();
+        self.app.crundi_listen(id, window.window_handle().window_id());
         let (subscription, activate) =
-            window.new_focus_listener(Box::new(move |event, window, cx| {
+            self.crundi_focus_listeners.insert_pending(Box::new(move |event, window, cx| {
+                if !cx.crundi_hears(id, window.window_handle().window_id()) { return true; }
                 view.update(cx, |view, cx| {
                     if event.is_focus_in(focus_id) {
                         listener(view, window, cx)
@@ -573,8 +591,12 @@ impl<'a, T: 'static> Context<'a, T> {
     ) -> Subscription {
         let view = self.weak_entity();
         let focus_id = handle.id;
+        // (crundi patch (j): heard in the window that draws the view now.)
+        let id = view.entity_id();
+        self.app.crundi_listen(id, window.window_handle().window_id());
         let (subscription, activate) =
-            window.new_focus_listener(Box::new(move |event, window, cx| {
+            self.crundi_focus_listeners.insert_pending(Box::new(move |event, window, cx| {
+                if !cx.crundi_hears(id, window.window_handle().window_id()) { return true; }
                 view.update(cx, |view, cx| {
                     if event.previous_focus_path.last() == Some(&focus_id)
                         && event.current_focus_path.last() != Some(&focus_id)
@@ -619,8 +641,12 @@ impl<'a, T: 'static> Context<'a, T> {
     ) -> Subscription {
         let view = self.weak_entity();
         let focus_id = handle.id;
+        // (crundi patch (j): heard in the window that draws the view now.)
+        let id = view.entity_id();
+        self.app.crundi_listen(id, window.window_handle().window_id());
         let (subscription, activate) =
-            window.new_focus_listener(Box::new(move |event, window, cx| {
+            self.crundi_focus_listeners.insert_pending(Box::new(move |event, window, cx| {
+                if !cx.crundi_hears(id, window.window_handle().window_id()) { return true; }
                 view.update(cx, |view, cx| {
                     if let Some(blurred_id) = event.previous_focus_path.last().copied()
                         && event.is_focus_out(focus_id)

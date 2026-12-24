@@ -301,7 +301,7 @@ impl Leaf {
                 if self.svg.as_ref().is_none_or(|s| s.0 != room) { self.svg = Some((room, v.work_out(room))); }
                 svg::Svg::draw(&self.svg.as_ref().expect("just worked out").1)
             }
-            Model::Download(d) => { let size = d.file.as_ref().and_then(|f| self.host.file(f).size); d.draw(&hand, size, self.saved.is_some()).into_any_element() }
+            Model::Download(d) => { let size = d.file.as_ref().and_then(|f| self.host.file_size(f, cx)); d.draw(&hand, size, self.saved.is_some()).into_any_element() }
             Model::Audio(a) => self.draw_audio(&a, window, cx),
             Model::Heatmap(h) => h.draw(room, compact, &self.heat).into_any_element(),
             m => {

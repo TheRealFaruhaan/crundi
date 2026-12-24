@@ -175,8 +175,10 @@ screen): `button`, `primary`, `danger`, `ghost`, `icon_button`,
 `menu_panel`, `toolbar`, `title_bar`, `page`, `tab_row`, `tab`, `nav_tab`,
 `dashed_button`, `outline_button`, `empty`,
 `error_state`, `loading`, `list_row`, `confirm`, `ask`, `ask_confirm`,
-`menu_at` (the one ask layer, drawn once by the shell), `modal` /
-`modal_pinned` (the one modal layer, drawn once by the shell), `overlay_modal`,
+`menu_at` (the ask layer), `modal` / `modal_pinned` (the modal layer): one
+set of layers for each window (`win.rs`: dialogs, toast, menu and questions,
+drawn by `w::layers(window, cx)`; a call with only `cx` goes to the window
+being updated now, outside any window to the main one), `overlay_modal`,
 `overlay_dialog`, `dialog`, `modal_head`, `modal_foot`,
 `toast` (DS › Toast: a `bg2` card, a check in `ok` or an alert in `bad` before a result, no coloured edge, under the top bar on the right, 3.5 s; one at a time), `divider`, `rule`, `tip` / `tooltip`, `send_button`,
 `stop_button`, `tone_button`, `square_button`, `suggest_row`,
