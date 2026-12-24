@@ -81,6 +81,23 @@ export async function run(T, t, ctx) {
   // Dev: the newest release of either kind with the feed file (not the draft, not one without it).
   await T.ops('settings-do', 'upd-set-channel', '1');
   await T.until('updates: Dev asks first', (p) => /the desktop app/.test(p.dialog?.message || ''));
+  // Nothing drawn while the question waits, nor once it is cancelled (round 6 saw
+  // the workbench redraw ~500 times in 15 s after a cancelled switch; P1, round 7).
+  const still = async (what) => {
+    await T.settle();
+    const r0 = (await T.state()).renders || {};
+    const m = T.frames.mark();
+    await t.sleep(3000);
+    const r1 = (await T.state()).renders || {};
+    const moved = Object.keys(r1).filter((k) => r1[k] !== r0[k]);
+    t.check(what, T.frames.since(m).frames === 0 && !moved.length, { moved, frames: T.frames.since(m).frames });
+  };
+  await still('updates: the Dev question left open draws nothing for 3 s');
+  await T.key('Enter');
+  p = await T.until('updates: Enter is Cancel: closed, still production', (p) => !p.dialog && U(p).channel === 'production');
+  await still('updates: …and nothing is drawn after it, for 3 s');
+  await T.ops('settings-do', 'upd-set-channel', '1');
+  await T.until('updates: Dev asks again', (p) => /the desktop app/.test(p.dialog?.message || ''));
   // A question's Enter presses the button the keys are on, Cancel at first (CrundiDS.ask): → to the action, then Enter.
   await T.key('Right');
   await T.key('Enter');
