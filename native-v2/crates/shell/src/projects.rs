@@ -88,6 +88,10 @@ impl Projects {
         self.list.iter().find(|p| p.alias == self.open).map(|p| p.name.clone()).unwrap_or_default()
     }
 
+    /// The event stream's last services and active factory runs (every project's).
+    pub fn services(&self) -> &[Value] { &self.services }
+    pub fn factory_runs(&self) -> &[Value] { &self.factory_runs }
+
     /// The projects as the server sent them (Operations: a project's settings, Homepool's lists).
     pub fn raw(&self) -> &[Value] { &self.raw }
 

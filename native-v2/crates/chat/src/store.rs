@@ -177,6 +177,11 @@ pub struct ChatStore {
     /// What the last change did to the rows (the log's streaming tail reads
     /// it: a delta that only grew the last row redraws that row alone).
     pub touch: Touch,
+    /// Shown in the open project (redesign-8-2.md 7.7.2). Hidden (a kept
+    /// project's chat), a batch goes into the conversation and marks what it
+    /// changed; its rows are cut once, when it is shown again.
+    shown: bool,
+    held: Option<(bool, Vec<String>)>,
 }
 
 /// The rows a change touched: from which row on (`usize::MAX`: none), how
@@ -197,7 +202,7 @@ impl ChatStore {
         let meta = cx.new(|_| ChatMeta(Meta::default()));
         let head = cx.new(|_| ChatHead(HeadMeta::default()));
         let composer = cx.new(|_| ChatComposer(ComposerMeta::default()));
-        ChatStore { id: id.to_string(), conv, rows: vec![], span: HashMap::new(), cuts: HashMap::new(), jobs: HashMap::new(), budget: INLINE_PARSE, list, log: Default::default(), meta, head, composer, batches: 0, spliced: 0, touch: Touch::default() }
+        ChatStore { id: id.to_string(), conv, rows: vec![], span: HashMap::new(), cuts: HashMap::new(), jobs: HashMap::new(), budget: INLINE_PARSE, list, log: Default::default(), meta, head, composer, batches: 0, spliced: 0, touch: Touch::default(), shown: true, held: None }
     }
 
     /// This frame's messages for this chat (ui-history, ui-event), applied in
@@ -217,14 +222,37 @@ impl ChatStore {
         }
         if !any { return; }
         self.batches += 1;
+        let (reloaded, changed) = self.conv.take_changes();
+        if !self.shown {
+            // No rows cut, no Markdown parsed; the meta (the rail's dot) still told.
+            let h = self.held.get_or_insert_with(|| (false, vec![]));
+            h.0 |= reloaded;
+            for id in changed { if !h.1.contains(&id) { h.1.push(id); } }
+            self.sync_meta(said_state, cx);
+            return;
+        }
         self.budget = INLINE_PARSE;
         self.begin_touch();
-        let (reloaded, changed) = self.conv.take_changes();
         if reloaded { self.rebuild(cx); } else { self.update_rows(&changed, cx); }
         crate::log::follow(self, reloaded, &changed, cx);
         self.sync_meta(said_state, cx);
         cx.notify();
     }
+
+    /// Shown or hidden (its project open or kept). Shown again, what came
+    /// meanwhile is cut once, before the first frame.
+    pub fn set_shown(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.shown == on { return; }
+        self.shown = on;
+        let Some((reloaded, changed)) = self.held.take().filter(|_| on) else { return };
+        self.budget = INLINE_PARSE;
+        self.begin_touch();
+        if reloaded { self.rebuild(cx); } else { self.update_rows(&changed, cx); }
+        crate::log::follow(self, reloaded, &changed, cx);
+        cx.notify();
+    }
+
+    pub fn shown(&self) -> bool { self.shown }
 
     /// A change the client makes to its own copy of the conversation (the
     /// composer's: a handed-over message's slot, a refused send's error row,
@@ -595,6 +623,43 @@ mod tests {
     /// The change record the log's streaming tail reads (log/tail.rs): a
     /// delta to the last block touches the last row only; a new block, a
     /// history, a zoom touch more; every change has its own number.
+    /// A kept project's chat (redesign-8-2.md 7.7.2): hidden, its batches cut no rows and notify only
+    /// its meta; shown again, what came is cut once.
+    #[gpui::test]
+    fn a_hidden_chat_cuts_its_rows_once_when_shown(cx: &mut TestAppContext) {
+        let store = cx.new(|cx| ChatStore::new("c1", cx));
+        let history = json!({ "type": "ui-history", "id": "c1", "session": { "id": "c1", "title": "T", "state": "working", "messages": [
+            { "id": "u1", "kind": "user", "text": "hi" },
+            { "id": "a1", "kind": "assistant-text", "text": "He", "streaming": true },
+        ] } });
+        store.update(cx, |s, cx| s.apply_batch(&[history], cx));
+        let notified = Rc::new(std::cell::Cell::new(0));
+        let n = notified.clone();
+        let _w = cx.update(|cx| cx.observe(&store, move |_, _| n.set(n.get() + 1)));
+        store.update(cx, |s, cx| s.set_shown(false, cx));
+        let batch = vec![
+            json!({ "type": "ui-event", "id": "c1", "event": { "type": "delta", "id": "a1", "text": "llo" } }),
+            json!({ "type": "ui-event", "id": "c1", "event": { "type": "entry", "entry": { "id": "r1", "kind": "result", "durationMs": 1200 } } }),
+            json!({ "type": "ui-event", "id": "c1", "event": { "type": "state", "state": "idle" } }),
+        ];
+        store.update(cx, |s, cx| s.apply_batch(&batch, cx));
+        store.read_with(cx, |s, cx| {
+            assert_eq!((s.rows.len(), s.spliced), (2, 2), "no rows cut while hidden");
+            assert_eq!(s.rows[1].shown.text, "He");
+            assert_eq!(s.meta(cx).state, "idle", "the meta still follows");
+        });
+        cx.run_until_parked();
+        assert_eq!(notified.get(), 0, "the store itself is quiet");
+        store.update(cx, |s, cx| s.set_shown(true, cx));
+        store.read_with(cx, |s, _| { assert_eq!(s.rows.len(), 3); assert_eq!(s.rows[1].shown.text, "Hello"); assert_eq!(s.list.item_count(), 3); });
+        cx.run_until_parked();
+        assert_eq!(notified.get(), 1, "one notify, when shown");
+        // Shown with nothing held: nothing done.
+        store.update(cx, |s, cx| { s.set_shown(false, cx); s.set_shown(true, cx); });
+        cx.run_until_parked();
+        assert_eq!(notified.get(), 1);
+    }
+
     #[gpui::test]
     fn a_batch_records_the_rows_it_touched(cx: &mut TestAppContext) {
         let store = cx.new(|cx| ChatStore::new("c1", cx));

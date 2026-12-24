@@ -202,6 +202,16 @@ fn waits_of(run: &Value, now: f64, base: &str) -> Vec<Wait> {
 pub fn reset(cx: &mut App) { let gn = with(cx, |v| v.gn + 1); store::show_run(V { gn, ..blank() }, cx); }
 pub fn run_id(cx: &mut App) -> String { with(cx, |v| v.id.clone()) }
 pub fn is_panel(cx: &mut App) -> bool { with(cx, |v| v.open && v.panel) }
+pub fn is_open(cx: &mut App) -> bool { with(cx, |v| v.open) }
+
+/// A run view put away is on show again (the panel's project opened again,
+/// redesign-8-2.md 7.5): the one before lets go of its timers.
+pub fn put_back(r: Entity<RunStore>, cx: &mut App) {
+    let old = store::handles(cx).run;
+    if old == r { return; }
+    old.update(cx, |r, _| r.v.stop_timers());
+    cx.global_mut::<store::Handles>().run = r;
+}
 
 /// The graph is on show, in a window the person has in front.
 pub fn showing(cx: &mut App) -> bool { super::in_front(cx) && placed(cx) }

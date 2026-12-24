@@ -457,5 +457,8 @@ From `~/.cache/crundi-native-logs/builds.tsv` on the PC (`tools/pc-build.sh` wri
 | 24 Dec 07:07, P1b-3 | cbe68195+ | the same (core: 4 fixture checks fail, as on 337a272b) | 6 | 95 s | 1.4 GB | 6.7 GB | 0 |
 | 24 Dec 07:11, P1b-3 | cbe68195+ | client, Icon… and usage history and the switcher's press | 6 | 106 s | 1.5 GB | 6.6 GB | 0 |
 | 24 Dec 07:25, P1b-3 | cbe68195+ | `-p crundi-browser-host` (the shared one was another tree's again: What's new's page crashed) | 6 | 9 s | 0.2 GB | 8.3 GB | 0 |
+| 24 Dec 07:32 to 07:39, P2d | 807309e6+ | `check` of core, shell, chat, planning, workspace (the last with `--tests`), three times | 6 | 38 to 52 s | 0.7 to 0.9 GB | 7.9 to 8.1 GB | 0 |
+| 24 Dec 07:45, P2d | 807309e6+ | `test -p core -p shell -p chat -p planning -p workspace` (core: the same 4 fixture checks) | 6 | 135 s | 1.8 GB | 6.1 GB | 0 |
+| 24 Dec 07:49, P2d | 807309e6+ | client | 6 | 119 s | 1.8 GB | 6.2 GB | 0 |
 
 **Setting in use: -j6** (Director, 23 Dec, the default in `tools/pc-build.sh`): the three builds at -j4 left over 8 GB free; back to -j2 after any kill or under 2 GB free. The peak is far under the 7 GB rustc once took; the cap of 10 GB stays. Shared target folder: `~/.cache/crundi-native-target`, never another.

@@ -133,6 +133,9 @@ struct Clip { op: String, project: String, paths: Vec<String> }
 #[derive(Clone)]
 pub struct Row { pub path: String, pub name: String, pub dir: String, pub is_dir: bool, pub up: bool, pub size: String, pub mark: String, pub icon: Option<IconName>, pub tone: Option<&'static str>, pub cut: bool, pub selected: bool }
 
+/// What Files showed of a project left: its folder and what is in it.
+pub struct Place { path: String, parent: Option<String>, inside: bool, entries: Vec<Value>, crumbs: Vec<Value>, shell: Option<Value> }
+
 pub struct FilesView {
     pub path: String,
     parent: Option<String>,
@@ -219,6 +222,23 @@ impl FilesView {
             for e in &self.entries { rows.push(self.row(e, None)); }
         }
         (rows, note, empty)
+    }
+
+    /// The project changed (redesign-8-2.md 7.4): the folder of the one left
+    /// put away with what was in it, the new one's taken back and drawn at
+    /// once; then it is read again (drawn again only as it differs).
+    pub fn switched(&mut self, kept: &crundi_shell::keep::Kept<Place>, cx: &mut Context<Self>) {
+        let left = std::mem::take(&mut self.project);
+        if self.state == "ok" && !left.is_empty() {
+            kept.put(&left, Place { path: self.path.clone(), parent: self.parent.take(), inside: self.inside, entries: std::mem::take(&mut self.entries), crumbs: std::mem::take(&mut self.crumbs), shell: self.shell.take() });
+        }
+        self.clear(cx);
+        if let Some(p) = kept.take(&crundi_shell::project(cx)) {
+            (self.path, self.parent, self.inside, self.entries, self.crumbs, self.shell) = (p.path, p.parent, p.inside, p.entries, p.crumbs, p.shell);
+            self.state = "ok".into();
+            self.derive(cx);
+        }
+        self.load(None, cx);
     }
 
     pub fn clear(&mut self, cx: &mut Context<Self>) {

@@ -384,8 +384,25 @@ impl Render for GitView {
 /// Make the view (once the window exists); it asks from now on while it is on screen.
 /// Another project: what is on show is cleared always, and asked for only while Git is on a screen (review 16: shown
 /// later, it asks then).
-pub fn project_switched(cx: &mut App) {
-    if let Some(g) = view(cx) { g.update(cx, |g, cx| { g.clear(cx); if g.shown() { g.load(cx); } }); }
+/// What Git showed of a project left, while it is kept (redesign-8-2.md 7.4).
+#[derive(Clone)]
+pub struct Shown { state: String, error: String, branch: String, sync: String, staged: Vec<FileRow>, changes: Vec<FileRow>, rows: Vec<Line>, root: String }
+
+/// The project changed: what Git showed of the one left put away, the new one's taken back and drawn at once
+/// (its question asked again from the start: what the server knew was of the other); else emptied as before.
+pub fn project_switched(kept: &crundi_shell::keep::Kept<Shown>, cx: &mut App) {
+    let Some(g) = view(cx) else { return };
+    g.update(cx, |g, cx| {
+        let left = g.project.clone();
+        if !left.is_empty() && !matches!(g.state.as_str(), "loading" | "") {
+            kept.put(&left, Shown { state: g.state.clone(), error: g.error.clone(), branch: g.branch.clone(), sync: g.sync.clone(), staged: g.staged.clone(), changes: g.changes.clone(), rows: g.rows.clone(), root: g.root.clone() });
+        }
+        g.clear(cx);
+        if let Some(k) = kept.take(&g.project) {
+            (g.state, g.error, g.branch, g.sync, g.staged, g.changes, g.rows, g.root) = (k.state, k.error, k.branch, k.sync, k.staged, k.changes, k.rows, k.root);
+        }
+        if g.shown() { g.load(cx); }
+    });
 }
 
 pub fn ensure(window: &mut Window, cx: &mut App) -> Entity<GitView> {

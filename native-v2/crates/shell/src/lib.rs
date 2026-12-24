@@ -169,6 +169,9 @@ pub fn show_server_screen(on: bool, window: &mut Window, cx: &mut App) {
 /// The stores (after `init`).
 pub fn stores(cx: &App) -> Stores { cx.global::<StoresHandle>().0.clone() }
 
+/// The stores, if `init` ran (a hook that may run in a headless test).
+pub fn try_stores(cx: &App) -> Option<Stores> { cx.try_global::<StoresHandle>().map(|h| h.0.clone()) }
+
 /// The window's ×, and the system's close (Alt+F4, the taskbar's Close): an
 /// area's "window-close" action decides (the Desktop area's tray: hide to it,
 /// as Electron's mainWindow 'close'; kept while the kid screen is locked);

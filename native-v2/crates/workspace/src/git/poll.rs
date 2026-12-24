@@ -350,7 +350,7 @@ mod tests {
         assert_eq!(f.n(), 0);
 
         // Review 16: another project while Git is on no screen: cleared, not asked; shown, it asks.
-        cx.update(|_, cx| { crundi_shell::stores(cx).projects.update(cx, |p, _| p.open = "q".into()); super::super::project_switched(cx); });
+        cx.update(|_, cx| { crundi_shell::stores(cx).projects.update(cx, |p, _| p.open = "q".into()); let k = crundi_shell::keep::Kept::new(cx); super::super::project_switched(&k, cx); });
         cx.run_until_parked();
         assert_eq!((f.n(), g.read_with(cx, |g, _| g.branch.clone())), (0, String::new()));
         tab("git", cx);

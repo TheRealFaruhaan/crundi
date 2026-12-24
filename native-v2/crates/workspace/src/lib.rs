@@ -203,6 +203,7 @@ fn chip(kind: &str, cx: &mut App) {
 }
 
 pub fn init(cx: &mut App) {
+    kept(cx);
     wins::init(cx);
     media::init(cx);
     wb::register_kind(cx, panel_kind("panel:git", "Git", git_view));
@@ -252,10 +253,18 @@ pub fn init(cx: &mut App) {
             }
         })
         .on_project(|stores, alias, cx| {
+            let k = kept(cx);
+            // The project left: a file open with text not saved keeps it (Working) while it is not open (7.4).
+            if !k.left.is_empty() && k.left != alias {
+                let root = stores.projects.read(cx).path_of(&k.left);
+                let unsaved = !root.is_empty() && !wins::unsaved_under(&k.left, &[root], cx).is_empty();
+                crundi_shell::keep::set_unsaved(cx, &k.left, unsaved);
+            }
+            cx.global_mut::<Kept>().left = alias.to_string();
             if let Some(l) = wins::layer(cx) { l.update(cx, |l, cx| l.reopen(alias, cx)); }
-            git::project_switched(cx);
-            if let Some(f) = files::view(cx) { f.update(cx, |f, cx| { f.clear(cx); f.load(None, cx); }); }
-            if let Some(m) = media::view(cx) { m.update(cx, |m, cx| m.load(cx)); }
+            git::project_switched(&k.git, cx);
+            if let Some(f) = files::view(cx) { f.update(cx, |f, cx| f.switched(&k.files, cx)); }
+            if let Some(m) = media::view(cx) { m.update(cx, |m, cx| m.switched(&k.media, cx)); }
             terms::clear(cx);
             terms::sync(stores, cx);
         })
@@ -275,6 +284,25 @@ pub fn init(cx: &mut App) {
         area = area.action(match k { "git" => "wb-chip:git", "files" => "wb-chip:files", "media" => "wb-chip:media", _ => "wb-chip:terminal" }, move |_, _, cx| chip(k, cx));
     }
     crundi_shell::register(cx, area);
+}
+
+/// What Git, Files and Media showed of each project left, while it is kept
+/// (redesign-8-2.md 7.4; emptied when the project is let go), and the project
+/// open before the switch.
+#[derive(Clone)]
+struct Kept {
+    git: crundi_shell::keep::Kept<git::Shown>,
+    files: crundi_shell::keep::Kept<files::Place>,
+    media: crundi_shell::keep::Kept<(String, Vec<Value>)>,
+    left: String,
+}
+impl Global for Kept {}
+
+fn kept(cx: &mut App) -> Kept {
+    if let Some(k) = cx.try_global::<Kept>() { return k.clone(); }
+    let k = Kept { git: crundi_shell::keep::Kept::new(cx), files: crundi_shell::keep::Kept::new(cx), media: crundi_shell::keep::Kept::new(cx), left: crundi_shell::project(cx) };
+    cx.set_global(k.clone());
+    k
 }
 
 /// The driver's actions ("workspace:<name>").
