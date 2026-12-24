@@ -483,6 +483,11 @@ From `~/.cache/crundi-native-logs/builds.tsv` on the PC (`tools/pc-build.sh` wri
 | 24 Dec 11:05 to 11:28, N4 | 47cf5a14+ | client, four times (one refused: planning's `Ask` literals; the Settings slot fix; the popover's place) | 6 | 58 to 135 s | 1.8 GB | 6.3 to 7.5 GB | 0 (1 × 101) |
 | 24 Dec 12:30 to 13:51, N4 | bd9d66ad to 52024376+ | client, four times (the count's open look; again, the shared binary having been another tree's; the column centred; the transcript sheet). Waited 30 min for 8 GB first (four builders queued, the owner's work at 4.6 to 7 GB free) | 6 | 127 to 164 s | 2.3 GB | 5.9 to 6.9 GB | 0 |
 | 24 Dec 12:46 and 13:45, N4 | bd9d66ad+, 52024376+ | `test -p crundi-chat -p crundi-workbench`; `test -p crundi-core agents::` | 6 | 83 s, 9 s | 1.5 GB | 6.7 GB | 0 |
+| 24 Dec 14:05 to 14:24, N5 | 01038cd6, 01038cd6+ | `check` of chat, workbench, planning, workspace; `check -p crundi-chat` | 6 | 69 s, 47 s | 0.7 GB | 9.0 GB | 0 |
+| 24 Dec 14:30, N5 | 01038cd6+ | client (A1, the log's cards) | 6 | 164 s | 2.0 GB | 7.7 GB | 0 |
+| 24 Dec 14:40 and 14:50, N5 | 74c7665a+ | `check` of chat, workspace, workbench, planning, twice (A2 to A6) | 6 | 62 s, 62 s | 0.7 GB | 8.2 GB | 0 |
+| 24 Dec 14:56, N5 | 74c7665a+ | `test --lib` of core, chat, workspace, workbench, widgets | 6 | 124 s | 1.6 GB | 7.3 GB | 0 |
+| 24 Dec 15:02 to 16:14, N5 | 74c7665a+ | client, six times (part A; one refused: a second `kind_shown`; the parked head in the driver; the composer's height twice; the chat's ground). One started at 6 GB available, under the 8 GB rule, by mistake | 6 | 84 to 161 s | 2.4 GB | 5.1 to 7.6 GB | 0 (1 × 101) |
 
 **The client binary is shared too** (N4, 24 Dec): `~/.cache/crundi-native-target/debug/crundi-v2` is whoever built last; a suite or a shots run right after your build can run another builder's tree (N4's first delivery-2 pictures did). Copy it aside as the build ends (`cp … /tmp/<step>/crundi-v2`) and run with `NATIVE_BIN` on the copy.
 
