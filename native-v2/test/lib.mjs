@@ -31,6 +31,8 @@ import { totpNow } from '../../src/auth-password.js';
 import { FrameMeter } from '../tools/frames.mjs';
 import { diffPixels } from './png.mjs';
 import { fileURLToPath } from 'node:url';
+import { isXvfb } from './virtual.mjs';
+
 
 const SCREENS = process.env.SCREENS_DIR || fileURLToPath(new URL('../screens/', import.meta.url));
 
@@ -194,7 +196,7 @@ export async function begin(name, { proxy: withProxy = false } = {}) {
   // A CEF profile of the suite's own (gone with the config folder): never
   // the person's, nor one another suite's host holds at the same time.
   if (!env.CRUNDI_CEF_CACHE) env.CRUNDI_CEF_CACHE = join(configDir, 'cef');
-  if (!env.DISPLAY || env.DISPLAY === ':0') { console.error('Run under xvfb-run (DISPLAY is not a virtual display).'); process.exit(2); }
+  if (!env.DISPLAY || !isXvfb(env.DISPLAY)) { console.error('Run under xvfb-run or tools/pc-run.sh (DISPLAY is not a virtual display).'); process.exit(2); }
   const app = spawn(BIN, [], {
     env,
     stdio: ['ignore', 'pipe', 'pipe'],

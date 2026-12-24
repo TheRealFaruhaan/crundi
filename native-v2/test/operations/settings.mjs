@@ -47,7 +47,9 @@ export async function run(T, t) {
   const open = (page) => T.act('settings-open', page);
   const press = (...a) => T.act('settings-do', ...a);
   const type = (box, text) => T.act('settings-field', box, text);
-  const ready = (id) => T.until(`settings: ${id} is on show`, (p) => st(p).page === id && ['data', 'error'].includes(pg(p, id).state));
+  // (The server page reads in two halves, Crundi's and Claude Code's, each saying for itself how it went: read is both.)
+  const both = (p, id) => id !== 'server' || (pg(p, id).body !== 'loading' && pg(p, id).claude?.body !== 'loading');
+  const ready = (id) => T.until(`settings: ${id} is on show`, (p) => st(p).page === id && ['data', 'error'].includes(pg(p, id).state) && both(p, id));
   const spare = await spareSession(T);
   t.check('settings: a spare sign-in to revoke later', !!spare);
   await T.ui('tab', 'settings');

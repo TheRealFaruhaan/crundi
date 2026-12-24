@@ -29,6 +29,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { check, counts, driver, sleep } from '../lib.mjs';
 import { totpNow } from '../../../src/auth-password.js';
+import { virtualOnly } from '../virtual.mjs';
 
 const REPO = fileURLToPath(new URL('../../../', import.meta.url));
 const OWN_BIN = fileURLToPath(new URL('../../.bin/debug/crundi-v2', import.meta.url));
@@ -41,7 +42,7 @@ const SERVER_DIR = PKG ? join(PKG, 'server') : REPO;
 const SERVER_PORT = Number(process.env.LOCAL_PORT || 4802);
 const DRIVER_PORT = Number(process.env.CRUNDI_TEST_PORT || 4803);
 if (!BIN) { console.error('Set NATIVE_BIN (or build: native-v2/tools/build.sh)'); process.exit(2); }
-if (!process.env.DISPLAY || process.env.DISPLAY === ':0') { console.error('Run under xvfb-run (DISPLAY is not a virtual display).'); process.exit(2); }
+virtualOnly();
 if (/^unix:path=\/run\/user\/\d+\/bus$/.test(process.env.DBUS_SESSION_BUS_ADDRESS || '')) { console.error('Run under dbus-run-session (the tray would reach the desktop\'s own bus).'); process.exit(2); }
 for (const p of [SERVER_PORT, DRIVER_PORT]) {
   if ([22, 53, 80, 443, 8888].includes(p) || (p >= 7480 && p <= 7599)) { console.error(`port ${p} is not the run's`); process.exit(2); }

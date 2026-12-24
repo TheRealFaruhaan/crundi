@@ -15,11 +15,12 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { totpNow } from '../../src/auth-password.js';
 import { driver, sleep } from './lib.mjs';
+import { virtualOnly } from './virtual.mjs';
 
 const [FRONT, ...only] = process.argv.slice(2);
 const PORT = Number(process.env.CRUNDI_TEST_PORT || 0), BIN = process.env.NATIVE_BIN;
 if (!FRONT || !PORT || !BIN) { console.error('usage: CRUNDI_TEST_PORT=… NATIVE_BIN=… node test/factory-run-shots.mjs <front> [name …]'); process.exit(2); }
-if (!process.env.DISPLAY || process.env.DISPLAY === ':0') { console.error('Run under xvfb-run.'); process.exit(2); }
+virtualOnly();
 const seed = (await (await fetch(`${FRONT}/__shots`)).json()).session;
 // (The runs the seed made: shots-4a.json beside the server's own session file.)
 const RUNS = JSON.parse(readFileSync(join(tmpdir(), `crundi-devtest-${Number(new URL(FRONT).port) - 4}`, 'shots-4a.json'), 'utf8'));

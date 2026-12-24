@@ -12,7 +12,7 @@ use gpui_component::button::Button;
 pub(super) fn act(at: &At, a: &str, id: &str, window: &mut Window, cx: &mut App) {
     match a {
         "add-root" => start_draft(at, None, None, window, cx),
-        "media" => crate::media::open("Media \u{b7} Mindmap", crate::media::Scope::kind("mindmap"), None, None, cx),
+        "media" => crate::media::open(&super::place::project_of(at, cx), "Media \u{b7} Mindmap", crate::media::Scope::kind("mindmap"), None, None, cx),
         "help" => open_help(window, cx),
         "toggle" => fold(at, id, window, cx),
         "retry" => retry(id, cx),

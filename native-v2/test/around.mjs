@@ -27,11 +27,12 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { totpNow } from '../../src/auth-password.js';
 import { check, client, driver, sleep } from './lib.mjs';
+import { virtualOnly } from './virtual.mjs';
 
 const SERVER = process.env.CRUNDI_TEST_SERVER, PORT = Number(process.env.CRUNDI_TEST_PORT || 0), BIN = process.env.NATIVE_BIN;
 const FAKE_PORT = Number(process.env.AROUND_FAKE_PORT || 0), DEAD_PORT = Number(process.env.AROUND_DEAD_PORT || 0);
 if (!SERVER || !PORT || !BIN || !FAKE_PORT || !DEAD_PORT) { console.error('Set CRUNDI_TEST_SERVER, CRUNDI_TEST_PORT, AROUND_FAKE_PORT, AROUND_DEAD_PORT and NATIVE_BIN'); process.exit(2); }
-if (!process.env.DISPLAY || process.env.DISPLAY === ':0') { console.error('Run under xvfb-run.'); process.exit(2); }
+virtualOnly();
 const FAKE = `http://127.0.0.1:${FAKE_PORT}`, DEAD = `http://127.0.0.1:${DEAD_PORT}`;
 const SCREENS = process.env.SCREENS_DIR || fileURLToPath(new URL('../screens/', import.meta.url));
 const SHOTS = join(SCREENS, 'redesign-8', '1');
