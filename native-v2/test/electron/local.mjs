@@ -173,7 +173,7 @@ check('the tray: Stopped, Start on, Stop off', tray(s).tooltip === 'Crundi — S
 
 // Step 1: Next with nothing typed is refused (the alert), Escape closes it.
 await ui('setup-next');
-s = await until('step 1 refused empty: the alert', (s) => s.dialog?.message === 'Paste your Telegram bot token to continue.' && s.localScreen.setup.step === 1);
+s = await until('step 1 refused empty: the alert', (s) => s.dialog?.message === 'Paste your Telegram bot token to continue, or press Skip Telegram.' && s.localScreen.setup.step === 1);
 await snap('setup-wizard-1-alert');
 await key('Escape');
 s = await until('Escape closes the alert', (s) => !s.dialog);
@@ -333,14 +333,16 @@ await ui('server-mode', 'remote');
 s = await until('"Connect to a server" chosen', (s) => s.localScreen?.serverRemote === true);
 // The owner's finding: the options' words wrap inside the card, the address box
 // stays in its padding: at the normal width and at Electron's narrowest (800).
-const PAD = 24;
+// Since P1b the card is the pages' column of 360, with no padding of its own:
+// the words and the box end inside the column.
+const PAD = 0;
 async function inside(tag) {
   const st = await until(`the server screen drawn (${tag})`, (s) => s.signin?.rects?.card && s.signin?.rects?.['srv-remote'] && s.signin?.rects?.input);
   const r = st.signin?.rects || {};
   const c = r.card || {};
   const right = c.x + c.w - PAD + 0.5;
   const bad = ['srv-local', 'srv-remote', 'input'].filter((k) => !r[k] || r[k].x < c.x + PAD - 0.5 || r[k].x + r[k].w > right);
-  check(`${tag}: the options' words and the address box end inside the card's padding`, !bad.length, { card: c, ...Object.fromEntries(Object.entries(r)) });
+  check(`${tag}: the options' words and the address box end inside the column`, !bad.length, { card: c, ...Object.fromEntries(Object.entries(r)) });
   check(`${tag}: "Connect to a server"'s words wrap (two lines, not one past the card)`, (r['srv-remote']?.h || 0) > (r['srv-local']?.h || 0), r);
   if (tag !== 'normal') check(`${tag}: the card inside the window`, c.x >= 0 && c.x + c.w <= 800.5, c);
 }
@@ -392,7 +394,7 @@ if (WORKER) {
   console.log('  (no crundi-worker built: WORKER_BIN, or package/check.sh builds one; its run is not checked)');
 }
 const wj = existsSync(join(CFG, 'worker.json')) ? JSON.parse(readFileSync(join(CFG, 'worker.json'), 'utf8')) : {};
-check('worker.json: the server, a cw_w key, enabled', /^cw_w[0-9a-f]{10}\./.test(wj.key || '') && wj.enabled === true && wj.server === `http://localhost:${SERVER_PORT}`, { ...wj, key: (wj.key || '').slice(0, 6) });
+check('worker.json: the server (127.0.0.1, 0184397f), a cw_w key, enabled', /^cw_w[0-9a-f]{10}\./.test(wj.key || '') && wj.enabled === true && wj.server === `http://127.0.0.1:${SERVER_PORT}`, { ...wj, key: (wj.key || '').slice(0, 6) });
 await ui('desktop:worker-toggle', 'off');
 await until('the worker switched off', (s) => local(s).worker?.enabled === false);
 if (WORKER) { const end2 = Date.now() + 8000; while (pgrepWorker().length && Date.now() < end2) await sleep(100); check('…its crundi-worker gone', !pgrepWorker().length); }

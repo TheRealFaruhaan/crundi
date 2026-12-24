@@ -88,7 +88,8 @@ impl LocalScreen {
     /// gives the focus back to what had it).
     fn alert(msg: &'static str, window: &mut Window, cx: &mut Context<Self>) {
         let me = cx.entity().downgrade();
-        w::ask(window, cx, w::Ask { message: msg.into(), ok: "OK".into(), ..Default::default() }, move |_, _, cx| {
+        // OK alone, as window.alert (a message box with its one button: Enter and Esc both close it).
+        w::ask_buttons(window, cx, "", msg, &["OK"], 0, 0, move |_, _, cx| {
             let _ = me.update(cx, |s, cx| { s.focus_step = Some(s.step); cx.notify(); });
         });
     }
@@ -192,7 +193,7 @@ impl LocalScreen {
 fn howto(items: &[&str]) -> Div {
     div().flex().flex_col().gap(T::S_2).children(items.iter().enumerate().map(|(i, t)| {
         div().flex().gap(T::S_2).text_size(T::TX).line_height(relative(T::LH)).text_color(T::t2())
-            .child(div().flex_none().text_color(T::t3()).child(format!("{}.", i + 1)))
+            .child(div().flex_none().w(T::S_4).text_color(T::t3()).child(format!("{}.", i + 1)))
             .child(div().flex_1().min_w_0().child(t.to_string()))
     }))
 }
@@ -251,7 +252,8 @@ impl LocalScreen {
         let restore = div().flex().flex_wrap().gap_x(T::S_1).text_size(T::TX_META).line_height(relative(T::LH)).text_color(T::t3())
             .child("Moving from another Crundi?")
             .child(w::link_sized("setup-restore", "Restore from a backup", T::TX_META).on_click(cx.listener(|this, _, window, cx| this.save(true, window, cx))))
-            .child("instead \u{2014} it brings back the settings, sign-in, projects and everything else.");
+            // The rest wraps inside the column (as wide as its words, else the column).
+            .child(div().min_w_0().flex_shrink(1.).child("instead \u{2014} it brings back the settings, sign-in, projects and everything else."));
         let num = |t: &str| div().text_size(T::TX_META).line_height(relative(T::LH)).text_color(T::t3()).child(t.to_string());
         let h2 = |t: &str| crate::signin::ar_title(t);
         let fld = |e: &Entity<w::InputState>| w::field(e).w_full();
