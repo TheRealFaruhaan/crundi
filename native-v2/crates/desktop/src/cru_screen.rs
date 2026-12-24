@@ -15,7 +15,7 @@
 use crate::{cru, ctx as kit};
 use crundi_webview::frames;
 use serde_json::{json, Value};
-use std::{cell::RefCell, sync::{atomic::{AtomicU64, Ordering}, Arc}, time::{Duration, Instant}};
+use std::{cell::RefCell, time::{Duration, Instant}};
 
 /// The frame's key in webview::frames.
 pub const FRAME: &str = "cru-screen";
@@ -31,8 +31,6 @@ pub struct Screen {
     say_at: Option<Instant>,
     /// The page's last message (the test driver reads it).
     last: Value,
-    /// The events socket's generation (a new one ends the old).
-    sock: Option<Arc<AtomicU64>>,
     /// A video's player (createVideoGate): none, loading, playing, paused,
     /// ended, buffering. While it plays the microphone hears the video.
     pub video: &'static str,
@@ -105,44 +103,15 @@ fn video_watch_js() -> String {
         serde_json::to_string(frames::MSG_PREFIX).unwrap_or_default())
 }
 
-/// When Cru opens: what is up now, and the events socket.
+/// When Cru opens: what is up now. Its events come on Cru's one voice socket (cru_mic.rs).
 pub fn opened() {
     kit::call(|api| api.get("/api/voice/screen"), |r| if let Ok(v) = r { if v.get("screen").is_some() && v.get("ok").and_then(|o| o.as_bool()) != Some(false) { show(v.get("screen").cloned()); } });
-    start_events();
 }
 
-/// When Cru closes: the frame and the socket go (the screen stays on the server).
+/// When Cru closes: the frame goes (the screen stays on the server).
 pub fn closed() {
     frames::close(FRAME);
-    with(|s| { s.target.clear(); s.loads = 0; s.screen = None; if let Some(g) = s.sock.take() { g.fetch_add(1, Ordering::Relaxed); } });
-}
-
-fn start_events() {
-    let c = kit::get();
-    let Some(api) = c.api else { return };
-    let base = c.base.replacen("https://", "wss://", 1).replacen("http://", "ws://", 1);
-    let stop_gen = Arc::new(AtomicU64::new(0));
-    with(|s| { if let Some(g) = s.sock.replace(stop_gen.clone()) { g.fetch_add(1, Ordering::Relaxed); } });
-    std::thread::spawn(move || {
-        use tungstenite::{stream::MaybeTlsStream, Message};
-        let Ok(token) = api.fresh_access() else { return };
-        let url = format!("{base}/api/voice/listen?keyboard=1&token={token}");
-        let Ok((mut ws, _)) = tungstenite::connect(url.as_str()) else { return };
-        if let MaybeTlsStream::Plain(s) = ws.get_mut() { let _ = s.set_read_timeout(Some(Duration::from_millis(200))); }
-        loop {
-            if stop_gen.load(Ordering::Relaxed) != 0 { let _ = ws.send(Message::text(r#"{"type":"stop"}"#)); let _ = ws.close(None); return; }
-            match ws.read() {
-                Ok(Message::Text(t)) => {
-                    let Ok(v) = serde_json::from_str::<Value>(t.as_str()) else { continue };
-                    if matches!(v.get("type").and_then(|x| x.as_str()), Some("screen" | "game-command" | "kid" | "say")) { kit::main_thread(move || event(&v)); }
-                }
-                Ok(Message::Close(_)) => return,
-                Ok(_) => {}
-                Err(tungstenite::Error::Io(e)) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
-                Err(_) => return,
-            }
-        }
-    });
+    with(|s| { s.target.clear(); s.loads = 0; s.screen = None; });
 }
 
 /// A voice socket event (main thread).
@@ -270,7 +239,7 @@ pub fn full_view() {
 pub fn props() -> Value {
     with(|s| json!({
         "screen": s.screen, "frame": !s.target.is_empty(), "full": s.screen.as_ref().is_some_and(|x| kit::truthy(x.get("full").unwrap_or(&Value::Null))),
-        "painted": frames::painted(FRAME), "loads": frames::loads(FRAME), "socket": s.sock.is_some(),
+        "painted": frames::painted(FRAME), "loads": frames::loads(FRAME), "socket": cru::with(|c| c.listen.is_some()),
         "title": frames::title(FRAME), "lastMessage": s.last,
     }))
 }

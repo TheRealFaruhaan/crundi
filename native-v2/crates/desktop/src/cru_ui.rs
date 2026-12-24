@@ -46,7 +46,7 @@ type UsageShare = Option<(Option<f64>, Option<f64>)>;
 
 /// One message of the chat view: mine or Cru's, its text, its detail, its time as shown.
 #[derive(Clone, PartialEq)]
-pub(crate) struct Turn { mine: bool, text: String, show: String, when: String, media: Vec<Value> }
+pub(crate) struct Turn { mine: bool, text: String, show: String, when: String, media: Vec<Value>, lost: bool }
 
 /// What the screen draws (rule 1): a copy of the logic's state, taken in
 /// `pump` when it changed. Closed, it is the default (nothing drawn).
@@ -69,13 +69,15 @@ pub(crate) struct Copy {
     pub ptt: String,
     /// A video on the live screen is playing (the kid screen's "Talk to Cru").
     pub video: bool,
+    /// The last turn was lost: Resend beside the note (C13).
+    pub resend: bool,
 }
 
 impl Copy {
     fn take(usage: UsageShare) -> Copy {
         if !cru::with(|c| c.open) { return Copy::default(); }
         let kid = cru_kid::on().then(|| cru_kid::with(|k| Kid { paused: k.paused, muted: k.muted, pin: k.pin_at.is_some(), pin_len: k.pin.len(), pin_err: k.pin_err.clone() }));
-        let turns = cru::turns().into_iter().map(|(mine, text, show, at, media)| Turn { mine, text, show, when: cru::when(at), media }).collect();
+        let turns = cru::turns().into_iter().map(|(mine, text, show, at, media, lost)| Turn { mine, text, show, when: cru::when(at), media, lost }).collect();
         let (screen, target, folded) = cru_screen::with(|s| (s.screen.clone(), !s.target.is_empty(), s.folded));
         let mut c = cru::with(|c| Copy {
             open: true, kid,
@@ -90,6 +92,7 @@ impl Copy {
         });
         c.full = cru_screen::full();
         c.video = cru_screen::video_playing();
+        c.resend = cru::with(|k| k.lost && k.notice == cru::LOST && k.phase != "think");
         c.words = cru::words();
         c.legend = cru::legend(usage);
         c.arcs = cru::arcs(usage);
@@ -370,9 +373,14 @@ impl CruScreen {
                 .when_some(time, |d, t| d.child(div().mt(T::SP_2).text_size(T::TEXT_10).text_color(T::text_muted()).child(t))))
         };
         let mut any = false;
-        for (n, Turn { mine, text, show, when, media }) in turns.into_iter().enumerate() {
+        for (n, Turn { mine, text, show, when, media, lost }) in turns.into_iter().enumerate() {
             any = true;
-            if mine { list = list.child(me(("cru-me", n), text, Some(when), false).w_full()); continue; }
+            if mine {
+                list = list.child(me(("cru-me", n), text, Some(when), false).w_full());
+                // It never got an answer: said so in its place, and sent again from here (.crv-again).
+                if lost { list = list.child(div().flex().justify_end().w_full().child(resend_row(("cru-again", n)))); }
+                continue;
+            }
             let on = phase == "speak" && !text.is_empty() && text.trim() == saying.trim();
             let t2 = text.clone();
             let has_words = !text.is_empty() || !show.is_empty();
@@ -450,8 +458,16 @@ impl CruScreen {
                 .child("Say it, or tap:")
                 .child(w::button("cru-yes", "Yes").on_click(|_, _, _| cru::utter("Yes, go ahead.", true)))
                 .child(w::button("cru-no", "No").on_click(|_, _, _| cru::utter("No, don't.", true)))))
-            .when(!note.is_empty(), |d| d.child(div().id("cru-note").mt(T::SP_10).text_size(T::TEXT_13).text_color(T::yellow()).child(note)))
+            .when(!note.is_empty() && !c.resend, |d| d.child(div().id("cru-note").mt(T::SP_10).text_size(T::TEXT_13).text_color(T::yellow()).child(note)))
+            .when(c.resend, |d| d.child(div().mt(T::SP_10).child(resend_row("cru-resend"))))
     }
+}
+
+/// A lost turn's line (.crv-again): the words, and the small Resend button beside them.
+fn resend_row(id: impl Into<ElementId>) -> Div {
+    div().flex().items_center().gap(T::SP_8).text_size(T::TEXT_13).text_color(T::yellow())
+        .child(cru::LOST)
+        .child(w::small_button(id, "Resend", None, w::Kind::Default).on_click(|_, _, _| cru::resend()))
 }
 
 /// The queued words and the words being heard, as the voice view's "Queued, answered next" line.
@@ -470,6 +486,8 @@ impl CruScreen {
         crundi_core::driver::rendered("cru");
         let c = self.copy.clone();
         if !c.open { return div().into_any_element(); }
+        // The first picture with her on it, for the road's timing (5.4).
+        cru::mark_time("drawn");
         if c.kid.is_some() { return cru_kid_ui::view(self, window, cx); }
         // Cru's full view (.cv-ov.full): over the whole content area on a wide enough window; the
         // top row (with "Normal view"), Cru's screen without its head, its latest words as a short
