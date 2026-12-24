@@ -70,9 +70,9 @@ fn one_that_is_gone_says_so_and_goes_nowhere(cx: &mut TestAppContext) {
     let cx = on(cx, &fake);
     let was = at(cx);
     cx.update(|_, cx| open_run("r-old", cx));
-    assert_eq!((at(cx), toast(cx).as_str()), (was.clone(), "That factory run is not there any more"));
+    assert_eq!((at(cx), toast(cx).as_str()), (was.clone(), "Run not found"));
     cx.update(|_, cx| open_run("broken", cx));
-    assert_eq!((at(cx), toast(cx).as_str()), (was.clone(), "Could not open the run: The disk is full"));
+    assert_eq!((at(cx), toast(cx).as_str()), (was.clone(), "The disk is full"));
     // Not an id at all: nothing is asked.
     asked.lock().unwrap().clear();
     cx.update(|_, cx| { open_run("../r1", cx); open_run("", cx); });
@@ -95,7 +95,8 @@ fn never_for_a_collaborator_or_signed_out(cx: &mut TestAppContext) {
     cx.update(|_, cx| crundi_shell::stores(cx).projects.update(cx, |p, _| p.role = "collaborator".into()));
     let link = |cx: &mut VisualTestContext| cx.update(|_, cx| crundi_shell::jump::open_link("/#factory-run=r1", cx));
     cx.update(|_, cx| open_run("r1", cx));
-    assert_eq!((at(cx), link(cx)), (was.clone(), false));
+    assert_eq!((at(cx), toast(cx).as_str()), (was.clone(), "Not available to collaborator access."), "the server's words, not silence");
+    assert!(link(cx) && at(cx) == was, "nor by a link");
     let other = std::rc::Rc::new(std::cell::Cell::new(false));
     let o = other.clone();
     cx.update(|_, cx| open_run_of_chat("c-1", move |_| o.set(true), cx));
@@ -124,9 +125,7 @@ fn a_link_to_a_run_stays_in_the_client(cx: &mut TestAppContext) {
     let link = |l: String, cx: &mut VisualTestContext| { let took = cx.update(|_, cx| crundi_shell::jump::open_link(&l, cx)); (took, at(cx).2) };
     assert_eq!(link(format!("{}/#factory-run=r2", fake.base), cx), (true, "r2".into()));
     assert_eq!(link("#factory-run=r1".into(), cx), (true, "r1".into()));
-    // Another server's is the browser's, unless the run is known here (its other name).
-    assert_eq!(link("https://crundi.example.com/#factory-run=r2".into(), cx), (false, "r1".into()));
-    cx.update(|_, cx| { let st = crundi_shell::stores(cx); on_batch(&st, &[Event::State(json!({ "factoryRuns": [{ "id": "r2", "project": "other" }] }))], cx); });
+    // This server by its other name: the run is here. (One that is not goes to the browser: test/open-run.mjs.)
     assert_eq!(link("https://crundi.example.com/#factory-run=r2".into(), cx), (true, "r2".into()));
     for l in ["https://example.com", "/chat/c-1", "#factory-run="] { assert!(!link(l.into(), cx).0, "{l}"); }
 }

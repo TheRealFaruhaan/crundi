@@ -377,21 +377,22 @@ pub fn is_ctrl_k(k: &Keystroke) -> bool { k.modifiers.control && !k.modifiers.al
 
 // ─── A link to a factory's run (the web's `#factory-run=<id>`) ───
 
-type RunLink = fn(&str, bool, &mut App) -> bool;
+type RunLink = fn(&str, Option<&str>, &mut App) -> bool;
 struct OnRunLink(RunLink);
 impl Global for OnRunLink {}
 
-/// The Factories area opens the runs: `f(id, ours)`, true when it took it.
-/// Not `ours` is another server's address, which can be this one's other name.
+/// The Factories area opens the runs: `f(id, elsewhere)`, true when it took
+/// it. `elsewhere`: the link, when it names another server than the one
+/// signed in to (which can be this one by its other name).
 pub fn on_run_link(cx: &mut App, f: RunLink) { cx.set_global(OnRunLink(f)); }
 
 /// Follow a link inside the client, if it leads there: a factory's run of
-/// this server. False: it is for the browser (a collaborator's too).
+/// this server, or why it is not there. False: it is for the browser.
 pub fn open_link(link: &str, cx: &mut App) -> bool {
     let Some((server, id)) = jump::run_link(link) else { return false };
     let Some(open) = cx.try_global::<OnRunLink>().map(|o| o.0) else { return false };
     let ours = server.is_empty() || crate::api(cx).is_some_and(|a| a.base().trim_end_matches('/').eq_ignore_ascii_case(server));
-    open(id, ours, cx)
+    open(id, (!ours).then_some(link), cx)
 }
 
 #[cfg(test)]

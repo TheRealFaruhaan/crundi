@@ -1,7 +1,7 @@
 //! A run opened from outside its tab, as on the web: a notification, a link
 //! (`#factory-run=<id>`), the Inbox, a Kanban card. Its project is opened
 //! first when it is another one's, and a run that is gone says so where the
-//! person is. The owner's only.
+//! person is. Every way in ends at `open_run`. The owner's only.
 
 use super::{answers::s, editor, list, run, store};
 use crate::util;
@@ -17,26 +17,36 @@ impl Global for Asked {}
 fn turn(cx: &mut App) -> u64 { let a = cx.default_global::<Asked>(); a.0 += 1; a.0 }
 
 /// The run's screen, in its own project. One nobody here has heard of is
-/// asked for first.
-pub fn open_run(id: &str, cx: &mut App) {
-    if !allowed(cx) || !crundi_core::jump::run_id(id) { return; }
+/// asked for first; one that is gone, or not this person's to see, says so in
+/// the server's words, as on the web.
+pub fn open_run(id: &str, cx: &mut App) { find(id, None, cx); }
+
+/// `else_web`: the address it came with, another server's by its name; it is
+/// the browser's when this server has no such run.
+fn find(id: &str, else_web: Option<String>, cx: &mut App) {
+    if crundi_shell::api(cx).is_none() || !crundi_core::jump::run_id(id) { return; }
     let turn = turn(cx);
-    let project = run::project_of(id, cx);
+    let theirs = !crundi_shell::collaborator(cx);
+    let project = if theirs { run::project_of(id, cx) } else { String::new() };
     if !project.is_empty() { return go(id, &project, cx); }
     let (path, id) = (format!("/api/factory-runs/get?id={id}"), id.to_string());
+    // (Its own words for a 404 too, which `call` would lose.)
     crundi_shell::call(cx, move |api| match api.get(&path) {
-        Err(ApiError::Status(code, why)) if code == 404 || why == "Run not found" => Ok(json!({ "gone": true })),
+        Err(ApiError::Status(_, why)) => Ok(json!({ "ok": false, "error": why })),
         r => r,
     }, move |r, cx| {
         if cx.default_global::<Asked>().0 != turn { return; }
-        match r {
-            Ok(v) if v["run"].is_object() => go(&id, &s(&v["run"], "project"), cx),
-            Ok(v) if v["gone"] == true => util::toast(cx, "That factory run is not there any more", w::Toast::Info),
-            Ok(v) => could_not(&s(&v, "error"), cx),
-            Err(e) => could_not(&e, cx),
-        }
+        let why = match r {
+            Ok(v) if v["run"].is_object() => if theirs { return go(&id, &s(&v["run"], "project"), cx) } else { NOT_THEIRS.into() },
+            Ok(v) => s(&v, "error"),
+            Err(e) => e,
+        };
+        if let Some(link) = else_web { if let Err(e) = crundi_shell::session::open_url(&link) { log::warn!("open {link}: {e}"); } return; }
+        util::toast(cx, if why.is_empty() || why == "Not found" { "The run could not be read" } else { &why }, w::Toast::Error);
     });
 }
+/// What the server says to a collaborator (src/webapp.js, `mayAccess`).
+const NOT_THEIRS: &str = "Not available to collaborator access.";
 
 /// The run whose Director has this chat (a notification about a factory names
 /// only that); `other` when there is none.
@@ -54,18 +64,18 @@ pub fn open_run_of_chat(chat: &str, other: impl FnOnce(&mut App) + 'static, cx: 
     });
 }
 
-/// A run's link was followed (`crundi_shell::jump::open_link`). `ours`: it is
-/// this server's; else only a run that is known here is opened.
-pub(super) fn linked(id: &str, ours: bool, cx: &mut App) -> bool {
-    if !allowed(cx) || (!ours && run::project_of(id, cx).is_empty()) { return false; }
-    let id = id.to_string();
-    cx.defer(move |cx| open_run(&id, cx));
+/// A run's link was followed (`crundi_shell::jump::open_link`). `elsewhere`:
+/// the whole link, when it names another server, which can be this one by its
+/// other name: opened here when the run is this one's.
+pub(super) fn linked(id: &str, elsewhere: Option<&str>, cx: &mut App) -> bool {
+    if crundi_shell::api(cx).is_none() || (elsewhere.is_some() && crundi_shell::collaborator(cx)) { return false; }
+    let (id, link) = (id.to_string(), elsewhere.map(str::to_string));
+    cx.defer(move |cx| find(&id, link, cx));
     true
 }
 
 fn allowed(cx: &App) -> bool { crundi_shell::api(cx).is_some() && !crundi_shell::collaborator(cx) }
 fn of_chat(l: &[Value], chat: &str) -> Option<String> { l.iter().find(|r| s(r, "managerChatId") == chat).map(|r| s(r, "id")) }
-fn could_not(why: &str, cx: &mut App) { util::toast(cx, &format!("Could not open the run{}{why}", if why.is_empty() { "" } else { ": " }), w::Toast::Error); }
 
 /// Its project, then its screen: once the factory that is being edited is
 /// saved or let go.
