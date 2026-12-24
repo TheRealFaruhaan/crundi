@@ -414,8 +414,10 @@ impl CruScreen {
     /// marker before its first), then a row for what is live (thinking, queued, being heard, Yes and No, a note).
     /// Following the end it keeps it in view; up the list it keeps its place, a new turn lights the jump's dot, and the
     /// top reached asks for older ones, put above with the place kept.
-    fn chat(&mut self, phase: &str, interim: &str, more: bool, saying: &str, _: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
-        self.sync_rows(phase, interim, more, saying);
+    fn chat(&mut self, phase: &str, interim: &str, more: bool, saying: &str, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
+        // A picture that loaded takes its own height: its row is measured again (media.rs notifies this view).
+        let pics = crundi_chat::log::media::state(CRU_MEDIA, cx)["pics"].to_string();
+        self.sync_rows(phase, interim, more, saying, &pics);
         let dist = self.chat_dist();
         if dist < 60. { self.jump_new = false; }
         // "Go to the newest message" (the chat log's own button and rule: beyond max(240, a third of the height)).
@@ -426,8 +428,13 @@ impl CruScreen {
                 .on_click(cx.listener(|this, _, _, cx| { this.jump_new = false; this.list.set_follow_mode(FollowMode::Tail); cx.notify(); }))));
         cru::with(|c| c.jump = serde_json::json!({ "shown": jump.is_some(), "new": self.jump_new, "dist": dist }));
         let lst = list(self.list.clone(), cx.processor(|this, ix: usize, window, cx| this.chat_row(ix, window, cx))).size_full().pt(T::S_3).px(T::S_4).pb(T::S_2);
+        // Its scrollbar, as the web's chat has (the shared one, shown only when the conversation is longer than the view).
+        let (vh, max, off) = (self.list.viewport_bounds().size.height, self.list.max_offset_for_scrollbar().y.max(px(0.)), -self.list.scroll_px_offset_for_scrollbar().y);
+        let (l, me) = (self.list.clone(), cx.entity_id());
+        let bar = w::scrollbar("cru-chat-bar", true, vh.into(), (vh + max).into(), off.into(), px(0.), window, cx, move |to, _, cx| { l.set_offset_from_scrollbar(point(px(0.), px(-to))); cx.notify(me); })
+            .map(|bar| div().absolute().top_0().bottom_0().right(T::CRV_BAR_EDGE).w(T::CRV_BAR_W).child(bar));
         div().id("cru-chat-box").relative().flex().flex_col().flex_1().min_h_0().w_full()
-            .child(div().id("cru-chat").relative().flex_1().min_h_0().w_full().child(lst))
+            .child(div().id("cru-chat").relative().flex_1().min_h_0().w_full().child(lst).children(bar))
             .children(jump)
     }
 
@@ -440,7 +447,7 @@ impl CruScreen {
 
     /// The rows the list holds, told to it: a turn that changed is measured again, older ones put above keep the
     /// place, a new one at the end is followed while following (or lights the dot), his own always.
-    fn sync_rows(&mut self, phase: &str, interim: &str, more: bool, saying: &str) {
+    fn sync_rows(&mut self, phase: &str, interim: &str, more: bool, saying: &str, pics: &str) {
         use std::hash::{Hash, Hasher};
         let hash = |f: &dyn Fn(&mut std::collections::hash_map::DefaultHasher)| { let mut h = std::collections::hash_map::DefaultHasher::new(); f(&mut h); h.finish() };
         let now = (crundi_core::time::now_secs() * 1000.) as i64;
@@ -459,6 +466,7 @@ impl CruScreen {
             sigs.push(hash(&|h| {
                 (t.mine, &t.text, &t.show, t.at.to_bits(), t.lost, &t.key, marker.then_some(&day), on).hash(h);
                 serde_json::Value::Array(t.media.clone()).to_string().hash(h);
+                if t.media.iter().any(|m| m["kind"] != "card") { pics.hash(h); }
                 serde_json::Value::Array(t.workings.clone()).to_string().hash(h);
                 (c.open_w.contains(&t.key), c.open_step.iter().filter(|s| s.starts_with(&format!("{}:", t.key))).collect::<Vec<_>>(), c.open_d.contains(&dk), &running).hash(h);
             }));
@@ -471,7 +479,8 @@ impl CruScreen {
         let pre = old.iter().zip(&sigs).take_while(|(a, b)| a == b).count();
         let suf = old.iter().rev().zip(sigs.iter().rev()).take_while(|(a, b)| a == b).count().min(old.len().min(sigs.len()) - pre);
         let (a, b) = (pre..old.len() - suf, sigs.len() - suf - pre);
-        if first { self.list.reset(sigs.len()); self.list.set_follow_mode(FollowMode::Tail); } else { self.list.splice(a, b); }
+        // The same rows changed (words streaming, a picture loaded): measured again in place, the place kept.
+        if first { self.list.reset(sigs.len()); self.list.set_follow_mode(FollowMode::Tail); } else if a.len() == b { self.list.remeasure_items(a); } else { self.list.splice(a, b); }
         // A new turn at the end: his own takes the list to it; hers lights the dot while he reads up the list.
         let grew = c.turns.len() > self.count && !first && pre >= old.len().saturating_sub(1);
         if grew && c.turns.last().is_some_and(|t| t.mine) { self.list.set_follow_mode(FollowMode::Tail); self.jump_new = false; }
@@ -828,7 +837,8 @@ impl CruScreen {
                 let mbox = w::message_box(i, 1.).appearance(false).bg(gpui::transparent_black()).border_0().rounded_none().p_0().on_paste(paste_files);
                 let (fx, fy) = (gpui_component::Size::Medium.input_px(), gpui_component::Size::Medium.input_py());
                 // (At the right also the 10 the kit's text keeps clear of its edge, so it wraps where the web's does.)
-                div().flex_1().min_w_0().ml(-fx).mr(-fx - T::TEXTAREA_WRAP_ROOM).my(-fy).child(w::text_box(&fh, mbox, window, cx))
+                // (.crv-type: 13 at 1.5, as the web's; the kit takes its line height from the text style.)
+                div().flex_1().min_w_0().ml(-fx).mr(-fx - T::TEXTAREA_WRAP_ROOM).my(-fy).line_height(relative(T::LH)).child(w::text_box(&fh, mbox, window, cx))
             });
             div().id("cru-bar").flex().flex_none().w_full().items_center().gap(T::S_2).pt(T::S_2).px(T::S_3).pb(T::S_4)
                 .child(w::layer(div().flex().flex_none().items_center().gap(T::S_1).child(voice).child(att_btn)))
