@@ -4,7 +4,8 @@
 // VM, driven from this PC. It works or it does not; nothing is timed.
 //
 //   gh run download <run> -n crundi-v2-windows-x86_64 -D <build>
-//   tools/pc-win.sh node tools/win-check.mjs <build> <out>
+//   tools/pc-win.sh dbus-run-session -- node tools/win-check.mjs <build> <out>
+//                                         (a bus of its own: test/lib.mjs refuses the desktop's)
 //   WIN_LOCAL=.bin/debug/crundi-v2 tools/pc-run.sh xvfb-run -a node tools/win-check.mjs - <out>
 //                                         (the same steps here, with a Linux build: tries the script)
 //
@@ -26,11 +27,12 @@ import { homedir, tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { totpNow } from '../../src/auth-password.js';
-import { driver, sleep } from '../test/lib.mjs';
+import { connect } from 'node:net';
+import { sleep } from '../test/lib.mjs';
 
 const [BUILD, OUT] = process.argv.slice(2);
 const LOCAL = process.env.WIN_LOCAL || '';
-if (!BUILD || !OUT || (!LOCAL && !existsSync(join(BUILD, 'crundi-v2.exe')))) { console.error('usage: tools/pc-win.sh node tools/win-check.mjs <the build\'s folder, with crundi-v2.exe> <out>'); process.exit(2); }
+if (!BUILD || !OUT || (!LOCAL && !existsSync(join(BUILD, 'crundi-v2.exe')))) { console.error('usage: tools/pc-win.sh dbus-run-session -- node tools/win-check.mjs <the build\'s folder, with crundi-v2.exe> <out>'); process.exit(2); }
 const HERE = dirname(fileURLToPath(import.meta.url)), ROOT = join(HERE, '..', '..');
 // Ports of this round (4580-4589): the stub server, the driver, our page.
 const SRV = Number(process.env.WIN_SERVER_PORT || 4586), DRV = Number(process.env.WIN_DRIVER_PORT || 4587), PAGE = Number(process.env.WIN_PAGE_PORT || 4589);
@@ -106,13 +108,13 @@ async function startApp() {
 /** The eye in the desktop session (a task of its own, run and waited for). */
 async function eye(what, arg) {
   if (LOCAL) return what === 'keys' ? 'local: no real keys here' : 'local: no screen';
-  ps(`Remove-Item -ErrorAction SilentlyContinue '${win('eye-done.txt')}'`);
+  ps(`Remove-Item -ErrorAction SilentlyContinue '${win('eye-done.txt')}','${win('eye-note.txt')}'; exit 0`);
   ps(`schtasks /create /tn ${EYE} /tr 'powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ${win('eye.ps1')} ${what} ${arg}' /sc once /st 23:59 /it /f`);
   ps(`schtasks /run /tn ${EYE}`);
   for (let i = 0; i < 40; i++) {
     await sleep(500);
     const r = ps(`if (Test-Path '${win('eye-done.txt')}') { Get-Content '${win('eye-done.txt')}' }`, { ok: true }).trim();
-    if (r) return r;
+    if (r) { const n = ps(`if (Test-Path '${win('eye-note.txt')}') { Get-Content '${win('eye-note.txt')}' }; exit 0`, { ok: true }).trim(); return n ? `${r}, ${n}` : r; }
   }
   return 'the eye did not answer in 20 s';
 }
@@ -154,6 +156,39 @@ const page = createServer((req, res) => {
 
 // ─── The steps ───
 let d = null;
+// The driver through ssh -L: the local end accepts at once, even before the app
+// listens in the VM (ssh then closes the channel), so a link counts only once a
+// state question is answered. Every question has its time limit: a closed or
+// silent link fails the call instead of hanging the check.
+function driverLink(port) {
+  return new Promise((resolve) => {
+    const sock = connect(port, '127.0.0.1');
+    let buf = '', done = false;
+    const waiting = [];
+    const fail = () => { if (done) return; done = true; for (const w of waiting.splice(0)) w(null); sock.destroy(); resolve(null); };
+    sock.on('data', (c) => {
+      buf += c;
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, i); buf = buf.slice(i + 1); try { waiting.shift()?.(JSON.parse(line)); } catch { /* not json */ } }
+    });
+    sock.on('error', fail); sock.on('close', fail);
+    const send = (cmd, ms = 60000) => new Promise((r, j) => {
+      if (done) { j(new Error('the driver link is closed')); return; }
+      const t = setTimeout(() => j(new Error(`no answer to ${cmd.cmd} in ${ms / 1000} s`)), ms);
+      waiting.push((v) => { clearTimeout(t); v ? r(v) : j(new Error('the driver link closed')); });
+      sock.write(JSON.stringify(cmd) + '\n');
+    });
+    sock.once('connect', () => {
+      sock.setNoDelay(true);
+      send({ cmd: 'state' }, 5000).then(() => resolve({ send, close: () => sock.end() }), fail);
+    });
+  });
+}
+async function driver(port, alive, ms = 90000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end && alive()) { const l = await driverLink(port); if (l) return l; await sleep(1000); }
+  throw new Error('no test driver');
+}
 const state = async () => (await d.send({ cmd: 'state' })).state || {};
 const ui = (n, ...args) => d.send({ cmd: 'ui', name: n, args: args.map(String) });
 const act = (n, ...args) => ui(`desktop:${n}`, ...args);
@@ -164,12 +199,11 @@ async function until(test, ms = 20000) {
   while (Date.now() < end) { try { last = await state(); if (test(last)) return last; } catch { /* not yet */ } await sleep(250); }
   return null;
 }
-async function picture(name, screen = true) {
+async function picture(name) {
   await sleep(500);
-  const p = LOCAL ? join(OUT, `${name}.png`) : win(`out\\${name}.png`);
-  const r = await d.send({ cmd: 'snapshot', path: p });
-  const s = screen ? await eye('screen', `${name}-screen.png`) : '';
-  return `${r?.ok ? 'picture' : `no picture (${r?.error})`}${s ? `; screen: ${s}` : ''}`;
+  if (!LOCAL) return `screen: ${await eye('screen', `${name}.png`)}`;
+  const r = await d.send({ cmd: 'snapshot', path: join(OUT, `${name}.png`) });
+  return r?.ok ? 'picture' : `no picture (${r?.error})`;
 }
 async function step(name, f) {
   say('…', name);
@@ -213,7 +247,7 @@ async function main() {
     await ui('check-server', url);
     const a = await until((s) => s.signinStep === 'Login', 20000);
     if (!a) return [false, 'the server step never reached Login'];
-    await picture('2-login', false);
+    await picture('2-login');
     await ui('sign-in-password', url, srv.password, totpNow(srv.secret));
     const s = await until((s) => s.signedIn && s.project === 'demo' && s.online, 40000);
     await ui('usage-clock', 'off');
@@ -306,12 +340,12 @@ async function main() {
   });
   await step('quitting ends every process, the browser host too', async () => {
     const before = LOCAL ? execFileSync('pgrep', ['-a', '-f', 'crundi-'], { encoding: 'utf8' }).split('\n').filter((l) => l.includes(dirname(LOCAL))).length
-      : ps('(Get-Process crundi-v2,crundi-browser-host -ErrorAction SilentlyContinue | ForEach-Object { $_.ProcessName + \':\' + $_.Id }) -join \' \'').trim();
+      : ps('(Get-Process crundi-v2,crundi-browser-host -ErrorAction SilentlyContinue | ForEach-Object { $_.ProcessName + \':\' + $_.Id }) -join \' \'; exit 0').trim();
     await act('tray-pick', 'quit').catch(() => {});
     let after = '';
     for (let i = 0; i < 30; i++) {
       await sleep(1000);
-      after = LOCAL ? (localExited ? '' : 'the client') : ps('(Get-Process crundi-v2,crundi-browser-host -ErrorAction SilentlyContinue | ForEach-Object { $_.ProcessName + \':\' + $_.Id }) -join \' \'').trim();
+      after = LOCAL ? (localExited ? '' : 'the client') : ps('(Get-Process crundi-v2,crundi-browser-host -ErrorAction SilentlyContinue | ForEach-Object { $_.ProcessName + \':\' + $_.Id }) -join \' \'; exit 0').trim();
       if (!after) break;
     }
     const s = await eye('screen', '12-after-quit-screen.png');
@@ -332,7 +366,7 @@ async function cleanup() {
     try { scp([`${VM}:crundi-wincheck/app.log`, join(OUT, 'app.log')]); } catch { /* none */ }
     for (const t of [TASK, EYE]) ps(`schtasks /delete /tn ${t} /f`, { ok: true });
     ps(`Remove-Item -Recurse -Force '${DIR}'`, { ok: true });
-    report.push({ name: 'the VM left as it was', ok: true, seen: `folder gone: ${ps(`Test-Path '${DIR}'`, { ok: true }).trim() === 'False'}; tasks: ${ps(`schtasks /query /tn ${TASK} 2>&1; schtasks /query /tn ${EYE} 2>&1`, { ok: true }).includes(TASK) ? 'still there' : 'gone'}` });
+    report.push({ name: 'the VM left as it was', ok: true, seen: `folder gone: ${ps(`Test-Path '${DIR}'`, { ok: true }).trim() === 'False'}; tasks: ${Number(ps(`@(Get-ScheduledTask -TaskName ${TASK},${EYE} -ErrorAction SilentlyContinue).Count`, { ok: true }).trim()) ? 'still there' : 'gone'}` });
   }
   if (master) { try { execFileSync('ssh', ['-p', '2222', ...SSHO, '-O', 'exit', VM], { stdio: 'ignore' }); } catch { /* gone */ } try { master.kill(); } catch { /* gone */ } }
   if (serverPid) { try { process.kill(serverPid); } catch { /* gone */ } }
