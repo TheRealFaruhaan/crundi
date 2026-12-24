@@ -102,6 +102,15 @@ pub fn uptime(words: &str) -> Option<(i64, bool)> {
     any.then_some((secs, fine))
 }
 
+/// The words for how long it has been up, as the server's `formatUptime`
+/// (the web shows those): "5s", "3m 12s", from an hour on "2h 3m".
+pub fn up_words(ms: i64) -> String {
+    let s = ms.max(0) / 1000;
+    if s < 60 { return format!("{s}s"); }
+    if s < 3600 { return format!("{}m {}s", s / 60, s % 60); }
+    format!("{}h {}m", s / 3600, s % 3600 / 60)
+}
+
 /// When it started (ms), from what was held and an uptime told at `now`. The
 /// words are cut down to a whole second or minute, so the earliest told is the
 /// nearest to the truth; one that is clearly later is another start.
@@ -257,6 +266,8 @@ mod tests {
 
     #[test]
     fn when_it_started() {
+        assert_eq!([up_words(5_400), up_words(192_000), up_words(7_380_000), up_words(7_439_999), up_words(-1)], ["5s", "3m 12s", "2h 3m", "2h 3m", "0s"]);
+        assert_eq!(uptime(&up_words(7_380_000)), Some((7380, false)), "read back as the server's");
         assert_eq!([uptime("5s"), uptime("3m 12s"), uptime("2h 3m"), uptime(""), uptime("soon")], [Some((5, true)), Some((192, true)), Some((7380, false)), None, None]);
         // Up 5 s at 100 s, told again later: the same start.
         assert_eq!(since(None, "5s", 100_000), Some(95_000));

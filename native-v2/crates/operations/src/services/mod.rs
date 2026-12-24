@@ -39,6 +39,7 @@ impl Render for Screen {
         let (list, page) = (AnyView::from(self.list.clone()), s.open().is_some().then(|| AnyView::from(self.page.clone())));
         let mut cols = w::cols("services-cols", s.sel.is_some(), &s.list_scroll, move |_, _, _| list.cached(full()), move |_, _, _| div().size_full().children(page.map(|p| p.cached(full()))))
             .bar(AnyView::from(self.bar.clone()).cached(StyleRefinement::default().w_full().h(T::H_ROW))).list_scrolls();
+        cols = cols.list_w(T::COLS_WIDE);
         if let Some(h) = &s.back_to { cols = cols.back_to(h); }
         div().relative().flex().flex_col().size_full().when_some(s.watch.as_ref(), |d, w| d.child(w.mark()))
             // How wide it stands, told once it is laid out.

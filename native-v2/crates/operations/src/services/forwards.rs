@@ -64,6 +64,7 @@ pub fn ask_remove(host: &str, window: &mut Window, cx: &mut App) {
     if host.is_empty() { return; }
     let h = host.to_string();
     let f = w::form::Form { title: format!("Remove {host}?").into(), intro: "Its address stops working. The service itself keeps running.".into(), ok: "Remove".into(), danger: true, ..Default::default() };
+    let f = super::kit::with_icon(f, crundi_theme::IconName::Trash);
     w::form(window, cx, f, move |_, reply, _, cx| {
         let (p, h) = (path(&h), h.clone());
         kit::go(cx, move |api| kit::meant(api.delete(&p)), move |r, cx| {

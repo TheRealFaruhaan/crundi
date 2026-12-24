@@ -223,6 +223,8 @@ impl T {
     /// Two columns: the list 300 (a page's own navigation 240), both from 760 of their own width.
     pub const COLS_LIST: Pixels = px(300.);
     pub const COLS_NAV: Pixels = px(240.);
+    /// A wider list (Services', Workers': `flex-basis: 340px`).
+    pub const COLS_WIDE: Pixels = px(340.);
     pub const COLS_MIN: Pixels = px(760.);
     /// A list row (44), a setting row's select (200), the search in a bar (220).
     pub const LROW_H: Pixels = px(44.);

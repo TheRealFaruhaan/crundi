@@ -9,6 +9,15 @@ use gpui::*;
 use serde_json::Value;
 
 /// A field as text ("" missing; numbers and booleans as written).
+/// The action's icon on a question or a form, as the web's (`okIcon`,
+/// `ask`'s `icon`): Delete and Remove a trash can, Publish a globe, Register
+/// a tick. The seam for Native's: once `w::form::Form` carries the action's
+/// icon, it is set here, and the four take it with no other change.
+pub fn with_icon(f: w::form::Form, icon: crundi_theme::IconName) -> w::form::Form {
+    let _ = icon;
+    f
+}
+
 pub fn s(v: &Value, k: &str) -> String {
     match v.get(k) {
         Some(Value::String(x)) => x.clone(),

@@ -34,8 +34,9 @@ pub enum Until {
     Tunnel { key: String },
     /// It has this port.
     Port { key: String, port: i64 },
-    /// A forward of this name, open to anyone.
-    Public { host: String },
+    /// A forward of this name, open to anyone, the way and the port asked for
+    /// (the new address, not the old one of the same name that still stands).
+    Public { host: String, mode: String, port: i64 },
 }
 
 /// A figure with its line in a row of facts: a leaf, told its number.
@@ -147,12 +148,12 @@ impl Store {
         self.sel.clone()
     }
 
-    fn waited_for(&self, u: &Until) -> bool {
+    pub(super) fn waited_for(&self, u: &Until) -> bool {
         match u {
             Until::Service { name, project } => self.list.iter().flatten().any(|x| x.name == *name && (project.is_empty() || x.alias == *project)),
             Until::Tunnel { key } => self.svc(key).is_some_and(|x| x.tunnel),
             Until::Port { key, port } => self.svc(key).is_some_and(|x| x.port == *port),
-            Until::Public { host } => self.forward(host).is_some_and(|f| f.public),
+            Until::Public { host, mode, port } => self.forward(host).is_some_and(|f| f.public && f.mode == *mode && f.port == *port),
         }
     }
     /// The line over the list goes once what it waited for is there. True when it went.
