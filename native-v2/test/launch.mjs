@@ -65,7 +65,7 @@ await T.until('the launcher gave its place to the terminal', (s) => !s.panes?.in
 
 // A second launcher: Chat there goes to the PC too (no pty: a chat).
 await T.ui('workbench:add-pane', 'terminal');
-s = await T.until('a new launcher', (s) => s.panes?.some((k) => k.startsWith('pend:')), 8000);
+s = await T.until('a new launcher', (s) => s.panes?.some((k) => k.startsWith('pend:') && L(s, k)), 8000);
 const key2 = s?.panes.find((k) => k.startsWith('pend:'));
 t.check('a new launcher starts on this server', L(s, key2)?.place === '', L(s, key2));
 await T.ui('workbench:launcher-place', key2, where);
@@ -77,8 +77,8 @@ t.check('Chat on the PC: the PC is asked to start Claude (no terminal)', !!chatS
 
 // A third launcher, the PC chosen, then the PC goes: its choice goes with it.
 await T.ui('workbench:add-pane', 'terminal');
-s = await T.until('another launcher', (s) => s.panes?.filter((k) => k.startsWith('pend:')).length >= 1 && s.panes.some((k) => k.startsWith('pend:') && k !== key2), 8000);
-const key3 = s?.panes.filter((k) => k.startsWith('pend:')).pop();
+s = await T.until('another launcher', (s) => s.panes?.some((k) => k.startsWith('pend:') && k !== key2 && L(s, k)), 8000);
+const key3 = s?.panes.filter((k) => k.startsWith('pend:') && k !== key2).pop();
 await T.ui('workbench:launcher-place', key3, where);
 await T.until('the PC chosen in it', (s) => L(s, key3)?.place === where);
 ws.close();

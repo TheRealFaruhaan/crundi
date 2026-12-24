@@ -426,7 +426,9 @@ pub fn open(chat: &str, pc: &str, window: &mut Window, cx: &mut App) {
 
 fn close_now(cx: &mut App) {
     if let Some(d) = dlg(cx) { d.update(cx, |d, _| d._watch = None); }
-    cx.remove_global::<Open>();
+    // Twice on a Close (the button, then the modal's own close): gpui's
+    // remove_global panics on a global already gone.
+    if cx.has_global::<Open>() { cx.remove_global::<Open>(); }
 }
 
 fn close(window: &mut Window, cx: &mut App) { close_now(cx); w::close_dialog(window, cx); }

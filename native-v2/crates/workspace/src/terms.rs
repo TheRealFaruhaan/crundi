@@ -1411,7 +1411,7 @@ pub fn props(cx: &App) -> Value {
         v["text"] = json!(i.text(cx));
         // The foot: its hint by Settings' New line key, the field's lines at most.
         v["hint"] = json!(send_hint(i.newline_ctrl()).join(" "));
-        v["rows"] = json!(i.rows);
+        v["inputRows"] = json!(i.rows);
         v["project"] = json!(p.state.read(cx).project);
         v["blinking"] = json!(p.cursor.read(cx).blinking());
         v["upload"] = json!(i.uploading());

@@ -156,9 +156,12 @@ fn ask_places(fresh: bool, cx: &mut App) {
     if !fresh && p.at.is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(30)) { return; }
     p.asking = true;
     crundi_shell::call(cx, |api| api.post("/api/workers", &serde_json::json!({ "action": "chat-places" })), |r, cx| {
-        let list = r.map(|v| places_of(&v)).unwrap_or_default();
         let p = cx.default_global::<Places>();
         p.asking = false;
+        // No answer (not yet online, a drop): nothing is known, so nothing
+        // changes and the next launcher or the reconnect asks again.
+        let Ok(v) = r else { if std::mem::take(&mut p.again) { ask_places(true, cx); } return; };
+        let list = places_of(&v);
         p.at = Some(std::time::Instant::now());
         let again = std::mem::take(&mut p.again);
         let changed = p.list != list;
@@ -174,6 +177,16 @@ fn ask_places(fresh: bool, cx: &mut App) {
 
 /// The `workers` event: the PCs may have come or gone. Asked again when a
 /// launcher shows; else the next one asks.
+/// Back online (the first connect too): what a launcher asked before may
+/// have gone unanswered, so the launchers on show ask again; else the next.
+pub fn reconnected(cx: &mut App) {
+    if cx.has_global::<Starts>() { cx.global_mut::<Starts>().at = None; }
+    if cx.has_global::<Places>() { cx.global_mut::<Places>().at = None; }
+    if launchers(cx).is_empty() { return; }
+    ask_starts(cx);
+    ask_places(true, cx);
+}
+
 pub fn places_changed(cx: &mut App) {
     if launchers(cx).is_empty() { if cx.has_global::<Places>() { cx.global_mut::<Places>().at = None; } return; }
     ask_places(true, cx);
@@ -198,9 +211,10 @@ fn ask_starts(cx: &mut App) {
     if s.asking || s.at.is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(60)) { return; }
     s.asking = true;
     crundi_shell::call(cx, |api| api.get("/api/chat-defaults"), |r, cx| {
-        let words = r.map(|v| starts_words(&v)).unwrap_or_default();
         let s = cx.default_global::<Starts>();
         s.asking = false;
+        let Ok(v) = r else { return };
+        let words = starts_words(&v);
         s.at = Some(std::time::Instant::now());
         if s.words == words { return; }
         s.words = words;

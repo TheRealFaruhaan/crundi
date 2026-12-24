@@ -531,7 +531,7 @@ await T.until('the tools\' Ctrl+C stops it', (s) => TS(s)?.screen.some((l) => l.
 // The foot (redesign-8-2.md 9.6): the composer's box with Attach, the hint
 // and Send; the key tools are gone on the desktop (owner, 13 Dec).
 s = await T.state();
-t.check('the foot: the hint by Settings\' New line key (Ctrl Enter sends), no key tools, one line high', TS(s)?.hint === 'Ctrl Enter' && TS(s).tools === undefined && TS(s).inputH > 50 && TS(s).inputH < 110 && TS(s).rows >= 1, TS(s));
+t.check('the foot: the hint by Settings\' New line key (Ctrl Enter sends), no key tools, one line high', TS(s)?.hint === 'Ctrl Enter' && TS(s).tools === undefined && TS(s).inputH > 50 && TS(s).inputH < 110 && TS(s).inputRows >= 1 && TS(s).inputRows < TS(s).rows, TS(s));
 await snap('terminal-foot');
 // Send: the text first, then Enter as its own write; an empty Send is Enter.
 await act('term-send', key, 'clear');

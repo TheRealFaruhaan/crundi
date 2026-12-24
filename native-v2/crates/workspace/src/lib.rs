@@ -244,7 +244,7 @@ pub fn init(cx: &mut App) {
         .tab("media", |stores, window, cx| { watch_tab_switch(stores, cx); let v = media_view(window, cx); cx.new(|_| Tab(v)).into() })
         .on_batch(|stores, batch, cx| {
             terms::route(batch, cx);
-            if batch.iter().any(|e| matches!(e, Event::Connected(true))) { caps::forget(); terms::resubscribe(cx); }
+            if batch.iter().any(|e| matches!(e, Event::Connected(true))) { caps::forget(); terms::resubscribe(cx); wb::launcher::reconnected(cx); }
             if batch.iter().any(|e| matches!(e, Event::State(_))) { terms::sync(stores, cx); }
             // The PCs came or went: the launchers' Runs on asks again.
             if batch.iter().any(|e| matches!(e, Event::Ws(t, _) if t == "workers")) { wb::launcher::places_changed(cx); }
