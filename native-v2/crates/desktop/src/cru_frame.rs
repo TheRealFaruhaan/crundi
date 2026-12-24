@@ -46,10 +46,12 @@ impl Render for CruFrame {
         let target = self.target.clone();
         let look = self.look;
         let over = look.and_then(|l| if l.crashed { Some(frames::crash_overlay(FRAME)) } else { l.waiting.then(|| w_loading()) });
-        div().id("cru-frame").relative().size_full().overflow_hidden().rounded(T::R_FIELD).bg(T::white())
+        // The web's frame: r-card (the kid screen's game too), square in Full view.
+        let r = if crate::cru_screen::full() && !crate::cru_kid::on() { px(0.) } else { T::R_CARD };
+        div().id("cru-frame").relative().size_full().overflow_hidden().rounded(r).bg(T::white())
             .track_focus(&self.focus)
             .cursor(frames::cursor_of(look.map(|l| l.cursor).unwrap_or(0)))
-            .when_some(picture, |d, t| d.child(gpui::page_picture(Some(t)).absolute().inset_0().size_full()))
+            .when_some(picture, |d, t| d.child(gpui::page_picture_rounded(Some(t), Corners::all(r)).absolute().inset_0().size_full()))
             .child(canvas(move |bounds, window, cx| {
                 let scale = window.scale_factor();
                 let (w, h) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
