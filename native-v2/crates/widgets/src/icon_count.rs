@@ -9,6 +9,12 @@ use gpui_component::button::Button;
 
 pub fn icon_count(id: impl Into<ElementId>, icon: IconName, count: usize, tip: impl Into<SharedString>, on: bool) -> Button { icon_count_toned(id, icon, count, tip, on, None) }
 
+/// The same opening a popover: open, it takes the open look whatever `on`
+/// (`.ds-ib[aria-expanded]`: `bg3`, the icon `t1`, the count `t2`).
+pub fn icon_count_open(id: impl Into<ElementId>, icon: IconName, count: usize, tip: impl Into<SharedString>, on: bool, open: bool) -> Button {
+    if open { icon_count_toned(id, icon, count, tip, true, Some(T::t2())) } else { icon_count(id, icon, count, tip, on) }
+}
+
 /// The same in a tone of its own, icon and count (things waiting on you: `warn`).
 pub fn icon_count_toned(id: impl Into<ElementId>, icon: IconName, count: usize, tip: impl Into<SharedString>, on: bool, tone: Option<Hsla>) -> Button {
     let tip: SharedString = tip.into();

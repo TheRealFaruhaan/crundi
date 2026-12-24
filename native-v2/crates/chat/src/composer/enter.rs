@@ -6,9 +6,9 @@
 //! pane when the pane is built).
 
 use crundi_core::store;
-use crundi_theme::IconName;
+use crundi_theme::T;
 use crundi_widgets as w;
-use gpui::*;
+use gpui::{prelude::FluentBuilder as _, *};
 
 /// false: Enter sends (Shift+Enter a newline); true: Ctrl/Cmd+Enter sends
 /// (Enter a newline).
@@ -33,22 +33,29 @@ pub fn set(cx: &mut App, ctrl: bool) {
     store::update(|s| s.chat_enter = if ctrl { "newline".into() } else { String::new() });
 }
 
-/// The box's placeholder: the hint per mode; narrow, none; exited, "Session ended.".
-pub fn placeholder(ctrl: bool, narrow: bool, exited: bool) -> &'static str {
-    if exited { "Session ended." }
-    else if narrow { "Message Claude…" }
-    else if ctrl { "Message Claude…  (Ctrl+Enter to send, Enter for newline)" }
-    else { "Message Claude…  (Enter to send, Shift+Enter for newline)" }
+/// The field's placeholder (paintSend): "Message Claude", while it works
+/// "Queue a message, it goes in after this step"; a factory's Director has
+/// its own words; ended, "Session ended".
+pub fn placeholder(busy: bool, director: bool, exited: bool) -> &'static str {
+    if exited { "Session ended" }
+    else if director { if busy { "Message the Director. It reads it after this step" } else { "Message the Director" } }
+    else if busy { "Queue a message, it goes in after this step" }
+    else { "Message Claude" }
 }
 
-/// The switch: [ ⏎ | ⌃⏎ ] and "sends" (w::icon_switch); a click anywhere
-/// on it swaps (the web's .cc-toggle is one button: either side, or the
-/// word) and puts the focus back in the box (`refocus`). `hover`: the
+/// The send-key hint (DS › Keys toggle, `.ds-keys-tg`): "Enter sends" or
+/// "Ctrl Enter sends", 28 high, `t3` (hover `bg3`, `t2`); a click swaps the
+/// key and puts the focus back in the field (`refocus`). `hover`: the
 /// composer's (it observes it; the driver's state shows it).
 pub fn switch(ctrl: bool, refocus: impl Fn(&mut Window, &mut App) + 'static, hover: Entity<bool>, cx: &App) -> AnyElement {
-    let tip = if ctrl { "Enter makes a newline, Ctrl+Enter sends — click to swap" } else { "Enter sends, Shift+Enter makes a newline — click to swap" };
-    let opts: [&[IconName]; 2] = [&[IconName::CornerDownLeft], &[IconName::ChevronUp, IconName::CornerDownLeft]];
-    w::tip(w::icon_switch("enter-switch", &opts, if ctrl { 1 } else { 0 }, Some("sends".into()), hover, cx)
+    let tip = if ctrl { "Enter makes a newline, Ctrl+Enter sends. Click to swap" } else { "Enter sends, Shift+Enter makes a newline. Click to swap" };
+    let hot = *hover.read(cx);
+    let h2 = hover.clone();
+    w::tip(div().id("enter-switch").flex().flex_none().items_center().gap(px(6.)).h(T::H_SM).px(T::S_2).rounded(T::R_CTL).cursor_pointer()
+        .text_size(T::TX_META).whitespace_nowrap().text_color(if hot { T::t2() } else { T::t3() }).when(hot, |d| d.bg(T::bg3()))
+        .on_hover(move |over, _, cx| h2.update(cx, |h, cx| if *h != *over { *h = *over; cx.notify(); }))
+        .child(div().flex().items_center().when(ctrl, |d| d.child(w::kbd("Ctrl").mr(px(-2.)))).child(w::kbd("Enter")))
+        .child("sends")
         .on_click(move |_, window, cx| { set(cx, !ctrl); refocus(window, cx); }), tip)
         .into_any_element()
 }
