@@ -87,11 +87,12 @@ fn kind_icon(t: &str) -> I {
     match t { "todo" => I::SquareCheck, "bullet" => I::List, "number" => I::ListOrdered, "quote" => I::Quote, "code" => I::CodeXml, "table" => I::Table, "divider" => I::Minus, _ => I::Type }
 }
 
-/// The project's chats, for "Send to a chat": each one's id and name.
-fn chats(p: &str, cx: &App) -> Vec<(String, String)> {
+/// The project's chats, for "Send to a chat": each one's id, name, and whether it is parked
+/// (it takes no words until it is resumed, as with a drop).
+fn chats(p: &str, cx: &App) -> Vec<(String, String, bool)> {
     let panes = |t: &&Value| match jstr(t, "kind").as_str() { "ui" => true, "parked" => t.get("paneKind").and_then(|k| k.as_str()).unwrap_or("ui") == "ui", _ => false };
     crundi_shell::stores(cx).projects.read(cx).terminals.iter().filter(panes).filter(|t| jstr(t, "project").eq_ignore_ascii_case(p))
-        .map(|t| (jstr(t, "id"), { let n = jstr(t, "title"); if n.trim().is_empty() { "Chat".into() } else { n } })).collect()
+        .map(|t| (jstr(t, "id"), { let n = jstr(t, "title"); if n.trim().is_empty() { "Chat".into() } else { n } }, jstr(t, "kind") == "parked")).collect()
 }
 
 /// What can be done with a block, from its grip.
@@ -119,7 +120,8 @@ pub(super) fn block_rows(key: &str, id: &str, cx: &mut App) -> Vec<w::MenuRow> {
     let p = rd(cx, |s| if key.is_empty() { s.tab.project.clone() } else { idx(s, key).map(|i| s.places[i].project.clone()).unwrap_or_default() });
     let (send, list) = (M::item("send", "Send to a chat").icon(I::Send), chats(&p, cx));
     rows.push(if list.is_empty() { w::cannot(send, "This project has no chat open") } else {
-        send.more(std::iter::once(M::title("Send to a chat")).chain(list.into_iter().map(|(id, name)| M::item(format!("chat:{id}"), name).icon(I::MessageSquare))).collect())
+        send.more([M::title("Send to a chat"), M::note("It goes into the chat's message box, to send from there.")].into_iter()
+            .chain(list.into_iter().map(|(id, name, parked)| { let r = M::item(format!("chat:{id}"), name).icon(I::MessageSquare); if parked { w::cannot(r, "Resume this pane first") } else { r } })).collect())
     });
     rows.push(M::item("del", "Delete").icon(I::Trash).danger().key(ctrl("Shift+K")).sep());
     rows

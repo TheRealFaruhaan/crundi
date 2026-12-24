@@ -109,6 +109,17 @@ pub fn register_settings_part(cx: &mut App, slot: &'static str, f: impl Fn(&mut 
     cx.default_global::<SettingsParts>().0.push((slot, std::rc::Rc::new(f)));
 }
 
+/// Whether a slot's part is in the middle of something that leaving would end (Hey Cru's training):
+/// its page then asks before it is left, as the web's `p.dirty` with its words.
+#[derive(Default)]
+struct SettingsBusy(Vec<(&'static str, std::rc::Rc<dyn Fn(&App) -> bool>)>);
+impl Global for SettingsBusy {}
+pub fn register_settings_busy(cx: &mut App, slot: &'static str, f: impl Fn(&App) -> bool + 'static) {
+    let Some(slot) = slot_named(slot) else { debug_assert!(false, "Settings has no slot {slot}"); return };
+    cx.default_global::<SettingsBusy>().0.push((slot, std::rc::Rc::new(f)));
+}
+pub fn settings_busy(cx: &App, slot: &str) -> bool { cx.try_global::<SettingsBusy>().is_some_and(|b| b.0.iter().any(|(s, f)| *s == slot && f(cx))) }
+
 /// A part's own state changed: Settings draws its parts again (the part's
 /// owner calls this, as a part's state is its own, not Settings').
 pub fn settings_part_changed(cx: &mut App) { crate::settings::parts_changed(cx); }

@@ -250,6 +250,7 @@ async function dry() {
   const n = (await now()).nodes.length;
   await fx('e-delete'); await fx('e-add', 'wait');
   t.check('nothing on the canvas is changed in it', (await now()).nodes.length === n && (await now()).dry.on);
+  t.check('…and the left column says why, its rows and Add a person off', (await T.ui('find', 'Nothing can be added during a dry run. End it first.'))?.ok === true);
   await fx('e-dry-end');
   await T.until('End leaves it', (p) => !E(p).dry.on);
   await back('back to the library');

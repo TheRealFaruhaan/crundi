@@ -541,6 +541,9 @@ fn moved(v: f32) {
     kit::on_app(move |_, cx| if let Some(l) = LEVEL.with(|l| l.borrow().clone()) { l.update(cx, |l, cx| if (l.0 - v).abs() > 0.005 { l.0 = v; cx.notify(); }) });
 }
 
+/// Hey Cru is being trained (Settings asks before its page is left: "The recording is not finished.").
+pub fn training() -> bool { with(|s| s.training.active) }
+
 /// "Hey Cru" on this PC, as the web's `hey()` (crundi-settings-cru.js): the
 /// switch, the training, and while it is trained the word to say.
 pub fn settings_part(window: &mut Window, cx: &mut App) -> AnyElement {

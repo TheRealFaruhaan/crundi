@@ -105,7 +105,9 @@ impl Voice {
     fn typed(&self, cx: &App) -> [String; 4] { std::array::from_fn(|i| self.limits[i].read(cx).value().trim().to_string()) }
     fn key(&self, i: usize, cx: &App) -> String { self.keys[i].read(cx).value().trim().to_string() }
     fn away(&self) -> (bool, Vec<String>) { let a = &self.set["away"]; (self.hold.on("away", t(a, "on")), arr(&self.set, "awayClasses").iter().map(|c| s(c, "id")).filter(|id| self.hold.on(&format!("away:{id}"), strs(a, "allow").contains(id))).collect()) }
-    fn dirty(&self, cx: &App) -> bool { self.speaker.read(cx).recording() || self.typing(cx) }
+    fn dirty(&self, cx: &App) -> bool { self.recording(cx) || self.typing(cx) }
+    /// Your voice being recorded, or Hey Cru being trained on this PC (Desktop's part): leaving ends it.
+    fn recording(&self, cx: &App) -> bool { self.speaker.read(cx).recording() || crate::compat::settings_busy(cx, "voice-device") }
     fn typing(&self, cx: &App) -> bool { self.typed(cx) != self.stood || (0..3).any(|i| !self.key(i, cx).is_empty()) }
 }
 
@@ -368,7 +370,7 @@ impl PageView for View {
     fn view(&self) -> AnyView { self.0.clone().into() }
     fn opened(&self, cx: &mut App) { if self.0.read(cx).hold.stale() && !self.0.read(cx).dirty(cx) { load(&self.0, cx); } }
     fn dirty(&self, cx: &App) -> bool { self.0.read(cx).dirty(cx) }
-    fn lost(&self, cx: &App) -> Option<SharedString> { let p = self.0.read(cx); (p.speaker.read(cx).recording() && !p.typing(cx)).then(|| "The recording is not finished.".into()) }
+    fn lost(&self, cx: &App) -> Option<SharedString> { let p = self.0.read(cx); (p.recording(cx) && !p.typing(cx)).then(|| "The recording is not finished.".into()) }
     fn save(&self, _: &mut Window, cx: &mut App) {
         let p = self.0.read(cx);
         let (limits, keys) = (p.typed(cx) != p.stood, (0..3).any(|i| !p.key(i, cx).is_empty()));
