@@ -431,6 +431,83 @@ try {
       `dry run, ${phone ? 'phone' : 'desktop'}: the palette is greyed and says why, nothing is added from it, a person still opens, and ending it lights it again`, JSON.stringify({ r, e }));
     await H({ type: 'browserClose', key });
   }
+  // The fields of a person, a step, a connection and the settings during a Dry run: nothing in them can be changed and the
+  // panel says so; text boxes are read-only with their words whole, everything else that changes something is off with why,
+  // and what only opens or goes somewhere stays. Words typed just before the start are saved, and there during and after it.
+  for (const phone of [false, true]) {
+    const key = 'flow-dry-fields' + (phone ? '-phone' : ''), W = phone ? 390 : 1440;
+    const opened = await H({ type: 'browserOpen', key, url: base + '/?view=editor&fac=mockup&store=1', width: W, height: phone ? 844 : 900, mobile: phone, dpr: 1 });
+    if (!opened.ok) { ok(false, 'dry run fields: the editor opens', opened.error); continue; }
+    const HEAD = `
+      const until = async (what, test) => { for (let i = 0; i < 600; i++) { const v = test(); if (v) return v; await new Promise((r) => requestAnimationFrame(r)); } throw new Error('never: ' + what); };
+      const S = window.__srv, phone = ${phone};
+      const btn = (re) => [...document.querySelectorAll('button, [role=menuitem]')].find((x) => re.test(x.textContent.trim()) && x.getClientRects().length);
+      const tab = async (name) => { const t = [...document.querySelectorAll('.ff-ptab')].find((x) => x.textContent.trim() === name); if (t.getAttribute('aria-pressed') !== 'true') t.click(); await until(name, () => t.getAttribute('aria-pressed') === 'true'); };
+      const more = async (re) => { document.querySelector('.ff-bar [aria-label^="More"]').click(); (await until('the menu', () => btn(re))).click(); };
+      const pane = () => document.querySelector('.ff-pane'), title = () => { const t = document.querySelector('.ff-pane .ds-ph__title'); return t ? t.textContent : ''; };
+      const put = (el, v) => { Object.getOwnPropertyDescriptor(el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, 'value').set.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true })); };
+      const box = (re) => { const l = [...document.querySelectorAll('.ff-pane .ff-f')].find((x) => re.test((x.querySelector('.ds-label') || x).textContent)); return l && l.querySelector('input, textarea'); };
+      const person = async (re) => { if (phone) await tab('Team'); (await until('the team', () => [...document.querySelectorAll('.ff-team__p')].find((x) => re.test(x.textContent)))).click(); await until('their panel', () => pane() && re.test(title())); };
+      const step = async (id) => { const was = title(); document.querySelector('.react-flow__node[data-id="' + id + '"]').click(); await until('the step ' + id, () => pane() && title() !== was); };
+      const edge = async (id) => { document.querySelector('.react-flow__edge[data-id="' + id + '"]').dispatchEvent(new MouseEvent('click', { bubbles: true })); await until('the connection ' + id, () => pane() && title() === 'Connection'); };
+      const settings = async () => { await more(/^Settings/); await until('the settings', () => pane() && /Factory settings/.test(pane().textContent)); for (const h of document.querySelectorAll('.ff-pane .ds-sect__tg[aria-expanded="false"]')) h.click(); await until('every section', () => !document.querySelector('.ff-pane .ds-sect__tg[aria-expanded="false"]')); };
+      const dryPane = async () => { if (phone) await tab('Dry run'); else await more(/^Dry run/); };
+      // What takes a change in the panel: the text boxes (writable, read-only, greyed), and each other control, live or off with why.
+      const look = () => {
+        const p = pane(), boxes = [...p.querySelectorAll('input:not([type=checkbox]), textarea')], ctl = [...p.querySelectorAll('button, select, input[type=checkbox]')];
+        const name = (x) => x.getAttribute('aria-label') || (x.type === 'checkbox' ? 'check' : x.textContent.trim());
+        const off = ctl.filter((x) => x.disabled), why = (x) => (x.type === 'checkbox' ? x.closest('label') : x).title;
+        return { note: (p.querySelector('.ff-held__why') || {}).textContent || '', first: !!p.querySelector('.ff-pbody > .ff-held__why:first-child'), boxes: boxes.length, write: boxes.filter((x) => !x.readOnly && !x.disabled).length, grey: boxes.filter((x) => x.disabled).length,
+          checks: ctl.filter((x) => x.type === 'checkbox').length, live: ctl.filter((x) => !x.disabled && !x.classList.contains('ds-sect__tg')).map(name), folds: p.querySelectorAll('.ds-sect__tg:not(:disabled)').length, off: off.length, silent: off.filter((x) => why(x) !== 'End the dry run first').map(name), words: boxes.map((x) => x.value).join('|') };
+      };
+      const all = async () => { const o = {}; await person(/^Spec writer/); o.person = look(); await step('dShell'); o.step = look(); await step('askOrder'); o.ask = look(); await edge('e12'); o.edge = look(); await settings(); o.settings = look(); return o; };`;
+    const shot = async (name) => { if (!process.env.FLOW_DRY_SHOTS) return; const s = await H({ type: 'browserScreenshot', key }).catch(() => null); if (s && s.data) (await import('node:fs')).writeFileSync(join(process.env.FLOW_DRY_SHOTS, `dry-${name}-${W}.png`), Buffer.from(s.data, 'base64')); };
+    const r = await evalJs(key, HEAD + `
+      if (phone) (await until('Edit the flow', () => btn(/^Edit the flow$/))).click();
+      await until('the canvas', () => document.querySelector('.ff-node'));
+      const out = { before: await all() };
+      // Typed, and the dry run started before the save went.
+      await person(/^Spec writer/); const n = S.bases.length, p = box(/^Persona/); p.focus(); put(p, 'Writes the spec. Then asks.');
+      await dryPane(); (await until('Start a dry run', () => btn(/^Start a dry run$/))).click(); await until('it runs', () => btn(/^End the dry run$/));
+      out.early = S.bases.length - n;
+      const persona = () => S.f.roster.find((x) => x.id === 'specw').persona;
+      await until('what was typed is saved', () => persona() === 'Writes the spec. Then asks.');
+      out.version = S.f.version; out.dry = await all();
+      // Pressed and typed all the same: nothing of it lands.
+      await person(/^Spec writer/); out.shown = box(/^Persona/).value; const was = JSON.stringify(S.f);
+      for (const b of document.querySelectorAll('.ff-pane .ff-held')) b.click();
+      await new Promise((r) => setTimeout(r, 1500));
+      out.kept = JSON.stringify(S.f) === was && title() === 'Spec writer';
+      // A box's words can still be selected; a held control says why under the pointer.
+      const b = box(/^Persona/); b.focus(); b.select(); out.select = b.selectionEnd - b.selectionStart;
+      out.under = getComputedStyle(document.querySelector('.ff-pane .ff-held')).pointerEvents;
+      document.querySelector('.ff-pane .ff-pbody').scrollTop = 0; b.blur();
+      return out;`);
+    await shot('fields-person');
+    await evalJs(key, HEAD + `await step('dShell'); return 1;`); await shot('fields-step');
+    await evalJs(key, HEAD + `await settings(); document.querySelector('.ff-pane .ff-pbody').scrollTop = 0; return 1;`); await shot('fields-settings');
+    const e = await evalJs(key, HEAD + `
+      const out = {};
+      // Reports to goes on to the Director, whose own fields are held too.
+      await person(/^Spec writer/); document.querySelector('.ff-reports').click(); await until('who they report to', () => title() !== 'Spec writer'); out.reports = look().note !== '';
+      // A step's own Edit their persona opens the person.
+      await step('specw'); btn(/^Edit their persona$/).click(); await until('the person', () => box(/^Persona/)); out.opens = title();
+      await dryPane(); (await until('End', () => btn(/^End the dry run$/))).click(); await until('it ended', () => btn(/^Start a dry run$/));
+      out.version = S.f.version; out.after = await all();
+      // And a change lands again.
+      await person(/^Spec writer/); out.shown = box(/^Persona/).value; put(box(/^Persona/), 'After it.'); await until('saved', () => S.f.roster.find((x) => x.id === 'specw').persona === 'After it.'); out.saved = true;
+      return out;`);
+    const kinds = ['person', 'step', 'ask', 'edge', 'settings'], B = r.before || {}, D = r.dry || {}, A = e.after || {};
+    // Live while it runs: the panel's own Copy as JSON and Close (the settings have none), and Reports to.
+    const mayLive = { person: 'Copy as JSON,Reports to: Director,Close', step: 'Copy as JSON,Close', ask: 'Copy as JSON,Close', edge: 'Copy as JSON,Close', settings: 'Copy as JSON' };
+    const bad = kinds.filter((k) => { const b = B[k], d = D[k], a = A[k]; return !(b && d && a) || b.note || a.note || b.write < 1 || d.note !== 'Nothing can be changed during a dry run. End it first.' || !d.first || d.write || d.grey || d.boxes !== b.boxes || d.off < 1 || d.silent.length || d.checks !== b.checks
+      || [...d.live].sort().join() !== mayLive[k].split(',').sort().join() || d.folds !== b.folds || (k !== 'person' && d.words !== b.words) || a.write !== b.write || a.off !== b.off || a.live.join() !== b.live.join(); });
+    ok(!r.thrown && !e.thrown && !bad.length && B.settings.folds > 2 && B.settings.checks > 1 && B.edge.checks === 1 && r.kept && r.under === 'auto' && e.reports && e.opens === 'Spec writer',
+      `dry run, ${phone ? 'phone' : 'desktop'}: a person's, a step's, a connection's and the settings' fields are held and say why; Copy as JSON, Close, folding, Reports to and Edit their persona stay; ending it lights them again`, JSON.stringify({ bad, r, e }));
+    ok(!r.thrown && !e.thrown && r.early === 0 && r.shown === 'Writes the spec. Then asks.' && r.select === r.shown.length && e.version === r.version && e.shown === r.shown && e.saved,
+      `dry run, ${phone ? 'phone' : 'desktop'}: what was typed just before the start is saved and still there during and after it, and nothing else is saved while it runs`, JSON.stringify({ early: r.early, shown: r.shown, select: r.select, v: [r.version, e.version], after: e.shown, saved: e.saved, thrown: r.thrown || e.thrown }));
+    await H({ type: 'browserClose', key });
+  }
   // The person panel's fields by keyboard (F251, F252), waiting for states, never times: Reports to jumps only on a
   // press (Enter, Space or a click), never on Down, Up or a letter; Model, Auto-compact and Finish goes to open on a
   // letter AND go to that letter's item, as every select does.
