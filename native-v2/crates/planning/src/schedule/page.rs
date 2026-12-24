@@ -315,7 +315,8 @@ impl Page {
         self.saving = None;
         let said = match (self.d.dirty(), stays) {
             (true, _) => "Saved. What you changed since is not saved yet.",
-            (_, true) => "Saved. Its address is below.",
+            // (Saved from down at the prompt: the notice and the address are at the top.)
+            (_, true) => { self.scroll.set_offset(point(px(0.), px(0.))); "Saved. Its address is below." }
             _ => return window.defer(cx, store::close),
         };
         self.said = Some((w::Tone::Done, said.into()));
