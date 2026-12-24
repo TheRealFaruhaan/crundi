@@ -65,7 +65,7 @@ fn cards(cx: &mut App) -> Entity<request::Cards> {
 /// The tab's badge (how many requests wait), and the layer they are on over the other tabs.
 pub(crate) fn register_badge(cx: &mut App) {
     let e = store::ent(cx);
-    crundi_shell::register_tab_badge(cx, TAB, &e, |_, cx| { let n = store::read(cx, |s| s.requests.len()); (n > 0).then(|| w::tab_count(n.to_string()).into_any_element()) });
+    crundi_shell::register_tab_badge(cx, TAB, &e, |_, cx| { let n = store::read(cx, |s| s.requests.len()); (n > 0).then(|| crundi_shell::slots::tab_number(n.to_string()).into_any_element()) });
     let cards = cards(cx);
     let dock = cx.new(|cx| dock::Dock::new(cards, cx));
     crundi_shell::register_overlay(cx, dock.into());

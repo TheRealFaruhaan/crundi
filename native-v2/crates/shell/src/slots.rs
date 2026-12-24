@@ -22,6 +22,7 @@
 //! reports the width it drew (`measured`); the Shell lays the row out with
 //! them and redraws only when one changed.
 
+use crundi_theme::T;
 use gpui::*;
 use std::{collections::HashMap, rc::Rc};
 
@@ -53,6 +54,12 @@ pub fn register_top_item<E: 'static>(cx: &mut App, name: &'static str, watch: &E
 pub fn register_tab_badge<E: 'static>(cx: &mut App, tab: &'static str, watch: &Entity<E>, draw: impl Fn(&mut Window, &mut App) -> Option<AnyElement> + 'static) {
     let s = Slot { name: tab, watch: watch_of(watch), draw: Rc::new(draw) };
     cx.default_global::<Slots>().tabs.push(s);
+}
+
+/// A tab's count (the web's .shl-tab__n: Factories' waiting runs, Secrets' requests): a quiet number after the
+/// tab's name, 12 px mono, t3, 2 px from it.
+pub fn tab_number(text: impl Into<SharedString>) -> Div {
+    div().flex_none().ml(T::SP_2).font_family(T::MONO).text_size(T::TX_META).line_height(relative(1.)).font_weight(FontWeight::NORMAL).text_color(T::t3()).child(text.into())
 }
 
 pub fn register_login_restore<E: 'static>(cx: &mut App, watch: &Entity<E>, open: impl Fn(&mut App, &str) + 'static, draw: impl Fn(&mut Window, &mut App) -> Option<AnyElement> + 'static) {
