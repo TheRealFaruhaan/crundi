@@ -37,6 +37,21 @@ for (const key of SECTIONS) {
 }
 check('no such section is refused', !(await T.ui('gallery', 'nothing'))?.ok);
 
+// Delivery 2's controls (redesign-8-2.md 3.6), their pictures beside the web's in redesign-8/2.
+const AREA2 = 'redesign-8/2';
+const snap2 = async (file, opts) => { const r = await T.snap(AREA2, file, opts); if (!r?.ok) console.log(`(no picture ${file}: ${JSON.stringify(r)})`); };
+for (const key of ['ctx', 'gauge', 'parked', 'pkstrip', 'wait', 'alert', 'rec', 'pop', 'chic', 'chatrows', 'submenu', 'split', 'row2', 'field']) {
+  const r = await T.ui('gallery', key);
+  check(`the gallery shows ${key}`, r?.ok, r);
+  const s = await T.until(`${key} is the section shown`, (s) => s.gallery?.section === key, 4000);
+  await snap2(`gallery-${key}-native`);
+  if (s && !s.gallery.moving) {
+    await T.settle(800, 6000);
+    const m = T.frames.mark(); await sleep(1200);
+    check(`${key} at rest draws no frame`, T.frames.since(m).frames === 0, T.frames.since(m));
+  }
+}
+
 // A control by its words, clicked as a person would.
 const click = async (words) => {
   const b = await T.ui('find', words);
@@ -162,6 +177,70 @@ for (const [words, file] of [['Path copied', 'info'], ['Saved hold.js', 'ok'], [
   if (await click(words)) { await sleep(300); check(`the ${file} toast shows`, (await T.state()).toast !== '', (await T.state()).toast); await snap(`gallery-toast-${file}-native`, { keepToast: true }); }
 }
 await T.ui('toasts-clear');
+
+// The toast's place (crundi-toast.js): at 960 with a dialog open it keeps
+// off the dialog's buttons; with nothing under it, bottom centre.
+await T.d.send({ cmd: 'resize', w: 960, h: 700 }); await sleep(600);
+await T.ui('gallery', 'ask'); await sleep(400);
+if (await click('Discard 8 files')) {
+  await T.until('the question is open', (s) => s.dialog?.title === 'Discard 8 files?', 4000);
+  await T.ui('toast', 'info', 'Path copied'); await sleep(400);
+  const t = await T.ui('find', 'Path copied');
+  const hits = [];
+  for (const b of ['Cancel', 'Discard']) { const r = await T.ui('find', b); if (r?.ok && t?.ok && t.x < r.x + r.w && r.x < t.x + t.w && t.y < r.y + r.h && r.y < t.y + t.h) hits.push(b); }
+  check('with a dialog open at 960 the toast covers none of its buttons', t?.ok && hits.length === 0, { t, hits });
+  await snap2('gallery-toast-dialog-960-native', { keepToast: true });
+  await T.key('Escape'); await sleep(300);
+  await T.ui('toasts-clear');
+}
+await T.ui('gallery', 'card'); await sleep(400);
+await T.ui('toast', 'info', 'Path copied'); await sleep(400);
+{
+  const t = await T.ui('find', 'Path copied');
+  check('with nothing under it the toast is at the bottom centre', t?.ok && Math.abs(t.x + t.w / 2 - 960 / 2) < 40 && t.y + t.h > 700 - 80, t);
+  await snap2('gallery-toast-960-native', { keepToast: true });
+  await T.ui('toasts-clear');
+}
+await T.d.send({ cmd: 'resize', w: 1440, h: 1600 }); await sleep(600);
+
+// The menu's submenu: Effort opens in place, Backspace goes back; the kept
+// row (a switch) flips and the menu stays; the unavailable row says why.
+await T.ui('gallery', 'submenu'); await sleep(400);
+if (await click('Opus 5.5')) {
+  check('the model menu opens', !!(await T.state()).gallery.menu, (await T.state()).gallery);
+  await T.key('Down'); await T.key('Down'); await T.key('Down'); await T.key('Right'); await sleep(300);
+  let s = await T.state();
+  check('Right on Effort opens its rows in place', !!s.gallery.menu?.sub, s.gallery.menu);
+  await snap2('gallery-submenu-open-native');
+  await T.key('Backspace'); await sleep(300);
+  s = await T.state();
+  check('Backspace goes back to the menu', !!s.gallery.menu && !s.gallery.menu.sub, s.gallery.menu);
+  const was = s.gallery.chat?.think;
+  await T.key('Down'); await T.key('Return'); await sleep(400);
+  s = await T.state();
+  check('the kept row flips and the menu stays open', !!s.gallery.menu && s.gallery.chat?.think === !was, s.gallery);
+  check('the unavailable row says why', JSON.stringify(s.gallery.menu || {}).includes('cannot switch to it'), s.gallery.menu);
+  await T.key('Escape'); await sleep(300);
+  check('Esc closes it', !(await T.state()).gallery.menu);
+}
+
+// The popover: the Agents button opens it, Esc closes it.
+await T.ui('gallery', 'pop'); await sleep(400);
+{
+  const p = await under("Live: the header's Agents button opens it", 14, 28);
+  if (p) {
+    await T.mouse('click', p.x, p.y); await sleep(400);
+    check('the Agents button opens the popover', (await T.state()).gallery.chat?.pop === true, (await T.state()).gallery.chat);
+    await snap2('gallery-pop-open-native');
+    await T.key('Escape'); await sleep(300);
+    check('Esc closes it', (await T.state()).gallery.chat?.pop === false, (await T.state()).gallery.chat);
+    await T.mouse('click', p.x, p.y); await sleep(300);
+    await T.mouse('click', p.x, p.y); await sleep(300);
+    check('its button closes it again', (await T.state()).gallery.chat?.pop === false, (await T.state()).gallery.chat);
+    await T.settle(800, 6000);
+    { const m = T.frames.mark(); await sleep(1200); check('the closed popover draws no frame', T.frames.since(m).frames === 0, T.frames.since(m)); }
+  }
+}
 
 // The date picker: open on the day field, a picture, Esc keeps the value.
 await T.ui('gallery', 'when'); await sleep(400);

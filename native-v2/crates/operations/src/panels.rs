@@ -166,6 +166,18 @@ pub fn chip_text(v: Option<&Value>) -> String {
     t.chars().take(60).collect()
 }
 
+/// A chip's tone from its value (the web's toneOf): `chip.tone` maps the
+/// value at its path to a tone, else its `else`; only the design system's
+/// tones count (ok, warn, bad, info a coloured dot; default, muted the plain one).
+pub fn chip_tone(w: &Value, value: &Value) -> String {
+    let Some(t) = w.get("chip").and_then(|c| c.get("tone")).filter(|t| t.get("map").is_some_and(|m| m.is_object())) else { return String::new() };
+    let key = path_get(value, t.get("path").and_then(|p| p.as_str()).unwrap_or("")).filter(|k| !k.is_null());
+    let key = key.map(|k| match k { Value::String(x) => x.clone(), o => o.to_string() });
+    let tone = key.and_then(|k| t["map"].get(&k).cloned()).unwrap_or_else(|| t.get("else").cloned().unwrap_or(Value::Null));
+    let tone = match tone { Value::String(x) => x, Value::Null => String::new(), o => o.to_string() };
+    if ["ok", "warn", "bad", "info", "default", "muted"].contains(&tone.as_str()) { tone } else { String::new() }
+}
+
 /// A frame key's parts: (frame, project, id).
 pub fn parse_key(key: &str) -> Option<(String, String, String)> {
     let mut it = key.splitn(4, '|');
@@ -353,6 +365,8 @@ pub(crate) struct St {
     /// A chooser pane's panel: its key -> (the panel, when picked).
     picked: HashMap<String, (String, Instant)>,
     chip_values: HashMap<String, String>,
+    /// A chip's tone (the web's chipTones): ok, warn, bad, info, default, muted or "".
+    chip_tones: HashMap<String, String>,
     pop: String,
     views: HashMap<String, View>,
     cells_sig: String,
@@ -514,11 +528,13 @@ fn load_chip_value(wv: &Value, cx: &mut App) {
     let id = s(wv, "id");
     let p = with(cx, |st| st.project.clone());
     let q = format!("/api/widgets/data?project={}&id={}&source={}", enc(&p), enc(&id), enc(&source));
+    let wv2 = wv.clone();
     crundi_shell::call(cx, move |api| api.get(&q), move |r, cx| {
         let Ok(d) = r else { return };
         let entry = if ok_of(&d) { d.get("data").and_then(|x| x.get(&source)).and_then(|e| e.get("value")) } else { None };
         let text = chip_text(entry.and_then(|v| path_get(v, &path)));
-        with(cx, |st| st.chip_values.insert(id, text));
+        let tone = entry.map(|v| chip_tone(&wv2, v)).unwrap_or_default();
+        with(cx, |st| { st.chip_tones.insert(id.clone(), tone); st.chip_values.insert(id, text); });
         bump(cx);
     });
 }
@@ -1177,6 +1193,7 @@ pub fn on_project(alias: &str, cx: &mut App) {
         // Global panels belong to every project: they stay while the list loads.
         st.widgets.retain(|w| flag(w, "global"));
         st.chip_values.clear();
+        st.chip_tones.clear();
         st.pop.clear();
         st.selected.clear();
         st.pane.clear();
@@ -1262,7 +1279,7 @@ pub fn props(_window: &mut Window, cx: &mut App) -> Value {
             "versions": st.versions.iter().map(|v| s(v, "version")).collect::<Vec<_>>(), "versionsState": st.versions_state,
             "shots": st.shots.iter().map(|x| json!({ "caption": x.0, "ready": x.1.is_some() })).collect::<Vec<_>>(), "checksState": st.checks_state,
             "picked": st.picked.iter().map(|(k, v)| (k.clone(), Value::from(v.0.clone()))).collect::<serde_json::Map<_, _>>(),
-            "chipValues": st.chip_values, "pop": st.pop,
+            "chipValues": st.chip_values, "chipTones": st.chip_tones, "pop": st.pop,
             "views": views, "opened": st.opened, "lastCall": st.last_call, "prefs": prefs::props(cx),
             "live": st.views.values().filter(|v| v.panel.is_some()).count(),
         })
@@ -1271,7 +1288,7 @@ pub fn props(_window: &mut Window, cx: &mut App) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use super::{build_html, chip_text, frame_name, image_size, is_inline_card, item_badge, item_sub, parse_key, parse_title, path_get, pick_status, pkey, place_key, place_of, plan, s, n, scope_of, slot_options, tab_order, enc, Look, Plan, TITLE_MARK};
+    use super::{build_html, chip_text, chip_tone, frame_name, image_size, is_inline_card, item_badge, item_sub, parse_key, parse_title, path_get, pick_status, pkey, place_key, place_of, plan, s, n, scope_of, slot_options, tab_order, enc, Look, Plan, TITLE_MARK};
     use serde_json::json;
     use std::time::Duration;
 
@@ -1401,6 +1418,17 @@ mod tests {
         assert_eq!(chip_text(path_get(&v, "build.none")), "");
         assert_eq!(chip_text(path_get(&json!("ok"), "")), "ok");
         assert_eq!(chip_text(Some(&json!("x".repeat(80)))).len(), 60);
+    }
+
+    #[::core::prelude::v1::test]
+    fn chip_tones_as_the_web() {
+        let w = json!({ "chip": { "tone": { "path": "state", "map": { "passed": "ok", "failed": "bad" }, "else": "muted" } } });
+        assert_eq!(chip_tone(&w, &json!({ "state": "passed" })), "ok");
+        assert_eq!(chip_tone(&w, &json!({ "state": "running" })), "muted");
+        assert_eq!(chip_tone(&json!({ "chip": { "tone": { "map": { "1": "warn" } } } }), &json!(1)), "warn");
+        // Not one of the design system's tones; no map: no dot.
+        assert_eq!(chip_tone(&json!({ "chip": { "tone": { "map": { "x": "purple" } } } }), &json!("x")), "");
+        assert_eq!(chip_tone(&json!({ "chip": {} }), &json!("x")), "");
     }
 
     #[::core::prelude::v1::test]

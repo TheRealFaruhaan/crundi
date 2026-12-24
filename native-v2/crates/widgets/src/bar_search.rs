@@ -93,8 +93,8 @@ fn field(state: &Entity<BarSearch>, h: Pixels, narrow: bool, cx: &App) -> Statef
                 else if narrow { cx.stop_propagation(); s.close(true, window, cx); }
             });
         })
-        .child(Styled::h(Input::new(&s.input), h).pl(T::S_3).pr(T::S_05).text_size(T::TX_DESC).rounded(T::R_CTL).bg(T::bg2()).aria_label(s.name.clone())
-            .prefix(div().flex().flex_none().text_color(T::t3()).child(crate::icon(IconName::Search, T::IC_ROW))).suffix(div().flex().flex_none().children(x)))
+        .child(crate::in_focus(Styled::h(Input::new(&s.input).focus_bordered(false), h).pl(T::S_3).pr(T::S_05).text_size(T::TX_DESC).rounded(T::R_CTL).bg(T::bg2()).aria_label(s.name.clone())
+            .prefix(div().flex().flex_none().text_color(T::t3()).child(crate::icon(IconName::Search, T::IC_ROW))).suffix(div().flex().flex_none().children(x)), &s.input))
 }
 
 impl RenderOnce for SearchPart {

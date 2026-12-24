@@ -188,7 +188,6 @@ impl ops::Host for OpsHost {
     fn frame_resize(&self, key: &str, w: f32, h: f32, scale: f32) { frames::resize(key, w, h, scale); }
     fn frame_close(&self, key: &str) { frames::close(key); }
     fn frame_exists(&self, key: &str) -> bool { frames::exists(key) }
-    fn frame_generation(&self) -> u64 { frames::generation() }
     fn frame_failed(&self, key: &str) -> bool { frames::failed(key) }
     fn frame_painted(&self, key: &str) -> bool { frames::painted(key) }
     fn frame_crashed(&self, key: &str) -> bool { frames::crashed(key) }

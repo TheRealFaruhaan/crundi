@@ -10,18 +10,34 @@
 //!   (3.6: `Ev::Probe`, `Cmd::Frames`); anything that fails later falls back
 //!   (new slots once, then `Mode::Readback`), and a page a person has seen
 //!   is never reloaded for it.
-//! - **Windows and macOS** (steps 5 and 6, not built yet): Chromium on the
-//!   GPU, each frame read back into the view's segment by the host
-//!   (`Reader`), as `Mode::Readback`.
+//! - **Windows** (step 5): the same with Direct3D 11. The host's device is
+//!   on the app's adapter (its LUID, which Chromium gets too:
+//!   `use-adapter-luid`); CEF's texture is opened (`OpenSharedResource1`)
+//!   inside the callback and copied into a slot, a texture shared by an NT
+//!   handle that was duplicated into the app (`duplicate_into`). Each wait
+//!   is an event query, 100 ms at most.
+//! - **macOS** (step 6): the slots are IOSurfaces made by the host, which
+//!   cross by a mach port the app registered and named in `Hello` (3.4).
 //!
 //! `CRUNDI_BROWSER_GPU`: `0` always the CPU path, `1` the GPU path (the
-//! check still decides), unset `DEFAULT_ON` (off until the numbers of 7.3
-//! are in). The driver's `browserHost.gpu` says the mode and why.
+//! check still decides), unset `DEFAULT_ON`: off on Linux (the numbers of
+//! 7.3, perf/pages-2026-12-24.md, did not meet its rule at the drawer's
+//! size), on on Windows (D13: the sharing test of 7.1 runs in CI), off on
+//! macOS (O5: nobody has seen it draw). The driver's `browserHost.gpu` says
+//! the mode and why. With the GPU path wanted and no GPU named by the app,
+//! Windows and macOS still put Chromium on the GPU and read each frame back
+//! (`Mode::Readback`) when it was asked for by `1`; Linux takes the CPU path.
 
 use serde::{Deserialize, Serialize};
 
-/// The GPU path when CRUNDI_BROWSER_GPU is unset (off until redesign-8-gpu.md 7.3 says).
-pub const DEFAULT_ON: bool = false;
+/// The GPU path when CRUNDI_BROWSER_GPU is unset, per system: Linux off (7.3's
+/// rule not met at the drawer's size), Windows on (D13, behind the check of
+/// 3.6 and its sharing test in CI), macOS and the rest off (O5).
+pub const DEFAULT_ON: bool = cfg!(windows);
+
+/// The key under which the check's slot travels where a slot crosses apart
+/// from its message (macOS: by the mach port, mach.rs): no view, set or slot.
+pub const PROBE_KEY: (u64, u32, u32) = (0, 0, u32::MAX);
 
 /// CRUNDI_BROWSER_GPU as set: `Some(true)` for 1, `Some(false)` for 0, None unset.
 pub fn asked() -> Option<bool> {
@@ -44,7 +60,7 @@ pub fn wanted() -> bool { asked().unwrap_or(DEFAULT_ON) }
 pub enum Mode {
     /// Software compositing, frames to the segment (section 4).
     Cpu,
-    /// Chromium on the GPU, frames through slots to the app's GPU (Linux).
+    /// Chromium on the GPU, frames through slots to the app's GPU.
     Gpu,
     /// Chromium on the GPU, each frame read back into the segment by the host.
     Readback,

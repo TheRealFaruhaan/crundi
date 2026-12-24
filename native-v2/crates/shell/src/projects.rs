@@ -15,6 +15,11 @@ pub struct Project {
     pub name: String,
     /// GET /api/project-icon?… (the server's pick of the repo's icon), or "".
     pub icon: String,
+    /// Where the icon comes from (the state's `iconSource`): "own", "found", or "" (letters,
+    /// or an older server, which sends `icon` alone: found).
+    pub icon_source: String,
+    /// Where a found icon is in the project (`iconFoundAt`), or "".
+    pub icon_found_at: String,
     /// The rail's facts (`core::project::facts`, the one rule for a project's
     /// dot and line: redesign-8.md, the pure modules' ruling).
     pub facts: Facts,
@@ -83,6 +88,10 @@ impl Projects {
         self.list.iter().find(|p| p.alias == self.open).map(|p| p.name.clone()).unwrap_or_default()
     }
 
+    /// The event stream's last services and active factory runs (every project's).
+    pub fn services(&self) -> &[Value] { &self.services }
+    pub fn factory_runs(&self) -> &[Value] { &self.factory_runs }
+
     /// The projects as the server sent them (Operations: a project's settings, Homepool's lists).
     pub fn raw(&self) -> &[Value] { &self.raw }
 
@@ -109,14 +118,26 @@ impl Projects {
             let icon = p.get("icon").and_then(|u| u.as_str()).unwrap_or("").to_string();
             let low = alias.to_lowercase();
             let of = |v: &Value, k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
+            let (icon_source, icon_found_at) = (of(p, "iconSource"), of(p, "iconFoundAt"));
             let sched = self.scheduled.iter().any(|x| *x == low);
             let run = self.factory_runs.iter().find(|r| of(r, "project").to_lowercase() == low).map(|r| (of(r, "factoryName"), of(r, "status"), factory_needs_you(r)));
             let facts = project::facts(&alias, &self.terminals, &self.services, sched, run.as_ref().map(|(n, s, y)| (n.as_str(), s.as_str(), *y)));
             let dot = match facts.st { St::Input => "needs-input", St::Working => "working", St::Waiting => "waiting", St::Running => "running", St::Parked => "parked", St::None => "" };
             let heart = (facts.svcs > 0).then_some((facts.svc_run, facts.svcs));
             let factory = run.map(|(n, s, y)| (n, y, s));
-            Project { alias, name, icon, facts, dot, heart, sched, factory }
+            Project { alias, name, icon, icon_source, icon_found_at, facts, dot, heart, sched, factory }
         }).collect()
+    }
+
+    /// A project's icon as Icon… left it (saved, removed), before the state says so:
+    /// its address, its source and where a found one is ("" for none).
+    pub fn set_icon(&mut self, alias: &str, icon: &str, source: &str, found_at: &str, cx: &mut Context<Self>) {
+        let Some(p) = self.raw.iter_mut().find(|p| p.get("alias").and_then(|a| a.as_str()) == Some(alias)) else { return };
+        let Some(o) = p.as_object_mut() else { return };
+        for (k, v) in [("icon", icon), ("iconSource", source), ("iconFoundAt", found_at)] {
+            if v.is_empty() { o.remove(k); } else { o.insert(k.into(), Value::String(v.into())); }
+        }
+        self.rederive(cx);
     }
 
     /// The projects list (GET /api/projects, or the state event's).
@@ -215,7 +236,7 @@ impl Projects {
 }
 
 /// The picture's format from its first bytes.
-fn sniff(b: &[u8]) -> Option<ImageFormat> {
+pub(crate) fn sniff(b: &[u8]) -> Option<ImageFormat> {
     if b.starts_with(&[0x89, b'P', b'N', b'G']) { return Some(ImageFormat::Png); }
     if b.starts_with(&[0xFF, 0xD8]) { return Some(ImageFormat::Jpeg); }
     if b.starts_with(b"GIF8") { return Some(ImageFormat::Gif); }

@@ -376,6 +376,16 @@ if (noBrowser) {
       const { lintNative } = await import('../src/widget-native.js');
       const lv = (view, more = {}) => { const r = lintNative({ title: 'T', slot: 'dock', sources: { a: { kind: 'push' }, b: { kind: 'push' } }, view, ...more }); if (!r.ok) throw new Error(JSON.stringify(r.errors)); return r.view; };
 
+      // A log's own show is how many lines it shows, not a condition; hide still hides it.
+      {
+        const vl = lv({ type: 'stack', children: [{ type: 'log', lines: 'a.lines', show: 2 }, { type: 'log', lines: 'a.lines', show: 2, hide: 'a.off' }] });
+        const l = await evalJs(key, mountJs(vl, "{ data: { a: { lines: ['alpha', 'beta', 'gamma'], off: true } } }") + `
+          await new Promise((r) => setTimeout(r, 50));
+          const seen = [...host.querySelectorAll('.wv-log')].map((e) => e.getClientRects().length > 0), t = host.querySelector('.wv-log__lines').textContent;
+          m.destroy(); host.remove(); return { seen, t };`);
+        ok(!l.thrown && same(l.seen, [true, false]) && !/alpha/.test(l.t) && /beta/.test(l.t) && /gamma/.test(l.t), 'a log with a number in show is drawn, with that many lines', l.thrown || JSON.stringify(l));
+      }
+
       // Only what reads a source changes when it does.
       const v1 = lv({ type: 'stack', children: [{ type: 'metric', label: 'A', value: 'a.n' }, { type: 'text', text: 'B is {{b.t}}' }, { type: 'list', items: 'b.rows', title: '{{row.name}}' }] });
       let r = await evalJs(key, mountJs(v1, "{ data: { a: { n: 1 }, b: { t: 'x', rows: [{ name: 'one' }, { name: 'two' }] } } }") + `

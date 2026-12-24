@@ -19,6 +19,8 @@ env_logger.workspace = true
 crundi-core.workspace = true
 crundi-theme.workspace = true
 crundi-widgets.workspace = true
+image.workspace = true
+rfd.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 raw-window-handle = "0.6"

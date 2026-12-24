@@ -34,8 +34,10 @@ pub enum Cmd {
     /// The first command: the host may start CEF (on Windows only once it
     /// is in the app's job object). `gpu`: the app's window's GPU, for the
     /// GPU path's check (3.6: the host answers `Ev::Probe`); None: the CPU
-    /// path, `why` says why. `port`: macOS's bootstrap name (step 6).
-    Hello { #[serde(default)] gpu: Option<crate::gpu::GpuIdentity>, #[serde(default)] port: String, #[serde(default)] why: String },
+    /// path, `why` says why. `port`: macOS's mach service for the slots'
+    /// surfaces (3.4); `pid`: the app's process (Windows duplicates the
+    /// slots' handles into it).
+    Hello { #[serde(default)] gpu: Option<crate::gpu::GpuIdentity>, #[serde(default)] port: String, #[serde(default)] why: String, #[serde(default)] pid: u32 },
     /// The check's answer (3.6): shared slots work, or why not. Sent again
     /// later with `shared: false` when the app's side gives up (its device
     /// lost twice within a minute): the host reads frames back from then on.
@@ -372,7 +374,7 @@ mod tests {
         let id = crate::gpu::GpuIdentity { render_node: "/dev/dri/renderD128".into(), driver: "radv Mesa 26.2.4".into(), modifiers: vec![0x0200_0000_0040_1a01, 0], adapter: 0 };
         let desc = crate::gpu::SlotDesc { w: 64, h: 64, format: "bgra".into(), stride: 256, offset: 0, modifier: 0x0200_0000_0040_1a01, handle: 0 };
         let mut d = Decoder::default();
-        d.push(&encode(&Cmd::Hello { gpu: Some(id.clone()), port: String::new(), why: String::new() }));
+        d.push(&encode(&Cmd::Hello { gpu: Some(id.clone()), port: String::new(), why: String::new(), pid: 7 }));
         d.push(&encode(&Ev::Slot { id: 3, epoch: 2, slot: 1, desc: desc.clone() }));
         d.push(&encode(&Ev::Frame { id: 3, epoch: 2, slot: 1, w: 60, h: 50, rect: [0, 0, 60, 50] }));
         match d.next::<Cmd>() { Some(Ok(Cmd::Hello { gpu: Some(g), .. })) => assert_eq!(g, id), x => panic!("{x:?}") }

@@ -255,6 +255,10 @@ impl Reads {
 
     /// Every path in a component's fields, `skip` (its slots) and its actions left out.
     fn walk(&mut self, v: &Value, skip: &[*const Value]) {
+        self.walk_in(v, skip, false)
+    }
+
+    fn walk_in(&mut self, v: &Value, skip: &[*const Value], acts: bool) {
         if skip.contains(&(v as *const Value)) {
             return;
         }
@@ -268,21 +272,31 @@ impl Reads {
                 }
             }
             Value::String(s) => self.path(s),
-            Value::Array(a) => a.iter().for_each(|x| self.walk(x, skip)),
+            Value::Array(a) => a.iter().for_each(|x| self.walk_in(x, skip, acts)),
             Value::Object(o) => {
                 for (k, x) in o {
                     match k.as_str() {
-                        "action" | "type" | "id" => {}
+                        "type" | "id" => {}
+                        "action" if !acts => {}
                         "format" if x == "ago" => {
                             self.deps.insert(Dep::Now);
                         }
-                        _ => self.walk(x, skip),
+                        _ => self.walk_in(x, skip, acts),
                     }
                 }
             }
             _ => {}
         }
     }
+}
+
+/// The sources anything in these reads (a view, a chip's face, a `when`), at a press or a condition too, declared or
+/// not: what /api/widgets/doc answers names no sources. A plain word of theirs that could be a source's name is named
+/// with them (as above), so a caller asks which of these there is.
+pub fn sources_read<'a>(parts: impl IntoIterator<Item = &'a Value>) -> BTreeSet<String> {
+    let mut r = Reads::default();
+    parts.into_iter().for_each(|v| r.walk_in(v, &[], true));
+    r.deps.into_iter().filter_map(|d| if let Dep::Source(n) = d { Some(n) } else { None }).collect()
 }
 
 /// One component or an array of them (the web's toList).
@@ -695,6 +709,33 @@ mod tests {
         assert!(!v.chip.is_empty() && v.nodes[v.chip[0]].deps.contains(&Dep::Source("ci".into())), "{:?}", v.chip);
         // A view that cannot be drawn is null, and so is a face that is not there.
         assert_eq!(View::parse(&json!({"kind": "native", "view": null, "chipView": null})), View::default());
+    }
+
+    #[test]
+    fn the_sources_a_view_reads() {
+        let names = |v: &[&Value]| sources_read(v.iter().copied()).into_iter().collect::<Vec<_>>();
+        let view = json!({"type": "stack", "children": [
+            {"type": "list", "items": "ci.rows", "item": [{"type": "text", "text": "{{row.n}} {{index}} {{error.mail}}"}]},
+            {"type": "button", "label": "Up {{mem.up | pct}}", "action": [{"kind": "run", "name": "x", "params": {"a": "{{pressed.v}}", "b": "{{store.a}}"}}]},
+            {"type": "text", "text": "{{state.x}}", "show": {"path": "seen.on", "eq": true}}
+        ]});
+        let (chip, when) = (json!([{"type": "badge", "text": "{{face.word}}"}]), json!([{"if": "alarm.on", "do": {"kind": "speak", "text": "{{said.t}}"}}]));
+        let all = names(&[&view, &chip, &when]);
+        for n in ["ci", "mail", "mem", "pressed", "seen", "face", "alarm", "said"] {
+            assert!(all.iter().any(|x| x == n), "{n}: {all:?}");
+        }
+        for n in ["row", "index", "store", "state", "error", "now"] {
+            assert!(!all.iter().any(|x| x == n), "{n}: {all:?}");
+        }
+        assert_eq!(names(&[&Value::Null]), Vec::<String>::new());
+        // Every source the samples have data for is named, from the answer alone.
+        for d in json("port-repairs.json")["docs"].as_array().unwrap() {
+            let a = &d["answer"];
+            let all = names(&[&a["view"], &a["chipView"], &a["when"]]);
+            for k in json(&format!("native-widgets/{}", d["file"].as_str().unwrap()))["data"].as_object().unwrap().keys() {
+                assert!(all.contains(k), "{}: {k}", d["file"]);
+            }
+        }
     }
 
     #[test]

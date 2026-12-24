@@ -96,6 +96,23 @@ impl MediaView {
     }
 
     /// GET the list for the scope and kind; a failed load says so (Retry).
+    /// The project changed (redesign-8-2.md 7.4): the list of the one left put
+    /// away (its kind with it), the new one's taken back and drawn at once;
+    /// then it is read again. (All projects' list is the same for all.)
+    pub fn switched(&mut self, kept: &crundi_shell::keep::Kept<(String, Vec<Value>)>, cx: &mut Context<Self>) {
+        if self.scope == "project" {
+            let left = self.project.clone();
+            if self.state == "ok" && !left.is_empty() { kept.put(&left, (self.kind.clone(), std::mem::take(&mut self.items))); }
+            match kept.take(&crundi_shell::project(cx)).filter(|(k, _)| *k == self.kind) {
+                Some((_, items)) => { self.items = items; self.state = "ok".into(); self.thumbs_wanted(cx); }
+                // (Never the project left's pictures under the new one's name.)
+                None => { self.items.clear(); self.state = "loading".into(); }
+            }
+            self.derive(cx);
+        }
+        self.load(cx);
+    }
+
     pub fn load(&mut self, cx: &mut Context<Self>) {
         let project = crundi_shell::project(cx);
         if project.is_empty() && self.scope == "project" { self.scope = "all".into(); }

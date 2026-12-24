@@ -4,14 +4,16 @@
 //! shows changes.
 
 use crate::calendar::iso;
+use crate::capture::Pad;
 use crate::eval::Row;
 use crate::chart::{self, plot::{Chart, Plot}};
 use crate::host::{Host, Place};
 use crate::inputs::Field;
 use crate::look;
 use crate::model::{Env, Model, Piece};
+use crate::player::Sound;
 use crate::runtime::Native;
-use crate::table;
+use crate::{svg, table};
 use crundi_core::driver::rendered;
 use crundi_core::nw_bind::Tone;
 use crundi_core::nw_view::{Kind, NodeId};
@@ -24,7 +26,15 @@ use std::rc::Rc;
 /// What runs and what failed, by the key of what was pressed; shared by a
 /// copy's parts, which draw it.
 #[derive(Default)]
-pub struct Acts { pub busy: HashSet<SharedString>, pub failed: HashMap<SharedString, SharedString> }
+pub struct Acts { pub busy: HashSet<SharedString>, pub failed: HashMap<SharedString, Failure> }
+/// What failed: its words, the component and the row pressed, and the part
+/// that says it. It goes with its row.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Failure { pub words: SharedString, pub node: NodeId, pub row: Option<Row>, pub owner: SharedString }
+impl std::fmt::Display for Failure { fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result { f.write_str(&self.words) } }
+impl Acts {
+    pub fn said(&self, key: &str) -> Option<SharedString> { self.failed.get(key).map(|f| f.words.clone()) }
+}
 pub type Shared = Rc<RefCell<Acts>>;
 pub type Subs = Rc<RefCell<HashMap<SharedString, Entity<Leaf>>>>;
 
@@ -37,45 +47,57 @@ pub struct Press { pub node: NodeId, pub row: Option<Row>, pub key: SharedString
 /// `base`: the width of the layout it stands in, which its options go by
 /// (the web's container), not its own.
 #[derive(Clone)]
-pub struct Hand { pub native: WeakEntity<Native>, pub acts: Shared, pub subs: Subs, pub node: NodeId, pub key: SharedString, pub owner: SharedString, pub row: Option<Row>, pub place: Place, pub base: f32 }
+pub struct Hand { pub native: WeakEntity<Native>, pub acts: Shared, pub subs: Subs, pub node: NodeId, pub key: SharedString, pub owner: SharedString, pub row: RowNow, pub place: Place, pub base: f32 }
+/// The row a part stands for. A press reads it then: a part whose row
+/// changed and looks the same is not drawn again.
+pub type RowNow = Rc<RefCell<Option<Row>>>;
 
 /// The key of a row's press.
 fn row_key(key: &str, row: &Row) -> SharedString { format!("{key}/{}", row.key).into() }
 
 impl Hand {
     fn what(&self, row: Option<Row>) -> Press {
-        match row { Some(r) => Press { node: self.node, key: row_key(&self.key, &r), row: Some(r), owner: self.owner.clone() }, None => Press { node: self.node, key: self.key.clone(), row: self.row.clone(), owner: self.owner.clone() } }
+        match row { Some(r) => Press { node: self.node, key: row_key(&self.key, &r), row: Some(r), owner: self.owner.clone() }, None => Press { node: self.node, key: self.key.clone(), row: self.row.borrow().clone(), owner: self.owner.clone() } }
     }
     /// A press of the component, or of one of its rows. The actions start
     /// once the click is over, so nothing is updated twice at once.
     pub fn press(&self, row: Option<Row>) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
-        let (native, what) = (self.native.clone(), self.what(row));
+        let me = self.clone();
         move |_, _, cx| {
             cx.stop_propagation();
-            let (native, what) = (native.clone(), what.clone());
+            let (native, what) = (me.native.clone(), me.what(row.clone()));
             cx.defer(move |cx| { native.update(cx, |n, cx| n.pressed(what, cx)).ok(); });
         }
+    }
+    /// The whole of a card or of a row as one press: not for a press that
+    /// began on a control inside it.
+    pub fn press_whole(&self, d: Stateful<Div>, row: Option<Row>) -> Stateful<Div> {
+        let me = look::Owner::of(&self.native, &self.what(row.clone()).key);
+        let go = self.press(row);
+        look::press_of(d, me).on_click(move |e, window, cx| if me.began(e) { go(e, window, cx) })
     }
     pub fn busy(&self, row: Option<&Row>) -> bool {
         let a = self.acts.borrow();
         match row { Some(r) => a.busy.contains(&row_key(&self.key, r)), None => a.busy.contains(&self.key) }
     }
-    pub fn failed(&self) -> Option<SharedString> { self.acts.borrow().failed.get(&self.key).cloned() }
-    /// The row whose action failed: its key and the words.
-    fn failed_row(&self) -> Option<(String, SharedString)> {
+    pub fn failed(&self) -> Option<SharedString> { self.acts.borrow().said(&self.key) }
+    /// The rows whose action failed, by their place in these, and the words.
+    pub fn failed_rows<'a>(&self, rows: impl Iterator<Item = &'a Row>) -> Vec<(usize, SharedString)> {
         let a = self.acts.borrow();
-        a.failed.iter().find_map(|(k, w)| Some((k.strip_prefix(self.key.as_ref())?.strip_prefix('/')?.to_string(), w.clone())))
+        if a.failed.is_empty() { return vec![]; }
+        rows.enumerate().filter_map(|(i, r)| Some((i, a.said(&row_key(&self.key, r))?))).collect()
     }
 
     /// A cell's component, in `room`.
     pub fn piece(&self, p: &Piece, row: &Row, room: f32) -> AnyElement {
         if !p.show { return div().into_any_element(); }
-        let hand = Hand { node: p.node, key: p.key.clone(), row: Some(row.clone()), ..self.clone() };
+        let hand = Hand { node: p.node, key: p.key.clone(), row: Rc::new(RefCell::new(Some(row.clone()))), ..self.clone() };
         match &p.model {
             Model::Pile { across, gap } => {
                 let d = div().flex().gap(px(*gap as f32)).min_w_0();
-                let d = if *across { d.items_center() } else { d.flex_col() };
-                d.children(p.kids.iter().map(|k| hand.piece(k, row, room))).into_any_element()
+                let d = if *across { d.items_center() } else { d.w_full().flex_col() };
+                // One that is not shown takes no gap either.
+                d.children(p.kids.iter().filter(|k| k.show).map(|k| hand.piece(k, row, room))).into_any_element()
             }
             Model::Sub => match self.subs.borrow().get(&p.key) { Some(l) => Seat { leaf: l.clone(), fit: Fit::Hug(room.max(1.)), base: self.base }.into_any_element(), None => div().into_any_element() },
             m => {
@@ -122,19 +144,36 @@ pub struct Leaf {
     /// The width it is drawn for, and the sizes it measured.
     room: f32,
     memo: Vec<(Fit, f32, Size<Pixels>)>,
+    /// How often it changed: what holds its height measures it again then.
+    pub rev: u64,
+    /// The heights of a table's rows that hold components.
+    heights: table::Heights,
     /// What the person did to it.
     pub table: table::Ui,
     /// An input's draft and its saving.
     pub field: Option<Box<Field>>,
+    /// A player's sound.
+    pub sound: Option<Box<Sound>>,
     /// Where it stands in the window, as last drawn.
     pub at: Rc<Cell<Bounds<Pixels>>>,
+    /// It is to be brought into view once it stands where it will.
+    pub bring: bool,
     open: bool,
     shift: i32,
+    /// The day of a calendar the keys stand at, and the handle it has then
+    /// (a player's bar has it too).
+    day: Option<chrono::NaiveDate>,
+    pub days: FocusHandle,
     heat: Rc<Cell<Option<(usize, usize)>>>,
-    /// A chart as drawn at a width, where the pointer is over it, and where it stands.
+    /// A chart as drawn at a width.
     plot: Option<Rc<Plot>>,
+    /// An svg as drawn at a width: read once while nothing changes.
+    svg: Option<(f32, Option<svg::Drawn>)>,
+    /// Where the pointer is over a chart's drawing, where that stands, and
+    /// what lies over it for the point under the pointer.
     over: Option<(f32, f32)>,
     plot_at: Rc<Cell<Bounds<Pixels>>>,
+    pub tip: Option<Entity<chart::tip::Tip>>,
     tick: Option<(i64, Task<()>)>,
     /// A download just handed over says so for a moment.
     saved: Option<Task<()>>,
@@ -145,21 +184,28 @@ pub struct Leaf {
 fn counted(k: Kind) -> &'static str {
     macro_rules! names { ($($k:ident $n:literal),*) => { match k { $(Kind::$k => concat!("nw:", $n),)* _ => "nw:other" } } }
     names!(Text "text", Heading "heading", Icon "icon", Badge "badge", Alert "alert", Empty "empty", Metric "metric", Kv "kv", Progress "progress", Countdown "countdown", Log "log", Code "code",
-        Image "image", List "list", Checklist "checklist", Timeline "timeline", Table "table", Calendar "calendar", Heatmap "heatmap", Chart "chart", Button "button", Divider "divider", Input "input", Choice "choice", Date "date", Slider "slider", Switch "switch", Stepper "stepper", Rating "rating", Color "color", Graph "graph", Svg "svg", Download "download")
+        Image "image", List "list", Checklist "checklist", Timeline "timeline", Table "table", Calendar "calendar", Heatmap "heatmap", Chart "chart", Button "button", Divider "divider", Input "input", Choice "choice", Date "date", Slider "slider", Switch "switch", Stepper "stepper", Rating "rating", Color "color", Graph "graph", Svg "svg", Download "download", Audio "audio", File "file", Draw "draw")
 }
 
 impl Leaf {
     pub fn new(host: Rc<dyn Host>, kind: Kind, model: Model, env: Env, hand: Hand, seen: bool, cx: &mut Context<Self>) -> Leaf {
-        let field = match &model { Model::Field(m) => Some(Box::new(Field::new(m, cx))), _ => None };
-        Leaf { field, at: Rc::default(), native: hand.native.clone(), host, kind, model, env, hand, room: 0., memo: vec![], table: Default::default(), open: false, shift: 0, heat: Rc::default(), plot: None, over: None, plot_at: Rc::default(), tick: None, saved: None, seen }
+        let files = matches!(kind, Kind::File | Kind::Draw);
+        if files { cx.on_release(|me: &mut Leaf, cx| me.drop_cap(cx)).detach(); }
+        let (at, plot_at) = (Rc::<Cell<Bounds<Pixels>>>::default(), Rc::<Cell<Bounds<Pixels>>>::default());
+        let mut field = match &model { Model::Field(m) => Some(Box::new(Field::new(m, cx))), _ => None };
+        if let (Kind::Draw, Model::Field(m), Some(c)) = (kind, &model, field.as_mut().and_then(|f| f.cap.as_mut())) { c.pad = Some(Pad::new(m, at.clone(), cx)); }
+        let tip = (kind == Kind::Chart).then(|| cx.new(|_| chart::tip::Tip::new(at.clone(), plot_at.clone())));
+        let sound = (kind == Kind::Audio).then(Box::default);
+        Leaf { field, sound, at, bring: false, native: hand.native.clone(), host, kind, model, env, hand, room: 0., memo: vec![], rev: 0, heights: Default::default(), table: Default::default(), open: false, shift: 0, day: None, days: cx.focus_handle().tab_stop(true), heat: Rc::default(), plot: None, svg: None, over: None, plot_at, tip, tick: None, saved: None, seen }
     }
 
     /// What it shows now; the same again draws nothing.
     pub fn set(&mut self, model: Model, env: Env, row: Option<Row>, cx: &mut Context<Self>) {
-        self.hand.row = row;
+        *self.hand.row.borrow_mut() = row;
         if self.model == model && self.env == env { return; }
         // Another month named by the data opens that month.
         if let (Model::Calendar(a), Model::Calendar(b)) = (&self.model, &model) && a != b { self.shift = 0; }
+        if let (Model::Audio(a), Model::Audio(b)) = (&self.model, &model) && a.src != b.src { self.other_sound(); }
         // What an input is told is what its key holds now, not its other words.
         let told = matches!((&self.model, &model), (Model::Field(a), Model::Field(b)) if a.value != b.value);
         self.model = model;
@@ -168,12 +214,13 @@ impl Leaf {
         self.changed(cx);
     }
     /// Its size may be another now.
-    pub fn changed(&mut self, cx: &mut Context<Self>) { self.memo.clear(); self.plot = None; cx.notify(); }
+    pub fn changed(&mut self, cx: &mut Context<Self>) { self.pad_follows(cx); self.memo.clear(); self.rev += 1; self.plot = None; self.svg = None; cx.notify(); }
 
     /// Its size in a place, and the width it is drawn for from then on.
     pub fn size_for(&mut self, fit: Fit, base: f32, window: &mut Window, cx: &mut Context<Self>) -> Size<Pixels> {
         // A failure under a button takes the width there is.
-        let fit = match fit { Fit::Hug(w) if self.hand.failed().is_some() => Fit::Fill(w), f => f };
+        let failed = self.hand.failed().is_some() || self.sound.as_ref().is_some_and(|s| s.failed.is_some());
+        let fit = match fit { Fit::Hug(w) if failed => Fit::Fill(w), f => f };
         let room = match fit { Fit::Fill(w) | Fit::Hug(w) => w.max(1.) };
         self.room = room;
         self.hand.base = base;
@@ -214,33 +261,48 @@ impl Leaf {
                 }).into_any_element()
             }
             Model::Image(p) => { let f = if p.src.is_empty() { None } else { self.host.file(&p.src).image }; p.draw(room, f).into_any_element() }
-            Model::List(l) => { let f = hand.failed_row().and_then(|(k, w)| Some((l.place_of(&k)?, w))); l.draw(compact, &hand, f).into_any_element() }
-            Model::Checklist(l) => { let f = hand.failed_row().and_then(|(k, w)| Some((l.place_of(&k)?, w))); l.draw(compact, &hand, f).into_any_element() }
+            Model::List(l) => l.draw(compact, &hand).into_any_element(),
+            Model::Checklist(l) => l.draw(compact, &hand).into_any_element(),
             Model::Timeline(t) => t.draw(ground).into_any_element(),
             Model::Table(t) => {
-                let failed = hand.failed_row().map(|(_, w)| w);
                 let me = cx.weak_entity();
                 let sort = move |by: &str, _: &mut Window, cx: &mut App| { me.update(cx, |me, cx| me.sort(by, "toggle", cx)).ok(); };
                 let all = cx.listener(|me, _: &ClickEvent, _, cx| { me.table.all = true; me.changed(cx); });
-                t.draw(&self.table.clone(), room, compact, &hand, failed, sort, all, window, cx).into_any_element()
+                t.draw(&self.table.clone(), room, compact, &hand, &self.heights, sort, all, window, cx).into_any_element()
             }
             Model::Calendar(c) => {
                 let me = cx.weak_entity();
                 let turn = move |by: i32, _: &mut Window, cx: &mut App| { me.update(cx, |me, cx| { me.shift += by; me.changed(cx); }).ok(); };
                 let (native, bind) = (self.native.clone(), c.bind.clone());
-                c.draw(room, compact, self.shift, turn, move |d, _, cx| {
-                    let (native, bind) = (native.clone(), bind.clone());
-                    cx.defer(move |cx| { native.update(cx, |n, cx| if let Some(b) = &bind { n.set_key(b, iso(d).into(), Box::new(|_, _| {}), cx) }).ok(); });
-                }).into_any_element()
+                let at = c.at(self.shift, self.day);
+                let (me, keys) = (cx.weak_entity(), self.days.clone());
+                let grid = c.draw(room, compact, self.shift, at, &self.days, turn, move |d, window, cx| {
+                    let (native, bind, me) = (native.clone(), bind.clone(), me.clone());
+                    keys.focus(window, cx);
+                    cx.defer(move |cx| {
+                        me.update(cx, |me, cx| if me.day != Some(d) { me.day = Some(d); me.changed(cx); }).ok();
+                        native.update(cx, |n, cx| if let Some(b) = bind { let told = crate::runtime::noted(&b); n.set_key(&b, iso(d).into(), told, cx) }).ok();
+                    });
+                });
+                if c.bind.is_none() { return grid.into_any_element(); }
+                grid.on_key_down(cx.listener(move |me, e: &KeyDownEvent, window, cx| {
+                    let Model::Calendar(c) = &me.model else { return };
+                    if e.keystroke.modifiers.modified() || !me.days.is_focused(window) { return; }
+                    let Some((day, shift)) = c.go(c.at(me.shift, me.day), &e.keystroke.key) else { return };
+                    cx.stop_propagation();
+                    (me.day, me.shift) = (Some(day), shift);
+                    me.changed(cx);
+                })).into_any_element()
             }
             Model::Field(m) => { self.settle_field(window, cx); self.draw_field(&m, room, window, cx) }
             Model::Chart(c) => self.draw_chart(&c, room, ground, cx),
-            Model::Graph(g) => {
-                let failed = hand.failed_row().map(|(_, w)| look::alert(Tone::Bad, w, None).mt(T::S_2));
-                g.draw(&hand, window).children(failed).into_any_element()
+            Model::Graph(g) => g.draw(&hand, window).into_any_element(),
+            Model::Svg(v) => {
+                if self.svg.as_ref().is_none_or(|s| s.0 != room) { self.svg = Some((room, v.work_out(room))); }
+                svg::Svg::draw(&self.svg.as_ref().expect("just worked out").1)
             }
-            Model::Svg(v) => v.draw(room),
             Model::Download(d) => { let size = d.file.as_ref().and_then(|f| self.host.file(f).size); d.draw(&hand, size, self.saved.is_some()).into_any_element() }
+            Model::Audio(a) => self.draw_audio(&a, window, cx),
             Model::Heatmap(h) => h.draw(room, compact, &self.heat).into_any_element(),
             m => {
                 let failed = hand.failed().map(|w| look::alert(Tone::Bad, w, None).mt(T::S_2).w_full());
@@ -251,23 +313,41 @@ impl Leaf {
         }
     }
 
-    /// A chart: its legend, the drawing kept while nothing changes, and what
-    /// is under the pointer over it.
+    /// The pointer is here over the chart's drawing (None: nowhere): what it
+    /// hits there is said over it.
+    fn point(&mut self, p: Option<(f32, f32)>, cx: &mut Context<Self>) {
+        self.over = p;
+        let hit = p.and_then(|(x, y)| self.plot.as_ref()?.pick(x, y));
+        if let Some(t) = &self.tip { t.update(cx, |t, cx| t.set(hit, p.unwrap_or_default(), cx)); }
+    }
+
+    /// A chart: its legend, and the drawing kept while nothing changes. What
+    /// is under the pointer is `Tip`'s, over it (`Seat`).
     fn draw_chart(&mut self, c: &Rc<Chart>, room: f32, ground: Hsla, cx: &mut Context<Self>) -> AnyElement {
         let w = room.floor();
         let col = div().w_full().flex().flex_col().gap(T::S_2);
-        if c.is_empty() { return col.child(div().w_full().h(px(c.high(w))).flex().items_center().justify_center().child(look::none(c.empty.clone()))).into_any_element(); }
-        let plot = match &self.plot { Some(p) if p.w == w => p.clone(), _ => { let p = Rc::new(c.plot(w, ground)); self.plot = Some(p.clone()); p } };
-        let hit = self.over.and_then(|(x, y)| Some((plot.pick(x, y)?, (x, y))));
+        if c.is_empty() {
+            if self.over.is_some() { let me = cx.weak_entity(); cx.defer(move |cx| { me.update(cx, |me, cx| me.point(None, cx)).ok(); }); }
+            return col.child(div().w_full().h(px(c.high(w))).flex().items_center().justify_center().child(look::none(c.empty.clone()))).into_any_element();
+        }
+        let plot = match &self.plot {
+            Some(p) if p.w == w => p.clone(),
+            _ => {
+                let p = Rc::new(c.plot(w, ground));
+                self.plot = Some(p.clone());
+                // Another drawing under a resting pointer: what it hits now.
+                if self.over.is_some() { let me = cx.weak_entity(); cx.defer(move |cx| { me.update(cx, |me, cx| me.point(me.over, cx)).ok(); }); }
+                p
+            }
+        };
         let at = self.plot_at.clone();
         let drawn = div().id("plot").relative().w(px(w)).h(px(plot.h)).child(chart::plot::lines(&plot, at))
             .on_mouse_move(cx.listener(|me, e: &MouseMoveEvent, _, cx| {
                 let b = me.plot_at.get();
                 let p = (f32::from(e.position.x - b.left()), f32::from(e.position.y - b.top()));
-                if me.over != Some(p) { me.over = Some(p); cx.notify(); }
+                if me.over != Some(p) { me.point(Some(p), cx); }
             }))
-            .on_hover(cx.listener(|me, on: &bool, _, cx| if !on && me.over.take().is_some() { cx.notify(); }))
-            .when_some(hit, |d, (h, p)| d.child(crate::draw::drawing(Rc::new(h.marks.clone()), w, plot.h).absolute().top_0().left_0()).child(chart::tip::tip(&h, p)));
+            .on_hover(cx.listener(|me, on: &bool, _, cx| if !on { me.point(None, cx); }));
         let legend = chart::legend::legend(c.entries());
         if c.legend == "bottom" { col.child(drawn).children(legend) } else { col.children(legend).child(drawn) }.into_any_element()
     }
@@ -295,10 +375,27 @@ impl Leaf {
         self.changed(cx);
     }
 
+    pub(crate) fn host(&self) -> Rc<dyn Host> { self.host.clone() }
+    /// What lies over it, a view of its own: a chart's tip, a stroke under the pen.
+    fn over(&self) -> Option<AnyView> {
+        self.tip.clone().map(AnyView::from).or_else(|| Some(self.field.as_ref()?.cap.as_ref()?.pad.as_ref()?.live()))
+    }
+    /// The width it is drawn for.
+    pub(crate) fn room(&self) -> f32 { self.room }
+
+    /// It stands at `b` now: the host brings that into view.
+    fn brought(&mut self, at: Bounds<Pixels>, cx: &mut Context<Self>) {
+        self.bring = false;
+        let host = self.host.clone();
+        cx.defer(move |cx| host.act(crate::host::Action { what: crate::host::Do::Focus { at }, press: true, done: Box::new(|_, _| {}) }, cx));
+    }
+
     pub fn set_seen(&mut self, on: bool, cx: &mut Context<Self>) {
         if self.seen == on { return; }
         self.seen = on;
         if matches!(self.model, Model::Countdown(_)) { self.tick = None; cx.notify(); }
+        // A player's place is asked again once it is drawn (`in_view`).
+        if on && self.sound.is_some() { cx.notify(); }
     }
 
     /// A countdown's own second (or minute), while it runs and is seen.
@@ -332,11 +429,17 @@ impl Element for Seat {
     fn source_location(&self) -> Option<&'static std::panic::Location<'static>> { None }
     fn request_layout(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, window: &mut Window, cx: &mut App) -> (LayoutId, AnyElement) {
         let s = self.leaf.update(cx, |l, cx| l.size_for(self.fit, self.base, window, cx));
-        let mut e = AnyView::from(self.leaf.clone()).cached(StyleRefinement::default().w(s.width).h(s.height).flex_none()).into_any_element();
+        let part = AnyView::from(self.leaf.clone()).cached(StyleRefinement::default().w(s.width).h(s.height).flex_none());
+        let mut e = match self.leaf.read(cx).over() {
+            Some(over) => div().relative().w(s.width).h(s.height).flex_none().child(part).child(over.cached(StyleRefinement::default().absolute().top_0().left_0().w(s.width).h(s.height))).into_any_element(),
+            None => part.into_any_element(),
+        };
         (e.request_layout(window, cx), e)
     }
     fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, b: Bounds<Pixels>, e: &mut AnyElement, window: &mut Window, cx: &mut App) {
         self.leaf.read(cx).at.set(b);
+        if self.leaf.read(cx).bring { self.leaf.update(cx, |l, cx| l.brought(b, cx)); }
+        if self.leaf.read(cx).sound.is_some() && b.intersects(&window.content_mask().bounds) { self.leaf.update(cx, |l, cx| l.in_view(cx)); }
         e.prepaint(window, cx);
     }
     fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, _: Bounds<Pixels>, e: &mut AnyElement, _: &mut (), window: &mut Window, cx: &mut App) { e.paint(window, cx); }

@@ -10,11 +10,15 @@
 //! - `common`: devices, cache folders, cursor kinds;
 //! - `gpu`: the GPU path (CRUNDI_BROWSER_GPU): its modes, the app's GPU,
 //!   slots and their checks, and reading CEF's shared texture back
-//!   (Windows, macOS).
+//!   (Windows, macOS);
+//! - `mach` (macOS): how a slot's surface crosses, a mach port sent to the
+//!   app's bootstrap service.
 
 pub mod common;
 pub mod gpu;
 pub mod halves;
 pub mod ipc;
+#[cfg(target_os = "macos")]
+pub mod mach;
 pub mod proc;
 pub mod shm;

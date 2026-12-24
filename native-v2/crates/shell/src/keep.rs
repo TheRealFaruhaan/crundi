@@ -13,7 +13,7 @@
 
 use crundi_core::keep::{self, Busy, Entry};
 use gpui::*;
-use std::{cell::RefCell, collections::HashMap, rc::{Rc, Weak}, time::Instant};
+use std::{cell::RefCell, collections::{HashMap, HashSet}, rc::{Rc, Weak}, time::Instant};
 
 type Hook = Rc<dyn Fn(&str, &mut App) -> bool>;
 
@@ -24,6 +24,9 @@ struct Keeper {
     hooks: Vec<Hook>,
     /// The one timer, and the moment it is for.
     timer: Option<(Instant, Task<()>)>,
+    /// What the state says runs in each kept project, and the projects with an unsaved edit (Working).
+    ran: HashMap<String, Busy>,
+    unsaved: HashSet<String>,
 }
 impl Global for Keeper {}
 
@@ -59,20 +62,53 @@ pub fn set_open(cx: &mut App, open: Vec<String>) {
         }
     }
     if let Some(l) = cx.try_global::<crate::StoresHandle>().and_then(|h| h.0.session.read(cx).live()) { l.set_open(open); }
+    // A project just added: what runs in it, from the last state.
+    if let Some(st) = crate::try_stores(cx) { from_state(&st, cx); }
     replan(cx);
 }
 
 /// What runs in a kept project now. Falling idle while not open starts its
 /// time then. A project not kept is not added (one never opened costs nothing).
 pub fn set_busy(cx: &mut App, project: &str, busy: Busy) {
+    if mark(cx, project, busy, Instant::now()) { replan(cx); }
+}
+
+fn mark(cx: &mut App, project: &str, busy: Busy, now: Instant) -> bool {
+    let k = cx.default_global::<Keeper>();
+    match k.entries.iter_mut().find(|e| e.project == project) {
+        Some(e) if e.busy != busy => { if busy == Busy::Idle && !e.open { e.left_at = now; } e.busy = busy; true }
+        _ => false,
+    }
+}
+
+/// The event stream's state changed: what runs in each kept project, from
+/// it (the state has every project's), with an unsaved edit as Working.
+/// The plan is worked out again only when that changed something.
+pub fn from_state(stores: &crate::Stores, cx: &mut App) {
+    let projects: Vec<String> = cx.default_global::<Keeper>().entries.iter().map(|e| e.project.clone()).collect();
+    let p = stores.projects.read(cx);
+    let ran: HashMap<String, Busy> = projects.iter().map(|a| (a.clone(), keep::busy(a, &p.terminals, p.services(), p.factory_runs()))).collect();
+    cx.default_global::<Keeper>().ran = ran;
+    refresh(cx);
+}
+
+/// A project has an edit not saved (Files): it counts as Working until saved
+/// or dropped, so it is never let go with it.
+pub fn set_unsaved(cx: &mut App, project: &str, on: bool) {
+    let k = cx.default_global::<Keeper>();
+    let changed = if on { k.unsaved.insert(project.to_string()) } else { k.unsaved.remove(project) };
+    if changed { refresh(cx); }
+}
+
+fn refresh(cx: &mut App) {
     let now = Instant::now();
-    let changed = {
-        let k = cx.default_global::<Keeper>();
-        match k.entries.iter_mut().find(|e| e.project == project) {
-            Some(e) if e.busy != busy => { if busy == Busy::Idle && !e.open { e.left_at = now; } e.busy = busy; true }
-            _ => false,
-        }
-    };
+    let k = cx.default_global::<Keeper>();
+    let want: Vec<(String, Busy)> = k.entries.iter().map(|e| {
+        let b = if k.unsaved.contains(&e.project) { Busy::Working } else { k.ran.get(&e.project).copied().unwrap_or_default() };
+        (e.project.clone(), b)
+    }).collect();
+    let mut changed = false;
+    for (p, b) in want { changed |= mark(cx, &p, b, now); }
     if changed { replan(cx); }
 }
 
@@ -98,7 +134,7 @@ pub(crate) fn replan_at(cx: &mut App, now: Instant) {
 
 /// Let a project go: every area drops what it holds of it.
 pub fn release(cx: &mut App, project: &str) {
-    cx.default_global::<Keeper>().entries.retain(|e| e.project != project);
+    { let k = cx.default_global::<Keeper>(); k.entries.retain(|e| e.project != project); k.ran.remove(project); }
     let hooks = std::mem::take(&mut cx.default_global::<Keeper>().hooks);
     let alive: Vec<Hook> = hooks.into_iter().filter(|h| h(project, cx)).collect();
     let k = cx.default_global::<Keeper>();
@@ -113,12 +149,16 @@ pub fn release_all(cx: &mut App) {
     for p in all { release(cx, &p); }
     let k = cx.default_global::<Keeper>();
     k.entries.clear();
+    k.ran.clear();
+    k.unsaved.clear();
     k.timer = None;
 }
 
 /// A panel's last answer, by project: taken back when its project is
 /// opened again, emptied when the project is let go.
 pub struct Kept<T: 'static> { by: Rc<RefCell<HashMap<String, T>>> }
+
+impl<T: 'static> Clone for Kept<T> { fn clone(&self) -> Self { Kept { by: self.by.clone() } } }
 
 impl<T: 'static> Kept<T> {
     pub fn new(cx: &mut App) -> Self {

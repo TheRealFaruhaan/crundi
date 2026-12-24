@@ -321,7 +321,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             val reply = result.getOrNull()
             when {
                 reply != null && (reply.status == 401 || reply.status == 403) -> pairAgain("This phone is no longer paired with ${s.host}. Pair it again to use bubbles and notifications.")
-                sessions == null -> Toast.makeText(this, "Could not reach ${s.host}. Check the connection and try again.", Toast.LENGTH_LONG).show()
+                sessions == null -> Toast.makeText(this, mv.obitech.crundi.api.ErrorWords.OFFLINE, Toast.LENGTH_LONG).show()
                 else -> Toast.makeText(this, "That chat is no longer open on the server.", Toast.LENGTH_LONG).show()
             }
         }

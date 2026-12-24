@@ -40,6 +40,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,6 +80,7 @@ import mv.obitech.crundi.api.model.Option
 import mv.obitech.crundi.api.model.Position
 import mv.obitech.crundi.api.model.SkillBrief
 import mv.obitech.crundi.api.model.ViewRow
+import mv.obitech.crundi.api.ErrorWords
 import mv.obitech.crundi.api.errorText
 import mv.obitech.crundi.ui.ds.DsAlertLine
 import mv.obitech.crundi.ui.ds.DsAlertTone
@@ -267,10 +269,13 @@ class FactoryEditorState(
     /** What is not saved is let go of (Leave without saving, a deleted factory). */
     fun drop() { savedRev = rev }
 
+    /** What cannot go on without the last changes (Start, Export, Duplicate), and why they are not saved; [did]: "Not started". */
+    fun notWithout(did: String) = did + if (save == SaveState.Conflict) ": this factory was changed elsewhere. Reload shows the other version." else ": your last changes are not saved."
+
     /** The question before leaving with something unsaved (the web's and the PC client's words). */
     fun leaveQuestion(): DsAskSpec {
         val it = factory.name.let { n -> if (n.isEmpty()) "this factory" else "“$n”" }
-        val why = saveError?.trim().orEmpty().ifEmpty { "The server could not be reached" }
+        val why = saveError?.trim().orEmpty().ifEmpty { ErrorWords.OFFLINE }
         return DsAskSpec(
             "Leave without saving?",
             if (save == SaveState.Conflict) it.replaceFirstChar { c -> c.uppercaseChar() } + " was changed elsewhere, so your last changes are not saved. Stay to look at them; Reload then shows the other version."
@@ -446,7 +451,8 @@ fun FactoryEditRoute(id: String, focus: String = "") {
     var load by remember { mutableStateOf<Load<FactoryEditorState>>(Load.Loading) }
     var runs by remember { mutableStateOf<List<FactoryRun>>(emptyList()) }
     val lock = remember { Mutex() }
-    var leaving by remember { mutableStateOf(false) }
+    /** Where to go once what is not saved has been; null: nowhere. */
+    var wanted by remember { mutableStateOf<(() -> Unit)?>(null) }
     /** Where to go once "Leave without saving?" is answered; null: not asked. */
     var asking by remember { mutableStateOf<(() -> Unit)?>(null) }
     var deleting by remember { mutableStateOf(false) }
@@ -499,17 +505,26 @@ fun FactoryEditRoute(id: String, focus: String = "") {
         onDispose { if (st.dirty && st.save != SaveState.Conflict) PlanningScope.launch(kotlinx.coroutines.Dispatchers.Main.immediate) { saveNow(st) } }
     }
 
-    /** Out of the editor to [to], once everything is saved; when it cannot be, asked first, with why. */
+    /** Out of the editor to [to], once everything is saved; when it cannot be, asked first, with why. The last place asked for is where it goes. */
     fun leave(to: () -> Unit) {
         val s = st
         if (s == null || !s.dirty) { to(); return }
-        if (leaving) return
-        leaving = true
-        scope.launch {
+        if (asking != null) { asking = to; return }
+        val first = wanted == null
+        wanted = to
+        if (first) scope.launch {
             val ok = settle(s)
-            leaving = false
-            if (ok) to() else asking = to
+            val go = wanted ?: to
+            wanted = null
+            if (ok) go() else asking = go
         }
+    }
+    // Whatever opens something else in the editor's place, wherever it was pressed, asks the same.
+    val leaveNow by rememberUpdatedState<(() -> Unit) -> Unit> { go -> leave(go) }
+    DisposableEffect(nav) {
+        val gate: (() -> Unit) -> Unit = { go -> leaveNow(go) }
+        nav.gate = gate
+        onDispose { if (nav.gate === gate) nav.gate = null }
     }
     fun back() = leave { nav.back() }
     BackHandler {
@@ -520,18 +535,19 @@ fun FactoryEditRoute(id: String, focus: String = "") {
             else -> back()
         }
     }
+    /** What the server starts, copies or gives out is what it has: [act] goes on once it has this, else says why not ("Not started: …"). */
+    fun onceSaved(did: String, could: String, act: suspend () -> Unit) {
+        scope.launch {
+            if (st != null && !settle(st)) { st.toast = st.notWithout(did); return@launch }
+            try { act() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { st?.toast = "$could: " + errorText(e) }
+        }
+    }
     val actions = EditorActions(
         runs = runs,
-        // A run starts from what the server has: not before it has this.
-        onStart = {
-            scope.launch {
-                if (st == null || settle(st)) nav.to(FactoryRoutes.start(id))
-                else st.toast = if (st.save == SaveState.Conflict) "Not started: this factory was changed elsewhere. Reload shows the other version." else "Not started: your last changes are not saved."
-            }
-        },
+        onStart = { onceSaved("Not started", "Could not start it") { nav.to(FactoryRoutes.start(id)) } },
         onOpenRun = { r -> leave { nav.to(FactoryRoutes.run(r)) } },
-        onDuplicate = { leave { scope.launch { runCatching { api.factories.duplicate(id) }.onSuccess { nav.to(FactoryRoutes.edit(it.factory.id)) }.onFailure { e -> st?.toast = (e as? ApiException)?.let(::errorText) ?: "It could not be copied" } } } },
-        onExport = { scope.launch { runCatching { api.factories.export(id) }.onSuccess { FactoryFiles.share(ctx, FactoryFiles.fileName(st?.factory?.name.orEmpty()), FactoryFiles.text(it)) }.onFailure { e -> st?.toast = (e as? ApiException)?.let(::errorText) ?: "It could not be exported" } } },
+        onDuplicate = { onceSaved("Not copied", "Could not copy it") { val copy = api.factories.duplicate(id); nav.to(FactoryRoutes.edit(copy.factory.id)) } },
+        onExport = { onceSaved("Not exported", "Could not export it") { val f = api.factories.export(id); FactoryFiles.share(ctx, FactoryFiles.fileName(st?.factory?.name.orEmpty()), FactoryFiles.text(f)) } },
         onDelete = { deleting = true },
         onSaveNow = { st?.let { s -> s.save = if (s.save == SaveState.Error) SaveState.Dirty else s.save; scope.launch { saveNow(s) } } },
         dryRun = { def, state, log, action -> api.factories.dryRun(def, state, log, action) },
@@ -548,7 +564,7 @@ fun FactoryEditRoute(id: String, focus: String = "") {
     if (deleting) DsDialog({ deleting = false }, "Delete “${st?.factory?.name.orEmpty().ifEmpty { "Untitled factory" }}”?", description = "Runs that already started keep their own copy") {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(DsDimens.S2, Alignment.End)) {
             DsButton("Cancel", { deleting = false }, variant = DsButtonVariant.Ghost)
-            DsButton("Delete", { deleting = false; scope.launch { runCatching { api.factories.delete(id) }.onSuccess { st?.drop(); nav.back() }.onFailure { e -> st?.toast = (e as? ApiException)?.let(::errorText) ?: "It could not be deleted" } } }, variant = DsButtonVariant.Danger)
+            DsButton("Delete", { deleting = false; scope.launch { runCatching { api.factories.delete(id) }.onSuccess { st?.drop(); nav.back() }.onFailure { e -> st?.toast = "Could not delete it: " + errorText(e) } } }, variant = DsButtonVariant.Danger)
         }
     }
 }

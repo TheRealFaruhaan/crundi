@@ -12,7 +12,7 @@ import mv.obitech.crundi.api.ApiException
 object UploadWords {
     /** Words of a connection that never got there or was lost (the web's NO_CONNECTION). */
     private val NO_CONNECTION = Regex(
-        "failed to fetch|networkerror|network error|network request failed|load failed|err_internet_disconnected|err_network|offline|timed out|timeout",
+        "server cannot be reached|failed to fetch|networkerror|network error|network request failed|load failed|err_internet_disconnected|err_network|offline|timed out|timeout",
         RegexOption.IGNORE_CASE,
     )
     private val HEAD = Regex("^\\s*(?:could not upload[^:]*:|upload failed:?|error:)\\s*", RegexOption.IGNORE_CASE)

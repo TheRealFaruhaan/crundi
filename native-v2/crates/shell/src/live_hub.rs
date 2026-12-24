@@ -44,7 +44,7 @@ fn route(stores: &Stores, batch: Vec<Event>, cx: &mut App) {
             _ => {}
         }
     }
-    if let Some(v) = state { stores.projects.update(cx, |p, cx| p.apply_state(v, cx)); }
+    if let Some(v) = state { stores.projects.update(cx, |p, cx| p.apply_state(v, cx)); crate::keep::from_state(stores, cx); }
     for a in registry::list(cx) {
         if let Some(f) = &a.on_batch { f(stores, &batch, cx); }
     }

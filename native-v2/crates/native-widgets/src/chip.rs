@@ -25,7 +25,7 @@ pub struct ChipFace {
     host: Rc<dyn Host>,
     view: View,
     world: World,
-    parts: Vec<Model>,
+    pub(crate) parts: Vec<Model>,
     timer: Option<Task<()>>,
     seen: bool,
 }

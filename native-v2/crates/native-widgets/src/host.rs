@@ -19,7 +19,10 @@ pub struct Doc {
     /// The linted view (a component) and the chip's face (an array).
     pub view: Value,
     pub chip_view: Value,
-    /// The names of its sources.
+    /// What it does by itself when its data turns so: `[{ if, do }]` (`when.rs`).
+    pub when: Value,
+    /// The names of its sources, where they are declared: what a view reads
+    /// besides is found in it.
     pub sources: Vec<String>,
     /// The starting values of the copy's own keys, and the store's defaults.
     pub state: Value,
@@ -45,11 +48,38 @@ impl Doc {
             icon: m.get("icon").and_then(Value::as_str).map(str::to_string),
             view: m.get("view").cloned().unwrap_or(Value::Null),
             chip_view: m.get("chip").and_then(|c| c.get("view")).cloned().unwrap_or(Value::Null),
+            when: m.get("when").cloned().unwrap_or(Value::Null),
             sources: m.get("sources").and_then(Value::as_object).map(|o| o.keys().cloned().collect()).unwrap_or_default(),
             state: map("state"),
             store_defaults: map("store"),
             meta: m.get("meta").cloned().unwrap_or(Value::Null),
             compact: text("density") == "compact",
+            now: None,
+            utc: false,
+        }
+    }
+
+    /// The document `/api/widgets/doc` answers with (src/widget-api.js). It
+    /// names no sources, and gives the parts under names of its own. A
+    /// widget that could not be drawn has a null view and says why in
+    /// `error`, which is the caller's to show.
+    pub fn of_answer(widget: impl Into<String>, a: &Value) -> Doc {
+        let w = a.get("widget").unwrap_or(&Value::Null);
+        let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+        let part = |k: &str| a.get(k).cloned().unwrap_or(Value::Null);
+        let map = |k: &str| a.get(k).filter(|v| v.is_object()).cloned().unwrap_or_else(|| Value::Object(Default::default()));
+        Doc {
+            widget: widget.into(),
+            title: text(w, "title"),
+            icon: Some(text(w, "icon")).filter(|i| !i.is_empty()),
+            view: part("view"),
+            chip_view: part("chipView"),
+            when: part("when"),
+            sources: vec![],
+            state: map("state"),
+            store_defaults: map("storeDefaults"),
+            meta: w.clone(),
+            compact: text(a, "density") == "compact",
             now: None,
             utc: false,
         }
@@ -110,7 +140,7 @@ pub struct FileRef {
     pub size: Option<u64>,
 }
 
-/// A file a field gives (written by the captures).
+/// A file a field gives (`capture/`).
 pub struct Upload {
     pub name: String,
     pub mime: String,
@@ -119,8 +149,53 @@ pub struct Upload {
     pub progress: Box<dyn Fn(f32, &mut App)>,
     pub done: Done,
 }
+/// Files to choose: one or several, with these endings ("pdf"; none: any).
+/// `done` hears which, none when the person left it.
+pub struct Pick {
+    pub many: bool,
+    pub endings: Vec<String>,
+    pub done: Box<dyn FnOnce(Vec<std::path::PathBuf>, &mut App)>,
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct UploadId(pub u64);
+
+/// What a player plays.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Track {
+    /// A file of the widget, its uploads or its project (`/api/widgets/file`).
+    File(String),
+    /// An https address, fetched without our sign-in.
+    Web(String),
+}
+/// A sound to play for an `audio`: `told` hears how it goes, from any moment
+/// after `play` is called.
+pub struct Play {
+    pub track: Track,
+    /// It begins again at its end, and never ends.
+    pub looped: bool,
+    pub told: Rc<dyn Fn(Played, &mut App)>,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub enum Played {
+    /// How long it is, in seconds, once that is known (never, for a stream).
+    Length(f64),
+    /// It was paused by something else: another sound of the widget.
+    Paused,
+    /// It played to its end, and stands there.
+    Ended,
+    /// Why it cannot play ("": it could not be fetched). It is let go then.
+    Failed(String),
+}
+/// A sound that plays or is paused. Let go, it stops, and tells nothing more.
+pub trait Player {
+    fn play(&self, cx: &mut App);
+    fn pause(&self, cx: &mut App);
+    /// To this second; `at` says so from then on.
+    fn seek(&self, seconds: f64, cx: &mut App);
+    /// Where it stands, in seconds. Asked four times a second while it plays
+    /// and is on the screen: it answers from what it knows.
+    fn at(&self) -> f64;
+}
 
 /// A widget, as Operations hands it over: one per widget, not per copy.
 pub trait Host: 'static {
@@ -129,9 +204,26 @@ pub trait Host: 'static {
     /// "store" is everything saved ({ key: value }), and "error.<source>" the
     /// words of a source that failed.
     fn data(&self, source: &str) -> Option<Rc<Value>>;
+    /// A source's revision, already the new one when its copies are told of
+    /// a value: by it one change is known in every copy (`when.rs`). None:
+    /// it has none.
+    fn rev(&self, _source: &str) -> Option<u64> { None }
+    /// Whether the copies have been told the widget's first values. One that
+    /// is drawn before they are here answers false until then: what comes
+    /// meanwhile makes no sound.
+    fn loaded(&self) -> bool { true }
     /// Save a key. The copies are told with `store_changed`.
     fn store_set(&self, key: &str, v: Value, done: Done, cx: &mut App);
     fn act(&self, a: Action, cx: &mut App);
     fn file(&self, path: &str) -> FileRef;
+    /// Keep a file: `done` with what the server says of it (`{ ref, name,
+    /// size, mime, at }`, or that in `file`), or why not.
     fn upload(&self, f: Upload, cx: &mut App) -> UploadId;
+    /// It is not wanted any more: neither `progress` nor `done` is told then.
+    fn stop_upload(&self, id: UploadId, cx: &mut App);
+    /// Let the person choose files of theirs, in the system's own dialog.
+    fn pick(&self, p: Pick, cx: &mut App);
+    /// Play this at once. One sound a widget at a time: it pauses the one
+    /// before (which is told), as a `Do::Sound` does.
+    fn play(&self, p: Play, cx: &mut App) -> Rc<dyn Player>;
 }

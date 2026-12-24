@@ -17,6 +17,20 @@ pub fn track() -> Div {
     div().flex().flex_none().items_center().p(T::S_05).gap(T::S_05).rounded(T::R_CTL).bg(T::bg0()).border_1().border_color(T::line())
 }
 
+/// A segmented control of checkboxes (the usage history's Window, `.uc-toggle`):
+/// each item on or off by itself (`on[i]`), `flip(i)` when one is pressed;
+/// every item is a tab stop, ← → move the focus, Enter or Space flips it.
+pub fn toggles(id: &'static str, labels: &[&'static str], on: &[bool], flip: impl Fn(&usize, &mut Window, &mut App) + 'static) -> Div {
+    let flip: Rc<dyn Fn(&usize, &mut Window, &mut App)> = Rc::new(flip);
+    let n = labels.len();
+    let mut d = track();
+    for (i, l) in labels.iter().copied().enumerate() {
+        let lit = on.get(i).copied().unwrap_or(false);
+        d = d.child(keys(item((id, i), lit, flip.clone(), i, n).child(l), id, i, n, true, flip.clone()));
+    }
+    d
+}
+
 /// The item's look alone (no click).
 pub fn look(d: Stateful<Div>, on: bool) -> Stateful<Div> {
     d.flex().flex_none().items_center().justify_center().gap(T::S_1).h(T::H_PILL).px(T::SP_10).rounded(T::R_ITEM)

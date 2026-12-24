@@ -85,11 +85,11 @@ class OkHttpTransport(
 
     /** Send with the current token; on a 401 renew once and send again. */
     private suspend fun authed(req: ApiRequest, progress: Progress?, client: OkHttpClient): Response {
-        val first = withContext(Dispatchers.IO) { credentials.token() ?: credentials.renew(null) }
+        val first = withContext(Dispatchers.IO) { reaching { credentials.token() ?: credentials.renew(null) } }
         val r = client.newCall(build(req, first, progress)).await()
         if (r.code != 401) return r
         r.close()
-        val fresh = withContext(Dispatchers.IO) { credentials.renew(first) }
+        val fresh = withContext(Dispatchers.IO) { reaching { credentials.renew(first) } }
         return client.newCall(build(req, fresh, progress)).await()
     }
 
@@ -99,8 +99,10 @@ class OkHttpTransport(
             val type = r.header("Content-Type").orEmpty()
             val headers = r.headers.toMultimap().mapValues { it.value.firstOrNull().orEmpty() }
             return withContext(Dispatchers.IO) {
-                if (type.startsWith("application/json") || type.startsWith("text/")) ApiResponse(r.code, r.body?.string().orEmpty(), headers)
-                else ApiResponse(r.code, "", headers, r.body?.bytes())
+                reaching {
+                    if (type.startsWith("application/json") || type.startsWith("text/")) ApiResponse(r.code, r.body?.string().orEmpty(), headers)
+                    else ApiResponse(r.code, "", headers, r.body?.bytes())
+                }
             }
         }
     }
@@ -109,7 +111,7 @@ class OkHttpTransport(
         val r = authed(request, null, slowHttp)
         r.use {
             if (!r.isSuccessful) {
-                val text = withContext(Dispatchers.IO) { r.body?.string().orEmpty() }
+                val text = withContext(Dispatchers.IO) { reaching { r.body?.string().orEmpty() } }
                 throw httpError(r.code, text)
             }
             val body = r.body ?: throw ApiException(r.code, "The server sent nothing")
@@ -121,7 +123,8 @@ class OkHttpTransport(
                     var done = 0L
                     while (true) {
                         currentCoroutineContext().ensureActive()
-                        val n = ins.read(buf)
+                        // Only the reading: a full disk is the sink's own failure.
+                        val n = reaching { ins.read(buf) }
                         if (n < 0) break
                         sink.write(buf, 0, n)
                         done += n
@@ -173,7 +176,7 @@ class OkHttpTransport(
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(1000, null) }
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = listener.onClosed(0, reason)
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) =
-                listener.onClosed(response?.code ?: 0, t.message ?: "connection lost")
+                listener.onClosed(response?.code ?: 0, OkHttpTransport.defaultMessage(0))
         })
         return object : SocketConnection {
             override fun send(text: String) = ws.send(text)
@@ -198,7 +201,7 @@ class OkHttpTransport(
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 // A refused sign-in: renew it, so the next try goes in with a good one.
                 if (response?.code == 401) runCatching { credentials.renew(token) }
-                listener.onClosed(response?.code ?: 0, t.message ?: "connection lost")
+                listener.onClosed(response?.code ?: 0, OkHttpTransport.defaultMessage(0))
             }
         })
         return object : DataSocket {
@@ -237,7 +240,7 @@ class OkHttpTransport(
         }
 
         internal fun defaultMessage(status: Int, text: String = ""): String = when (status) {
-            0 -> "Could not reach the server. Check the connection and try again."
+            0 -> ErrorWords.OFFLINE
             401 -> "This phone's sign-in has ended. Pair it again."
             403 -> "The server would not do that for this phone."
             404 -> text.trim().takeIf { it.isNotEmpty() && it.length < 120 } ?: "Not found."
@@ -281,6 +284,9 @@ class SseParser {
         return null
     }
 }
+
+/** [read] from the server, a connection that is not there or was lost told as [ApiException] status 0, in words that can be shown. */
+private inline fun <T> reaching(read: () -> T): T = try { read() } catch (e: IOException) { throw ApiException(0, OkHttpTransport.defaultMessage(0)) }
 
 private suspend fun Call.await(): Response = suspendCancellableCoroutine { cont ->
     cont.invokeOnCancellation { runCatching { cancel() } }

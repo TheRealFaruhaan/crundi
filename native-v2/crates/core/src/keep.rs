@@ -15,6 +15,7 @@
 //! 4. Never more than [KEPT_MOST] besides the open ones: over it, the last of
 //!    that order goes.
 
+use serde_json::Value;
 use std::time::{Duration, Instant};
 
 /// What a project has running, ordered: the last is kept first.
@@ -85,9 +86,26 @@ pub fn plan(entries: &[Entry], now: Instant) -> Plan {
     Plan { let_go, next }
 }
 
+/// What runs in project `alias` (any case), from the event stream's state, which has every project's:
+/// a chat working, waiting or asking (`terminals[].agentState`) or a factory run (the state lists only
+/// active runs) is Working; a running terminal that is not a chat is Terminal; a running service is
+/// Service. An idle chat is not running: its project's time starts when it falls idle.
+pub fn busy(alias: &str, terminals: &[Value], services: &[Value], factory_runs: &[Value]) -> Busy {
+    let k = alias.to_lowercase();
+    let s = |v: &Value, f: &str| v.get(f).and_then(|x| x.as_str()).unwrap_or("").to_string();
+    let mine = |v: &&Value, f: &str| s(v, f).to_lowercase() == k;
+    let running: Vec<&Value> = terminals.iter().filter(|t| mine(t, "project") && s(t, "status") == "running" && s(t, "kind") != "parked").collect();
+    if factory_runs.iter().any(|r| mine(&r, "project")) || running.iter().any(|t| matches!(s(t, "agentState").as_str(), "working" | "waiting" | "needs-input")) {
+        return Busy::Working;
+    }
+    if running.iter().any(|t| s(t, "kind") != "ui") { return Busy::Terminal; }
+    if services.iter().any(|v| mine(&v, "alias") && s(v, "status") == "running") { return Busy::Service; }
+    Busy::Idle
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{order, plan, Busy, Entry, Plan, KEPT_IDLE_FOR, KEPT_MOST};
+    use super::{busy, order, plan, Busy, Entry, Plan, KEPT_IDLE_FOR, KEPT_MOST};
     use std::time::{Duration, Instant};
 
     fn e(p: &str, busy: Busy, left: Instant, open: bool) -> Entry { Entry { project: p.into(), busy, left_at: left, open } }
@@ -164,5 +182,25 @@ mod tests {
         assert_eq!(gone, vec!["w0"]);
         // An open one is never an idle one that runs out.
         assert_eq!(plan(&es[..2], t0 + 60 * MIN), Plan::default());
+    }
+
+    #[test]
+    fn what_runs_from_the_state() {
+        use serde_json::json;
+        let t = vec![
+            json!({ "project": "Chat", "kind": "ui", "status": "running", "agentState": "waiting" }),
+            json!({ "project": "idle", "kind": "ui", "status": "running", "agentState": "idle" }),
+            json!({ "project": "term", "kind": "normal", "status": "running" }),
+            json!({ "project": "gone", "kind": "normal", "status": "exited" }),
+            json!({ "project": "parked", "kind": "parked", "status": "running", "agentState": "working" }),
+        ];
+        let svc = vec![json!({ "alias": "svc", "status": "running" }), json!({ "alias": "idle", "status": "stopped" })];
+        let runs = vec![json!({ "project": "fac", "status": "paused" })];
+        let b = |a: &str| busy(a, &t, &svc, &runs);
+        assert_eq!(b("chat"), Busy::Working, "any case, a chat waiting on someone");
+        assert_eq!(b("fac"), Busy::Working, "an active factory run");
+        assert_eq!(b("term"), Busy::Terminal);
+        assert_eq!(b("svc"), Busy::Service);
+        for a in ["idle", "gone", "parked", "none"] { assert_eq!(b(a), Busy::Idle, "{a}"); }
     }
 }

@@ -89,31 +89,55 @@ fn route(cx: &mut App, batch: &[Event]) {
     }
 }
 
-/// The open project's running chats (the event stream's terminals of kind
-/// "ui"; a factory's employees are not panes, its Manager is).
-fn live_chats(stores: &Stores, cx: &App) -> Vec<Value> {
-    let p = stores.projects.read(cx);
-    p.terminals.iter().filter(|t| {
-        let chat = match t.get("kind").and_then(|k| k.as_str()) {
-            Some("ui") => true,
-            Some("parked") => t.get("paneKind").and_then(|k| k.as_str()).unwrap_or("ui") == "ui",
-            _ => false,
-        };
-        chat && t.get("project").and_then(|x| x.as_str()) == Some(p.open.as_str())
-    }).cloned().collect()
+/// A terminal of the event stream that is a chat pane (kind "ui", or parked
+/// from one; a factory's employees are not panes, its Manager is).
+fn is_chat(t: &Value) -> bool {
+    match t.get("kind").and_then(|k| k.as_str()) {
+        Some("ui") => true,
+        Some("parked") => t.get("paneKind").and_then(|k| k.as_str()).unwrap_or("ui") == "ui",
+        _ => false,
+    }
 }
 
-/// Every running chat has a pane; panes of chats that are gone close.
+/// The open project's running chats.
+fn live_chats(stores: &Stores, cx: &App) -> Vec<Value> {
+    let p = stores.projects.read(cx);
+    p.terminals.iter().filter(|t| is_chat(t) && t.get("project").and_then(|x| x.as_str()) == Some(p.open.as_str())).cloned().collect()
+}
+
+/// The running chats of every kept project (redesign-8-2.md 7.2): (chat id, project).
+fn kept_chats(stores: &Stores, cx: &App) -> Vec<(String, String)> {
+    let p = stores.projects.read(cx);
+    let mut kept = crundi_shell::keep::kept(cx);
+    if !p.open.is_empty() && !kept.contains(&p.open) { kept.push(p.open.clone()); }
+    p.terminals.iter().filter(|t| is_chat(t)).filter_map(|t| {
+        let project = t.get("project").and_then(|x| x.as_str())?;
+        let id = t.get("id").and_then(|i| i.as_str())?;
+        kept.iter().any(|k| k == project).then(|| (id.to_string(), project.to_string()))
+    }).collect()
+}
+
+/// Every running chat of the open project has a pane, and panes of chats
+/// that are gone close. Every kept project's chats keep their store, its
+/// stream and its pane's views (a switch back shows them as they were);
+/// only the open project's are shown, the others only follow (7.7.2).
 pub fn sync(stores: &Stores, cx: &mut App) {
-    let Some(w) = wb::workbench(cx) else { return };
-    let ids: Vec<String> = live_chats(stores, cx).iter().filter_map(|c| c.get("id").and_then(|i| i.as_str()).map(String::from)).collect();
-    w.update(cx, |w, cx| {
-        let keep = ids.clone();
-        w.retain(move |k| !k.starts_with("live:") || keep.iter().any(|i| k == format!("live:{i}")), cx);
-        for id in &ids { w.place(&format!("live:{id}"), cx); }
-    });
-    for id in &ids { let _ = store(cx, id); }
-    let gone: Vec<String> = cx.default_global::<Chats>().stores.keys().filter(|k| !ids.contains(k)).cloned().collect();
+    let open = stores.projects.read(cx).open.clone();
+    let all = kept_chats(stores, cx);
+    let ids: Vec<String> = all.iter().filter(|(_, p)| *p == open).map(|(i, _)| i.clone()).collect();
+    if let Some(w) = wb::workbench(cx) {
+        w.update(cx, |w, cx| {
+            let keep = ids.clone();
+            w.retain(move |k| !k.starts_with("live:") || keep.iter().any(|i| k == format!("live:{i}")), cx);
+            for id in &ids { w.place(&format!("live:{id}"), cx); }
+        });
+    }
+    for (id, p) in &all {
+        let s = store(cx, id);
+        let on = *p == open;
+        if s.read(cx).shown() != on { s.update(cx, |s, cx| s.set_shown(on, cx)); }
+    }
+    let gone: Vec<String> = cx.default_global::<Chats>().stores.keys().filter(|k| !all.iter().any(|(i, _)| i == *k)).cloned().collect();
     for id in gone { drop_chat(cx, &id); }
 }
 
@@ -181,6 +205,8 @@ pub fn init(cx: &mut App) {
         })),
         zoom: Some(Rc::new(|key, d, cx| { if let Some(s) = find(cx, key.trim_start_matches("live:")) { s.update(cx, |s, cx| s.zoom(d, cx)); } })),
     });
+    // A project let go: its chats' stores, views and streams go (sync keeps only the kept projects').
+    crundi_shell::keep::on_release(cx, |_, cx| if let Some(s) = crundi_shell::try_stores(cx) { sync(&s, cx) });
     // The chat's header (N4 fills chat/src/head.rs).
     head::register(cx);
     // The chat settings' rows (P1c fills chat/src/settings.rs).
@@ -190,7 +216,8 @@ pub fn init(cx: &mut App) {
             route(cx, batch);
             if batch.iter().any(|e| matches!(e, Event::State(_))) { sync(stores, cx); }
         })
-        .on_project(|stores, _, cx| { clear(cx); sync(stores, cx); })
+        // A switch keeps every kept project's chats (7.3): the open one's shown, the one left hidden.
+        .on_project(|stores, _, cx| sync(stores, cx))
         .action("workbench-ready", |stores, _, cx| sync(stores, cx))
         .on_signed_out(|_, cx| clear(cx))
         .test_ui(|stores, name, args, window, cx| match name {
@@ -274,6 +301,8 @@ pub fn init(cx: &mut App) {
                 None => (Value::Null, false),
             };
             let comp = cx.try_global::<Chats>().and_then(|c| c.panes.get(&id)).map(|p| p.composer.read(cx).state(cx)).unwrap_or(Value::Null);
-            json!({ "composer": comp, "chat": id, "entries": entries, "rows": rows, "chatState": st, "chats": chats, "batches": batches, "spliced": spliced, "head": head, "logFollowing": following })
+            // Every chat store held (the kept projects' too, 7.2): shown or only following, its rows and batches.
+            let held: Vec<Value> = cx.try_global::<Chats>().map(|c| c.stores.iter().map(|(i, s)| { let s = s.read(cx); json!({ "id": i, "shown": s.shown(), "rows": s.rows.len(), "batches": s.batches }) }).collect()).unwrap_or_default();
+            json!({ "chatStores": held, "composer": comp, "chat": id, "entries": entries, "rows": rows, "chatState": st, "chats": chats, "batches": batches, "spliced": spliced, "head": head, "logFollowing": following })
         }));
 }

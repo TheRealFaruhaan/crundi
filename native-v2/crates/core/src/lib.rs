@@ -44,6 +44,7 @@ pub mod cru_forms;
 pub mod cru_rings;
 pub mod day;
 pub mod days;
+pub mod diff;
 pub mod files;
 #[cfg(test)]
 pub mod fixtures;
@@ -75,5 +76,6 @@ pub mod sched_words;
 pub mod upload_error;
 pub mod uploads;
 pub mod usage_chart;
+pub mod usage_sheet;
 pub mod when;
 pub mod workers;

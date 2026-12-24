@@ -16,7 +16,7 @@
 //! An area adds a named structural size in its own section at the end of `T`
 //! (AREAS.md).
 
-use gpui::{px, rgb, rgba, App, FontWeight, Hsla, Pixels};
+use gpui::{hsla, px, rgb, rgba, App, FontWeight, Hsla, Pixels};
 
 pub use gpui_kit_assets::IconName;
 
@@ -302,6 +302,8 @@ impl T {
     /// ends; the selected bar 2 × 20, 10 left of the item, 7 down; the foot's
     /// icons 18, the add icon 16.
     pub const RAIL_W: Pixels = px(56.);
+    /// 1 in at its left, so the 36 squares sit at 10 as the web rounds 9.5 (rail_item::rail).
+    pub const RAIL_PL: Pixels = px(1.);
     pub const RAIL_IT: Pixels = px(36.);
     pub const RAIL_R: Pixels = px(10.);
     pub const RAIL_BAR_W: Pixels = px(2.);
@@ -328,6 +330,73 @@ impl T {
     pub const FULL_CHAT_W: Pixels = px(820.);
     /// The pages before the app (sign-in, around.css `ar-`): a column 360 wide.
     pub const AR_COL: Pixels = px(360.);
+
+    // ─── The chat panel's controls (redesign-8-2.md 3.6, N3; ds.css phase 3 and 4) ───
+    /// Context meter (`.ds-ctx`): a 40 × 4 bar (48 in a sheet row), radius 2;
+    /// the auto-compact tick 2 × 10, 3 over the bar; 6 to its figure.
+    pub const CTX_BAR_W: Pixels = px(40.);
+    pub const CTX_BAR_W_LONG: Pixels = px(48.);
+    pub const CTX_BAR_H: Pixels = px(4.);
+    pub const CTX_TICK_H: Pixels = px(10.);
+    pub const GAP_6: Pixels = px(6.);
+    /// A tick's width, both meters'.
+    pub const TICK_W: Pixels = px(2.);
+    /// Token gauge (`.ds-gauge`): cells 10 high, 2 apart, radius 1.5; ticks
+    /// 2 × 14, 2 over and under the cells.
+    pub const GAUGE_CELL_H: Pixels = px(10.);
+    pub const GAUGE_CELL_R: Pixels = px(1.5);
+    pub const GAUGE_TICK_H: Pixels = px(14.);
+    /// Wait line (`.ds-wait`): the dot in a 16 ring, 1.5 wide, `warn` at 40%.
+    pub const WAIT_RING: Pixels = px(16.);
+    pub const WAIT_RING_W: Pixels = px(1.5);
+    /// Recorder (`.ds-rec`): 40 high, an 8 dot, five bars 2 wide, 4 to 16 high.
+    pub const REC_DOT: Pixels = px(8.);
+    pub const REC_BAR_W: Pixels = px(2.);
+    pub const REC_BAR_H: Pixels = px(16.);
+    /// Popover (`.ds-pop`): 240 to 392 wide, 6 in.
+    pub const POP_MAX_W: Pixels = px(392.);
+    pub const POP_MIN_W: Pixels = px(240.);
+    /// Four figures of mono 12 (`min-width: 4ch`): an upload's share, the recorder's time.
+    pub const MONO_4CH: Pixels = px(29.);
+    /// Chat icon (`.ds-chic`): 13 (a chip, the jump list), 15 (a header), 20.
+    pub const CHIC_13: Pixels = px(13.);
+    pub const CHIC_15: Pixels = px(15.);
+    pub const CHIC_20: Pixels = px(20.);
+    /// Diff (`.cc-diff`): radius 10, its body at most 420 high, the gutter 12;
+    /// over 400 lines "Show all".
+    pub const R_DIFF: Pixels = px(10.);
+    pub const DIFF_MAX_H: Pixels = px(420.);
+    pub const DIFF_GUTTER: Pixels = px(12.);
+    /// Upload row (`.cc-up`): 24 high, its bar at least 40, 4 high.
+    pub const UP_ROW_H: Pixels = px(24.);
+    pub const UP_BAR_MIN: Pixels = px(40.);
+    /// Parked card and peek strip: the column at most 820, the strip 32 high;
+    /// the card folds under 330 and 210 of the pane's height.
+    pub const PK_STRIP_H: Pixels = px(32.);
+    /// The parked card's folds: a pane at most this high (the web's
+    /// `@container ds-pk (max-height: 329px)` and `209px`).
+    pub const PK_FOLD_SHORT: f32 = 329.;
+    pub const PK_FOLD_TINY: f32 = 209.;
+    /// The card's and the strip's widest (`max-width: 820px`).
+    pub const PK_MAX_W: Pixels = px(820.);
+    /// A line that shows whole or not at all (the when, the hint): 18.
+    pub const PK_LINE_H: Pixels = px(18.);
+    /// The six chat icon tints, for a colour the person chose (O8).
+    pub fn tint(name: &str) -> Option<Hsla> {
+        let c = match name.to_ascii_lowercase().as_str() {
+            "indigo" | "#8b8ef5" => 0x8b8ef5, "sky" | "#38bdf8" => 0x38bdf8, "violet" | "#c084fc" => 0xc084fc,
+            "teal" | "#2dd4bf" => 0x2dd4bf, "rose" | "#f472b6" => 0xf472b6, "slate" | "#a2a4ac" => 0xa2a4ac,
+            _ => return None,
+        };
+        Some(rgb(c).into())
+    }
+    /// A diff's added and removed lines' ground: `ok` and `bad` at 8%.
+    pub fn ok_8() -> Hsla { Self::ok().opacity(0.08) }
+    pub fn bad_8() -> Hsla { Self::bad().opacity(0.08) }
+    /// The wait line's ring: `warn` at 40%.
+    pub fn warn_40() -> Hsla { Self::warn().opacity(0.4) }
+    /// The split button's line between its halves (`rgba(0,0,0,.15)`).
+    pub fn split_line() -> Hsla { hsla(0., 0., 0., 0.15) }
     /// The jump list: 560 wide, 56 from the window's top, 80 less than the
     /// window at most; its list at most 60% of the window; a row's lead in a
     /// 16 box; the meta at most 45% of the row.
@@ -343,6 +412,11 @@ impl T {
     pub const CROP_FRAME_IN: Pixels = px(16.);
     pub const RANGE_TRACK: Pixels = px(4.);
     pub const RANGE_KNOB: Pixels = px(16.);
+    /// The crop's hint led by the move icon (Icon…'s .shl-icon__hint): the icon 13, 6 before the words.
+    pub const CROP_HINT_IC: Pixels = px(13.);
+    pub const CROP_HINT_GAP: Pixels = px(6.);
+    /// Icon… (.shl-sheet--dialog): 400 wide, padded 8 at the top and sides and 16 below.
+    pub const ICON_DLG_W: Pixels = px(400.);
     /// The reconnect line: 2 high; the busy sweep (30% wide) crosses in
     /// 1.4 s while it lasts; back, it fades once in 1.6 s.
     pub const RECONN_H: Pixels = px(2.);
@@ -392,6 +466,10 @@ impl T {
     /// The tab strip (.shl-tabs): 12 in; the group's word 12 in after its edge, 6 before the tabs.
     pub const SHL_TABS_PAD: Pixels = Self::S_3;
     pub const TAB_IC: Pixels = px(15.);
+    /// A widget chip in the top bar (.wf-chip): up to 260, padded 10, its tone dot 6.
+    pub const CHIP_MAX: Pixels = px(260.);
+    pub const CHIP_PX: Pixels = px(10.);
+    pub const CHIP_DOT: Pixels = px(6.);
     pub const MARK_UNREAD_IN: Pixels = px(4.);
 
     // ═══ The names of before: aliases of the system's values so every
@@ -970,11 +1048,47 @@ impl T {
     pub const EXTRAS_WN_STAGE_W: f32 = 640.;
     pub const EXTRAS_WN_STAGE_H: f32 = 400.;
     pub const EXTRAS_WN_FRAME_MAX: Pixels = px(760.);
-    pub const EXTRAS_WN_TITLE: Pixels = px(40.);
-    pub const EXTRAS_WN_KEY_W: Pixels = px(150.);
-    /// What's new: the title's line height (the web's .wn-title, a tight 1.1).
-    pub const EXTRAS_WN_TITLE_LH: f32 = 1.1;
-    pub fn extras_wn_haze() -> Hsla { rgba(0x6366f11f).into() }
+    /// What's new (whatsnew.css): the title 28/1.2 (22 narrow, 20 short), the body 15/1.55 up to 34em,
+    /// the eyebrow 13/1.5, a key column 144 (128 narrow), the frame's bar 40, the dots 6 (the step's 20),
+    /// narrow under 820, short at 520 and under (at least 600 wide).
+    pub const EXTRAS_WN_TITLE: Pixels = px(28.);
+    pub const EXTRAS_WN_TITLE_NARROW: Pixels = px(22.);
+    pub const EXTRAS_WN_TITLE_SHORT: Pixels = px(20.);
+    pub const EXTRAS_WN_TITLE_LH: f32 = 1.2;
+    pub const EXTRAS_WN_BODY: Pixels = px(15.);
+    pub const EXTRAS_WN_BODY_LH: f32 = 1.55;
+    pub const EXTRAS_WN_BODY_MAX: Pixels = px(510.);
+    pub const EXTRAS_WN_EYEBROW: Pixels = px(13.);
+    pub const EXTRAS_WN_LH: f32 = 1.5;
+    pub const EXTRAS_WN_KEY_W: Pixels = px(144.);
+    pub const EXTRAS_WN_KEY_W_NARROW: Pixels = px(128.);
+    pub const EXTRAS_WN_FBAR_H: Pixels = px(40.);
+    pub const EXTRAS_WN_DOT: Pixels = px(6.);
+    pub const EXTRAS_WN_DOT_ON: Pixels = px(20.);
+    pub const EXTRAS_WN_NARROW: Pixels = px(820.);
+    pub const EXTRAS_WN_SHORT: Pixels = px(520.);
+    /// The copy's and the art's room round them, wide: 80 above, 104 below (the foot), 64 and 40 at the copy's sides, 8 and 56 at the art's.
+    pub const EXTRAS_WN_TOP: Pixels = px(80.);
+    pub const EXTRAS_WN_BOTTOM: Pixels = px(104.);
+    pub const EXTRAS_WN_IN: Pixels = px(64.);
+    pub const EXTRAS_WN_GAP: Pixels = px(40.);
+    pub const EXTRAS_WN_OUT: Pixels = px(56.);
+    /// Skip's word ends where the card under it does (.wn-skip: 10 into the room at the right).
+    pub const EXTRAS_WN_SKIP_PULL: Pixels = px(10.);
+    /// Narrow: the art takes 43% of the height, its stage 640 by 440; the words 120 above the foot; the buttons 44.
+    pub const EXTRAS_WN_NARROW_ART: f32 = 0.43;
+    pub const EXTRAS_WN_NARROW_STAGE_H: f32 = 440.;
+    pub const EXTRAS_WN_NARROW_BOTTOM: Pixels = px(120.);
+    pub const EXTRAS_WN_BTN_NARROW: Pixels = px(44.);
+    /// Short (a phone held sideways, 600 wide at least): the words 46%, 52 from the top, 76 (the art 68) from the foot,
+    /// the foot 10 from the edge, the buttons 36.
+    pub const EXTRAS_WN_SHORT_MIN_W: Pixels = px(600.);
+    pub const EXTRAS_WN_SHORT_SHARE: f32 = 0.46;
+    pub const EXTRAS_WN_SHORT_TOP: Pixels = px(52.);
+    pub const EXTRAS_WN_SHORT_BOTTOM: Pixels = px(76.);
+    pub const EXTRAS_WN_SHORT_ART_BOTTOM: Pixels = px(68.);
+    pub const EXTRAS_WN_SHORT_FOOT: Pixels = px(10.);
+    pub const EXTRAS_WN_BTN_SHORT: Pixels = px(36.);
     /// settings: Cru's selects and fields, the Telegram chat id, a matrix column, the idle-minutes box, the pairing picture.
     pub const SETTINGS_SELECT_W: Pixels = px(340.);
     pub const SETTINGS_CHAT_W: Pixels = px(260.);
@@ -1271,6 +1385,46 @@ impl T {
     pub const LOG_THINK_MAX: Pixels = px(260.);
     pub const LOG_DOCK_MAX_W: Pixels = px(420.);
     // ── end chat ──
+    // ── usage history (shell.css `shl-usage`, info.css `inf-uc`) ──
+    /// The meters' names in the usage history are one width, so their tracks start in one line (.shl-um 84).
+    pub const USAGE_METER_L_W: Pixels = px(84.);
+    /// The dialog's heading, "Usage": 15/500 on a 1.4 line (.shl-usage__h).
+    pub const USAGE_H_LH: f32 = 1.4;
+    /// The chart: 300 high, its plot inside pads of 40 left (the % labels), 58 right (the line's name), 16 above
+    /// and 28 below (the time ticks); a day's tick takes 48 at least.
+    pub const UC_H: Pixels = px(300.);
+    pub const UC_PAD_L: f32 = 40.;
+    pub const UC_PAD_R: f32 = 58.;
+    pub const UC_PAD_T: f32 = 16.;
+    pub const UC_PAD_B: f32 = 28.;
+    pub const UC_TICK_MIN: f32 = 48.;
+    /// A target line's dashes (5 4) and its opacity; the "now" mark's and the pointer's guide's dashes (3 3).
+    pub const UC_DASH_TARGET: [f32; 2] = [5., 4.];
+    pub const UC_TARGET_O: f32 = 0.6;
+    pub const UC_DASH_MARK: [f32; 2] = [3., 3.];
+    /// The bands' gradients, top to bottom: under pace `ok` at 40% to 6%, over pace the ramp's far end at 50% to
+    /// its near end at 10%; the legend's under-pace swatch `ok` at 30%.
+    pub const UC_UNDER_A: [f32; 2] = [0.40, 0.06];
+    pub const UC_OVER_A: [f32; 2] = [0.5, 0.1];
+    pub const UC_UNDER_SWATCH_A: f32 = 0.30;
+    /// The legend's line swatch, 16 × 2 (a band's is 16 × 8).
+    pub const UC_SWATCH_W: Pixels = px(16.);
+    pub const UC_SWATCH_H: Pixels = px(2.);
+    /// The target's swatch is two dashes of 6, 4 apart, as a browser draws a 16-wide 2 px dashed edge.
+    pub const UC_SWATCH_DASH: Pixels = px(6.);
+    /// The read-out under the pointer: 220 wide, 10 right of the guide and 10 down, kept 6 inside the chart.
+    pub const UC_TIP_W: Pixels = px(220.);
+    pub const UC_TIP_OFF: f32 = 10.;
+    pub const UC_TIP_IN: f32 = 6.;
+    /// The "now" word's baseline under the plot's top (padT + 9), the % labels' gap to the plot (6) and their
+    /// baseline under a grid line (3), the ticks' baseline above the chart's bottom (8).
+    pub const UC_NOW_DY: f32 = 9.;
+    pub const UC_AXIS_GAP: f32 = 6.;
+    pub const UC_AXIS_DY: f32 = 3.;
+    pub const UC_TICK_DY: f32 = 8.;
+    /// The chart's lines draw in over this, once, when it opens or its range changes (ds.css `ds-draw`).
+    pub const UC_DRAW_MS: u64 = 600;
+    // ── end usage history ──
 }
 
 /// The bundled fonts (DejaVu, as the Slint client), so the look is the same

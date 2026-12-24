@@ -1028,9 +1028,29 @@ pub fn on_batch(_: &Stores, batch: &[Event], cx: &mut App) {
     if let Some(h) = get(cx) { h.update(cx, |s, cx| s.load(cx)); }
 }
 
-pub fn on_project(_: &Stores, _alias: &str, cx: &mut App) {
+/// Each project's last list, while it is kept (redesign-8-2.md 7.4), and the project it is of: a switch
+/// back draws it at once, and the list read again replaces it. (All projects' list is the same for all.)
+struct KeptLists { kept: crundi_shell::keep::Kept<(Vec<Value>, Vec<Value>)>, of: String }
+impl Global for KeptLists {}
+
+pub fn on_project(_: &Stores, alias: &str, cx: &mut App) {
+    if cx.try_global::<KeptLists>().is_none() { let kept = crundi_shell::keep::Kept::new(cx); cx.set_global(KeptLists { kept, of: String::new() }); }
+    let (kept, of) = { let k = cx.global_mut::<KeptLists>(); (k.kept.clone(), std::mem::replace(&mut k.of, alias.to_string())) };
     let on = shown(cx);
-    if let Some(h) = get(cx) { h.update(cx, |s, cx| { if on { s.load(cx); } cx.notify(); }); }
+    if let Some(h) = get(cx) {
+        h.update(cx, |s, cx| {
+            if of != alias && !s.all {
+                if s.state == "ok" && !of.is_empty() { kept.put(&of, (std::mem::take(&mut s.schedules), std::mem::take(&mut s.services))); }
+                match kept.take(alias) {
+                    Some((l, svc)) => { s.list.reset(l.len()); s.schedules = l; s.services = svc; s.state = "ok"; }
+                    // (Never the project left's list under the new one's name.)
+                    None => { s.schedules.clear(); s.services.clear(); s.list.reset(0); s.state = "loading"; }
+                }
+            }
+            if on { s.load(cx); }
+            cx.notify();
+        });
+    }
 }
 
 pub fn on_signed_in(_: &Stores, cx: &mut App) {

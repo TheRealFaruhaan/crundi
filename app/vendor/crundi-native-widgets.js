@@ -1112,8 +1112,9 @@
     if (c.label !== undefined && !el.hasAttribute('aria-label') && B[c.type] && !LABELLED.includes(c.type)) {
       scope.bind((ctx) => evalText(c.label, ctx), (t) => setAttr(el, 'aria-label', t || null));
     }
-    if (c.show !== undefined || c.hide !== undefined) {
-      scope.bind((ctx) => (c.show === undefined || evalCond(c.show, ctx)) && !(c.hide !== undefined && evalCond(c.hide, ctx)), (vis) => setHidden(el, !vis));
+    const when = c.type === 'log' ? undefined : c.show; // a log's own show is how many lines it shows
+    if (when !== undefined || c.hide !== undefined) {
+      scope.bind((ctx) => (when === undefined || evalCond(when, ctx)) && !(c.hide !== undefined && evalCond(c.hide, ctx)), (vis) => setHidden(el, !vis));
     }
     if (env.inGrid) {
       addClasses(el, rc('wv-span', c.span, (x) => (x === 'full' ? 'full' : String(clamp(Math.round(num(x) || 1), 1, 6)))));

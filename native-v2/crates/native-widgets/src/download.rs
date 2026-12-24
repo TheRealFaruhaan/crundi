@@ -43,7 +43,7 @@ impl Dl {
     /// `size`: what the host knows of its file; `saved`: just handed over.
     pub fn draw(&self, hand: &Hand, size: Option<u64>, saved: bool) -> Div {
         let busy = hand.busy(None);
-        let failed = hand.failed().map(|t| look::alert(crundi_core::nw_bind::Tone::Bad, t, Some(crate::button::face("retry", &"Retry".into(), None, Kind::Default, Ctl::Small, false, false).on_click(hand.press(None)).into_any_element())).w_full());
+        let failed = hand.failed().map(|t| look::alert(crundi_core::nw_bind::Tone::Bad, t, Some(crate::button::face("retry", &"Retry".into(), Ico::from_name("refresh"), Kind::Default, Ctl::Small, false, false).on_click(hand.press(None)).into_any_element())).w_full());
         let col = div().w_full().flex().flex_col().items_start().gap(T::S_2);
         if !self.row {
             let words = if saved { "Saved".into() } else { self.label.clone() };
@@ -51,17 +51,17 @@ impl Dl {
             return col.child(b.max_w_full()).children(failed);
         }
         let sub = self.sub(size);
-        let row = crate::list::li("go", if !sub.is_empty() { ROW_2 } else if self.low { T::H_SM } else { T::H_CTL }, true, false, true)
+        let row = crate::list::li("go", if !sub.is_empty() { ROW_2 } else if self.low { T::H_SM } else { T::H_CTL }, true, false, None)
             .child(icon(if self.web { "globe" } else { "file" }, T::IC_ROW, T::t3()))
             .child(div().flex_1().min_w_0().flex().flex_col().child(body(self.label.clone(), T::t1()).truncate()).when(!sub.is_empty(), |d| d.child(mono(sub, T::t2()).truncate())))
             .child(if busy { w::spinner(T::SPIN).into_any_element() } else { div().w(px(16.)).flex().justify_center().child(icon("download", T::IC_ROW, T::t3())).into_any_element() })
-            .when(!busy, |d| d.on_click(hand.press(None)));
+            .map(|d| look::press(d).hover(|s| s.bg(T::bg3()))).when(!busy, |d| d.on_click(hand.press(None)));
         col.child(row).children(failed)
     }
 }
 
 /// An address and not a file ("https:", "\\server").
-fn elsewhere(p: &str) -> bool {
+pub fn elsewhere(p: &str) -> bool {
     p.starts_with("//") || p.starts_with("\\\\") || p.starts_with("/\\") || p.starts_with("\\/")
         || p.split_once(':').is_some_and(|(a, _)| a.starts_with(|c: char| c.is_ascii_alphabetic()) && a.chars().all(|c| c.is_ascii_alphanumeric() || "+.-".contains(c)))
 }
@@ -98,7 +98,7 @@ pub fn name(from: &Value, name: Option<&Value>, ev: &Eval, none: &str) -> String
 }
 
 /// A picture as PNG, off the frame: twice its size, as the web makes it.
-fn png(r: &SvgRenderer, svg: &str) -> Option<Vec<u8>> {
+pub fn png(r: &SvgRenderer, svg: &str) -> Option<Vec<u8>> {
     let pic = r.render_single_frame(svg.as_bytes(), 1.).ok()?;
     let size = pic.size(0);
     let mut px = pic.as_bytes(0)?.to_vec();
@@ -110,7 +110,7 @@ fn png(r: &SvgRenderer, svg: &str) -> Option<Vec<u8>> {
 
 impl Native {
     /// Make what a download names and hand it to the host.
-    pub(crate) fn download(&self, a: &Value, row: Option<&Row>, press: bool, done: Done, cx: &mut Context<Self>) {
+    pub(crate) fn download(&self, a: &Value, row: Option<&Row>, at: &str, press: bool, done: Done, cx: &mut Context<Self>) {
         let next = std::cell::Cell::new(None);
         let world = self.world.clone();
         let ev = Eval::new(&world, row, &next);
@@ -139,13 +139,13 @@ impl Native {
         }
         let is = |w: &str| s(from, "as") == Some(w);
         if let Some(t) = s(from, "table") {
-            return match self.leaf_of(t).and_then(|l| l.read(cx).export(is("json"))) { Some(t) => give(t.into_bytes(), done, cx), None => done(Err(format!("no table \"{t}\"")), cx) };
+            return match self.leaf_of(t, at).and_then(|l| l.read(cx).export(is("json"))) { Some(t) => give(t.into_bytes(), done, cx), None => done(Err(format!("no table \"{t}\"")), cx) };
         }
         if let Some(d) = s(from, "data") {
             return give(serde_json::to_vec_pretty(&ev.path(d).unwrap_or_default()).unwrap_or_default(), done, cx);
         }
         let Some(c) = s(from, "chart") else { return done(Err("nothing to download".into()), cx) };
-        let Some(svg) = self.leaf_of(c).and_then(|l| l.read(cx).chart_svg()) else { return done(Err(format!("no chart \"{c}\"")), cx) };
+        let Some(svg) = self.leaf_of(c, at).and_then(|l| l.read(cx).chart_svg()) else { return done(Err(format!("no chart \"{c}\"")), cx) };
         if is("svg") { return give(svg.into_bytes(), done, cx); }
         // The fonts are read and the picture drawn beside the window's own thread.
         let drawer = cx.svg_renderer();

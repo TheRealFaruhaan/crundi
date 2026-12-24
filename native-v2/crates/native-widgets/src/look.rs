@@ -6,12 +6,22 @@ use crundi_core::nw_bind::Tone;
 use crundi_theme::{Ico, T};
 use gpui::{prelude::FluentBuilder as _, *};
 use gpui_component::Icon;
+use std::cell::Cell;
+use std::hash::{Hash as _, Hasher as _};
 
 /// A box for words of a size and a colour (1.5), its words put in by hand.
 pub fn face(size: Pixels, color: Hsla) -> Div { div().text_size(size).line_height(relative(T::LH)).text_color(color) }
+/// The most characters drawn of one part's words: data may hold any number.
+pub const MOST_WORDS: usize = 20_000;
+/// These words, "…" after the most there may be.
+pub fn cut(t: impl Into<SharedString>) -> SharedString {
+    let t = t.into();
+    if t.len() <= MOST_WORDS { return t; }
+    match t.char_indices().nth(MOST_WORDS) { Some((i, _)) => format!("{}…", &t[..i]).into(), None => t }
+}
 /// Words of a size, a line height and a colour.
 pub fn words(text: impl Into<SharedString>, size: Pixels, lh: f32, color: Hsla) -> Div {
-    div().text_size(size).line_height(relative(lh)).text_color(color).child(text.into())
+    div().text_size(size).line_height(relative(lh)).text_color(color).child(cut(text))
 }
 /// 12 / 1.5, the small words.
 pub fn small(text: impl Into<SharedString>, color: Hsla) -> Div { words(text, T::TX_META, T::LH, color) }
@@ -52,9 +62,36 @@ pub fn inner_ring() -> Vec<BoxShadow> {
 }
 
 /// A box the person can press, by pointer and by Tab with Enter or Space.
-pub fn press(d: Stateful<Div>) -> Stateful<Div> {
-    d.cursor_pointer().focusable().tab_stop(true).focus_visible(|s| s.shadow(inner_ring()))
+pub fn press(d: Stateful<Div>) -> Stateful<Div> { own(bare(d)) }
+fn bare(d: Stateful<Div>) -> Stateful<Div> { d.cursor_pointer().focusable().tab_stop(true).focus_visible(|s| s.shadow(inner_ring())) }
+
+// ─── Whose press it is ───
+
+thread_local! {
+    /// What the last press of the mouse went down on: the innermost of what
+    /// can be pressed there.
+    static DOWN_ON: Cell<u64> = const { Cell::new(0) };
 }
+
+/// A control: a press that begins on it is not one of the card or the row
+/// round it (the web asks `closest("button, a, input…, label")`). Nothing is
+/// stopped, so a panel still learns that it was pressed.
+pub fn own<E: InteractiveElement>(e: E) -> E { e.capture_any_mouse_down(|_, _, _| DOWN_ON.set(0)) }
+
+/// A card, or a row, that is one press as a whole.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Owner(u64);
+impl Owner {
+    pub fn of<T>(copy: &WeakEntity<T>, key: &str) -> Owner {
+        let mut h = std::hash::DefaultHasher::new();
+        (copy.entity_id(), key).hash(&mut h);
+        Owner(h.finish() | 1)
+    }
+    /// Whether a click is its own: one by keys always is.
+    pub fn began(self, e: &ClickEvent) -> bool { !matches!(e, ClickEvent::Mouse(_)) || DOWN_ON.get() == self.0 }
+}
+/// Going down, the outer is told before the inner, so the innermost is what stays.
+pub fn press_of(d: Stateful<Div>, me: Owner) -> Stateful<Div> { bare(d).capture_any_mouse_down(move |_, _, _| DOWN_ON.set(me.0)) }
 
 /// The alert line (`ds-alert` with `wv-alert--<tone>`): all its words, never cut.
 pub fn alert(tone: Tone, text: impl Into<SharedString>, act: Option<AnyElement>) -> Div {

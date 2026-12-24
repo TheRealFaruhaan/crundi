@@ -390,7 +390,7 @@ internal fun NativeDownloads(rt: NativeRuntime) {
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Throwable) {
-            NativeWords.downloadFailed(name, e.message ?: NativeWords.UNREACHABLE)
+            NativeWords.downloadFailed(name, NativeWords.why(e, NativeWords.UNREACHABLE))
         }
     }
 }

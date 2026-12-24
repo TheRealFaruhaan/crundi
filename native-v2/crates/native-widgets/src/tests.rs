@@ -13,14 +13,14 @@ use std::sync::Mutex;
 
 /// The counts are the process's: a test that reads them is alone.
 static ALONE: Mutex<()> = Mutex::new(());
-fn alone() -> std::sync::MutexGuard<'static, ()> { ALONE.lock().unwrap_or_else(|e| e.into_inner()) }
+pub(crate) fn alone() -> std::sync::MutexGuard<'static, ()> { ALONE.lock().unwrap_or_else(|e| e.into_inner()) }
 
 struct Bench { native: Entity<Native>, wide: f32 }
 impl Render for Bench {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement { gpui::div().w(px(self.wide)).flex().flex_col().child(self.native.clone()) }
 }
 
-fn init(cx: &mut TestAppContext) {
+pub(crate) fn init(cx: &mut TestAppContext) {
     cx.update(|cx| {
         gpui_component::init(cx);
         crundi_theme::init(cx);
@@ -28,7 +28,7 @@ fn init(cx: &mut TestAppContext) {
     });
 }
 
-fn mount<'a>(host: &Rc<Memory>, wide: f32, cx: &'a mut TestAppContext) -> (Entity<Native>, &'a mut VisualTestContext) {
+pub(crate) fn mount<'a>(host: &Rc<Memory>, wide: f32, cx: &'a mut TestAppContext) -> (Entity<Native>, &'a mut VisualTestContext) {
     let native = cx.update(|cx| host.mount(Place::Tab, cx));
     let n = native.clone();
     let (_, cx) = cx.add_window_view(move |_, _| Bench { native: n, wide });
@@ -39,9 +39,9 @@ fn mount<'a>(host: &Rc<Memory>, wide: f32, cx: &'a mut TestAppContext) -> (Entit
     (native, cx)
 }
 
-fn count(name: &str) -> u64 { driver::renders().get(name).and_then(Value::as_u64).unwrap_or(0) }
+pub(crate) fn count(name: &str) -> u64 { driver::renders().get(name).and_then(Value::as_u64).unwrap_or(0) }
 /// How many times each part drew while `f` ran.
-fn drawn(cx: &mut VisualTestContext, f: impl FnOnce(&mut VisualTestContext)) -> Vec<(String, u64)> {
+pub(crate) fn drawn(cx: &mut VisualTestContext, f: impl FnOnce(&mut VisualTestContext)) -> Vec<(String, u64)> {
     let before = driver::renders();
     f(cx);
     cx.run_until_parked();
@@ -51,7 +51,7 @@ fn drawn(cx: &mut VisualTestContext, f: impl FnOnce(&mut VisualTestContext)) -> 
     out
 }
 
-fn widget(view: Value, data: Value, store: Value) -> Rc<Memory> {
+pub(crate) fn widget(view: Value, data: Value, store: Value) -> Rc<Memory> {
     let sources: serde_json::Map<String, Value> = data.as_object().unwrap().keys().map(|k| (k.clone(), json!({}))).collect();
     let mut doc = Doc::of_manifest("test/one", &json!({ "sources": sources, "view": view, "state": { "a": 1, "open": true } }));
     doc.now = Some(1_766_145_600_000);
@@ -73,7 +73,7 @@ fn every_sample_draws_at_every_width(cx: &mut TestAppContext) {
             assert_eq!(h, wide, "{name}");
             let high = native.update(cx, |n, _| n.high.get());
             // What is still to come is left out (`model::landed`).
-            let to_come = ["file", "draw", "camera", "mic"].iter().any(|c| name.ends_with(&format!("/{c}")));
+            let to_come = ["camera", "mic"].iter().any(|c| name.ends_with(&format!("/{c}")));
             assert!(high > 0. || to_come, "{name} at {wide} drew nothing");
         }
     }
@@ -150,14 +150,14 @@ fn tabs_sections_and_rows_do_what_they_say(cx: &mut TestAppContext) {
 }
 
 /// A field by its id, its draft and what it says under itself.
-fn field(native: &Entity<Native>, id: &str, cx: &mut VisualTestContext) -> (Value, bool, Option<String>, &'static str) {
-    native.update(cx, |n, cx| { let l = n.leaf_of(id).unwrap(); let f = l.read(cx).field.as_ref().unwrap(); (f.value.clone(), f.dirty, f.error.as_ref().map(|e| e.to_string()), f.status) })
+pub(crate) fn field(native: &Entity<Native>, id: &str, cx: &mut VisualTestContext) -> (Value, bool, Option<String>, &'static str) {
+    native.update(cx, |n, cx| { let l = n.leaf_of(id, "").unwrap(); let f = l.read(cx).field.as_ref().unwrap(); (f.value.clone(), f.dirty, f.error.as_ref().map(|e| e.to_string()), f.status) })
 }
-fn focus(native: &Entity<Native>, id: &str, cx: &mut VisualTestContext) {
-    native.update(cx, |n, cx| n.leaf_of(id).unwrap().update(cx, |l, cx| l.take_focus(cx)));
+pub(crate) fn focus(native: &Entity<Native>, id: &str, cx: &mut VisualTestContext) {
+    native.update(cx, |n, cx| n.leaf_of(id, "").unwrap().update(cx, |l, cx| l.take_focus(cx)));
     cx.run_until_parked();
 }
-fn wait(ms: u64, cx: &mut VisualTestContext) { cx.executor().advance_clock(std::time::Duration::from_millis(ms)); cx.run_until_parked(); }
+pub(crate) fn wait(ms: u64, cx: &mut VisualTestContext) { cx.executor().advance_clock(std::time::Duration::from_millis(ms)); cx.run_until_parked(); }
 
 #[gpui::test]
 fn a_field_saves_once_the_person_stops(cx: &mut TestAppContext) {
@@ -213,7 +213,7 @@ fn a_form_checks_saves_and_sends(cx: &mut TestAppContext) {
     let sample = samples::read("components/form").unwrap();
     let host = Memory::sample("form", &sample);
     let (native, cx) = mount(&host, 360., cx);
-    let form = native.update(cx, |n, _| { let k = n.leaf_of("name").map(|_| ()); assert!(k.is_some()); crate::model::key_of(0, "") });
+    let form = native.update(cx, |n, _| { let k = n.leaf_of("name", "").map(|_| ()); assert!(k.is_some()); crate::model::key_of(0, "") });
     let send = |cx: &mut VisualTestContext| { let f = form.clone(); native.update(cx, |n, cx| n.submit(f, cx)); cx.run_until_parked(); };
     send(cx);
     assert_eq!(field(&native, "name", cx).2.as_deref(), Some("Fill this in first"));
@@ -228,7 +228,7 @@ fn a_form_checks_saves_and_sends(cx: &mut TestAppContext) {
     cx.simulate_input("12");
     wait(2000, cx);
     assert_eq!(host.stored("order"), None, "a form's fields are not saved one by one");
-    let at = native.update(cx, |n, cx| n.leaf_of("size").unwrap().read(cx).at.get());
+    let at = native.update(cx, |n, cx| n.leaf_of("size", "").unwrap().read(cx).at.get());
     cx.simulate_click(point(at.left() + px(30.), at.top() + px(18. + 4. + 14.)), Modifiers::default());
     cx.run_until_parked();
     assert_eq!(field(&native, "size", cx).0, json!("s"));
@@ -243,7 +243,7 @@ fn a_form_checks_saves_and_sends(cx: &mut TestAppContext) {
     assert_eq!(*host.asked.borrow(), [Do::Event { name: "order".into(), payload: json!({ "name": "Ada", "qty": 3 }) }]);
     assert_eq!(field(&native, "name", cx).0, Value::Null, "reset");
     // What failed is said under the button, with what was done.
-    for (id, v) in [("name", json!("Bo")), ("size", json!("m"))] { native.update(cx, |n, cx| n.leaf_of(id).unwrap().update(cx, |l, cx| l.put_in(v, cx))); }
+    for (id, v) in [("name", json!("Bo")), ("size", json!("m"))] { native.update(cx, |n, cx| n.leaf_of(id, "").unwrap().update(cx, |l, cx| l.put_in(v, cx))); }
     host.fail_on("event", "the server cannot be reached");
     send(cx);
     assert_eq!(native.update(cx, |n, _| n.acts.borrow().failed.values().map(|w| w.to_string()).collect::<Vec<_>>()), ["Saved, but could not tell Claude: the server cannot be reached"]);
@@ -273,7 +273,8 @@ fn every_input_is_reached_by_keys(cx: &mut TestAppContext) {
     assert_eq!(keys("on", "space"), Some(json!(true)));
     assert_eq!(keys("level", "right"), Some(json!(5)));
     assert_eq!(keys("level", "end"), Some(json!(10)));
-    assert_eq!(keys("size", "right"), Some(json!("m")));
+    assert_eq!(keys("size", "right"), Some(json!("s")), "an arrow moves the keys and chooses nothing");
+    assert_eq!(keys("size", "right enter"), Some(json!("m")));
     assert_eq!(keys("tags", "enter"), Some(json!([1])));
     assert_eq!(keys("tags", "enter"), Some(json!([])));
     assert_eq!(keys("tint", "enter"), Some(json!("series-1")));
@@ -297,7 +298,7 @@ fn tab_goes_through_the_fields_in_order(cx: &mut TestAppContext) {
     for _ in 0..5 {
         cx.update(|window, cx| window.focus_next(cx));
         cx.run_until_parked();
-        let on = cx.update(|window, cx| ["size", "on", "level", "one", "stars"].into_iter().find(|i| native.read(cx).leaf_of(i).is_some_and(|l| l.read(cx).field.as_ref().unwrap().focus.is_focused(window))));
+        let on = cx.update(|window, cx| ["size", "on", "level", "one", "stars"].into_iter().find(|i| native.read(cx).leaf_of(i, "").is_some_and(|l| l.read(cx).field.as_ref().unwrap().has_keys(window))));
         at.extend(on);
     }
     assert_eq!(at, ["size", "on", "level", "one", "stars"]);
@@ -316,9 +317,10 @@ fn a_chart_says_what_is_under_the_pointer(cx: &mut TestAppContext) {
     let (_, cx) = mount(&host, 560., cx);
     let one = |s: &str| (s.to_string(), 1);
     let go = |x: f32, y: f32| move |cx: &mut VisualTestContext| cx.simulate_mouse_move(point(px(x), px(y)), None, Modifiers::default());
-    assert_eq!(drawn(cx, go(150., 80.)), [one("nw:chart")], "over it, it alone");
+    assert_eq!(drawn(cx, go(150., 80.)), [one("nw:tip")], "over it, what is said over it alone");
+    assert_eq!(drawn(cx, go(151., 90.)), [], "the same bar");
     assert_eq!(drawn(cx, go(150., 80.)), [], "the same place again");
-    assert_eq!(drawn(cx, go(150., 900.)), [one("nw:chart")], "and away");
+    assert_eq!(drawn(cx, go(150., 900.)), [one("nw:tip")], "and away");
     assert_eq!(drawn(cx, go(160., 900.)), []);
     assert_eq!(drawn(cx, |cx| cx.update(|_, cx| host.push("run", json!({ "up": 1, "rows": rows(5) }), cx))), [one("nw:chart")]);
 }

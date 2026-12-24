@@ -189,7 +189,7 @@ internal fun NAudioPlayer(path: String?, web: String?, title: String, loop: Bool
             mp.setOnErrorListener { _, _, _ -> failed = NativeWords.couldNotPlay(title, NativeWords.NOT_FETCHED); playing = false; true }
             mp.prepareAsync()
             player = mp
-        }.onFailure { e -> runCatching { mp.release() }; failed = NativeWords.couldNotPlay(title, e.message ?: NativeWords.NOT_FETCHED) }
+        }.onFailure { e -> runCatching { mp.release() }; failed = NativeWords.couldNotPlay(title, NativeWords.why(e, NativeWords.NOT_FETCHED)) }
     }
     // The bar and the time move only while it plays (4.13): this loop runs only then, and only while resumed.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -280,7 +280,7 @@ internal class RowSound(private val rt: NativeRuntime, private val cacheDir: Fil
                 mp.setOnErrorListener { _, _, _ -> fail(null); true }
                 player = mp
                 mp.prepareAsync()
-            }.onFailure { e -> runCatching { mp.release() }; if (player === mp) player = null; loading = false; fail(e.message) }
+            }.onFailure { e -> runCatching { mp.release() }; if (player === mp) player = null; loading = false; fail(NativeWords.why(e, NativeWords.NOT_FETCHED)) }
         }
     }
 
