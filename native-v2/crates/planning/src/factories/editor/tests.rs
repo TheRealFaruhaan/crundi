@@ -312,9 +312,9 @@ fn a_dry_run_is_the_servers_and_an_edit_ends_it(cx: &mut TestAppContext) {
     assert_eq!((d["on"].clone(), d["error"].clone(), d["handoffs"].clone()), (json!(true), json!("A note is needed"), json!(1)));
     hear(cx, answer("finishing", "x", &["Started", "Ada handed off", "Done"]));
     assert_eq!((on(cx)["status"].clone(), on(cx)["error"].clone()), (json!("finishing"), json!("")));
-    // Another panel does not end it; a change does.
+    // Another panel does not end it; nor can a change be made in it (the whole editor is held: End it first).
     go(cx, "e-settings", "");
     assert!(on(cx)["on"] == true && cx.update(|_, cx| with(cx, |e| e.side)) == InSide::Settings);
     put(cx, "name", "Pair 2");
-    assert_eq!((on(cx)["on"].clone(), s(&has(cx), "name")), (json!(false), "Pair 2".into()));
+    assert_eq!((on(cx)["on"].clone(), s(&has(cx), "name")), (json!(true), "Pair".into()));
 }
