@@ -160,6 +160,8 @@ pub struct Cru {
     /// The choice to dock and the docked width, this device's (crundi_cru_dock, crundi_cru_w): None for 380.
     pub dock: bool,
     pub dock_w: Option<f64>,
+    /// Older turns asked for by the chat's top (one ask at a time).
+    pub older_busy: bool,
 }
 
 thread_local! { static C: RefCell<Cru> = RefCell::new(Cru { chat_view: true, phase: "ended".into(), voice_usable: true, ..Default::default() }); }
@@ -1097,6 +1099,7 @@ pub fn load_chat() { mark_seen(); history(None); }
 pub fn history(before: Option<u64>) {
     let path = format!("/api/voice/history?limit=40{}", before.map(|b| format!("&before={b}")).unwrap_or_default());
     kit::call(move |api| api.get(&path), move |r| {
+        with(|c| c.older_busy = false);
         if let Ok(v) = r {
             let turns = expand_turns(v.get("turns").and_then(|t| t.as_array()).cloned().unwrap_or_default());
             with(|c| { c.more = kit::truthy(&v["more"]); if before.is_some() { let mut t = turns; t.extend(std::mem::take(&mut c.turns)); c.turns = t; } else { c.turns = turns; } });
@@ -1374,6 +1377,11 @@ pub fn when(at_ms: f64) -> String {
 
 /// Earlier messages (the chat view's top).
 pub fn older() { let at = with(|c| c.turns.first().map(|t| kit::n(t, "at") as u64)); history(at); }
+/// The chat's top reached (C11): older ones asked for, once at a time (history's answer frees it), while there are more.
+pub fn older_on_top() {
+    if with(|c| !c.open || !c.more || std::mem::replace(&mut c.older_busy, true)) { return; }
+    older();
+}
 
 /// The test driver's stand-in for the microphone: words being heard.
 pub fn test_state(phase: &str) {

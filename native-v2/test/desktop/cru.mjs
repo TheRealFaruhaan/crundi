@@ -345,6 +345,28 @@ export async function run(T, t) {
     await T.snap('desktop', 'cru-reply-card');
     await T.act('cru-turns', '[]');
   }
+  // The chat as a list that keeps its place (C11, trial.mjs T17): at its end it follows; up the list (a real wheel)
+  // "Go to the newest message" shows, a new reply lights its dot and does not pull the list down; the jump goes back.
+  {
+    const J = (p) => U(p).jump || {};
+    const long = (i) => `Answer ${i}: ` + Array.from({ length: 6 }, (_, k) => `line ${k + 1} of a longer reply`).join('. ');
+    const turns = Array.from({ length: 15 }, (_, i) => ({ at: Date.now() - (30 - i) * 60000, said: `question ${i}`, speak: long(i) }));
+    await T.act('cru-turns', JSON.stringify(turns));
+    let p = await T.until('a long conversation: shown at its end, no jump', (p) => U(p).bubbles === 30 && J(p).dist < 60 && J(p).shown === false, 8000);
+    const at = { x: U(p).left + U(p).w / 2, y: U(p).top + U(p).h * 0.45 };
+    for (let i = 0; i < 30; i++) { await T.mouse('wheel', at.x, at.y, { dy: 60 }); await t.sleep(12); }
+    p = await T.until('…scrolled up: "Go to the newest message" shows', (p) => J(p).shown && !J(p).new, 5000);
+    const up = J(p).dist;
+    await T.act('cru-turns', JSON.stringify([...turns, { at: Date.now(), said: '', speak: 'One more thing.' }]));
+    p = await T.until('…a new reply while up: the dot, the place kept', (p) => U(p).bubbles === 31 && J(p).new && J(p).dist >= up, 5000);
+    const b = await T.ui('find', 'Go to the newest message');
+    t.check('…the jump is on screen', b.ok, b);
+    if (b.ok) {
+      await T.mouse('click', b.x + b.w / 2, b.y + b.h / 2);
+      await T.until('…clicked: at the newest, the button gone', (p) => J(p).dist < 60 && !J(p).shown && !J(p).new, 5000);
+    }
+    await T.act('cru-turns', '[]');
+  }
   // show_in_crundi (the cru-ui event for this window): the tab, the project, then back.
   t.check('this window has its page id (sent with each turn)', /^pg[0-9a-z]+$/.test(C(await T.state()).page || ''));
   await T.act('cru-ui-go', JSON.stringify({ id: 'nav1', tab: 'kanban' }));
