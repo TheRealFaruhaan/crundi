@@ -1,10 +1,11 @@
 //! The fields that give a file (docs/design-system.md, "Native widgets:
 //! captures"; docs/build/redesign-8-3.md 9.9; the web's `captureCtl`):
-//! `file` and `draw`. A file is checked, handed to the host (`Host::upload`)
+//! `file` (`file.rs`) and `draw` (`draw.rs`). A file is checked, handed to the host (`Host::upload`)
 //! and shown while it goes: its bar, then its row, or why it failed with
 //! Retry, which sends the same bytes. What the store keeps is `{ ref, name,
 //! size, mime, at }`. `camera` and `mic` are still to come.
 
+mod draw;
 mod file;
 
 use crate::host::{Done, Host, Upload, UploadId};
@@ -21,6 +22,8 @@ use serde_json::{json, Value};
 use std::cell::Cell;
 use std::rc::Rc;
 
+pub use draw::Pad;
+
 /// A file on its way, or that did not get there.
 struct Going { n: u64, name: SharedString, mime: SharedString, bytes: Rc<Vec<u8>>, part: f32, failed: Option<SharedString>, id: Rc<Cell<Option<UploadId>>> }
 
@@ -34,10 +37,14 @@ pub struct Cap {
     /// Who waits for what is on its way: a form, a press. Told whether all
     /// of it got there.
     waits: Vec<Box<dyn FnOnce(bool, &mut App)>>,
+    /// What `draw` draws on.
+    pub pad: Option<Pad>,
 }
 
 impl Cap {
-    fn moves(&self) -> bool { self.going.iter().any(|g| g.failed.is_none()) }
+    fn moves(&self) -> bool { self.going.iter().any(|g| g.failed.is_none()) || self.pad.as_ref().is_some_and(Pad::moves) }
+    /// A drawing on its way is not taken away by what its key holds meanwhile.
+    pub fn stays(&self) -> bool { self.pad.is_some() && self.moves() }
 }
 
 /// The files a field's value names, in order.
@@ -142,6 +149,7 @@ impl Leaf {
             Err(e) => if let Some(g) = c.going.iter_mut().find(|g| g.n == n) { g.failed = Some(upload_error::line(&g.name, &Value::from(e)).into()); }
             Ok(file) => {
                 c.going.retain(|g| g.n != n);
+                self.pad_kept(&file);
                 let v = if m.many() { let mut l = kept_of(&now); l.push(file); Value::Array(l) } else { file };
                 self.changes(v, How::Now, cx);
             }
@@ -169,13 +177,22 @@ impl Leaf {
     fn all_there(&mut self, cx: &mut Context<Self>) {
         let Some(c) = self.cap().filter(|c| !c.moves()) else { return };
         let ok = c.going.is_empty();
+        self.tell(ok, cx);
+    }
+    fn tell(&mut self, ok: bool, cx: &mut Context<Self>) {
+        // Its key may have had another drawing meanwhile. A form's field waits for its form.
+        let form = self.env.form.is_some();
+        let Some(c) = self.cap() else { return };
+        let pad = c.pad.is_some() && !form;
         for w in std::mem::take(&mut c.waits) { cx.defer(move |cx| w(ok, cx)); }
+        if pad { self.catch_key(cx); }
     }
     /// Whether a file of it is still on its way.
     pub(crate) fn on_its_way(&self) -> bool { self.field.as_ref().and_then(|f| f.cap.as_ref()).is_some_and(|c| c.moves()) }
     /// Told once nothing is.
     pub(crate) fn when_there(&mut self, told: Box<dyn FnOnce(bool, &mut App)>, cx: &mut Context<Self>) {
         if let Some(c) = self.cap() { c.waits.push(told); }
+        self.keep_drawing(cx);
         self.all_there(cx);
     }
 
@@ -183,14 +200,16 @@ impl Leaf {
     pub(crate) fn empty_cap(&mut self, cx: &mut Context<Self>) {
         self.stop_all(cx);
         if let Some(c) = self.cap() { c.refused.clear(); }
+        self.pad_empty(cx);
         self.all_there(cx);
     }
 
     /// Its row, or the whole copy, is gone: what has no key to go to stops.
     pub(crate) fn drop_cap(&mut self, cx: &mut App) {
-        let keeps = self.env.form.is_none() && self.meta().is_some_and(|m| m.path.as_deref().is_some_and(|p| p.starts_with("store.")));
+        let form = self.env.form.is_some();
+        let keeps = self.meta().and_then(|m| m.path.clone()).filter(|p| !form && p.starts_with("store."));
         let host = self.host();
-        if keeps { return; }
+        if let Some(p) = keeps { return self.pad_gone(&p, cx); }
         if let Some(c) = self.cap() { for g in c.going.drain(..) { halt(&host, &g, cx); } }
     }
 
@@ -238,8 +257,8 @@ impl Leaf {
     pub(crate) fn refused(&self) -> Vec<SharedString> { self.field.as_ref().and_then(|f| f.cap.as_ref()).map(|c| c.refused.clone()).unwrap_or_default() }
 
     /// The control of a field that takes files.
-    pub(crate) fn capture(&mut self, m: &Rc<FieldM>, _wide: f32, _bad: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        match m.what { What::File => self.draw_file(m, window, cx), _ => div().into_any_element() }
+    pub(crate) fn capture(&mut self, m: &Rc<FieldM>, wide: f32, bad: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        if m.what == What::Draw { self.draw_pad(m, wide, bad, window, cx) } else { self.draw_file(m, window, cx) }
     }
 }
 

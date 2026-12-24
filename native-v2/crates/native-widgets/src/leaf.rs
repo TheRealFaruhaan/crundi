@@ -4,6 +4,7 @@
 //! shows changes.
 
 use crate::calendar::iso;
+use crate::capture::Pad;
 use crate::eval::Row;
 use crate::chart::{self, plot::{Chart, Plot}};
 use crate::host::{Host, Place};
@@ -190,8 +191,9 @@ impl Leaf {
     pub fn new(host: Rc<dyn Host>, kind: Kind, model: Model, env: Env, hand: Hand, seen: bool, cx: &mut Context<Self>) -> Leaf {
         let files = matches!(kind, Kind::File | Kind::Draw);
         if files { cx.on_release(|me: &mut Leaf, cx| me.drop_cap(cx)).detach(); }
-        let field = match &model { Model::Field(m) => Some(Box::new(Field::new(m, cx))), _ => None };
         let (at, plot_at) = (Rc::<Cell<Bounds<Pixels>>>::default(), Rc::<Cell<Bounds<Pixels>>>::default());
+        let mut field = match &model { Model::Field(m) => Some(Box::new(Field::new(m, cx))), _ => None };
+        if let (Kind::Draw, Model::Field(m), Some(c)) = (kind, &model, field.as_mut().and_then(|f| f.cap.as_mut())) { c.pad = Some(Pad::new(m, at.clone(), cx)); }
         let tip = (kind == Kind::Chart).then(|| cx.new(|_| chart::tip::Tip::new(at.clone(), plot_at.clone())));
         let sound = (kind == Kind::Audio).then(Box::default);
         Leaf { field, sound, at, bring: false, native: hand.native.clone(), host, kind, model, env, hand, room: 0., memo: vec![], rev: 0, heights: Default::default(), table: Default::default(), open: false, shift: 0, day: None, days: cx.focus_handle().tab_stop(true), heat: Rc::default(), plot: None, svg: None, over: None, plot_at, tip, tick: None, saved: None, seen }
@@ -212,7 +214,7 @@ impl Leaf {
         self.changed(cx);
     }
     /// Its size may be another now.
-    pub fn changed(&mut self, cx: &mut Context<Self>) { self.memo.clear(); self.rev += 1; self.plot = None; self.svg = None; cx.notify(); }
+    pub fn changed(&mut self, cx: &mut Context<Self>) { self.pad_follows(cx); self.memo.clear(); self.rev += 1; self.plot = None; self.svg = None; cx.notify(); }
 
     /// Its size in a place, and the width it is drawn for from then on.
     pub fn size_for(&mut self, fit: Fit, base: f32, window: &mut Window, cx: &mut Context<Self>) -> Size<Pixels> {
@@ -374,6 +376,10 @@ impl Leaf {
     }
 
     pub(crate) fn host(&self) -> Rc<dyn Host> { self.host.clone() }
+    /// What lies over it, a view of its own: a chart's tip, a stroke under the pen.
+    fn over(&self) -> Option<AnyView> {
+        self.tip.clone().map(AnyView::from).or_else(|| Some(self.field.as_ref()?.cap.as_ref()?.pad.as_ref()?.live()))
+    }
     /// The width it is drawn for.
     pub(crate) fn room(&self) -> f32 { self.room }
 
@@ -424,8 +430,8 @@ impl Element for Seat {
     fn request_layout(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, window: &mut Window, cx: &mut App) -> (LayoutId, AnyElement) {
         let s = self.leaf.update(cx, |l, cx| l.size_for(self.fit, self.base, window, cx));
         let part = AnyView::from(self.leaf.clone()).cached(StyleRefinement::default().w(s.width).h(s.height).flex_none());
-        let mut e = match self.leaf.read(cx).tip.clone() {
-            Some(tip) => div().relative().w(s.width).h(s.height).flex_none().child(part).child(AnyView::from(tip).cached(StyleRefinement::default().absolute().top_0().left_0().w(s.width).h(s.height))).into_any_element(),
+        let mut e = match self.leaf.read(cx).over() {
+            Some(over) => div().relative().w(s.width).h(s.height).flex_none().child(part).child(over.cached(StyleRefinement::default().absolute().top_0().left_0().w(s.width).h(s.height))).into_any_element(),
             None => part.into_any_element(),
         };
         (e.request_layout(window, cx), e)

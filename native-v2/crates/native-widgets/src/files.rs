@@ -202,3 +202,187 @@ fn a_file_on_its_way_is_kept_though_the_widget_closes(cx: &mut TestAppContext) {
     wait(400, cx);
     assert_eq!(names(host.stored("many")), ["a.txt", "z.txt"]);
 }
+
+// ─── The pad ───
+
+fn pad_of(native: &Entity<Native>, key: &str, cx: &mut VisualTestContext) -> gpui::Bounds<gpui::Pixels> { native.update(cx, |n, cx| n.leaf(key).unwrap().read(cx).pad_at()) }
+fn strokes(native: &Entity<Native>, key: &str, cx: &mut VisualTestContext) -> (usize, Option<String>) { native.update(cx, |n, cx| n.leaf(key).unwrap().read(cx).strokes(cx)) }
+/// A line over these parts of the pad.
+fn stroke(native: &Entity<Native>, key: &str, pts: &[(f32, f32)], cx: &mut VisualTestContext) {
+    let b = pad_of(native, key, cx);
+    let to = |p: &(f32, f32)| gpui::point(b.left() + b.size.width * p.0, b.top() + b.size.height * p.1);
+    let none = gpui::Modifiers::default();
+    cx.simulate_mouse_down(to(&pts[0]), gpui::MouseButton::Left, none);
+    for p in &pts[1..] { cx.simulate_mouse_move(to(p), gpui::MouseButton::Left, none); }
+    cx.simulate_mouse_up(to(pts.last().unwrap()), gpui::MouseButton::Left, none);
+    cx.run_until_parked();
+}
+/// A button of the tools, by its place from the pad's bottom.
+fn tool(native: &Entity<Native>, key: &str, x: f32, y: f32, cx: &mut VisualTestContext) { let b = pad_of(native, key, cx); click(f32::from(b.left()) + x, f32::from(b.bottom()) + y, cx); }
+fn picture(host: &Rc<Memory>, r: &Value) -> image::RgbaImage { image::load_from_memory(&host.files.borrow()[r["ref"].as_str().unwrap()].1).unwrap().into_rgba8() }
+/// The size, and whether something is drawn at this part of it.
+fn inked(p: &image::RgbaImage, x: f32, y: f32) -> bool { let g = *p.get_pixel(1, 1); *p.get_pixel((x * p.width() as f32) as u32, (y * p.height() as f32) as u32) != g }
+
+#[gpui::test]
+fn a_drawing_is_kept_a_moment_after_the_last_stroke(cx: &mut TestAppContext) {
+    let _g = alone();
+    init(cx);
+    let host = one(json!({ "type": "draw", "id": "sketch", "label": "Sketch", "ratio": "4:3" }));
+    let (native, cx) = mount(&host, 360., cx);
+    let b = pad_of(&native, "1", cx);
+    assert_eq!((f32::from(b.size.width), f32::from(b.size.height)), (358., 268.), "inside its edge");
+    stroke(&native, "1", &[(0.2, 0.2), (0.5, 0.5), (0.8, 0.2)], cx);
+    wait(1000, cx);
+    // Another stroke in time: one picture of both.
+    stroke(&native, "1", &[(0.5, 0.8)], cx);
+    wait(1100, cx);
+    assert!(host.files.borrow().is_empty());
+    wait(200, cx);
+    wait(400, cx);
+    let v = host.stored("sketch").unwrap();
+    assert_eq!((v["name"].as_str(), v["mime"].as_str()), (Some("drawing.png"), Some("image/png")));
+    let p = picture(&host, &v);
+    assert_eq!(p.dimensions(), (720, 540), "twice its size");
+    assert!(inked(&p, 0.35, 0.35) && inked(&p, 0.5, 0.8) && !inked(&p, 0.1, 0.8));
+    // Its own strokes stay on the pad: an undo takes the last one out.
+    assert_eq!(strokes(&native, "1", cx), (2, None));
+    let tools = |cx: &mut VisualTestContext| tool(&native, "1", 30., 1. + 8. + 30. + 8. + 24. + 8. + 14., cx);
+    tools(cx);
+    assert_eq!(strokes(&native, "1", cx), (1, None));
+    wait(1300, cx);
+    wait(400, cx);
+    let p = picture(&host, &host.stored("sketch").unwrap());
+    assert!(inked(&p, 0.35, 0.35) && !inked(&p, 0.5, 0.8));
+    // All undone, nothing is kept.
+    tools(cx);
+    wait(1300, cx);
+    assert_eq!(host.stored("sketch"), Some(Value::Null));
+    let n = host.files.borrow().len();
+    tools(cx);
+    wait(2000, cx);
+    assert_eq!(host.files.borrow().len(), n, "with nothing to undo, nothing happens");
+}
+
+#[gpui::test]
+fn only_the_stroke_under_the_pen_is_drawn(cx: &mut TestAppContext) {
+    let _g = alone();
+    init(cx);
+    let host = one(json!({ "type": "draw", "id": "sketch", "label": "Sketch" }));
+    let (native, cx) = mount(&host, 360., cx);
+    stroke(&native, "1", &[(0.2, 0.2), (0.8, 0.2)], cx);
+    let b = pad_of(&native, "1", cx);
+    let none = gpui::Modifiers::default();
+    let to = |x: f32| gpui::point(b.left() + b.size.width * x, b.center().y);
+    cx.simulate_mouse_down(to(0.2), gpui::MouseButton::Left, none);
+    cx.run_until_parked();
+    let moved = drawn(cx, |cx| for i in 0..5 { cx.simulate_mouse_move(to(0.3 + i as f32 / 10.), gpui::MouseButton::Left, none); cx.run_until_parked(); });
+    assert_eq!(moved, [("nw:stroke".to_string(), 5)]);
+    // Past the edge it goes on at the edge; it ends where the button is let go.
+    cx.simulate_mouse_move(gpui::point(b.right() + gpui::px(50.), b.center().y), gpui::MouseButton::Left, none);
+    cx.simulate_mouse_up(gpui::point(b.right() + gpui::px(50.), b.center().y), gpui::MouseButton::Left, none);
+    cx.run_until_parked();
+    assert_eq!(strokes(&native, "1", cx).0, 2);
+    wait(1300, cx);
+    wait(400, cx);
+    assert!(inked(&picture(&host, &host.stored("sketch").unwrap()), 0.99, 0.5));
+}
+
+/// A drawing of one colour, 40 by 30.
+fn old(host: &Rc<Memory>) -> Value {
+    let mut b = std::io::Cursor::new(vec![]);
+    image::RgbaImage::from_pixel(40, 30, image::Rgba([200, 10, 10, 255])).write_to(&mut b, image::ImageFormat::Png).unwrap();
+    host.files.borrow_mut().insert("files/old.png".into(), ("image/png".into(), Rc::new(b.into_inner())));
+    json!({ "ref": "files/old.png", "name": "old.png", "mime": "image/png", "size": 100 })
+}
+
+#[gpui::test]
+fn a_drawing_goes_over_the_one_kept_before(cx: &mut TestAppContext) {
+    let _g = alone();
+    init(cx);
+    let host = one(json!({ "type": "draw", "id": "sketch", "label": "Sketch" }));
+    let was = old(&host);
+    cx.update(|cx| host.set("sketch", was, cx));
+    let (native, cx) = mount(&host, 360., cx);
+    assert_eq!(strokes(&native, "1", cx), (0, Some("files/old.png".into())));
+    stroke(&native, "1", &[(0.2, 0.5), (0.8, 0.5)], cx);
+    wait(1300, cx);
+    wait(400, cx);
+    let p = picture(&host, &host.stored("sketch").unwrap());
+    assert_eq!(p.dimensions(), (720, 540));
+    assert_eq!(p.get_pixel(360, 100).0, [200, 10, 10, 255], "it lies under the strokes");
+    assert!(inked(&p, 0.5, 0.5));
+    // Taken out, the pad is empty too.
+    let b = at(&native, "1", cx);
+    click(f32::from(b.right()) - 12., f32::from(b.bottom()) - 16., cx);
+    assert_eq!(host.stored("sketch"), Some(Value::Null));
+    assert_eq!(strokes(&native, "1", cx), (0, None));
+    // One saved elsewhere is what the pad shows, whatever was on it.
+    stroke(&native, "1", &[(0.2, 0.5), (0.8, 0.5)], cx);
+    wait(1300, cx);
+    wait(400, cx);
+    let was = old(&host);
+    cx.update(|_, cx| host.set("sketch", was, cx));
+    cx.run_until_parked();
+    assert_eq!(strokes(&native, "1", cx), (0, Some("files/old.png".into())));
+}
+
+#[gpui::test]
+fn clear_stops_what_is_on_its_way(cx: &mut TestAppContext) {
+    let _g = alone();
+    init(cx);
+    let host = one(json!({ "type": "draw", "id": "sketch", "label": "Sketch" }));
+    let (native, cx) = mount(&host, 360., cx);
+    let clear = |cx: &mut VisualTestContext| tool(&native, "1", 80. + 30., 1. + 8. + 30. + 8. + 24. + 8. + 14., cx);
+    stroke(&native, "1", &[(0.2, 0.2), (0.8, 0.2)], cx);
+    wait(1300, cx);
+    wait(100, cx);
+    clear(cx);
+    assert_eq!(strokes(&native, "1", cx), (0, None));
+    wait(1000, cx);
+    assert!(host.stored("sketch").is_none_or(|v| v.is_null()));
+    // Before it was even made.
+    stroke(&native, "1", &[(0.2, 0.2), (0.8, 0.2)], cx);
+    clear(cx);
+    wait(2000, cx);
+    assert!(host.stored("sketch").is_none_or(|v| v.is_null()));
+    // A new drawing takes the place of one on its way.
+    stroke(&native, "1", &[(0.2, 0.2), (0.8, 0.2)], cx);
+    wait(1250, cx);
+    stroke(&native, "1", &[(0.2, 0.8), (0.8, 0.8)], cx);
+    wait(1300, cx);
+    wait(400, cx);
+    assert!(inked(&picture(&host, &host.stored("sketch").unwrap()), 0.5, 0.8));
+}
+
+#[gpui::test]
+fn a_form_waits_for_its_drawing_and_empties_the_pad(cx: &mut TestAppContext) {
+    let _g = alone();
+    init(cx);
+    let host = one(json!({ "type": "form", "id": "f", "reset": true, "submit": { "label": "Send", "action": { "kind": "run", "name": "go", "params": { "sign": "{{store.f.sign.name}}" } } }, "children": [{ "type": "draw", "id": "sign", "label": "Signature", "ratio": "3:1", "background": "bg2", "required": true }] }));
+    let (native, cx) = mount(&host, 360., cx);
+    let form = crate::model::key_of(1, "");
+    let send = |cx: &mut VisualTestContext| { let f = form.clone(); native.update(cx, |n, cx| n.submit(f, cx)); cx.run_until_parked(); };
+    send(cx);
+    assert_eq!(field(&native, "sign", cx).2.as_deref(), Some("Add one first"));
+    stroke(&native, "2", &[(0.2, 0.2), (0.8, 0.2)], cx);
+    assert_eq!(field(&native, "sign", cx).2, None, "a stroke takes the line away");
+    // Sent at once: its picture is made at once.
+    send(cx);
+    wait(400, cx);
+    assert_eq!(runs(&host), [json!({ "sign": "drawing.png" })]);
+    assert_eq!(strokes(&native, "2", cx), (0, None));
+}
+
+#[gpui::test]
+fn a_drawing_is_kept_though_the_widget_closes(cx: &mut TestAppContext) {
+    let _g = alone();
+    init(cx);
+    let host = widget(json!({ "type": "stack", "children": [{ "type": "list", "items": "d.rows", "item": [{ "type": "draw", "label": "Sketch", "bind": "store.sketch" }] }] }), json!({ "d": { "rows": [1] } }), json!({}));
+    let (native, cx) = mount(&host, 360., cx);
+    let key = native.update(cx, |n, cx| ["2@i:0", "3@i:0"].into_iter().find(|k| n.leaf(k).is_some_and(|l| l.read(cx).field.is_some())).unwrap());
+    stroke(&native, key, &[(0.2, 0.2), (0.8, 0.2)], cx);
+    cx.update(|_, cx| host.push("d", json!({ "rows": [] }), cx));
+    cx.run_until_parked();
+    wait(400, cx);
+    assert!(inked(&picture(&host, &host.stored("sketch").unwrap()), 0.5, 0.2));
+}

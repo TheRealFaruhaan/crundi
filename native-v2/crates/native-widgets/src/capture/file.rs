@@ -134,7 +134,7 @@ impl Leaf {
         true
     }
 
-    fn refuse(&mut self, all: Vec<(String, String)>, cx: &mut Context<Self>) {
+    pub(super) fn refuse(&mut self, all: Vec<(String, String)>, cx: &mut Context<Self>) {
         let Some(c) = self.cap() else { return };
         c.refused = all.into_iter().map(|(name, why)| upload_error::line(&name, &Value::from(why)).into()).collect();
         self.changed(cx);

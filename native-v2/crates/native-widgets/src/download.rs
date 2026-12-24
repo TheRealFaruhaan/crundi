@@ -98,7 +98,7 @@ pub fn name(from: &Value, name: Option<&Value>, ev: &Eval, none: &str) -> String
 }
 
 /// A picture as PNG, off the frame: twice its size, as the web makes it.
-fn png(r: &SvgRenderer, svg: &str) -> Option<Vec<u8>> {
+pub fn png(r: &SvgRenderer, svg: &str) -> Option<Vec<u8>> {
     let pic = r.render_single_frame(svg.as_bytes(), 1.).ok()?;
     let size = pic.size(0);
     let mut px = pic.as_bytes(0)?.to_vec();

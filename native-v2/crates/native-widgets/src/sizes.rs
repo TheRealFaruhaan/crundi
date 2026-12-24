@@ -67,6 +67,8 @@ pub const BAR_W: Pixels = px(129.);
 pub const ROW_PAD: Pixels = px(2.);
 pub const THUMB: Pixels = px(28.);
 pub const BAR_H: Pixels = px(4.);
+/// `.wv-pad`, `.wv-pad__tools`: the most they take.
+pub const PAD_MOST: Pixels = px(480.);
 /// `.wv-star`, `.wv-sw`, `.wv-range`'s knob.
 pub const STAR: Pixels = px(18.);
 pub const SWATCH: Pixels = px(24.);

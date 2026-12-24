@@ -127,13 +127,14 @@ pub fn drawing(marks: Rc<Vec<Mark>>, w: f32, h: f32) -> Canvas<()> {
     canvas(|_, _, _| {}, move |b, _, window, cx| paint(&marks, b.origin, window, cx)).flex_none().w(px(w)).h(px(h))
 }
 
-/// Marks as an svg file of its own, on `ground`.
+/// Marks as an svg file of its own, on `ground` (see-through: on none).
 pub fn to_svg(marks: &[Mark], w: f32, h: f32, ground: Hsla) -> String {
     use std::fmt::Write as _;
     // The colour and how much of it.
     let ink = |c: Hsla| { let c = Rgba::from(c); let b = |x: f32| (x * 255.).round() as u8; (format!("#{:02x}{:02x}{:02x}", b(c.r), b(c.g), b(c.b)), (c.a * 1000.).round() / 1000.) };
     let esc = |t: &str| t.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
-    let mut out = format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\"><rect width=\"{w}\" height=\"{h}\" fill=\"{}\"/>", ink(ground).0);
+    let mut out = format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\">");
+    if ground.a > 0. { let _ = write!(out, "<rect width=\"{w}\" height=\"{h}\" fill=\"{}\"/>", ink(ground).0); }
     for m in marks {
         let _ = match m {
             Mark::Quad { at: [x, y, w, h, r], fill, edge } => {

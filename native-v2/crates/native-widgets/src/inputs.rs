@@ -249,6 +249,8 @@ impl Field {
         let boxed = match &self.text { Some(TextBox::One(st)) => st.focus_handle(cx).is_focused(window), Some(TextBox::Many(st)) => st.focus_handle(cx).is_focused(window), None => false };
         self.want || boxed || self.has_keys(window) || self.hex.as_ref().is_some_and(|st| st.focus_handle(cx).is_focused(window))
     }
+    /// What the person made is still on its way to its key.
+    fn stays(&self) -> bool { self.cap.as_ref().is_some_and(|c| c.stays()) }
     /// A value from the store or from us, not from the person's keys.
     fn put(&mut self, v: Value) { self.sent = Some(v.clone()); self.value = v; self.push = true; }
 }
@@ -286,14 +288,14 @@ impl Leaf {
     /// The data has another value: shown unless the person is at the field.
     pub(crate) fn field_told(&mut self) {
         let Some(m) = self.meta() else { return };
-        if let Some(f) = self.field.as_mut() && !f.dirty && !f.editing && f.value != m.value { f.put(m.value.clone()); }
+        if let Some(f) = self.field.as_mut() && !f.dirty && !f.editing && !f.stays() && f.value != m.value { f.put(m.value.clone()); }
     }
 
     /// The person left it with nothing of theirs in it: it shows what its key
     /// holds, which may have come while they were there.
-    fn catch_key(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn catch_key(&mut self, cx: &mut Context<Self>) {
         let Some(m) = self.meta().filter(|m| !m.local()) else { return };
-        if let Some(f) = self.field.as_mut() && !f.dirty && !f.editing && f.value != m.value { f.put(m.value.clone()); self.changed(cx); }
+        if let Some(f) = self.field.as_mut() && !f.dirty && !f.editing && !f.stays() && f.value != m.value { f.put(m.value.clone()); self.changed(cx); }
     }
 
     /// The person changed it.
@@ -657,9 +659,7 @@ impl Leaf {
                 let n = all.len() + other as usize;
                 let row = div().w_full().flex().flex_wrap().items_center().gap(T::S_2).children(all.into_iter().enumerate().map(|(i, c)| {
                     let on = cur.eq_ignore_ascii_case(&c);
-                    outline(keys.item(w::tip(div().id(("sw", i)), c.clone()), i, n, stop, cx), &keys.at(i, cx), T::R_ITEM, window).flex_none().size(SWATCH).flex().items_center().justify_center().rounded(T::R_ITEM).border_2()
-                        .border_color(if on { T::t1() } else { transparent_black() })
-                        .child(if on { div().size(px(14.)).rounded(px(3.)) } else { div().size_full().rounded(T::R_KEY) }.bg(paint(&c)))
+                    swatch(keys.item(w::tip(div().id(("sw", i)), c.clone()), i, n, stop, cx), &keys.at(i, cx), on, paint(&c), window)
                         .when(!off, |d| d.cursor_pointer().on_click(set(Value::from(c))))
                 })).when(other, |d| d.child(keys.item(pill("other", false, None, "Other".into()), n - 1, n, stop, cx).when(!off, |d| d.on_click(cx.listener(|me: &mut Leaf, _: &ClickEvent, window, cx| {
                     me.open_hex(window, cx);
@@ -798,6 +798,13 @@ pub fn segments(id: &'static str, items: Vec<(Option<Ico>, SharedString, SharedS
                 .child(label)
                 .when(!count.is_empty(), |d| d.child(div().font_family(T::MONO_DS).text_color(T::t3()).child(count)))
         }))
+}
+
+/// A colour to pick (`.wv-sw`), `f` its handle.
+pub fn swatch(d: Stateful<Div>, f: &FocusHandle, on: bool, color: Hsla, window: &Window) -> Stateful<Div> {
+    outline(d, f, T::R_ITEM, window).flex_none().size(SWATCH).flex().items_center().justify_center().rounded(T::R_ITEM).border_2()
+        .border_color(if on { T::t1() } else { transparent_black() })
+        .child(if on { div().size(px(14.)).rounded(px(3.)) } else { div().size_full().rounded(T::R_KEY) }.bg(color))
 }
 
 /// A pill that stays on (`.wv-pill`).
