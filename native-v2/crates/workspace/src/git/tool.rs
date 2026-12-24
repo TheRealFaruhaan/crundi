@@ -504,11 +504,11 @@ impl ToolView {
         let newest = move |_: &ClickEvent, _: &mut Window, cx: &mut App| { let _ = me.update(cx, |t, cx| { let file = t.show.file().to_string(); t.go(Show::Blame { file, rev: String::new() }, cx) }); };
         if self.narrow {
             let sub = rev.as_ref().map_or(dir, |r| format!("at {r}"));
-            return bar.h(S::TOP).bg(T::bg1()).child(back).child(div().flex_1().min_w_0().flex().flex_col().child(div().truncate().font_weight(T::W_500).child(if compare { "Compare".to_string() } else { name }))
+            return bar.h(S::TOP).child(back).child(div().flex_1().min_w_0().flex().flex_col().child(div().truncate().font_weight(T::W_500).child(if compare { "Compare".to_string() } else { name }))
                     .when(!sub.is_empty(), |d| d.child(div().truncate().text_size(T::TX_META).text_color(T::t3()).child(sub))))
                 .when(rev.is_some(), |d| d.child(w::icon_button("git-tool-newest", IconName::X, "Newest").on_click(newest))).child(more);
         }
-        let bar = bar.h(S::SUB).bg(T::bg0()).child(back);
+        let bar = bar.h(S::SUB).child(back);
         if compare {
             let merge = self.merge(cx);
             return bar.child(div().flex_none().font_weight(T::W_500).child("Compare")).child(self.ends(cx)).child(div().flex_1().min_w_0())
@@ -525,7 +525,7 @@ impl ToolView {
     }
     /// Narrow: the ends, or the two views, across a row.
     fn under(&self, cx: &mut Context<Self>) -> Div {
-        let row = div().flex_none().w_full().bg(T::bg1()).border_b_1().border_color(T::line());
+        let row = div().flex_none().w_full().border_b_1().border_color(T::line());
         if matches!(self.show, Show::Compare { .. }) { return row.p(T::S_3).child(self.ends(cx)); }
         let blame = matches!(self.show, Show::Blame { .. });
         let item = |id: &'static str, l: &'static str, on: bool, cx: &mut Context<Self>| wide_seg(id, l, 0, blame == on).on_click(cx.listener(move |t, _, _, cx| t.view(on, cx)));
@@ -568,7 +568,7 @@ impl ToolView {
             }
             (_, Row::NoCommit) => { let Show::Compare { from, to } = &self.show else { return div().into_any_element() }; quiet(format!("No commit is only in {}", ref_label(if self.behind { from } else { to }))) }
             (_, Row::MoreCommits(n)) => quiet(format!("and {n} more, not shown")),
-            (Data::Compare { files, files_n, .. }, Row::Files) => div().w_full().h(T::H_CTL).mt(T::S_2).px(T::S_4).when(self.narrow, |d| d.px(T::S_3)).flex().items_center().gap(T::S_2).text_size(T::TX_META).text_color(T::t2()).child("Files").child(div().flex_1().font_family(T::MONO_DS).text_color(T::t3()).child(files_n.to_string()))
+            (Data::Compare { files, files_n, .. }, Row::Files) => div().w_full().h(T::H_CTL).mt(T::S_2).mb(S::FILES_GAP).px(T::S_4).when(self.narrow, |d| d.px(T::S_3)).flex().items_center().gap(T::S_2).text_size(T::TX_META).text_color(T::t2()).child("Files").child(div().flex_1().font_family(T::MONO_DS).text_color(T::t3()).child(files_n.to_string()))
                 .child(plus(files.iter().map(|f| f.add).sum(), files.iter().map(|f| f.del).sum())).into_any_element(),
             (Data::Compare { files, .. }, Row::File(k)) => {
                 let Some(f) = files.get(k) else { return div().into_any_element() };
@@ -664,15 +664,15 @@ impl Render for ToolView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered("git-tool");
         let full = || StyleRefinement::default().size_full();
-        let root = div().id("git-tool").track_focus(&self.focus).on_key_down(cx.listener(Self::on_key)).size_full().min_w_0().flex().flex_col().bg(if self.narrow { T::bg1() } else { T::bg0() }).text_color(T::t1());
+        let root = div().id("git-tool").track_focus(&self.focus).on_key_down(cx.listener(Self::on_key)).size_full().min_w_0().flex().flex_col().text_color(T::t1());
         if self.over && let Some((p, _)) = &self.pane { return root.child(AnyView::from(p.clone()).cached(full())); }
-        let root = root.child(self.head(cx)).when(self.narrow, |d| d.child(self.under(cx)));
+        let root = root.child(self.head(cx)).when(self.narrow, |d| d.children(self.at.under.clone()).child(self.under(cx)));
         let rows = self.rows_el(window, cx);
         let ends = matches!(&self.show, Show::Compare { from, to } if !from.is_empty() && !to.is_empty());
         let two = !self.narrow && (ends || matches!(self.show, Show::History { .. })) && self.error.is_none();
         if !two {
-            let foot = self.merge(cx).filter(|_| self.narrow && ends).map(|(_, b, why)| div().flex_none().w_full().pt(T::S_2).px(T::S_3).pb(T::S_3).border_t_1().border_color(T::line()).bg(T::bg1()).when(!why.is_empty(), |d| d.child(div().mb(T::S_1).text_center().text_size(T::TX_META).text_color(T::t3()).child(why.clone())))
-                .child(w::disabled(button("compare-merge", Face { icon: Some(Ico::GitMerge), words: format!("Merge into {b}…").into(), ..Default::default() }, w::Kind::Default), !why.is_empty()).w_full().h(T::H_FIELD).on_click(cx.listener(|t, _, _, cx| t.go_merge(cx)))));
+            let foot = self.merge(cx).filter(|_| self.narrow && ends).map(|(_, b, why)| div().flex_none().w_full().py(T::S_2).px(T::S_3).border_t_1().border_color(T::line()).bg(T::bg1()).when(!why.is_empty(), |d| d.child(div().mb(T::S_1).text_size(T::TX_META).text_color(T::t3()).child(why.clone())))
+                .child(w::disabled(button("compare-merge", Face { icon: Some(Ico::GitMerge), words: format!("Merge into {b}…").into(), ..Default::default() }, w::Kind::Default), !why.is_empty()).h(T::BTN_H).on_click(cx.listener(|t, _, _, cx| t.go_merge(cx)))));
             return root.child(div().flex_1().min_h_0().w_full().flex().flex_col().child(rows)).children(foot);
         }
         let right = match &self.pane {
@@ -681,7 +681,7 @@ impl Render for ToolView {
         };
         let width = keep::entity(cx).read(cx).list(false).unwrap_or(S::LIST);
         let me = cx.weak_entity();
-        root.child(div().flex_1().min_h_0().w_full().flex().child(w::split_pane("git-tool-split", width, move |_, _| div().size_full().flex().flex_col().child(rows), move |_, _| right, move |x, _, cx| { keep::set_list(false, x, cx); let _ = me.update(cx, |_, cx| cx.notify()); }).first(S::LIST).min(S::LIST_MIN).name("Resize the list").into_any_element()))
+        root.child(div().flex_1().min_h_0().w_full().flex().child(w::split_pane("git-tool-split", width, move |_, _| div().size_full().flex().flex_col().child(rows), move |_, _| super::screen::beside(right), move |x, _, cx| { keep::set_list(false, x, cx); let _ = me.update(cx, |_, cx| cx.notify()); }).first(S::LIST).min(S::LIST_MIN).name("Resize the list").into_any_element()))
     }
 }
 
@@ -733,7 +733,7 @@ mod tests {
         wired::start();
         cx.update(|cx| { gpui_component::init(cx); crundi_theme::init(cx); w::init(cx); crundi_shell::init(cx); });
         let store = cx.update(|cx| cx.new(|_| filled(json!([]), |_| {})));
-        let at = At { store, repo: String::new(), place: Default::default(), pass: Rc::new(|_, _, _| {}), failed: Some(Rc::new(|_, _| {})), shows: Rc::new(|_| true) };
+        let at = At { store, repo: String::new(), place: Default::default(), under: None, pass: Rc::new(|_, _, _| {}), failed: Some(Rc::new(|_, _| {})), shows: Rc::new(|_| true) };
         let said: Rc<RefCell<Vec<Say>>> = Rc::default();
         let (win, cx) = cx.add_window_view(|_, cx| Win(cx.new(|cx| ToolView::new(at, show, narrow, cx))));
         let t = win.read_with(cx, |w, _| w.0.clone());

@@ -273,7 +273,7 @@ impl ConflictPane {
     }
     /// The button that ends it.
     fn end(&self, big: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let size = |b: gpui_component::button::Button| if big { b.h(T::H_FIELD).w_full() } else { b };
+        let size = |b: gpui_component::button::Button| if big { b.h(T::BTN_H) } else { b };
         if self.resolved { return Some(size(w::disabled(button("conflict-back", Face { icon: Some(Ico::Undo), words: "Put the conflict back".into(), ..Default::default() }, w::Kind::Default), self.busy)).on_click(cx.listener(|p, _, _, cx| p.put_back(cx))).into_any_element()); }
         if !self.text_shape() { return None; }
         let waits = !self.edit && !self.ready();
@@ -285,7 +285,7 @@ impl ConflictPane {
         let count = self.count();
         if self.narrow {
             let sub = count.filter(|_| !self.edit).unwrap_or_else(|| dir.to_string());
-            return div().flex().flex_none().items_center().gap(T::S_2).h(S::TOP).px(T::S_2).bg(T::bg1()).border_b_1().border_color(T::line())
+            return div().flex().flex_none().items_center().gap(T::S_2).h(S::TOP).px(T::S_2).border_b_1().border_color(T::line())
                 .child(w::icon_button("conflict-out", IconName::ArrowLeft, "Back").on_click(cx.listener(|_, _, _, cx| cx.emit(Say::Back))))
                 .child(div().flex_1().min_w_0().flex().flex_col()
                     .child(div().truncate().text_size(T::TX).font_weight(T::W_500).text_color(T::t1()).child(name.to_string()))
@@ -294,7 +294,7 @@ impl ConflictPane {
         }
         let n = self.data.as_ref().filter(|_| self.text_shape() && !self.edit).map_or(0, |d| d.count());
         let step = |id: &'static str, icon: IconName, tip: &'static str, on: bool, cx: &mut Context<Self>| w::row_icon_button(id, icon, tip).on_click(cx.listener(move |p, _, _, cx| p.step(on, cx)));
-        div().flex().flex_none().items_center().gap(T::S_2).h(S::SUB).pl(T::S_4).pr(T::S_2).bg(T::bg0()).border_b_1().border_color(T::line()).text_size(T::TX).overflow_hidden()
+        div().flex().flex_none().items_center().gap(T::S_2).h(S::SUB).pl(T::S_4).pr(T::S_2).border_b_1().border_color(T::line()).text_size(T::TX).overflow_hidden()
             .child(div().min_w_0().truncate().font_weight(T::W_500).text_color(T::t1()).child(name.to_string()))
             .when(!dir.is_empty(), |d| d.child(div().min_w_0().truncate().text_size(T::TX_META).text_color(T::t3()).child(dir.to_string())))
             .children(count.map(|c| div().flex_none().text_size(T::TX_META).text_color(T::t2()).child(c)))
@@ -384,7 +384,7 @@ impl ConflictPane {
             })))).into_any_element()
     }
     fn body(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        if self.resolved { return empty(Ico::Check, "Resolved", "This file is marked resolved and staged. Put the conflict back to choose again.").into_any_element(); }
+        if self.resolved { return empty(Ico::Check, "Resolved", "This file is marked resolved and staged. Put the conflict back to choose again.").flex_none().into_any_element(); }
         if let Some(e) = &self.error { return failed("conflict-retry", "the conflict", e, cx.listener(|p, _, _, cx| p.read(cx))); }
         let Some(d) = self.data.clone() else { return branches::reading("Reading the file").into_any_element() };
         let label = |s: Side| d.name(s).label.clone();
@@ -473,9 +473,9 @@ impl Render for ConflictPane {
             None => self.body(window, cx),
         };
         let foot = self.narrow.then(|| self.end(true, cx)).flatten();
-        div().id("git-conflict").track_focus(&self.focus).on_key_down(cx.listener(Self::press)).relative().size_full().min_w_0().flex().flex_col().bg(T::bg0()).child(self.head(cx))
+        div().id("git-conflict").track_focus(&self.focus).on_key_down(cx.listener(Self::press)).relative().size_full().min_w_0().flex().flex_col().child(self.head(cx)).children(self.at.under.clone().filter(|_| self.narrow))
             .child(div().flex_1().min_h_0().w_full().flex().flex_col().child(body))
-            .children(foot.map(|b| div().flex_none().w_full().pt(T::S_2).px(T::S_3).pb(T::S_3).border_t_1().border_color(T::line()).bg(T::bg1()).child(b)))
+            .children(foot.map(|b| div().flex_none().w_full().flex().py(T::S_2).px(T::S_3).border_t_1().border_color(T::line()).bg(T::bg1()).child(b)))
     }
 }
 
@@ -492,7 +492,7 @@ mod tests {
         wired::start();
         cx.update(|cx| { gpui_component::init(cx); crundi_theme::init(cx); w::init(cx); crundi_shell::init(cx); });
         let store = cx.update(|cx| cx.new(|_| filled(json!([]), |_| {})));
-        let at = At { store, repo: String::new(), place: Default::default(), pass: Rc::new(|_, _, _| {}), failed: Some(Rc::new(|_, _| {})), shows: Rc::new(|_| true) };
+        let at = At { store, repo: String::new(), place: Default::default(), under: None, pass: Rc::new(|_, _, _| {}), failed: Some(Rc::new(|_, _| {})), shows: Rc::new(|_| true) };
         let said: Rc<RefCell<Vec<Say>>> = Rc::default();
         let (win, cx) = cx.add_window_view(|_, cx| Win(cx.new(|cx| ConflictPane::new(at, "src/a.js", narrow, kept, cx))));
         let p = win.read_with(cx, |w, _| w.0.clone());

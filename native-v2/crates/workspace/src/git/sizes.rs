@@ -71,7 +71,7 @@ pub const REMOTE_IC: Pixels = px(15.);
 /// `.gt-rem .ds-card__row`.
 pub const REMOTE_ROW: Pixels = px(72.);
 /// `.gt-empty__s` (46ch of 12.5).
-pub const EMPTY_MAX: Pixels = px(322.);
+pub const EMPTY_MAX: Pixels = px(372.);
 
 // ── The questions (ds.css) ──
 /// Git's own words in a question: so high at most (eight lines of `.gt-words`).
@@ -96,13 +96,14 @@ pub const HEAD_FOLD: Pixels = px(800.);
 pub const HEAD_SEG: Pixels = px(616.);
 pub const HEAD_WORDS: Pixels = px(560.);
 pub const HEAD_STAGE: Pixels = px(416.);
-/// `.gt-top`: a narrow screen's bar.
-pub const TOP: Pixels = px(48.);
+/// `.gt-root--panel .gt-top`: a narrow screen's bar.
+pub const TOP: Pixels = px(40.);
 
 // ── Changes (`.gt-two`, `.gt-r`, `.gt-commit`) ──
-pub const LIST: Pixels = px(400.);
+/// (The 6 of the handle between the halves stand to the left of the line: the right half begins where the web's does.)
+pub const LIST: Pixels = px(400. - 6.);
 /// `:has(> .gt-left--repos)`.
-pub const LIST_REPOS: Pixels = px(480.);
+pub const LIST_REPOS: Pixels = px(480. - 6.);
 /// `.gt-rh`, and its branch at most.
 pub const REPO: Pixels = px(40.);
 pub const REPO_BRANCH: Pixels = px(150.);
@@ -136,6 +137,8 @@ pub const TILE_MIN: Pixels = px(240.);
 
 // ── Comparison, history, blame (`.gt-cl__r`, `.gt-cmp`, `.gt-l--bl`, `.gt-bl`) ──
 pub const PAST: Pixels = px(44.);
+/// Under the head of a comparison's files (`.gt-sect` in `.gt-cmpl`).
+pub const FILES_GAP: Pixels = px(6.);
 pub const PAST_NARROW: Pixels = px(56.);
 pub const END_W: Pixels = px(220.);
 pub const END_H: Pixels = px(28.);

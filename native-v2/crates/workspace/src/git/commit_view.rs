@@ -39,6 +39,8 @@ pub struct CommitView {
     load: u64,
     /// For a merge: the parent it is compared with.
     parent: usize,
+    /// Its files against each parent that was chosen, and how many are past the limit.
+    sides: std::collections::HashMap<usize, (Vec<Changed>, u32)>,
     file: Option<usize>,
     /// It has a head of its own (Close, "…"); narrow, the bar over it has them.
     head: bool,
@@ -80,6 +82,7 @@ pub fn file_row(id: impl Into<ElementId>, f: &Changed, sel: bool, keys: bool) ->
     let (l, ink, _) = letter(&f.status);
     div().id(id).relative().h(S::FILE).flex().items_center().gap(T::S_2).px(T::S_2).rounded(T::R_CTL).text_size(T::TX).text_color(T::t1()).cursor_pointer()
         .when(sel, |d| d.bg(T::bg2()).child(sel_bar())).hover(|d| d.bg(T::bg2())).when(keys, |d| d.child(ring()))
+        .child(w::find::mark(f.file.clone()))
         .child(div().flex_none().w(S::BRANCH_IC_W).flex().justify_center().text_size(T::TX_META).font_weight(T::W_500).font_family(T::MONO_DS).text_color(ink).child(l))
         .child(div().min_w_0().truncate().child(parts(&f.file).0.to_string()))
         .child(div().flex_1().min_w_0().truncate().text_size(T::TX_META).text_color(T::t3()).child(place(f)))
@@ -89,7 +92,7 @@ pub fn file_row(id: impl Into<ElementId>, f: &Changed, sel: bool, keys: bool) ->
 impl CommitView {
     pub fn new(store: Entity<GitStore>, repo: &str, open: Open, head: bool, cx: &mut Context<Self>) -> Self {
         let _sub = cx.subscribe(&store, |v: &mut CommitView, _, n: &News, cx| if n.repo == v.repo && matches!(n.kind, Kind::Ops | Kind::Refs) || n.kind == Kind::Repos { cx.notify() });
-        let mut v = CommitView { store, repo: repo.into(), open, data: None, error: None, load: 0, parent: 0, file: None, head, diff: None, list: ListState::new(0, ListAlignment::Top, S::FILE * 8.), focus: branches::stop(cx), _sub };
+        let mut v = CommitView { store, repo: repo.into(), open, data: None, error: None, load: 0, parent: 0, sides: Default::default(), file: None, head, diff: None, list: ListState::new(0, ListAlignment::Top, S::FILE * 8.), focus: branches::stop(cx), _sub };
         v.read(cx);
         v
     }
@@ -106,6 +109,7 @@ impl CommitView {
     fn read(&mut self, cx: &mut Context<Self>) {
         self.load += 1;
         (self.data, self.error, self.parent, self.file) = (None, None, 0, None);
+        self.sides.clear();
         self.list.reset(0);
         cx.notify();
         let (load, s, me) = (self.load, self.store.clone(), cx.weak_entity());
@@ -122,7 +126,7 @@ impl CommitView {
         // (An older server's answer is the commit itself.)
         let r = r.map(|v| if v["commit"].is_object() { v } else { json!({ "ok": true, "commit": v }) });
         match r.and_then(|v| Commit::read(&v).map_err(|Refused { code, error, detail }| Fail { code, error, detail, ..Default::default() })) {
-            Ok(c) => { self.list.reset(1 + c.files.len() + ends(&c).len()); self.data = Some(Rc::new(c)); if self.diff.is_some() && self.head { self.pick(0, cx); } }
+            Ok(c) => { self.list.reset(1 + c.files.len() + ends(&c).len()); self.data = Some(Rc::new(c)); if self.head { self.pick(0, cx); } }
             Err(f) => self.error = Some(f),
         }
         cx.notify();
@@ -138,12 +142,54 @@ impl CommitView {
         cx.emit(Says::File { of: self.of(&c), file: f });
         cx.notify();
     }
-    fn against(&mut self, i: usize, cx: &mut Context<Self>) {
-        if self.parent == i { return; }
+    /// A merge against its other parent: its files are that parent's own, read when it is chosen the first time.
+    pub fn against(&mut self, i: usize, cx: &mut Context<Self>) {
+        let Some((c, p)) = self.data.clone().and_then(|c| c.parents.get(i).cloned().map(|p| (c, p))).filter(|_| self.parent != i) else { return };
+        self.sides.entry(self.parent).or_insert_with(|| (c.files.clone(), c.more));
         self.parent = i;
-        // (Its first item is as high as before.)
+        self.load += 1;
+        if self.sides.contains_key(&i) { return self.side(cx); }
         cx.notify();
-        if let Some(f) = self.file { self.pick(f, cx); }
+        let (load, s, me) = (self.load, self.store.clone(), cx.weak_entity());
+        let s2 = self.store.read(cx);
+        let path = s2.route("show", &self.repo, &[("hash", c.hash.clone()), ("parts", if s2.has_graph() { "1".into() } else { String::new() }), ("against", p.clone())]);
+        // (A server that does not know `against` answers with the first parent's: the comparison of the two has them.)
+        let other = s2.route("compare", &self.repo, &[("from", p.clone()), ("to", c.hash.clone())]);
+        GitStore::get(&s.clone(), path, cx, move |r, cx| {
+            let got = r.ok().and_then(|v| Commit::read(&v).ok()).filter(|c| c.against == p);
+            if let Some(c) = got { let _ = me.update(cx, |v, cx| if v.load == load { v.sides.insert(i, (c.files, c.more)); v.side(cx) }); return; }
+            GitStore::get(&s, other, cx, move |r, cx| {
+                let _ = me.update(cx, |v, cx| {
+                    if v.load != load { return; }
+                    match r {
+                        Ok(a) if a["ok"] == true => {
+                            let files: Vec<Changed> = a["files"].as_array().into_iter().flatten().map(Changed::read).collect();
+                            let more = (a["filesCount"].as_u64().unwrap_or(0) as usize).saturating_sub(files.len()) as u32;
+                            v.sides.insert(i, (files, more));
+                            v.side(cx);
+                        }
+                        r => {
+                            let why = match r { Err(f) if !f.error.is_empty() => f.error, _ => "Could not read the files".into() };
+                            v.parent = 0;
+                            v.side(cx);
+                            crate::with_window(cx, move |window, cx| w::toast(window, cx, why, w::Toast::Error));
+                        }
+                    }
+                });
+            });
+        });
+    }
+    /// The files of the parent that is chosen; the open one stays open when that side changed it too, else the first is.
+    fn side(&mut self, cx: &mut Context<Self>) {
+        let (Some(c), Some((files, more))) = (self.data.clone(), self.sides.get(&self.parent).cloned()) else { return };
+        let was = self.file.and_then(|i| c.files.get(i)).map(|f| f.file.clone());
+        let c = Commit { files, more, ..(*c).clone() };
+        let at = c.files.iter().position(|f| Some(&f.file) == was.as_ref());
+        self.list.reset(1 + c.files.len() + ends(&c).len());
+        self.file = None;
+        self.data = Some(Rc::new(c));
+        if self.head || was.is_some() { self.pick(at.unwrap_or(0), cx); }
+        cx.notify();
     }
     fn press(&mut self, e: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         let n = self.data.as_ref().map_or(0, |c| c.files.len());
@@ -284,6 +330,8 @@ pub struct Screens {
     area: Bounds<Pixels>,
     /// Shows what failed, with its detail and its ways on.
     failed: Option<Rc<dyn Fn(Failure, &mut App)>>,
+    /// The bands, under the bar of a commit that has the whole width.
+    pub under: Option<AnyView>,
     subs: Vec<Subscription>,
 }
 impl EventEmitter<Says> for Screens {}
@@ -294,7 +342,7 @@ impl Screens {
         let subs = vec![
             cx.subscribe_in(&graph, window, |v: &mut Screens, _, e: &Says, window, cx| v.said(e.clone(), window, cx)),
         ];
-        Screens { store, repo: repo.into(), graph, commit: None, width: px(0.), place: Default::default(), area: Default::default(), failed: None, subs }
+        Screens { store, repo: repo.into(), graph, commit: None, width: px(0.), place: Default::default(), area: Default::default(), failed: None, under: None, subs }
     }
     /// Who shows what failed (the bands over the changes): the act's words, git's own, and what can be done about it, Try
     /// again among them. With none, a question says it.
@@ -304,7 +352,7 @@ impl Screens {
     /// What Git's acts need to know, said to this screen's listeners.
     pub fn at(&self, cx: &mut Context<Self>) -> At {
         let (me, m2, repo) = (cx.weak_entity(), cx.weak_entity(), self.repo.clone());
-        At { store: self.store.clone(), repo: self.repo.clone(), place: self.place, failed: self.failed.clone(), shows: Rc::new(move |cx| m2.upgrade().is_some_and(|v| v.read(cx).repo == repo)), pass: Rc::new(move |s, window, cx| { let _ = me.update(cx, |v, cx| v.said(s, window, cx)); }) }
+        At { store: self.store.clone(), repo: self.repo.clone(), place: self.place, under: None, failed: self.failed.clone(), shows: Rc::new(move |cx| m2.upgrade().is_some_and(|v| v.read(cx).repo == repo)), pass: Rc::new(move |s, window, cx| { let _ = me.update(cx, |v, cx| v.said(s, window, cx)); }) }
     }
     /// Do what was picked. A list of its own (the stashes, the tags) opens where the mouse is; by the keys, which have no
     /// such place, under this screen's bar. Who knows the button says it: `act_from`.
@@ -381,6 +429,7 @@ impl Screens {
             .when(!stash, |d| d.child(w::icon_button("git-commit-more", IconName::Ellipsis, "What to do with it").on_click(move |e, window, cx| { let (c, at, key) = (c.clone(), e.position(), window.last_input_was_keyboard()); cx.defer(move |cx| CommitView::menu(&c, w::Placement::At(at), key, cx)); })))
     }
 
+    pub fn set_ground(&self, ground: Hsla, cx: &mut App) { self.graph.update(cx, |g, cx| g.set_ground(ground, cx)); }
     pub fn props(&self, cx: &App) -> Value { json!({ "repo": self.repo, "width": f32::from(self.width), "wide": self.wide(), "graph": self.graph.read(cx).props(cx), "commit": self.commit.as_ref().map(|c| c.read(cx).props()) }) }
 }
 
@@ -391,12 +440,12 @@ impl Render for Screens {
         let measure = canvas(move |b, _, cx| { let me = me.clone(); cx.defer(move |cx| { let _ = me.update(cx, |v, cx| v.resized(b, cx)); }); }, |_, _, _, _| {}).absolute().size_full();
         let full = || StyleRefinement::default().size_full();
         let graph = || AnyView::from(self.graph.clone()).cached(full());
-        let root = div().id("git-screens").relative().size_full().min_w_0().flex().bg(if self.wide() { T::bg0() } else { T::bg1() }).child(measure);
+        let root = div().id("git-screens").relative().size_full().min_w_0().flex().child(measure);
         let root = match self.commit.clone() {
             None => root.child(div().flex_1().min_w_0().h_full().child(graph())),
             Some(c) if self.wide() => root.child(div().flex_1().min_w_0().h_full().child(graph()))
                 .child(div().flex_none().w(S::DETAIL.min(self.width * 0.62)).h_full().border_l_1().border_color(T::line()).child(AnyView::from(c).cached(full()))),
-            Some(c) => root.flex_col().child(self.back_bar(&c, cx)).child(div().flex_1().min_h_0().w_full().child(AnyView::from(c).cached(full()))),
+            Some(c) => root.flex_col().child(self.back_bar(&c, cx)).children(self.under.clone()).child(div().flex_1().min_h_0().w_full().child(AnyView::from(c).cached(full()))),
         };
         root
     }

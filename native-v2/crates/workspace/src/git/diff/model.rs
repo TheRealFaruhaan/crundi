@@ -341,6 +341,8 @@ pub struct Commit {
     pub body: String,
     pub refs: Vec<Mark>,
     pub files: Vec<Changed>,
+    /// The parent of a merge that `files` are held against, where another than the first was asked for.
+    pub against: String,
     /// Files past the server's limit, not in `files`.
     pub more: u32,
     /// It is too large to be shown whole.
@@ -356,6 +358,7 @@ impl Commit {
             parents: list(c, "parents").iter().filter_map(Value::as_str).map(str::to_string).collect(),
             refs: list(c, "refs").iter().map(|r| Mark { name: text(r, "name"), kind: text(r, "kind") }).collect(),
             files: list(c, "files").iter().map(Changed::read).collect(),
+            against: text(c, "against"),
             more: num(c, "more").unwrap_or(0),
             truncated: flag(c, "truncated"),
         })

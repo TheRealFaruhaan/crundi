@@ -43,6 +43,8 @@ pub struct At {
     pub failed: Option<Rc<dyn Fn(Failure, &mut App)>>,
     /// Whether the screen it was asked from still shows this repository. (Its project is compared here.)
     pub shows: Rc<dyn Fn(&App) -> bool>,
+    /// What stands under the bar of a screen that has the whole width (the bands: `.gt-bands`).
+    pub under: Option<AnyView>,
 }
 
 impl At {
@@ -1217,7 +1219,7 @@ mod tests {
         cx.simulate_resize(size(px(1000.), px(700.)));
         cx.update(|window, _| window.activate_window());
         open_project("demo", cx);
-        (At { store, repo: String::new(), place: Default::default(), pass: Rc::new(|_, _, _| {}), failed: None, shows: Rc::new(|_| true) }, cx)
+        (At { store, repo: String::new(), place: Default::default(), under: None, pass: Rc::new(|_, _, _| {}), failed: None, shows: Rc::new(|_| true) }, cx)
     }
     fn sheet(cx: &mut VisualTestContext) -> Value { cx.run_until_parked(); cx.update(|_, cx| props(cx)) }
 

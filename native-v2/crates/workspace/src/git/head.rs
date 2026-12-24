@@ -33,7 +33,7 @@ impl Git {
         // Detached: the words give way, never the hash.
         let h = &r.head;
         let words = if h.detached { format!("No branch, at {}", h.short) } else if h.branch.is_empty() { if h.unborn { "main".into() } else { "…".into() } } else { h.branch.clone() };
-        let b = button("git-branch", Face { icon: Some(if h.detached { Ico::GitCommit } else { Ico::GitBranch }), words: words.into(), chevron: true, max: (!h.detached).then_some(S::BRANCH_MAX), ..Default::default() }, w::Kind::Default).tooltip("Switch branch")
+        let b = button("git-branch", Face { icon: Some(if h.detached { Ico::GitCommit } else { Ico::GitBranch }), faint: true, words: words.into(), chevron: true, max: (!h.detached).then_some(S::BRANCH_MAX), ..Default::default() }, w::Kind::Default).tooltip("Switch branch")
             .when(h.detached, |b| b.border_color(T::warn().opacity(0.35)))
             .on_click(cx.listener(|g, _, window, cx| g.branches(window, cx)));
         out.push(spot(&self.spots.branch, b).flex_shrink(1.).min_w_0().into_any_element());
@@ -53,7 +53,7 @@ impl Git {
         let fetch = format!("Fetch from {}", up.split_once('/').map_or("the remotes", |u| u.0));
         let (sync, sw) = (n.can(What::Sync), n.why(What::Sync));
         let (fetches, fw) = (n.can(What::Fetch), n.why(What::Fetch));
-        let bar = div().flex().flex_none().items_center().gap(T::S_2).w_full().min_w_0().pl(T::S_3).pr(if wide { T::S_3 } else { T::S_2 }).h(if wide { T::H_ROW } else { S::SUB }).bg(T::bg1()).border_b_1().border_color(T::line())
+        let bar = div().flex().flex_none().items_center().gap(T::S_2).w_full().min_w_0().pl(T::S_3).pr(if wide { T::S_3 } else { T::S_2 }).h(if wide { T::H_ROW } else { S::SUB }).border_b_1().border_color(T::line())
             .children(self.repo_and_branch(&r, many, cx));
         let me = cx.weak_entity();
         let act = |d: Do| { let me = me.clone(); move |_: &ClickEvent, window: &mut Window, cx: &mut App| { let _ = me.update(cx, |g, cx| { let r = g.repo.clone(); g.act(&r, d.clone(), Default::default(), window, cx) }); } };
@@ -86,8 +86,8 @@ impl Git {
     pub(super) fn views(&self, cx: &mut Context<Self>) -> Div {
         let files = self.store.read(cx).repo(&self.repo).map_or(0, |r| r.counts.files);
         let item = |id: &'static str, l: &'static str, n: u64, m: Mode, cx: &mut Context<Self>| w::seg::look(div().id(id), self.mode == m).flex_1().cursor_pointer().tab_index(0).role(Role::Tab).aria_label(l).focus_visible(|s| s.border_1().border_color(T::accent()))
-            .child(l).when(n > 0, |d| d.child(div().font_family(T::MONO_DS).text_size(T::TX_META).text_color(T::t3()).child(n.to_string()))).on_click(cx.listener(move |g, _, window, cx| g.set_mode(m, window, cx)));
-        div().flex_none().w_full().p(T::S_2).bg(T::bg1()).border_b_1().border_color(T::line())
+            .child(w::find::mark(l)).child(l).when(n > 0, |d| d.child(div().font_family(T::MONO_DS).text_size(T::TX_META).text_color(T::t3()).child(n.to_string()))).on_click(cx.listener(move |g, _, window, cx| g.set_mode(m, window, cx)));
+        div().flex_none().w_full().p(T::S_2).border_b_1().border_color(T::line())
             .child(w::seg::track().w_full().child(item("git-view-changes", "Changes", files as u64, Mode::Changes, cx)).child(item("git-view-graph", "Graph", 0, Mode::Graph, cx)))
     }
 

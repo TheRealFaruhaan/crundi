@@ -15,6 +15,7 @@ use super::{
 use crundi_theme::T;
 use crundi_widgets as w;
 use gpui::{prelude::FluentBuilder as _, *};
+use gpui_component::Sizable as _;
 use serde_json::{json, Value};
 use std::{collections::HashSet, rc::Rc};
 
@@ -188,9 +189,8 @@ impl Render for CommitBox {
         let bar = if !st.said.is_empty() { bar.min_h(T::H_CTL).child(div().py(T::S_1).text_size(T::TX_META).text_color(T::t3()).child(st.said.clone())) } else if st.label.is_empty() { bar.min_h(T::H_CTL) } else {
             let me = cx.weak_entity();
             let button = if self.busy { w::busy("git-commit-go", st.label, w::Kind::Primary, w::Ctl::Small) } else {
-                let label = if st.n > 0 { format!("{} {}", st.label, st.n) } else { st.label.to_string() };
                 let tip = if has_why { st.why.to_string() } else if self.amend { "Amend the last commit".into() } else { format!("Commit {}", plural(st.n, "staged file")) };
-                w::disabled(w::small_button("git-commit-go", label, None, w::Kind::Primary), st.off).tooltip(tip).on_click(cx.listener(|b, _, window, cx| b.commit(window, cx)))
+                w::disabled(super::button("git-commit-go", super::Face { words: st.label.into(), n: st.n, ..Default::default() }, w::Kind::Primary), st.off).tooltip(tip).on_click(cx.listener(|b, _, window, cx| b.commit(window, cx)))
             };
             bar.when(st.can_amend, |d| d.child(div().flex_none().text_size(T::TX_META).child(w::check("git-amend", "Amend the last commit", self.amend, move |on, window, cx| { let on = *on; let _ = me.update(cx, |b, cx| b.set_amend(on, window, cx)); }))))
                 .child(div().flex_1())
@@ -203,7 +203,8 @@ impl Render for CommitBox {
             .pt(S::BOX_PT).pr(S::BOX_P).pb(S::BOX_P).pl(T::S_3).rounded(T::R_CARD).border_1().border_color(T::line_2()).bg(T::bg2())
             .on_mouse_down(MouseButton::Left, move |_, window, cx| window.focus(&f, cx)).child(measure)
             .when(on, |d| d.child(w::looks::ring_box(T::R_CARD)))
-            .child(div().min_h(S::BOX_TEXT).child(w::message_box(&self.input, 1.).appearance(false).bg(transparent_black()).min_h(S::BOX_TEXT).p_0().text_size(T::TX)))
+            // (The kit's smallest text keeps 4 at its sides.)
+            .child(div().mx(-T::S_1).min_h(S::BOX_TEXT).child(w::message_box(&self.input, 1.).with_size(gpui_component::Size::XSmall).appearance(false).bg(transparent_black()).min_h(S::BOX_TEXT).p_0().items_start().text_size(T::TX)))
             .when(has_why && narrow, |d| d.child(why(div().pb(T::S_1))))
             .child(bar)
     }

@@ -439,6 +439,12 @@ impl Changes {
     }
 
     /// A file's menu; of several chosen together, what can be done to all of them.
+    /// For the driver: the menu of a file's row.
+    pub fn menu_of(&mut self, file: &str, cx: &mut Context<Self>) {
+        let Some(i) = self.rows.iter().position(|r| matches!(r, Row::File { f, .. } if f.file.file == file && !f.file.staged)) else { return };
+        let at = self.list.bounds_for_item(i).unwrap_or_default();
+        self.menu(i, w::Placement::At(at.center()), false, cx)
+    }
     fn menu(&mut self, i: usize, place: w::Placement, keyboard: bool, cx: &mut Context<Self>) {
         let Some(Row::File { repo, part, f }) = self.rows.get(i).cloned() else { return };
         if f.done { return; }
@@ -480,7 +486,7 @@ impl Changes {
         let at: Spot = Rc::new(Cell::default());
         let branch = if r.head.detached { r.head.short.clone() } else { r.head.branch.clone() };
         let b2 = at.clone();
-        let button = super::button(SharedString::from(format!("git-repo-branch-{id}")), super::Face { icon: Some(if r.head.detached { Ico::GitCommit } else { Ico::GitBranch }), words: branch.into(), mono: r.head.detached, max: Some(S::REPO_BRANCH), ..Default::default() }, w::Kind::Ghost).tooltip("Switch branch")
+        let button = super::button(SharedString::from(format!("git-repo-branch-{id}")), super::Face { icon: Some(if r.head.detached { Ico::GitCommit } else { Ico::GitBranch }), faint: true, words: branch.into(), mono: r.head.detached, max: Some(S::REPO_BRANCH), ..Default::default() }, w::Kind::Ghost).tooltip("Switch branch")
             .on_click(cx.listener(move |c, _, window, cx| { if c.repo != r3 { c.set_repo(&r3, window, cx); } let mut at = (c.at)(&r3); at.place = b2.get(); window.defer(cx, move |window, cx| super::branches::open(&at, window, cx)); }));
         line(div().w_full()).child(div().relative().h(S::REPO).w_full().flex().items_center().gap(T::S_05).pl(T::S_3).pr(T::S_2).when(sel, |d| d.bg(T::bg2()).child(Self::bar())).when(ring, |d| d.child(Self::ring(px(0.))))
             .child(go.on_click(cx.listener(move |c, _, window, cx| { window.focus(&c.focus, cx); c.cursor = Some(format!("r:{repo}")); c.go_repo(&repo, open, window, cx) }))
@@ -531,6 +537,7 @@ impl Changes {
         let tip = if f.conflict { format!("{}. {says}", f.file.file) } else { format!("{}. {says}. Drag it onto a terminal to insert its path", f.file.file) };
         let ghost = f.clone();
         let row = Self::cells(f).id(SharedString::from(me.clone())).relative().cursor_pointer().when(sel || picked || hover, |d| d.bg(if picked && !sel { T::bg3() } else { T::bg2() })).when(sel, |d| d.child(Self::bar())).when(ring, |d| d.child(Self::ring(T::R_CTL)));
+        let row = row.child(w::find::mark(if f.file.staged && !f.conflict { format!("{}, staged", f.file.file) } else { f.file.file.clone() }));
         let row = w::drag_ref_row(row, "file", &abs, parts(&f.file.file).0.to_string(), self.width - T::S_2 * 2., move || Self::cells(&ghost).w_full().bg(T::bg2()).into_any_element());
         let k2 = me.clone();
         let row = row.on_hover(cx.listener(move |c, on: &bool, _, cx| if *on { c.hover = Some(k2.clone()); cx.notify() } else if c.hover.as_ref() == Some(&k2) { c.hover = None; cx.notify() }))
@@ -626,7 +633,7 @@ impl Render for Changes {
         let rows = list(self.list.clone(), move |i, _, cx| m2.update(cx, |c, cx| c.item(i, keys, cx)).unwrap_or_else(|_| div().into_any_element())).size_full();
         let blocks = self.blocks(cx);
         // (`.gt-list` has 4 over it; a list of several repositories nothing.)
-        div().id("git-changes").relative().size_full().min_w_0().flex().flex_col().bg(T::bg1()).text_size(T::TX).text_color(T::t1()).child(measure)
+        div().id("git-changes").relative().size_full().min_w_0().flex().flex_col().text_size(T::TX).text_color(T::t1()).child(measure)
             .child(div().id("git-changes-list").track_focus(&self.focus).on_key_down(cx.listener(Self::on_key)).flex_1().min_h_0().when(!blocks, |d| d.pt(T::S_1)).child(rows))
             .children(self.chosen(cx))
             .when(!blocks, |d| d.children(self.boxes.get(&self.repo).cloned()))
@@ -687,7 +694,7 @@ mod tests {
         cx.update(|cx| { gpui_component::init(cx); crundi_theme::init(cx); w::init(cx); crundi_shell::init(cx); });
         let store = cx.update(|cx| cx.new(|_| { let mut s = filled(json!([]), |_| {}); s.set_info_for_tests("", info()); s }));
         let s2 = store.clone();
-        let at: Rc<dyn Fn(&str) -> At> = Rc::new(move |r| At { store: s2.clone(), repo: r.into(), place: Default::default(), pass: Rc::new(|_, _, _| {}), failed: None, shows: Rc::new(|_| true) });
+        let at: Rc<dyn Fn(&str) -> At> = Rc::new(move |r| At { store: s2.clone(), repo: r.into(), place: Default::default(), under: None, pass: Rc::new(|_, _, _| {}), failed: None, shows: Rc::new(|_| true) });
         let (v, cx) = cx.add_window_view(|window, cx| Changes::new(store, "", at, Has::default(), window, cx));
         cx.update(|window, cx| { let f = v.read(cx).focus.clone(); window.focus(&f, cx); });
         let state = |cx: &mut VisualTestContext| { cx.run_until_parked(); v.read_with(cx, |v, _| (v.sel.as_ref().map(|s| s.file.file.clone()), v.picks.as_ref().map(|p| p.2.clone()))) };

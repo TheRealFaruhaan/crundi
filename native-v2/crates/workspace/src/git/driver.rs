@@ -37,6 +37,9 @@ pub fn act(op: &str, a: &[String], window: &mut Window, cx: &mut App) -> Option<
         "window" => { let t = super::diff::pane::Target::of(&repo, &file(&s(0), s(1) == "1", cx)); super::windows::diff(&store, t, cx) }
         "diff-step" => if let Some(v) = view_of(&g, cx) { v.update(cx, |v, cx| v.step(s(0) != "prev", cx)) },
         "lines" => if let Some(v) = view_of(&g, cx) { v.update(cx, |v, cx| v.choose(s(0).parse().unwrap_or(0), s(1).parse().unwrap_or(0), cx)) },
+        "layout" => super::keep::set_layout(if s(0) == "split" { super::diff::rows::Layout::Split } else { super::diff::rows::Layout::Unified }, cx),
+        "file-menu" => { let c = g.read(cx).changes.clone(); c.update(cx, |c, cx| c.menu_of(&s(0), cx)) }
+        "whole" => super::keep::set_whole(s(0) != "0", cx),
         "message" => if let Some(b) = changes.read(cx).commit_box(&repo).cloned() { b.update(cx, |b, cx| b.set_text(&s(0), window, cx)) },
         "amend" => if let Some(b) = changes.read(cx).commit_box(&repo).cloned() { b.update(cx, |b, cx| b.set_amend(s(0) != "0", window, cx)) },
         "commit" => if let Some(b) = changes.read(cx).commit_box(&repo).cloned() { b.update(cx, |b, cx| { if !s(0).is_empty() { b.set_text(&s(0), window, cx); } b.commit(window, cx) }) },
@@ -91,6 +94,7 @@ fn show(g: &Entity<Git>, a: &[String], window: &mut Window, cx: &mut App) -> Val
             let l = store.read(cx).stashes(&repo).and_then(|r| r.held.clone());
             match l { Some(l) => if let Some(x) = l.get(s(1).parse().unwrap_or(0)) { sc.update(cx, |v, cx| v.show(Open::Stash(x.clone()), window, cx)) }, None => GitStore::run(&store, cx, |x| x.read_stashes(&repo)) }
         }
+        "against" => if let Some(c) = sc.read(cx).commit.clone() { c.update(cx, |c, cx| c.against(s(1).parse().unwrap_or(0), cx)) },
         "close" => sc.update(cx, |v, cx| v.close(window, cx)),
         "pick" => if let Some(r) = row(s(1), cx) { sc.read(cx).graph.clone().update(cx, |g, cx| g.pick(&r.hash, cx)) },
         "menu" => { let k = s(1).parse().unwrap_or(0); sc.read(cx).graph.clone().update(cx, |g, cx| g.menu_at(k, true, cx)) }

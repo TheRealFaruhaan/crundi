@@ -23,7 +23,7 @@ use crundi_theme::{IconName, T};
 use crundi_widgets as w;
 use gpui::{prelude::FluentBuilder as _, *};
 use serde_json::{json, Value};
-use std::{cell::RefCell, collections::HashMap, rc::Rc, sync::Arc};
+use std::{cell::RefCell, collections::HashMap, ops::Range, rc::Rc, sync::Arc};
 
 /// What is wanted of whoever has it.
 #[derive(Clone, Debug, PartialEq)]
@@ -241,7 +241,7 @@ impl DiffView {
         let kind = match l.kind { Kind::Removed => w::CodeKind::Del, Kind::Added => w::CodeKind::Add, Kind::NoNewline => w::CodeKind::Note, Kind::Same => w::CodeKind::Same };
         let numbers = if self.rows.layout == Layout::Split { vec![number(l, side)] } else if self.wide() { vec![l.old, l.new] } else { vec![l.new] };
         let text = if l.kind == Kind::NoNewline && l.text.is_empty() { "No newline at end of file".to_string() } else { l.text.to_string() };
-        let line = Rc::new(w::CodeLine::new(kind, numbers, text).colors(self.colours.line(at).iter().map(|(r, s)| (r.clone(), ink(*s))).collect()).words(l.words.clone()));
+        let line = Rc::new(w::CodeLine::new(kind, numbers, text).colors(self.colours.line(at).iter().flat_map(|(r, s)| if *s == Syn::Comment { outside(r, &l.words) } else { vec![r.clone()] }.into_iter().map(|r| (r, ink(*s)))).collect()).words(l.words.clone()));
         let mut m = self.lines.borrow_mut();
         if m.len() > 2000 { m.clear(); }
         m.insert(key, line.clone());
@@ -270,8 +270,13 @@ impl DiffView {
         }))
     }
     fn head(&self, i: usize, words: String, mono: bool, acts: Div) -> AnyElement {
+        // Side by side: on each side, and the acts on the new one.
+        if self.rows.layout == Layout::Split { return self.pair(self.head_of(i, words.clone(), mono, None), self.head_of(i, words, mono, Some(acts))); }
+        self.head_of(i, words, mono, Some(acts))
+    }
+    fn head_of(&self, i: usize, words: String, mono: bool, acts: Option<Div>) -> AnyElement {
         div().w_full().h(S::HUNK).flex().flex_none().items_center().gap(T::S_2).pr(T::S_3).pl(if self.wide() { T::S_4 } else { T::S_3 }).bg(T::bg0()).when(i > 0, |d| d.border_t_1()).border_b_1().border_color(T::line())
-            .child(div().flex_1().min_w_0().truncate().text_size(T::TX_META).text_color(T::t3()).when(mono, |d| d.font_family(T::MONO_DS)).child(words)).child(acts).into_any_element()
+            .child(div().flex_1().min_w_0().truncate().text_size(T::TX_META).text_color(T::t3()).when(mono, |d| d.font_family(T::MONO_DS)).child(words)).children(acts).into_any_element()
     }
     fn item(&self, i: usize, cx: &mut Context<Self>) -> AnyElement {
         let Some(r) = self.rows.get(i) else { return div().into_any_element() };
@@ -334,6 +339,19 @@ impl DiffView {
         cx.emit(Says::Moved);
         cx.notify();
     }
+}
+
+/// What of `r` is in no changed word: a comment's grey is not to be read on their ground.
+fn outside(r: &Range<usize>, words: &[Range<usize>]) -> Vec<Range<usize>> {
+    let (mut out, mut at) = (vec![], r.start);
+    for w in words {
+        if w.end <= at { continue; }
+        if w.start >= r.end { break; }
+        if w.start > at { out.push(at..w.start); }
+        at = w.end;
+    }
+    if at < r.end { out.push(at..r.end); }
+    out
 }
 
 /// `.ds-btn--sm.ds-btn--ghost.ds-btn--danger`: a quiet button in the colour of what cannot be undone.

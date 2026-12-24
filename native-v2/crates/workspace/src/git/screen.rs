@@ -185,7 +185,7 @@ impl Git {
         if sel.conflict && self.store.read(cx).has_graph() {
             let narrow = !self.wide();
             if let Side::Conflict(c, _) = &self.side && { let c = c.read(cx); c.repo == sel.repo && c.file == sel.file.file } { return c.clone().update(cx, |c, cx| c.set_narrow(narrow, cx)); }
-            let (at, kept) = (self.at(&sel.repo, cx), self.kept.clone());
+            let (at, kept) = (self.over_at(&sel.repo, cx), self.kept.clone());
             let c = cx.new(|cx| ConflictPane::new(at, &sel.file.file, narrow, kept, cx));
             let sub = cx.subscribe_in(&c, window, |g: &mut Git, c, e: &conflict::Say, window, cx| match e {
                 conflict::Say::Back => { g.back(window, cx); }
@@ -197,7 +197,7 @@ impl Git {
         }
         let (t, form) = (Target::of(&sel.repo, &sel.file), self.form());
         if let Side::Diff(d, _) = &self.side { return d.clone().update(cx, |d, cx| { d.set_form(form, cx); d.open(t, cx) }); }
-        let at = self.at(&sel.repo, cx);
+        let at = self.over_at(&sel.repo, cx);
         let d = cx.new(|cx| DiffPane::new(at, t, form, Self::has(), cx));
         let sub = cx.subscribe_in(&d, window, |g: &mut Git, d, e: &Wants, window, cx| g.wants(d.clone(), e.clone(), window, cx));
         self.side = Side::Diff(d, sub);
@@ -244,10 +244,13 @@ impl Git {
         cx.notify();
     }
     fn close_graph(&mut self) { self.graph = None; self.of_commit = None; self.over_commit = false; }
+    /// What its screens stand on: the tab on the window's ground, a panel on its own (`.gt-root`, `.gt-root--panel`).
+    fn ground(&self) -> Hsla { match self.place { Place::Tab => T::bg0(), Place::Panel => T::bg1() } }
     fn make_graph(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.graph.is_some() { return; }
         let (s, repo, bands) = (self.store.clone(), self.repo.clone(), self.bands.downgrade());
-        let g = cx.new(|cx| { let mut g = Screens::new(s, &repo, window, cx); g.set_failed(Some(Rc::new(move |f, cx| { let _ = bands.update(cx, |b, cx| b.fail(f, cx)); }))); g });
+        let (ground, under) = (self.ground(), AnyView::from(self.bands.clone()));
+        let g = cx.new(|cx| { let mut g = Screens::new(s, &repo, window, cx); g.set_ground(ground, cx); g.under = Some(under); g.set_failed(Some(Rc::new(move |f, cx| { let _ = bands.update(cx, |b, cx| b.fail(f, cx)); }))); g });
         let sub = cx.subscribe_in(&g, window, |g: &mut Git, _, e: &Says, window, cx| { let r = g.repo.clone(); g.said(&r, e.clone(), window, cx) });
         // A commit opened from a comparison or a history is left: that is there again.
         let left = cx.observe_in(&g, window, |g: &mut Git, s, window, cx| if g.from_tool && s.read(cx).commit.is_none() { g.from_tool = false; if g.wide() { g.tool = None; } else { g.focus_tool(window, cx); } cx.notify(); });
@@ -283,7 +286,7 @@ impl Git {
         match &self.tool {
             Some((t, _)) => t.clone().update(cx, |t, cx| t.go(what, cx)),
             None => {
-                let at = self.at(repo, cx);
+                let at = self.over_at(repo, cx);
                 let t = cx.new(|cx| ToolView::new(at, what, narrow, cx));
                 let sub = cx.subscribe_in(&t, window, |g: &mut Git, t, e: &tool::Say, window, cx| {
                     let r = g.repo.clone();
@@ -352,6 +355,8 @@ impl Git {
     }
 
     // ── What is done ──
+    /// The same for a screen that can have the whole width: the bands go with it.
+    fn over_at(&self, repo: &str, cx: &mut Context<Self>) -> At { At { under: Some(self.bands.clone().into()), ..self.at(repo, cx) } }
     pub fn at(&self, repo: &str, cx: &mut Context<Self>) -> At { at(&self.store, repo, &cx.weak_entity()) }
     /// Do it, in this repository; `place`: what was pressed.
     pub fn act(&mut self, repo: &str, d: Do, place: Bounds<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
@@ -408,7 +413,7 @@ impl Git {
                 match again {
                     Some(d) => d.update(cx, |d, cx| d.open(t, cx)),
                     None => {
-                        let at = self.at(repo, cx);
+                        let at = self.over_at(repo, cx);
                         let d = cx.new(|cx| DiffPane::new(at, t, Form { narrow: !self.wide(), compact: true, tool: true, ..Default::default() }, Self::has(), cx));
                         let sub = cx.subscribe_in(&d, window, |g: &mut Git, d, e: &Wants, window, cx| g.wants(d.clone(), e.clone(), window, cx));
                         self.of_commit = Some((d, sub));
@@ -486,7 +491,7 @@ impl Git {
     /// There is nothing to show: why, and what can be done.
     fn nothing(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let s = self.store.read(cx);
-        let mid = |d: AnyElement| Some(div().size_full().flex().flex_col().bg(T::bg1()).child(d).into_any_element());
+        let mid = |d: AnyElement| Some(div().size_full().flex().flex_col().child(d).into_any_element());
         let store = self.store.clone();
         let again = move |_: &ClickEvent, _: &mut Window, cx: &mut App| GitStore::run(&store, cx, |s| s.refresh(true));
         let none = s.error.as_ref().is_some_and(|e| e.code == "not-a-repo") || s.list.as_ref().is_some_and(|l| l.repos.is_empty());
@@ -510,7 +515,7 @@ impl Git {
                     Some(d) => empty(Ico::Check, "Every conflict is resolved", format!("Continue {}. Until then Abort puts everything back as it was.", if d.kind == "merge" { "commits the merge" } else { "goes on" })),
                     None => empty(Ico::GitCompare, "Choose a file to see its changes", ""),
                 };
-                div().size_full().flex().flex_col().bg(T::bg0()).child(e).into_any_element()
+                div().size_full().flex().flex_col().child(e).into_any_element()
             }
         }
     }
@@ -520,7 +525,7 @@ impl Git {
 fn at(store: &Entity<GitStore>, repo: &str, me: &WeakEntity<Git>) -> At {
     let (m1, m2, m3, r1, r2) = (me.clone(), me.clone(), me.clone(), repo.to_string(), repo.to_string());
     At {
-        store: store.clone(), repo: repo.into(), place: Default::default(),
+        store: store.clone(), repo: repo.into(), place: Default::default(), under: None,
         pass: Rc::new(move |e, window, cx| { let _ = m1.update(cx, |g, cx| g.said(&r1, e, window, cx)); }),
         failed: Some(Rc::new(move |f, cx| { if let Some(b) = m2.upgrade().map(|g| g.read(cx).bands.clone()) { b.update(cx, |b, cx| b.fail(f, cx)) } })),
         // (A wide list of several has every repository on show.)
@@ -533,12 +538,15 @@ fn show_in_files(dir: String, cx: &mut App) {
     crate::with_window(cx, move |window, cx| { let f = crate::files::ensure(window, cx); f.update(cx, |f, cx| f.load(Some(dir), cx)); });
 }
 
+/// The right half beside a list: the line between the two is its left edge (the kit's handle draws none).
+pub(super) fn beside(e: AnyElement) -> Div { div().size_full().min_w_0().flex().flex_col().border_l_1().border_color(T::line()).child(e) }
+
 impl Render for Git {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered("git");
         let me = cx.weak_entity();
         let measure = canvas(move |b, _, cx| { let me = me.clone(); cx.defer(move |cx| { let _ = me.update(cx, |g, cx| g.resized(b, cx)); }); }, |_, _, _, _| {}).absolute().inset_0();
-        let root = div().id("git").track_focus(&self.focus).on_key_down(cx.listener(Self::on_key)).relative().size_full().min_w_0().flex().flex_col().bg(T::bg0()).text_size(T::TX).line_height(relative(T::LH)).text_color(T::t1()).child(measure);
+        let root = div().id("git").track_focus(&self.focus).on_key_down(cx.listener(Self::on_key)).relative().size_full().min_w_0().flex().flex_col().bg(self.ground()).text_size(T::TX).line_height(relative(T::LH)).text_color(T::t1()).child(measure);
         if self.area.size.width == px(0.) { return root; }
         if let Some(n) = self.nothing(cx) { return root.child(n); }
         let full = || StyleRefinement::default().size_full();
@@ -548,11 +556,11 @@ impl Render for Git {
         let layer = branches::layer(cx);
         let tool = self.tool.as_ref().filter(|_| !self.from_tool).map(|t| AnyView::from(t.0.clone()).cached(full()).into_any_element());
         if !wide {
-            if let Some(t) = tool { return root.child(bands).child(fill(t)).child(layer); }
+            if let Some(t) = tool { return root.child(fill(t)).child(layer); }
             let over = if self.mode == Mode::Changes { if self.over { self.side.view() } else { None } } else if self.over_commit { self.of_commit.as_ref().map(|d| AnyView::from(d.0.clone())) } else { None };
-            if let Some(d) = over { return root.child(bands).child(fill(d.cached(full()).into_any_element())).child(layer); }
-            // (A commit has its own bar with a way back.)
-            if let Some((g, _)) = self.graph.as_ref().filter(|g| self.mode == Mode::Graph && g.0.read(cx).commit.is_some()) { return root.child(bands).child(fill(AnyView::from(g.clone()).cached(full()).into_any_element())).child(layer); }
+            if let Some(d) = over { return root.child(fill(d.cached(full()).into_any_element())).child(layer); }
+            // (Each has its own bar with a way back, and the bands under it.)
+            if let Some((g, _)) = self.graph.as_ref().filter(|g| self.mode == Mode::Graph && g.0.read(cx).commit.is_some()) { return root.child(fill(AnyView::from(g.clone()).cached(full()).into_any_element())).child(layer); }
         }
         let root = root.child(self.bar(wide, cx)).when(!wide, |d| d.child(self.views(cx))).children(self.notes(cx)).child(bands);
         let main = if let Some(t) = tool { fill(t) } else { match (&self.graph, self.mode) {
@@ -563,7 +571,7 @@ impl Render for Git {
                 let many = self.store.read(cx).list.as_ref().is_some_and(|l| l.repos.len() > 1);
                 let first = if many { S::LIST_REPOS } else { S::LIST };
                 let width = keep::entity(cx).read(cx).list(many).unwrap_or(first);
-                let (c, r) = (self.changes.clone(), self.right(cx));
+                let (c, r) = (self.changes.clone(), beside(self.right(cx)));
                 let me = cx.weak_entity();
                 fill(w::split_pane("git-split", width, move |_, _| AnyView::from(c).cached(StyleRefinement::default().size_full()), move |_, _| r, move |x, _, cx| { keep::set_list(many, x, cx); let _ = me.update(cx, |_, cx| cx.notify()); }).first(first).min(S::LIST_MIN).name("Resize the changes").into_any_element())
             }

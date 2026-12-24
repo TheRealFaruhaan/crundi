@@ -241,7 +241,7 @@ impl DiffPane {
             .child(div().text_size(T::TX_META).font_family(T::MONO_DS).text_color(T::t2()).child(format!("{a}/{n}")).child(w::find::mark("change")))
             .child(step("diff-next", IconName::ChevronDown, "Next change", true, cx)));
         if self.form.narrow {
-            return div().flex().flex_none().items_center().gap(T::S_2).h(S::TOP).px(T::S_2).bg(T::bg1()).border_b_1().border_color(T::line())
+            return div().flex().flex_none().items_center().gap(T::S_2).h(S::TOP).px(T::S_2).border_b_1().border_color(T::line())
                 .child(w::icon_button("diff-back", IconName::ArrowLeft, "Back").on_click(cx.listener(|_, _, _, cx| cx.emit(Wants::Back))))
                 .child(div().flex_1().min_w_0().flex().flex_col()
                     .child(div().truncate().text_size(T::TX).font_weight(T::W_500).text_color(T::t1()).child(t.name().to_string()))
@@ -254,13 +254,14 @@ impl DiffPane {
         let history = !self.form.tool && !t.fixed() && !self.form.window && !n.older;
         let (fresh, gone) = (t.status == "untracked", t.status == "deleted");
         const NEW: &str = "Git has no history for a new file yet";
-        let tool = |id: &'static str, icon: Ico, tip: &str, off: bool, on: bool| { let b = w::disabled(w::ico_button(id, icon, tip.to_string()), off); if on { w::look(b, w::Kind::IconOn).text_color(T::accent()) } else { b } };
+        let tool = |id: &'static str, icon: Ico, tip: &str, off: bool, on: bool| { let b = w::disabled(w::ico_button(id, icon, tip.to_string()), off); if on { w::look(b, w::Kind::IconOn) } else { b } };
         let say = |d: Do, cx: &mut Context<Self>| { let me = cx.weak_entity(); move |_: &ClickEvent, _: &mut Window, cx: &mut App| { let _ = me.update(cx, |p, cx| p.do_file(d.clone(), cx)); } };
         let one = vec![t.file.clone()];
-        div().flex().flex_none().items_center().gap(T::S_2).h(S::SUB).pl(T::S_4).pr(T::S_2).bg(T::bg1()).border_b_1().border_color(T::line()).text_size(T::TX).overflow_hidden()
+        div().flex().flex_none().items_center().gap(T::S_2).h(S::SUB).pl(T::S_4).pr(T::S_2).border_b_1().border_color(T::line()).text_size(T::TX).overflow_hidden()
             .when(!self.form.window, |d| d.child(div().flex_none().max_w(relative(0.5)).truncate().font_weight(T::W_500).text_color(T::t1()).child(t.name().to_string())))
-            .child(div().flex_1().min_w_0().truncate().text_size(T::TX_META).text_color(T::t3()).when(words || self.form.window, |d| d.child(t.place())))
+            .when((words || self.form.window) && !t.place().is_empty(), |d| d.child(div().flex_initial().min_w_0().truncate().text_size(T::TX_META).text_color(T::t3()).child(t.place())))
             .child(crate::git::commit_view::plus(add, del))
+            .child(div().flex_1().min_w_0())
             .children(nav)
             .when(text && roomy && wd > S::HEAD_SEG, |d| d.child(w::segmented("diff-layout", &["Side by side", "Unified"], if split { 0 } else { 1 }, |i, _, cx| keep::set_layout(if *i == 0 { Layout::Split } else { Layout::Unified }, cx))))
             .when(!folded, |d| d
@@ -298,6 +299,6 @@ impl Render for DiffPane {
             (_, None) => branches::reading("Reading the diff").into_any_element(),
             (_, Some(v)) => AnyView::from(v.clone()).cached(StyleRefinement::default().size_full()).into_any_element(),
         };
-        div().id("git-diff-pane").track_focus(&self.focus).relative().size_full().min_w_0().flex().flex_col().bg(T::bg0()).child(measure).child(self.head(cx)).child(div().flex_1().min_h_0().w_full().flex().flex_col().child(body))
+        div().id("git-diff-pane").track_focus(&self.focus).relative().size_full().min_w_0().flex().flex_col().child(measure).child(self.head(cx)).children(self.at.under.clone().filter(|_| self.form.narrow)).child(div().flex_1().min_h_0().w_full().flex().flex_col().child(body))
     }
 }

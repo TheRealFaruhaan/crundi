@@ -42,7 +42,7 @@ pub fn diff(store: &Entity<GitStore>, t: Target, cx: &mut App) {
             let (me, store2, repo) = (cx.weak_entity(), store.clone(), t.repo.clone());
             let shows = Rc::new(move |_: &App| me.upgrade().is_some());
             // (What fails is said in a question of its own: no bands here. Another screen of Git is the tab's to open.)
-            let at = At { store: store2, repo, place: Default::default(), pass: Rc::new(pass), failed: None, shows };
+            let at = At { store: store2, repo, place: Default::default(), under: None, pass: Rc::new(pass), failed: None, shows };
             let pane = cx.new(|cx| DiffPane::new(at.clone(), t.clone(), Form { window: true, ..Default::default() }, Has { open_file: true, show_in_files: true, pick: false }, cx));
             let subs = vec![
                 cx.subscribe_in(&pane, window, move |_, _, e: &Wants, window, cx| if let Wants::Do(d) = e { let (at, d) = (at.clone(), d.clone()); window.defer(cx, move |window, cx| asks::go(d, &at, window, cx)); }),
