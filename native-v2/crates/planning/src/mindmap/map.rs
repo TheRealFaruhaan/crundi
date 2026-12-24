@@ -1,10 +1,8 @@
-//! The Mind map's views (the web's #mindmap-panel; native-gpui's
-//! mindmap_draw.rs): the toolbar (+ Add idea, Media, Filter ideas…,
-//! Shortcuts) and the project bar, the canvas (the ideas laid out as a tree,
-//! the links, the "add idea" boxes, the box an idea is typed in, the ring
-//! the keyboard moves, a drag's clone) and the dialogs (an idea's details,
-//! the link picker, the shortcut sheet) in the one modal layer. Zoom scales
-//! every size on the canvas by M.zoom (GPUI has no transforms).
+//! The Mind map's views: the host that places the cached leaves (the tab, or
+//! a workbench pane), the canvas and what is drawn on it: the ideas, the
+//! links, the "add idea" boxes, the box an idea is typed in, the ring the
+//! keyboard moves, a drag's clone. Zoom scales every size on the canvas by
+//! M.zoom (GPUI has no transforms).
 //!
 //! How it is built (ARCHITECTURE.md rules 3, 4 and 6): a host (the tab, or a
 //! workbench pane) places cached leaves side by side: `Msg` (loading, an
@@ -17,36 +15,18 @@
 //! of where the content last rendered moves the content's last frame,
 //! replayed; one past it renders the content again, about the new view.
 
-use super::{help, tree, Key, Pan, Row, M};
+use super::*;
 use crundi_core::driver::rendered;
-use std::{collections::HashMap, rc::Rc};
 use crundi_theme::{IconName, T};
 use crundi_widgets as w;
 use gpui::{prelude::FluentBuilder as _, *};
-use gpui_component::input::{Enter, Escape, IndentInline, OutdentInline, SelectToNextWordEnd, SelectToPreviousWordStart};
+use std::{collections::HashMap, rc::Rc};
 
 #[derive(Clone, Copy, PartialEq)]
-enum Mode { Normal, Open, Editing }
-
-fn key_of(k: &Keystroke) -> Key<'_> {
-    Key { key: k.key.as_str(), ctrl: k.modifiers.control, shift: k.modifiers.shift, alt: k.modifiers.alt || k.modifiers.platform }
-}
-
-/// The keys a text box would take as its own actions (Enter, Tab, Escape,
-/// Ctrl+Shift+Left/Right): the map reads them first, as the Slint client's
-/// draft-key / edit-key did.
-fn keys_first(d: Div) -> Div {
-    let go = |k: Key, window: &mut Window, cx: &mut App| if super::key(&k, window, cx) { cx.stop_propagation(); };
-    d.capture_action(move |a: &Enter, window, cx| go(Key { key: "enter", ctrl: a.secondary, shift: a.shift, alt: false }, window, cx))
-        .capture_action(move |_: &IndentInline, window, cx| go(Key { key: "tab", ctrl: false, shift: false, alt: false }, window, cx))
-        .capture_action(move |_: &OutdentInline, window, cx| go(Key { key: "tab", ctrl: false, shift: true, alt: false }, window, cx))
-        .capture_action(move |_: &Escape, window, cx| go(Key { key: "escape", ctrl: false, shift: false, alt: false }, window, cx))
-        .capture_action(move |_: &SelectToPreviousWordStart, window, cx| go(Key { key: "left", ctrl: true, shift: true, alt: false }, window, cx))
-        .capture_action(move |_: &SelectToNextWordEnd, window, cx| go(Key { key: "right", ctrl: true, shift: true, alt: false }, window, cx))
-}
+pub(super) enum Mode { Normal, Open, Editing }
 
 /// An idea's words wrap past two lines (it opens up under the pointer).
-fn clamped(text: &str, z: f32, window: &Window) -> bool {
+pub(super) fn clamped(text: &str, z: f32, window: &Window) -> bool {
     if text.is_empty() { return false; }
     let font = Font { family: T::UI_FONT.into(), weight: T::W_SEMIBOLD, ..crundi_theme::ui_font() };
     let run = TextRun { len: text.len(), font, color: T::text(), background_color: None, underline: None, strikethrough: None };
@@ -55,17 +35,18 @@ fn clamped(text: &str, z: f32, window: &Window) -> bool {
         .map(|ls| ls.iter().map(|l| l.wrap_boundaries.len() + 1).sum::<usize>() > 2).unwrap_or(false)
 }
 
-fn glow() -> Vec<BoxShadow> { vec![BoxShadow::new(px(0.), px(0.), T::accent_edge()).blur_radius(T::SP_10)] }
-fn lift() -> Vec<BoxShadow> { vec![BoxShadow::new(px(0.), T::SP_12, T::scrim()).blur_radius(T::SP_32)] }
+pub(super) fn glow() -> Vec<BoxShadow> { vec![BoxShadow::new(px(0.), px(0.), T::accent_edge()).blur_radius(T::SP_10)] }
+
+pub(super) fn lift() -> Vec<BoxShadow> { vec![BoxShadow::new(px(0.), T::SP_12, T::scrim()).blur_radius(T::SP_32)] }
 
 /// The height of a box as drawn, reported for the layout (unscaled).
-fn measure(id: String, z: f32) -> impl IntoElement {
+pub(super) fn measure(id: String, z: f32) -> impl IntoElement {
     canvas(move |b, _, cx| super::measured(&id, f32::from(b.size.height) / z, cx), |_, _, _, _| {}).absolute().top_0().left_0().size_full()
 }
 
 /// A meta chip (.mm-chip): link (green), missing (muted), scope (accent),
 /// inherited (muted, dashed), note (secondary), unsaved (red). The web's emoji are flat icons.
-fn meta_chip(id: String, kind: &str, text: &str, todo: i32, tip: &str, z: f32, live: bool) -> AnyElement {
+pub(super) fn meta_chip(id: String, kind: &str, text: &str, todo: i32, tip: &str, z: f32, live: bool) -> AnyElement {
     let fg = match kind { "link" => T::green(), "scope" => T::accent_hover(), "note" => T::text_secondary(), "unsaved" => T::red(), _ => T::text_muted() };
     let bg = match kind { "link" => T::green_dim(), "unsaved" => T::red_dim(), "scope" => T::accent_dim(), _ => T::bg_tertiary() };
     let icon = match kind { "link" | "missing" => Some(IconName::Link), "scope" => Some(IconName::Folder), "note" => Some(IconName::StickyNote), "unsaved" => Some(IconName::RefreshCw), _ => None };
@@ -84,7 +65,7 @@ fn meta_chip(id: String, kind: &str, text: &str, todo: i32, tip: &str, z: f32, l
 /// that folds what is under it.
 /// `hot`: the pointer is on this idea (Normal: the map's own hit test, the
 /// idea drawn hovered) and on its fold button.
-fn card(r: &Row, mode: Mode, z: f32, edit: Option<&Entity<w::TextareaState>>, hot: bool, fold_hot: bool) -> AnyElement {
+pub(super) fn card(r: &Row, mode: Mode, z: f32, edit: Option<&Entity<w::TextareaState>>, hot: bool, fold_hot: bool) -> AnyElement {
     let on = mode != Mode::Normal;
     let strong = r.hit || r.target || r.flash || on;
     let tag = match mode { Mode::Normal => "n", Mode::Open => "o", Mode::Editing => "e" };
@@ -162,7 +143,7 @@ fn card(r: &Row, mode: Mode, z: f32, edit: Option<&Entity<w::TextareaState>>, ho
 }
 
 /// The dashed "add idea" box under an idea (.mm-ghost): half seen until hovered.
-fn ghost(r: &Row, z: f32, hot: bool) -> AnyElement {
+pub(super) fn ghost(r: &Row, z: f32, hot: bool) -> AnyElement {
     div().absolute().left(px(r.x * z)).top(px(r.y * z - r.h * z / 2.)).w(T::MINDMAP_NODE * z).min_h(T::SP_40 * z)
         .flex().items_center().justify_center().gap(T::SP_6 * z).py(T::SP_8 * z).rounded(T::R_BUBBLE * z)
         .border_1().border_dashed().border_color(T::border()).opacity(T::MINDMAP_O_DIM).text_color(T::text_muted())
@@ -175,13 +156,13 @@ fn ghost(r: &Row, z: f32, hot: bool) -> AnyElement {
 }
 
 /// Where a dragged idea would land (.mm-placeholder).
-fn drop_box(r: &Row, z: f32) -> AnyElement {
+pub(super) fn drop_box(r: &Row, z: f32) -> AnyElement {
     div().absolute().left(px(r.x * z)).top(px(r.y * z - r.h * z / 2.)).w(T::MINDMAP_NODE * z).h(px(r.h * z)).rounded(T::R_BUBBLE * z)
         .bg(T::accent_dim()).border_2().border_dashed().border_color(T::accent()).into_any_element()
 }
 
 /// The idea being typed (.mm-draft), with its hint.
-fn draft(s: &M, z: f32, e: &Entity<w::TextareaState>) -> AnyElement {
+pub(super) fn draft(s: &M, z: f32, e: &Entity<w::TextareaState>) -> AnyElement {
     let h = s.heights.get(tree::DRAFT).copied().unwrap_or(f32::from(T::SP_48)) * z;
     let top = (s.draft_y * z - h / 2.).max(f32::from(T::SP_4) * z);
     let k = |t: &'static str| div().font_weight(T::W_SEMIBOLD).text_color(T::text_secondary()).child(t);
@@ -199,7 +180,7 @@ fn draft(s: &M, z: f32, e: &Entity<w::TextareaState>) -> AnyElement {
 
 /// The ring where the keyboard is (.mm-cursor); amber with what a second
 /// Delete would remove.
-fn ring(s: &M, z: f32) -> AnyElement {
+pub(super) fn ring(s: &M, z: f32) -> AnyElement {
     let rh = (s.ring_h + f32::from(T::SP_8)) * z;
     let top = (s.ring_y * z - rh / 2.).max(0.);
     let (edge, halo) = if s.ring_warn { (T::yellow(), T::yellow_dim()) } else { (T::accent(), T::accent_dim()) };
@@ -214,11 +195,11 @@ fn ring(s: &M, z: f32) -> AnyElement {
 /// The idea in hand while dragging (.drag-clone: position fixed on the
 /// body, so it follows the pointer over the whole window, a chat or a
 /// terminal too, not clipped by the map).
-fn clone_box(s: &M, z: f32) -> AnyElement {
+pub(super) fn clone_box(s: &M, z: f32) -> AnyElement {
     deferred(anchored().position(point(px(s.drag_wx - s.grab_x * z), px(s.drag_wy - s.grab_y * z))).child(clone_card(s, z))).with_priority(1).into_any_element()
 }
 
-fn clone_card(s: &M, z: f32) -> Div {
+pub(super) fn clone_card(s: &M, z: f32) -> Div {
     div().w(T::MINDMAP_NODE * z)
         .px(T::SP_10 * z).py(T::SP_8 * z).rounded(T::R_BUBBLE * z).border_1().border_color(T::accent()).bg(T::bg_card())
         .opacity(T::MINDMAP_O_CLONE).shadow(lift())
@@ -226,7 +207,7 @@ fn clone_card(s: &M, z: f32) -> Div {
 }
 
 /// A link curve from (x1, y1) to (x2, y2): out of the right edge, into the left.
-fn curves(pb: &mut PathBuilder, list: &[[f32; 4]], o: Point<Pixels>, z: f32) {
+pub(super) fn curves(pb: &mut PathBuilder, list: &[[f32; 4]], o: Point<Pixels>, z: f32) {
     let pt = |x: f32, y: f32| point(o.x + px(x * z), o.y + px(y * z));
     for c in list {
         let m = (c[0] + c[2]) / 2.;
@@ -235,222 +216,9 @@ fn curves(pb: &mut PathBuilder, list: &[[f32; 4]], o: Point<Pixels>, z: f32) {
     }
 }
 
-// ─── The dialogs ───
-
-fn label(t: &'static str) -> Div { div().text_size(T::TEXT_12).text_color(T::text_secondary()).child(t) }
-
-/// An idea's details (#mm-detail-modal).
-fn detail(s: &M) -> Option<AnyElement> {
-    let u = s.ui.as_ref()?;
-    let act = |a: &'static str| move |_: &ClickEvent, window: &mut Window, cx: &mut App| super::d_act(a, window, cx);
-    let mut col = div().flex().flex_col().gap(T::SP_10).p(T::SP_16)
-        .child(div().text_size(T::TEXT_16).font_weight(T::W_SEMIBOLD).text_color(T::text()).child(s.d_title.clone()));
-    if !s.d_editing {
-        // The link (.mmd-link): a task or subtask, a project scope, or gone.
-        if !s.d_link_kind.is_empty() {
-            let missing = s.d_link_kind == "missing";
-            let fg = if missing { T::text_muted() } else { T::green() };
-            col = col.child(div().flex().gap(T::SP_6).px(T::SP_10).py(T::SP_6 + px(1.)).rounded(T::R_FIELD).bg(if missing { T::bg_tertiary() } else { T::green_dim() })
-                .text_color(fg).text_size(T::TEXT_13)
-                .child(div().pt(T::SP_2).child(w::icon(if s.d_link_kind == "scope" { IconName::Folder } else { IconName::Link }, T::ICON_MD)))
-                .child(div().min_w_0().when(s.d_link_todo == 0, |d| d.flex_1()).child(s.d_link_main.clone()))
-                .when(s.d_link_todo > 0, |d| d.child(div().pt(T::SP_2).child(w::icon(if s.d_link_todo == 2 { IconName::SquareCheck } else { IconName::Square }, T::ICON_MD)))
-                    .child(div().flex_1().min_w_0().child(s.d_link_text.clone())))
-                .when(!s.d_link_st.is_empty(), |d| d.child(div().text_color(T::text_muted()).child(s.d_link_st.clone()))));
-        }
-        // The notes (.mmd-notes), each with its dot.
-        for t in &s.d_view_notes {
-            col = col.child(div().flex().items_start().gap(T::SP_10).px(T::SP_10).py(T::SP_8).rounded(T::R_CONTROL).border_1().border_color(T::border_subtle()).bg(T::bg_tertiary())
-                .child(div().mt(T::SP_8).flex_none().size(T::SP_4 + px(1.)).rounded_full().bg(T::accent()))
-                .child(div().flex_1().min_w_0().text_size(T::TEXT_14).text_color(T::text_secondary()).child(t.clone())));
-        }
-        // The media strip (.card-media): thumbnails, then the paperclip.
-        let mut strip = div().flex().flex_wrap().gap(T::SP_4 + px(1.)).pt(T::SP_6);
-        for (i, t) in s.d_thumbs.iter().enumerate() {
-            let id = t.id.clone();
-            let icon = match t.kind.as_str() { "video" => IconName::Film, "audio" => IconName::Music, "pdf" => IconName::FileText, "image" => IconName::Image, _ => IconName::File };
-            let cell = div().id(("mmd-thumb", i)).size(T::SP_40).rounded(T::R_FIELD).border_1().border_color(T::border()).hover(|d| d.border_color(T::accent()))
-                .bg(T::bg_tertiary()).overflow_hidden().flex().items_center().justify_center().cursor_pointer().text_color(T::text_muted())
-                .child(match &t.image { Some(img_) => img(img_.clone()).size_full().object_fit(ObjectFit::Cover).into_any_element(), None => w::icon(icon, T::ICON_XL - T::SP_2).into_any_element() })
-                .on_click(move |_, window, cx| super::open_media(&id, window, cx));
-            strip = strip.child(w::tip(cell, t.name.clone()));
-        }
-        strip = strip.child(w::square_button("mmd-attach", IconName::Paperclip, "Media", w::SquareLook::Outline, T::SP_40, T::ICON_MD).on_click(act("media")));
-        col = col.child(strip);
-    } else {
-        let mut ed = div().flex().flex_col().gap(T::SP_4).child(label("Idea")).child(w::textarea(&u.d_text)).child(div().h(T::SP_6)).child(label("Notes"));
-        // The notes as rows (.mmd-note-row): a box each, and ✕.
-        for (i, e) in u.d_notes.iter().enumerate() {
-            ed = ed.child(div().flex().gap(T::SP_6).pb(T::SP_2)
-                .child(div().flex_1().min_w_0().child(w::textarea(e)))
-                .child(w::square_button(("mmd-note-del", i), IconName::X, "Remove", w::SquareLook::Outline, T::SP_32, T::ICON_MD)
-                    .on_click(move |_, window, cx| super::d_note_del(i, window, cx))));
-        }
-        ed = ed.child(w::dashed_button("mmd-add-note", "+ Add note").on_click(act("add-note")));
-        col = col.child(ed);
-    }
-    // While editing: Cancel and Save only (the web's editor foot, A8).
-    col = if s.d_editing {
-        col.child(div().flex().justify_end().gap(T::SP_8).pt(T::SP_4)
-            .child(w::button("mmd-cancel", "Cancel").on_click(act("cancel")))
-            .child(w::primary("mmd-save", "Save").on_click(act("save"))))
-    } else {
-        col.child(div().flex().gap(T::SP_8).pt(T::SP_4)
-            .child(w::button("mmd-edit", "Edit").flex_1().on_click(act("edit")))
-            .child(w::button("mmd-child", "+ Child").flex_1().on_click(act("child")))
-            .child(w::button("mmd-link", s.d_link_label.clone()).flex_1().on_click(act("link")))
-            .child(w::button("mmd-media", "Media").flex_1().on_click(act("media")))
-            .child(w::danger("mmd-delete", "Delete").flex_1().on_click(act("delete")))
-            .child(w::button("mmd-close", "Close").flex_1().on_click(act("close"))))
-    };
-    // Esc closes it, and asks first when something typed is not saved (a
-    // text box's own Escape too).
-    Some(col.track_focus(&u.d_focus)
-        .capture_action(|_: &Escape, window, cx| { cx.stop_propagation(); super::d_act("esc", window, cx); })
-        .on_key_down(|e, window, cx| if e.keystroke.key == "escape" { cx.stop_propagation(); super::d_act("esc", window, cx); })
-        .into_any_element())
-}
-
-/// The link picker (#link-modal): the project, a search, "Scope to …", and
-/// the project's tasks with their subtasks.
-fn link(s: &M) -> Option<AnyElement> {
-    let u = s.ui.as_ref()?;
-    let mut list = div().id("mml-list").flex().flex_col().max_h(T::MINDMAP_LIST_MAX_H).overflow_y_scroll().rounded(T::R_CONTROL).border_1().border_color(T::border()).p(px(1.));
-    if s.l_loading || s.l_rows.is_empty() {
-        list = list.child(div().flex().justify_center().py(T::SP_16).text_size(T::TEXT_13).text_color(T::text_muted())
-            .child(if s.l_loading { "Loading…" } else { "No matching tasks or subtasks." }));
-    } else {
-        for (i, r) in s.l_rows.iter().enumerate() {
-            let (task, todo) = (r.task.clone(), r.todo.clone());
-            let sub = !r.todo.is_empty();
-            let icon = if !sub { IconName::SquareKanban } else if r.done { IconName::SquareCheck } else { IconName::Square };
-            let meta = if r.status.is_empty() { String::new() } else { format!("[{}]", r.status) };
-            list = list.child(w::list_row(("mml-row", i), icon, r.text.clone(), "", meta, false).when(sub, |d| d.pl(T::SP_24 + T::SP_4))
-                .on_click(move |_, window, cx| super::l_act("pick", &task, &todo, window, cx)));
-        }
-    }
-    let col = div().flex().flex_col().gap(T::SP_10).p(T::SP_16)
-        .child(div().text_size(T::TEXT_16).font_weight(T::W_SEMIBOLD).text_color(T::text()).child("Scope to a project \u{2014} or link a task"))
-        .child(div().flex().items_center().gap(T::SP_8)
-            .child(w::dropdown::dropdown_of("mml-project", s.l_names.clone(), s.l_sel, s.l_locked, false, |i, window, cx| super::l_act("project", &i.to_string(), "", window, cx)))
-            .child(div().flex_1().child(w::input(&u.l_search))))
-        // .lm-locked: a child keeps its parent's project.
-        .when(s.l_locked, |d| d.child(div().flex().gap(T::SP_6).text_size(T::TEXT_12).text_color(T::yellow())
-            .child(div().pt(px(1.)).child(w::icon(IconName::Lock, T::ICON_SM))).child(div().flex_1().min_w_0().child(s.l_locked_text.clone()))))
-        .child(w::button("mml-scope", s.l_scope_label.clone()).icon(IconName::Folder).w_full().on_click(|_, window, cx| super::l_act("scope", "", "", window, cx)))
-        .child(div().flex().justify_center().text_size(T::TEXT_11).text_color(T::text_muted()).child("\u{2014} or link a specific task \u{2014}"))
-        .child(list)
-        .child(w::button("mml-cancel", "Cancel").w_full().on_click(|_, window, cx| super::l_act("cancel", "", "", window, cx)));
-    Some(col.track_focus(&u.l_focus).into_any_element())
-}
-
-/// A shortcut's little tree (mmDiagram): boxes in columns and rows, the lines
-/// between them, and the note under it.
-fn diagram(d: &help::Dia) -> AnyElement {
-    let (cw, rh, bw, bh, pad) = (f32::from(T::MINDMAP_DIA_COL), f32::from(T::MINDMAP_DIA_ROW), f32::from(T::MINDMAP_DIA_BOX_W), f32::from(T::MINDMAP_DIA_BOX_H), f32::from(T::SP_6));
-    let (dw, dh, _, _) = help::dia_paths(d, cw, rh, bw, bh, pad);
-    let links = help::dia_links(d, cw, rh, bw, bh, pad);
-    let lines = canvas(|_, _, _| {}, move |b, _, window, _| {
-        for dashed in [false, true] {
-            let these: Vec<[f32; 4]> = links.iter().filter(|l| l.1 == dashed).map(|l| l.0).collect();
-            if these.is_empty() { continue; }
-            let mut pb = PathBuilder::stroke(px(1.));
-            if dashed { pb = pb.dash_array(&[T::SP_2 + px(1.), T::SP_2 + px(1.)]); }
-            curves(&mut pb, &these, b.origin, 1.);
-            if let Ok(p) = pb.build() { window.paint_path(p, T::border()); }
-        }
-    }).absolute().top_0().left_0().size_full();
-    let mut pic = div().relative().w(px(dw)).h(px(dh)).child(lines);
-    for b in &d.boxes {
-        let lit = !b.3.is_empty();
-        pic = pic.child(div().absolute().left(T::SP_6 + T::MINDMAP_DIA_COL * b.0 as f32).top(T::SP_6 + T::MINDMAP_DIA_ROW * b.1 as f32)
-            .w(T::MINDMAP_DIA_BOX_W).h(T::MINDMAP_DIA_BOX_H).rounded(T::R_CONTROL).flex().items_center().justify_center()
-            .bg(if b.3 == "new" { T::accent_dim() } else { T::bg_card() }).border_1().border_color(if lit { T::accent() } else { T::border() })
-            .when(b.3 == "held", |d| d.border_dashed())
-            .text_size(T::TEXT_10).font_weight(T::W_SEMIBOLD).text_color(if lit { T::accent_hover() } else { T::text_secondary() }).child(b.2));
-    }
-    div().ml(T::MINDMAP_HELP_KEYS + T::SP_10).mb(T::SP_10).p(T::SP_10).flex().flex_col().gap(T::SP_8).rounded(T::R_CONTROL).border_1().border_color(T::border()).bg(T::bg())
-        .child(pic)
-        .child(div().text_size(T::TEXT_12).text_color(T::text_secondary()).child(d.note))
-        .into_any_element()
-}
-
-/// The shortcut sheet (#mm-help-modal): every way of working the map, by
-/// section; a row with a picture opens to it.
-fn help_sheet(s: &M) -> Option<AnyElement> {
-    let u = s.ui.as_ref()?;
-    let head = div().flex().items_center().gap(T::SP_8).px(T::SP_16).pt(T::SP_12 + T::SP_2).pb(T::SP_10).border_b_1().border_color(T::border())
-        .child(div().flex_1().min_w_0().text_size(T::TEXT_16).font_weight(T::W_SEMIBOLD).text_color(T::text()).child("Mindmap shortcuts"))
-        .child(w::button("mmh-all", if s.h_all { "Hide all pictures" } else { "Show all pictures" }).on_click(|_, window, cx| super::h_act("all", window, cx)))
-        .child(w::icon_button("mmh-close", IconName::X, "Close").on_click(|_, window, cx| super::h_act("close", window, cx)));
-    let mut body = div().flex().flex_col().px(T::SP_16).pt(T::SP_4).pb(T::SP_16);
-    for (i, r) in help::rows().into_iter().enumerate() {
-        match r {
-            help::Row::Head(h) => body = body.child(div().pt(T::SP_16).pb(T::SP_4).text_size(T::TEXT_11).font_weight(T::W_SEMIBOLD).text_color(T::text_muted()).child(h)),
-            help::Row::Item { keys, text, dia } => {
-                let open = s.h_open.get(i).copied().unwrap_or(false);
-                let mut kc = div().flex_none().w(T::MINDMAP_HELP_KEYS).flex().flex_col().gap(T::SP_4);
-                for line in keys {
-                    let mut l = div().flex().flex_wrap().items_center().gap(T::SP_2);
-                    for (k, t) in line {
-                        l = l.child(match k {
-                            "kbd" => w::kbd(t).into_any_element(),
-                            "word" => div().text_size(T::TEXT_12).font_weight(T::W_SEMIBOLD).text_color(T::accent_hover()).child(t).into_any_element(),
-                            _ => div().text_size(T::TEXT_11).text_color(T::text_muted()).child(t).into_any_element(),
-                        });
-                    }
-                    kc = kc.child(l);
-                }
-                let has = dia.is_some();
-                let row = div().id(("mmh-row", i)).flex().flex_col().border_b_1().border_color(T::border_subtle())
-                    .child(div().flex().items_center().gap(T::SP_10).py(T::SP_8).px(T::SP_2)
-                        .child(kc)
-                        .child(div().id(("mmd-text", i)).flex_1().min_w_0().text_size(T::TEXT_13).text_color(T::text_secondary()).when(has, |d| d.hover(|d| d.text_color(T::text()))).child(text))
-                        .when(has, |d| d.child(div().text_color(if open { T::accent_hover() } else { T::text_muted() })
-                            .child(w::icon(if open { IconName::ChevronDown } else { IconName::ChevronRight }, T::ICON_MD)))))
-                    .when_some(dia.filter(|_| open), |d, dg| d.child(diagram(&dg)))
-                    .when(has, |d| d.cursor_pointer().on_click(move |_, _, cx| { super::h_toggle(i, cx); super::redraw(cx); }));
-                body = body.child(row);
-            }
-        }
-    }
-    Some(div().track_focus(&u.h_focus).flex().flex_col().child(head).child(body).into_any_element())
-}
-
-// ─── The dialogs (in the one modal layer) ───
-
-#[derive(Clone, Copy, PartialEq)]
-pub(crate) enum Dlg { Detail, Link, Help }
-
-/// A dialog's body: a view of its own (it redraws as the map's state does
-/// while it is open; it is open only now and then).
-pub struct DlgView { kind: Dlg, store: Entity<M>, _sub: Subscription }
-
-impl Render for DlgView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let s = self.store.read(cx);
-        let body = match self.kind { Dlg::Detail => detail(s), Dlg::Link => link(s), Dlg::Help => help_sheet(s) };
-        div().children(body)
-    }
-}
-
-/// Open a dialog over the window; Esc closes it (as its Close / Cancel).
-pub(crate) fn open_dialog(kind: Dlg, window: &mut Window, cx: &mut App) {
-    let store = super::store(cx);
-    let v = cx.new(|cx| DlgView { kind, store: store.clone(), _sub: cx.observe(&store, |_, _, cx| cx.notify()) });
-    let width = if kind == Dlg::Help { T::DIALOG_W_XL } else { T::MINDMAP_DIALOG_W };
-    w::modal(window, cx, width, v.into(), move |window, cx| match kind {
-        Dlg::Detail => super::d_act("dismiss", window, cx),
-        Dlg::Link => super::l_act("cancel", "", "", window, cx),
-        Dlg::Help => super::h_act("close", window, cx),
-    });
-}
-
-// ─── The host ───
-
 /// One place the map shows (the tab, or a pane): its views. Cheap to clone.
 #[derive(Clone)]
-pub struct Host { msg: Entity<Msg>, toolbar: Entity<Toolbar>, dots: Entity<Dots>, map: Entity<MapView> }
+pub struct Host { pub(super) msg: Entity<Msg>, pub(super) toolbar: Entity<Toolbar>, pub(super) dots: Entity<Dots>, pub(super) map: Entity<MapView> }
 
 impl Host {
     /// `embedded`: a workbench pane (its head has the "?"; the toolbar's
@@ -491,16 +259,17 @@ impl Host {
 
 /// The Mindmap tab's view: layout only.
 pub struct Tab(pub Host);
+
 impl Render for Tab {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement { div().id("mindmap-tab").size_full().child(self.0.body(cx)) }
 }
 
 /// Loading, an error, no ideas yet; its notify re-lays the host out when
 /// the map's state changes.
-pub struct Msg { store: Entity<M>, shape: (String, String), _sub: Subscription }
+pub struct Msg { pub(super) store: Entity<M>, pub(super) shape: (String, String), pub(super) _sub: Subscription }
 
 impl Msg {
-    fn new(store: Entity<M>, cx: &mut Context<Self>) -> Self {
+    pub(super) fn new(store: Entity<M>, cx: &mut Context<Self>) -> Self {
         let sub = cx.observe(&store, |this: &mut Self, s, cx| { let x = { let m = s.read(cx); (m.state.clone(), m.error.clone()) }; if x != this.shape { this.shape = x; cx.notify(); } });
         let shape = { let m = store.read(cx); (m.state.clone(), m.error.clone()) };
         Msg { store, shape, _sub: sub }
@@ -520,77 +289,10 @@ impl Render for Msg {
     }
 }
 
-// ─── The toolbar and the project bar ───
-
-#[derive(Clone, PartialEq, Default)]
-struct Bar { bar: bool, chips: Vec<(String, String, bool)>, hidden: usize }
-
-pub struct Toolbar { store: Entity<M>, bar: Bar, fold: bool, embedded: bool, pub height: Pixels, _sub: Subscription }
-
-impl Toolbar {
-    fn new(store: Entity<M>, embedded: bool, cx: &mut Context<Self>) -> Self {
-        let sub = cx.observe(&store, |this: &mut Self, s, cx| { let b = bar_of(s.read(cx)); if b != this.bar { this.bar = b; cx.notify(); } });
-        let bar = bar_of(store.read(cx));
-        Toolbar { store, bar, fold: false, embedded, height: T::BTN_H + T::SP_6 * 2. + px(1.), _sub: sub }
-    }
-}
-
-fn bar_of(s: &M) -> Bar { Bar { bar: s.bar, chips: s.chips.iter().map(|c| (c.key.clone(), c.label.clone(), c.off)).collect(), hidden: s.hidden_count } }
-
-impl Render for Toolbar {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        rendered("mindmap-toolbar");
-        let fold = self.fold;
-        let s = self.store.read(cx);
-        let search = s.ui.as_ref().map(|u| u.search.clone());
-        let mut col = div().w_full().flex().flex_col()
-            // A press here gives the map the keys (the web's: the map was the last thing pressed),
-            // unless it went to the filter box.
-            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                let st = super::store(cx);
-                let (search, canvas) = { let m = st.read(cx); (m.ui.as_ref().map(|u| u.search.clone()), m.ui.as_ref().map(|u| u.canvas.clone())) };
-                if !search.is_some_and(|e| e.focus_handle(cx).is_focused(window)) { if let Some(c) = canvas { c.focus(window, cx); } }
-            })
-            // Its buttons and chips in paint layers (w::layer: the bar is
-            // replayed every frame); the filter box is not (its caret).
-            .child(w::toolbar()
-                .child(w::layer(w::primary("mm-add", "+ Add idea").on_click(|_, window, cx| super::act("add-root", "", window, cx))))
-                .child(w::layer(w::button("mm-media", if fold { "" } else { "Media" }).icon(IconName::Images).on_click(|_, window, cx| super::act("media", "", window, cx))))
-                .child(div().w(T::SP_48 * 3. + T::SP_16).children(search.as_ref().map(w::input)))
-                .child(div().flex_1())
-                .when(!self.embedded, |d| d.child(w::layer(w::button("mm-help", if fold { "?" } else { "? Shortcuts" }).tooltip("Mindmap shortcuts").on_click(|_, window, cx| super::act("help", "", window, cx))))));
-        // The project bar (.mm-proj-bar): its chips wrap, as the web's.
-        if self.bar.bar && s.state != "empty" {
-            let mut bar = div().flex().flex_none().flex_wrap().items_center().gap(T::SP_6).px(T::SP_12).py(T::SP_8).bg(T::bg_secondary()).border_b_1().border_color(T::border())
-                .child(div().text_size(T::TEXT_12).text_color(T::text_muted()).child("Projects:"));
-            for (i, (key, label, off)) in self.bar.chips.iter().enumerate() {
-                let k = key.clone();
-                bar = bar.child(w::filter_chip(("mm-proj", i), label.clone(), *off, false).on_click(move |_, window, cx| super::act("chip", &k, window, cx)));
-            }
-            if self.bar.hidden > 0 {
-                bar = bar.child(div().flex().items_center().gap(T::SP_4).pl(T::SP_4).text_size(T::TEXT_12).text_color(T::amber())
-                        .child(w::icon(IconName::Funnel, T::ICON_SM)).child(format!("filtered ({} hidden)", self.bar.hidden)))
-                    .child(w::filter_chip("mm-proj-all", "Show all", false, true).on_click(|_, window, cx| super::act("chip-all", "", window, cx)));
-            }
-            col = col.child(w::layer(bar));
-        }
-        // Cached at the height it laid out at; the width folds it (the web's @container 480px).
-        let me = cx.entity().downgrade();
-        col.relative().child(canvas(move |b, _, cx| {
-            let (h, fold) = (b.size.height, b.size.width < T::MINDMAP_FOLD);
-            if let Some(me) = me.upgrade() {
-                let t = me.read(cx);
-                if (t.height - h).abs() > px(0.5) || t.fold != fold { cx.defer(move |cx| me.update(cx, |t, cx| { t.height = h; t.fold = fold; cx.notify(); })); }
-            }
-        }, |_, _, _, _| {}).absolute().top_0().left_0().size_full())
-    }
-}
-
-// ─── The canvas ───
-
 /// The canvas's dotted ground (.mindmap-canvas's background): it stays put
 /// while the map pans, so it is painted once and replayed.
 pub struct Dots;
+
 impl Render for Dots {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         rendered("mindmap-dots");
@@ -610,18 +312,18 @@ impl Render for Dots {
 /// The map's frame: what the pointer and the keys do, the scrollbars, and
 /// the content panned by its `Pan` (a cached view of its own).
 pub struct MapView {
-    store: Entity<M>, pan: Entity<Pan>, hot: Option<Hot>, pressed: Option<Hot>,
-    content: Entity<MapContent>,
+    pub(super) store: Entity<M>, pub(super) pan: Entity<Pan>, pub(super) hot: Option<Hot>, pub(super) pressed: Option<Hot>,
+    pub(super) content: Entity<MapContent>,
     /// The pan and zoom as last drawn.
-    last_pan: Option<(f32, f32, f32)>,
+    pub(super) last_pan: Option<(f32, f32, f32)>,
     /// A pan close on another's heels (a wheel sweep, a drag of the
     /// scrollbar): the content is drawn without the margin until it stops
     /// (`pan_settle`), shared with the content (`margin_now`).
-    fast: Rc<std::cell::Cell<bool>>,
-    last_pan_at: Option<std::time::Instant>,
-    pan_seq: u64,
-    pan_settle: Option<Task<()>>,
-    _subs: Vec<Subscription>,
+    pub(super) fast: Rc<std::cell::Cell<bool>>,
+    pub(super) last_pan_at: Option<std::time::Instant>,
+    pub(super) pan_seq: u64,
+    pub(super) pan_settle: Option<Task<()>>,
+    pub(super) _subs: Vec<Subscription>,
 }
 
 /// The map's content: the ideas and links that cross the view and the
@@ -629,11 +331,11 @@ pub struct MapView {
 /// when the map changes or what is hovered does, and when a pan goes past
 /// the margin it last rendered with; a pan within it replays it moved.
 pub struct MapContent {
-    store: Entity<M>, pan: Entity<Pan>, edges: Option<Edges>, hot: Option<Hot>, fast: Rc<std::cell::Cell<bool>>,
+    pub(super) store: Entity<M>, pub(super) pan: Entity<Pan>, pub(super) edges: Option<Edges>, pub(super) hot: Option<Hot>, pub(super) fast: Rc<std::cell::Cell<bool>>,
     /// The ideas at rest, laid out (idea_el.rs), and the ghost's drawing per zoom.
-    ideas: super::idea_el::Cache,
-    ghost: Option<(u32, super::idea_el::Laid)>,
-    _subs: Vec<Subscription>,
+    pub(super) ideas: super::idea_el::Cache,
+    pub(super) ghost: Option<(u32, super::idea_el::Laid)>,
+    pub(super) _subs: Vec<Subscription>,
 }
 
 /// How far past the view the content is drawn (and recorded) on each side:
@@ -642,37 +344,41 @@ pub struct MapContent {
 /// a pan follows close on another (`fast`): a sweep goes past any margin
 /// within a few frames, and the content renders on those at the view's
 /// size alone; once it stops, it renders once with the margin again.
-const PAN_MARGIN_MAX: f32 = 200.;
-const PAN_FAST: std::time::Duration = std::time::Duration::from_millis(20);
-const PAN_SETTLE: std::time::Duration = std::time::Duration::from_millis(150);
-fn margin(vw: f32, vh: f32) -> (f32, f32) { ((vw / 4.).clamp(0., PAN_MARGIN_MAX), (vh / 4.).clamp(0., PAN_MARGIN_MAX)) }
-fn margin_now(fast: bool, vw: f32, vh: f32) -> (f32, f32) { if fast { (0., 0.) } else { margin(vw, vh) } }
+pub(super) const PAN_MARGIN_MAX: f32 = 200.;
+
+pub(super) const PAN_FAST: std::time::Duration = std::time::Duration::from_millis(20);
+
+pub(super) const PAN_SETTLE: std::time::Duration = std::time::Duration::from_millis(150);
+
+pub(super) fn margin(vw: f32, vh: f32) -> (f32, f32) { ((vw / 4.).clamp(0., PAN_MARGIN_MAX), (vh / 4.).clamp(0., PAN_MARGIN_MAX)) }
+
+pub(super) fn margin_now(fast: bool, vw: f32, vh: f32) -> (f32, f32) { if fast { (0., 0.) } else { margin(vw, vh) } }
 
 /// What the pointer is on: an idea, its fold button, an "add idea" box (its
 /// row, its idea).
 #[derive(Clone, PartialEq, Debug)]
-enum Hot { Node(String), Fold(String), Ghost(String, String), Retry(String) }
+pub(super) enum Hot { Node(String), Fold(String), Ghost(String, String), Retry(String) }
 
 impl MapView {
     /// What is under a window point (the map's own hit test: the ideas at
     /// rest have no handlers). The last drawn is on top.
-    fn hit(&self, at: Point<Pixels>, cx: &App) -> Option<Hot> { hit_in(self.store.read(cx), self.pan.read(cx), at) }
+    pub(super) fn hit(&self, at: Point<Pixels>, cx: &App) -> Option<Hot> { hit_in(self.store.read(cx), self.pan.read(cx), at) }
 
-    fn hover_at(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn hover_at(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let h = self.hit(at, cx);
         self.set_hot(h, window, cx);
     }
 
     /// The content draws what is hovered: it is told (and renders) only
     /// when that changed.
-    fn hot_to_content(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn hot_to_content(&mut self, cx: &mut Context<Self>) {
         let h = self.hot.clone();
         self.content.update(cx, |c, cx| if c.hot != h { c.hot = h; cx.notify(); });
     }
 
     /// The pointer onto another part: drawn hovered; an idea whose words are
     /// cut opens up over itself (as its hover did).
-    fn set_hot(&mut self, h: Option<Hot>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn set_hot(&mut self, h: Option<Hot>, window: &mut Window, cx: &mut Context<Self>) {
         if h == self.hot { return; }
         let idea = |h: &Option<Hot>| match h { Some(Hot::Node(i)) | Some(Hot::Fold(i)) | Some(Hot::Retry(i)) => Some(i.clone()), _ => None };
         let (was, now) = (idea(&self.hot), idea(&h));
@@ -692,11 +398,12 @@ impl MapView {
 
 /// The tag of an idea whose words are not saved, and about how wide it is (unscaled: its hit test).
 pub(super) const UNSAVED: &str = "Not saved";
-const UNSAVED_W: f32 = 76.;
+
+pub(super) const UNSAVED_W: f32 = 76.;
 
 /// What is under a window point, by the map's store and pan (the map's
 /// own hit test: the ideas at rest have no handlers). The last drawn is on top.
-fn hit_in(s: &M, p: &Pan, at: Point<Pixels>) -> Option<Hot> {
+pub(super) fn hit_in(s: &M, p: &Pan, at: Point<Pixels>) -> Option<Hot> {
     let z = s.zoom.max(0.01);
     let (ux, uy) = ((f32::from(at.x) - s.canvas_x + p.x) / z, (f32::from(at.y) - s.canvas_y + p.y) / z);
     if f32::from(at.x) < s.canvas_x || f32::from(at.y) < s.canvas_y || f32::from(at.x) > s.canvas_x + s.view_w || f32::from(at.y) > s.canvas_y + s.view_h { return None; }
@@ -734,15 +441,15 @@ pub(super) fn hit_name(x: f32, y: f32, cx: &App) -> String {
     hot_name(&hit_in(s, p, point(px(x), px(y))))
 }
 
-fn hot_name(h: &Option<Hot>) -> String {
+pub(super) fn hot_name(h: &Option<Hot>) -> String {
     match h { Some(Hot::Node(i)) => format!("node:{i}"), Some(Hot::Fold(i)) => format!("fold:{i}"), Some(Hot::Ghost(g, _)) => format!("ghost:{g}"), Some(Hot::Retry(i)) => format!("retry:{i}"), None => "none".into() }
 }
 
 /// The links as paths at the map's origin, for one zoom, by their end points.
-struct Edges { zoom: u32, paths: HashMap<([u32; 4], bool), Path<Pixels>> }
+pub(super) struct Edges { pub(super) zoom: u32, pub(super) paths: HashMap<([u32; 4], bool), Path<Pixels>> }
 
 impl MapView {
-    fn new(store: Entity<M>, cx: &mut Context<Self>) -> Self {
+    pub(super) fn new(store: Entity<M>, cx: &mut Context<Self>) -> Self {
         let pan = store.read(cx).pan();
         let subs = vec![cx.observe(&store, |_, _, cx| cx.notify()), cx.observe(&pan, |_, _, cx| cx.notify())];
         let fast = Rc::new(std::cell::Cell::new(false));
@@ -752,7 +459,7 @@ impl MapView {
 }
 
 impl MapContent {
-    fn new(store: Entity<M>, pan: Entity<Pan>, fast: Rc<std::cell::Cell<bool>>, cx: &mut Context<Self>) -> Self {
+    pub(super) fn new(store: Entity<M>, pan: Entity<Pan>, fast: Rc<std::cell::Cell<bool>>, cx: &mut Context<Self>) -> Self {
         // (Not the pan: a pan moves this view; it renders only past the margin.)
         let subs = vec![cx.observe(&store, |_, _, cx| cx.notify())];
         MapContent { store, pan, edges: None, hot: None, fast, ideas: Rc::default(), ghost: None, _subs: subs }
@@ -766,7 +473,7 @@ impl Render for MapContent {
 impl MapContent {
     /// The content's elements, at the map's origin: this view's render, or
     /// (during a fast pan) built inline by the frame, as one view would.
-    fn build(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn build(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         rendered("mindmap-map");
         let store = self.store.clone();
         let s = store.read(cx);

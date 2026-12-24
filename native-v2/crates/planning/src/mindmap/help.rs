@@ -3,6 +3,11 @@
 //! under them. The words are the web's. Moved over from the Slint client
 //! (native-client/src/planning/mindmap_help.rs) as it was.
 
+use super::{curves, focus_canvas, redraw, with, M};
+use crundi_theme::{IconName, T};
+use crundi_widgets as w;
+use gpui::{prelude::FluentBuilder as _, *};
+
 /// A piece of a row's keys: ("kbd" | "plus" | "or" | "word", text). A row's
 /// keys are lines of these (the web's flex-wrap: the long ones break).
 pub type Keys = Vec<Vec<(&'static str, String)>>;
@@ -120,9 +125,110 @@ pub fn dia_links(d: &Dia, cw: f32, rh: f32, bw: f32, bh: f32, pad: f32) -> Vec<(
     }).collect()
 }
 
+pub(super) fn open_help(window: &mut Window, cx: &mut App) {
+    let n = rows().len();
+    let f = with(cx, |s| { if s.h_open.len() != n { s.h_open = vec![false; n]; } s.h_shown = true; s.ui.as_ref().map(|u| u.h_focus.clone()) });
+    super::open_dialog(super::Dlg::Help, window, cx);
+    if let Some(f) = f { f.focus(window, cx); }
+    redraw(cx);
+}
+
+pub(super) fn h_toggle(i: usize, cx: &mut App) { with(cx, |s| if let Some(o) = s.h_open.get_mut(i) { *o = !*o; }); }
+
+pub(super) fn h_act(a: &str, window: &mut Window, cx: &mut App) {
+    if a == "all" {
+        // Only the rows with a picture count (the others have nothing to open).
+        let dias: Vec<bool> = rows().iter().map(|r| matches!(r, Row::Item { dia: Some(_), .. })).collect();
+        with(cx, |s| {
+            let open = s.h_open.iter().zip(&dias).any(|(o, d)| *d && !*o);
+            for (o, d) in s.h_open.iter_mut().zip(&dias) { if *d { *o = open; } }
+            s.h_all = open;
+        });
+    } else {
+        let was = with(cx, |s| std::mem::replace(&mut s.h_shown, false));
+        if was && w::modal_open(cx) { w::close_dialog(window, cx); }
+        focus_canvas(window, cx);
+    }
+    redraw(cx);
+}
+
+/// A shortcut's little tree (mmDiagram): boxes in columns and rows, the lines
+/// between them, and the note under it.
+pub(super) fn diagram(d: &Dia) -> AnyElement {
+    let (cw, rh, bw, bh, pad) = (f32::from(T::MINDMAP_DIA_COL), f32::from(T::MINDMAP_DIA_ROW), f32::from(T::MINDMAP_DIA_BOX_W), f32::from(T::MINDMAP_DIA_BOX_H), f32::from(T::SP_6));
+    let (dw, dh, _, _) = dia_paths(d, cw, rh, bw, bh, pad);
+    let links = dia_links(d, cw, rh, bw, bh, pad);
+    let lines = canvas(|_, _, _| {}, move |b, _, window, _| {
+        for dashed in [false, true] {
+            let these: Vec<[f32; 4]> = links.iter().filter(|l| l.1 == dashed).map(|l| l.0).collect();
+            if these.is_empty() { continue; }
+            let mut pb = PathBuilder::stroke(px(1.));
+            if dashed { pb = pb.dash_array(&[T::SP_2 + px(1.), T::SP_2 + px(1.)]); }
+            curves(&mut pb, &these, b.origin, 1.);
+            if let Ok(p) = pb.build() { window.paint_path(p, T::border()); }
+        }
+    }).absolute().top_0().left_0().size_full();
+    let mut pic = div().relative().w(px(dw)).h(px(dh)).child(lines);
+    for b in &d.boxes {
+        let lit = !b.3.is_empty();
+        pic = pic.child(div().absolute().left(T::SP_6 + T::MINDMAP_DIA_COL * b.0 as f32).top(T::SP_6 + T::MINDMAP_DIA_ROW * b.1 as f32)
+            .w(T::MINDMAP_DIA_BOX_W).h(T::MINDMAP_DIA_BOX_H).rounded(T::R_CONTROL).flex().items_center().justify_center()
+            .bg(if b.3 == "new" { T::accent_dim() } else { T::bg_card() }).border_1().border_color(if lit { T::accent() } else { T::border() })
+            .when(b.3 == "held", |d| d.border_dashed())
+            .text_size(T::TEXT_10).font_weight(T::W_SEMIBOLD).text_color(if lit { T::accent_hover() } else { T::text_secondary() }).child(b.2));
+    }
+    div().ml(T::MINDMAP_HELP_KEYS + T::SP_10).mb(T::SP_10).p(T::SP_10).flex().flex_col().gap(T::SP_8).rounded(T::R_CONTROL).border_1().border_color(T::border()).bg(T::bg())
+        .child(pic)
+        .child(div().text_size(T::TEXT_12).text_color(T::text_secondary()).child(d.note))
+        .into_any_element()
+}
+
+/// The shortcut sheet (#mm-help-modal): every way of working the map, by
+/// section; a row with a picture opens to it.
+pub(super) fn help_sheet(s: &M) -> Option<AnyElement> {
+    let u = s.ui.as_ref()?;
+    let head = div().flex().items_center().gap(T::SP_8).px(T::SP_16).pt(T::SP_12 + T::SP_2).pb(T::SP_10).border_b_1().border_color(T::border())
+        .child(div().flex_1().min_w_0().text_size(T::TEXT_16).font_weight(T::W_SEMIBOLD).text_color(T::text()).child("Mindmap shortcuts"))
+        .child(w::button("mmh-all", if s.h_all { "Hide all pictures" } else { "Show all pictures" }).on_click(|_, window, cx| super::h_act("all", window, cx)))
+        .child(w::icon_button("mmh-close", IconName::X, "Close").on_click(|_, window, cx| super::h_act("close", window, cx)));
+    let mut body = div().flex().flex_col().px(T::SP_16).pt(T::SP_4).pb(T::SP_16);
+    for (i, r) in rows().into_iter().enumerate() {
+        match r {
+            Row::Head(h) => body = body.child(div().pt(T::SP_16).pb(T::SP_4).text_size(T::TEXT_11).font_weight(T::W_SEMIBOLD).text_color(T::text_muted()).child(h)),
+            Row::Item { keys, text, dia } => {
+                let open = s.h_open.get(i).copied().unwrap_or(false);
+                let mut kc = div().flex_none().w(T::MINDMAP_HELP_KEYS).flex().flex_col().gap(T::SP_4);
+                for line in keys {
+                    let mut l = div().flex().flex_wrap().items_center().gap(T::SP_2);
+                    for (k, t) in line {
+                        l = l.child(match k {
+                            "kbd" => w::kbd(t).into_any_element(),
+                            "word" => div().text_size(T::TEXT_12).font_weight(T::W_SEMIBOLD).text_color(T::accent_hover()).child(t).into_any_element(),
+                            _ => div().text_size(T::TEXT_11).text_color(T::text_muted()).child(t).into_any_element(),
+                        });
+                    }
+                    kc = kc.child(l);
+                }
+                let has = dia.is_some();
+                let row = div().id(("mmh-row", i)).flex().flex_col().border_b_1().border_color(T::border_subtle())
+                    .child(div().flex().items_center().gap(T::SP_10).py(T::SP_8).px(T::SP_2)
+                        .child(kc)
+                        .child(div().id(("mmd-text", i)).flex_1().min_w_0().text_size(T::TEXT_13).text_color(T::text_secondary()).when(has, |d| d.hover(|d| d.text_color(T::text()))).child(text))
+                        .when(has, |d| d.child(div().text_color(if open { T::accent_hover() } else { T::text_muted() })
+                            .child(w::icon(if open { IconName::ChevronDown } else { IconName::ChevronRight }, T::ICON_MD)))))
+                    .when_some(dia.filter(|_| open), |d, dg| d.child(diagram(&dg)))
+                    .when(has, |d| d.cursor_pointer().on_click(move |_, _, cx| { super::h_toggle(i, cx); super::redraw(cx); }));
+                body = body.child(row);
+            }
+        }
+    }
+    Some(div().track_focus(&u.h_focus).flex().flex_col().child(head).child(body).into_any_element())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use core::prelude::v1::test;
 
     #[test]
     fn the_sheet_reads_as_the_web() {

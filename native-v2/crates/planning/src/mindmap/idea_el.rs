@@ -2,11 +2,11 @@
 //! idea" box is laid out once per content and zoom into a `paint::Draw` (the
 //! card, its words cut at two lines, its chips, its fold button), and one
 //! element (`MapEl`) paints all of those in view at their places. A pan
-//! only paints them. The places are the divs' (draw.rs `card` and `ghost`):
+//! only paints them. The places are the divs' (map.rs `card` and `ghost`):
 //! the same tokens, laid out as taffy lays out those divs.
 //!
 //! An idea the pointer is on, one with a glow (a drag's target, a flash)
-//! or one whose chip would be cut is drawn as its div instead (draw.rs).
+//! or one whose chip would be cut is drawn as its div instead (map.rs).
 
 use super::Row;
 use crate::paint::{r, Draw, Marks, Txt, PHI};
@@ -56,7 +56,7 @@ fn chip(d: &mut Draw, mk: &mut Marks, x: Pixels, y: Pixels, kind: &str, text: &s
     Some((w, h))
 }
 
-/// An idea at rest (draw.rs `card`, Mode::Normal, not hovered): None when
+/// An idea at rest (map.rs `card`, Mode::Normal, not hovered): None when
 /// it must be its div.
 pub fn lay_idea(r_: &Row, z: f32, window: &mut Window, cx: &App) -> Option<Laid> {
     if r_.flash || r_.target { return None; }
@@ -84,7 +84,7 @@ pub fn lay_idea(r_: &Row, z: f32, window: &mut Window, cx: &App) -> Option<Laid>
         let mut x = x0;
         let mut row_h = px(0.);
         if !r_.unsaved.is_empty() {
-            row_h = chip(&mut d, &mut mk, x, y, "unsaved", super::draw::UNSAVED, 0, z, window, cx)?.1;
+            row_h = chip(&mut d, &mut mk, x, y, "unsaved", super::UNSAVED, 0, z, window, cx)?.1;
         }
         if !r_.chip.is_empty() && r_.unsaved.is_empty() {
             let (cw, ch) = chip(&mut d, &mut mk, x, y, &r_.chip, &r_.chip_text, r_.todo, z, window, cx)?;
@@ -117,7 +117,7 @@ pub fn lay_idea(r_: &Row, z: f32, window: &mut Window, cx: &App) -> Option<Laid>
     Some((Rc::new(d), Rc::new(mk)))
 }
 
-/// An "add idea" box at rest (draw.rs `ghost`, not hovered).
+/// An "add idea" box at rest (map.rs `ghost`, not hovered).
 pub fn lay_ghost(z: f32, window: &mut Window, cx: &App) -> Laid {
     let mut d = Draw { opacity: Some(T::MINDMAP_O_DIM), ..Default::default() };
     let w = r(T::MINDMAP_NODE * z);
