@@ -71,6 +71,13 @@ pub fn set_launch(on: bool) -> Result<(), String> { crundi_shell::lifecycle::set
 pub fn auto_update() -> bool { crundi_shell::lifecycle::auto_update() }
 pub fn channel() -> &'static str { crundi_shell::lifecycle::channel() }
 
+// ─── What's new ───
+
+/// The row in the list: the whole tour, or "Nothing new to show for this version."
+pub fn whatsnew(cx: &mut gpui::App) { crate::extras::open_whatsnew(true, cx); }
+/// It has no page of its own; were it opened as one, it is the row again.
+pub fn make_whatsnew(_: &mut gpui::Window, cx: &mut gpui::App) -> Box<dyn super::pages::PageView> { super::legacy::page("whatsnew", &[("whatsnew", "What\u{2019}s new")], cx) }
+
 #[cfg(test)]
 mod tests {
     use super::Local;
