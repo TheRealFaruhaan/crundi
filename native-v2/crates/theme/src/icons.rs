@@ -597,6 +597,7 @@ pub const LUCIDE: &[(&str, Ico)] = &[
     ("icons/copy.svg", Ico::Copy),
     ("icons/corner-down-left.svg", Ico::CornerDownLeft),
     ("icons/crown.svg", Ico::Crown),
+    ("icons/dock.svg", Ico::Dock),
     ("icons/download.svg", Ico::Download),
     ("icons/ellipsis.svg", Ico::More),
     ("icons/ellipsis-vertical.svg", Ico::More),
@@ -632,6 +633,7 @@ pub const LUCIDE: &[(&str, Ico)] = &[
     ("icons/layout-panel-top.svg", Ico::SplitDown),
     ("icons/link.svg", Ico::Link),
     ("icons/list.svg", Ico::List),
+    ("icons/list-tree.svg", Ico::Tree),
     ("icons/lock.svg", Ico::Lock),
     ("icons/mail.svg", Ico::Mail),
     ("icons/maximize.svg", Ico::Maximize),
@@ -736,6 +738,7 @@ mod tests {
         assert_eq!(IconName::Copy.path().as_ref(), "icons/copy.svg");
         assert_eq!(IconName::CornerDownLeft.path().as_ref(), "icons/corner-down-left.svg");
         assert_eq!(IconName::Crown.path().as_ref(), "icons/crown.svg");
+        assert_eq!(IconName::Dock.path().as_ref(), "icons/dock.svg");
         assert_eq!(IconName::Download.path().as_ref(), "icons/download.svg");
         assert_eq!(IconName::Ellipsis.path().as_ref(), "icons/ellipsis.svg");
         assert_eq!(IconName::EllipsisVertical.path().as_ref(), "icons/ellipsis-vertical.svg");
@@ -772,6 +775,7 @@ mod tests {
         assert_eq!(IconName::LayoutPanelTop.path().as_ref(), "icons/layout-panel-top.svg");
         assert_eq!(IconName::Link.path().as_ref(), "icons/link.svg");
         assert_eq!(IconName::List.path().as_ref(), "icons/list.svg");
+        assert_eq!(IconName::ListTree.path().as_ref(), "icons/list-tree.svg");
         assert_eq!(IconName::Lock.path().as_ref(), "icons/lock.svg");
         assert_eq!(IconName::Mail.path().as_ref(), "icons/mail.svg");
         assert_eq!(IconName::Maximize.path().as_ref(), "icons/maximize.svg");

@@ -114,7 +114,7 @@ impl Render for Bar {
             .children(up.map(|p| { let st = self.store.clone(); let p2 = p.clone(); self.takes_drop(div().id("files-up-drop").flex_none().rounded(T::R_CTL), &p).child(w::ico_button("files-up", Ico::ArrowUp, "The folder above").on_click(move |_, _, cx| st.update(cx, |s, cx| s.go(p2.clone(), cx)))) }))
             .child(w::bar_space())
             .when(wide && !out, |d| d.child(div().flex_none().w(FIND_W).child(self.field(cx))))
-            .when(wide, |d| { let st = self.store.clone(); d.child(w::segmented_icons("files-as", &[&[IconName::Network], &[IconName::List]], if tree { 0 } else { 1 }, move |i, _, cx| { let on = *i == 0; st.update(cx, |s, cx| s.set_tree(on, cx)) })) })
+            .when(wide, |d| { let st = self.store.clone(); d.child(w::segmented_icons("files-as", &[&[IconName::ListTree], &[IconName::List]], if tree { 0 } else { 1 }, move |i, _, cx| { let on = *i == 0; st.update(cx, |s, cx| s.set_tree(on, cx)) })) })
             .when(makes, |d| d
                 .child(div().relative().flex_none().child(at.measure()).child(w::icon_button("files-new", IconName::Plus, "New file or folder").on_click(cx.listener(move |b, e: &ClickEvent, _, cx| b.new_menu(a.bounds(), e.is_keyboard(), cx)))))
                 .child(w::icon_button("files-upload", IconName::Upload, format!("Upload to {to}")).on_click(cx.listener(|b, _, _, cx| b.store.update(cx, |s, cx| { let t = s.target(); s.pick_upload(t, cx) })))))
