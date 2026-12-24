@@ -17,8 +17,10 @@ use std::rc::Rc;
 
 /// A cell: its step 0 to 4 and its words; None: a day outside the data.
 type HeatCell = Option<(u8, SharedString)>;
+/// `whole`: the columns' names as they are, where `cols` has their first two
+/// letters.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Heat { cols: Vec<SharedString>, rows: Vec<(SharedString, Vec<HeatCell>)>, by_day: bool }
+pub struct Heat { cols: Vec<SharedString>, whole: Vec<SharedString>, rows: Vec<(SharedString, Vec<HeatCell>)>, by_day: bool }
 
 fn step(v: f64, max: f64) -> u8 { if v <= 0. || max <= 0. { 0 } else { (v / max * 4.).ceil().clamp(1., 4.) as u8 } }
 /// A step's colour (`.wv-heat--<n>`).
@@ -45,11 +47,11 @@ impl Heat {
                 *at.entry((x, y)).or_default() += v;
             }
             let rows = ys.iter().map(|y| (y.clone().into(), xs.iter().map(|x| { let v = at.get(&(x.clone(), y.clone())).copied().unwrap_or(0.); Some((step(v, max), format!("{x}, {y}: {}", figure(v)).into())) }).collect())).collect();
-            return Heat { cols: xs.iter().map(|x| x.chars().take(2).collect::<String>().into()).collect(), rows, by_day: false };
+            return Heat { cols: xs.iter().map(|x| x.chars().take(2).collect::<String>().into()).collect(), whole: xs.into_iter().map(Into::into).collect(), rows, by_day: false };
         }
         let mut days: BTreeMap<NaiveDate, f64> = BTreeMap::new();
         for (x, _, v) in &rows { if let Some(d) = day_key(x, ev) { *days.entry(d).or_default() += v; } }
-        let (Some(first), Some(last)) = (days.keys().next().copied(), days.keys().next_back().copied()) else { return Heat { cols: vec![], rows: vec![], by_day: true } };
+        let (Some(first), Some(last)) = (days.keys().next().copied(), days.keys().next_back().copied()) else { return Heat { cols: vec![], whole: vec![], rows: vec![], by_day: true } };
         let start = first - Days::new(first.weekday().num_days_from_monday() as u64);
         let weeks = ((last - start).num_days() / 7 + 1).min(WEEKS) as u64;
         let mut month = 0;
@@ -66,9 +68,11 @@ impl Heat {
             }).collect();
             (SharedString::from(["Mon", "", "Wed", "", "Fri", "", "Sun"][wd as usize]), cells)
         }).collect();
-        Heat { cols, rows, by_day: true }
+        Heat { cols, whole: vec![], rows, by_day: true }
     }
 
+    /// A column's name where it is not whole.
+    fn whole(&self, i: usize) -> Option<SharedString> { self.whole.get(i).filter(|n| **n != self.cols[i]).cloned() }
     /// The labels' column, by their longest word (11 mono).
     fn label_w(&self) -> f32 { self.rows.iter().map(|r| r.0.chars().count()).max().unwrap_or(0) as f32 * 6.6 + 4. }
 
@@ -93,7 +97,9 @@ impl Heat {
         let grid = div().relative().w(px(w_all)).h(px(h_all))
             .children(self.cols.iter().enumerate().filter(|(_, t)| !t.is_empty()).map(|(i, t)| {
                 let l = label(t, if self.by_day { T::TX_SMALL } else { TX_9 }).left(px(lab + HEAT_GAP + i as f32 * pitch)).top_0();
-                if self.by_day { l } else { l.w(px(side)).overflow_hidden().text_center() }
+                if self.by_day { return l.into_any_element(); }
+                let l = l.w(px(side)).overflow_hidden().text_center();
+                match self.whole(i) { Some(name) => w::tip(l.id(("col", i)), name).into_any_element(), None => l.into_any_element() }
             }))
             .children(self.rows.iter().enumerate().filter(|(_, r)| !r.0.is_empty()).map(|(i, r)| label(&r.0, T::TX_SMALL).left_0().top(px(head + HEAT_GAP + i as f32 * pitch + (side - 11.) / 2.))))
             .child(div().absolute().left(px(lab + HEAT_GAP)).top(px(head + HEAT_GAP)).w(px(pitch * n as f32)).h(px(pitch * self.rows.len() as f32)).child(cells)
@@ -147,6 +153,7 @@ mod tests {
     fn categories_add_up() {
         let h = heat_of(json!({ "columns": "category", "x": "a", "y": "b", "value": "v", "items": [{ "a": "Monday", "b": "x", "v": 1 }, { "a": "Monday", "b": "x", "v": 1 }, { "a": "Tue", "b": "y", "v": 1 }] }));
         assert_eq!(h.cols, ["Mo", "Tu"]);
+        assert_eq!((h.whole(0), h.whole(1)), (Some("Monday".into()), Some("Tue".into())), "I25: the pointer gives the whole name");
         assert_eq!(h.rows[0].1[0], Some((4, "Monday, x: 2".into())));
         assert_eq!(h.rows[1].1[0], Some((0, "Monday, y: 0".into())));
     }

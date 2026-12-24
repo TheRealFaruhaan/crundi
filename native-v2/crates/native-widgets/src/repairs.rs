@@ -766,3 +766,83 @@ fn i20_a_section_opens_in_its_time_once(cx: &mut TestAppContext) {
         assert_eq!((high(cx), frame(20, cx)), (open, 0));
     }
 }
+
+// ─── Small ───
+
+#[gpui::test]
+fn i21_a_hint_that_reads_data_goes_with_it(cx: &mut TestAppContext) {
+    let _g = alone();
+    init(cx);
+    let host = widget(json!({ "type": "input", "id": "q", "label": "Q", "placeholder": "Like {{d.x}}" }), json!({ "d": { "x": "tea" } }), json!({}));
+    let (native, cx) = mount(&host, 360., cx);
+    let hint = |cx: &mut VisualTestContext| native.update(cx, |n, cx| n.leaf("0").unwrap().read(cx).field.as_ref().unwrap().hint.to_string());
+    assert_eq!(hint(cx), "Like tea");
+    push(&host, "d", json!({ "x": "milk" }), cx);
+    assert_eq!(hint(cx), "Like milk");
+}
+
+#[gpui::test]
+fn i22_past_the_most_the_caret_stays(cx: &mut TestAppContext) {
+    let _g = alone();
+    init(cx);
+    let host = widget(json!({ "type": "input", "id": "q", "label": "Q", "maxLength": 6 }), json!({}), json!({ "q": "abcdé" }));
+    let (native, cx) = mount(&host, 360., cx);
+    focus(&native, "q", cx);
+    let st = native.update(cx, |n, cx| n.leaf("0").unwrap().read(cx).box_of().unwrap());
+    cx.update(|_, cx| st.update(cx, |st, cx| st.set_selected_range(2..2, cx)));
+    for c in ["x", "y"] { cx.simulate_input(c); cx.run_until_parked(); }
+    assert_eq!(st.read_with(cx, |st, _| (st.value().to_string(), st.cursor())), ("abxcdé".to_string(), 3), "the second had no room");
+    assert_eq!(field(&native, "q", cx).0, json!("abxcdé"));
+    // Pasted: as much of it as fits.
+    cx.update(|_, cx| st.update(cx, |st, cx| st.set_selected_range(1..3, cx)));
+    cx.simulate_input("12345");
+    cx.run_until_parked();
+    assert_eq!(st.read_with(cx, |st, _| (st.value().to_string(), st.cursor())), ("a12cdé".to_string(), 3));
+}
+
+#[gpui::test]
+fn i23_what_was_typed_while_the_form_went_stays(cx: &mut TestAppContext) {
+    let _g = alone();
+    init(cx);
+    for reset in [false, true] {
+        let form = json!({ "type": "form", "reset": reset, "submit": { "label": "Send" }, "children": [{ "type": "input", "id": "a", "label": "A" }, { "type": "input", "id": "b", "label": "B" }] });
+        let host = widget(form, json!({}), json!({}));
+        let (native, cx) = mount(&host, 360., cx);
+        let key = |id: &str, cx: &mut VisualTestContext| native.update(cx, |n, cx| n.leaf_of(id, "").unwrap().read(cx).hand.key.to_string());
+        let (a, b) = (key("a", cx), key("b", cx));
+        let typed = |k: &str, t: &str, cx: &mut VisualTestContext| { cx.update(|_, cx| native.update(cx, |n, cx| n.leaf(k).unwrap().clone().update(cx, |l, cx| l.type_in(t, cx)))); cx.run_until_parked(); };
+        typed(&a, "one", cx);
+        typed(&b, "two", cx);
+        host.delay.set(1000);
+        cx.update(|_, cx| native.update(cx, |n, cx| n.submit("0".into(), cx)));
+        wait(200, cx);
+        typed(&a, "one more", cx);
+        wait(1200, cx);
+        assert_eq!(draft(&native, &a, cx), Some(json!("one more")), "reset: {reset}");
+        assert_eq!(draft(&native, &b, cx), Some(if reset { Value::Null } else { json!("two") }), "reset: {reset}");
+        let dirty = |k: &str, cx: &mut VisualTestContext| native.update(cx, |n, cx| n.leaf(k).unwrap().read(cx).field.as_ref().unwrap().dirty);
+        assert_eq!((dirty(&a, cx), dirty(&b, cx)), (true, false), "reset: {reset}");
+    }
+}
+
+#[gpui::test]
+fn i28_a_slider_let_go_unheard_is_let_go(cx: &mut TestAppContext) {
+    let _g = alone();
+    init(cx);
+    let host = widget(json!({ "type": "slider", "id": "s", "label": "S", "min": 0, "max": 100 }), json!({}), json!({ "s": 0 }));
+    let (native, cx) = mount(&host, 360., cx);
+    let low = f32::from(place(&native, "0", cx).bottom()) - 10.;
+    let to = |x: f32| point(px(x), px(low));
+    cx.simulate_mouse_move(to(100.), None, Modifiers::default());
+    cx.simulate_mouse_down(to(100.), gpui::MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_move(to(180.), Some(gpui::MouseButton::Left), Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(field(&native, "s", cx).0, json!(50));
+    // The button came up outside the window; then the pointer is back.
+    cx.simulate_mouse_move(to(300.), None, Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(host.stored("s"), Some(json!(50)), "it saved what it was at");
+    cx.update(|_, cx| host.set("s", json!(20), cx));
+    cx.run_until_parked();
+    assert_eq!(field(&native, "s", cx).0, json!(20), "and hears of others again");
+}

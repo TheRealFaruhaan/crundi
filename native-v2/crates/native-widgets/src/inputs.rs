@@ -216,6 +216,10 @@ pub struct Field {
     /// The words the box was given last, so its own change is told from ours.
     given: String,
     push: bool,
+    /// The hint the box was given last.
+    pub hint: SharedString,
+    /// Where the caret stands once the box has its words back.
+    caret: Option<usize>,
     /// A colour's own box, once "Other" was pressed.
     hex: Option<Entity<InputState>>,
     subs: Vec<Subscription>,
@@ -230,7 +234,7 @@ pub struct Field {
 impl Field {
     pub fn new(m: &FieldM, cx: &mut App) -> Field {
         Field {
-            value: m.value.clone(), sent: Some(m.value.clone()), dirty: false, editing: false, error: None, retry: false, status: "", seq: 0, later: None, going: None, clock: None, text: None, given: String::new(), push: true, hex: None,
+            value: m.value.clone(), sent: Some(m.value.clone()), dirty: false, editing: false, error: None, retry: false, status: "", seq: 0, later: None, going: None, clock: None, text: None, given: String::new(), push: true, hint: SharedString::default(), caret: None, hex: None,
             subs: vec![], focus: cx.focus_handle().tab_stop(true), keys: Group::default(), want: false, drag: Rc::default(), anchor: Rc::default(),
         }
     }
@@ -242,6 +246,22 @@ impl Field {
     }
     /// A value from the store or from us, not from the person's keys.
     fn put(&mut self, v: Value) { self.sent = Some(v.clone()); self.value = v; self.push = true; }
+}
+
+/// `new` came of `old` by putting something in: as much of that as leaves no
+/// more than `most` characters, and where the caret stands behind it. None:
+/// all of it fits, or nothing was put in.
+fn fits(old: &str, new: &str, most: usize) -> Option<(String, usize)> {
+    let (a, b): (Vec<char>, Vec<char>) = (old.chars().collect(), new.chars().collect());
+    if b.len() <= most { return None; }
+    let head = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+    let tail = a[head..].iter().rev().zip(b[head..].iter().rev()).take_while(|(x, y)| x == y).count();
+    let put = b.len() - head - tail;
+    if put == 0 { return None; }
+    let some = put.min(most.saturating_sub(head + tail));
+    let front: String = b[..head + some].iter().collect();
+    let caret = front.len();
+    Some((front + &b[b.len() - tail..].iter().collect::<String>(), caret))
 }
 
 /// Those told how a save ended.
@@ -386,9 +406,13 @@ impl Leaf {
         if f.error != bad { (f.error, f.retry) = (bad, false); self.changed(cx); }
         ok
     }
-    /// Empty it, as a form that was sent does.
-    pub(crate) fn clear(&mut self, cx: &mut Context<Self>) {
-        let (Some(m), Some(f)) = (self.meta(), self.field.as_mut()) else { return };
+    /// Its form saved this: what was typed since is still to be saved.
+    pub(crate) fn sent(&mut self, v: &Value) {
+        if let Some(f) = self.field.as_mut().filter(|f| f.value == *v) { (f.dirty, f.sent) = (false, Some(v.clone())); }
+    }
+    /// Empty it, as a form that sent `v` does; not when more was typed since.
+    pub(crate) fn clear(&mut self, v: &Value, cx: &mut Context<Self>) {
+        let (Some(m), Some(f)) = (self.meta(), self.field.as_mut().filter(|f| f.value == *v)) else { return };
         f.dirty = false;
         f.put(m.empty());
         self.changed(cx);
@@ -396,6 +420,8 @@ impl Leaf {
     /// Type this into it, without the keys.
     #[cfg(test)]
     pub(crate) fn type_in(&mut self, t: &str, cx: &mut Context<Self>) { self.heard(t.into(), &InputEvent::Change, cx) }
+    #[cfg(test)]
+    pub(crate) fn box_of(&self) -> Option<Entity<InputState>> { match self.field.as_ref()?.text.as_ref()? { TextBox::One(st) => Some(st.clone()), TextBox::Many(_) => None } }
     /// What its box shows.
     #[cfg(test)]
     pub(crate) fn shown_words(&self, cx: &App) -> String { match self.field.as_ref().and_then(|f| f.text.as_ref()) { Some(TextBox::One(st)) => st.read(cx).value().to_string(), Some(TextBox::Many(st)) => st.read(cx).value().to_string(), None => String::new() } }
@@ -415,26 +441,28 @@ impl Leaf {
         let Some(f) = self.field.as_mut() else { return };
         if matches!(m.what, What::Text | What::Number | What::Email | What::Url | What::Stepper | What::Lines) && f.text.is_none() {
             let b = if m.what == What::Lines {
-                let (st, hint) = (cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 6)), m.hint.clone());
-                st.update(cx, |st, cx| st.set_placeholder(hint, window, cx));
+                let st = cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 6));
                 f.subs.push(cx.subscribe(&st, |me: &mut Leaf, st, e: &InputEvent, cx| { let t = st.read(cx).value().to_string(); me.heard(t, e, cx) }));
                 TextBox::Many(st)
             } else {
-                let hint = m.hint.clone();
-                let st = cx.new(|cx| InputState::new(window, cx).placeholder(hint));
+                let st = cx.new(|cx| InputState::new(window, cx));
                 f.subs.push(cx.subscribe(&st, |me: &mut Leaf, st, e: &InputEvent, cx| { let t = st.read(cx).value().to_string(); me.heard(t, e, cx) }));
                 TextBox::One(st)
             };
             f.text = Some(b);
             f.push = true;
         }
+        // A hint may read data.
+        if f.hint != m.hint && let Some(b) = f.text.clone() {
+            f.hint = m.hint.clone();
+            let hint = m.hint.clone();
+            match b { TextBox::One(st) => st.update(cx, |st, cx| st.set_placeholder(hint, window, cx)), TextBox::Many(st) => st.update(cx, |st, cx| st.set_placeholder(hint, window, cx)) }
+        }
         if std::mem::take(&mut f.push) && let Some(b) = f.text.clone() {
-            let t = m.words(&f.value);
+            let (t, caret) = (m.words(&f.value), f.caret.take());
             f.given = t.clone();
-            match b {
-                TextBox::One(st) => st.update(cx, |st, cx| if st.value().as_ref() != t { st.set_value(t, window, cx) }),
-                TextBox::Many(st) => st.update(cx, |st, cx| if st.value().as_ref() != t { st.set_value(t, window, cx) }),
-            }
+            macro_rules! put { ($st:expr) => { $st.update(cx, |st, cx| if st.value().as_ref() != t { st.set_value(t, window, cx); if let Some(c) = caret { st.set_selected_range(c..c, cx); } }) } }
+            match b { TextBox::One(st) => put!(st), TextBox::Many(st) => put!(st) }
         }
         // A colour of its own that is none of those offered shows its box.
         let f = self.field.as_mut().expect("above");
@@ -455,10 +483,11 @@ impl Leaf {
             InputEvent::Focus => f.editing = true,
             InputEvent::Change => {
                 if t == f.given { return; }
-                // No more than it may hold.
-                if let Some(most) = m.num("maxLength").filter(|x| t.chars().count() as f64 > *x) {
-                    f.value = Value::from(t.chars().take(most as usize).collect::<String>());
-                    f.push = true;
+                // No more than it may hold: what was put in is cut, not what
+                // stands after it, and the caret stays behind it.
+                if let Some((kept, caret)) = m.num("maxLength").and_then(|x| fits(&f.given, &t, x.max(0.) as usize)) {
+                    f.value = Value::from(kept);
+                    (f.push, f.caret) = (true, Some(caret));
                     let v = f.value.clone();
                     return self.changes(v, How::Later, cx);
                 }
@@ -693,7 +722,9 @@ impl Leaf {
             });
             let (d, m2) = (drag.clone(), me.clone());
             window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
-                let Some(b) = d.get().filter(|_| phase.bubble() && e.pressed_button == Some(MouseButton::Left)) else { return };
+                let Some(b) = d.get().filter(|_| phase.bubble()) else { return };
+                // Let go where the window did not hear it.
+                if e.pressed_button != Some(MouseButton::Left) { d.set(None); m2.update(cx, |me, cx| me.let_go(cx)).ok(); return; }
                 let v = of(e.position.x, b);
                 m2.update(cx, |me, cx| me.slide(v, cx)).ok();
             });

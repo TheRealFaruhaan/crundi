@@ -696,6 +696,8 @@ impl Native {
         let fields = self.fields(&form, cx);
         if !self.check_all(&fields, cx) { return; }
         self.acts.borrow_mut().busy.insert(form.clone());
+        // What it sends: a field typed in while it goes keeps what is typed.
+        let sent: Vec<(Entity<Leaf>, Value)> = fields.iter().filter_map(|l| Some((l.clone(), l.read(cx).field.as_ref()?.value.clone()))).collect();
         let steps = actions::list(props.get("submit").and_then(|x| x.get("action")));
         let saves = !steps.iter().any(|a| s(a, "kind") == Some("save"));
         let named = fields.iter().any(|l| matches!(&l.read(cx).model, Model::Field(m) if m.path.is_some()));
@@ -708,7 +710,7 @@ impl Native {
                 me.acts.borrow_mut().busy.remove(&key);
                 match out {
                     Err(f) => { let w = f.said(&if label.is_empty() { "send".to_string() } else { label.to_lowercase() }); me.acts.borrow_mut().failed.insert(key.clone(), Failure { words: w, node, row: in_row, owner: key.clone() }); me.forget(cx); }
-                    Ok(()) if reset => for l in me.fields(&key, cx) { l.update(cx, |l, cx| l.clear(cx)); },
+                    Ok(()) if reset => for (l, v) in &sent { l.update(cx, |l, cx| l.clear(v, cx)); },
                     Ok(()) => {}
                 }
                 cx.notify();
@@ -738,10 +740,9 @@ impl Native {
             all.extend(own);
             jobs.insert(0, (format!("store.{top}"), Value::Object(all)));
         }
-        let me = cx.weak_entity();
-        let form = form.to_string();
+        let sent: Vec<(WeakEntity<Leaf>, Value)> = fields.iter().filter_map(|l| Some((l.downgrade(), l.read(cx).field.as_ref()?.value.clone()))).collect();
         let done: Done = Box::new(move |out, cx| {
-            if out.is_ok() { me.update(cx, |me, cx| for l in me.fields(&form, cx) { l.update(cx, |l, _| if let Some(f) = l.field.as_mut() { f.dirty = false; }); }).ok(); }
+            if out.is_ok() { for (l, v) in &sent { l.update(cx, |l, _| l.sent(v)).ok(); } }
             done(out, cx)
         });
         self.save_keys(jobs, done, cx);

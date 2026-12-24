@@ -43,7 +43,7 @@ impl Dl {
     /// `size`: what the host knows of its file; `saved`: just handed over.
     pub fn draw(&self, hand: &Hand, size: Option<u64>, saved: bool) -> Div {
         let busy = hand.busy(None);
-        let failed = hand.failed().map(|t| look::alert(crundi_core::nw_bind::Tone::Bad, t, Some(crate::button::face("retry", &"Retry".into(), None, Kind::Default, Ctl::Small, false, false).on_click(hand.press(None)).into_any_element())).w_full());
+        let failed = hand.failed().map(|t| look::alert(crundi_core::nw_bind::Tone::Bad, t, Some(crate::button::face("retry", &"Retry".into(), Ico::from_name("refresh"), Kind::Default, Ctl::Small, false, false).on_click(hand.press(None)).into_any_element())).w_full());
         let col = div().w_full().flex().flex_col().items_start().gap(T::S_2);
         if !self.row {
             let words = if saved { "Saved".into() } else { self.label.clone() };
