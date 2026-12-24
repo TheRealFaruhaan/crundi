@@ -86,7 +86,34 @@ pub struct MediaHandle(pub Entity<MediaView>);
 impl Global for MediaHandle {}
 pub fn view(cx: &App) -> Option<Entity<MediaView>> { cx.try_global::<MediaHandle>().map(|h| h.0.clone()) }
 
-/// The tab's view, which is the panel's too.
+/// The panels' views, each of its own project (one Media panel a project).
+#[derive(Default)]
+struct Panels(Vec<WeakEntity<MediaView>>);
+impl Global for Panels {}
+/// A panel of Media of `project`: a view of its own (the lists are by
+/// address, so it shares the tab's when they show the same), read now.
+pub fn panel(project: &str, window: &mut Window, cx: &mut App) -> Entity<MediaView> {
+    let a = dialog::About { project: project.to_string(), ..Default::default() };
+    let v = cx.new(|cx| { let mut m = MediaView::with(a, None, window, cx); m.follows = false; m });
+    let p = cx.default_global::<Panels>();
+    p.0.retain(|w| w.upgrade().is_some());
+    p.0.push(v.downgrade());
+    v.update(cx, |m, cx| m.load(cx));
+    v
+}
+/// The panel of `project` that is there.
+pub fn panel_of(project: &str, cx: &App) -> Option<Entity<MediaView>> {
+    cx.try_global::<Panels>()?.0.iter().filter_map(|w| w.upgrade()).find(|v| v.read(cx).project == project)
+}
+/// The view on show in the main window: the open project's panel on the
+/// Workbench, else the tab's (the driver's).
+pub fn on_screen(cx: &App) -> Option<Entity<MediaView>> {
+    let st = crundi_shell::stores(cx);
+    if st.nav.read(cx).tab == "workbench" && let Some(v) = panel_of(&st.projects.read(cx).open, cx) { return Some(v); }
+    view(cx)
+}
+
+/// The tab's view (it follows the open project).
 pub fn ensure(window: &mut Window, cx: &mut App) -> Entity<MediaView> {
     if let Some(v) = view(cx) { return v; }
     let v = cx.new(|cx| MediaView::new(window, cx));
@@ -114,8 +141,8 @@ pub fn init(cx: &mut App) {
 fn test_ui(name: &str, a: &[String], window: &mut Window, cx: &mut App) -> Option<Value> {
     let ok = |on: bool| Some(json!({ "ok": on }));
     if let Some(op) = name.strip_prefix("viewer-") { return ok(viewer::act(op, window, cx)); }
-    // The dialog's when one is open, else the tab's.
-    let at = || dialog::view(cx).or_else(|| view(cx));
+    // The dialog's when one is open, else the one on show.
+    let at = || dialog::view(cx).or_else(|| on_screen(cx));
     match name {
         "drop" => { let m = at()?; let files = a.iter().map(Into::into).collect(); m.update(cx, |m, cx| m.dropped(files, cx)); ok(true) }
         // Files held over the window at x, y, then let go there, or taken away: as the system tells it.
@@ -144,7 +171,7 @@ fn state(cx: &App) -> Value {
         json!({ "uploading": up.q.words(), "failed": m.fails(up).map(Fails::words).collect::<Vec<_>>(), "drop": m.drop_words(cx), "seen": m.seen.now(), "project": m.project, "all": m.all(),
             "more": m.more_rows(true).iter().map(|r| r.label.to_string()).collect::<Vec<_>>() })
     };
-    json!({ "mediaArea": { "viewer": viewer::props(cx), "tab": view(cx).map(of), "dialog": dialog::view(cx).map(of) } })
+    json!({ "mediaArea": { "viewer": viewer::props(cx), "tab": on_screen(cx).map(of), "dialog": dialog::view(cx).map(of) } })
 }
 
 /// An item as the viewer takes it. `leave` runs before it goes to its card or idea.

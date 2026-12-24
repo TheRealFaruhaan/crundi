@@ -89,6 +89,15 @@ impl Global for StoresHandle {}
 /// opens it in the file viewer, as the web's openPathFromChat).
 pub struct OpenPath(pub String);
 impl Global for OpenPath {}
+/// The chat that path was clicked in: it opens in that chat's project, not
+/// the one open now (W-C).
+pub struct OpenPathChat(pub String);
+impl Global for OpenPathChat {}
+/// The project of a chat (the event stream's list), if it is there.
+pub fn project_of_chat(chat: &str, cx: &App) -> Option<String> {
+    stores(cx).projects.read(cx).terminals.iter().find(|t| t.get("id").and_then(|i| i.as_str()) == Some(chat))
+        .and_then(|t| t.get("project").and_then(|p| p.as_str()).map(String::from))
+}
 
 /// Layers an area draws over the whole window (the Files area's file
 /// windows), registered at init, before the window opens. Each is a cached

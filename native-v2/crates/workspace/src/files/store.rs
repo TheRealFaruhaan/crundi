@@ -80,6 +80,9 @@ pub fn few(l: &[String]) -> String { format!("{}{}", l.iter().take(3).cloned().c
 
 pub struct FilesStore {
     pub project: String,
+    /// It follows the project open in the main window (the tab's); a panel's
+    /// stays with its own (redesign-8-windows 6.1).
+    pub follows: bool,
     /// The project's folder, as the client's own list has it (the server's own once it answered).
     root: String,
     /// The screen is wide enough for a file beside the list (view.rs says it), and the tree is asked for.
@@ -119,12 +122,14 @@ pub struct FilesStore {
 impl EventEmitter<Part> for FilesStore {}
 
 /// The store, for what comes from outside a view (a dialog's answer, a menu's pick).
-pub fn store(cx: &App) -> Option<Entity<FilesStore>> { super::view(cx).map(|v| v.read(cx).store.clone()) }
+pub fn store(cx: &App) -> Option<Entity<FilesStore>> { super::on_screen(cx).map(|v| v.read(cx).store.clone()) }
+/// Every Files store of a project (the tab's when it shows it, and its panel's).
+pub fn stores_of(project: &str, cx: &App) -> Vec<Entity<FilesStore>> { super::all(cx).into_iter().map(|v| v.read(cx).store.clone()).filter(|s| s.read(cx).project == project).collect() }
 
 impl FilesStore {
     pub fn new(project: String) -> Self {
         FilesStore {
-            project, root: String::new(), wide: false, as_tree: super::prefs::view() != "list", file_side: false, dir: None, asking: None, seq: 0, busy: false, lost: None, stale: None, kids: HashMap::new(), open: BTreeMap::new(),
+            project, follows: true, root: String::new(), wide: false, as_tree: super::prefs::view() != "list", file_side: false, dir: None, asking: None, seq: 0, busy: false, lost: None, stale: None, kids: HashMap::new(), open: BTreeMap::new(),
             q: String::new(), q_turn: 0, found: None, rows: Rc::new(vec![]), sel: vec![], on: HashSet::new(), pick: false, anchor: String::new(), cur: String::new(), clip: None, ups: vec![], upping: false, downs: vec![], downing: false, n: 0,
         }
     }
@@ -204,13 +209,15 @@ impl FilesStore {
 
     /// The project's own folder path, as the client's list has it.
     fn take_project(&mut self, cx: &App) {
-        self.project = crundi_shell::project(cx);
+        if self.follows { self.project = crundi_shell::project(cx); }
         self.root = wins::root_of(&self.project, cx);
     }
 
     /// The project changed (redesign-8-2.md 7.4): the folder of the one left is put away, the new one's drawn at once as
     /// it was, then read again. What goes up and comes down goes on: it has its own project.
+    /// A panel's store is its own project's: it stays.
     pub fn switched(&mut self, kept: &crundi_shell::keep::Kept<Place>, cx: &mut Context<Self>) {
+        if !self.follows { return; }
         let left = std::mem::take(&mut self.project);
         if !left.is_empty() && self.dir.is_some() { kept.put(&left, Place { dir: self.dir.take(), kids: std::mem::take(&mut self.kids), open: std::mem::take(&mut self.open), cur: std::mem::take(&mut self.cur), file: self.file_side }); }
         self.clear(cx);
@@ -231,7 +238,7 @@ impl FilesStore {
 
     /// Shown, or Refresh: the folder on show is read again, the search too, and the file on show looked at.
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
-        if self.project != crundi_shell::project(cx) || self.root.is_empty() { self.take_project(cx); }
+        if (self.follows && self.project != crundi_shell::project(cx)) || self.root.is_empty() { self.take_project(cx); }
         if self.project.is_empty() { return self.derive(cx); }
         if self.found.is_some() { self.run_search(cx); }
         // Asked for already and not answered yet: once is enough.
@@ -529,6 +536,18 @@ mod tests {
     }
     fn names(f: &FilesStore) -> String {
         f.rows.iter().map(|r| match r { Row::Up(_) => "..".to_string(), Row::Entry { e, level, .. } => format!("{}{}", "-".repeat(*level), e.name), Row::Note { text, level } => format!("{}({text})", "-".repeat(*level)) }).collect::<Vec<_>>().join(" ")
+    }
+
+    /// W-C: a panel's store keeps its project while the open one moves; the tab's follows.
+    #[gpui::test]
+    fn a_panels_store_keeps_its_project(cx: &mut TestAppContext) {
+        let tab = start(cx);
+        let panel = cx.new(|_| { let mut f = FilesStore::new("q".into()); f.follows = false; f });
+        let st = cx.update(|cx| crundi_shell::stores(cx));
+        cx.update(|cx| st.projects.update(cx, |p, _| p.open = "r".into()));
+        let kept = cx.update(|cx| crundi_shell::keep::Kept::new(cx));
+        for f in [&tab, &panel] { f.update(cx, |f, cx| { f.switched(&kept, cx); f.clear(cx); }); }
+        assert_eq!((tab.read_with(cx, |f, _| f.project.clone()), panel.read_with(cx, |f, _| f.project.clone())), ("r".into(), "q".into()));
     }
 
     #[gpui::test]

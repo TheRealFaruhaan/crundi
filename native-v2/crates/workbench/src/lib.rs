@@ -41,7 +41,7 @@ pub mod parked;
 pub mod pull;
 
 pub use add_menu::{set_open as set_add_menu, toggle as toggle_add_menu};
-pub use extra::{head_anchor, head_end, name_it, name_offered, on_icon_picker, open_icon_picker, register_head, take_head_anchor, ExtraFn, HeadAction, HeadButton, HeadCount, HeadExtra, HeadPc, HeadTag, KindHead, MoreFn, SizeFn, TextSize, WatchFn};
+pub use extra::{head_anchor, head_end, name_it, name_offered, on_icon_picker, open_icon_picker, register_head, take_head_anchor, ExtraFn, HeadAction, PanelAction, HeadButton, HeadCount, HeadExtra, HeadPc, HeadTag, KindHead, MoreFn, SizeFn, TextSize, WatchFn};
 pub use head::{folds, secrets_open, secrets_spot, state_word, Folds, Frame, HeadAct, HeadInfo, Host, PaneHead};
 
 use crundi_core::{mosaic::{Dir, Dropped, LeafRect, Moved, Mosaic}, store};
@@ -66,7 +66,9 @@ pub struct PaneParts {
 }
 
 pub type Body = Rc<dyn Fn(&mut App) -> AnyElement>;
-pub type MakePane = Rc<dyn Fn(&str, &Stores, &mut Window, &mut App) -> PaneParts>;
+/// Make a pane: given its project and key (`PanelId`; redesign-8-windows 6.1),
+/// it reads that project, never only the one open in the main window.
+pub type MakePane = Rc<dyn Fn(&PanelId, &Stores, &mut Window, &mut App) -> PaneParts>;
 /// × on a pane: done(true) when it may go (the server closed the chat), else
 /// done(false) and the pane stays (the kind said why).
 pub type ClosePane = Rc<dyn Fn(&str, &mut App, Box<dyn FnOnce(bool, &mut App)>)>;
@@ -161,13 +163,15 @@ impl Render for PanelFrame {
     }
 }
 
-/// Make the panel `key`: its kind's parts, its header told its host.
-pub fn make_panel(key: &str, stores: &Stores, host: Host, window: &mut Window, cx: &mut App) -> Option<Entity<PanelFrame>> {
+/// Make the panel `id`: its kind's parts, its header told its host.
+pub fn make_panel(id: &PanelId, stores: &Stores, host: Host, window: &mut Window, cx: &mut App) -> Option<Entity<PanelFrame>> {
+    let key = id.key.as_str();
     let kind = kind_of(cx, key)?;
-    let parts = (kind.make)(key, stores, window, cx);
+    let parts = (kind.make)(id, stores, window, cx);
     let projects = stores.projects.clone();
     let k = key.to_string();
-    let head = cx.new(|cx| PaneHead::new(k, kind.chat, kind.zoom.is_some(), parts.info, projects, host, parts.watch, cx));
+    // (Its head's actions are told this panel's id: `extra::head_of` reads it while the head is made.)
+    let head = extra::making(id, cx, |cx| cx.new(|cx| PaneHead::new(k, kind.chat, kind.zoom.is_some(), parts.info, projects, host, parts.watch, cx)));
     let body = parts.body;
     let body = cx.new(|_| PaneBody { body });
     Some(cx.new(|_| PanelFrame { key: key.to_string(), head, body, f: Frame::default() }))
@@ -518,12 +522,13 @@ impl Workbench {
         let Some(close) = close else { self.mosaic().close(leaf); return self.changed(cx); };
         let me = cx.entity().downgrade();
         let k2 = key.clone();
+        // (Deferred: a kind that closes at once answers inside this update.)
         close(&k2, cx, Box::new(move |ok, cx| if ok {
-            let _ = me.update(cx, |w, cx| {
+            cx.defer(move |cx| { let _ = me.update(cx, |w, cx| {
                 if let Some(l) = w.mosaic().leaf_of(&key) { w.mosaic().close(l); }
                 if w.full.as_deref() == Some(key.as_str()) { w.full = None; w.note_full(); }
                 w.changed(cx);
-            });
+            }); });
         }));
     }
 
@@ -775,7 +780,7 @@ impl Workbench {
         let id = self.id_of(key);
         if !self.panes.contains_key(&id) {
             let host = Host::Workbench(cx.entity().downgrade());
-            let p = make_panel(key, &self.stores, host, window, cx)?;
+            let p = make_panel(&id, &self.stores, host, window, cx)?;
             self.panes.insert(id.clone(), p);
         }
         self.panes.get(&id).cloned()
@@ -1082,10 +1087,10 @@ pub fn init(cx: &mut App) {
     register_kind(cx, PaneKind {
         prefix: "pend:",
         chat: false,
-        make: Rc::new(|key, _, window, cx| {
-            let k = key.to_string();
+        make: Rc::new(|id, _, window, cx| {
+            let id = id.clone();
             PaneParts {
-                body: { let v = cx.new(|cx| launcher::Launcher::new(&k, window, cx)); Rc::new(move |_| v.clone().cached(StyleRefinement::default().size_full()).into_any_element()) },
+                body: { let v = cx.new(|cx| launcher::Launcher::new(&id, window, cx)); Rc::new(move |_| v.clone().cached(StyleRefinement::default().size_full()).into_any_element()) },
                 info: Rc::new(|_| HeadInfo { title: "New panel".into(), long: String::new(), state: String::new() }),
                 watch: Box::new(|_| vec![]),
             }

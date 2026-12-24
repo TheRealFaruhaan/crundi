@@ -11,10 +11,10 @@
 //!     .icon(IconName::Network)
 //!     .button(HeadButton::text("help", "?", "Mindmap shortcuts"))
 //!     .button(HeadButton::icon("refresh", IconName::RefreshCw, "Refresh"))
-//!     .on_action(|key, action, window, cx| …));
+//!     .on_action(|id, action, window, cx| …));
 //! crundi_workbench::register_head(cx, "live:", KindHead::new()
 //!     .extra(|key, cx| { let mut e = HeadExtra::chat_from(listed, plan_status); e.secrets = Some(n); e })
-//!     .on_action(|key, action, window, cx| match action { "chat-plan" => …, "chat-secrets" => …, _ => {} }));
+//!     .on_action(|id, action, window, cx| match action { "chat-plan" => …, "chat-secrets" => …, _ => {} }));
 //! ```
 //!
 //! The head reads `extra` when it draws and when the kind's `watch` calls
@@ -198,7 +198,11 @@ pub fn take_head_anchor(cx: &mut App) -> Option<Bounds<Pixels>> {
 pub fn head_end(cx: &App, key: &str) -> Bounds<Pixels> {
     crate::head::secrets_spot(cx, key).map(|(h, _)| Bounds::new(point(h.right() - px(1.) - crundi_theme::T::S_2, h.top()), size(px(1.), h.size.height))).unwrap_or_default()
 }
+/// What the header calls (with its key) when a tag, a button or the lock
+/// is pressed: the kind's `PanelAction`, bound to the panel's id.
 pub type HeadAction = Rc<dyn Fn(&str, &str, &mut Window, &mut App)>;
+/// A kind's actions, told the panel's id (project and key) and the action.
+pub type PanelAction = Rc<dyn Fn(&crate::PanelId, &str, &mut Window, &mut App)>;
 /// A kind's own rows of its panels' "…" (after Rename); a pick runs the
 /// row's id through `on_action`.
 pub type MoreFn = Rc<dyn Fn(&str, &App) -> Vec<crundi_widgets::MenuRow>>;
@@ -220,7 +224,10 @@ pub struct KindHead {
     pub icon: Option<IconName>,
     pub buttons: Vec<HeadButton>,
     pub extra: Option<ExtraFn>,
+    /// What the header calls (set by `head_of`, from `on_panel`).
     pub on_action: Option<HeadAction>,
+    /// The kind's actions (`KindHead::on_action`), told the panel's id.
+    pub on_panel: Option<PanelAction>,
     /// The kind's word in the header ("Terminal", "Widget"; else by key).
     pub kind: Option<SharedString>,
     pub more: Option<MoreFn>,
@@ -237,7 +244,8 @@ impl KindHead {
     pub fn icon(mut self, i: IconName) -> Self { self.icon = Some(i); self }
     pub fn button(mut self, b: HeadButton) -> Self { self.buttons.push(b); self }
     pub fn extra(mut self, f: impl Fn(&str, &App) -> HeadExtra + 'static) -> Self { self.extra = Some(Rc::new(f)); self }
-    pub fn on_action(mut self, f: impl Fn(&str, &str, &mut Window, &mut App) + 'static) -> Self { self.on_action = Some(Rc::new(f)); self }
+    /// What a tag's, a button's or the lock's press does, told the panel's id (project and key) and the action.
+    pub fn on_action(mut self, f: impl Fn(&crate::PanelId, &str, &mut Window, &mut App) + 'static) -> Self { self.on_panel = Some(Rc::new(f)); self }
     /// The kind's word after the title (it folds under 520).
     pub fn kind(mut self, k: impl Into<SharedString>) -> Self { self.kind = Some(k.into()); self }
     /// The kind's rows in its panels' "…", after Rename.
@@ -267,15 +275,71 @@ pub fn register_head(cx: &mut App, prefix: &'static str, h: KindHead) {
     heads.0.push((prefix, h));
 }
 
-/// The head registered for a key (the longest matching prefix).
+/// The head registered for a key (the longest matching prefix), its
+/// actions bound to the panel being made (`making`), else to the key in the
+/// open project. A kind's own head per pane (`each`) is bound too.
 pub(crate) fn head_of(cx: &App, key: &str) -> Option<KindHead> {
-    cx.try_global::<Heads>().and_then(|h| h.0.iter().filter(|(p, _)| key.starts_with(p)).max_by_key(|(p, _)| p.len()).map(|(_, k)| k.clone()))
+    let k = cx.try_global::<Heads>().and_then(|h| h.0.iter().filter(|(p, _)| key.starts_with(p)).max_by_key(|(p, _)| p.len()).map(|(_, k)| k.clone()))?;
+    let id = cx.try_global::<Making>().and_then(|m| m.0.clone()).filter(|m| m.key == key);
+    Some(match k.each.clone() {
+        Some(own) => KindHead { each: Some(Rc::new(move |e, cx| bind(own(e, cx), id.clone()))), ..k },
+        None => bind(k, id),
+    })
+}
+
+/// A head whose actions are told `id` (None: the key, in the open project).
+fn bind(mut k: KindHead, id: Option<crate::PanelId>) -> KindHead {
+    if let Some(f) = k.on_panel.clone() {
+        k.on_action = Some(Rc::new(move |key, a, window, cx| {
+            let id = id.clone().unwrap_or_else(|| crate::PanelId { project: crundi_shell::project(cx), key: key.to_string() });
+            f(&id, a, window, cx)
+        }));
+    }
+    k
+}
+
+/// The panel whose head is being made (`make_panel`).
+#[derive(Default)]
+struct Making(Option<crate::PanelId>);
+impl Global for Making {}
+pub(crate) fn making<R>(id: &crate::PanelId, cx: &mut App, f: impl FnOnce(&mut App) -> R) -> R {
+    let was = cx.default_global::<Making>().0.replace(id.clone());
+    let r = f(cx);
+    cx.default_global::<Making>().0 = was;
+    r
 }
 
 #[cfg(test)]
 mod tests {
     use super::{HeadExtra, HeadTag, HeadTagLook};
     use serde_json::json;
+
+    /// A kind's actions are told the panel's id: the one being made, also
+    /// through a head of its own per pane (`each`); else the open project's.
+    #[gpui::test]
+    fn a_heads_actions_are_told_its_panels_id(cx: &mut gpui::TestAppContext) {
+        use super::{head_of, making, register_head, KindHead};
+        use crate::PanelId;
+        use std::{cell::RefCell, rc::Rc};
+        let said: Rc<RefCell<Vec<String>>> = Rc::default();
+        let (s1, s2) = (said.clone(), said.clone());
+        let cx = cx.add_empty_window();
+        cx.update(|window, cx| {
+            register_head(cx, "t:", KindHead::new().on_action(move |id, a, _, _| s1.borrow_mut().push(format!("{} {} {a}", id.project, id.key))));
+            register_head(cx, "e:", KindHead::new().each(move |_, _| { let s = s2.clone(); KindHead::new().on_action(move |id, a, _, _| s.borrow_mut().push(format!("{} {} {a}", id.project, id.key))) }));
+            let id = |p: &str, k: &str| PanelId { project: p.into(), key: k.into() };
+            let k1 = making(&id("one", "t:1"), cx, |cx| head_of(cx, "t:1")).unwrap();
+            let k2 = making(&id("two", "t:1"), cx, |cx| head_of(cx, "t:1")).unwrap();
+            (k1.on_action.unwrap())("t:1", "go", window, cx);
+            (k2.on_action.unwrap())("t:1", "go", window, cx);
+            let e = making(&id("two", "e:9"), cx, |cx| head_of(cx, "e:9")).unwrap();
+            let own = (e.each.unwrap())(gpui::EntityId::from(1u64), cx);
+            (own.on_action.unwrap())("e:9", "refresh", window, cx);
+            // Not being made (no project open here): the key, in the open project.
+            (head_of(cx, "t:2").unwrap().on_action.unwrap())("t:2", "go", window, cx);
+        });
+        assert_eq!(*said.borrow(), ["one t:1 go", "two t:1 go", "two e:9 refresh", " t:2 go"]);
+    }
 
     #[test]
     fn plan_pill_as_the_web() {

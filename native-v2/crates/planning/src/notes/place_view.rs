@@ -20,15 +20,16 @@ use std::{cell::Cell, collections::HashMap, rc::Rc};
 
 pub(super) fn sid(s: impl Into<String>) -> ElementId { ElementId::Name(SharedString::from(s.into())) }
 
-/// The view of a place (the tab's page: key ""; a pane: its key), made once.
-pub(crate) fn place_view(key: &str, window: &mut Window, cx: &mut App) -> Entity<PlaceView> {
+/// The view of a place (the tab's page: key ""; a pane: its key, of its
+/// project), made once.
+pub(crate) fn place_view(key: &str, project: &str, window: &mut Window, cx: &mut App) -> Entity<PlaceView> {
     let st = super::store(cx);
     if let Some(v) = st.read(cx).views.get(key).cloned() { return v; }
     let k = key.to_string();
     let v = cx.new(|cx| PlaceView::new(k, st.clone(), window, cx));
     st.update(cx, |s, _| { s.views.insert(key.to_string(), v.clone()); });
-    let k = key.to_string();
-    cx.defer(move |cx| super::attach(&k, cx));
+    let (k, p) = (key.to_string(), project.to_string());
+    cx.defer(move |cx| super::store::attach_in(&k, &p, cx));
     v
 }
 

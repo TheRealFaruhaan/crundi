@@ -61,9 +61,40 @@ pub struct FilesHandle(pub Entity<FilesView>);
 impl Global for FilesHandle {}
 pub fn view(cx: &App) -> Option<Entity<FilesView>> { cx.try_global::<FilesHandle>().map(|h| h.0.clone()) }
 
+/// The panels' views, each of its own project (one Files panel a project).
+#[derive(Default)]
+struct Panels(Vec<WeakEntity<FilesView>>);
+impl Global for Panels {}
+/// A panel of Files of `project`: a view and a store of its own, read now; it goes with its pane.
+pub fn panel(project: &str, window: &mut Window, cx: &mut App) -> Entity<FilesView> {
+    let v = cx.new(|cx| FilesView::new(Some(project.to_string()), window, cx));
+    let p = cx.default_global::<Panels>();
+    p.0.retain(|w| w.upgrade().is_some());
+    p.0.push(v.downgrade());
+    v.update(cx, |f, cx| f.load(None, cx));
+    v
+}
+/// The panel of `project` that is there.
+pub fn panel_of(project: &str, cx: &App) -> Option<Entity<FilesView>> {
+    cx.try_global::<Panels>()?.0.iter().filter_map(|w| w.upgrade()).find(|v| v.read(cx).store.read(cx).project == project)
+}
+/// The view on show in the main window: the open project's panel on the
+/// Workbench, else the tab's (the driver, Esc, a file saved).
+pub fn on_screen(cx: &App) -> Option<Entity<FilesView>> {
+    let st = crundi_shell::stores(cx);
+    if st.nav.read(cx).tab == "workbench" && let Some(v) = panel_of(&st.projects.read(cx).open, cx) { return Some(v); }
+    view(cx)
+}
+/// Every view there is: the tab's and the panels'.
+pub fn all(cx: &App) -> Vec<Entity<FilesView>> {
+    view(cx).into_iter().chain(cx.try_global::<Panels>().into_iter().flat_map(|p| p.0.iter().filter_map(|w| w.upgrade()))).collect()
+}
+
 impl FilesView {
-    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let store = cx.new(|cx| FilesStore::new(crundi_shell::project(cx)));
+    /// The tab's (None: it follows the open project), or a panel's of `project`.
+    fn new(project: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let follows = project.is_none();
+        let store = cx.new(|cx| { let mut s = FilesStore::new(project.unwrap_or_else(|| crundi_shell::project(cx))); s.follows = follows; s });
         let layer = wins::layer(cx);
         let list = cx.new(|cx| list::ListView::new(&store, cx));
         let bar = cx.new(|cx| bar::Bar::new(&store, &list, window, cx));
@@ -159,7 +190,7 @@ fn look_again(project: &str, cx: &mut App) {
 
 /// Files in sight, in its tab or in a workbench panel: the project it shows, when a file of it can be seen there.
 pub(crate) fn on_show(cx: &mut App) -> Option<String> {
-    let f = view(cx)?;
+    let f = on_screen(cx)?;
     let seen = match crundi_shell::stores(cx).nav.read(cx).tab.as_str() {
         "files" => true,
         "workbench" => crate::wb::workbench(cx).is_some_and(|w| w.update(cx, |w, _| w.keys()).iter().any(|k| k == "panel:files")),
@@ -171,7 +202,7 @@ pub(crate) fn on_show(cx: &mut App) -> Option<String> {
 
 /// Esc is for Files: words in its search, or rows chosen or cut, with the keys there.
 pub(crate) fn keeps_esc(window: &Window, cx: &App) -> bool {
-    let Some(f) = view(cx) else { return false };
+    let Some(f) = on_screen(cx) else { return false };
     let f = f.read(cx);
     let s = f.store.read(cx);
     (f.bar.read(cx).typing(window, cx) && !f.bar.read(cx).search.read(cx).input().read(cx).value().is_empty())
@@ -246,7 +277,7 @@ impl Render for FilesView {
 
 pub fn ensure(window: &mut Window, cx: &mut App) -> Entity<FilesView> {
     if let Some(v) = view(cx) { return v; }
-    let v = cx.new(|cx| FilesView::new(window, cx));
+    let v = cx.new(|cx| FilesView::new(None, window, cx));
     cx.set_global(FilesHandle(v.clone()));
     v.update(cx, |f, cx| f.load(None, cx));
     v
@@ -255,7 +286,7 @@ pub fn ensure(window: &mut Window, cx: &mut App) -> Entity<FilesView> {
 /// The driver's actions ("workspace:files-<op>").
 pub fn act(op: &str, a: &[String], window: &mut Window, cx: &mut App) -> Option<Value> {
     let s = |i: usize| a.get(i).cloned().unwrap_or_default();
-    let f = ensure(window, cx);
+    let f = match on_screen(cx) { Some(f) => f, None => ensure(window, cx) };
     let st = f.read(cx).store.clone();
     let target = |cx: &App| st.read(cx).target();
     match op {

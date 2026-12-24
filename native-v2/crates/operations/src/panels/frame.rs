@@ -496,7 +496,7 @@ fn cell_head(key: &str, cx: &mut App) -> crundi_workbench::KindHead {
             HeadExtra { buttons: vec![HeadButton::icon("widget-reload", IconName::RefreshCw, "Refresh")], ..Default::default() }
         })
         .more_top(|key, cx| cell_rows(key, cx))
-        .on_action(|key, a, window, cx| {
+        .on_action(|pid, a, window, cx| { let key = pid.key.as_str();
             let id = picked_of(key, cx);
             if id.is_empty() { return; }
             match a {

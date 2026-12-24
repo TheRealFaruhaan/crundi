@@ -58,7 +58,7 @@ pub fn register(cx: &mut App) {
             let Some(t) = listed(id, cx) else { return vec![] };
             more_rows(&t, crundi_shell::stores(cx).projects.read(cx).collaborator(), crundi_shell::caps::has(cx, "chat-icons"))
         })
-        .on_action(|key, action, window, cx| {
+        .on_action(|pid, action, window, cx| { let key = pid.key.as_str();
             let id = key.trim_start_matches("term:").to_string();
             match action {
                 "title-auto" => wb::name_it(format!("/api/terminals/{id}"), cx),
