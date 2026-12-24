@@ -72,6 +72,7 @@ export async function run(T, t, ctx) {
   t.check('updates: …the next check a day away', U(p).nextCheckMs > 23 * 3600e3, U(p).nextCheckMs);
   await T.snap('electron', 'update-available-prompt');
   await T.key('Escape');
+  await T.ops('settings-open', 'device');
   p = await T.until('updates: Esc is Later: closed, the update offered in Settings', (p) => !p.dialog && st(p).words === '9.0.0 is available' && p.areas.ops.settings.list.find((r) => r.id === 'device').news === '9.0.0 of the app is available');
   await T.act('update-check');
   await t.sleep(2500);
@@ -133,6 +134,7 @@ export async function runInstall(T, t, ctx) {
   t.check('updates: …after sudo -n true was refused', readFileSync(join(ctx.bin, 'sudo.log'), 'utf8').startsWith('-n true'));
   await T.snap('electron', 'update-no-password-prompt');
   await T.key('Escape');
+  await T.ops('settings-open', 'device');
   p = await T.until('updates: Keep waiting; the prompt closed (126): "The update was not installed."', (p) => p.dialog?.title === 'The update was not installed.', 15000);
   await T.key('Enter');
   await T.until('updates: …OK, and the app carries on', (p) => !p.dialog && !T.exited);

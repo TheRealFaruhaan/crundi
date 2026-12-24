@@ -14,9 +14,9 @@
 //! Every dialog's answer runs after the press that gave it (`cx.defer`): it
 //! changes the layer, which may be drawing or answering the press itself.
 
-use super::{layer, show_editor, FileWin, WinLayer};
+use super::{layer, open::{ask_git, as_source, show_editor}, FileWin, Host, WinLayer};
 use crate::{files::{base_name, doc::{self, Disk, Doc, Fault, Http, Question, Save, Server, Step}, kept::{self, Kept}}, signed_out, toast};
-use crundi_theme::{IconName, T};
+use crundi_theme::Ico;
 use crundi_widgets as w;
 use gpui::*;
 use std::{path::PathBuf, time::Duration};
@@ -71,12 +71,6 @@ impl FileWin {
 }
 
 impl WinLayer {
-    /// The window a file is being edited in.
-    pub(super) fn editing(&self, project: &str, file: &str) -> Option<u32> {
-        // (One file by any of its spellings: review 5.)
-        self.wins.iter().find(|w| w.kind == "edit" && w.project == project && crundi_core::files::same(&w.file, file)).map(|w| w.id)
-    }
-
     /// The text changed (a key, the driver). Redraws only when "not saved" goes on or off.
     pub(super) fn typed(&mut self, id: u32, cx: &mut Context<Self>) {
         let Some(wn) = self.find(id) else { return };
@@ -87,7 +81,7 @@ impl WinLayer {
         let Some(d) = &mut wn.doc else { return };
         let turned = d.typed(&t);
         if d.dirty || turned { self.keep_soon(cx); }
-        if turned || word { cx.notify(); }
+        if turned || word { self.told(id, cx); }
     }
 
     // ─── Saving ───
@@ -98,7 +92,7 @@ impl WinLayer {
         if wn.text.is_none() { return; }
         let t = wn.value(cx);
         let Some(s) = wn.doc.as_mut().and_then(|d| d.start(&t)) else { return };
-        cx.notify();
+        self.told(id, cx);
         self.send(id, s, cx);
     }
 
@@ -118,22 +112,29 @@ impl WinLayer {
     pub(super) fn stepped(&mut self, id: u32, s: Save, r: Step, cx: &mut Context<Self>) {
         let Some(wn) = self.find(id) else { return };
         let (now, name) = (wn.value(cx), wn.name());
+        let (project, file) = (wn.project.clone(), wn.file.clone());
         let Some(d) = &mut wn.doc else { return };
-        cx.notify();
         match r {
             Step::Saved { rev } => {
                 d.wrote(&s, rev, &now);
                 let (more, turn) = (d.dirty, d.turn);
                 // (Typed on meanwhile: still "Save".)
                 wn.save_label = if more { "Save".into() } else { "Saved ✓".into() };
-                toast(cx, "Saved".into(), w::Toast::Success);
+                wn.size = s.bytes() as i64;
+                toast(cx, format!("Saved {name}"), w::Toast::Success);
                 self.keep_soon(cx);
+                // Its folder shows its new size; Git may have it as changed now.
+                cx.defer(move |cx| {
+                    if let Some(st) = crate::files::store::store(cx) { st.update(cx, |f, cx| f.touched(&project, crundi_core::files::parent_of(&file), cx)); }
+                    ask_git(id, cx);
+                });
                 // Closing: what was typed while it saved is saved too.
                 if self.find(id).is_some_and(|w| w.close_after) { if more { self.save(id, cx) } else { return self.close(id, cx); } }
+                else if self.find(id).is_some_and(|w| w.picture_after) { if more { self.save(id, cx) } else { cx.defer(move |cx| as_source(id, false, cx)); } }
                 cx.spawn(async move |this: WeakEntity<WinLayer>, cx: &mut AsyncApp| {
                     cx.background_executor().timer(SAVED_FOR).await;
                     // Only its own word: a later save's is that one's to take away.
-                    let _ = this.update(cx, |l, cx| if let Some(wn) = l.find(id).filter(|w| w.doc.as_ref().is_some_and(|d| d.turn == turn) && w.save_label != "Save") { wn.save_label = "Save".into(); cx.notify(); });
+                    let _ = this.update(cx, |l, cx| if let Some(wn) = l.find(id).filter(|w| w.doc.as_ref().is_some_and(|d| d.turn == turn) && w.save_label != "Save") { wn.save_label = "Save".into(); l.told(id, cx); });
                 }).detach();
             }
             Step::Ask(disk) => {
@@ -141,20 +142,21 @@ impl WinLayer {
                     let (mut s, disk) = (s.clone(), disk.clone());
                     if yes { s.agreed = Some(disk); return l.send(id, s, cx); }
                     let Some(wn) = l.find(id) else { return };
-                    wn.close_after = false;
+                    (wn.close_after, wn.picture_after) = (false, false);
                     let Some(d) = &mut wn.doc else { return };
                     let why = d.declined(&disk);
-                    cx.notify();
+                    l.told(id, cx);
                     toast(cx, why.into(), w::Toast::Info);
                 });
             }
             Step::Failed(f) => {
                 let why = match f { Fault::Said(e) => e, Fault::SignedOut => "your sign-in ended".into() };
                 d.refused(why.clone());
-                wn.close_after = false;
+                (wn.close_after, wn.picture_after) = (false, false);
                 toast(cx, format!("Save failed: {why}"), w::Toast::Error);
             }
         }
+        self.told(id, cx);
     }
 
     // ─── Closing ───
@@ -173,6 +175,18 @@ impl WinLayer {
                 l.save(id, cx);
             }
             1 => l.close(id, cx),
+            _ => {}
+        })));
+    }
+
+    /// An SVG's picture again: its source's text that is not saved is asked about first.
+    pub fn ask_picture(&mut self, id: u32, cx: &mut Context<Self>) {
+        let Some(wn) = self.find(id) else { return };
+        if !wn.dirty() { return cx.defer(move |cx| as_source(id, false, cx)); }
+        let body = format!("{} has changes that are not saved.", wn.name());
+        crate::with_window(cx, move |window, cx| w::ask_buttons(window, cx, "Discard your changes?", &body, &["Save", "Discard", "Cancel"], 0, 2, move |i, _, cx| answer(cx, move |l, cx| match i {
+            0 => { if let Some(wn) = l.find(id) { wn.picture_after = true; } l.save(id, cx); }
+            1 => { if let Some(d) = l.find(id).and_then(|w| w.doc.as_mut()) { d.dirty = false; } l.keep_soon(cx); cx.defer(move |cx| as_source(id, false, cx)); }
             _ => {}
         })));
     }
@@ -206,7 +220,7 @@ impl WinLayer {
         let Some(d) = self.find(id).and_then(|w| w.doc.as_mut()) else { return };
         let (take, turned) = d.seen(now, turn);
         if let Some((content, rev)) = take { return self.take_in(id, content, rev, cx); }
-        if turned { cx.notify(); }
+        if turned { self.told(id, cx); }
     }
 
     /// The text on disk takes the editor's place; what was on show stays on show.
@@ -217,7 +231,7 @@ impl WinLayer {
         d.take(content, rev);
         let (text, turn) = (d.text().to_string(), d.turn);
         if was { self.keep_soon(cx); }
-        cx.notify();
+        self.told(id, cx);
         let me = cx.entity().downgrade();
         crate::with_window(cx, move |window, cx| {
             // Taken in again meanwhile: that one's text is the newer.
@@ -237,13 +251,15 @@ impl WinLayer {
     /// "Read it again": the text on disk in place of what was typed, asked first.
     pub fn ask_read_again(&mut self, id: u32, cx: &mut Context<Self>) {
         let Some(wn) = self.find(id) else { return };
+        // Nothing typed: it is only read again.
+        if !wn.dirty() && !wn.doc.as_ref().is_some_and(|d| d.gone || d.changed) { return cx.defer(move |cx| super::read(id, cx)); }
         let body = format!("The text on disk takes the place of yours in {}.", wn.name());
         ask(cx, Question { title: "Discard your changes?".into(), body, ok: "Discard", danger: true }, move |yes, l, cx| {
             if !yes { return; }
             // The text goes only once the other one is here.
             l.look(id, cx, move |l, now, cx| match now {
                 Ok(Disk::Is { content, rev }) => l.take_in(id, content, rev, cx),
-                Ok(Disk::Gone) => { if let Some(d) = l.find(id).and_then(|w| w.doc.as_mut()) { (d.gone, d.changed) = (true, false); } cx.notify(); }
+                Ok(Disk::Gone) => { if let Some(d) = l.find(id).and_then(|w| w.doc.as_mut()) { (d.gone, d.changed) = (true, false); } l.told(id, cx); }
                 Ok(Disk::TooLarge { .. }) => toast(cx, "It is larger than 1 MB.".into(), w::Toast::Error),
                 Err(Fault::Said(e)) => toast(cx, format!("Error: {e}"), w::Toast::Error),
                 Err(Fault::SignedOut) => {}
@@ -253,38 +269,30 @@ impl WinLayer {
 
     /// "Keep mine": no more is said of it until the file is looked at again (a save asks all the same).
     pub fn keep_mine(&mut self, id: u32, cx: &mut Context<Self>) {
-        if let Some(d) = self.find(id).and_then(|w| w.doc.as_mut()) { d.changed = false; cx.notify(); }
+        if let Some(d) = self.find(id).and_then(|w| w.doc.as_mut()) { d.changed = false; self.told(id, cx); }
     }
 
-    /// What is said over the text: gone, changed on disk, not saved and why.
-    pub(super) fn bands(&self, wn: &FileWin, cx: &Context<Self>) -> Vec<AnyElement> {
+    /// What is said over the text: gone, changed on disk, not saved and why, read only here.
+    pub fn bands(&self, wn: &FileWin, me: &Entity<WinLayer>) -> Vec<AnyElement> {
         let (Some(d), id) = (&wn.doc, wn.id) else { return vec![] };
-        // 4a: the shared notice. A row of today's: an icon, the words, their buttons.
-        let band = |icon: IconName, tone: Hsla, words: String, acts: Vec<AnyElement>| div().flex().flex_none().items_center().gap(T::SP_8).px(T::SP_12).py(T::SP_4)
-            .bg(T::bg_secondary()).border_b_1().border_color(T::border())
-            .child(div().flex_none().text_color(tone).child(w::icon(icon, T::ICON_MD)))
-            .child(div().flex_1().min_w_0().text_size(T::TEXT_12).text_color(T::text()).child(words))
-            .children(acts).into_any_element();
-        let k = id as usize;
+        let act = |k: &'static str, label: &'static str, main: bool, off: bool, f: fn(&mut WinLayer, u32, &mut Context<WinLayer>)| {
+            let me = me.clone();
+            w::disabled(w::small_button(k, label, None, if main { w::Kind::Default } else { w::Kind::Ghost }), off).on_click(move |_, _, cx| me.update(cx, |l, cx| f(l, id, cx)))
+        };
+        let band = |k: &'static str, tone: &'static str, words: String| w::foot_band(k, Ico::AlertCircle, words).slim().tone(tone);
         let mut out = vec![];
         if d.gone {
-            out.push(band(IconName::CircleAlert, T::yellow(), format!("{} is no longer on disk", wn.name()), vec![
-                w::disabled(w::button(("win-put-back", k), "Save to put it back"), !d.can_save()).on_click(cx.listener(move |l, _, _, cx| l.save(id, cx))).into_any_element(),
-                w::button(("win-gone-x", k), "Close").on_click(cx.listener(move |l, _, _, cx| l.ask_close(id, cx))).into_any_element(),
-            ]));
+            out.push(band("gone", "warn", format!("{} is no longer on disk", wn.name()))
+                .action(act("win-put-back", "Save to put it back", true, !d.can_save(), |l, id, cx| l.save(id, cx)))
+                .action(act("win-gone-x", "Close", false, false, |l, id, cx| l.ask_close(id, cx))).into_any_element());
         } else if d.changed {
-            out.push(band(IconName::CircleAlert, T::yellow(), "It changed on disk since you opened it".into(), vec![
-                w::button(("win-reread", k), "Read it again").on_click(cx.listener(move |l, _, _, cx| l.ask_read_again(id, cx))).into_any_element(),
-                w::button(("win-mine", k), "Keep mine").on_click(cx.listener(move |l, _, _, cx| l.keep_mine(id, cx))).into_any_element(),
-            ]));
+            out.push(band("changed", "warn", "It changed on disk since you opened it".into())
+                .action(act("win-reread", "Read it again", true, false, |l, id, cx| l.ask_read_again(id, cx)))
+                .action(act("win-mine", "Keep mine", false, false, |l, id, cx| l.keep_mine(id, cx))).into_any_element());
         }
-        if !d.failed.is_empty() {
-            out.push(band(IconName::CircleAlert, T::red(), format!("Not saved: {}", d.failed), vec![
-                w::disabled(w::button(("win-again", k), "Try again"), !d.can_save()).on_click(cx.listener(move |l, _, _, cx| l.save(id, cx))).into_any_element(),
-            ]));
-        }
+        if !d.failed.is_empty() { out.push(band("failed", "bad", format!("Not saved: {}", d.failed)).action(act("win-again", "Try again", true, !d.can_save(), |l, id, cx| l.save(id, cx))).into_any_element()); }
         // Read only here (1e): said, nothing to press.
-        if let Some(lock) = d.locked() { out.push(band(IconName::CircleAlert, T::text_muted(), lock.words().into(), vec![])); }
+        if let Some(lock) = d.locked() { out.push(band("locked", "", lock.words().into()).into_any_element()); }
         out
     }
 
@@ -371,7 +379,9 @@ impl WinLayer {
         self.keep_now(cx);
         if !self.keep.who.is_empty() {
             self.wins.clear();
+            self.at.clear();
             (self.arrange, self.grab, self.zone) = (false, None, None);
+            cx.emit(super::Said::Tabs { show: false });
             cx.notify();
         }
         self.keep.who = who;
@@ -385,7 +395,7 @@ impl WinLayer {
     /// The text kept for a file, for the window that opens it.
     /// (`root`: the project's folder, for a text kept under a path from it.)
     pub(super) fn take_kept(&mut self, project: &str, file: &str, root: &str) -> Option<Kept> {
-        let i = self.keep.waiting.iter().position(|k| k.project == project && crundi_core::files::same(&super::full_path(root, &k.path), file))?;
+        let i = self.keep.waiting.iter().position(|k| k.project == project && crundi_core::files::same(&super::open::full_path(root, &k.path), file))?;
         Some(self.keep.waiting.remove(i))
     }
 
@@ -409,7 +419,7 @@ impl WinLayer {
     }
 }
 
-/// Open a kept text again over what a look at its file found. False: the file holds it by now.
+/// Open a kept text again, in a tab of Files, over what a look at its file found. False: the file holds it by now.
 fn back(k: Kept, now: Result<Disk, Fault>, cx: &mut App) -> bool {
     let was = || Doc::new(k.disk.clone(), k.rev.clone());
     let doc = match now {
@@ -420,7 +430,7 @@ fn back(k: Kept, now: Result<Disk, Fault>, cx: &mut App) -> bool {
         Err(_) => was(),
     };
     let (project, path, source) = (k.project.clone(), k.path.clone(), k.source);
-    show_editor(&project, &path, source, doc, Some(k), false, cx);
+    show_editor(Host::Tab, &project, &path, source, doc, Some(k), false, cx);
     true
 }
 
@@ -458,7 +468,7 @@ mod tests {
     }
 
     fn edit(file: &str, disk: &str, typed: Option<&str>, l: &Entity<WinLayer>, cx: &mut VisualTestContext) -> u32 {
-        cx.update(|_, cx| show_editor("p", file, false, Doc::new(disk.into(), "r1".into()), None, true, cx));
+        cx.update(|_, cx| show_editor(Host::Win, "p", file, false, Doc::new(disk.into(), "r1".into()), None, true, cx));
         cx.run_until_parked();
         let id = l.read_with(cx, |l, _| l.front_id().unwrap());
         if let Some(t) = typed { cx.update(|window, cx| l.update(cx, |l, cx| l.set_text(id, t, window, cx))); cx.run_until_parked(); }
@@ -595,10 +605,10 @@ mod tests {
         project_at("/home/p/site", cx);
         edit("docs/a.md", "one\n", None, &l, cx);
         assert_eq!(l.read_with(cx, |l, _| l.wins[0].file.clone()), "/home/p/site/docs/a.md");
-        assert!(l.read_with(cx, |l, _| l.editing("p", "/home/p/site/docs/a.md").is_some() && l.editing("p", "\\home\\p\\site\\docs\\a.md").is_some()));
+        assert!(l.read_with(cx, |l, _| l.file_id("p", "/home/p/site/docs/a.md").is_some() && l.file_id("p", "\\home\\p\\site\\docs\\a.md").is_some()));
         assert_eq!(full_path_of("/home/p/site", "/x/b.md"), "/x/b.md");
     }
-    fn full_path_of(root: &str, f: &str) -> String { super::super::full_path(root, f) }
+    fn full_path_of(root: &str, f: &str) -> String { super::super::open::full_path(root, f) }
 
     /// Review 9: a kept text on its way into its editor is still kept. Review 10: one that is what the file holds is
     /// not said to come back.
@@ -607,14 +617,14 @@ mod tests {
         let (l, _, cx) = start("pending", cx);
         let k = Kept { project: "p".into(), path: "a.md".into(), source: false, disk: "one\n".into(), rev: "r1".into(), text: "mine\n".into() };
         let (back, kept) = cx.update(|_, cx| {
-            let back = show_editor("p", "a.md", false, Doc::new("one\n".into(), "r1".into()), Some(k.clone()), false, cx);
+            let back = show_editor(Host::Win, "p", "a.md", false, Doc::new("one\n".into(), "r1".into()), Some(k.clone()), false, cx);
             (back, l.read(cx).unsaved(cx))
         });
         assert!(back);
         assert_eq!(kept, [k.clone()], "before the editor is made");
         cx.run_until_parked();
         assert_eq!(l.read_with(cx, |l, cx| l.unsaved(cx)).len(), 1, "and after, from the editor");
-        assert!(!cx.update(|_, cx| show_editor("p", "b.md", false, Doc::new("mine\n".into(), "r".into()), Some(Kept { path: "b.md".into(), ..k.clone() }), false, cx)), "what the file holds by now");
+        assert!(!cx.update(|_, cx| show_editor(Host::Win, "p", "b.md", false, Doc::new("mine\n".into(), "r".into()), Some(Kept { path: "b.md".into(), ..k.clone() }), false, cx)), "what the file holds by now");
     }
 
     /// Review 15: typing takes "Saved ✓" away; a first save's timer leaves the second's word alone.
@@ -726,7 +736,7 @@ mod tests {
         for (disk, changed) in [("one\r\n", false), ("theirs\r\n", true)] {
             cx.update(|_, cx| assert!(back(k.clone(), Ok(Disk::Is { content: disk.into(), rev: "r2".into() }), cx)));
             cx.run_until_parked();
-            let id = l.read_with(cx, |l, _| l.front_id().unwrap());
+            let id = l.read_with(cx, |l, _| l.at("p").unwrap());
             assert_eq!(text(&l, id, cx).as_deref(), Some("mine\n"));
             assert_eq!(l.read_with(cx, |l, _| { let d = l.wins.last().unwrap().doc.as_ref().unwrap(); (d.dirty, d.changed) }), (true, changed));
             l.update(cx, |l, cx| l.close(id, cx));
