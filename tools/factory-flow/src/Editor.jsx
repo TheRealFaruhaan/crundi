@@ -482,7 +482,7 @@ function Inner({ apiFetch, factoryId, onClose, onStart = null, onRuns = null, in
     title: f.name || 'Untitled factory', label: 'More',
     items: [
       ...(phoneRead ? [{ id: 'edit', title: 'Edit the flow', icon: 'pencil' }, ...(onStart ? [{ id: 'start', title: 'Start a factory', icon: 'play', disabled: !validation.ok, desc: validation.ok ? '' : 'Fix the problems first' }] : [])] : [
-        { id: 'tidy', title: 'Tidy the layout', icon: 'layout', disabled: !!run },
+        { id: 'tidy', title: 'Tidy the layout', icon: 'layout', disabled: !!run, desc: run ? 'End the dry run first' : '' },
         { id: 'fit', title: 'Fit to screen', icon: 'fit' },
       ]),
       { id: 'settings', title: 'Settings', icon: 'settings' },
