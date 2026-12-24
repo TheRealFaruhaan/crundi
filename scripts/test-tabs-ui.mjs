@@ -383,6 +383,10 @@ TABS.push({
       await go('backup'); put(set('Passphrase').querySelector('input'), 'long enough'); put(set('Again').querySelector('input'), 'long enough'); click(btn('Save')); await wait(() => set('New passphrase'), 1500); const f = set('New passphrase'); o.pass = f && f.querySelector('input').placeholder; o.empty = f && f.querySelector('input').value === ''; o.sans = f && f.querySelector('input').classList.contains('is-words'); return o;`);
     ok(r.one === 1 && r.two && r.kept === 'Typing' && /^Set\. Leave empty/.test(r.pass || '') && r.empty && r.sans, at + 'the project\'s own prompt follows the project but not over typed words; a saved passphrase is said as set', r);
 
+    // A prompt that is too long is said and refused, never cut without a word.
+    r = await run(GO + `await go('prompt'); const a = $('.ds-page textarea'), n = count('POST /api/settings'), o = {}; put(a, 'x'.repeat(8003)); await idle(50); o.len = a.value.length; o.said = $('.ds-page').textContent; click(btn('Save')); await idle(200); o.sent = count('POST /api/settings') - n; o.toast = JSON.stringify(CTX.said.slice(-1)); put(a, 'Be brief.'); await idle(50); o.after = $('.ds-page').textContent; return o;`);
+    ok(r.len === 8003 && /8003 of 8000, 3 too long/.test(r.said) && r.sent === 0 && /at most 8000 characters/.test(r.toast) && !/too long/.test(r.after), at + 'a system prompt that is too long says so and is not saved, nor cut', { ...r, said: undefined, after: undefined });
+
     // A sign-in test whose page is left before it began: its window closes and nobody waits for it.
     const cfg = ST_GET['/api/auth/config'];
     ST.x['/api/auth/config'] = () => { const d = cfg(); d.oauth.google = { configured: true, verified: false, allowed: 'a@example.com', clientId: 'x', secretSet: true }; return d; };

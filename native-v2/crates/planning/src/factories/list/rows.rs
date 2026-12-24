@@ -165,9 +165,9 @@ pub fn trigger<Tz: TimeZone>(t: &Value, factory: &str, tz: &Tz, now: f64) -> Tri
         Some(d) if time::day_word(tz, ms, now as i64) == "Today" => d.format("%H:%M").to_string(),
         _ => time::day_word(tz, ms, now as i64),
     };
-    // (A time to come is "Today" in the web's words, whatever its day: its hour alone.)
+    // Its hour, with the weekday when that is not today (the web's).
     let at = tz.timestamp_millis_opt(now as i64).earliest();
-    let next = at.as_ref().filter(|_| on).and_then(|a| next_at(t, a)).map(|d| word(d.timestamp_millis()));
+    let next = at.as_ref().filter(|_| on).and_then(|a| next_at(t, a)).map(|d| d.format(if at.as_ref().is_some_and(|a| a.date_naive() == d.date_naive()) { "%H:%M" } else { "%a %H:%M" }).to_string());
     let last = arr(t, "history").first().and_then(|h| iso_ms(&s(h, "at")));
     let (text, mono) = match (on, next, last) {
         (false, ..) => ("Paused", String::new()),
@@ -260,8 +260,8 @@ mod tests {
         let t = |v: Value| trigger(&v, "Small repair", &Utc, now());
         let time = |at: &str, days: Value| t(json!({ "kind": "schedule", "enabled": true, "schedule": { "at": at, "days": days } })).end;
         assert_eq!(time("23:00", json!([])), End { dot: "ok", text: "Next ".into(), mono: "23:00".into() });
-        // Another day's is its hour too, as on the web.
-        assert_eq!((time("02:00", json!([])).mono, time("21:00", json!([1])).mono), ("02:00".into(), "21:00".into()));
+        // Another day's says which, as on the web.
+        assert_eq!((time("02:00", json!([])).mono, time("21:00", json!([1])).mono), ("Sun 02:00".into(), "Mon 21:00".into()));
         assert_eq!(time("nonsense", json!([])).text, "Never fired");
         let k = t(json!({ "name": "Card", "kind": "kanban", "enabled": true, "kanban": { "status": "todo" }, "queue": [1, 2], "history": [{ "at": "2026-12-12T19:42:00Z" }] }));
         assert_eq!((k.name.as_str(), k.sub.as_str(), k.end.text.as_str(), k.end.mono.as_str()), ("Card", "Small repair, when a card enters To do, 2 waiting", "Last ", "19:42"));
