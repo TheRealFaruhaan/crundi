@@ -101,6 +101,10 @@ class NativeRuntime(
     private val nowState = mutableLongStateOf(initialNow)
     override val now: Long get() = nowState.longValue
 
+    /** The store's keys whose value now came from another device or client (the whole store arriving), not from a write here. */
+    private val elsewhere = HashSet<String>()
+    internal fun fromElsewhere(path: String): Boolean = splitBind(path)?.let { (root, top) -> root == "store" && top in elsewhere } == true
+
     internal val fields = LinkedHashMap<String, FieldReg>()
     internal val forms = HashMap<String, NativeForm>()
     /** What a download of a table or a chart makes: set by the table or chart while it is drawn. */
@@ -142,8 +146,8 @@ class NativeRuntime(
     fun storeAll(obj: JsonObject?) {
         val o = obj ?: JsonObject(emptyMap())
         var changed = false
-        for ((k, v) in o) { val slot = savedSlot(k); if (slot.value != (true to v)) { slot.value = true to v; changed = true } }
-        for ((k, slot) in saved) if (!o.containsKey(k) && slot.value.first) { slot.value = false to null; changed = true }
+        for ((k, v) in o) { val slot = savedSlot(k); if (slot.value != (true to v)) { elsewhere += k; slot.value = true to v; changed = true } }
+        for ((k, slot) in saved) if (!o.containsKey(k) && slot.value.first) { elsewhere += k; slot.value = false to null; changed = true }
         if (changed) { nowState.longValue = clock(); whenCheck() }
     }
 
@@ -165,6 +169,7 @@ class NativeRuntime(
             return null
         }
         val next = setIn(store(top), rest, value)
+        elsewhere -= top
         savedSlot(top).value = true to next
         val r = host.call("store.set", JsonObject(mapOf("key" to JsonPrimitive(top), "value" to (next ?: JsonNull))))
         return if (r.ok) null else r.error ?: NativeWords.DID_NOT_WORK

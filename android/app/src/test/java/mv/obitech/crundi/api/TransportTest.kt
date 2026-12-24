@@ -86,7 +86,19 @@ class TransportTest {
             assertEquals(404, e.status); assertEquals("File not found", e.message)
         }
         val dead = OkHttpTransport("http://127.0.0.1:1", creds, "t", "t")
-        try { CrundiClient(dead).projects.list(); fail() } catch (e: ApiException) { assertTrue(e.offline) }
+        try { CrundiClient(dead).projects.list(); fail() } catch (e: ApiException) {
+            assertTrue(e.offline)
+            assertEquals(ErrorWords.OFFLINE, e.message)
+        }
+    }
+
+    /** An answer that breaks off is a server not reached, in its words and never the socket's. */
+    @Test fun anAnswerCutShortIsAServerNotReached() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"projects":[]}""" + " ".repeat(200_000)).setHeader("Content-Type", "application/json").setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY))
+        try { CrundiClient(transport()).projects.list(); fail() } catch (e: ApiException) {
+            assertTrue(e.offline)
+            assertEquals(ErrorWords.OFFLINE, e.message)
+        }
     }
 
     @Test fun uploadsStreamBase64Json() = runBlocking {

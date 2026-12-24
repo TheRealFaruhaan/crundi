@@ -55,9 +55,10 @@ class PageLoginCredentials(private val app: Context, private val serverId: Strin
     override fun token(): String? = PageLogin.current(app, serverId)?.optString("token")?.takeIf { it.isNotEmpty() }
 
     override fun renew(stale: String?): String {
-        val r = PageLogin.renew(app, serverId, stale ?: "")
+        val r = try { PageLogin.renew(app, serverId, stale ?: "") } catch (e: java.io.IOException) { throw ApiException(0, ErrorWords.OFFLINE) }
         val token = r.optString("token")
         if (token.isNotEmpty()) return token
+        if (r.optBoolean("offline")) throw ApiException(0, ErrorWords.OFFLINE)
         val msg = r.optString("error").ifEmpty { "Could not sign in to the server" }
         throw ApiException(if (r.optBoolean("unpaired")) 401 else 0, msg)
     }

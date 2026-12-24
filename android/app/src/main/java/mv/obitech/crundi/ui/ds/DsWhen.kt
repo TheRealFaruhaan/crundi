@@ -317,8 +317,10 @@ fun DsWhenField(
     }
 }
 
-private fun whenWords(kind: DsWhenKind, v: String): AnnotatedString = buildAnnotatedString {
-    val d = DsWhen.day(kind, v); val t = DsWhen.time(kind, v)
+private fun whenWords(kind: DsWhenKind, v: String): AnnotatedString = dsWhenWords(DsWhen.day(kind, v), DsWhen.time(kind, v))
+
+/** A day and a time as every field shows them: "Thu 24 Dec 2026, 09:00", the time in mono; either may be "". */
+internal fun dsWhenWords(d: String, t: String): AnnotatedString = buildAnnotatedString {
     append(d)
     if (d.isNotEmpty() && t.isNotEmpty()) append(", ")
     if (t.isNotEmpty()) withStyle(SpanStyle(fontFamily = DsType.Mono, fontFeatureSettings = DsType.Tabular)) { append(t) }

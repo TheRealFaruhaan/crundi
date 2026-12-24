@@ -80,6 +80,10 @@ import mv.obitech.crundi.ui.theme.DsType
 // ─── Words (the web's, word for word) ───
 
 object FactoryWords {
+    /** A trigger's factory that is gone, in the picker; and what Save asks then. */
+    const val NO_LONGER_THERE = "No longer there"
+    const val PICK_ANOTHER = "This factory is no longer there: pick another"
+
     fun sentence(s: String): String { val t = s.trim(); return if (t.isEmpty()) "" else if (t.last() in ".!?…") t else "$t." }
 
     /** "Panel dev, in Web shell, wants to run a command": the server's [WaitItem.head], else made from who and dept or the sub line. */

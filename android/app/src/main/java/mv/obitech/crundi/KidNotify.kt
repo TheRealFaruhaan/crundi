@@ -154,7 +154,7 @@ class KidAskReceiver : BroadcastReceiver() {
                 r.ok -> "Answered: $label"
                 r.status == 404 -> r.error ?: "That question was already answered, or has expired."
                 r.status == 401 || r.status == 403 -> "Not sent. This phone is no longer signed in to that server."
-                r.status == 0 -> "Not sent. The server could not be reached."
+                r.status == 0 -> "Not sent. " + mv.obitech.crundi.api.ErrorWords.OFFLINE
                 else -> r.error ?: "That could not be applied."
             }
             KidNotify.answered(app, server, id, title, outcome)
