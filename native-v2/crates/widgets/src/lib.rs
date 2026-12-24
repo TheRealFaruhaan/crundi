@@ -122,7 +122,7 @@ pub mod elapsed; pub use elapsed::elapsed;
 // Delivery 2's new controls (redesign-8-2.md 3.6).
 pub mod ctx_meter; pub use ctx_meter::{ctx_meter, Ctx};
 pub mod token_gauge; pub use token_gauge::gauge;
-pub mod parked_card; pub use parked_card::{parked_card, peek_strip, ParkedCard, PeekStrip};
+pub mod parked_card; pub use parked_card::{parked_behind, parked_card, peek_strip, ParkedCard, PeekStrip};
 pub mod chat_lines; pub use chat_lines::{alert, chat_icon, recorder, wait_line, AlertLine, Recorder, WaitLine};
 pub mod pop; pub use pop::{pop, Pop};
 pub mod chat_rows; pub use chat_rows::{day_label, diff_view, sched_more, sched_row, tool_row, upload_row, when_mono, DiffView, SchedRow, ToolRow};

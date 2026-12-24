@@ -256,6 +256,9 @@ impl Composer {
     pub fn send_text(&mut self, text: String, cx: &mut Context<Self>) {
         let text = text.trim_end().to_string();
         if text.trim().is_empty() { return; }
+        // Parked (a send in Peek): the chat is resumed first and then it goes
+        // (the web's peekFetch); refused, the card says why and the words come back.
+        if self.parked { return self.send_resumed(text, cx); }
         match self.state_now().as_str() {
             "needs-input" => queue::hold(self, text, cx),
             "working" => self.post(text, true, cx),
@@ -267,6 +270,23 @@ impl Composer {
             }
         }
         cx.notify();
+    }
+
+    /// A send while parked: Resume, then the message to the chat it is live
+    /// as (its id may be new). One resume at a time: a second send while it
+    /// comes back is given back.
+    fn send_resumed(&mut self, text: String, cx: &mut Context<Self>) {
+        let me = cx.entity().downgrade();
+        let (id, t) = (self.id.clone(), text.clone());
+        let started = crate::log::parked::go(&id.clone(), "resume", cx, move |r, cx| match r {
+            Ok(live) if live == id => { let _ = me.update(cx, |c, cx| { c.parked = false; c.post(t, false, cx); }); }
+            Ok(live) => {
+                let path = format!("/api/ui-sessions/{live}/send");
+                crundi_shell::call(cx, move |api| api.post(&path, &json!({ "text": t })), |_, _| {});
+            }
+            Err(_) => { let _ = me.update(cx, |c, cx| c.give_back(&t, cx)); }
+        });
+        if !started { self.give_back(&text, cx); }
     }
 
     /// POST /send. Handed over, its slot shows at once; the answer gives it
@@ -654,14 +674,25 @@ pub fn test_ui_for(c: &Entity<Composer>, name: &str, args: &[String], window: &m
 
 /// Files dropped from the system on a chat pane (the pane's body).
 pub fn os_drop(c: &Entity<Composer>, paths: Vec<std::path::PathBuf>, cx: &mut App) {
+    if parked_shut(c, cx) { return; }
     attach::drop_files(c, paths, false, cx);
+}
+
+/// A drop on a parked pane's card (not peeking): "Resume this pane first,
+/// then drop it in" (the web's); peeking, the chat takes it.
+fn parked_shut(c: &Entity<Composer>, cx: &mut App) -> bool {
+    use crundi_workbench::parked::DROP_PARKED;
+    let id = c.read(cx).id.clone();
+    let shut = crate::log_of(cx, &id).is_some_and(|l| l.read(cx).hides_composer());
+    if shut { toast(cx, DROP_PARKED, false); }
+    shut
 }
 
 /// A reference dragged from another panel ("[File Path: …]") dropped on a
 /// chat pane: in at the box's caret, spaced; the pane takes the focus and a
 /// toast says "Added to chat" (the web's insertRefToTarget → insertText).
 pub fn ref_drop(c: &Entity<Composer>, text: &str, cx: &mut App) {
-    if text.is_empty() { return; }
+    if text.is_empty() || parked_shut(c, cx) { return; }
     attach::insert_text(c, text, cx);
     let key = format!("live:{}", c.read(cx).id);
     if let Some(wb) = crundi_workbench::workbench(cx) { wb.update(cx, |w, cx| w.focus_key(&key, cx)); }

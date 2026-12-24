@@ -381,6 +381,21 @@ impl T {
     pub const PK_MAX_W: Pixels = px(820.);
     /// A line that shows whole or not at all (the when, the hint): 18.
     pub const PK_LINE_H: Pixels = px(18.);
+    /// What is behind a parked card (`.ds-pk-log`): at 45%, its last 48
+    /// fading to the panel's ground.
+    pub const PK_BEHIND: f32 = 0.45;
+    pub const PK_FADE_H: Pixels = px(48.);
+    /// The still ghost lines until it is there (`.pk-ghost`): 10 high, round 5,
+    /// 92%, 64% and 78% wide.
+    pub const PK_GHOST_H: Pixels = px(10.);
+    pub const PK_GHOST_R: Pixels = px(5.);
+    /// The resume chooser's rows (`.shl-cr__row`): the icon 14 in a 16 slot.
+    pub const CR_LEAD: Pixels = px(16.);
+    pub const CR_IC: Pixels = px(14.);
+    /// The chooser's dialog: 560 wide.
+    pub const CR_W: Pixels = px(560.);
+    /// A parked terminal's last screen: the terminal's lines (1.2).
+    pub const PK_SCREEN_LH: f32 = 1.2;
     /// The six chat icon tints, for a colour the person chose (O8).
     pub fn tint(name: &str) -> Option<Hsla> {
         let c = match name.to_ascii_lowercase().as_str() {
