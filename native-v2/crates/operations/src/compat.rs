@@ -92,9 +92,10 @@ pub fn show_tab(cx: &mut App, tab: &str) {
 /// `device-worker`; the others' pages are to come.
 pub const SETTINGS_SLOTS: [&str; 6] = ["chats", "voice-device", "device-app", "device-widgets", "device-worker", "pin-keys"];
 
-/// A slot by its name; "pc-worker" is what Desktop still calls `device-worker`.
+/// A slot by its name; "pc-worker" is what Desktop still calls `device-worker`,
+/// "new-chats" what Desktop and Settings call `chats` (the New chats rows).
 fn slot_named(name: &str) -> Option<&'static str> {
-    let name = if name == "pc-worker" { "device-worker" } else { name };
+    let name = match name { "pc-worker" => "device-worker", "new-chats" => "chats", n => n };
     SETTINGS_SLOTS.iter().find(|s| **s == name).copied()
 }
 
@@ -115,6 +116,7 @@ pub fn settings_part_changed(cx: &mut App) { crate::settings::parts_changed(cx);
 
 /// What the parts put in `slot`, drawn now.
 pub fn settings_parts(window: &mut Window, cx: &mut App, slot: &str) -> Vec<AnyElement> {
+    let slot = slot_named(slot).unwrap_or(slot);
     let fs: Vec<SettingsPart> = cx.try_global::<SettingsParts>().map(|p| p.0.iter().filter(|(s, _)| *s == slot).map(|(_, f)| f.clone()).collect()).unwrap_or_default();
     fs.iter().map(|f| f(window, cx)).collect()
 }
@@ -128,6 +130,8 @@ mod tests {
     fn the_slots_and_the_old_name() {
         for s in SETTINGS_SLOTS { assert_eq!(slot_named(s), Some(s)); }
         assert_eq!(slot_named("pc-worker"), Some("device-worker"));
+        // Desktop registers the New chats rows, and Settings reads them, as "new-chats".
+        assert_eq!(slot_named("new-chats"), Some("chats"));
         assert_eq!(slot_named("nowhere"), None);
     }
 
