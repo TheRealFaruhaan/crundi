@@ -1,8 +1,12 @@
 //! Ask the person (made by Operations, AREAS.md "A new control"; the Slint
 //! client's kit::confirm, kit::prompt and kit::menu): a confirm (OK /
 //! Cancel), a prompt (a line of text) and a context menu at a window point.
-//! One of each at a time for the whole window (a second replaces the first,
-//! which hears "cancelled").
+//! One menu at a time for the whole window. A question or a form over a
+//! form stacks: the form stays behind with its words, and comes back as it
+//! was when the one over it is answered (the web's `Make this folder?` over
+//! Add project, each a dialog of its own). Over anything else a second
+//! replaces the first, which hears "cancelled". In each, Tab and Shift+Tab
+//! stay inside (overlay.rs traps them) and reach every field and button.
 //!
 //! What is open is readable by the test driver (`ask_props`: the Slint
 //! client's "dialog" names; `menu_props`: its "menu") and answerable
@@ -63,6 +67,24 @@ struct Pending {
     /// the action), and whether its ring shows (only after a key).
     foc: usize,
     ring: bool,
+    /// Its own keys: the card (the trap), Cancel, the action.
+    focus: FocusHandle,
+    no: FocusHandle,
+    yes: FocusHandle,
+    scroll: ScrollHandle,
+    /// Where the keys were when another stacked over it (they go back there).
+    keys: Option<FocusHandle>,
+}
+
+impl Pending {
+    /// Its answer waits on a submit (a form, a listed question): one over it stacks.
+    fn is_form(&self) -> bool { self.x.submit.is_some() }
+    /// What has the keys when it is open: a prompt's box, a form's first
+    /// field, a message box's card, a question's Cancel.
+    fn first_keys(&self, cx: &App) -> FocusHandle {
+        if let Some(i) = self.input.as_ref().or_else(|| self.x.fields.first().map(|f| &f.1)) { return i.read(cx).focus_handle(cx); }
+        if self.buttons.is_some() { self.focus.clone() } else { self.no.clone() }
+    }
 }
 
 /// A form's and a listed question's parts (form.rs).
@@ -92,8 +114,28 @@ pub struct AskLayer {
     /// The opener of the menu closed last, and when: a press on that opener
     /// that closed its menu does not open it again.
     shut: Option<(SharedString, std::time::Instant)>,
-    focus: FocusHandle,
-    scroll: ScrollHandle,
+    /// The forms under `pending`, the lowest first.
+    under: Vec<Pending>,
+}
+
+impl AskLayer {
+    /// The one on top goes; the one under it (if any) comes back.
+    fn pop(&mut self) -> Option<Pending> {
+        let top = self.pending.take();
+        self.pending = self.under.pop();
+        top
+    }
+    /// The one numbered `n`, on top or under.
+    fn by_n(&mut self, n: u64) -> Option<&mut Pending> {
+        self.pending.iter_mut().chain(self.under.iter_mut()).find(|p| p.x.n == n)
+    }
+}
+
+/// The top went: the keys go back where they were in the one under it.
+fn closed_top(l: &Entity<AskLayer>, window: &mut Window, cx: &mut App) {
+    if crate::overlay::keys_held() { return; }
+    let k = l.read(cx).pending.as_ref().map(|p| p.keys.clone().unwrap_or_else(|| p.first_keys(cx)));
+    if let Some(k) = k { k.focus(window, cx); }
 }
 
 struct Handle(Entity<AskLayer>);
@@ -101,7 +143,7 @@ impl Global for Handle {}
 
 fn layer(cx: &mut App) -> Entity<AskLayer> {
     if let Some(h) = cx.try_global::<Handle>() { return h.0.clone(); }
-    let e = cx.new(|cx| AskLayer { pending: None, menu: None, shut: None, focus: cx.focus_handle(), scroll: ScrollHandle::new() });
+    let e = cx.new(|_| AskLayer { pending: None, menu: None, shut: None, under: Vec::new() });
     cx.set_global(Handle(e.clone()));
     // An open menu takes its keys first, wherever the focus is (menu.rs), so
     // the focus stays on what opened it; Esc closes the menu alone (one layer
@@ -111,7 +153,17 @@ fn layer(cx: &mut App) -> Entity<AskLayer> {
         let k = &ev.keystroke;
         if k.modifiers.control || k.modifiers.alt || k.modifiers.platform { return; }
         let Some(l) = weak.upgrade() else { return };
-        if l.read(cx).menu.is_none() { return; }
+        // Tab moves the keys in a dialog (the window's root does it): the
+        // ring on a foot button shows from then.
+        if l.read(cx).menu.is_none() {
+            // Drawn again once it has moved: the ring follows the keys. Keys
+            // that were outside it (a press behind let them go) go to it first.
+            if k.key == "tab" && !crate::overlay::keys_held() {
+                let back = l.update(cx, |l, cx| l.pending.as_mut().map(|p| { p.ring = true; cx.notify(); (!p.focus.contains_focused(window, cx)).then(|| p.first_keys(cx)) }));
+                if let Some(Some(k)) = back { k.focus(window, cx); }
+            }
+            return;
+        }
         let ch = k.key_char.clone();
         let out = l.update(cx, |l, cx| {
             let Some(m) = l.menu.as_mut() else { return crate::menu::KeyOut::Pass };
@@ -132,6 +184,9 @@ fn layer(cx: &mut App) -> Entity<AskLayer> {
 
 /// The view that draws what is open (render it once, in any host view).
 pub fn ask_layer(cx: &mut App) -> AnyView { layer(cx).into() }
+
+/// A question or a form is open (it has the keys).
+pub(crate) fn asking(cx: &App) -> bool { cx.try_global::<Handle>().is_some_and(|h| h.0.read(cx).pending.is_some()) }
 
 /// Ask: `then(None)` on Cancel or Esc; `then(Some(""))` on OK for a confirm,
 /// `then(Some(text))` for a prompt (OK or Enter).
@@ -159,7 +214,8 @@ pub fn ask_pick(label: &str, window: &mut Window, cx: &mut App) -> bool {
     let l = layer(cx);
     let i = l.read(cx).pending.as_ref().and_then(|p| p.buttons.as_ref()).and_then(|b| b.labels.iter().position(|x| x.as_ref() == label));
     let Some(i) = i else { return false };
-    let Some(p) = l.update(cx, |l, cx| { cx.notify(); l.pending.take() }) else { return false };
+    let Some(p) = l.update(cx, |l, cx| { cx.notify(); l.pop() }) else { return false };
+    closed_top(&l, window, cx);
     window.defer(cx, move |w, cx| (p.then)(Some(i.to_string()), w, cx));
     true
 }
@@ -170,7 +226,12 @@ fn open(window: &mut Window, cx: &mut App, a: Ask, buttons: Option<Buttons>, the
 
 fn open_with(window: &mut Window, cx: &mut App, a: Ask, buttons: Option<Buttons>, then: Then, mut x: Extra) {
     let l = layer(cx);
-    let old = l.update(cx, |l, _| l.pending.take());
+    // Over a form it stacks (the keys there kept); anything else it replaces.
+    let keys = window.focused(cx);
+    let old = l.update(cx, |l, _| match l.pending.take() {
+        Some(mut f) if f.is_form() => { f.keys = keys; l.under.push(f); None }
+        o => o,
+    });
     // The one it replaces hears "cancelled", once the layer is let go.
     if let Some(o) = old { window.defer(cx, move |w, cx| (o.then)(None, w, cx)); }
     x.n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -178,15 +239,15 @@ fn open_with(window: &mut Window, cx: &mut App, a: Ask, buttons: Option<Buttons>
         let ph = a.placeholder.clone();
         cx.new(|cx| { let mut s = InputState::new(window, cx).placeholder(ph); s.set_value(v, window, cx); s })
     });
-    let fh = l.read(cx).focus.clone();
     // While the PC lock or the kid screen is on the focus stays there (F228; the web drops every
     // key outside the lock, src/webapp-html.js:6533): the dialog takes it when the lock goes.
     // A form starts in its first field, a prompt in its box (selected), a question on Cancel.
+    let p = Pending { a, input, then, buttons, x, foc: 0, ring: false, focus: cx.focus_handle(), no: cx.focus_handle().tab_stop(true), yes: cx.focus_handle().tab_stop(true), scroll: ScrollHandle::new(), keys: None };
     if !crate::overlay::keys_held() {
-        let first = input.clone().or_else(|| x.fields.first().map(|f| f.1.clone()));
-        if let Some(i) = first { i.update(cx, |s, cx| { s.focus(window, cx); s.select_all(window, cx); }); } else { window.focus(&fh, cx); }
+        let first = p.input.clone().or_else(|| p.x.fields.first().map(|f| f.1.clone()));
+        if let Some(i) = first { i.update(cx, |s, cx| { s.focus(window, cx); s.select_all(window, cx); }); } else { p.first_keys(cx).focus(window, cx); }
     }
-    l.update(cx, |l, cx| { l.pending = Some(Pending { a, input, then, buttons, x, foc: 0, ring: false }); cx.notify(); });
+    l.update(cx, |l, cx| { l.pending = Some(p); cx.notify(); });
 }
 
 /// Ask a question or fill a form (form.rs): `submit(values, reply)` on the
@@ -227,18 +288,24 @@ fn blocked(fields: &[Field], cx: &App) -> bool {
     fields.iter().any(|f| (f.0.required && f.1.read(cx).value().trim().is_empty()) || standing(f, cx).is_some())
 }
 
-fn mine(l: &AskLayer, n: u64) -> bool { l.pending.as_ref().is_some_and(|p| p.x.n == n) }
+/// The form numbered `n` closes, done (`gone(true)`); on top or under a question.
+pub(crate) fn form_done(n: u64, window: &mut Window, cx: &mut App) { form_gone(n, Some(String::new()), window, cx) }
 
-pub(crate) fn form_done(n: u64, window: &mut Window, cx: &mut App) {
+fn form_gone(n: u64, r: Option<String>, window: &mut Window, cx: &mut App) {
     let l = layer(cx);
-    let Some(p) = l.update(cx, |l, cx| if mine(l, n) { cx.notify(); l.pending.take() } else { None }) else { return };
-    window.defer(cx, move |w, cx| (p.then)(Some(String::new()), w, cx));
+    let (p, top) = l.update(cx, |l, cx| {
+        if l.pending.as_ref().is_some_and(|p| p.x.n == n) { cx.notify(); return (l.pop(), true); }
+        let i = l.under.iter().position(|p| p.x.n == n);
+        (i.map(|i| { cx.notify(); l.under.remove(i) }), false)
+    });
+    let Some(p) = p else { return };
+    if top { closed_top(&l, window, cx); }
+    window.defer(cx, move |w, cx| (p.then)(r, w, cx));
 }
 
 pub(crate) fn form_refused(n: u64, reason: SharedString, field: Option<String>, cx: &mut App) {
     layer(cx).update(cx, |l, cx| {
-        if !mine(l, n) { return; }
-        let Some(p) = l.pending.as_mut() else { return };
+        let Some(p) = l.by_n(n) else { return };
         p.x.busy = false;
         match field.and_then(|f| p.x.fields.iter_mut().find(|x| x.0.name == f)) {
             Some(f) => { let v = f.1.read(cx).value().to_string(); f.2 = Some((reason, v)); }
@@ -250,8 +317,7 @@ pub(crate) fn form_refused(n: u64, reason: SharedString, field: Option<String>, 
 
 pub(crate) fn form_stale(n: u64, title: SharedString, intro: SharedString, cx: &mut App) {
     layer(cx).update(cx, |l, cx| {
-        if !mine(l, n) { return; }
-        let Some(p) = l.pending.as_mut() else { return };
+        let Some(p) = l.by_n(n) else { return };
         p.x.busy = false;
         if !title.is_empty() { p.a.title = title; }
         p.x.intro = intro;
@@ -266,7 +332,7 @@ pub fn ask_release_focus(window: &mut Window, cx: &mut App) {
     let held = {
         let l = h.read(cx);
         let Some(p) = l.pending.as_ref() else { return };
-        l.focus.is_focused(window) || p.input.as_ref().is_some_and(|i| i.read(cx).focus_handle(cx).is_focused(window))
+        p.focus.contains_focused(window, cx)
     };
     if held { window.blur(cx); }
 }
@@ -274,8 +340,8 @@ pub fn ask_release_focus(window: &mut Window, cx: &mut App) {
 /// The lock's end: the open dialog takes the keys again.
 pub fn ask_refocus(window: &mut Window, cx: &mut App) {
     let Some(h) = cx.try_global::<Handle>().map(|h| h.0.clone()) else { return };
-    let (fh, input) = { let l = h.read(cx); let Some(p) = l.pending.as_ref() else { return }; (l.focus.clone(), p.input.clone()) };
-    if let Some(i) = input { i.update(cx, |s, cx| s.focus(window, cx)); } else { window.focus(&fh, cx); }
+    let Some(k) = h.read(cx).pending.as_ref().map(|p| p.first_keys(cx)) else { return };
+    k.focus(window, cx);
 }
 
 /// A confirm: `then(true)` on OK, `then(false)` otherwise.
@@ -309,9 +375,15 @@ pub fn ask_answer(ok: bool, value: Option<String>, window: &mut Window, cx: &mut
         window.defer(cx, move |w, cx| submit(values, crate::form::FormReply { n }, w, cx));
         return true;
     }
-    let Some(p) = l.update(cx, |l, cx| { cx.notify(); l.pending.take() }) else { return false };
-    // Much is typed in it: "Leave this page?" before it goes (form.rs, `Dirty`).
-    if !ok && crate::form::dirty(p.x.fields.iter().map(|f| (&f.0, &f.1)), cx).asks() { leave_form(p, window, cx); return true; }
+    // Much is typed in it: "Leave this page?" over it before it goes (form.rs, `Dirty`).
+    let asks = !ok && l.read(cx).pending.as_ref().is_some_and(|p| crate::form::dirty(p.x.fields.iter().map(|f| (&f.0, &f.1)), cx).asks());
+    if asks {
+        let n = l.read(cx).pending.as_ref().map(|p| p.x.n).unwrap_or_default();
+        leave(window, cx, None, move |yes, window, cx| if yes { form_gone(n, None, window, cx) });
+        return true;
+    }
+    let Some(p) = l.update(cx, |l, cx| { cx.notify(); l.pop() }) else { return false };
+    closed_top(&l, window, cx);
     let r = if !ok { None } else if let Some(i) = &p.input {
         // The driver's value as given (an empty one too, as the Slint client's
         // dialog_answer); a press on OK or Enter: what the box holds.
@@ -319,20 +391,6 @@ pub fn ask_answer(ok: bool, value: Option<String>, window: &mut Window, cx: &mut
     } else { Some(String::new()) };
     window.defer(cx, move |w, cx| (p.then)(r, w, cx));
     true
-}
-
-/// The question in the form's place; Stay puts the form back as it was, with
-/// the keys where they were. Another dialog that opened meanwhile has the
-/// place: the form then hears "cancelled", as any that is replaced.
-fn leave_form(p: Pending, window: &mut Window, cx: &mut App) {
-    let (kept, keys) = (Rc::new(std::cell::RefCell::new(Some(p))), window.focused(cx));
-    leave(window, cx, None, move |yes, window, cx| {
-        let Some(p) = kept.borrow_mut().take() else { return };
-        let l = layer(cx);
-        if yes || l.read(cx).pending.is_some() { return (p.then)(None, window, cx); }
-        l.update(cx, |l, cx| { l.pending = Some(p); cx.notify(); });
-        if let (Some(k), false) = (&keys, crate::overlay::keys_held()) { k.focus(window, cx); }
-    });
 }
 
 /// For the driver: the open dialog (the Slint client's names), or Null.
@@ -345,6 +403,7 @@ pub fn ask_props(cx: &App) -> Value {
         "cancel": if p.x.cancel.is_empty() { "Cancel".to_string() } else { p.x.cancel.to_string() },
         "focus": if p.foc == 0 { "cancel" } else { "ok" }, "busy": p.x.busy, "alert": p.x.alert.as_ref().map(|s| s.to_string()),
         "intro": p.x.intro.to_string(), "form": p.x.submit.is_some(),
+        "under": h.0.read(cx).under.iter().map(|u| u.a.title.to_string()).collect::<Vec<_>>(),
         "fields": p.x.fields.iter().map(|f| json!({ "name": f.0.name, "value": f.1.read(cx).value().to_string(), "error": standing(f, cx).map(|s| s.to_string()) })).collect::<Vec<_>>(),
         "lose": p.x.lose.iter().map(|r| json!({ "mark": r.mark.to_string(), "name": r.name.to_string() })).collect::<Vec<_>>() });
     if let Some(b) = &p.buttons {
@@ -355,20 +414,28 @@ pub fn ask_props(cx: &App) -> Value {
     v
 }
 
-/// The keys on a question's foot: ← → and Tab move between Cancel and the
-/// action (the ring shows from then); Enter presses the one they are on.
-fn foot_key(key: &str, shift: bool, cx: &mut App) -> Option<bool> {
+/// The keys on a dialog: ← → move a question's keys between Cancel and the
+/// action (as Tab does; the ring shows from then). Enter on a button presses
+/// it (the button's own); in a field it is the action; on the card of a
+/// message box its default. (Cancel and the action answer on the key's
+/// press, before the button's own on its release: the dialog is gone by then.)
+fn foot_key(key: &str, window: &mut Window, cx: &mut App) -> Option<bool> {
     let l = layer(cx);
-    let (texty, buttons) = match l.read(cx).pending.as_ref() { Some(p) => (p.input.is_some() || !p.x.fields.is_empty(), p.buttons.is_some()), None => return None };
+    let (texty, buttons, no, yes, card, in_text) = match l.read(cx).pending.as_ref() {
+        Some(p) => (p.input.is_some() || !p.x.fields.is_empty(), p.buttons.is_some(), p.no.clone(), p.yes.clone(), p.focus.is_focused(window),
+            p.input.iter().chain(p.x.fields.iter().map(|f| &f.1)).any(|i| i.read(cx).focus_handle(cx).contains_focused(window, cx))),
+        None => return None,
+    };
     match key {
-        "enter" if texty || buttons => Some(true),
-        "enter" => l.read(cx).pending.as_ref().map(|p| p.foc == 1),
-        "left" | "right" | "tab" if !texty && !buttons => {
-            l.update(cx, |l, cx| if let Some(p) = l.pending.as_mut() {
-                p.foc = match key { "left" => 0, "right" => 1, _ if shift => p.foc.saturating_sub(1), _ => (p.foc + 1) % 2 };
-                p.ring = true;
-                cx.notify();
-            });
+        "enter" if in_text || yes.is_focused(window) => Some(true),
+        "enter" if no.is_focused(window) => Some(false),
+        "enter" if card => Some(buttons),
+        // On a message box's button: the button's own press.
+        "enter" => None,
+        "left" | "right" if !texty && !buttons => {
+            let (foc, h) = if key == "left" { (0, no) } else { (1, yes) };
+            h.focus(window, cx);
+            l.update(cx, |l, cx| if let Some(p) = l.pending.as_mut() { p.foc = foc; p.ring = true; cx.notify(); });
             None
         }
         _ => None,
@@ -467,6 +534,69 @@ pub fn menu_props(cx: &App) -> Value {
         "title": m.rows.iter().find(|r| r.kind == crate::menu::RowKind::Title).map(|r| r.label.to_string()) })
 }
 
+/// One open dialog's card (`top`: the one that hears the keys and the pointer).
+fn draw(p: &Pending, top: bool, window: &Window, cx: &App) -> AnyElement {
+    use gpui_component::FocusableExt as _;
+    let x = &p.x;
+    let busy = x.busy;
+    let ok_label = if p.a.ok.is_empty() { SharedString::from("OK") } else { p.a.ok.clone() };
+    let cancel_label = if x.cancel.is_empty() { SharedString::from("Cancel") } else { x.cancel.clone() };
+    let kind = if p.a.danger { crate::Kind::Danger } else { crate::Kind::Primary };
+    // The ring on the foot button the keys are on (only after a key: the
+    // kit's own ring off, as the web's :focus-visible).
+    let ring = |b: gpui_component::button::Button, on: bool| { let b = b.focus_ring(false); if on { b.shadow(crate::looks::ring(T::bg2())) } else { b } };
+    // Off while a required field is empty or a refusal stands (DS › Form).
+    let off = blocked(&x.fields, cx);
+    let ok_btn = if busy { crate::busy("ask-ok", ok_label, kind, crate::Ctl::Normal) }
+        else { crate::disabled(ring(if p.a.danger { danger("ask-ok", ok_label) } else { primary("ask-ok", ok_label) }, p.ring && p.foc == 1 && p.yes.is_focused(window)).track_focus(&p.yes).on_click(|_, w, cx| { ask_answer(true, None, w, cx); }), off) };
+    let cancel = crate::disabled(ring(button("ask-cancel", cancel_label), p.ring && p.foc == 0 && p.no.is_focused(window)).track_focus(&p.no).on_click(|_, w, cx| { ask_answer(false, None, w, cx); }), busy);
+    let mut body = div().flex().flex_col().gap(T::S_3).px(T::S_3).py(T::S_1)
+        .when_some(x.alert.clone(), |d, a| d.child(crate::form::alert_line(a)))
+        .when(!p.a.message.is_empty(), |d| d.child(crate::form::para(p.a.message.clone())))
+        .when(!x.intro.is_empty(), |d| d.child(crate::form::para(x.intro.clone())))
+        .when(!x.lose.is_empty(), |d| d.child(crate::form::lose_list(&x.lose, x.more)))
+        .children(p.input.as_ref().map(|i| input(i)));
+    for fld in &x.fields {
+        let (f, st) = (&fld.0, &fld.1);
+        let err = standing(fld, cx);
+        body = body.child(div().flex().flex_col()
+            .when(!f.label.is_empty(), |d| d.child(div().mb(T::S_2).text_size(T::TX_META).line_height(relative(1.5)).text_color(T::t2()).child(f.label.clone())))
+            .child(input(st).when(f.mono, |i| i.font_family(T::MONO_DS)).when(err.is_some(), |i| i.border_color(T::bad())))
+            .map(|d| match err {
+                Some(e) => d.child(div().mt(T::S_2).text_size(T::TX_META).line_height(relative(1.5)).text_color(T::bad()).child(e.clone())),
+                None if !f.desc.is_empty() => d.child(div().mt(T::S_2).text_size(T::TX_META).line_height(relative(1.45)).text_color(T::t3()).child(f.desc.clone())),
+                None => d,
+            }));
+    }
+    let foot = match &p.buttons {
+        None => div().flex().flex_wrap().justify_end().items_center().gap(T::S_2).pt(T::S_3).px(T::S_3)
+            .child(cancel).child(ok_btn).into_any_element(),
+        Some(b) => div().flex().flex_wrap().justify_end().items_center().gap(T::S_2).pt(T::S_3).px(T::S_3)
+            .children(b.labels.iter().enumerate().rev().map(|(i, label)| {
+                let l = label.to_string();
+                let el = if i == b.default_id { primary(("ask-btn", i), label.clone()) } else { button(("ask-btn", i), label.clone()) };
+                el.on_click(move |_, w, cx| { ask_pick(&l, w, cx); })
+            }))
+            .into_any_element(),
+    };
+    let children: Vec<AnyElement> = vec![
+        div().px(T::S_3).py(T::S_1).text_size(T::TX_TITLE).font_weight(T::W_500).text_color(T::t1()).when(p.a.title.is_empty(), |d| d.hidden()).child(p.a.title.clone()).into_any_element(),
+        body.into_any_element(),
+        foot,
+    ];
+    let width = x.width.unwrap_or(if p.input.is_some() { T::FORM_W } else { T::ASK_W });
+    // One under the top: its scrim and card drawn, nothing it does (the top's scrim is over it).
+    let (on_close, on_key): (Rc<dyn Fn(&mut Window, &mut App)>, Rc<dyn Fn(&KeyDownEvent, &mut Window, &mut App)>) = if top {
+        (Rc::new(move |w, cx| { ask_answer(false, None, w, cx); }),
+         Rc::new(move |e, w, cx| if crate::overlay::keys_held() {} else { match e.keystroke.key.as_str() {
+            "escape" => { ask_answer(false, None, w, cx); }
+            k => if let Some(ok) = foot_key(k, w, cx) { ask_answer(ok, None, w, cx); },
+        } }))
+    } else { (Rc::new(|_, _| {}), Rc::new(|_, _, _| {})) };
+    let m = crate::Modal { id: "ask-dialog", width, focus: p.focus.clone(), scroll: p.scroll.clone(), on_close, on_key };
+    crate::overlay_modal(m, window, children).into_any_element()
+}
+
 impl Render for AskLayer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The toast's own view (its changes redraw it alone).
@@ -474,63 +604,14 @@ impl Render for AskLayer {
         if let Some(m) = &self.menu {
             root = root.child(crate::menu::draw(m, window.viewport_size(), |_, w, cx| menu_close(w, cx)));
         }
-        if let Some(p) = &self.pending {
-            let x = &p.x;
-            let busy = x.busy;
-            let ok_label = if p.a.ok.is_empty() { SharedString::from("OK") } else { p.a.ok.clone() };
-            let cancel_label = if x.cancel.is_empty() { SharedString::from("Cancel") } else { x.cancel.clone() };
-            let kind = if p.a.danger { crate::Kind::Danger } else { crate::Kind::Primary };
-            // The ring on the foot button the keys are on (only after a key).
-            let ring = |b: gpui_component::button::Button, on: bool| if on { b.shadow(crate::looks::ring(T::bg2())) } else { b };
-            // Off while a required field is empty or a refusal stands (DS › Form).
-            let off = blocked(&x.fields, cx);
-            let ok_btn = if busy { crate::busy("ask-ok", ok_label, kind, crate::Ctl::Normal) }
-                else { crate::disabled(ring(if p.a.danger { danger("ask-ok", ok_label) } else { primary("ask-ok", ok_label) }, p.ring && p.foc == 1).on_click(|_, w, cx| { ask_answer(true, None, w, cx); }), off) };
-            let cancel = crate::disabled(ring(button("ask-cancel", cancel_label), p.ring && p.foc == 0).on_click(|_, w, cx| { ask_answer(false, None, w, cx); }), busy);
-            let mut body = div().flex().flex_col().gap(T::S_3).px(T::S_3).py(T::S_1)
-                .when_some(x.alert.clone(), |d, a| d.child(crate::form::alert_line(a)))
-                .when(!p.a.message.is_empty(), |d| d.child(crate::form::para(p.a.message.clone())))
-                .when(!x.intro.is_empty(), |d| d.child(crate::form::para(x.intro.clone())))
-                .when(!x.lose.is_empty(), |d| d.child(crate::form::lose_list(&x.lose, x.more)))
-                .children(p.input.as_ref().map(|i| input(i)));
-            for fld in &x.fields {
-                let (f, st) = (&fld.0, &fld.1);
-                let err = standing(fld, cx);
-                body = body.child(div().flex().flex_col()
-                    .when(!f.label.is_empty(), |d| d.child(div().mb(T::S_2).text_size(T::TX_META).line_height(relative(1.5)).text_color(T::t2()).child(f.label.clone())))
-                    .child(input(st).when(f.mono, |i| i.font_family(T::MONO_DS)).when(err.is_some(), |i| i.border_color(T::bad())))
-                    .map(|d| match err {
-                        Some(e) => d.child(div().mt(T::S_2).text_size(T::TX_META).line_height(relative(1.5)).text_color(T::bad()).child(e.clone())),
-                        None if !f.desc.is_empty() => d.child(div().mt(T::S_2).text_size(T::TX_META).line_height(relative(1.45)).text_color(T::t3()).child(f.desc.clone())),
-                        None => d,
-                    }));
-            }
-            let foot = match &p.buttons {
-                None => div().flex().flex_wrap().justify_end().items_center().gap(T::S_2).pt(T::S_3).px(T::S_3)
-                    .child(cancel).child(ok_btn).into_any_element(),
-                Some(b) => div().flex().flex_wrap().justify_end().items_center().gap(T::S_2).pt(T::S_3).px(T::S_3)
-                    .children(b.labels.iter().enumerate().rev().map(|(i, label)| {
-                        let l = label.to_string();
-                        let el = if i == b.default_id { primary(("ask-btn", i), label.clone()) } else { button(("ask-btn", i), label.clone()) };
-                        el.on_click(move |_, w, cx| { ask_pick(&l, w, cx); })
-                    }))
-                    .into_any_element(),
-            };
-            let children: Vec<AnyElement> = vec![
-                div().px(T::S_3).py(T::S_1).text_size(T::TX_TITLE).font_weight(T::W_500).text_color(T::t1()).when(p.a.title.is_empty(), |d| d.hidden()).child(p.a.title.clone()).into_any_element(),
-                body.into_any_element(),
-                foot,
-            ];
-            let width = x.width.unwrap_or(if p.input.is_some() { T::FORM_W } else { T::ASK_W });
-            let m = crate::Modal {
-                id: "ask-dialog", width, focus: self.focus.clone(), scroll: self.scroll.clone(),
-                on_close: Rc::new(move |w, cx| { ask_answer(false, None, w, cx); }),
-                on_key: Rc::new(move |e, w, cx| if crate::overlay::keys_held() {} else { match e.keystroke.key.as_str() {
-                    "escape" => { ask_answer(false, None, w, cx); }
-                    k => if let Some(ok) = foot_key(k, e.keystroke.modifiers.shift, cx) { ask_answer(ok, None, w, cx); },
-                } }),
-            };
-            root = root.child(crate::overlay_modal(m, window, children));
+        // The forms under the top first, each with its own scrim; only the
+        // top hears the keys and the pointer.
+        let depth = self.under.len();
+        if let Some(p) = self.pending.as_mut() {
+            if p.yes.is_focused(window) { p.foc = 1; } else if p.no.is_focused(window) { p.foc = 0; }
+        }
+        for (i, p) in self.under.iter().chain(self.pending.iter()).enumerate() {
+            root = root.child(div().id(("ask-level", i)).child(draw(p, i == depth, window, cx)));
         }
         root
     }
@@ -539,7 +620,7 @@ impl Render for AskLayer {
 #[cfg(test)]
 mod tests {
     use super::{ask, ask_answer, ask_confirm, ask_layer, ask_props, foot_key, form, layer, menu_at, menu_props, Ask, MenuEntry};
-    use gpui::{div, point, px, Context, IntoElement, ParentElement as _, Render, Styled as _, Window};
+    use gpui::{div, point, px, AppContext as _, Context, IntoElement, ParentElement as _, Render, Styled as _, Window};
     use std::rc::Rc;
     use std::cell::RefCell;
 
@@ -676,7 +757,7 @@ mod tests {
             ask_confirm(window, cx, Ask { title: "Delete notes.md?".into(), ok: "Delete".into(), danger: true, ..Default::default() }, move |ok, _, _| *s.borrow_mut() = Some(ok));
             assert_eq!(ask_props(cx)["focus"], "cancel");
             // Enter presses the button the keys are on: Cancel.
-            assert_eq!(foot_key("enter", false, cx), Some(false));
+            assert_eq!(foot_key("enter", window, cx), Some(false));
             assert!(ask_answer(false, None, window, cx));
             assert_eq!(*said.borrow(), None, "not while the layer is held");
         });
@@ -686,12 +767,12 @@ mod tests {
         let s2 = said.clone();
         vcx.update(|window, cx| {
             ask_confirm(window, cx, Ask { title: "Save over a newer file?".into(), ok: "Save".into(), danger: true, ..Default::default() }, move |ok, _, _| *s2.borrow_mut() = Some(ok));
-            assert_eq!(foot_key("enter", false, cx), Some(false), "a danger question: Enter is Cancel");
-            assert_eq!(foot_key("right", false, cx), None);
+            assert_eq!(foot_key("enter", window, cx), Some(false), "a danger question: Enter is Cancel");
+            assert_eq!(foot_key("right", window, cx), None);
             assert_eq!(ask_props(cx)["focus"], "ok");
-            assert_eq!(foot_key("enter", false, cx), Some(true), "moved to Save: Enter saves");
-            assert_eq!(foot_key("left", false, cx), None);
-            assert_eq!(foot_key("enter", false, cx), Some(false), "back on Cancel");
+            assert_eq!(foot_key("enter", window, cx), Some(true), "moved to Save: Enter saves");
+            assert_eq!(foot_key("left", window, cx), None);
+            assert_eq!(foot_key("enter", window, cx), Some(false), "back on Cancel");
         });
     }
 
@@ -724,6 +805,157 @@ mod tests {
         vcx.update(|_, cx| assert_eq!(ask_props(cx)["message"], "Third"));
     }
 
+    /// The web's `Make this folder?` over Add project: the question stacks
+    /// over the form, which stays behind with its words; its answer brings
+    /// the form back, the keys where they were; a reply for the form under
+    /// the question closes the form alone.
+    #[gpui::test]
+    fn a_question_over_a_form_stacks(cx: &mut gpui::TestAppContext) {
+        let vcx = setup(cx);
+        let replies: Rc<RefCell<Vec<crate::form::FormReply>>> = Rc::default();
+        let heard: Rc<RefCell<Vec<String>>> = Rc::default();
+        let (r1, h1, h0) = (replies.clone(), heard.clone(), heard.clone());
+        vcx.update(|window, cx| {
+            let f = crate::form::Form { title: "Add project".into(), ok: "Add".into(),
+                fields: vec![crate::form::FormField::new("alias", "Alias", "demo"), crate::form::FormField::new("path", "Folder", "/srv/demo")], ..Default::default() };
+            form(window, cx, f, move |_, r, window, cx| {
+                r1.borrow_mut().push(r);
+                let h = h1.clone();
+                ask_confirm(window, cx, Ask { title: "Make this folder?".into(), message: "/srv/demo is not there yet.".into(), ok: "Make it".into(), ..Default::default() }, move |yes, _, _| h.borrow_mut().push(format!("make {yes}")));
+            }, move |ok, _, _| h0.borrow_mut().push(format!("form {ok}")));
+        });
+        let props = |vcx: &mut gpui::VisualTestContext| { vcx.run_until_parked(); vcx.update(|_, cx| ask_props(cx)) };
+        let keys_in_path = |vcx: &mut gpui::VisualTestContext| vcx.update(|window, cx| {
+            let l = layer(cx);
+            let l = l.read(cx);
+            let st = l.under.first().or(l.pending.as_ref()).unwrap().x.fields[1].1.clone();
+            gpui::Focusable::focus_handle(st.read(cx), cx).is_focused(window)
+        });
+        // The keys in Folder, and the action: the question comes over the form.
+        vcx.update(|window, cx| {
+            let st = layer(cx).read(cx).pending.as_ref().unwrap().x.fields[1].1.clone();
+            st.update(cx, |s, cx| s.focus(window, cx));
+            assert!(ask_answer(true, None, window, cx));
+        });
+        let p = props(vcx);
+        assert_eq!((p["title"].as_str(), p["under"][0].as_str(), p["focus"].as_str()), (Some("Make this folder?"), Some("Add project"), Some("cancel")));
+        // Cancel: the form back with its words, the keys in Folder; the caller says why.
+        vcx.update(|window, cx| assert!(ask_answer(false, None, window, cx)));
+        let p = props(vcx);
+        assert_eq!((p["title"].as_str(), p["under"].as_array().map(|u| u.len()), p["fields"][1]["value"].as_str()), (Some("Add project"), Some(0), Some("/srv/demo")));
+        assert!(keys_in_path(vcx), "the keys are back in Folder");
+        assert_eq!(*heard.borrow(), vec!["make false".to_string()]);
+        vcx.update(|_, cx| { let r = replies.borrow()[0]; r.refused("This folder is not there", Some("path"), cx); });
+        assert_eq!(props(vcx)["fields"][1]["error"], "This folder is not there");
+        // Again with other words; Make it: the caller's reply closes the form, done.
+        vcx.update(|window, cx| {
+            let st = layer(cx).read(cx).pending.as_ref().unwrap().x.fields[1].1.clone();
+            st.update(cx, |s, cx| s.set_value("/srv/demo2", window, cx));
+            assert!(ask_answer(true, None, window, cx));
+        });
+        assert_eq!(props(vcx)["title"], "Make this folder?");
+        vcx.update(|window, cx| assert!(ask_answer(true, None, window, cx)));
+        assert_eq!(props(vcx)["title"], "Add project", "the form back, busy until its reply");
+        vcx.update(|window, cx| { let r = replies.borrow()[1]; r.done(window, cx); });
+        assert!(props(vcx).is_null());
+        assert_eq!(heard.borrow()[1..].to_vec(), vec!["make true".to_string(), "form true".to_string()]);
+    }
+
+    /// A reply for the form under a question closes the form alone; a
+    /// plain question over a plain question still replaces it.
+    #[gpui::test]
+    fn a_reply_under_a_question_closes_the_form_alone(cx: &mut gpui::TestAppContext) {
+        let vcx = setup(cx);
+        let replies: Rc<RefCell<Vec<crate::form::FormReply>>> = Rc::default();
+        let gone: Rc<RefCell<Vec<bool>>> = Rc::default();
+        let (r1, g1) = (replies.clone(), gone.clone());
+        vcx.update(|window, cx| {
+            let f = crate::form::Form { title: "Rename".into(), fields: vec![crate::form::FormField::new("name", "Name", "a.md")], ..Default::default() };
+            form(window, cx, f, move |_, r, _, _| r1.borrow_mut().push(r), move |ok, _, _| g1.borrow_mut().push(ok));
+            assert!(ask_answer(true, None, window, cx));
+        });
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            ask_confirm(window, cx, Ask { title: "Sure?".into(), ..Default::default() }, |_, _, _| {});
+            let r = replies.borrow()[0];
+            r.done(window, cx);
+            let p = ask_props(cx);
+            assert_eq!((p["title"].as_str(), p["under"].as_array().map(|u| u.len())), (Some("Sure?"), Some(0)));
+        });
+        vcx.run_until_parked();
+        assert_eq!(*gone.borrow(), vec![true]);
+        vcx.update(|window, cx| {
+            ask_confirm(window, cx, Ask { title: "Other?".into(), ..Default::default() }, |_, _, _| {});
+            assert_eq!(ask_props(cx)["under"].as_array().map(|u| u.len()), Some(0), "over a question: replaced");
+        });
+    }
+
+    struct RootHost { out: gpui::FocusHandle }
+    impl Render for RootHost {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            use gpui::InteractiveElement as _;
+            div().size_full().child(div().id("outside").size(px(20.)).track_focus(&self.out)).child(crate::modal_layer(cx)).child(ask_layer(cx))
+        }
+    }
+    struct TwoButtons;
+    impl Render for TwoButtons {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().flex().gap(px(8.)).child(crate::button("m-a", "A")).child(crate::button("m-b", "B"))
+        }
+    }
+
+    /// In a question, a form and a view's modal, Tab and Shift+Tab go round
+    /// inside and reach each field and button; nothing behind takes the keys.
+    #[gpui::test]
+    fn tab_stays_inside_each_dialog(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| { gpui_component::init(cx); crundi_theme::init(cx); crate::init(cx); });
+        let out = cx.update(|cx| cx.focus_handle().tab_stop(true));
+        let o2 = out.clone();
+        let (_, vcx) = cx.add_window_view(move |window, cx| { let h = cx.new(|_| RootHost { out: o2.clone() }); gpui_component::Root::new(h, window, cx) });
+        let vcx: &mut gpui::VisualTestContext = vcx;
+        vcx.update(|window, _| window.activate_window());
+        vcx.run_until_parked();
+        // Where the keys are: "cancel", "ok", a field's name, "card", "out", or "?".
+        let at = |vcx: &mut gpui::VisualTestContext| vcx.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            if out.is_focused(window) { return "out".to_string(); }
+            let l = layer(cx).read(cx);
+            let Some(p) = l.pending.as_ref() else { return "?".into() };
+            if p.no.is_focused(window) { return "cancel".into(); }
+            if p.yes.is_focused(window) { return "ok".into(); }
+            for f in &p.x.fields { if gpui::Focusable::focus_handle(f.1.read(cx), cx).is_focused(window) { return f.0.name.clone(); } }
+            if p.focus.is_focused(window) { return "card".into(); }
+            "?".into()
+        });
+        let walk = |keys: &str, vcx: &mut gpui::VisualTestContext| -> Vec<String> {
+            keys.split(' ').map(|k| { vcx.simulate_keystrokes(k); at(vcx) }).collect()
+        };
+        // A question: Cancel, then the action, and round.
+        vcx.update(|window, cx| ask_confirm(window, cx, Ask { title: "Delete?".into(), ok: "Delete".into(), danger: true, ..Default::default() }, |_, _, _| {}));
+        assert_eq!(at(vcx), "cancel");
+        assert_eq!(walk("tab tab tab shift-tab shift-tab", vcx), ["ok", "cancel", "ok", "cancel", "ok"]);
+        assert_eq!(vcx.update(|_, cx| ask_props(cx)["focus"].as_str().map(str::to_string)).as_deref(), Some("ok"));
+        vcx.update(|window, cx| { ask_answer(false, None, window, cx); });
+        vcx.run_until_parked();
+        // A form: each field, Cancel, the action, and round.
+        vcx.update(|window, cx| {
+            let f = crate::form::Form { title: "New".into(), fields: vec![crate::form::FormField::new("a", "A", "x"), crate::form::FormField::new("b", "B", "y")], ..Default::default() };
+            form(window, cx, f, |_, _, _, _| {}, |_, _, _| {});
+        });
+        assert_eq!(at(vcx), "a");
+        assert_eq!(walk("tab tab tab tab shift-tab shift-tab", vcx), ["b", "cancel", "ok", "a", "ok", "cancel"]);
+        vcx.update(|window, cx| { ask_answer(false, None, window, cx); });
+        vcx.run_until_parked();
+        // A view's modal: its buttons, round, never what is behind.
+        vcx.update(|window, cx| { let b = cx.new(|_| TwoButtons); crate::modal(window, cx, px(300.), b.into(), |_, _| {}); });
+        vcx.run_until_parked();
+        let names = |vcx: &mut gpui::VisualTestContext, n: usize, key: &str| -> Vec<bool> {
+            (0..n).map(|_| { vcx.simulate_keystrokes(key); vcx.update(|window, cx| { window.draw(cx).clear(cx); out.is_focused(window) || window.focused(cx).is_none() }) }).collect()
+        };
+        assert_eq!(names(vcx, 5, "tab"), vec![false; 5], "Tab never leaves the modal");
+        assert_eq!(names(vcx, 5, "shift-tab"), vec![false; 5], "nor Shift+Tab");
+    }
+
     #[gpui::test]
     fn one_esc_closes_one_layer(cx: &mut gpui::TestAppContext) {
         let vcx = setup(cx);
@@ -734,7 +966,7 @@ mod tests {
             menu_at(cx, point(px(10.), px(10.)), vec![MenuEntry::new("a", "Alpha"), MenuEntry::new("b", "Beta")], move |id, _, _| *p.borrow_mut() = Some(id));
         });
         vcx.run_until_parked();
-        let focus = vcx.update(|_, cx| layer(cx).read(cx).focus.clone());
+        let focus = vcx.update(|_, cx| layer(cx).read(cx).pending.as_ref().unwrap().no.clone());
         vcx.simulate_keystrokes("down down enter");
         vcx.run_until_parked();
         assert_eq!(picked.borrow().as_deref(), Some("b"), "the menu took its keys");
