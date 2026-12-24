@@ -179,6 +179,7 @@
         var got = await Promise.all(q);
         st.forwards = (got[0] && got[0].forwards) || [];
         if (got[1]) st.fopts = got[1];
+        noteThere();
       } catch (e) { st.forwards = st.forwards || []; /* an older server: the page goes without, and asks again next time */ }
     }
     function setList(list) {
@@ -187,7 +188,7 @@
       if (st.sel && !svc(st.sel)) st.sel = null;
       if (was !== JSON.stringify(list) && opts.changed) opts.changed(list);
       // What was asked has happened once the state says so, and is said then: started (a new start time), or ended
-      // again at once with an error, or stopped. A service that fails at once is not "Starting" for 15 s.
+      // again at once (with an error, or done), or stopped. A service that fails at once is not "Starting" for 15 s.
       Object.keys(st.busy).forEach(function (k) {
         var s = svc(k), b = st.busy[k], name = s ? s.name || k : k;
         if (!s) { delete st.busy[k]; return; }
@@ -195,10 +196,20 @@
         if (startMark(s) === st.busyAt[k]) return;
         delete st.busy[k];
         if (s.status === 'running') say((b === 'start' ? 'Started ' : 'Restarted ') + name, 'success');
-        else say(name + ' ended with an error. Its log says why.', 'error');
+        else if (stateOf(s).dot === 'bad') say(name + ' ended with an error. Its log says why.', 'error');
+        else say(name + ' has ended. Its log says more.', 'info');
       });
       // A note that waited for something says nothing more once it is there (the owner approved it).
-      if (st.note && st.noteGone && st.noteGone(list)) { st.note = ''; st.noteGone = null; }
+      noteThere();
+    }
+    function noteThere() { if (st.note && st.noteGone && st.noteGone(st.list || [])) { st.note = ''; st.noteGone = null; st.noteFwd = false; } }
+    /** Does the server name this capability? Asked once; null when it could not be asked. */
+    async function can(cap) {
+      if (!st.caps) {
+        try { var r = await opts.apiFetch('/api/handshake'), h = await r.json(); if (r.ok) st.caps = (h && h.server && h.server.capabilities) || []; else if (r.status === 404) st.caps = []; }
+        catch (e) { /* asked again next time */ }
+      }
+      return st.caps ? st.caps.indexOf(cap) >= 0 : null;
     }
     /** When it last started: a new one means it started again (an older server gives only its uptime). */
     function startMark(s) { return s.startedAt || s.uptime || null; }
@@ -415,26 +426,38 @@
       if (!port) { say('Set a port first', 'error'); return; }
       if (mode === 'subdomain' || mode === 'path') {
         // Named in the shared add-forward form (crundi-forward-form.js), as Info and Docker add one.
-        var f = x.fwd;
+        var f = x.fwd, old = null;
         if (!window.CrundiForwardForm) { say('The forward form did not load. Reload the page.', 'error'); return; }
         window.CrundiForwardForm.open({
           apiFetch: opts.apiFetch, options: st.fopts, port: port, fixedPort: true, name: (f && f.host) || defaultName(s), nameRequired: true,
           mode: mode, public: !!(f && f.public), watch: false, project: String(s.key).split(':')[0], okLabel: 'Save', title: 'The address of ' + (s.name || s.key),
-          // The new address is there before the old one goes: refused, the service keeps the one it has. Only an address of
-          // the same name must go first (the server holds one of a name); refused, it is put back as it was.
-          before: async function (name) {
+          description: (f && f.description) || '',
+          // The new address is there before the old one goes: refused, or while the owner is asked, the service keeps the
+          // one it has. One of the same name is changed by the server in one step (forward-replace). An older server holds
+          // one of a name: there the old one goes first, and is put back when the new one is refused or has to wait.
+          before: async function (name, pub) {
             var had = exposure(s, st.forwards).fwd;
+            old = null;
             if (!had || had.host !== name) return null;
+            // Could not be asked: replace too, as an older server then only says that the name is in use.
+            if (await can('forward-replace') !== false) return { replace: true };
+            // A public one can be put back only by the owner, so a collaborator's is not taken down for a question.
+            if (!owner() && pub && had.public) throw new Error('This server would take ' + name + ' down until the owner answers. Give the new address another name.');
             await dropForward(had);
-            return function () { return putBack(had); };
+            return { undo: function () { old = had; return putBack(had); } };
           },
           after: async function (d) {
-            var had = exposure(s, st.forwards), made = d.forward && d.forward.host;
-            await clearRoutes(s, { fwd: had.fwd && had.fwd.host !== made ? had.fwd : null }).catch(function (e) { say(e.message, 'error'); });
+            var had = exposure(s, st.forwards), made = d.forward && d.forward.host, gone = had.fwd && had.fwd.host !== made ? had.fwd : null;
+            await clearRoutes(s, { fwd: gone }).catch(function (e) { say(e.message, 'error'); });
+            // Its watch goes with it to the new name (the owner's to set).
+            if (made && had.fwd && had.fwd.watch && !(d.forward && d.forward.watch) && owner()) await watchAgain(made);
           },
-          done: function (d) {
-            if (d.pendingApproval) note('Sent to the owner to approve: a public address needs their OK.', function (l) { var x = l.filter(function (y) { return y.key === s.key; })[0]; return !!(x && exposure(x, st.forwards).mode); });
-            else say('Reachable at ' + ((d.forward && d.forward.url) || ''), 'success');
+          done: function (d, asked) {
+            if (d.pendingApproval) {
+              note(old ? 'Sent to the owner to approve. ' + old.host + ' stays as it is; if this server then says the name is in use, ask again with another name.' : 'Sent to the owner to approve: a public address needs their OK.',
+                function () { return st.forwards.some(function (y) { return y.host === asked.name && y.public && (y.mode === 'path') === (asked.mode === 'path') && Number(y.port) === asked.port; }); });
+              st.noteFwd = true;
+            } else say('Reachable at ' + ((d.forward && d.forward.url) || ''), 'success');
             load();
           },
         });
@@ -457,8 +480,13 @@
     async function putBack(f) {
       try {
         await post('/api/forwards', { name: f.host, port: f.port, mode: f.mode, public: !!f.public, project: f.project || '', description: f.description || '' });
-        if (f.watch) await post('/api/forwards/' + encodeURIComponent(f.host), { watch: true }, 'PATCH');
-      } catch (e) { say('Could not put ' + f.host + ' back: ' + e.message, 'error'); load(); }
+      } catch (e) { say('Could not put ' + f.host + ' back: ' + e.message, 'error'); load(); return; }
+      if (f.watch) await watchAgain(f.host);
+    }
+    /** "Warn me if it goes down", on an address made in place of one that had it. */
+    async function watchAgain(host) {
+      try { await post('/api/forwards/' + encodeURIComponent(host), { watch: true }, 'PATCH'); }
+      catch (e) { say('Crundi does not warn when ' + host + ' goes down any more: ' + e.message, 'error'); }
     }
     async function clearRoutes(s, x) {
       if (x.fwd) await dropForward(x.fwd);
@@ -520,7 +548,7 @@
       await load();
     }
     /** A line over the list; gone(list) says when what it waits for is there (then it goes by itself). */
-    function note(t, gone) { st.note = t; st.noteGone = gone || null; draw(); }
+    function note(t, gone) { st.note = t; st.noteGone = gone || null; st.noteFwd = false; draw(); }
 
     function menu(s, trigger, x, y) {
       if (!DS || !DS.menuAt) return;
@@ -622,6 +650,8 @@
         var was = {};
         (st.list || []).forEach(function (s) { was[s.key] = s.status; });
         setList(list);
+        // The owner may have approved an address: the forwards are not in the push.
+        if (st.noteFwd && st.visible) loadForwards().then(draw);
         if (!st.visible) return;
         draw();
         // A service that started, stopped or failed has a new log.

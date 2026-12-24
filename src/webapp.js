@@ -1019,6 +1019,21 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     return list;
   }
 
+  /** Is this forward a collaborator's own: on the port of a service they created, and not in another project's name? */
+  function theirForward({ collabKey, projects }, f) {
+    return (projects || []).some(pj => (!f.project || f.project === pj)
+      && listRegisteredForProject(pj).some(sv => Number(sv.tunnelPort) === Number(f.port) && sv.createdBy === collabKey));
+  }
+
+  /**
+   * May a collaborator's forward ({ name, port, project }, the port of a service of theirs) take that name? A free
+   * one, or their own: one on the same port and in the same project, or on another service of theirs.
+   */
+  function mayReplaceForward(who, { name, port, project }) {
+    const had = forwards.list().find(f => f.host === name);
+    return !had || ((!had.project || had.project === project) && Number(had.port) === Number(port)) || theirForward(who, had);
+  }
+
   /**
    * May this request open this forward?
    *
@@ -6806,7 +6821,11 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       // A collaborator's public forward or tunnel for their own service.
       if (r.ok && body.approve && r.request.kind === 'forward' && r.request.payload) {
         const p = r.request.payload;
-        const f = forwards.add({ name: p.name, port: p.port, mode: p.mode, isPublic: true, project: p.project });
+        // A replacement takes the old one's place now; until this yes, that one stood. Whose name it is, is asked again.
+        const f = p.replace && !mayReplaceForward({ collabKey: r.request.collabKey, projects: [p.project] }, p)
+          ? { ok: false, error: forwards.inUse(p.name) }
+          : forwards.add({ name: p.name, port: p.port, mode: p.mode, isPublic: true, description: p.description, project: p.project, replace: !!p.replace });
+        if (f.ok) forwardHealth.delete(f.forward.host);
         postToCollaboratorChat(r.request, f.ok
           ? `(from Crundi) The owner approved publishing port ${p.port}: it is now public at ${f.forward && f.forward.url}`
           : `(from Crundi) The owner approved publishing port ${p.port}, but it could not be created: ${f.error}`);
@@ -7689,6 +7708,9 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
           error: 'No domain is configured for subdomain forwards. Use mode "path", or set TLS_DOMAIN / FORWARD_DOMAIN.',
         }, 400);
       }
+      // replace: true (the capability forward-replace): the forward of that name, if there is one, becomes this one in
+      // one step. While the owner is asked it stands as it is; his yes makes the change, his no leaves it.
+      const replace = body.replace === true;
       // A collaborator may expose only a service they created, on its own port,
       // in their project. Private: straight away (reachable by the owner and
       // that project's collaborators). Public: the owner approves it first.
@@ -7698,7 +7720,11 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         const ownsIt = !!proj && principal.projects.includes(proj)
           && listRegisteredForProject(proj).some(sv => Number(sv.tunnelPort) === port && sv.createdBy === principal.collabKey);
         if (!ownsIt) return json(res, { ok: false, error: 'You can only expose a service you created, on its port.' }, 403);
+        // Never somebody else's forward of that name: refused here, before the owner is asked.
+        const name = String(body.name || '').toLowerCase().trim();
+        if (replace && !mayReplaceForward(principal, { name, port, project: proj })) return json(res, { ok: false, error: forwards.inUse(name) }, 400);
         if (body.public) {
+          const old = replace && forwards.list().find(x => x.host === name);
           const where = body.mode === 'path'
             ? `/tunnel/${body.name || ''}/`
             : `${body.name || ''}.${forwards.baseDomain() || ''}`;
@@ -7708,20 +7734,25 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
             name: principal.name,
             project: proj,
             title: `Publish port ${port} for ${proj} as ${where}`,
-            detail: `Makes it reachable WITHOUT signing in to Crundi. Anyone with the address can open it.`,
-            payload: { name: body.name, port, mode: body.mode === 'path' ? 'path' : 'subdomain', project: proj },
+            detail: `Makes it reachable WITHOUT signing in to Crundi. Anyone with the address can open it.${old ? ` It takes the place of ${old.url}, which stays until you approve.` : ''}`,
+            payload: { name: replace ? name : body.name, port, mode: body.mode === 'path' ? 'path' : 'subdomain', project: proj,
+              ...(body.description ? { description: String(body.description).slice(0, 200) } : {}), ...(replace ? { replace: true } : {}) },
           });
           broadcastApprovals();
           return json(res, { ok: false, pendingApproval: true, requestId: rec.id, error: 'Sent to the owner to approve: public forwards need their OK.' }, 202);
         }
-        const rc = forwards.add({ name: body.name, port, mode: body.mode, isPublic: false, description: body.description, project: proj });
+        const rc = forwards.add({ name: body.name, port, mode: body.mode, isPublic: false, description: body.description, project: proj, replace });
+        if (rc.ok) forwardHealth.delete(rc.forward.host);
         return json(res, rc, rc.ok ? 200 : 400);
       }
       const r = forwards.add({
         name: body.name, port: body.port, mode: body.mode,
         isPublic: !!body.public, description: body.description,
-        project: body.project && getProjectUnscoped(String(body.project)) ? String(body.project) : '',
+        // Not named in a replacement, the project stays as it is.
+        project: body.project && getProjectUnscoped(String(body.project)) ? String(body.project) : replace && body.project === undefined ? undefined : '',
+        replace,
       });
+      if (r.ok) forwardHealth.delete(r.forward.host);
       return json(res, r, r.ok ? 200 : 400);
     }
 
@@ -7730,9 +7761,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       // A collaborator removes only forwards of services they created.
       if (isConfined(principal)) {
         const f = forwards.list().find(x => x.host === fwdDel[1]);
-        const ownsIt = !!f && principal.projects.some(pj =>
-          listRegisteredForProject(pj).some(sv => Number(sv.tunnelPort) === Number(f.port) && sv.createdBy === principal.collabKey));
-        if (!ownsIt) return json(res, { ok: false, error: 'You can only remove forwards for services you created.' }, 403);
+        if (!f || !theirForward(principal, f)) return json(res, { ok: false, error: 'You can only remove forwards for services you created.' }, 403);
       }
       const r = forwards.remove(fwdDel[1]);
       return json(res, r, r.ok ? 200 : 404);

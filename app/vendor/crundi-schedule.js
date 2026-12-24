@@ -848,9 +848,9 @@
         // A new webhook stays open: its address exists only now.
         if (wasNew && d.when.mode === 'webhook') {
           saidNote = 'Saved. Its address is below.';
-          var y = ed.page.scrollTop;
           drawEditor();
-          ed.page.scrollTop = y;
+          // Saved from down at the prompt: the notice and the address are at the top.
+          ed.page.scrollTop = 0;
           return;
         }
         close();

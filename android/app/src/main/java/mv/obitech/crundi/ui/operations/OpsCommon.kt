@@ -88,7 +88,8 @@ class Actions(private val scope: CoroutineScope) {
     var note by mutableStateOf<Note?>(null)
     var busy by mutableStateOf<String?>(null)
 
-    data class Note(val text: String, val error: Boolean)
+    /** [info]: neither done nor failed, only worth knowing. */
+    data class Note(val text: String, val error: Boolean, val info: Boolean = false)
 
     /** Run [block]; [key] marks what is busy (a row's key) so its buttons can wait. */
     fun run(key: String = "", done: String? = null, after: () -> Unit = {}, block: suspend () -> Unit) {

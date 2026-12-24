@@ -571,6 +571,7 @@ pub const LUCIDE: &[(&str, Ico)] = &[
     ("icons/archive.svg", Ico::Archive),
     ("icons/arrow-down.svg", Ico::ArrowDown),
     ("icons/arrow-left.svg", Ico::ArrowLeft),
+    ("icons/arrow-left-right.svg", Ico::Swap),
     ("icons/arrow-up.svg", Ico::ArrowUp),
     ("icons/ban.svg", Ico::Ban),
     ("icons/bell.svg", Ico::Bell),
@@ -613,6 +614,7 @@ pub const LUCIDE: &[(&str, Ico)] = &[
     ("icons/folder.svg", Ico::Folder),
     ("icons/funnel.svg", Ico::Filter),
     ("icons/git-branch.svg", Ico::GitBranch),
+    ("icons/git-commit-horizontal.svg", Ico::GitCommit),
     ("icons/git-compare.svg", Ico::GitCompare),
     ("icons/git-merge.svg", Ico::GitMerge),
     ("icons/globe.svg", Ico::Globe),
@@ -710,6 +712,7 @@ mod tests {
         assert_eq!(IconName::Archive.path().as_ref(), "icons/archive.svg");
         assert_eq!(IconName::ArrowDown.path().as_ref(), "icons/arrow-down.svg");
         assert_eq!(IconName::ArrowLeft.path().as_ref(), "icons/arrow-left.svg");
+        assert_eq!(IconName::ArrowLeftRight.path().as_ref(), "icons/arrow-left-right.svg");
         assert_eq!(IconName::ArrowUp.path().as_ref(), "icons/arrow-up.svg");
         assert_eq!(IconName::Ban.path().as_ref(), "icons/ban.svg");
         assert_eq!(IconName::Bell.path().as_ref(), "icons/bell.svg");
@@ -754,6 +757,7 @@ mod tests {
         assert_eq!(IconName::Folder.path().as_ref(), "icons/folder.svg");
         assert_eq!(IconName::Funnel.path().as_ref(), "icons/funnel.svg");
         assert_eq!(IconName::GitBranch.path().as_ref(), "icons/git-branch.svg");
+        assert_eq!(IconName::GitCommitHorizontal.path().as_ref(), "icons/git-commit-horizontal.svg");
         assert_eq!(IconName::GitCompare.path().as_ref(), "icons/git-compare.svg");
         assert_eq!(IconName::GitMerge.path().as_ref(), "icons/git-merge.svg");
         assert_eq!(IconName::Globe.path().as_ref(), "icons/globe.svg");

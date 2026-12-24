@@ -399,6 +399,73 @@ try {
     deleteService('mine:site');
   }
 
+  // ─── A new address of the same name, in one step (replace: true, the capability forward-replace) ───
+  {
+    const { registerService } = await mod('src/service-registry.js');
+    const { deleteService } = await mod('src/services.js');
+    registerService({ alias: 'mine', name: 'site', command: 'true', cwd: sb.root, tunnelPort: 5173, createdBy: A.key });
+    registerService({ alias: 'mine', name: 'bobs', command: 'true', cwd: sb.root, tunnelPort: 5180, createdBy: B.key });
+    const domain = config.tlsDomain;
+    config.tlsDomain = 'example.test';
+    const post = (t, body) => call(t, 'POST', '/api/forwards', body);
+    const all = async () => (await call(owner, 'GET', '/api/forwards')).d.forwards;
+    const at = async (host) => { const f = (await all()).find((x) => x.host === host); return f ? [f.port, f.mode, f.public, f.project, f.description, !!f.watch].join() : 'gone'; };
+    const watch = (host) => call(owner, 'PATCH', '/api/forwards/' + host, { watch: true });
+    const answer = (id, approve) => call(owner, 'POST', '/api/approvals', { id, approve });
+    const caps = (await call(ann, 'GET', '/api/handshake')).d.server.capabilities;
+    ok(caps.includes('forward-replace'), 'replace: the server says it can', caps);
+
+    // The owner's: at once, with its watch, project and description; refused, it is as it was.
+    await post(owner, { name: 'docs', port: 5200, mode: 'path', project: 'secret', description: 'The docs' });
+    await watch('docs');
+    const taken = await post(owner, { name: 'docs', port: 5200, mode: 'subdomain' });
+    ok(taken.status === 400 && /already in use/.test(taken.d.error) && await at('docs') === '5200,path,false,secret,The docs,true', 'replace: without it a name in use is refused, as before', taken);
+    const swap = await post(owner, { name: 'docs', port: 5201, mode: 'subdomain', public: true, replace: true });
+    ok(swap.status === 200 && /^https?:\/\/docs\.example\.test$/.test(swap.d.forward.url) && await at('docs') === '5201,subdomain,true,secret,The docs,true' && (await all()).filter((f) => f.host === 'docs').length === 1, 'replace: the owner’s new address takes the old one’s place in one step, with its watch, project and description', { swap, now: await at('docs') });
+    const bad = await post(owner, { name: 'docs', port: 0, mode: 'path', replace: true });
+    ok(bad.status === 400 && await at('docs') === '5201,subdomain,true,secret,The docs,true', 'replace: refused, the old one is as it was', bad);
+    await post(owner, { name: 'docs', port: 5201, mode: 'path', project: 'mine', description: 'Mine', replace: true });
+    ok(await at('docs') === '5201,path,false,mine,Mine,true', 'replace: a project and a description it names are taken', await at('docs'));
+    const fresh = await post(owner, { name: 'fresh', port: 5202, mode: 'path', replace: true });
+    ok(fresh.d.ok && await at('fresh') === '5202,path,false,,,false', 'replace: with no forward of that name it adds one', fresh);
+
+    // Hers: private at once, public once the owner says yes; until then, and after a no, the old one stands.
+    const web = { name: 'web', port: 5173, project: 'mine' };
+    await post(ann, { ...web, mode: 'path', description: 'Hers' });
+    await watch('web');
+    const priv = await post(ann, { ...web, mode: 'subdomain', replace: true });
+    ok(priv.status === 200 && await at('web') === '5173,subdomain,false,mine,Hers,true', 'replace: her own private address is changed at once', { priv, now: await at('web') });
+    const ask = { ...web, mode: 'path', public: true, replace: true }, stood = await at('web');
+    const no = await post(ann, ask);
+    ok(no.status === 202 && no.d.pendingApproval && await at('web') === stood, 'replace: her public one waits for the owner, and the old one stands', no);
+    const said = (await call(owner, 'GET', '/api/approvals')).d;
+    ok(/It takes the place of https?:\/\/web\.example\.test, which stays until you approve\./.test(JSON.stringify(said)), 'replace: the owner reads what it takes the place of', said);
+    const declined = await answer(no.d.requestId, false);
+    ok(declined.d.ok && await at('web') === stood, 'replace: declined, nothing changed', declined);
+    const yes = await post(ann, ask), approved = await answer(yes.d.requestId, true);
+    ok(approved.status === 200 && approved.d.forward.ok && await at('web') === '5173,path,true,mine,Hers,true', 'replace: approved, the change is made', { approved, now: await at('web') });
+
+    // Never somebody else's of that name: refused before the owner is asked, and again when he answers.
+    await post(owner, { name: 'keys', port: 5300, mode: 'path', project: 'secret' });
+    await post(owner, { name: 'same-port', port: 5173, mode: 'path', project: 'secret' });
+    await post(bob, { name: 'bobs', port: 5180, mode: 'path', project: 'mine' });
+    const others = ['keys', 'same-port', 'bobs', 'fresh'], was = await Promise.all(others.map(at)), waiting = () => call(owner, 'GET', '/api/approvals').then((r) => (r.d.pending || r.d.requests || []).filter((x) => x.status === 'pending').length);
+    const before = await waiting(), out = [];
+    for (const name of others) for (const pub of [false, true]) { const r = await post(ann, { ...web, name, mode: 'path', public: pub, replace: true }); out.push([r.status, /already in use/.test(r.d.error)].join()); }
+    ok(out.every((x) => x === '400,true') && (await waiting()) === before && JSON.stringify(await Promise.all(others.map(at))) === JSON.stringify(was), 'replace: a name of the owner’s, of Bob’s or of another project is in use for her, and the owner is not asked', out);
+    const port = await post(ann, { ...web, port: 5180, name: 'bobs', mode: 'path', replace: true });
+    ok(port.status === 403 && await at('bobs') === was[2], 'replace: nor on the port of a service that is not hers', port);
+    const late = await post(ann, { ...web, name: 'later', mode: 'path', public: true, replace: true });
+    await post(owner, { name: 'later', port: 5400, mode: 'path', project: 'secret' });
+    const lost = await answer(late.d.requestId, true);
+    ok(late.status === 202 && lost.status === 409 && /already in use/.test(lost.d.forward.error) && await at('later') === '5400,path,false,secret,,false', 'replace: a name somebody else took while the owner was asked stays theirs', lost);
+    const del = await call(ann, 'DELETE', '/api/forwards/same-port');
+    ok(del.status === 403 && await at('same-port') === was[1] && (await call(ann, 'DELETE', '/api/forwards/web')).d.ok, 'replace: another project’s forward on her service’s port is not hers to remove, her own is', del);
+    for (const f of await all()) await call(owner, 'DELETE', '/api/forwards/' + f.host);
+    config.tlsDomain = domain;
+    deleteService('mine:site'); deleteService('mine:bobs');
+  }
+
   // ─── An idea belongs to its project, on the page and for her Claude ───
   {
     const map = (t, body) => call(t, 'POST', '/api/mindmap', body);

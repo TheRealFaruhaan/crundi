@@ -13,6 +13,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -423,6 +424,51 @@ class NativeLogicTest {
         assertEquals("next week", dateWords("date", "next week").text)
     }
 
+    /** Copies of one widget hear the same change: the shared fixture says how often a rule has played after each step. */
+    @Test fun aWhenRuleSpeaksOnceForAllCopies() {
+        fun doc(cond: String) = NativeDoc.fromManifest(JsonObject((NativeFixtures.obj("components/text.json")["manifest"] as JsonObject) +
+            mapOf("when" to kotlinx.serialization.json.Json.parseToJsonElement("""[{"if":"$cond","do":{"kind":"speak","text":"Now"}}]"""))))
+        val wrong = mutableListOf<String>()
+        for (case in NativeFixtures.obj("when.json")["cases"]!!.jsonArray.map { it.jsonObject }) {
+            val name = case["name"]!!.jsonPrimitive.content
+            var said = 0
+            val host = object : NativeHost by NoHost { override suspend fun speak(text: String): Boolean { said++; return true } }
+            val copies = HashMap<String, NativeRuntime>()
+            fun give(rt: NativeRuntime, source: String, v: JsonObject) = rt.data(source, v["value"], rev = v["rev"]?.jsonPrimitive?.int ?: 0)
+            case["steps"]!!.jsonArray.map { it.jsonObject }.forEachIndexed { i, s ->
+                val copy = s["copy"]!!.jsonPrimitive.content
+                s["open"]?.jsonObject?.let { o ->
+                    val rt = NativeRuntime(doc(case["if"]!!.jsonPrimitive.content), NativeContext(), 0, ZoneId.of("UTC"), "p/$name") { 0 }
+                    rt.host = host; rt.scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined)
+                    for ((k, v) in o["data"]!!.jsonObject) give(rt, k, v.jsonObject)
+                    rt.storeAll(o["store"]?.jsonObject); rt.primed()
+                    copies[copy] = rt
+                }
+                val rt = copies[copy]!!
+                s["data"]?.jsonObject?.let { give(rt, it["name"]!!.jsonPrimitive.content, it) }
+                s["store"]?.jsonObject?.let { rt.storeAll(it) }
+                if (s.containsKey("close")) rt.closed()
+                val want = s["plays"]!!.jsonPrimitive.int
+                if (said != want) wrong += "$name, step ${i + 1}: played $said, not $want"
+            }
+            for (rt in copies.values) if (!rt.closed) rt.closed()
+        }
+        assertTrue(wrong.joinToString("\n"), wrong.isEmpty())
+    }
+
+    /** What a file field takes, by the shared rules. */
+    @Test fun aFileFieldTakesWhatTheSharedRulesSay() {
+        val f = NativeFixtures.obj("file-rules.json")
+        for (k in f["kinds"]!!.jsonArray.map { it.jsonArray }) {
+            val (accept, name, type) = k.take(3).map { it.jsonPrimitive.content }
+            assertEquals(k.toString(), k[3].jsonPrimitive.content == "true", Capture.accepts(accept, name, type))
+        }
+        for (z in f["sizes"]!!.jsonArray.map { it.jsonArray })
+            assertEquals(z.toString(), z[3].jsonPrimitive.contentOrNull, Capture.tooLarge(Capture.kindOf("", z[1].jsonPrimitive.content), z[0].jsonPrimitive.contentOrNull?.toLong(), z[2].jsonPrimitive.content.toLong()))
+        val no = f["refused"]!!.jsonObject
+        assertEquals(no["kind"]!!.jsonPrimitive.content, NativeWords.NOT_A_KIND); assertEquals(no["unread"]!!.jsonPrimitive.content, NativeWords.UNREAD)
+    }
+
     @Test fun busyButtonsSayTheirVerb() {
         assertEquals("Sending…", busyLabel("Send"))
         assertEquals("Saving…", busyLabel("Save changes"))
@@ -518,7 +564,7 @@ class NativeLogicTest {
     @Test fun theCopiedFixturesAreTheSharedOnes() {
         val root = File("../../scripts/fixtures/native-widgets")
         Assume.assumeTrue("SKIPPED: ${root.absolutePath} is not here (tests run outside the repository), so the copies are not compared", root.isDirectory)
-        val files = listOf("formats.json", "bind.json", "layout.json", "graph-layout.json", "chart-ticks.json", "safe-names.json") +
+        val files = listOf("formats.json", "bind.json", "layout.json", "graph-layout.json", "chart-ticks.json", "safe-names.json", "when.json", "file-rules.json") +
             File(root, "components").list().orEmpty().map { "components/$it" } + File(root, "examples").list().orEmpty().map { "examples/$it" }
         for (f in files) assertEquals(f, File(root, f).readText().replace("\r\n", "\n"), NativeFixtures.text(f))
         assertEquals(File(root, "components").list()!!.size, NativeFixtures.components.size)
