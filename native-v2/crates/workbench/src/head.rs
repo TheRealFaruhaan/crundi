@@ -25,7 +25,33 @@ use crundi_shell::Projects;
 use crundi_theme::{IconName, T};
 use crundi_widgets::{self as w, HeadTagLook, MenuRow};
 use gpui::{prelude::FluentBuilder as _, *};
-use std::{cell::Cell, rc::Rc, time::Duration};
+use std::{cell::Cell, collections::HashMap, rc::Rc, time::Duration};
+
+/// Where each panel's header and its Secrets key were last drawn, by the
+/// panel's key: a kind's popover opens under its button (the web's
+/// `openPop(trigger, { align: 'end' })`), under the header's end when the
+/// button is folded into "…". Cells set as they are drawn (no redraw).
+#[derive(Default)]
+struct Spots(HashMap<String, Spot>);
+impl Global for Spots {}
+
+/// One header's: its bounds, its key's, whether the key is drawn, whether
+/// its popover is open (the key in its open look), and the header to redraw.
+struct Spot { head: Rc<Cell<Bounds<Pixels>>>, key: w::Anchor, drawn: Rc<Cell<bool>>, open: Rc<Cell<bool>>, who: EntityId }
+
+/// Where a popover from panel `key`'s Secrets key goes: the key's bounds
+/// while it is drawn, else None with the header's bounds (its "…" end).
+pub fn secrets_spot(cx: &App, key: &str) -> Option<(Bounds<Pixels>, Option<Bounds<Pixels>>)> {
+    let s = cx.try_global::<Spots>()?.0.get(key)?;
+    Some((s.head.get(), s.drawn.get().then(|| s.key.bounds())))
+}
+
+/// Panel `key`'s Secrets popover opened or closed: its key in the open look
+/// (the web's `aria-expanded`), that header redrawn only on a change.
+pub fn secrets_open(cx: &mut App, key: &str, on: bool) {
+    let Some(who) = cx.try_global::<Spots>().and_then(|sp| sp.0.get(key)).filter(|s| s.open.get() != on).map(|s| { s.open.set(on); s.who }) else { return };
+    cx.notify(who);
+}
 
 /// A pane's title, its long title (wide panes) and its state.
 #[derive(Clone, Default, PartialEq)]
@@ -227,6 +253,10 @@ impl PaneHead {
         let mut subs = watch(cx);
         let kind = extra::head_of(cx, &key);
         if let Some(w) = kind.as_ref().and_then(|k| k.watch.clone()) { subs.extend(w(&key, cx)); }
+        // Its spot goes with it (another header of the same key keeps its own).
+        cx.on_release(|this: &mut PaneHead, cx| if cx.has_global::<Spots>() { let sp = cx.global_mut::<Spots>();
+            if sp.0.get(&this.key).is_some_and(|s| Rc::ptr_eq(&s.head, &this.bounds)) { sp.0.remove(&this.key); }
+        }).detach();
         PaneHead { key, chat, zoom, info, kind, projects, host, frame: Frame::default(), last: None, more_open: false, size_open: false, armed: false, arm_gen: 0,
             renaming: None, renamed: None, bounds: Rc::default(), _subs: subs }
     }
@@ -305,7 +335,7 @@ impl PaneHead {
             "kind": if fo.kind { None } else { kind },
             "state": if self.chat { Some(if fo.word { "" } else { word }) } else { None },
             "tags": e.tags.iter().filter(|t| plan_of(t).is_some()).map(|t| t.text.to_string()).collect::<Vec<_>>(),
-            "secrets": e.secrets, "buttons": self.buttons(&e).iter().map(|b| b.action).collect::<Vec<_>>(),
+            "secrets": e.secrets, "secretsOpen": cx.try_global::<Spots>().and_then(|sp| sp.0.get(&self.key)).is_some_and(|s| s.open.get()), "buttons": self.buttons(&e).iter().map(|b| b.action).collect::<Vec<_>>(),
             "kindIcon": self.kind.as_ref().and_then(|k| k.icon).is_some(),
             "size": self.zoom, "folds": { "kind": fo.kind, "word": fo.word, "size": fo.size, "controls": fo.controls, "secrets": fo.secrets, "tools": fo.tools },
             "icon": e.icon, "waiting": e.waiting.as_ref().map(|w| w.1.clone()),
@@ -575,9 +605,18 @@ impl Render for PaneHead {
                 head = head.tool(btn.on_click(cx.listener(move |this, _, window, cx| this.run(a, window, cx))));
             }
         }
+        // The key's place, for its popover (`secrets_spot`).
+        let spot = {
+            let who = cx.entity_id();
+            let spots = &mut cx.default_global::<Spots>().0;
+            let s = spots.entry(self.key.clone()).or_insert_with(|| Spot { head: self.bounds.clone(), key: w::Anchor::default(), drawn: Rc::default(), open: Rc::default(), who });
+            (s.key.clone(), s.drawn.clone(), s.open.get())
+        };
+        spot.1.set(false);
         if let (Some(n), false) = (e.secrets, fo.secrets) {
-            head = head.tool(w::icon_count(SharedString::from(format!("{id}-secrets")), IconName::Key, n, "Secrets for this chat", n > 0)
-                .on_click(cx.listener(|this, _, window, cx| this.run("chat-secrets", window, cx))));
+            spot.1.set(true);
+            head = head.tool(div().relative().flex_none().child(w::icon_count_open(SharedString::from(format!("{id}-secrets")), IconName::Key, n, "Secrets for this chat", n > 0, spot.2)
+                .on_click(cx.listener(|this, _, window, cx| this.run("chat-secrets", window, cx)))).child(spot.0.measure()));
         }
         if self.zoom && !fo.size {
             let open = self.size_open;

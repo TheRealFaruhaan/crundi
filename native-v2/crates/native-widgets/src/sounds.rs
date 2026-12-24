@@ -224,7 +224,7 @@ fn all_copies_play_a_change_once(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn without_revisions_two_seconds_are_one_change(cx: &mut TestAppContext) {
+fn without_revisions_another_copys_turn_is_the_same_one(cx: &mut TestAppContext) {
     let _g = alone();
     init(cx);
     let host = ruled(failing(), json!({ "demo": { "state": "passed" } }), json!({}));
@@ -233,11 +233,8 @@ fn without_revisions_two_seconds_are_one_change(cx: &mut TestAppContext) {
     tell(&host, "failed", cx);
     assert_eq!(heard(&host).len(), 2);
     tell(&host, "passed", cx);
+    // It turned false for the copy that played it: a turn of its own.
     wait(1000, cx);
-    tell(&host, "failed", cx);
-    assert!(heard(&host).is_empty());
-    tell(&host, "passed", cx);
-    wait(1500, cx);
     tell(&host, "failed", cx);
     assert_eq!(heard(&host).len(), 2);
 }

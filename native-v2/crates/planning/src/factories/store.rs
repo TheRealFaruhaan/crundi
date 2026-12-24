@@ -7,7 +7,7 @@
 //! - `RunStore`: the run on show (a new one for each run opened);
 //! - `EditStore`: the factory open in the editor (a new one for each);
 //! - `Folds`: the closed departments and the folded rows, kept on this PC;
-//! - the tab's and the panel's place (`super::F`), the dialogs (`dlg::D`) and
+//! - the tab's and the panel's place (`F`), the dialogs (`dlg::D`) and
 //!   the text fields, sizes and pointer of the canvases (`parts::P`).
 //!
 //! None of these notifies by itself. What is drawn from them is a `Part`: the
@@ -17,10 +17,10 @@
 //! figures and facts, never its canvas; an answer that changes nothing: no
 //! view at all).
 //!
-//! The views are the layout views in mod.rs, view.rs and edit.rs, which place
+//! The views are the layout views in mod.rs, list.rs, panel.rs, view.rs and edit.rs, which place
 //! leaves, and the leaves: `Leaf`, one per part.
 
-use super::{dlg, edit, model, parts, view, Shape, F};
+use super::{editor, list, model, panel, parts, run, seen::Due, start, transcript, Shape};
 use gpui::*;
 use serde_json::{Map, Value};
 use std::{collections::HashMap, ops::Deref, rc::Rc};
@@ -136,7 +136,7 @@ pub struct Handles {
     pub edit: Entity<EditStore>,
     #[allow(dead_code)] // The canvas's departments and the run's tree (4a, P2 and P3) are the first to read them.
     pub folds: Entity<Folds>,
-    pub dialogs: Entity<dlg::D>,
+    pub dialogs: Entity<start::D>,
     pub fields: Entity<parts::P>,
     /// What the tab, the panel and what is over both show.
     pub shown: Shown,
@@ -149,27 +149,57 @@ pub struct Shown {
     pub badge: Entity<Part<String>>,
     pub tab: Entity<Part<Shape>>,
     pub panel: Entity<Part<Shape>>,
-    pub page: Entity<Part<super::Page>>,
-    pub idle: Entity<Part<super::Idle>>,
-    pub dialogs: Entity<Part<dlg::Open>>,
-    pub sheet: Entity<Part<dlg::Sheet>>,
+    pub page: Entity<Part<list::Page>>,
+    pub idle: Entity<Part<panel::Idle>>,
+    pub dialogs: Entity<Part<start::Open>>,
+    pub sheet: Entity<Part<transcript::Sheet>>,
 }
 
 pub fn handles(cx: &mut App) -> Handles {
     if let Some(h) = cx.try_global::<Handles>() { return h.clone(); }
     let h = Handles {
-        place: cx.new(|_| super::fresh()),
+        place: cx.new(|_| fresh()),
         lists: cx.new(|_| Lists::default()),
-        run: RunStore::make(view::blank(), cx),
-        edit: EditStore::make(edit::blank(), cx),
+        run: RunStore::make(run::blank(), cx),
+        edit: EditStore::make(editor::blank(), cx),
         folds: cx.new(|_| Folds::default()),
-        dialogs: cx.new(|_| dlg::D::default()),
+        dialogs: cx.new(|_| start::D::default()),
         fields: cx.new(|_| parts::P::default()),
         shown: Shown { badge: Part::new(cx), tab: Part::new(cx), panel: Part::new(cx), page: Part::new(cx), idle: Part::new(cx), dialogs: Part::new(cx), sheet: Part::new(cx) },
     };
     cx.set_global(h.clone());
     h
 }
+
+/// Where the person is in the tab and the panel, and the rows made of the
+/// lists (`store::Lists`) with the words they have now.
+#[derive(Default)]
+pub struct F {
+    pub tab: list::Tab,
+    pub panel: panel::Panel,
+    pub caps: Option<Vec<String>>,
+    pub badge: String,
+    pub cur_tab: String,
+    // A person's transcript (the web's .fx-chatwrap; inside the panel, the graph's).
+    pub chat: Option<(String, String)>,
+    pub chat_open: bool,
+    pub chat_name: String,
+    /// The transcripts' live chats on show (view.rs ChatView).
+    pub chats: Vec<transcript::ChatView>,
+    /// The event stream's active runs, every project's (the panel opens a new project's at once from them).
+    pub(super) state_runs: Vec<Value>,
+    /// What the events of the last moments ask to read again, once.
+    pub(super) due: Due,
+    pub(super) due_on: bool,
+}
+
+pub(super) fn fresh() -> F {
+    F { tab: list::Tab { view: "library".into(), lib_loading: true, runs_loading: true, clean_loading: true, clean_days: "0".into(), ..Default::default() },
+        panel: panel::Panel { state: "loading".into(), ..Default::default() }, cur_tab: "workbench".into(), ..Default::default() }
+}
+
+/// The tab's and the panel's place, from a handler.
+pub(crate) fn with<R>(cx: &mut App, f: impl FnOnce(&mut F) -> R) -> R { handles(cx).place.update(cx, |x, _| f(x)) }
 
 /// The factories, the templates, the runs and the leftovers, and each
 /// project's runs and triggers, as the server last gave them.
@@ -206,13 +236,13 @@ impl Lists {
 
 /// The run on show: what is known of it and where its reader is (`v`), and
 /// the parts its views draw.
-pub struct RunStore { pub v: view::V, pub parts: view::RunParts }
+pub(crate) struct RunStore { pub v: run::V, pub parts: run::RunParts }
 impl RunStore {
-    pub fn make(v: view::V, cx: &mut App) -> Entity<RunStore> { let parts = view::RunParts::new(cx); cx.new(|_| RunStore { v, parts }) }
+    pub fn make(v: run::V, cx: &mut App) -> Entity<RunStore> { let parts = run::RunParts::new(cx); cx.new(|_| RunStore { v, parts }) }
 }
 
 /// Another run is on show (or none): the one before lets go of its timers.
-pub fn show_run(v: view::V, cx: &mut App) {
+pub fn show_run(v: run::V, cx: &mut App) {
     let old = handles(cx).run;
     old.update(cx, |r, _| r.v.stop_timers());
     let new = RunStore::make(v, cx);
@@ -221,13 +251,13 @@ pub fn show_run(v: view::V, cx: &mut App) {
 
 /// The factory open in the editor: its definition, version, checks, undo,
 /// save state and what is selected (`e`), and the parts its views draw.
-pub struct EditStore { pub e: edit::E, pub parts: edit::EditParts }
+pub(crate) struct EditStore { pub e: editor::E, pub parts: editor::EditParts }
 impl EditStore {
-    pub fn make(e: edit::E, cx: &mut App) -> Entity<EditStore> { let parts = edit::EditParts::new(cx); cx.new(|_| EditStore { e, parts }) }
+    pub fn make(e: editor::E, cx: &mut App) -> Entity<EditStore> { let parts = editor::EditParts::new(cx); cx.new(|_| EditStore { e, parts }) }
 }
 
 /// Another factory is in the editor (or none).
-pub fn show_edit(e: edit::E, cx: &mut App) {
+pub fn show_edit(e: editor::E, cx: &mut App) {
     handles(cx);
     let new = EditStore::make(e, cx);
     cx.global_mut::<Handles>().edit = new;

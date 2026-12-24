@@ -33,7 +33,7 @@ pub mod control; pub use control::{sized, sized_text, icon_of, Ctl};
 pub mod looks;
 pub mod in_focus; pub use in_focus::{in_focus, InFocus};
 pub mod field; pub use field::{search_field, secret_field, secret_state};
-pub mod icon_count; pub use icon_count::{icon_count, icon_count_toned};
+pub mod icon_count; pub use icon_count::{icon_count, icon_count_open, icon_count_toned};
 pub mod split_button; pub use split_button::{split, split_button, Split};
 pub mod pill; pub use pill::{count, plan_pill, pill, pill_box, select_pill, status_dot};
 pub mod seg;
@@ -125,7 +125,7 @@ pub mod token_gauge; pub use token_gauge::gauge;
 pub mod parked_card; pub use parked_card::{parked_card, peek_strip, ParkedCard, PeekStrip};
 pub mod chat_lines; pub use chat_lines::{alert, chat_icon, recorder, wait_line, AlertLine, Recorder, WaitLine};
 pub mod pop; pub use pop::{pop, Pop};
-pub mod chat_rows; pub use chat_rows::{day_label, diff_view, sched_more, sched_row, tool_row, upload_row, DiffView, SchedRow, ToolRow};
+pub mod chat_rows; pub use chat_rows::{day_label, diff_view, sched_more, sched_row, tool_row, upload_row, when_mono, DiffView, SchedRow, ToolRow};
 pub mod lrow; pub use lrow::{lrow, LRow, RtLine};
 pub mod bar_search; pub use bar_search::{bar_search, search_bar, search_narrow, BarSearch, SearchSaid};
 pub mod bar_over; pub use bar_over::{bar_over, bar_over_list, BarOver};
@@ -377,11 +377,23 @@ pub fn check_box(on: bool) -> Div {
 /// high, radius 6, 12 `t2`, the one on `bg3` and `t1`. Tab reaches the
 /// chosen one; ← → move the focus, Enter or Space chooses (seg.rs).
 pub fn segmented(id: &'static str, labels: &[&'static str], on: usize, pick: impl Fn(&usize, &mut Window, &mut App) + 'static) -> Div {
+    seg_of(id, labels, on, false, pick)
+}
+
+/// The same across its parent's width, the items sharing it (`flex: 1 1 0`,
+/// 4 in: the secrets popover's "For how long", `.cc-sec-durs`).
+pub fn segmented_full(id: &'static str, labels: &[&'static str], on: usize, pick: impl Fn(&usize, &mut Window, &mut App) + 'static) -> Div {
+    seg_of(id, labels, on, true, pick)
+}
+
+fn seg_of(id: &'static str, labels: &[&'static str], on: usize, full: bool, pick: impl Fn(&usize, &mut Window, &mut App) + 'static) -> Div {
     let pick = std::rc::Rc::new(pick);
     let n = labels.len();
-    let mut d = seg::track();
+    let mut d = seg::track().when(full, |d| d.flex_auto());
     for (i, l) in labels.iter().copied().enumerate() {
-        d = d.child(seg::keys(seg::item((id, i), i == on, pick.clone(), i, n).child(l), id, i, n, i == on, pick.clone()));
+        let it = seg::item((id, i), i == on, pick.clone(), i, n).child(l);
+        let it = if full { it.flex_1().flex_basis(px(0.)).min_w_0().justify_center().px(T::S_1) } else { it };
+        d = d.child(seg::keys(it, id, i, n, i == on, pick.clone()));
     }
     d
 }

@@ -584,6 +584,7 @@ pub const LUCIDE: &[(&str, Ico)] = &[
     ("icons/chevron-right.svg", Ico::ChevronRight),
     ("icons/chevron-up.svg", Ico::ChevronUp),
     ("icons/chevrons-left.svg", Ico::ChevronsLeft),
+    ("icons/circle.svg", Ico::Circle),
     ("icons/circle-alert.svg", Ico::AlertCircle),
     ("icons/circle-question-mark.svg", Ico::HelpCircle),
     ("icons/clipboard.svg", Ico::Clipboard),
@@ -596,6 +597,7 @@ pub const LUCIDE: &[(&str, Ico)] = &[
     ("icons/copy.svg", Ico::Copy),
     ("icons/corner-down-left.svg", Ico::CornerDownLeft),
     ("icons/crown.svg", Ico::Crown),
+    ("icons/dock.svg", Ico::Dock),
     ("icons/download.svg", Ico::Download),
     ("icons/ellipsis.svg", Ico::More),
     ("icons/ellipsis-vertical.svg", Ico::More),
@@ -631,6 +633,7 @@ pub const LUCIDE: &[(&str, Ico)] = &[
     ("icons/layout-panel-top.svg", Ico::SplitDown),
     ("icons/link.svg", Ico::Link),
     ("icons/list.svg", Ico::List),
+    ("icons/list-tree.svg", Ico::Tree),
     ("icons/lock.svg", Ico::Lock),
     ("icons/mail.svg", Ico::Mail),
     ("icons/maximize.svg", Ico::Maximize),
@@ -642,6 +645,7 @@ pub const LUCIDE: &[(&str, Ico)] = &[
     ("icons/mic.svg", Ico::Mic),
     ("icons/mic-off.svg", Ico::MicOff),
     ("icons/minus.svg", Ico::Minus),
+    ("icons/monitor.svg", Ico::Workers),
     ("icons/move-horizontal.svg", Ico::Move),
     ("icons/music.svg", Ico::Music),
     ("icons/network.svg", Ico::Network),
@@ -668,6 +672,7 @@ pub const LUCIDE: &[(&str, Ico)] = &[
     ("icons/shield.svg", Ico::Shield),
     ("icons/shield-alert.svg", Ico::ShieldAlert),
     ("icons/shield-question-mark.svg", Ico::Shield),
+    ("icons/slash.svg", Ico::Slash),
     ("icons/sliders-horizontal.svg", Ico::Sliders),
     ("icons/smartphone.svg", Ico::Smartphone),
     ("icons/speech.svg", Ico::SpeakingHead),
@@ -675,6 +680,7 @@ pub const LUCIDE: &[(&str, Ico)] = &[
     ("icons/square-check.svg", Ico::CheckSquare),
     ("icons/square-kanban.svg", Ico::Kanban),
     ("icons/square-terminal.svg", Ico::Terminal),
+    ("icons/star.svg", Ico::Star),
     ("icons/sticky-note.svg", Ico::Note),
     ("icons/terminal.svg", Ico::Terminal),
     ("icons/text-wrap.svg", Ico::CornerDownLeft),
@@ -719,6 +725,7 @@ mod tests {
         assert_eq!(IconName::ChevronUp.path().as_ref(), "icons/chevron-up.svg");
         assert_eq!(IconName::ChevronsLeft.path().as_ref(), "icons/chevrons-left.svg");
         assert_eq!(IconName::ChevronsRight.path().as_ref(), "icons/chevrons-right.svg");
+        assert_eq!(IconName::Circle.path().as_ref(), "icons/circle.svg");
         assert_eq!(IconName::CircleAlert.path().as_ref(), "icons/circle-alert.svg");
         assert_eq!(IconName::CircleQuestionMark.path().as_ref(), "icons/circle-question-mark.svg");
         assert_eq!(IconName::Clipboard.path().as_ref(), "icons/clipboard.svg");
@@ -731,6 +738,7 @@ mod tests {
         assert_eq!(IconName::Copy.path().as_ref(), "icons/copy.svg");
         assert_eq!(IconName::CornerDownLeft.path().as_ref(), "icons/corner-down-left.svg");
         assert_eq!(IconName::Crown.path().as_ref(), "icons/crown.svg");
+        assert_eq!(IconName::Dock.path().as_ref(), "icons/dock.svg");
         assert_eq!(IconName::Download.path().as_ref(), "icons/download.svg");
         assert_eq!(IconName::Ellipsis.path().as_ref(), "icons/ellipsis.svg");
         assert_eq!(IconName::EllipsisVertical.path().as_ref(), "icons/ellipsis-vertical.svg");
@@ -767,6 +775,7 @@ mod tests {
         assert_eq!(IconName::LayoutPanelTop.path().as_ref(), "icons/layout-panel-top.svg");
         assert_eq!(IconName::Link.path().as_ref(), "icons/link.svg");
         assert_eq!(IconName::List.path().as_ref(), "icons/list.svg");
+        assert_eq!(IconName::ListTree.path().as_ref(), "icons/list-tree.svg");
         assert_eq!(IconName::Lock.path().as_ref(), "icons/lock.svg");
         assert_eq!(IconName::Mail.path().as_ref(), "icons/mail.svg");
         assert_eq!(IconName::Maximize.path().as_ref(), "icons/maximize.svg");
@@ -778,6 +787,7 @@ mod tests {
         assert_eq!(IconName::Mic.path().as_ref(), "icons/mic.svg");
         assert_eq!(IconName::MicOff.path().as_ref(), "icons/mic-off.svg");
         assert_eq!(IconName::Minus.path().as_ref(), "icons/minus.svg");
+        assert_eq!(IconName::Monitor.path().as_ref(), "icons/monitor.svg");
         assert_eq!(IconName::MousePointer2.path().as_ref(), "icons/mouse-pointer-2.svg");
         assert_eq!(IconName::MoveHorizontal.path().as_ref(), "icons/move-horizontal.svg");
         assert_eq!(IconName::Music.path().as_ref(), "icons/music.svg");
@@ -805,6 +815,7 @@ mod tests {
         assert_eq!(IconName::Shield.path().as_ref(), "icons/shield.svg");
         assert_eq!(IconName::ShieldAlert.path().as_ref(), "icons/shield-alert.svg");
         assert_eq!(IconName::ShieldQuestionMark.path().as_ref(), "icons/shield-question-mark.svg");
+        assert_eq!(IconName::Slash.path().as_ref(), "icons/slash.svg");
         assert_eq!(IconName::SlidersHorizontal.path().as_ref(), "icons/sliders-horizontal.svg");
         assert_eq!(IconName::Smartphone.path().as_ref(), "icons/smartphone.svg");
         assert_eq!(IconName::Speech.path().as_ref(), "icons/speech.svg");
@@ -812,6 +823,7 @@ mod tests {
         assert_eq!(IconName::SquareCheck.path().as_ref(), "icons/square-check.svg");
         assert_eq!(IconName::SquareKanban.path().as_ref(), "icons/square-kanban.svg");
         assert_eq!(IconName::SquareTerminal.path().as_ref(), "icons/square-terminal.svg");
+        assert_eq!(IconName::Star.path().as_ref(), "icons/star.svg");
         assert_eq!(IconName::StickyNote.path().as_ref(), "icons/sticky-note.svg");
         assert_eq!(IconName::Sun.path().as_ref(), "icons/sun.svg");
         assert_eq!(IconName::Terminal.path().as_ref(), "icons/terminal.svg");

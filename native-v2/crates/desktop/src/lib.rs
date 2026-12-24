@@ -51,6 +51,7 @@ mod notify;
 mod marks;
 mod page_wake;
 mod passwords;
+mod panels;
 mod pclock;
 mod pointer;
 mod pwstore;
@@ -143,6 +144,8 @@ pub fn init(cx: &mut App) {
     wake::init();
     // Settings › Voice assistant › On this device: "Hey Cru" on this PC (F129).
     crundi_operations::register_settings_part(cx, "voice-device", wake::settings_part);
+    // Settings › Claude › New chats (the chat crate's rows, 9.8).
+    crundi_operations::register_settings_part(cx, "new-chats", crundi_chat::settings::part);
     // Settings › This PC as a worker (the PC client only).
     crundi_operations::register_settings_part(cx, "pc-worker", local::worker_part);
     tray::start(false);
@@ -211,6 +214,8 @@ pub fn init(cx: &mut App) {
                 let ok = d.update(cx, |d, cx| d.focus_address(window, cx));
                 return Some(json!({ "ok": ok }));
             }
+            // A Browsers card's menu row, picked as the person picks it (Close asks first).
+            if name == "browsers-menu" { let ok = browsers::menu_pick(args.first().map(String::as_str).unwrap_or(""), args.get(1).map(String::as_str).unwrap_or(""), window, cx); return Some(json!({ "ok": ok })); }
             // Settings › This PC as a worker: its switch and its folder's Save, pressed.
             if name == "worker-toggle" { local::worker_toggle(args.first().is_some_and(|a| a != "off"), cx); return Some(json!({ "ok": true })); }
             if name == "worker-dir" { local::worker_dir(args.first().cloned().unwrap_or_default(), cx); return Some(json!({ "ok": true })); }

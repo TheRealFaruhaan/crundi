@@ -9,9 +9,13 @@
 //! open, the text boxes' text (`Fields`). The page is a view over it
 //! (`Page`), redrawn when the state changes. Pure rules: settings/rules.rs.
 
+mod kid;
 mod local;
+mod pages;
+mod pin;
 pub mod rules;
 mod speaker;
+mod wakeups;
 
 use crate::skills::common::{self as c, Fields, HasFields};
 use crate::compat::AreaEvent;
@@ -26,7 +30,7 @@ use std::{cell::{Cell, RefCell}, collections::HashMap, rc::Rc, sync::Arc, time::
 // ─── State ───
 
 /// The sections, by key, in the page's order.
-pub const SECTIONS: &[&str] = &["server", "cc", "whatsnew", "sysprompt", "skills", "usage", "voice", "channels", "notify", "signin", "phone", "session", "config", "terminal", "backup", "pcworker", "desktop"];
+pub const SECTIONS: &[&str] = &["server", "cc", "whatsnew", "chats", "sysprompt", "skills", "usage", "voice", "channels", "notify", "signin", "phone", "session", "config", "terminal", "backup", "pcworker", "desktop"];
 
 /// The text boxes the driver can type into (its names), and the screen's own.
 const FIELDS: &[&str] = &["projects-dir", "web-port", "tunnel-token", "tunnel-url", "data-dir", "sysprompt", "proj-sysprompt",
@@ -201,10 +205,34 @@ fn post(cx: &mut App, path: &'static str, body: Value, done: impl FnOnce(Result<
     crundi_shell::call(cx, move |api| api.post(path, &body), done);
 }
 
+/// The pages Settings is getting (the web's ORDER, docs/build/redesign-8-4b.md
+/// 16.2), each with today's section that has what is on it. None: the client
+/// has nothing of it yet.
+const PAGES: &[(&str, Option<&str>)] = &[
+    ("server", Some("server")), ("config", Some("config")), ("backup", Some("backup")), ("chats", None), ("prompt", Some("sysprompt")), ("skills", Some("skills")),
+    ("general", Some("usage")), ("voice", Some("voice")), ("kid", None), ("notifications", Some("notify")), ("signin", Some("signin")), ("pin", None),
+    ("sessions", Some("session")), ("phone", Some("phone")), ("device", Some("desktop")), ("whatsnew", Some("whatsnew")),
+];
+
+/// Settings, on a page: a new page's name (`PAGES`) or an old section's
+/// (`SECTIONS`). The tab comes on show, wherever the person is; a page the
+/// client has nothing of yet is the tab alone. False: no such page.
+pub fn open(page: &str, cx: &mut App) -> bool {
+    let key = match PAGES.iter().find(|p| p.0 == page) {
+        Some(p) => p.1,
+        None => match SECTIONS.iter().find(|k| **k == page) { Some(k) => Some(*k), None => return false },
+    };
+    if let Some(k) = key { upd(cx, |s| { s.open.insert(k, true); s.scroll_to = Some(k); }); }
+    // (No stores: a test with no shell.)
+    if crundi_shell::try_stores(cx).is_some_and(|s| s.nav.read(cx).tab != "settings") { crate::compat::show_tab(cx, "settings"); }
+    true
+}
+
 /// Open or close a section (its fold).
 pub fn set_open(cx: &mut App, key: &str, on: bool) -> bool {
     let Some(k) = SECTIONS.iter().find(|x| **x == key).copied() else { return false };
-    upd(cx, |s| { s.open.insert(k, on); if on { s.scroll_to = Some(k); } });
+    if on { return open(k, cx); }
+    upd(cx, |s| { s.open.insert(k, false); });
     true
 }
 
@@ -1402,7 +1430,7 @@ enum Item { Group(&'static str), Fold(&'static str, &'static str) }
 
 const ITEMS: &[Item] = &[
     Item::Group("CRUNDI"), Item::Fold("server", "Server"), Item::Fold("cc", "Claude Code"), Item::Fold("whatsnew", "What\u{2019}s new"),
-    Item::Group("CLAUDE"), Item::Fold("sysprompt", "System prompt"), Item::Fold("skills", "Skills"), Item::Fold("usage", "Usage"),
+    Item::Group("CLAUDE"), Item::Fold("chats", "New chats"), Item::Fold("sysprompt", "System prompt"), Item::Fold("skills", "Skills"), Item::Fold("usage", "Usage"),
     Item::Group("CRU"), Item::Fold("voice", "Voice assistant"),
     Item::Group("NOTIFICATIONS"), Item::Fold("channels", "Notification Channels"), Item::Fold("notify", "Notification Settings"),
     Item::Group("ACCESS"), Item::Fold("signin", "Sign-in"), Item::Fold("phone", "Phone app"), Item::Fold("session", "Session"),
@@ -1418,6 +1446,8 @@ fn body_of(key: &str, want: Want, window: &mut Window, cx: &mut App) -> Parts {
         "whatsnew" => Parts::one(row().gap(T::SP_12)
             .child(div().flex_1().min_w_0().text_size(T::TEXT_12).text_color(T::text_muted()).child("A short tour of what the latest update added. It shows by itself once after each update."))
             .child(w::button("set-whatsnew", "Show it again").on_click(|_, _, cx| whats_new(cx)))),
+        // What new chats start with (the chat crate's: chat/src/settings.rs).
+        "chats" => { let p = crate::compat::settings_parts(window, cx, "new-chats"); Parts::one(div().flex().flex_col().children(p)) }
         "sysprompt" => sysprompt_body(want, window, cx),
         "skills" => crate::skills::skills_section(want, window, cx),
         "usage" => crate::skills::usage_section(want, window, cx),
@@ -1431,7 +1461,7 @@ fn body_of(key: &str, want: Want, window: &mut Window, cx: &mut App) -> Parts {
         "terminal" => terminal_body(want, window, cx),
         "backup" => crate::skills::backup_section(want, window, cx),
         // The PC client's own (Desktop's part: local/mod.rs worker_part).
-        "pcworker" => { let p = crate::compat::settings_parts(window, cx, "pc-worker"); Parts::one(div().flex().flex_col().children(p)) }
+        "pcworker" => { let p = crate::compat::settings_parts(window, cx, "device-worker"); Parts::one(div().flex().flex_col().children(p)) }
         // Today's rows, then the parts others fill (panels/prefs.rs: widget pages, the warm browser).
         _ => { let d = desktop_body(want, cx); let w = crate::rows::shift(want, d.len()); d.then(crate::rows::parts(px(0.)).wanting(w).part(|| div().flex().flex_col().gap(T::SP_12).children(crate::compat::settings_parts(window, cx, "device-widgets"))), T::SP_12) }
     }
@@ -2133,6 +2163,30 @@ mod gpui_tests {
         });
         cx.run_until_parked();
         assert_eq!(n.get(), 1, "one section opened: one notify; a quiet change none");
+    }
+
+    /// The new pages' names open today's sections; the old names still do, and
+    /// where a name is both it is the same thing.
+    #[gpui::test]
+    fn a_page_opens_by_its_new_and_its_old_name(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            for (page, key) in super::PAGES {
+                assert!(super::open(page, cx), "{page}");
+                if let Some(k) = key { assert!(super::SECTIONS.contains(k) && is_open(cx, k), "{page}: {k}"); }
+                if super::SECTIONS.contains(page) { assert_eq!(*key, Some(*page)); }
+            }
+            for k in super::SECTIONS { assert!(set_open(cx, k, false) && !is_open(cx, k)); assert!(super::open(k, cx) && is_open(cx, k), "{k}"); }
+            assert!(!super::open("nothing-such", cx));
+        });
+    }
+
+    /// The pages are the web's, in its order.
+    #[core::prelude::v1::test]
+    fn the_pages_are_the_webs() {
+        let src = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../app/vendor/crundi-settings.js")).unwrap();
+        let list = src.split_once("var ORDER = [").unwrap().1.split_once(']').unwrap().0;
+        let web: Vec<&str> = list.split(',').map(|t| t.trim().trim_matches('\'')).collect();
+        assert_eq!(super::PAGES.iter().map(|p| p.0).collect::<Vec<_>>(), web);
     }
 
     /// dabc3906: every section the page shows opens (This PC as a worker was
