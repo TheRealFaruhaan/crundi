@@ -831,7 +831,7 @@ impl Field {
     pub fn text(name: &'static str, label: &str, value: &str, hint: &str) -> Field { Self::of(name, label, value, "", Is::Text { hint: hint.to_string().into(), git: false, mono: false, not: String::new() }) }
     /// A name git must take.
     pub fn name_of_git(mut self) -> Field { if let Is::Text { git, .. } = &mut self.is { *git = true; } self }
-    fn mono(mut self) -> Field { if let Is::Text { mono, .. } = &mut self.is { *mono = true; } self }
+    pub fn mono(mut self) -> Field { if let Is::Text { mono, .. } = &mut self.is { *mono = true; } self }
     /// Another than it has now.
     fn not(mut self, now: &str) -> Field { if let Is::Text { not, .. } = &mut self.is { *not = now.into(); } self }
     pub fn area(name: &'static str, label: &str, value: &str, desc: &str) -> Field { Self::of(name, label, value, desc, Is::Area) }

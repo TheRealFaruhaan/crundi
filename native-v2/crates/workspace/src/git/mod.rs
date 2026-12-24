@@ -30,6 +30,7 @@ pub mod seen;
 pub mod sizes;
 pub mod stashes;
 pub mod store;
+pub mod tool;
 pub mod windows;
 
 pub use driver::act;
@@ -83,6 +84,17 @@ pub fn project_switched(kept: &crundi_shell::keep::Kept<Shown>, cx: &mut App) {
 
 /// A panel of Git, of the project it is made for.
 pub fn panel(project: &str, window: &mut Window, cx: &mut App) -> AnyView { Git::new(project, Place::Panel, window, cx).into() }
+
+/// Another part's way in (Files' menu): a file's history or blame, by its path from the project's folder, or a comparison
+/// in the repository on show. It opens Git's tab on it; Back leads to what was there.
+pub fn show(project: &str, what: tool::Show, cx: &mut App) {
+    if project != crundi_shell::project(cx) { return; }
+    crundi_shell::stores(cx).nav.update(cx, |n, cx| n.show_tab("git", cx));
+    crate::with_window(cx, move |window, cx| {
+        ensure(window, cx);
+        if let Some(g) = current(cx) { g.update(cx, |g, cx| g.show(what, window, cx)); }
+    });
+}
 
 /// Read this project's git again now (a panel's Refresh).
 pub fn refresh(project: &str, cx: &mut App) {

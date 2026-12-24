@@ -18,6 +18,7 @@ use super::{
     head::Spots,
     keep, seen, sizes as S,
     store::{self, GitStore, Kind, News},
+    tool::{self, Show, ToolView},
     windows,
 };
 use crundi_theme::{Ico, IconName, T};
@@ -57,6 +58,12 @@ pub struct Git {
     next: Option<(String, String)>,
     /// A commit's file: its diff, under it when wide, over it when narrow.
     of_commit: Option<(Entity<DiffPane>, Subscription)>,
+    /// A comparison, a file's history or its blame, over the changes or the graph.
+    tool: Option<(Entity<ToolView>, Subscription)>,
+    /// Narrow: a commit opened from it stands over it, and its way back goes there.
+    from_tool: bool,
+    /// Asked for before the repositories were known (`git::show`), by a path from the project's folder.
+    wanted: Option<Show>,
     /// Narrow: what is chosen stands over the list; or the diff of a commit's file over the commit.
     over: bool,
     over_commit: bool,
@@ -87,7 +94,7 @@ impl Git {
                 cx.subscribe(&bands, |g: &mut Git, _, e: &bands::Say, cx| g.go_on(e, cx)),
                 cx.observe_window_activation(window, |g: &mut Git, window, cx| { g.active = window.is_window_active(); seen::look(cx); }),
             ];
-            Git { project: project.into(), place, store: store.clone(), repo, mode: Mode::Changes, area: Default::default(), shown: false, active: window.is_window_active(), changes, graph: None, bands, side: Side::None, kept: Default::default(), next: None, of_commit: None, over: false, over_commit: false, full: false,
+            Git { project: project.into(), place, store: store.clone(), repo, mode: Mode::Changes, area: Default::default(), shown: false, active: window.is_window_active(), changes, graph: None, bands, side: Side::None, kept: Default::default(), next: None, of_commit: None, tool: None, from_tool: false, wanted: None, over: false, over_commit: false, full: false,
                 last_branch: HashMap::new(), spots: Default::default(), asked: HashSet::new(), run: String::new(), focus: cx.focus_handle(), _subs: subs }
         });
         let me = g.downgrade();
@@ -120,7 +127,7 @@ impl Git {
     // ── What the store tells ──
     fn heard(&mut self, n: &News, window: &mut Window, cx: &mut Context<Self>) {
         match n.kind {
-            Kind::Repos => { self.settle(cx); cx.notify(); }
+            Kind::Repos => { self.settle(cx); if self.store.read(cx).list.is_some() && let Some(w) = self.wanted.take() { self.show(w, window, cx); } cx.notify(); }
             Kind::Refs if n.repo == self.repo => cx.notify(),
             Kind::Ops if n.repo == self.repo => {
                 let run = self.store.read(cx).running(&self.repo).map(|o| o.act.clone()).unwrap_or_default();
@@ -162,7 +169,7 @@ impl Git {
     fn changed(&mut self, e: &changes::Say, window: &mut Window, cx: &mut Context<Self>) {
         match e {
             changes::Say::Graph => self.set_mode(Mode::Graph, window, cx),
-            changes::Say::Repo => { self.close_graph(); self.settle(cx); cx.notify(); }
+            changes::Say::Repo => { self.close_graph(); self.tool = None; self.settle(cx); cx.notify(); }
             changes::Say::Chose => { self.over = true; self.beside(window, cx); if !self.wide() { self.focus_side(window, cx); } cx.notify(); }
             changes::Say::Moved => { self.beside(window, cx); cx.notify(); }
         }
@@ -213,6 +220,7 @@ impl Git {
             Side::Conflict(c, _) => c.clone().update(cx, |c, cx| c.set_narrow(narrow, cx)),
             Side::None => {}
         }
+        if let Some((t, _)) = &self.tool { t.clone().update(cx, |t, cx| t.set_narrow(narrow, cx)); }
         self.commit_form(cx);
     }
     fn commit_form(&mut self, cx: &mut Context<Self>) {
@@ -230,6 +238,8 @@ impl Git {
         self.changes.update(cx, |c, cx| c.set_repo(repo, window, cx));
         self.repo = repo.into();
         self.close_graph();
+        self.tool = None;
+        self.from_tool = false;
         if self.mode == Mode::Graph { self.make_graph(window, cx); }
         cx.notify();
     }
@@ -239,12 +249,17 @@ impl Git {
         let (s, repo, bands) = (self.store.clone(), self.repo.clone(), self.bands.downgrade());
         let g = cx.new(|cx| { let mut g = Screens::new(s, &repo, window, cx); g.set_failed(Some(Rc::new(move |f, cx| { let _ = bands.update(cx, |b, cx| b.fail(f, cx)); }))); g });
         let sub = cx.subscribe_in(&g, window, |g: &mut Git, _, e: &Says, window, cx| { let r = g.repo.clone(); g.said(&r, e.clone(), window, cx) });
+        // A commit opened from a comparison or a history is left: that is there again.
+        let left = cx.observe_in(&g, window, |g: &mut Git, s, window, cx| if g.from_tool && s.read(cx).commit.is_none() { g.from_tool = false; if g.wide() { g.tool = None; } else { g.focus_tool(window, cx); } cx.notify(); });
+        let sub = Subscription::join(sub, left);
         self.graph = Some((g, sub));
     }
     pub fn set_mode(&mut self, m: Mode, window: &mut Window, cx: &mut Context<Self>) {
         self.full = false;
         self.over = false;
         self.over_commit = false;
+        self.tool = None;
+        self.from_tool = false;
         self.mode = m;
         if m == Mode::Graph { self.make_graph(window, cx); if !self.wide() { self.changes.update(cx, |c, cx| c.leave(cx)); self.side = Side::None; } }
         self.forms(cx);
@@ -257,9 +272,75 @@ impl Git {
     }
     fn focus_side(&mut self, window: &mut Window, cx: &mut Context<Self>) { let f = match &self.side { Side::Diff(d, _) => d.read(cx).focus.clone(), Side::Conflict(c, _) => c.read(cx).focus.clone(), Side::None => return }; window.focus(&f, cx); }
 
+    // ── A comparison, a history, a blame ──
+    /// Show it, of the repository on show; what stood under it is there when it is left.
+    pub fn open_tool(&mut self, repo: &str, what: Show, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_repo(repo, window, cx);
+        self.from_tool = false;
+        self.full = false;
+        self.over_commit = false;
+        let narrow = !self.wide();
+        match &self.tool {
+            Some((t, _)) => t.clone().update(cx, |t, cx| t.go(what, cx)),
+            None => {
+                let at = self.at(repo, cx);
+                let t = cx.new(|cx| ToolView::new(at, what, narrow, cx));
+                let sub = cx.subscribe_in(&t, window, |g: &mut Git, t, e: &tool::Say, window, cx| {
+                    let r = g.repo.clone();
+                    match e {
+                        tool::Say::Back => { g.back(window, cx); }
+                        tool::Say::Do(d) => g.said(&r, Says::Do(d.clone()), window, cx),
+                        tool::Say::Change(f) => { let _ = t; let f = g.file(&r, f, cx); g.said(&r, Says::Do(Do::OpenDiff(f)), window, cx) }
+                        tool::Say::Commit(h) => {
+                            let kept = g.tool.take().filter(|_| !g.wide());
+                            if g.mode != Mode::Graph { g.set_mode(Mode::Graph, window, cx); }
+                            g.said(&r, Says::Open(h.clone()), window, cx);
+                            // (The commit opens after this: until then nothing is said to be left.)
+                            if kept.is_some() { g.tool = kept; let me = cx.weak_entity(); cx.defer(move |cx| cx.defer(move |cx| { let _ = me.update(cx, |g, _| g.from_tool = g.tool.is_some()); })); }
+                        }
+                    }
+                });
+                self.tool = Some((t, sub));
+            }
+        }
+        self.focus_tool(window, cx);
+        cx.notify();
+    }
+    fn focus_tool(&mut self, window: &mut Window, cx: &mut Context<Self>) { if let Some((t, _)) = &self.tool { let f = t.read(cx).focus.clone(); window.focus(&f, cx); } }
+    /// A changed file as the store has it.
+    fn file(&self, repo: &str, file: &str, cx: &App) -> File {
+        let s = self.store.read(cx);
+        let x = s.info(repo).and_then(|v| v["files"].as_array()).into_iter().flatten().find(|x| x["file"] == *file);
+        let t = |k: &str| x.and_then(|x| x[k].as_str()).unwrap_or("").to_string();
+        File { file: file.into(), from: t("from"), status: if x.is_some() { t("status") } else { "modified".into() }, staged: x.is_some_and(|x| x["staged"] == true) }
+    }
+    /// The same for a path from the project's folder, as Files has it: its repository is found first.
+    pub fn show(&mut self, what: Show, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(l) = self.store.read(cx).list.clone() else { self.wanted = Some(what); return };
+        let of = |path: &str| {
+            let root = crate::wins::root_of(&self.project, cx);
+            // (The deepest one that has it; one above the project knows it by its own folder.)
+            l.repos.iter().filter(|r| r.error.is_empty()).filter_map(|r| {
+                if r.above { return Some((0, r.repo.clone(), format!("{root}/{path}").strip_prefix(&format!("{}/", r.dir.trim_end_matches('/')))?.to_string())); }
+                if r.repo.is_empty() { return Some((0, String::new(), path.to_string())); }
+                path.strip_prefix(&format!("{}/", r.repo)).map(|f| (r.repo.len(), r.repo.clone(), f.to_string()))
+            }).max_by_key(|x| x.0).map(|x| (x.1, x.2))
+        };
+        let (repo, what) = match what {
+            Show::History { file } => { let Some((r, file)) = of(&file) else { return self.none_has(&file, cx) }; (r, Show::History { file }) }
+            Show::Blame { file, rev } => { let Some((r, file)) = of(&file) else { return self.none_has(&file, cx) }; (r, Show::Blame { file, rev }) }
+            w => (self.repo.clone(), w),
+        };
+        self.open_tool(&repo, what, window, cx);
+    }
+    fn none_has(&self, file: &str, cx: &mut Context<Self>) { let t = format!("{file} is in no git repository"); cx.defer(move |cx| crate::toast(cx, t, w::Toast::Info)); }
+
     /// One back: false when there is nothing to go back from.
     pub fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.full { self.full = false; self.forms(cx); }
+        if let Some((t, _)) = self.tool.as_ref().filter(|_| !self.from_tool) {
+            if !t.clone().update(cx, |t, cx| t.back(cx)) { self.tool = None; self.focus_list(window, cx); } else { self.focus_tool(window, cx); }
+        }
+        else if self.full { self.full = false; self.forms(cx); }
         else if !self.wide() && self.over_commit { self.over_commit = false; if let Some(c) = self.graph.as_ref().and_then(|g| g.0.read(cx).commit.clone()) { let f = c.read(cx).focus.clone(); window.focus(&f, cx); } }
         else if !self.wide() && self.over { self.over = false; self.side = Side::None; self.changes.update(cx, |c, cx| c.leave(cx)); self.focus_list(window, cx); }
         else { return false; }
@@ -315,6 +396,9 @@ impl Git {
                 Do::Conflicts(r) => self.conflicts(&r, window, cx),
                 Do::OpenFile(f) => { let (p, path) = (self.project.clone(), self.project_path(repo, &f.file, cx)); cx.defer(move |cx| crate::files::open_path(&p, &path, cx)) }
                 Do::ShowInFiles(f) => { let path = self.project_path(repo, &f.file, cx); let dir = path.rsplit_once('/').map(|p| p.0.to_string()).unwrap_or_default(); cx.defer(move |cx| show_in_files(dir, cx)) }
+                Do::Compare { from, to } => self.open_tool(repo, Show::Compare { from, to }, window, cx),
+                Do::History(file) => self.open_tool(repo, Show::History { file }, window, cx),
+                Do::Blame(file) => self.open_tool(repo, Show::Blame { file, rev: String::new() }, window, cx),
                 d => self.act(repo, d, Default::default(), window, cx),
             },
             Says::Changes => self.set_mode(Mode::Changes, window, cx),
@@ -392,9 +476,10 @@ impl Git {
             "older": s.older(), "error": s.error.as_ref().map(|e| e.error.clone()), "head": r.map(|r| json!({ "branch": r.head.branch, "detached": r.head.detached, "short": r.head.short, "ahead": r.ahead, "behind": r.behind, "files": r.counts.files, "stashes": r.stashes })),
             "repos": s.list.iter().flat_map(|l| &l.repos).map(|r| r.repo.clone()).collect::<Vec<_>>(),
             "list": self.changes.read(cx).props(cx), "bands": self.bands.read(cx).props(cx), "graph": self.graph.as_ref().map(|g| g.0.read(cx).props(cx)),
-            "diff": match &self.side { Side::Diff(d, _) => d.read(cx).props(cx), _ => Value::Null }, "conflict": match &self.side { Side::Conflict(c, _) => c.read(cx).props(), _ => Value::Null }, "commitDiff": self.of_commit.as_ref().map(|d| d.0.read(cx).props(cx)) })
+            "diff": match &self.side { Side::Diff(d, _) => d.read(cx).props(cx), _ => Value::Null }, "conflict": match &self.side { Side::Conflict(c, _) => c.read(cx).props(), _ => Value::Null }, "tool": self.tool.as_ref().map(|t| t.0.read(cx).props(cx)), "fromTool": self.from_tool, "commitDiff": self.of_commit.as_ref().map(|d| d.0.read(cx).props(cx)) })
     }
     pub fn diff(&self) -> Option<Entity<DiffPane>> { match &self.side { Side::Diff(d, _) => Some(d.clone()), _ => None } }
+    pub fn tool(&self) -> Option<Entity<ToolView>> { self.tool.as_ref().map(|t| t.0.clone()) }
     pub fn conflict(&self) -> Option<Entity<ConflictPane>> { match &self.side { Side::Conflict(c, _) => Some(c.clone()), _ => None } }
 
     // ── What is drawn ──
@@ -461,14 +546,16 @@ impl Render for Git {
         let bands = AnyView::from(self.bands.clone());
         let fill = |e: AnyElement| div().flex_1().min_h_0().w_full().flex().child(e);
         let layer = branches::layer(cx);
+        let tool = self.tool.as_ref().filter(|_| !self.from_tool).map(|t| AnyView::from(t.0.clone()).cached(full()).into_any_element());
         if !wide {
+            if let Some(t) = tool { return root.child(bands).child(fill(t)).child(layer); }
             let over = if self.mode == Mode::Changes { if self.over { self.side.view() } else { None } } else if self.over_commit { self.of_commit.as_ref().map(|d| AnyView::from(d.0.clone())) } else { None };
             if let Some(d) = over { return root.child(bands).child(fill(d.cached(full()).into_any_element())).child(layer); }
             // (A commit has its own bar with a way back.)
             if let Some((g, _)) = self.graph.as_ref().filter(|g| self.mode == Mode::Graph && g.0.read(cx).commit.is_some()) { return root.child(bands).child(fill(AnyView::from(g.clone()).cached(full()).into_any_element())).child(layer); }
         }
         let root = root.child(self.bar(wide, cx)).when(!wide, |d| d.child(self.views(cx))).children(self.notes(cx)).child(bands);
-        let main = match (&self.graph, self.mode) {
+        let main = if let Some(t) = tool { fill(t) } else { match (&self.graph, self.mode) {
             (Some((g, _)), Mode::Graph) => fill(AnyView::from(g.clone()).cached(full()).into_any_element()),
             _ if !wide => fill(AnyView::from(self.changes.clone()).cached(full()).into_any_element()),
             _ if self.full => fill(self.right(cx)),
@@ -480,7 +567,7 @@ impl Render for Git {
                 let me = cx.weak_entity();
                 fill(w::split_pane("git-split", width, move |_, _| AnyView::from(c).cached(StyleRefinement::default().size_full()), move |_, _| r, move |x, _, cx| { keep::set_list(many, x, cx); let _ = me.update(cx, |_, cx| cx.notify()); }).first(first).min(S::LIST_MIN).name("Resize the changes").into_any_element())
             }
-        };
+        } };
         root.child(main).child(layer)
     }
 }

@@ -71,6 +71,21 @@ pub fn plus(add: u32, del: u32) -> Div {
     div().flex().flex_none().gap(S::GAP).text_size(T::TX_META).font_family(T::MONO_DS).when(add > 0, |d| d.child(div().text_color(T::ok()).child(format!("+{add}")))).when(del > 0, |d| d.child(div().text_color(T::bad()).child(format!("\u{2212}{del}"))))
 }
 
+/// The bar of what is chosen, at the start of its row (`.is-sel::after`).
+pub fn sel_bar() -> Div { div().absolute().left_0().top(S::SEL_INSET).bottom(S::SEL_INSET).w(S::SEL_W).rounded(px(1.)).bg(T::accent()) }
+/// The row the keys are on.
+pub fn ring() -> Div { div().absolute().inset_0().rounded(T::R_CTL).border_2().border_color(T::accent()) }
+/// A changed file of a commit, or of a comparison.
+pub fn file_row(id: impl Into<ElementId>, f: &Changed, sel: bool, keys: bool) -> Stateful<Div> {
+    let (l, ink, _) = letter(&f.status);
+    div().id(id).relative().h(S::FILE).flex().items_center().gap(T::S_2).px(T::S_2).rounded(T::R_CTL).text_size(T::TX).text_color(T::t1()).cursor_pointer()
+        .when(sel, |d| d.bg(T::bg2()).child(sel_bar())).hover(|d| d.bg(T::bg2())).when(keys, |d| d.child(ring()))
+        .child(div().flex_none().w(S::BRANCH_IC_W).flex().justify_center().text_size(T::TX_META).font_weight(T::W_500).font_family(T::MONO_DS).text_color(ink).child(l))
+        .child(div().min_w_0().truncate().child(parts(&f.file).0.to_string()))
+        .child(div().flex_1().min_w_0().truncate().text_size(T::TX_META).text_color(T::t3()).child(place(f)))
+        .child(plus(f.add, f.del))
+}
+
 impl CommitView {
     pub fn new(store: Entity<GitStore>, repo: &str, open: Open, head: bool, cx: &mut Context<Self>) -> Self {
         let _sub = cx.subscribe(&store, |v: &mut CommitView, _, n: &News, cx| if n.repo == v.repo && matches!(n.kind, Kind::Ops | Kind::Refs) || n.kind == Kind::Repos { cx.notify() });
@@ -219,17 +234,9 @@ impl CommitView {
     }
 
     fn row(&self, i: usize, f: &Changed, ring: bool, cx: &mut Context<Self>) -> AnyElement {
-        let (l, ink, says) = letter(&f.status);
         let sel = self.file == Some(i);
-        let el = div().id(("git-commit-file", i)).relative().h(S::FILE).flex().items_center().gap(T::S_2).px(T::S_2).rounded(T::R_CTL).text_size(T::TX).text_color(T::t1()).cursor_pointer()
-            .when(sel, |d| d.bg(T::bg2()).child(div().absolute().left_0().top(S::SEL_INSET).bottom(S::SEL_INSET).w(S::SEL_W).rounded(px(1.)).bg(T::accent()))).hover(|d| d.bg(T::bg2()))
-            .when(sel && ring, |d| d.child(div().absolute().inset_0().rounded(T::R_CTL).border_2().border_color(T::accent())))
-            .child(div().flex_none().w(S::BRANCH_IC_W).flex().justify_center().text_size(T::TX_META).font_weight(T::W_500).font_family(T::MONO_DS).text_color(ink).child(l))
-            .child(div().min_w_0().truncate().child(parts(&f.file).0.to_string()))
-            .child(div().flex_1().min_w_0().truncate().text_size(T::TX_META).text_color(T::t3()).child(place(f)))
-            .child(plus(f.add, f.del))
-            .on_click(cx.listener(move |v, _, window, cx| { window.focus(&v.focus, cx); v.pick(i, cx) }));
-        div().w_full().px(T::S_2).child(w::tip(el, format!("{}. {says}", f.file))).into_any_element()
+        let el = file_row(("git-commit-file", i), f, sel, sel && ring).on_click(cx.listener(move |v, _, window, cx| { window.focus(&v.focus, cx); v.pick(i, cx) }));
+        div().w_full().px(T::S_2).child(w::tip(el, format!("{}. {}", f.file, letter(&f.status).2))).into_any_element()
     }
 
     fn item(&self, i: usize, ring: bool, cx: &mut Context<Self>) -> AnyElement {

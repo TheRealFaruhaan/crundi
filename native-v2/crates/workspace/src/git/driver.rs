@@ -56,6 +56,15 @@ pub fn act(op: &str, a: &[String], window: &mut Window, cx: &mut App) -> Option<
                 _ => {}
             });
         }
+        // compare <from> <to>, history <file>, blame <file> <rev>; then press <row>, menu <row>, view, swap, side, back.
+        "tool" => {
+            use super::tool::Show;
+            let what = match s(0).as_str() { "compare" => Some(Show::Compare { from: s(1), to: s(2) }), "history" => Some(Show::History { file: s(1) }), "blame" => Some(Show::Blame { file: s(1), rev: s(2) }), _ => None };
+            if let Some(w) = what { g.update(cx, |g, cx| g.open_tool(&repo, w, window, cx)); return ok; }
+            let Some(t) = g.read(cx).tool() else { return Some(json!({ "error": "no such screen on show" })) };
+            let n = s(1).parse().unwrap_or(0);
+            t.update(cx, |t, cx| match s(0).as_str() { "press" => t.press(n, window, cx), "menu" => t.menu(n, crundi_widgets::Placement::At(window.viewport_size().center()), true, cx), "view" => t.view(s(1) == "blame", cx), "swap" => t.swap(cx), "side" => t.set_behind(s(1) == "behind", cx), "end" => t.pick_end(s(1) != "to", true, cx), "more" => t.more(cx), _ => {} });
+        }
         "band" => { let b = g.read(cx).bands.clone(); b.update(cx, |b, cx| b.press(&s(0), cx)) }
         _ => return Some(json!({ "error": format!("no git-{op}") })),
     }

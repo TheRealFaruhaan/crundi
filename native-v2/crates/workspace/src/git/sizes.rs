@@ -133,3 +133,12 @@ pub const MARK_TINT: f32 = 0.14;
 /// `.gt-ask`, and the least width of a tile in it (`.gt-ask__o`).
 pub const ASK: Pixels = px(640.);
 pub const TILE_MIN: Pixels = px(240.);
+
+// ── Comparison, history, blame (`.gt-cl__r`, `.gt-cmp`, `.gt-l--bl`, `.gt-bl`) ──
+pub const PAST: Pixels = px(44.);
+pub const PAST_NARROW: Pixels = px(56.);
+pub const END_W: Pixels = px(220.);
+pub const END_H: Pixels = px(28.);
+pub const BLAME_W: Pixels = px(420.);
+pub const BLAME_W_NARROW: Pixels = px(104.);
+pub const BLAME_WHO: Pixels = px(96.);
