@@ -1,293 +1,299 @@
-//! One container's detail.
+//! A container's page over its list: where one is, its state, what can be
+//! done; Overview, Logs, Stats, Shell and Inspect. Esc or the way back
+//! returns to the list where it was.
 
-use super::*;
+use super::{containers, fmt::{self}, forwards, kit::{self, arr, enc, s as ss, t}, logs, overview, seg, shell, sizes, stats, store::{self, Docker, V}};
+use crundi_theme::{Ico, IconName, T};
+use crundi_widgets as w;
+use gpui::*;
+use serde_json::Value;
 
-pub(super) fn open_detail(id: &str, cx: &mut App) {
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Tab { #[default] Overview, Logs, Stats, Shell, Inspect }
+impl Tab {
+    pub const ALL: [Tab; 5] = [Tab::Overview, Tab::Logs, Tab::Stats, Tab::Shell, Tab::Inspect];
+    pub fn key(self) -> &'static str { ["overview", "logs", "stats", "shell", "inspect"][self as usize] }
+    fn label(self) -> &'static str { ["Overview", "Logs", "Stats", "Shell", "Inspect"][self as usize] }
+    pub fn of(key: &str) -> Option<Tab> { Tab::ALL.into_iter().find(|t| t.key() == key) }
+}
+
+/// The container whose page is open.
+pub struct Open {
+    pub id: String,
+    /// It as a list says it, and all of it (`overview`, `inspect`).
+    pub c: Option<Value>,
+    pub data: Option<Value>,
+    pub err: Option<w::LoadError>,
+    pub tab: Tab,
+    pub log: Entity<w::LogPane>,
+    /// The last line of each stream, not ended yet.
+    pub part: [String; 2],
+    pub log_ref: Option<String>,
+    pub log_started: bool,
+    /// What the shell's bar says of one that ended.
+    pub shell_said: Option<String>,
+    pub inspect: Entity<w::LogView>,
+    pub labels_open: bool,
+    /// Reads counted: a late answer is not laid over a later one.
+    n: u64,
+}
+
+/// The most lines of Inspect: all of them.
+const INSPECT_MAX: usize = 100_000;
+
+fn name_of(o: &Open) -> String { o.c.as_ref().map(|c| ss(c, "name")).unwrap_or_else(|| o.id.clone()) }
+pub fn running(c: &Value) -> bool { t(c, "running") || ss(c, "state") == "running" }
+
+pub fn current(cx: &mut App) -> Option<Entity<Open>> { store::read(cx, |s| s.open.clone()) }
+/// The container on the open page.
+pub fn container(cx: &mut App) -> Option<Value> { current(cx).and_then(|o| o.read(cx).c.clone()) }
+/// Is it still the open one?
+pub fn here(o: &Entity<Open>, cx: &mut App) -> bool { current(cx).is_some_and(|x| x == *o) }
+/// Change it, and tell its page.
+pub fn upd<R>(o: &Entity<Open>, cx: &mut App, f: impl FnOnce(&mut Open) -> R) -> R { o.update(cx, |o, cx| { let r = f(o); cx.notify(); r }) }
+
+pub fn open(id: &str, window: &mut Window, cx: &mut App) {
     if id.is_empty() { return; }
-    close_detail(cx);
-    upd(cx, |s| { s.form = None; s.labels_open = false; s.detail = Some(Detail { id: id.into(), tab: "overview".into(), ..Default::default() }); });
-    let want = id.to_string();
-    get(cx, format!("/api/docker/containers/detail?id={}", kit::enc(id)), move |r, cx| {
-        if !rd(cx, |s| s.detail.as_ref().is_some_and(|d| d.id == want && !d.loaded)) { return; }
-        upd(cx, |s| {
-            let dt = s.detail.as_mut().unwrap();
-            match r {
-                Err(e) => dt.error = eo(&e, "Could not open it"),
-                Ok(d) => { dt.id = ss(&d["container"], "id"); dt.data = d; dt.loaded = true; }
+    let first = current(cx).is_none();
+    let back = if first { window.focused(cx) } else { store::read(cx, |s| s.back_to.clone()) };
+    leave(cx);
+    let c = store::from(V::Containers, cx, |h| h.all().find(|c| ss(c, "id") == id || ss(c, "name") == id).cloned());
+    let o = cx.new(|cx| Open {
+        id: id.into(), c, data: None, err: None, tab: Tab::Overview, part: Default::default(), log_ref: None, log_started: false, shell_said: None, labels_open: false, n: 0,
+        log: cx.new(|cx| w::LogPane::new("Log", true, true, window, cx)), inspect: cx.new(|cx| w::LogView::new("Inspect", cx).max(INSPECT_MAX)),
+    });
+    let hub = store::ent(cx);
+    let page = cx.new(|cx| Page::new(hub, o.clone(), window, cx));
+    store::upd(cx, |s| { s.open = Some(o.clone()); s.page = Some(page.into()); s.back_to = back; });
+    fetch(o, cx);
+}
+
+/// All of it, read.
+fn fetch(o: Entity<Open>, cx: &mut App) {
+    let id = o.read(cx).id.clone();
+    let n = upd(&o, cx, |o| { o.err = None; o.n += 1; o.n });
+    kit::go(cx, move |api| kit::meant(api.get(&format!("/api/docker/containers/detail?id={}", enc(&id)))), move |r, cx| {
+        if !here(&o, cx) || o.read(cx).n != n { return; }
+        match r {
+            Err(e) => upd(&o, cx, |o| o.err = Some(if kit::missing(&e) { w::LoadError::Missing } else { w::LoadError::Said(kit::why(&e).into()) })),
+            Ok(d) => {
+                lay(&o, d, cx);
+                let tab = o.read(cx).tab;
+                select(tab, cx);
+                store::load_forwards(cx);
             }
-        });
-        if rd(cx, |s| s.detail.as_ref().is_some_and(|d| d.loaded)) {
-            let tab = rd(cx, |s| s.detail.as_ref().map(|d| d.tab.clone()).unwrap_or_default());
-            select_tab(&tab, cx);
-            load_forwards(false, cx);
         }
-        schedule(cx);
     });
 }
 
-pub(super) fn close_detail(cx: &mut App) {
-    if rd(cx, |s| s.detail.is_none()) { return; }
-    stop_logs(cx);
-    close_shell(cx);
-    upd(cx, |s| { s.stats_timer = None; s.detail = None; });
+/// An answer that says the same draws nothing.
+fn lay(o: &Entity<Open>, d: Value, cx: &mut App) {
+    if o.read(cx).data.as_ref() == Some(&d) { return; }
+    let c = d["container"].clone();
+    let json = serde_json::to_string_pretty(&d["inspect"]).unwrap_or_default();
+    let view = upd(o, cx, |o| { if !ss(&c, "id").is_empty() { o.id = ss(&c, "id"); } o.c = Some(c); o.data = Some(d); o.inspect.clone() });
+    view.update(cx, |v, cx| {
+        // It is read from its start.
+        if v.buf().is_empty() { v.set_follow(false, cx); }
+        v.set(&json, cx);
+    });
 }
 
-pub(super) fn back(window: &mut Window, cx: &mut App) {
-    let v = rd(cx, |s| s.view.clone());
-    set_view(&v, window, cx);
+/// What runs for the page ends with it.
+fn leave(cx: &mut App) {
+    logs::rest(cx);
+    shell::close(cx);
+    if store::read(cx, |s| s.open.is_some()) { store::upd(cx, |s| { s.open = None; s.page = None; }); }
 }
 
-pub(super) fn select_tab(tab: &str, cx: &mut App) {
-    let Some(log_ref) = upd(cx, |s| s.detail.as_mut().map(|d| { d.tab = tab.to_string(); d.log_ref.is_some() })) else { return };
-    let shell_ref = shell_open(cx);
-    if tab == "logs" && !log_ref { follow_logs(cx); }
-    if tab == "stats" { start_stats(cx); } else { upd(cx, |s| s.stats_timer = None); }
-    if tab == "shell" && !shell_ref { open_shell(cx); }
+/// The page goes, and the keys go back to the row it came from.
+pub fn close(cx: &mut App) {
+    let Some(o) = current(cx) else { return };
+    let id = o.read(cx).id.clone();
+    leave(cx);
+    let v = store::read(cx, |s| s.view);
+    let row = if v == V::Containers { store::from(v, cx, |h| h.keys.get(&id).cloned()) } else { None };
+    let last = store::quiet(cx, |s| s.back_to.take());
+    if let Some(k) = row.or(last) { cx.defer(move |cx| kit::with_window(cx, |window, cx| k.focus(window, cx))); }
+}
+/// Back to the list, read again.
+pub fn back(cx: &mut App) { if current(cx).is_some() { close(cx); store::reload(cx); } }
+
+pub fn select(tab: Tab, cx: &mut App) {
+    let Some(o) = current(cx) else { return };
+    if o.read(cx).tab != tab { upd(&o, cx, |o| o.tab = tab); }
+    if o.read(cx).data.is_none() { return; }
+    match tab {
+        Tab::Logs if !o.read(cx).log_started => logs::follow(cx),
+        Tab::Shell if !shell::is_open(cx) && o.read(cx).shell_said.is_none() => shell::open(cx),
+        _ => {}
+    }
 }
 
-pub(super) fn refresh_head(force: bool, cx: &mut App) { refresh_head_then(force, cx, |_| {}); }
-pub(super) fn refresh_head_then(force: bool, cx: &mut App, then: impl FnOnce(&mut App) + 'static) {
-    if !rd(cx, |s| s.detail.as_ref().is_some_and(|d| d.loaded && (force || d.prompt.is_empty()))) { return; }
-    let id = rd(cx, |s| s.detail.as_ref().unwrap().id.clone());
-    get(cx, "/api/docker/containers".into(), move |r, cx| {
+/// The tab shows again with this page open.
+pub fn seen(cx: &mut App) {
+    let Some(o) = current(cx) else { return };
+    if o.read(cx).data.is_none() { return fetch(o, cx); }
+    let tab = o.read(cx).tab;
+    select(tab, cx);
+    refresh(false, None, cx);
+}
+
+/// Something was done to a container: its page is read again, or the list.
+pub fn changed(id: &str, verb: &'static str, cx: &mut App) {
+    if current(cx).is_some_and(|o| o.read(cx).id == id) { refresh(true, Some(verb), cx) } else { store::reload(cx) }
+}
+
+/// Its state, read again. Overview and Inspect follow when it moved, or when
+/// something was done to it (`force`), so they do not say "running" with the
+/// old start time after a Stop.
+pub fn refresh(force: bool, then: Option<&'static str>, cx: &mut App) { ask(force, then, None, cx) }
+fn ask(force: bool, then: Option<&'static str>, one: Option<w::Asked>, cx: &mut App) {
+    let Some(o) = current(cx) else { return };
+    if o.read(cx).data.is_none() || crundi_shell::api(cx).is_none() { return; }
+    let n = o.update(cx, |o, _| { o.n += 1; o.n });
+    kit::go(cx, |api| kit::meant(api.get("/api/docker/containers")), move |r, cx| {
+        drop(one);
         let Ok(d) = r else { return };
-        if rd(cx, |s| !s.detail.as_ref().is_some_and(|x| x.id == id)) { return; }
-        let c = arr(&d, "containers").into_iter().find(|x| ss(x, "id") == id || ss(x, "fullId") == id).cloned();
-        let Some(c) = c else {
-            let name = rd(cx, |s| ss(&s.detail.as_ref().unwrap().data["container"], "name"));
-            kit::info(cx, &format!("{} is gone", if name.is_empty() { "The container".into() } else { name }));
-            kit::with_window(cx, |window, cx| set_view("containers", window, cx));
-            return;
+        if !here(&o, cx) || o.read(cx).n != n { return; }
+        let id = o.read(cx).id.clone();
+        let Some(c) = arr(&d, "containers").into_iter().find(|c| ss(c, "id") == id).cloned() else {
+            let name = o.read(cx).c.as_ref().map(|c| ss(c, "name")).unwrap_or("The container".into());
+            kit::info(cx, &format!("{name} is gone"));
+            return back(cx);
         };
-        let now = running(&c);
-        let (was, tab) = upd(cx, |s| {
-            let dt = s.detail.as_mut().unwrap();
-            let was = running(&dt.data["container"]);
-            dt.data["container"] = c;
-            (was, dt.tab.clone())
-        });
-        if !was && now && tab == "shell" && !shell_open(cx) { open_shell(cx); }
-        then(cx);
+        let was = o.read(cx).c.clone().unwrap_or_default();
+        let state = |c: &Value| (ss(c, "state"), t(c, "running"), ss(c, "health"));
+        let (moved, came, live) = (state(&was) != state(&c), running(&c) != running(&was), running(&c));
+        if was != c { upd(&o, cx, |o| o.c = Some(c)); }
+        if came && live && o.read(cx).tab == Tab::Shell && !shell::is_open(cx) { shell::open(cx); }
+        if moved || force { reread(o.clone(), cx); }
+        // What it said and what ran in it ended with it: both begin again.
+        if matches!(then, Some("start" | "restart" | "unpause")) && o.read(cx).log_started { logs::follow(cx); }
+        if matches!(then, Some("start" | "restart")) && o.read(cx).tab == Tab::Shell { shell::open(cx); }
+    });
+}
+fn reread(o: Entity<Open>, cx: &mut App) {
+    let (id, n) = (o.read(cx).id.clone(), o.read(cx).n);
+    kit::go(cx, move |api| kit::meant(api.get(&format!("/api/docker/containers/detail?id={}", enc(&id)))), move |r, cx| {
+        if let Ok(d) = r && here(&o, cx) && o.read(cx).n == n && d.get("container").is_some_and(|c| !c.is_null()) { lay(&o, d, cx); }
     });
 }
 
-pub(super) fn open_prompt(kind: &str, window: &mut Window, cx: &mut App) {
-    let (name, input) = upd(cx, |s| {
-        let name = match s.detail.as_mut() { Some(d) => { d.prompt = kind.to_string(); ss(&d.data["container"], "name") } None => String::new() };
-        if kind == "remove" { s.rmvol = false; s.rmforce = true; }
-        (name, s.inputs.as_ref().map(|i| i.newname.clone()))
-    });
-    if kind == "rename" {
-        kit::set_value(&input, &name, window, cx);
-        if let Some(i) = input { i.update(cx, |s, cx| { s.focus(window, cx); s.select_all(window, cx); }); }
+// ─── The page ───
+
+pub struct Page { hub: Entity<Docker>, open: Entity<Open>, keys: [FocusHandle; 5], focus: FocusHandle, inside: Option<FocusHandle>, scroll: ScrollHandle, stats: Entity<stats::Stats>, watch: w::Watch, _subs: Vec<Subscription> }
+
+impl Page {
+    fn new(hub: Entity<Docker>, open: Entity<Open>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let f = hub.read(cx).at(V::Forwards).clone();
+        // It took its list's place, and the keys with it.
+        let focus = cx.focus_handle();
+        let to = focus.clone();
+        window.defer(cx, move |window, cx| to.focus(window, cx));
+        let subs = vec![cx.observe_in(&open, window, |_, _, window, cx| { cx.notify(); hold(window, cx); }), cx.observe(&hub, |_, _, cx| cx.notify()), cx.observe(&f, |_, _, cx| cx.notify())];
+        let id = open.read(cx).c.as_ref().map(|c| ss(c, "id")).unwrap_or_else(|| open.read(cx).id.clone());
+        let numbers = stats::of(&id, &hub, cx);
+        let stats = cx.new(|cx| stats::Stats::new(numbers, hub.clone(), window, cx));
+        Page { keys: std::array::from_fn(|_| cx.focus_handle()), focus, inside: None, scroll: ScrollHandle::new(), stats, watch: w::watch(V::Stacks.every().unwrap_or_default(), window, cx, |one, cx| ask(false, None, Some(one), cx)), hub, open, _subs: subs }
+    }
+
+    fn bar(&self, o: &Open, step: f32, window: &mut Window, cx: &mut App) -> Div {
+        let list = self.hub.read(cx).view.label();
+        let wide = step >= sizes::COLS_FROM;
+        let mut bar = w::page_bar().gap(T::S_2).child(div().flex().flex_shrink(1.).min_w_0().child(w::crumbs("docker-here", None, vec![w::crumb(list, |_, cx| back(cx)).tip("Back to the list"), w::crumb_here(name_of(o))])));
+        let Some(c) = o.c.as_ref() else { return bar };
+        if wide {
+            let words = ss(c, "status");
+            bar = bar.child(div().flex().flex_shrink(1.).items_center().gap(sizes::STATE_GAP).min_w_0().text_size(T::TX_META).line_height(relative(1.5)).text_color(T::t2())
+                .child(w::status_dot(fmt::dot_of(c), false)).child(w::find::mark(words.clone())).child(div().min_w_0().truncate().child(words)));
+        }
+        let id = o.id.clone();
+        let acts = shown(c, wide);
+        let btns: Vec<AnyElement> = containers::verbs(c).into_iter().filter(|v| acts.contains(&v.0)).map(|(verb, label, icon)| {
+            let id = id.clone();
+            let kind = if matches!(verb, "start" | "unpause") { w::Kind::Primary } else { w::Kind::Default };
+            w::small_button(ElementId::Name(format!("docker-do-{verb}").into()), label, Some(icon), kind).flex_none().on_click(move |_, window, cx| containers::do_it(&id, verb, window, cx)).into_any_element()
+        }).collect();
+        let more = seg::more("docker-page-more", page_menu, |what, window, cx| page_pick(&what, window, cx), window, cx);
+        bar.child(w::bar_space()).children(btns).child(more)
     }
 }
 
-pub(super) fn rename_do(cx: &mut App) {
-    let input = rd(cx, |s| s.inputs.as_ref().map(|i| i.newname.clone()));
-    let name = kit::value(&input, cx).trim().to_string();
-    let Some(id) = rd(cx, |s| s.detail.as_ref().map(|d| d.id.clone())) else { return };
-    post(cx, "/api/docker/containers/rename", json!({ "id": id, "name": name }), |r, cx| match r {
-        Err(e) => kit::err(cx, &eo(&e, "Could not rename it")),
-        Ok(d) => {
-            kit::ok(cx, &format!("Renamed to {}", ss(&d, "name")));
-            upd(cx, |s| if let Some(d) = s.detail.as_mut() { d.prompt.clear(); });
-            refresh_head(true, cx);
-        }
+/// Stop becomes Start: the page keeps the keys when the button that had them went.
+pub fn hold(window: &mut Window, cx: &mut App) {
+    let Some(p) = store::read(cx, |s| s.page.clone()).and_then(|p| p.downcast::<Page>().ok()) else { return };
+    window.on_next_frame(move |window, cx| {
+        let p = p.read(cx);
+        if p.inside.is_some() && window.focused(cx) == p.inside && !p.focus.contains_focused(window, cx) { let to = p.focus.clone(); to.focus(window, cx); }
     });
 }
 
-pub(super) fn remove_do(cx: &mut App) {
-    let Some((id, live, vol, force)) = rd(cx, |s| s.detail.as_ref().map(|d| { let c = &d.data["container"]; (d.id.clone(), running(c) || ss(c, "state") == "paused", s.rmvol, s.rmforce) })) else { return };
-    post(cx, "/api/docker/containers/remove", json!({ "id": id, "volumes": vol, "force": live && force }), |r, cx| match r {
-        Err(e) => kit::err(cx, &eo(&e, "Could not remove it")),
-        Ok(d) => { kit::ok(cx, &format!("Removed {}", ss(&d, "name"))); kit::with_window(cx, |window, cx| set_view("containers", window, cx)); }
-    });
+/// The verbs that stand in the bar; the others are behind its "…".
+fn shown(c: &Value, wide: bool) -> &'static [&'static str] {
+    match (ss(c, "state").as_str(), wide) { ("running", true) => &["stop", "restart", "pause"], ("running", _) => &["stop"], ("paused", true) => &["unpause", "stop"], ("paused", _) => &["unpause"], _ => &["start"] }
+}
+pub fn page_menu(cx: &mut App) -> Vec<w::MenuRow> {
+    let Some(c) = container(cx) else { return vec![] };
+    let wide = store::read(cx, |s| s.wide(sizes::COLS_FROM));
+    let mut out = containers::verb_rows(&c, shown(&c, wide));
+    let own = vec![w::MenuRow::item("refresh", "Refresh").icon(IconName::RefreshCw), containers::rename_row()];
+    out.extend(if out.is_empty() { own } else { containers::apart(own) });
+    out.extend(containers::apart(containers::end_rows(&c)));
+    out
+}
+pub fn page_pick(what: &str, window: &mut Window, cx: &mut App) {
+    if what == "refresh" { return refresh(false, None, cx); }
+    if let Some(o) = current(cx) { let id = o.read(cx).id.clone(); containers::do_it(&id, what, window, cx); }
 }
 
-pub(super) struct Act { pub(super) verb: &'static str, pub(super) label: &'static str, pub(super) arm: String, pub(super) kind: &'static str }
-pub(super) struct Port { pub(super) port: String, pub(super) k: String, pub(super) v: String, pub(super) fwds: Vec<Chip>, pub(super) btn: &'static str }
-pub(super) fn detail_acts(c: &Value) -> Vec<Act> {
-    let a = |verb, label, arm: String, kind| Act { verb, label, arm, kind };
-    let name = ss(c, "name");
-    match ss(c, "state").as_str() {
-        "running" => vec![a("stop", "Stop", format!("Stop {name}?"), "danger"), a("restart", "Restart", String::new(), ""), a("pause", "Pause", String::new(), ""), a("kill", "Kill", "Kill it now?".into(), "danger")],
-        "paused" => vec![a("unpause", "Resume", String::new(), ""), a("stop", "Stop", format!("Stop {name}?"), "danger")],
-        _ => vec![a("start", "Start", String::new(), "primary")],
+impl Render for Page {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crundi_core::driver::rendered("docker-page");
+        if self.focus.contains_focused(window, cx) { self.inside = window.focused(cx); }
+        let open = self.open.clone();
+        let step = self.hub.read(cx).step;
+        open.update(cx, |o, cx| {
+            let bar = self.bar(o, step, window, cx);
+            let full = step < sizes::STEPS[0];
+            let tabs = div().flex().flex_none().min_w_0().px(if full { T::S_3 } else { T::S_4 }).py(T::S_2).border_b_1().border_color(T::line())
+                .child(seg::seg("docker-tabs", "Container", Tab::ALL.into_iter().map(|t| (t.label(), String::new())).collect(), o.tab as usize, full, &self.keys, |i, _, cx| select(Tab::ALL[i], cx), window));
+            let body = self.body(o, step, window, cx);
+            div().id("docker-page").track_focus(&self.focus).relative().size_full().child(self.watch.mark())
+                // Esc, once nothing inside took it (the shell does, and a filter with words).
+                .on_key_down(|e: &KeyDownEvent, _, cx| if e.keystroke.key == "escape" && !e.keystroke.modifiers.modified() { cx.stop_propagation(); back(cx); })
+                .child(w::view_page("docker-container").bar(div().flex().flex_col().flex_none().w_full().child(bar).child(tabs)).body(div().flex().flex_col().flex_1().min_w_0().min_h_0().child(body)))
+        })
     }
 }
 
-/// The overview's sections: state, runs, networks, mounts, environment (with hidden), labels.
-pub(super) fn overview_rows(o: &Value) -> [Vec<(String, String, bool)>; 6] {
-    let rows = |r: Vec<(&str, String)>| r.into_iter().filter(|(_, v)| !v.is_empty()).map(|(k, v)| (k.to_string(), v, false)).collect::<Vec<_>>();
-    let state = ss(o, "state");
-    let live = state == "running" || state == "paused";
-    let health = ss(o, "health");
-    let (project, service) = (ss(o, "project"), ss(o, "service"));
-    let rp = ss(o, "restartPolicy");
-    let st = rows(vec![
-        ("Status", format!("{state}{}", if health.is_empty() { String::new() } else { format!(" ({health})") })),
-        ("Started", if live { fmt::when(o.get("startedAt").unwrap_or(&Value::Null)) } else { String::new() }),
-        ("Finished", if !live { fmt::when(o.get("finishedAt").unwrap_or(&Value::Null)) } else { String::new() }),
-        ("Exit code", if state == "exited" { format!("{}{}", ss(o, "exitCode"), if t(o, "oomKilled") { " (out of memory)" } else { "" }) } else { String::new() }),
-        ("Error", ss(o, "error")),
-        ("Restarts", ss(o, "restartCount")),
-        ("Restart policy", if rp.is_empty() { "no".into() } else { rp }),
-        ("Created", fmt::when(o.get("created").unwrap_or(&Value::Null))),
-    ]);
-    let runs = rows(vec![
-        ("Image", ss(o, "image")),
-        ("Image id", ss(o, "imageId").replace("sha256:", "").chars().take(12).collect()),
-        ("Entrypoint", ss(o, "entrypoint")), ("Command", ss(o, "cmd")), ("Working dir", ss(o, "workingDir")),
-        ("User", ss(o, "user")), ("Hostname", ss(o, "hostname")),
-        ("Compose", if project.is_empty() { String::new() } else { format!("{project}{}", if service.is_empty() { String::new() } else { format!(" / {service}") }) }),
-        ("Id", ss(o, "id")),
-    ]);
-    let nets = arr(o, "networks").iter().map(|n| { let ip = ss(n, "ip"); let gw = ss(n, "gateway"); (ss(n, "name"), format!("{}{}", if ip.is_empty() { "no address".into() } else { ip }, if gw.is_empty() { String::new() } else { format!("  via {gw}") }), false) }).collect();
-    let mounts = arr(o, "mounts").iter().map(|m| {
-        let name = ss(m, "name");
-        let what = if ss(m, "type") == "volume" { format!("volume {}", if name.chars().count() > 40 { format!("{}\u{2026}", name.chars().take(12).collect::<String>()) } else { name }) } else { ss(m, "source") };
-        (ss(m, "destination"), format!("{what}{}", if t(m, "rw") { "" } else { "  (read-only)" }), false)
-    }).collect();
-    let env = arr(o, "env").iter().map(|e| { let hid = t(e, "hidden"); (ss(e, "key"), if hid { "hidden".into() } else { ss(e, "value") }, hid) }).collect();
-    let mut labels: Vec<(String, String, bool)> = o.get("labels").and_then(|l| l.as_object()).map(|m| m.iter().map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").to_string(), false)).collect()).unwrap_or_default();
-    labels.sort();
-    [st, runs, nets, mounts, env, labels]
-}
-
-pub(super) fn ports(ov: &Value, fwd_list: Option<&Vec<Value>>) -> Vec<Port> {
-    arr(ov, "ports").iter().map(|pt| {
-        let public = ss(pt, "public");
-        let has = !public.is_empty() && public != "0";
-        let ip = ss(pt, "ip");
-        let fwds: Vec<Chip> = if has { fwd_list.map(|l| l.iter().filter(|f| ss(f, "port") == public).map(fwd_chip).collect()).unwrap_or_default() } else { vec![] };
-        Port {
-            port: if has { public.clone() } else { "x".into() },
-            k: format!("{}/{}", ss(pt, "private"), ss(pt, "type")),
-            v: if has { format!("{}:{public}", if ip.is_empty() { "0.0.0.0".into() } else { ip }) } else { "not published".into() },
-            btn: if has { if fwds.is_empty() { "Add forward" } else { "Another" } } else { "" },
-            fwds,
-        }
-    }).collect()
-}
-
-pub(super) fn inspect_text(cx: &mut App) -> String {
-    rd(cx, |s| s.detail.as_ref().map(|d| serde_json::to_string_pretty(&d.data["inspect"]).unwrap_or_default()).unwrap_or_default())
-}
-
-impl Docker {
-    pub(super) fn render_overview(&self, d: &Detail) -> Div {
-        let ov = &d.data["overview"];
-        let [st, runs, nets, mounts, env, labels] = overview_rows(ov);
-        let sec = |title: &str, rows: &[(String, String, bool)], none: &'static str| {
-            let s = dk_sec(title).flex_1().min_w_0();
-            if rows.is_empty() && !none.is_empty() { s.child(quiet(none)) } else { s.children(rows.iter().map(|(k, v, h)| dk_kv(k, v, *h))) }
+impl Page {
+    fn body(&self, o: &Open, step: f32, window: &mut Window, cx: &mut App) -> AnyElement {
+        let full = |e: AnyElement| div().flex().flex_col().flex_1().min_w_0().min_h_0().child(e).into_any_element();
+        let Some(d) = &o.data else {
+            let e = match &o.err {
+                None => w::loading("Loading the container").into_any_element(),
+                Some(w::LoadError::Missing) => w::empty_state("This server does not support a container’s page").icon(Ico::Docker).into_any_element(),
+                Some(w::LoadError::Said(e)) => { let o = self.open.clone(); w::failed("docker-page-err", if e.is_empty() { "Could not open it".into() } else { e.clone() }, Some(w::act(move |_, cx| fetch(o.clone(), cx)))).into_any_element() }
+            };
+            return full(div().p(T::S_4).child(e).into_any_element());
         };
-        let mut ports_sec = dk_sec("PORTS").flex_1().min_w_0();
-        let ps = ports(ov, self.fwd_list.as_ref());
-        if ps.is_empty() { ports_sec = ports_sec.child(quiet("No ports.")); }
-        for (i, p) in ps.iter().enumerate() {
-            if i > 0 { ports_sec = ports_sec.child(w::rule()); }
-            let port = p.port.clone();
-            ports_sec = ports_sec.child(div().flex().items_center().gap(T::SP_10)
-                .child(div().flex_none().w(T::SP_48 + T::SP_40).text_size(T::TEXT_12).text_color(T::text_muted()).child(p.k.clone()))
-                .child(div().flex_1().min_w_0().truncate().font_family(T::MONO).text_size(T::TEXT_12).text_color(T::text()).child(p.v.clone()))
-                .children(p.fwds.iter().enumerate().map(|(j, c)| chip_el(("dk-port-fwd", i * 16 + j), c)))
-                .when(!p.btn.is_empty(), |x| x.child(w::button(("dk-port-add", i), p.btn).icon(IconName::Plus).on_click(move |_, window, cx| open_form(&port, window, cx)))));
-            if self.form.as_deref() == Some(p.port.as_str()) { ports_sec = ports_sec.child(self.render_form(false)); }
-        }
-        let has_hidden = env.iter().any(|x| x.2);
-        let mut page = div().flex().flex_col().gap(T::SP_12)
-            .child(div().flex().gap(T::SP_12).child(sec("STATE", &st, "")).child(sec("RUNS", &runs, "")))
-            .child(div().flex().gap(T::SP_12).child(ports_sec).child(sec("NETWORKS", &nets, "Not on any network.")))
-            .child(sec("MOUNTS", &mounts, "No mounts."))
-            .child(sec("ENVIRONMENT", &env, "None.").when(has_hidden, |x| x.child(quiet("Values that look like secrets are hidden here. Inspect shows everything."))));
-        if !labels.is_empty() {
-            let open = self.labels_open;
-            page = page.child(dk_sec("")
-                .child(div().id("dk-labels").flex().items_center().gap(T::SP_6).cursor_pointer().text_size(T::TEXT_12).text_color(T::text_secondary())
-                    .child(w::icon(if open { IconName::ChevronDown } else { IconName::ChevronRight }, T::ICON_SM))
-                    .child(format!("Labels ({})", labels.len()))
-                    .on_click(|_, _, cx| upd(cx, |s| s.labels_open = !s.labels_open)))
-                .when(open, |x| x.children(labels.iter().map(|(k, v, _)| dk_kv(k, v, false)))));
-        }
-        page
-    }
-
-    pub(super) fn render_detail(&mut self, cx: &mut Context<Self>) -> Div {
-        let Some(d) = &self.detail else { return div() };
-        let c = d.data["container"].clone();
-        let (state, name, sub, dot) = if !d.loaded {
-            (if d.error.is_empty() { "loading" } else { "error" }, d.id.clone(), String::new(), String::new())
-        } else {
-            let p = ss(&c, "project");
-            ("data", ss(&c, "name"), format!("{} \u{b7} {}{}", ss(&c, "image"), ss(&c, "status"), if p.is_empty() { String::new() } else { format!(" \u{b7} {p}") }), fmt::state_key(&c))
-        };
-        let mut head = div().flex().flex_none().items_center().gap(T::SP_10).px(T::SP_16).py(T::SP_8).min_h(T::CONTROL + T::SP_16).border_b_1().border_color(T::border())
-            .child(w::icon_button("dk-back", IconName::ChevronLeft, "Back").on_click(|_, window, cx| back(window, cx)))
-            .child(div().flex().flex_col().flex_1().min_w_0().gap(T::SP_2)
-                .child(div().flex().items_center().gap(T::SP_8).when(!dot.is_empty(), |x| x.child(dk_dot(&dot)))
-                    .child(div().truncate().text_size(T::TEXT_16).font_weight(T::W_SEMIBOLD).text_color(T::text()).child(name.clone())))
-                .when(!sub.is_empty(), |x| x.child(mono_sub(sub))));
-        if state == "data" {
-            for (i, a) in detail_acts(&c).into_iter().enumerate() {
-                let verb = a.verb;
-                let icon = match verb { "stop" => IconName::Square, "restart" => IconName::RotateCcw, "pause" => IconName::Pause, "kill" => IconName::Zap, _ => IconName::Play };
-                head = head.child(w::arm_button(("dk-act", i), a.label, Some(icon), a.arm, move |_, cx| container_verb("", verb, cx)).look(a.kind));
+        match o.tab {
+            Tab::Overview => {
+                let c = o.c.as_ref().map(|c| (ss(c, "name"), ss(c, "service"), ss(c, "project"))).unwrap_or_default();
+                let ports = store::from(V::Forwards, cx, |h| overview::ports(&d["overview"], h));
+                let mut p = w::view_page("docker-overview").scroll(&self.scroll);
+                for e in overview::sections(&d["overview"], ports, c, o.labels_open, step >= sizes::COLS_FROM) { p = p.section(e); }
+                full(p.into_any_element())
             }
-            head = head.child(w::button("dk-rename", "Rename").icon(IconName::Pencil).on_click(|_, window, cx| open_prompt("rename", window, cx)))
-                .child(w::danger("dk-remove", "Remove").icon(IconName::Trash).on_click(|_, window, cx| open_prompt("remove", window, cx)));
+            Tab::Logs => full(AnyView::from(o.log.clone()).cached(StyleRefinement::default().size_full()).into_any_element()),
+            Tab::Stats => full(AnyView::from(self.stats.clone()).cached(StyleRefinement::default().size_full()).into_any_element()),
+            Tab::Shell => shell::pane(o, window, cx),
+            Tab::Inspect => div().flex().flex_1().min_w_0().min_h_0().pt(T::S_3).px(T::S_4).pb(T::S_4).child(w::output_box(&o.inspect).fill()).into_any_element(),
         }
-        let mut out = div().flex().flex_col().flex_1().min_w_0().min_h_0().child(head);
-        if state == "loading" { return out.child(div().p(T::SP_16).child(quiet("Loading\u{2026}"))); }
-        if state == "error" { return out.child(div().p(T::SP_16).child(quiet(d.error.clone()))); }
-        // Rename / remove: inline under the head (.dk-prompt).
-        if !d.prompt.is_empty() {
-            let mut pr = div().flex().flex_none().items_center().gap(T::SP_8).px(T::SP_16).py(T::SP_8).bg(T::bg_secondary()).border_b_1().border_color(T::border())
-                .on_key_down(|e: &KeyDownEvent, window, cx| if e.keystroke.key == "escape" { open_prompt("", window, cx); });
-            if d.prompt == "rename" {
-                pr = pr.child(div().text_size(T::TEXT_13).text_color(T::text()).child("New name"))
-                    .children(self.inputs.as_ref().map(|i| div().flex_1().min_w_0().child(w::input(&i.newname))))
-                    .child(w::primary("dk-rename-do", "Rename").on_click(|_, _, cx| rename_do(cx)));
-            } else {
-                let force_shown = running(&c) || ss(&c, "state") == "paused";
-                pr = pr.child(div().text_size(T::TEXT_13).text_color(T::text()).child(format!("Remove {name}? This cannot be undone.")))
-                    .child(w::check("dk-rmvol", "Also its anonymous volumes", self.rmvol, |on, _, cx| { let on = *on; upd(cx, |s| s.rmvol = on); }))
-                    .when(force_shown, |x| x.child(w::check("dk-rmforce", "Stop it first", self.rmforce, |on, _, cx| { let on = *on; upd(cx, |s| s.rmforce = on); })))
-                    .child(div().flex_1().min_w_0())
-                    .child(w::danger("dk-remove-do", "Remove").icon(IconName::Trash).on_click(|_, _, cx| remove_do(cx)));
-            }
-            out = out.child(pr.child(w::button("dk-prompt-cancel", "Cancel").on_click(|_, window, cx| open_prompt("", window, cx))));
-        }
-        let tab = d.tab.clone();
-        out = out.child(div().flex().flex_none().items_end().gap(T::SP_2).pl(T::SP_10).h(T::CONTROL + T::SP_4).border_b_1().border_color(T::border())
-            .children(TABS.iter().map(|(k, l)| {
-                let on = tab == *k;
-                let k = *k;
-                div().id(SharedString::from(format!("dk-tab-{k}"))).flex().items_center().h_full().px(T::SP_12).cursor_pointer().text_size(T::TEXT_13)
-                    .text_color(if on { T::text() } else { T::text_secondary() }).hover(|d| d.text_color(T::text()))
-                    .border_b_2().border_color(if on { T::accent() } else { gpui::transparent_black() })
-                    .child(*l).on_click(move |_, _, cx| select_tab(k, cx))
-            })));
-        let body = match tab.as_str() {
-            "logs" => self.render_logs(cx),
-            _ => {
-                let d = self.detail.as_ref().unwrap();
-                match tab.as_str() {
-                    "stats" => div().id("dk-stats").flex_1().min_w_0().min_h_0().overflow_y_scroll().p(T::SP_16).child(self.render_stats(d)).into_any_element().into_div(),
-                    "shell" => self.render_shell(d),
-                    "inspect" => {
-                        let text = serde_json::to_string_pretty(&d.data["inspect"]).unwrap_or_default();
-                        div().flex().flex_col().flex_1().min_w_0().min_h_0()
-                            .child(div().flex().flex_none().justify_end().items_center().px(T::SP_12).h(T::CONTROL + T::SP_8).border_b_1().border_color(T::border_subtle())
-                                .child(w::button("dk-inspect-copy", "Copy JSON").icon(IconName::Copy).on_click(|_, _, cx| { let t = inspect_text(cx); copy(cx, &t); })))
-                            .child(div().id("dk-inspect").flex_1().min_w_0().min_h_0().overflow_scroll().bg(T::bg()).px(T::SP_16).py(T::SP_12)
-                                .font_family(T::MONO).text_size(T::TEXT_12).text_color(T::text_secondary()).whitespace_nowrap().child(text))
-                    }
-                    _ => div().id("dk-overview").flex_1().min_w_0().min_h_0().overflow_y_scroll().p(T::SP_16).child(self.render_overview(d)).into_any_element().into_div(),
-                }
-            }
-        };
-        out.child(body)
     }
 }
+
+/// "Add forward" beside a port of this container.
+pub fn add_forward(port: u16, c: (String, String, String), window: &mut Window, cx: &mut App) { forwards::ask_add(port, Some((c.0, c.1)), c.2, window, cx) }
+pub fn toggle_labels(cx: &mut App) { if let Some(o) = current(cx) { upd(&o, cx, |o| o.labels_open = !o.labels_open); } }

@@ -1,151 +1,115 @@
-//! Images, volumes and networks.
+//! Images, volumes and networks: their rows, taking one away, Pull.
 
-use super::*;
+use super::{fmt::{ago, bytes, num, plural}, jobs, kit::{self, s as ss, strs, t}, rows::{self, used_by}, store::{self, Held, V}};
+use crundi_theme::{Ico, IconName};
+use crundi_widgets as w;
+use gpui::*;
+use serde_json::{json, Value};
 
-pub(super) fn pull(window: &mut Window, cx: &mut App) {
-    let input = rd(cx, |s| s.inputs.as_ref().map(|i| i.pull.clone()));
-    let r = kit::value(&input, cx).trim().to_string();
-    if r.is_empty() { return; }
-    kit::set_value(&input, "", window, cx);
-    post(cx, "/api/docker/images/pull", json!({ "reference": r }), move |res, cx| match res {
-        Err(e) => kit::err(cx, &eo(&e, "Could not pull it")),
-        Ok(d) => watch_job(&ss(&d, "job"), &format!("Pull {r}"), cx),
-    });
+pub fn sum(h: &Held) -> Vec<(String, String)> {
+    let n = h.n().unwrap_or(0);
+    if n == 0 { return vec![]; }
+    let used = h.all().filter(|x| !strs(x, "usedBy").is_empty()).count();
+    let first = |one: &str| (n.to_string(), if n == 1 { one.into() } else { format!("{one}s") });
+    match h.v {
+        V::Images => vec![first("image"), (used.to_string(), "in use".into()), (bytes(Some(h.all().filter_map(|x| num(x, "size")).sum())), String::new())],
+        V::Volumes => vec![first("volume"), ((n - used).to_string(), "not used by any container".into()), (String::new(), "sizes are under System".into())],
+        _ => vec![first("network")],
+    }
 }
 
-pub(super) fn prune(kind: &str, cx: &mut App) {
-    post(cx, "/api/docker/prune", json!({ "kind": kind }), |r, cx| match r {
-        Err(e) => kit::err(cx, &eo(&e, "Clean-up failed")),
-        Ok(d) => {
-            let freed = num(&d, "reclaimed").filter(|x| *x > 0.0).map(|x| format!(", freed {}", bytes(Some(x)))).unwrap_or_default();
-            kit::ok(cx, &format!("Removed {}{freed}", ss(&d, "removed")));
-            upd(cx, |s| s.disk = None);
-            load(true, cx);
+/// Its name in a list ("anonymous 9f3c1a2b9f3c" for a volume nobody named).
+fn name(v: V, x: &Value) -> String { let n = ss(x, "name"); if v == V::Volumes && t(x, "anonymous") { format!("anonymous {}", n.chars().take(12).collect::<String>()) } else { n } }
+
+fn sub(v: V, x: &Value) -> w::Words {
+    let used = strs(x, "usedBy");
+    let some = |k: &str| Some(ss(x, k)).filter(|s| !s.is_empty());
+    let when = x.get("created").map(ago).filter(|s| !s.is_empty());
+    let by = |none: &str| if used.is_empty() { none.into() } else { format!("used by {}", plural(used.len(), "container")) };
+    match v {
+        V::Images => {
+            let more = strs(x, "tags").into_iter().skip(1).collect::<Vec<_>>();
+            let rest: Vec<String> = when.into_iter().chain((!more.is_empty()).then(|| format!("also {}", more.join(", ")))).collect();
+            w::words(by(if t(x, "dangling") { "untagged" } else { "unused" })).text(" · ").mono(bytes(num(x, "size"))).text(rest.iter().map(|r| format!(" · {r}")).collect::<String>())
         }
-    });
+        V::Volumes => {
+            let bits: Vec<String> = [Some(by("unused")), some("driver"), some("project"), when].into_iter().flatten().collect();
+            let line = w::words(bits.join(" · "));
+            match some("mountpoint") { Some(m) => line.text(" · ").mono(m), None => line }
+        }
+        _ => {
+            let subnet = some("subnet").map(|s| match some("gateway") { Some(g) => format!("{s} via {g}"), None => s });
+            let n = if used.is_empty() { "no containers".into() } else { plural(used.len(), "container") };
+            w::words([some("driver"), some("scope"), subnet, Some(n)].into_iter().flatten().collect::<Vec<_>>().join(" · "))
+        }
+    }
 }
 
-pub(super) fn remove_thing(kind: &str, key: &str, cx: &mut App) {
-    let (path, body, what) = match kind {
-        "images" => ("/api/docker/images/remove", json!({ "id": key }), "image"),
-        "volumes" => ("/api/docker/volumes/remove", json!({ "name": key }), "volume"),
-        _ => ("/api/docker/networks/remove", json!({ "id": key }), "network"),
+/// The line under a row's name, plain (for the driver).
+pub fn says(v: V, x: &Value) -> String { match v { V::Images | V::Volumes | V::Networks => sub(v, x).plain().to_string(), _ => String::new() } }
+
+/// Why it cannot be taken away ("" when it can).
+pub fn held_by(v: V, x: &Value) -> &'static str {
+    match (v, t(x, "builtin"), strs(x, "usedBy").is_empty()) { (V::Networks, true, _) => "Docker’s own", (_, _, true) => "", (V::Images, ..) => "In use: remove its containers first", _ => "In use" }
+}
+
+pub fn row(v: V, x: &Value, window: &mut Window, cx: &mut App) -> AnyElement {
+    let (key, name) = (store::key_of(v, x), name(v, x));
+    let mut r = w::lrow("open", name.clone()).icon(match v { V::Images => Ico::Archive, V::Volumes => Ico::HardDrive, _ => Ico::Network }).sub(sub(v, x));
+    if v == V::Volumes { r = r.tip(ss(x, "name")); } else { r = r.id(ss(x, "id")); }
+    if v == V::Networks { r = r.note([("builtin", "built in"), ("internal", "internal")].into_iter().filter(|n| t(x, n.0)).map(|n| n.1).collect::<Vec<_>>().join(", ")); }
+    let (a, b) = (key.clone(), key.clone());
+    let m = rows::menu(v, &key, &name, move |cx| store::from(v, cx, |h| h.row(&a).map(|x| menu_rows(v, x)).unwrap_or_default()), move |what, window, cx| do_it(v, &b, &what, window, cx));
+    // A press on the row opens its menu, under it.
+    let at = w::Anchor::of(ElementId::Name(format!("docker-at-{key}").into()), window, cx);
+    let (bounds, m2) = (at.clone(), m.clone());
+    let r = r.on(move |window, cx| m2.open(w::Placement::Below(bounds.bounds()), window.last_input_was_keyboard(), cx));
+    div().relative().w_full().child(at.measure()).child(rows::line(v, &key, r, used_by(x), false, m, window, cx)).into_any_element()
+}
+
+fn menu_rows(v: V, x: &Value) -> Vec<w::MenuRow> {
+    let mut out = vec![];
+    let folder = ss(x, "mountpoint");
+    if v == V::Volumes && !folder.is_empty() { out.push(w::MenuRow::item("copy", "Copy its folder").icon(IconName::Copy).desc(folder)); }
+    out.extend(rows::open_rows(&strs(x, "usedBy")));
+    let (rm, why) = (w::MenuRow::item("remove", "Remove…").icon(IconName::Trash).danger(), held_by(v, x));
+    let rm = if why.is_empty() { rm } else { w::cannot(rm, why) };
+    let rm = if out.is_empty() { rm } else { rm.sep() };
+    out.push(rm);
+    out
+}
+
+pub fn do_it(v: V, key: &str, what: &str, window: &mut Window, cx: &mut App) {
+    if rows::opened(what, window, cx) { return; }
+    let Some(x) = store::from(v, cx, |h| h.row(key).cloned()) else { return };
+    match what {
+        "copy" => w::copy_text(ss(&x, "mountpoint"), "", cx),
+        "remove" if held_by(v, &x).is_empty() => ask_remove(v, &x, window, cx),
+        _ => {}
+    }
+}
+
+fn ask_remove(v: V, x: &Value, window: &mut Window, cx: &mut App) {
+    let (one, path, body) = match v {
+        V::Images => ("image", "/api/docker/images/remove", json!({ "id": ss(x, "fullId") })),
+        V::Volumes => ("volume", "/api/docker/volumes/remove", json!({ "name": ss(x, "name") })),
+        _ => ("network", "/api/docker/networks/remove", json!({ "id": ss(x, "fullId") })),
     };
-    post(cx, path, body, move |r, cx| {
-        match r {
-            Err(e) => kit::err(cx, &eo(&e, &format!("Could not remove the {what}"))),
-            Ok(d) => kit::ok(cx, &format!("Removed {}", ss(&d, "name"))),
-        }
-        load(false, cx);
-    });
+    let name = name(v, x);
+    let (means, ok) = if v == V::Volumes { ("Its data is deleted for good.", "Delete") } else { ("This cannot be undone.", "Remove") };
+    rows::ask(format!("Remove the {one} {name}?"), means, ok, window, cx, move |api| api.post(path, &body), move |d, cx| { kit::ok(cx, &format!("Removed {}", rows::named(&d, &name))); store::reload(cx); });
 }
 
-pub(super) struct Row { pub(super) key: String, pub(super) name: String, pub(super) tip: String, pub(super) tags: Vec<Chip>, pub(super) sub: String, pub(super) chips: Vec<Chip>, pub(super) can_rm: bool, pub(super) arm: &'static str }
-
-impl Docker {
-    /// Images, volumes, networks: (the count line, empty, the rows, nothing matching).
-    pub(super) fn things(&self) -> (String, bool, Vec<Row>, bool) {
-        let list = self.list(&self.view);
-        let f = self.cur_filter();
-        let used = |x: &Value| strs(x, "usedBy");
-        let open_chips = |names: &[String], most: usize| {
-            let mut c: Vec<Chip> = names.iter().take(most).map(|n| chip(n, "ok", "open", n)).collect();
-            if names.len() > most { c.push(chip(&format!("+{}", names.len() - most), "", "", "")); }
-            c
-        };
-        let (head, rows): (String, Vec<Row>) = match self.view.as_str() {
-            "images" => {
-                let in_use = list.iter().filter(|i| !used(i).is_empty()).count();
-                let total: f64 = list.iter().map(|i| kit::n(i, "size")).sum();
-                let rows = list.iter().filter(|i| fmt::matches(&f, &[ss(i, "name"), strs(i, "tags").join(" "), ss(i, "id"), used(i).join(" ")])).map(|i| {
-                    let u = used(i);
-                    let extra: Vec<String> = strs(i, "tags").into_iter().skip(1).collect();
-                    let chips = if !u.is_empty() { open_chips(&u, 4) } else if t(i, "dangling") { vec![chip("untagged", "warn", "", "")] } else { vec![chip("unused", "", "", "")] };
-                    Row { key: ss(i, "fullId"), name: ss(i, "name"), tip: String::new(), tags: vec![],
-                        sub: format!("{} \u{b7} {} \u{b7} {}{}", ss(i, "id"), bytes(num(i, "size")), fmt::ago(i.get("created").unwrap_or(&Value::Null)), if extra.is_empty() { String::new() } else { format!(" \u{b7} also {}", extra.join(", ")) }),
-                        chips, can_rm: u.is_empty(), arm: if u.is_empty() { "Remove?" } else { "" } }
-                }).collect();
-                (format!("{} images, {in_use} in use \u{b7} {}", list.len(), bytes(Some(total))), rows)
-            }
-            "volumes" => {
-                let unused = list.iter().filter(|v| used(v).is_empty()).count();
-                let rows = list.iter().filter(|v| fmt::matches(&f, &[ss(v, "name"), ss(v, "project"), ss(v, "driver"), used(v).join(" ")])).map(|v| {
-                    let u = used(v);
-                    let name = ss(v, "name");
-                    let shown = if t(v, "anonymous") { format!("anonymous {}", name.chars().take(12).collect::<String>()) } else { name.clone() };
-                    let p = ss(v, "project");
-                    Row { key: name.clone(), name: shown, tip: name, tags: vec![],
-                        sub: format!("{}{} \u{b7} {}", ss(v, "driver"), if p.is_empty() { String::new() } else { format!(" \u{b7} {p}") }, fmt::ago(v.get("created").unwrap_or(&Value::Null))),
-                        chips: if u.is_empty() { vec![chip("unused", "", "", "")] } else { open_chips(&u, usize::MAX) },
-                        can_rm: u.is_empty(), arm: if u.is_empty() { "Delete its data?" } else { "" } }
-                }).collect();
-                (format!("{} volumes, {unused} not used by any container. Sizes are under System.", list.len()), rows)
-            }
-            _ => {
-                let rows = list.iter().filter(|n| fmt::matches(&f, &[ss(n, "name"), ss(n, "driver"), ss(n, "subnet"), ss(n, "project"), used(n).join(" ")])).map(|n| {
-                    let u = used(n);
-                    let builtin = t(n, "builtin");
-                    let mut tags = Vec::new();
-                    if builtin { tags.push(chip("built in", "", "", "")); }
-                    if t(n, "internal") { tags.push(chip("internal", "", "", "")); }
-                    let (sub, gw) = (ss(n, "subnet"), ss(n, "gateway"));
-                    let can = !builtin && u.is_empty();
-                    Row { key: ss(n, "fullId"), name: ss(n, "name"), tip: String::new(), tags,
-                        sub: format!("{} \u{b7} {}{}{}", ss(n, "driver"), ss(n, "scope"), if sub.is_empty() { String::new() } else { format!(" \u{b7} {sub}") }, if gw.is_empty() { String::new() } else { format!(" via {gw}") }),
-                        chips: open_chips(&u, 6), can_rm: can, arm: if can { "Remove?" } else { "" } }
-                }).collect();
-                (format!("{} networks", list.len()), rows)
-            }
-        };
-        let empty = list.is_empty() && self.view != "networks";
-        let nomatch = rows.is_empty() && (!list.is_empty() || self.view == "networks");
-        (head, empty, rows, nomatch)
-    }
-
-    /// Images, volumes and networks: the bar (Pull, the counts, the cleans).
-    pub(super) fn things_head(&self, head: String) -> Div {
-        let view = self.view.clone();
-        let mut bar = div().flex().items_center().gap(T::SP_8);
-        if view == "images" {
-            if let Some(i) = &self.inputs { bar = bar.child(div().w(T::DOCKER_PULL_W).child(w::input(&i.pull))); }
-            bar = bar.child(w::primary("dk-pull", "Pull").icon(IconName::Download).on_click(|_, window, cx| pull(window, cx)));
-        } else {
-            bar = bar.child(quiet(head.clone()));
-        }
-        bar = bar.child(div().flex_1().min_w_0());
-        match view.as_str() {
-            "images" => {
-                bar = bar.child(w::arm_button("dk-prune-untagged", "Clean untagged", Some(IconName::Trash), "Remove untagged images?", |_, cx| prune("images", cx)).look("danger"))
-                    .child(w::arm_button("dk-prune-images", "Clean unused", Some(IconName::Trash), "Remove every unused image?", |_, cx| prune("images-all", cx)).look("danger"));
-            }
-            "volumes" => bar = bar.child(w::arm_button("dk-prune-vol", "Clean unused", Some(IconName::Trash), "Delete every unused volume and its data?", |_, cx| prune("volumes", cx)).look("danger")),
-            _ => bar = bar.child(w::arm_button("dk-prune-net", "Clean unused", Some(IconName::Trash), "Remove unused networks?", |_, cx| prune("networks", cx)).look("danger")),
-        }
-        let p = div().flex().flex_col().gap(T::SP_12).child(bar);
-        if view == "images" { p.child(quiet(head)) } else { p }
-    }
-
-    /// An image's, volume's or network's row.
-    pub(super) fn thing_row(view: &str, i: usize, r: &Row) -> Stateful<Div> {
-        let (kind, key) = (view.to_string(), r.key.clone());
-        row_frame(("dk-row", i))
-            .child(div().flex().flex_col().flex_grow(16.).flex_basis(relative(0.)).min_w_0().gap(T::SP_2)
-                .child(div().flex().items_center().gap(T::SP_6)
-                    .child(w::tip(div().id(("dk-row-name", i)).truncate().text_size(T::TEXT_13).text_color(T::text()).child(r.name.clone()), r.tip.clone()))
-                    .children(r.tags.iter().enumerate().map(|(j, c)| chip_el(("dk-row-tag", i * 16 + j), c))))
-                .child(mono_sub(r.sub.clone())))
-            .child(chips_el("dk-row-chip", i, &r.chips).flex_grow(10.).flex_basis(relative(0.)).min_w_0())
-            .child(w::arm_button(("dk-row-rm", i), "", Some(IconName::Trash), r.arm, move |_, cx| remove_thing(&kind, &key, cx)).look(if r.can_rm { "danger" } else { "" }).disabled(!r.can_rm))
-    }
-
-    /// Images, volumes or networks with no rows to list (empty, or nothing matches).
-    pub(super) fn render_things(&self) -> Div {
-        let (head, empty, _, _) = self.things();
-        let view = self.view.clone();
-        let p = self.things_head(head);
-        if empty {
-            return p.child(if view == "images" { dk_empty(IconName::Archive, "No images", "") } else { dk_empty(IconName::HardDrive, "No volumes", "") });
-        }
-        p.child(quiet("Nothing matches the filter."))
-    }
+/// Pull an image: a job, whose output comes in the drawer. Refused, the form
+/// keeps the name and says why under it.
+pub fn ask_pull(window: &mut Window, cx: &mut App) {
+    let f = w::form::Form { title: "Pull an image".into(), fields: vec![w::FormField::new("reference", "Image", "").placeholder("nginx:alpine").required().mono()], ok: "Pull".into(), ..Default::default() };
+    rows::form(window, cx, f, |values, reply, _, cx| {
+        let name = values.iter().find(|v| v.0 == "reference").map(|v| v.1.trim().to_string()).unwrap_or_default();
+        let body = json!({ "reference": name });
+        kit::go(cx, move |api| kit::meant(api.post("/api/docker/images/pull", &body)), move |r, cx| match r {
+            Ok(v) => { kit::with_window(cx, |window, cx| reply.done(window, cx)); jobs::watch(&ss(&v, "job"), &format!("Pull {name}"), cx); }
+            Err(e) => reply.refused(if kit::missing(&e) { "This server does not support pulling.".into() } else { kit::why(&e) }, Some("reference"), cx),
+        });
+    });
 }
