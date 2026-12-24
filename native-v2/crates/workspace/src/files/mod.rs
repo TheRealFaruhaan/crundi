@@ -177,7 +177,7 @@ impl FilesView {
             "wide": st.wide, "tree": st.tree(), "fileSide": st.file_side, "target": st.said(&st.target()),
             "clip": st.clip_here().map(|c| json!({ "op": if c.cut { "cut" } else { "copy" }, "paths": c.paths })), "rows": rows,
             "above": above.iter().map(|c| c.name.clone()).collect::<Vec<_>>(), "crumbs": steps.iter().map(|c| c.name.clone()).collect::<Vec<_>>(),
-            "ups": st.ups.iter().map(|u| going(&u.name, &u.state, u.way.share())).collect::<Vec<_>>(), "downs": st.downs.iter().map(|d| going(&d.name, &d.state, d.way.share())).collect::<Vec<_>>(),
+            "ups": st.ups.iter().map(|u| going(&u.name, &u.state, u.way.share())).collect::<Vec<_>>(),
             "tabs": layer.map(|l| { let l = l.read(cx); let at = l.at(&st.project); l.tabs(&st.project).into_iter().filter_map(|id| l.get(id)).map(|w| { let mut v = wins::doc_props(w, cx); v["on"] = json!(Some(w.id) == at); v }).collect::<Vec<_>>() }).unwrap_or_default(),
         })
     }
@@ -308,7 +308,7 @@ pub fn act(op: &str, a: &[String], window: &mut Window, cx: &mut App) -> Option<
         // Files of this PC, given as paths, for the folder New and Upload are for.
         "put" => { let d = target(cx); let l = a.iter().map(std::path::PathBuf::from).collect(); st.update(cx, |st, cx| st.add_files(l, d, cx)) }
         // What failed, and what waits to be put somewhere, let go.
-        "forget" => st.update(cx, |st, cx| { st.forget_clip(cx); st.ups.retain(|u| !matches!(u.state, transfers::State::Failed(_))); st.downs.retain(|d| !matches!(d.state, transfers::State::Failed(_))); cx.emit(Part::Transfers); }),
+        "forget" => st.update(cx, |st, cx| { st.forget_clip(cx); st.ups.retain(|u| !matches!(u.state, transfers::State::Failed(_))); cx.emit(Part::Transfers); }),
         "uploads-off" => st.update(cx, |st, cx| st.ups_off(cx)),
         "download" => { let p = st.read(cx).project.clone(); let size = st.read(cx).entry(&s(0)).map_or(-1, |e| e.size); download(&p, &s(0), size, cx) }
         "source" => { let p = crundi_shell::project(cx); wins::open_source(&p, &s(0), cx) }

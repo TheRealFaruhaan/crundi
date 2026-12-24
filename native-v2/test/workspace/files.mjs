@@ -202,7 +202,7 @@ export async function run(T, t) {
   await act('pick-next', join(scratch, 'saved.txt'));
   await act('files-download', p('docs/fresh.txt'));
   await T.until('Download saves where asked', () => existsSync(join(scratch, 'saved.txt')) && read(join(scratch, 'saved.txt')) === 'fresh\n');
-  await T.until('and its band goes', (s) => !F(s).downs.length);
+  await T.until('…with its row in the client\'s one downloads tray, saved', (s) => s.downloads?.rows?.some((r) => r.name === 'fresh.txt' && r.state === 'saved'));
   await act('files-nav', P);
   await T.until('the project again', (s) => F(s).path === P && row(s, p('src')));
   await closeAll();

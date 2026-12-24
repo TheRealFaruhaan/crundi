@@ -434,6 +434,8 @@ async function lifetimes(T, t, { mcp, mine, view, drawn, ID }) {
     let saved = '';
     for (let i = 0; i < 50 && saved !== 'the notes, whole'; i++) { await sleep(200); try { saved = readFileSync(to, 'utf8'); } catch { /* not yet */ } }
     t.check('dialogs: the download is saved where the dialog said, whole', saved === 'the notes, whole', saved);
+    // …through the client's one Download: its row in the tray, as Media's and Files'.
+    t.check('dialogs: …with its row in the downloads tray', !!(await T.until('dialogs: the tray says it is saved', (s) => s.downloads?.rows?.some((r) => r.state === 'saved'), 5000)));
     await mcp('widget_close', { alias: 'demo', id: 'papers' });
   }
 }
