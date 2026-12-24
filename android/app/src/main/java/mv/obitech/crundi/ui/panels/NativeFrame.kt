@@ -126,7 +126,7 @@ object WidgetMutes {
 /** What a native widget's runtime is fed: each source's value and error, and the store when the answer has it. */
 object NativeFeed {
     fun apply(rt: NativeRuntime, d: WidgetData) {
-        for ((name, v) in d.data) rt.data(name, v.value, v.error.ifEmpty { null })
+        for ((name, v) in d.data) rt.data(name, v.value, v.error.ifEmpty { null }, v.rev)
         d.store?.let { rt.storeAll(it) }
     }
 
@@ -187,6 +187,8 @@ class PanelNativeHost(
     override suspend fun fetchTo(path: String, sink: java.io.OutputStream) = (api ?: throw IllegalStateException("the server cannot be reached")).widgets.fileTo(project, id, path, sink)
 
     override suspend fun size(path: String): Long? = api?.widgets?.fileSize(project, id, path)
+
+    override suspend fun storeNow(): JsonObject? = api?.let { a -> runCatching { a.widgets.store(project, id) }.getOrNull() }
 
     override fun openLink(url: String) { if (safeLink(url)) openExternal(url) }
 

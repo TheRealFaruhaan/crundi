@@ -856,7 +856,7 @@
     var nx = t.enabled ? nextAt(t) : null;
     var rt;
     if (!t.enabled) rt = 'Paused';
-    else if (nx) rt = ['Next ', { mono: dayWord(nx.getTime()) === 'Today' ? hm(nx) : dayWord(nx.getTime()) }];
+    else if (nx) rt = ['Next ', { mono: (nx.toDateString() === new Date().toDateString() ? '' : DAYS[nx.getDay()] + ' ') + hm(nx) }];
     else if (last) rt = ['Last ', { mono: dayWord(Date.parse(last.at)) === 'Today' ? hm(new Date(last.at)) : dayWord(Date.parse(last.at)) }];
     else rt = 'Never fired';
     var sub = (o.factoryName ? o.factoryName + ', ' : '') + triggerWhen(t).replace(/^./, function (c) { return o.factoryName ? c.toLowerCase() : c; })

@@ -265,8 +265,11 @@ export async function resolve({ dir, file, choices = null, take = null, text = n
         await git(top, ['add', '--', spec], { write: true });
       }
     } else if (text !== null && text !== undefined) {
-      const t = String(text);
-      if (existsSync(abs) && !isUtf8(readFileSync(abs))) throw new GitError('bad-input', 'This file is not UTF-8 text, so typing would change its letters: choose a side for each conflict instead.');
+      const old = existsSync(abs) ? readFileSync(abs) : null;
+      // A browser's text box gives plain line ends whatever it was given: a CRLF file keeps its own.
+      let t = String(text);
+      if (old && !t.includes('\r') && eolOf(old.toString('latin1')) === 'crlf') t = t.replace(/\n/g, '\r\n');
+      if (old && !isUtf8(old)) throw new GitError('bad-input', 'This file is not UTF-8 text, so typing would change its letters: choose a side for each conflict instead.');
       if (hasMarkers(t) && !anyway) throw new GitError('markers');
       writeFileSync(abs, t);
       await git(top, ['add', '--', spec], { write: true });

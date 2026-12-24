@@ -172,7 +172,7 @@ class NativeWordsTest {
         assertTrue(src.contains("'and ' + rest + ' more'")); assertEquals("and 4 more", NativeWords.andMore(4))
         assertTrue(src.contains("sel.length + ' chosen'")); assertEquals("3 chosen", NativeWords.chosen(3))
         lit("Remove "); assertEquals("Remove a.png", NativeWords.remove("a.png"))
-        assertTrue(src.contains("'it is larger than ' + Math.round(limit / MB) + ' MB'")); assertEquals("it is larger than 20 MB", NativeWords.tooLarge(20))
+        assertTrue(src.contains("'it is larger than ' + (most % MB ? sizeText(most) : most / MB + ' MB')")); assertEquals("it is larger than 20 MB", NativeWords.tooLarge(20))
         assertTrue(src.contains("W.cap + ' could not start: '")); lit("The camera"); lit("The microphone")
         assertEquals("The camera could not start: x", NativeWords.cannotStart(true, "x"))
         lit("Camera access"); lit("Microphone access")

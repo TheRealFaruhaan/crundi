@@ -144,6 +144,7 @@ impl T<'_> {
         self.cx.update(|_, cx| {
             st.projects.update(cx, |p, _| p.open = "demo".into());
             super::close_sub(cx);
+            on_project(&st, "demo", cx);
             if place == "panel" { on_tab("workbench", cx); } else { on_tab("factories", cx); act("view", place, "", cx); }
         });
         self.run();
@@ -152,7 +153,7 @@ impl T<'_> {
     fn forget(&mut self) { self.srv.lock().unwrap().asked.clear(); }
     /// What was asked since, without what it was asked with.
     fn gets(&mut self) -> Vec<String> { std::mem::take(&mut self.srv.lock().unwrap().asked).iter().map(|p| p.trim_start_matches("/api/").split('?').next().unwrap().to_string()).collect() }
-    fn event(&mut self, name: &str, d: Value) { let st = self.stores.clone(); let e = Event::Server(name.into(), d); self.cx.update(|_, cx| on_batch(&st, &[e], cx)); }
+    fn event(&mut self, name: &str, d: Value) { let st = self.stores.clone(); let e = Event::Server(name.into(), d); self.cx.update(|_, cx| { on_batch(&st, std::slice::from_ref(&e), cx); super::panel::heard(&[e], cx); }); }
     fn shows(&mut self) -> Value { let st = self.stores.clone(); self.cx.update(|window, cx| super::state(&st, window, cx))["factories"].take() }
     fn runs(&self, status: &[&str]) { self.srv.lock().unwrap().runs = status.iter().enumerate().map(|(i, st)| { let mut r = super::redraw_tests::a_run(); r["id"] = json!(format!("r{}", i + 1)); r["status"] = json!(st); r }).collect(); }
     fn triggers(&self, n: usize) { self.srv.lock().unwrap().triggers = (0..n).map(|i| json!({ "id": format!("t{i}"), "name": format!("Trigger {i}"), "enabled": true, "kind": "time" })).collect(); }
@@ -507,11 +508,11 @@ fn a_burst_of_events_is_one_read(cx: &mut TestAppContext) {
     t.cx.update(|_, cx| for _ in 0..4 { super::panel_load(cx); });
     t.run();
     assert_eq!(t.gets(), ["factory-runs", "factory-triggers", "factory-runs", "factory-triggers"]);
-    // The tab's page too.
+    // The tab too: its one screen shows all three.
     t.at("runs");
     for _ in 0..5 { t.event("factoryRun", json!({ "id": "r1", "project": "demo" })); }
     t.wait(1000);
-    assert_eq!(t.gets(), ["factory-runs"]);
+    assert_eq!(t.gets(), ["factories", "factory-runs", "factory-triggers"]);
 }
 
 #[gpui::test]
@@ -551,6 +552,7 @@ fn a_failed_read_is_not_an_empty_list(cx: &mut TestAppContext) {
     // Nothing on show yet: why, and Retry.
     t.mode(Mode::Refuse);
     for (page, retry) in [("library", "retry"), ("runs", "retry"), ("cleanup", "retry")] {
+        t.cx.update(|_, cx| super::store::handles(cx).lists.update(cx, |l, _| *l = Default::default()));
         t.at(page);
         assert_eq!((t.shows()[page]["loading"].clone(), t.shows()["library"]["failed"].clone()), (json!(false), json!("The disk is full")), "{page}");
         t.mode(Mode::Up);
@@ -590,10 +592,12 @@ fn triggers_folded_stay_folded(cx: &mut TestAppContext) {
     t.event("factoryRun", json!({ "id": "r1", "project": "demo" }));
     t.wait(1000);
     assert!(!open(&mut t));
-    // Another project is a first one again.
+    // Another project's too: the fold is kept on this PC, as the web's.
     let st = t.stores.clone();
     t.cx.update(|_, cx| { st.projects.update(cx, |p, _| p.open = "two".into()); on_project(&st, "two", cx); });
     t.run();
+    assert!(!open(&mut t));
+    t.act("triggers-open");
     assert!(open(&mut t));
 }
 

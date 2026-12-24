@@ -60,7 +60,7 @@ pub fn init(cx: &mut App) {
             let fx = factories::state(stores, window, cx);
             let fx_open = fx["factories"]["pointerModal"].as_bool().unwrap_or(false);
             let sched_open = sc.get("pointerModal").and_then(|v| v.as_bool()).unwrap_or(false);
-            let ask = kanban::ask::props(cx);
+            let ask = kanban::dlg::props(cx);
             let modal = !ask.is_null() || !crundi_widgets::ask_props(cx).is_null() || m.get("dialogOpen").and_then(|v| v.as_bool()).unwrap_or(false) || sched_open || fx_open || !media::props(cx).is_null();
             json!({ "planningArea": { "kanban": k, "mindmap": m, "schedule": sc, "notes": nt, "factories": fx["factories"], "ask": ask, "pointerModal": modal,
                 "dialog": crundi_widgets::ask_props(cx), "menu": crundi_widgets::menu_props(cx), "mediaModal": media::props(cx) } })
