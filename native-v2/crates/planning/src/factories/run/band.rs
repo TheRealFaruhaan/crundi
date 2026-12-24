@@ -3,7 +3,7 @@
 //! `band`; 10.3). The chat asks who stands there; the state's list of runs
 //! says which run a Director's chat is of.
 
-use crate::factories::{answers::s, cards::Cards, run_store::{self, Run}, seen, store::with};
+use crate::factories::{answers::s, cards::Cards, panel::fit, run_store::{self, Run}, seen, store::with};
 use crundi_chat::band;
 use crundi_core::flow::live;
 use gpui::*;
@@ -52,7 +52,7 @@ impl Render for Band {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let live = self.run.read(cx).live();
         div().relative().w_full().min_w_0()
-            .child(div().id("factory-band").w_full().min_w_0().max_h(window.viewport_size().height * MOST).overflow_y_scroll().track_scroll(&self.scroll).child(self.cards.clone()))
+            .child(div().id("factory-band").w_full().min_w_0().max_h(window.viewport_size().height * MOST).overflow_y_scroll().track_scroll(&self.scroll).child(fit::place(&self.cards, cx)))
             .children(live.then(|| self.safety.mark()))
     }
 }

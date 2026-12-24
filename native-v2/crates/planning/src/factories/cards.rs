@@ -17,6 +17,7 @@
 //! elsewhere, the card goes with the run's next answer. What the person was
 //! writing stays over every update, for as long as the question stands.
 
+use super::panel::fit::{self, Fit, Fits};
 use super::run_store::{self, Answer, Run, Said};
 use crundi_core::flow::live::{self, WaitItem};
 use crundi_theme::{Ico, IconName, T};
@@ -57,6 +58,9 @@ pub(super) struct Cards {
     aim: Option<(String, ScrollAnchor)>,
     /// The items last drawn: the waiting part also holds the band's line, whose clock moves every second.
     shown: Vec<WaitItem>,
+    /// Its height, so that where it stands it is placed cached (`fit::place`): a frame drawn for
+    /// something beside it (a clock) does not draw it again.
+    fit: Fit,
     _subs: [Subscription; 2],
 }
 
@@ -69,7 +73,7 @@ impl Cards {
 
     fn make(run: &Entity<Run>, only: Which, cx: &mut App) -> Entity<Cards> {
         let (run, parts) = (run.clone(), run.read(cx).parts.clone());
-        cx.new(|cx| Cards { run, only, writing: HashMap::new(), focus: cx.focus_handle(), aim: None, shown: vec![], _subs: [cx.observe(&parts.waiting, |c: &mut Cards, _, cx| c.moved(cx)), cx.observe(&parts.said, |_, _, cx| cx.notify())] })
+        cx.new(|cx| Cards { run, only, writing: HashMap::new(), focus: cx.focus_handle(), aim: None, shown: vec![], fit: Fit::default(), _subs: [cx.observe(&parts.waiting, |c: &mut Cards, _, cx| c.moved(cx)), cx.observe(&parts.said, |c: &mut Cards, _, cx| c.changed(cx))] })
     }
 
     /// The keys go to it (its first button is a Tab away).
@@ -83,7 +87,7 @@ impl Cards {
         anchor.scroll_to(window, cx);
         self.aim = Some((k.clone(), anchor));
         self.take_keys(window, cx);
-        cx.notify();
+        self.changed(cx);
     }
 
     fn items(&self, cx: &App) -> Vec<WaitItem> {
@@ -96,6 +100,9 @@ impl Cards {
         }
     }
 
+    /// What it shows changed: measured again where it is placed.
+    fn changed(&mut self, cx: &mut Context<Self>) { self.fit.changed(); cx.notify(); }
+
     /// What is not asked any more takes what was written with it.
     fn moved(&mut self, cx: &mut Context<Self>) {
         let items = self.items(cx);
@@ -103,7 +110,7 @@ impl Cards {
         let keys: Vec<String> = items.iter().map(|w| w.key()).collect();
         self.writing.retain(|k, _| keys.contains(k));
         self.shown = items;
-        cx.notify();
+        self.changed(cx);
     }
 
     fn answer(&mut self, item: &WaitItem, a: Answer, window: &mut Window, cx: &mut Context<Self>) { let (run, item) = (self.run.clone(), item.clone()); window.defer(cx, move |window, cx| answer(&run, &item, a, window, cx)); }
@@ -117,7 +124,7 @@ impl Cards {
         let on = |other: bool, key: String| move |c: &mut Cards, _: &Entity<w::InputState>, e: &w::InputEvent, window: &mut Window, cx: &mut Context<Cards>| match e {
             w::InputEvent::PressEnter { .. } => c.enter(&key, other, window, cx),
             // (Send is there while something is written.)
-            w::InputEvent::Change if other => cx.notify(),
+            w::InputEvent::Change if other => c.changed(cx),
             _ => {}
         };
         let subs = [cx.subscribe_in(&note, window, on(false, key.clone())), cx.subscribe_in(&other, window, on(true, key.clone()))];
@@ -139,7 +146,7 @@ impl Cards {
     pub(super) fn reply(&mut self, item: &WaitItem, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let mut note = String::new();
         if let Some(x) = self.writing.get_mut(&item.key()).filter(|x| !x.note_for.is_empty()) {
-            if x.note_for != id { x.note_for = id.into(); return cx.notify(); }
+            if x.note_for != id { x.note_for = id.into(); return self.changed(cx); }
             note = x.note.read(cx).value().to_string();
         }
         self.answer(item, Answer::Reply { id: id.into(), note }, window, cx);
@@ -151,7 +158,7 @@ impl Cards {
         x.note_for = id.into();
         let box_ = x.note.clone();
         box_.update(cx, |s, cx| if id.is_empty() { s.set_value("", window, cx) } else { s.focus(window, cx) });
-        cx.notify();
+        self.changed(cx);
     }
 
     #[cfg(test)]
@@ -160,7 +167,7 @@ impl Cards {
         x.note_for = note_for.into();
         x.note.update(cx, |s, cx| s.set_value(note.to_string(), window, cx));
         x.other.update(cx, |s, cx| s.set_value(other.to_string(), window, cx));
-        cx.notify();
+        self.changed(cx);
     }
     #[cfg(test)]
     pub(super) fn written(&self, key: &str, cx: &App) -> (String, String, String) { self.writing.get(key).map(|x| (x.note_for.clone(), x.note.read(cx).value().to_string(), x.other.read(cx).value().to_string())).unwrap_or_default() }
@@ -178,6 +185,8 @@ pub(super) fn answer(run: &Entity<Run>, item: &WaitItem, a: Answer, window: &mut
     }
 }
 
+impl Fits for Cards { fn fit(&mut self) -> &mut Fit { &mut self.fit } }
+
 impl Render for Cards {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered("factory-cards");
@@ -191,7 +200,7 @@ impl Render for Cards {
             let card = match item.kind.as_str() { "permission" => self.permission(item, &said, cx), "ask" => { self.boxes(item, window, cx); self.ask(item, &said, cx) } _ => self.line(item, &said, cx) };
             d = d.child(div().id(key).w_full().min_w_0().when(aimed.is_some(), |d| d.track_focus(&self.focus)).anchor_scroll(aimed).when(said == Some(Said::Done), |d| d.opacity(ANSWERED)).child(card));
         }
-        d
+        fit::frame(d, cx)
     }
 }
 

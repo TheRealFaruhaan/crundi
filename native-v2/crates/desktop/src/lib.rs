@@ -410,7 +410,7 @@ pub fn pump(window: &mut Window, cx: &mut App) {
         if tray::has_picks() { why.push("tray".into()); }
         if hotkeys::has_presses() { why.push("keys".into()); }
         if local::waiting() { why.push("local".into()); }
-        for (k, d) in [("cru", cru::next_due()), ("wake", wake::next_due()), ("notify", notify::next_due()), ("drawer", drawer::next_due()), ("kidwatch", ctx::watch_due())] { if d.is_some_and(|t| t <= Instant::now()) { why.push(format!("{k}-due")); } }
+        for (k, d) in [("cru", cru::next_due()), ("wake", wake::next_due()), ("notify", notify::next_due()), ("drawer", drawer::next_due()), ("updater", updater::next_due()), ("worker", local::worker::next_due()), ("kidwatch", ctx::watch_due())] { if d.is_some_and(|t| t <= Instant::now()) { why.push(format!("{k}-due")); } }
         if why.is_empty() { why.push("?".into()); }
         PUMP_WHY.with(|w| { let mut w = w.borrow_mut(); w.push_back(why.join(",")); while w.len() > 24 { w.pop_front(); } });
     }
@@ -783,7 +783,7 @@ fn test_ui(name: &str, args: &[String]) -> Option<Value> {
 /// Each part's next deadline in ms from now (the driver's state).
 fn due_ms() -> Value {
     let ms = |d: Option<Instant>| d.map(|t| t.saturating_duration_since(Instant::now()).as_millis() as u64);
-    json!({ "web": ms(web::next_due()), "cru": ms(cru::next_due()), "wake": ms(wake::next_due()), "notify": ms(notify::next_due()), "drawer": ms(drawer::next_due()) })
+    json!({ "web": ms(web::next_due()), "cru": ms(cru::next_due()), "wake": ms(wake::next_due()), "notify": ms(notify::next_due()), "drawer": ms(drawer::next_due()), "updater": ms(updater::next_due()), "worker": ms(local::worker::next_due()), "kidwatch": ms(ctx::watch_due()) })
 }
 
 /// What the test driver sees of the area (the Slint client's names).

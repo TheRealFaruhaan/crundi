@@ -113,7 +113,7 @@ fn column(e: impl IntoElement) -> Div { div().flex().justify_center().w_full().p
 
 impl Render for Page {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        crundi_core::driver::rendered("docker");
+        crundi_core::driver::rendered("docker-list");
         let v = self.v;
         let h = self.held.read(cx);
         let (err, there) = (h.err.clone(), h.rows.is_some());

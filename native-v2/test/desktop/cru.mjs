@@ -39,8 +39,9 @@ export async function run(T, t) {
     const s1 = await T.state(); const f = T.frames.since(m);
     t.check('Cru closed: an idle window draws no frames', f.frames === 0, f);
     // (In a whole run the drawer's tabs and the browser host may still have
-    // deadlines of their own, the sleep and idle-stop rules: those may pump.)
-    const others = ['web', 'drawer', 'notify'].some((k) => D(s0).due?.[k] != null && D(s0).due[k] < 2600);
+    // deadlines of their own, the sleep and idle-stop rules: those may pump;
+    // so may the updater's first check, 8 s after the start.)
+    const others = ['web', 'drawer', 'notify', 'updater', 'worker', 'kidwatch'].some((k) => D(s0).due?.[k] != null && D(s0).due[k] < 2600);
     t.check('…and Cru and "Hey Cru" have no deadline', D(s0).due?.cru == null && D(s1).due?.cru == null && D(s0).due?.wake == null && D(s1).due?.wake == null, D(s1).due);
     t.check('…and the area\'s pump does not run (unless another part fell due)', others || D(s1).pumps === D(s0).pumps, { before: D(s0).pumps, after: D(s1).pumps, due: D(s0).due, why: (D(s1).pumpWhy || []).slice(-(D(s1).pumps - D(s0).pumps || 1)) });
     t.check('…and Cru\'s view does not render', !delta(s0.renders, s1.renders).cru, delta(s0.renders, s1.renders));
