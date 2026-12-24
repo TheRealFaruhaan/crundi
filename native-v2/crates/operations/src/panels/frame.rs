@@ -532,7 +532,9 @@ impl Render for CellTitle {
         let ck = key_of("cell", &project, &id, cx);
         let h = if id.is_empty() { HeadNow { title: "Choose a widget".into(), grant: false, meta: String::new() } } else { head_now(&ck, &id, cx) };
         let k = ck.clone();
-        div().flex().flex_1().min_w_0().items_center().gap(T::S_2)
+        // As wide as its words, not a share of the head: the head's spacer
+        // takes the rest, so the meta is cut only when there is no room.
+        div().flex().flex_initial().min_w_0().items_center().gap(T::S_2)
             .child(div().flex_shrink(1.).min_w_0().truncate().text_size(T::TX).font_weight(T::W_500).text_color(T::t1()).child(h.title))
             .when(h.grant, |d| d.child(w::tip(div().id("wg-cell-grant").cursor_pointer().child(badge("approve", "warn"))
                 .on_click(move |_, _, cx| show_grant(&k, cx)), "Waiting for your approval")))
