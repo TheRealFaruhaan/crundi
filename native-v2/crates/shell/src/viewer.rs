@@ -172,6 +172,8 @@ pub struct Viewer {
     stage_focus: FocusHandle,
     zoom: Entity<w::ZoomView>,
     slow: Option<Task<()>>,
+    /// The sound host drew its card on the last frame (the driver's "card").
+    card: std::cell::Cell<bool>,
 }
 
 struct Handle(Entity<Viewer>);
@@ -185,7 +187,7 @@ pub fn viewer(cx: &App) -> Option<Entity<Viewer>> { cx.try_global::<Handle>().ma
 pub fn init(cx: &mut App) {
     if cx.has_global::<Handle>() { return; }
     let v = cx.new(|cx| Viewer { list: vec![], at: 0, open: false, stage: Stage::Wait, turn: 0, url: String::new(), from: None, back: None,
-        focus: cx.focus_handle(), stage_focus: cx.focus_handle(), zoom: cx.new(w::ZoomView::new), slow: None });
+        focus: cx.focus_handle(), stage_focus: cx.focus_handle(), zoom: cx.new(w::ZoomView::new), slow: None, card: Default::default() });
     cx.set_global(Handle(v.clone()));
     crate::register_top_overlay(cx, v.into());
 }
@@ -233,7 +235,7 @@ pub fn props(cx: &App) -> Value {
     let v = v.read(cx);
     let Some(it) = v.list.get(v.at) else { return Value::Null };
     json!({ "at": v.at, "of": v.list.len(), "name": it.name, "kind": format!("{:?}", it.kind).to_lowercase(), "size": it.size_words(), "linked": it.linked.as_ref().map(|l| l.text.to_string()),
-        "stage": if it.shows() { if it.kind.page() { if pages_live(cx) { "page" } else { "none" } } else { match v.stage { Stage::Here => "picture", Stage::Cannot => "none", _ => "loading" } } } else { "none" },
+        "stage": if it.shows() && it.kind == Kind::Sound && v.card.get() { "card" } else if it.shows() { if it.kind.page() { if pages_live(cx) { "page" } else { "none" } } else { match v.stage { Stage::Here => "picture", Stage::Cannot => "none", _ => "loading" } } } else { "none" },
         "open": it.open.is_some() })
 }
 
@@ -364,6 +366,7 @@ impl Viewer {
         }
         // A sound's card (`.md-v__aud`), when this PC plays it.
         let sounded = cx.try_global::<Sounds>().map(|s| s.0.clone()).filter(|_| it.kind == Kind::Sound && it.shows()).map(|f| f(it, window, cx));
+        self.card.set(matches!(sounded, Some(Sounded::Card(_))));
         if let Some(Sounded::Card(card)) = sounded {
             return div().w(SOUND_W).max_w_full().mx(T::S_4).flex().flex_col().items_center().child(card).into_any_element();
         }
