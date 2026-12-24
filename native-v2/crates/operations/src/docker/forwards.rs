@@ -1,253 +1,165 @@
-//! Crundi's forwards, matched to containers.
+//! Crundi's own forwards, by what is behind each: a running container, a
+//! stopped one, another program, or nothing, which makes it an orphan.
 
-use super::*;
+use super::{fmt::{plural, Group, GROUPS}, kit::{self, enc, s as ss, t}, rows::{self, Chip, To}, store::{self, Held, V}};
+use crate::services::forward_form as form;
+use crundi_core::api::Api;
+use crundi_theme::IconName;
+use crundi_widgets as w;
+use gpui::*;
+use serde_json::{json, Value};
 
-pub(super) fn take_forwards(list: Vec<Value>, cx: &mut App) {
-    let same = rd(cx, |s| s.fwd_list.as_ref() == Some(&list));
-    if same { hush(cx, |s| s.fwd_at = fmt::now_ms()); } else { upd(cx, |s| { s.fwd_list = Some(list); s.fwd_at = fmt::now_ms(); }); }
+pub const WAITS: &str = "Sent to the owner to approve";
+
+fn path(host: &str) -> String { format!("/api/forwards/{}", enc(host)) }
+fn orphaned(f: &Value) -> bool { ss(f, "state") == "orphaned" }
+/// Those with nothing behind them, by name.
+pub fn orphans(cx: &mut App) -> Vec<String> { store::from(V::Forwards, cx, |h| h.all().filter(|f| orphaned(f)).map(|f| ss(f, "host")).collect()) }
+
+pub fn sum(h: &Held) -> Vec<(String, String)> {
+    let (n, lost) = (h.n().unwrap_or(0), h.all().filter(|f| orphaned(f)).count());
+    let mut out = vec![];
+    if n > 0 { out.push((n.to_string(), if n == 1 { "forward" } else { "forwards" }.into())); }
+    if lost > 0 { out.push((lost.to_string(), "with nothing behind them".into())); }
+    out
 }
 
-pub(super) fn load_forwards(force: bool, cx: &mut App) {
-    let skip = hush(cx, |s| {
-        if !force && s.fwd_list.is_some() && fmt::now_ms() - s.fwd_at < 15000.0 { return true; }
-        s.fwd_at = fmt::now_ms();
-        false
-    });
-    if skip { return; }
-    get(cx, "/api/docker/forwards".into(), |r, cx| {
-        if let Ok(d) = r { take_forwards(arr(&d, "forwards").into_iter().cloned().collect(), cx); }
-    });
+/// The shown ones of each group that has any, by their place.
+pub fn groups(h: &Held) -> Vec<(&'static Group, Vec<usize>)> {
+    let rows = h.rows.as_deref().unwrap_or_default();
+    GROUPS.iter().map(|g| (g, h.shown.iter().copied().filter(|i| ss(&rows[*i], "state") == g.state).collect::<Vec<_>>())).filter(|g| !g.1.is_empty()).collect()
 }
 
-pub(super) fn open_form(port: &str, window: &mut Window, cx: &mut App) {
-    let blind = port == "any";
-    if !blind && rd(cx, |s| s.detail.is_none()) { return; }
-    if rd(cx, |s| s.fwd_opts.is_none()) {
-        let port = port.to_string();
-        get(cx, "/api/forwards/options".into(), move |r, cx| {
-            upd(cx, |s| s.fwd_opts = Some(r.unwrap_or_else(|_| json!({ "choices": [] }))));
-            kit::with_window(cx, move |window, cx| open_form(&port, window, cx));
-        });
-        return;
+/// The line under its address.
+fn sub(f: &Value, cx: &mut App) -> w::Words {
+    let (project, said, c) = (ss(f, "project"), ss(f, "description"), &f["container"]);
+    let ctr = ss(c, "name");
+    let project = if project.is_empty() { "no project".into() } else { format!("project {}", store::read(cx, |s| store::name_of(&s.projects, &project))) };
+    let mut sub = w::words("port ").mono(ss(f, "port")).text(format!(" · {} · {project}", if ss(f, "mode") == "path" { "path" } else { "subdomain" }));
+    if !ctr.is_empty() { sub = sub.text(format!(" · {} {ctr}{}", if t(c, "running") { "container" } else { "stopped container" }, if ss(c, "health") == "unhealthy" { ", unhealthy" } else { "" })); }
+    if !said.is_empty() && said != format!("Container {ctr}") { sub = sub.text(format!(" · {said}")); }
+    sub
+}
+/// The same, plain (for the driver).
+pub fn says(f: &Value, cx: &mut App) -> String { sub(f, cx).plain().to_string() }
+
+pub fn row(f: &Value, window: &mut Window, cx: &mut App) -> AnyElement {
+    let (host, url, c) = (ss(f, "host"), ss(f, "url"), &f["container"]);
+    let (ctr, sick, sub) = (ss(c, "name"), ss(c, "health") == "unhealthy", sub(f, cx));
+    let dot = if sick { "warn" } else { GROUPS.iter().find(|g| g.state == ss(f, "state")).map_or("idle", |g| g.dot) };
+    let notes = [("public", "public"), ("watch", "watched")].into_iter().filter(|n| t(f, n.0)).map(|n| n.1).collect::<Vec<_>>().join(", ");
+    let mut chips = vec![];
+    if !ctr.is_empty() { chips.push(Chip::container(&ctr)); }
+    chips.push(Chip { text: "Open".into(), tip: url.clone(), to: To::Url(url) });
+    let (a, b) = (host.clone(), host.clone());
+    let m = rows::menu(V::Forwards, &host, &host, move |cx| one(&a, cx).map(|f| menu_rows(&f, cx)).unwrap_or_default(), move |what, window, cx| do_it(&b, &what, window, cx));
+    let at = w::Anchor::of(ElementId::Name(format!("docker-at-{host}").into()), window, cx);
+    let (bounds, m2) = (at.clone(), m.clone());
+    let r = w::lrow("open", host.clone()).dot(dot, false).note(notes).sub(sub).on(move |window, cx| m2.open(w::Placement::Below(bounds.bounds()), window.last_input_was_keyboard(), cx));
+    div().relative().w_full().child(at.measure()).child(rows::line(V::Forwards, &host, r, chips, false, m, window, cx)).into_any_element()
+}
+
+fn one(host: &str, cx: &mut App) -> Option<Value> { store::from(V::Forwards, cx, |h| h.row(host).cloned()) }
+
+fn menu_rows(f: &Value, cx: &mut App) -> Vec<w::MenuRow> {
+    let (host, url, ctr, project) = (ss(f, "host"), ss(f, "url"), ss(&f["container"], "name"), ss(f, "project"));
+    let project = if project.is_empty() { "None".into() } else { store::read(cx, |s| store::name_of(&s.projects, &project)) };
+    let mut out = vec![w::MenuRow::item(format!("url:{url}"), format!("Open {host}")).icon(IconName::ExternalLink).desc(url)];
+    if !ctr.is_empty() { out.push(w::MenuRow::item(format!("open:{ctr}"), format!("Open {ctr}")).icon(IconName::Container)); }
+    out.push(w::MenuRow::item("watch", "Warn me when it goes down").icon(IconName::Bell).on(t(f, "watch")).desc("Its container stops or fails its health check, or nothing answers on the port").sep());
+    out.push(w::MenuRow::item("project", "Project…").icon(IconName::Folder).value(project));
+    out.push(w::MenuRow::item("remove", "Remove…").icon(IconName::Trash).danger().sep());
+    out
+}
+
+/// One of them, by its name (the menu's, the driver's).
+pub fn do_it(host: &str, what: &str, window: &mut Window, cx: &mut App) {
+    if rows::opened(what, window, cx) { return; }
+    let Some(f) = one(host, cx) else { return };
+    match what {
+        "watch" => set_watch(host, !t(&f, "watch"), cx),
+        "project" => ask_project(&f, window, cx),
+        "remove" => ask_remove(&f, window, cx),
+        _ => {}
     }
-    let (opts, name) = rd(cx, |s| {
-        let name = if blind { String::new() } else {
-            let c = s.detail.as_ref().map(|d| d.data.get("container").cloned().unwrap_or_default()).unwrap_or_default();
-            let n = ss(&c, "service");
-            fmt::slug(&if n.is_empty() { ss(&c, "name") } else { n })
-        };
-        (s.fwd_opts.clone().unwrap_or_default(), name)
-    });
-    let sub = arr(&opts, "choices").into_iter().find(|c| ss(c, "id") == "subdomain" && t(c, "available")).cloned();
-    let (mut labels, mut values) = (Vec::new(), Vec::new());
-    if let Some(sub) = &sub {
-        let dom = { let d = ss(sub, "suggestedDomain"); if d.is_empty() { ss(&opts, "domain") } else { d } };
-        labels.push(format!("name.{dom}")); values.push("subdomain".to_string());
-    }
-    labels.push("/tunnel/name/ on this server".into()); values.push("path".into());
-    let help = if blind { "Forwards 127.0.0.1 on the port you give: a container\u{2019}s published port, a dev server, anything listening on this machine.".to_string() } else { format!("Forwards 127.0.0.1:{port}.") }
-        + " Private unless Public is ticked: only people signed in to Crundi can open it.";
-    let inputs = upd(cx, |s| {
-        s.form = Some(port.to_string()); s.form_values = values; s.form_labels = labels;
-        s.form_mode = 0; s.form_public = false; s.form_watch = false; s.form_help = help;
-        s.inputs.as_ref().map(|i| (i.form_name.clone(), i.form_target.clone()))
-    });
-    if let Some((n, tg)) = inputs {
-        kit::set_value(&Some(n.clone()), &name, window, cx);
-        kit::set_value(&Some(tg.clone()), "", window, cx);
-        let f = if blind { tg } else { n };
-        f.update(cx, |s, cx| s.focus(window, cx));
-    }
 }
 
-/// Create: a Public one asks first, and the form stays as it is on Cancel.
-pub(super) fn create_forward(window: &mut Window, cx: &mut App) {
-    let Some(port) = rd(cx, |s| s.form.clone()) else { return };
-    let blind = port == "any";
-    let (name, target_txt) = { let e = ent(cx); let s = e.read(cx); s.inputs.as_ref().map(|i| (i.form_name.read(cx).value().to_string(), i.form_target.read(cx).value().to_string())).unwrap_or_default() };
-    let target: i64 = if blind { target_txt.trim().parse().unwrap_or(0) } else { port.parse().unwrap_or(0) };
-    if !(1..=65535).contains(&target) { kit::err(cx, "Give the port to forward, 1 to 65535"); return; }
-    let (mode, public, watch, project, desc) = rd(cx, |s| {
-        let (p, d) = match (&s.detail, blind) {
-            (Some(d), false) => (ss(&d.data["overview"], "project"), format!("Container {}", ss(&d.data["container"], "name"))),
-            _ => (String::new(), String::new()),
-        };
-        (s.form_values.get(s.form_mode).cloned().unwrap_or_else(|| "path".into()), s.form_public, s.form_watch, p, d)
-    });
-    let body = json!({ "name": name.trim(), "port": target, "mode": mode, "public": public, "project": project, "description": desc });
-    if !public { send_forward(body, blind, watch, cx); return; }
-    let what = match name.trim() { "" => "it".to_string(), n => n.to_lowercase() };
-    w::ask_confirm(window, cx, w::Ask {
-        title: format!("Publish {what}?").into(),
-        message: "Anyone who knows the address reaches it without signing in to Crundi. Only do this for something that has its own sign-in.".into(),
-        ok: "Publish".into(), danger: true, ..Default::default()
-    }, move |yes, _, cx| {
-        let body = body.clone();
-        if yes { cx.defer(move |cx| send_forward(body, blind, watch, cx)); }
+/// What a write of a forward says once it is through: done, or sent to the owner.
+fn said(v: &Value, words: &str, cx: &mut App) {
+    if kit::waits(v) { kit::info(cx, WAITS) } else { kit::ok(cx, words) }
+    store::reload(cx);
+}
+
+pub fn set_watch(host: &str, on: bool, cx: &mut App) {
+    let (p, h) = (path(host), host.to_string());
+    kit::go(cx, move |api| kit::meant(api.patch(&p, &json!({ "watch": on }))), move |r, cx| match r {
+        Ok(v) => said(&v, &if on { format!("You will be warned when {h} goes down") } else { format!("No longer watching {h}") }, cx),
+        Err(e) => kit::err(cx, &kit::why(&e)),
     });
 }
 
-pub(super) fn send_forward(body: Value, blind: bool, watch: bool, cx: &mut App) {
-    post(cx, "/api/forwards", body, move |r, cx| match r {
-        Err(e) => kit::err(cx, &eo(&e, "Could not create the forward")),
-        Ok(d) => {
-            let f = d.get("forward").cloned().unwrap_or_default();
-            let host = ss(&f, "host");
-            let done = move |cx: &mut App| {
-                kit::ok(cx, &format!("Forward ready: {}", ss(&f, "url")));
-                upd(cx, |s| s.form = None);
-                load_forwards(true, cx);
-                if blind && rd(cx, |s| s.view == "forwards" && s.detail.is_none()) { load(true, cx); }
-            };
-            if watch && !host.is_empty() { set_forward_watch(&host, true, true, cx, move |_, cx| done(cx)); } else { done(cx); }
-        }
-    });
-}
-
-pub(super) fn remove_forward(host: &str, quiet: bool, cx: &mut App, then: impl FnOnce(bool, &mut App) + 'static) {
-    let path = format!("/api/forwards/{}", kit::enc(host));
-    let host = host.to_string();
-    crundi_shell::call(cx, move |api| api.delete(&path), move |r, cx| {
-        let r = answer(r);
-        if let Err(e) = &r { if !quiet { kit::err(cx, &eo(e, &format!("Could not remove {host}"))); } }
-        then(r.is_ok(), cx);
-    });
-}
-
-pub(super) fn set_forward_watch(host: &str, on: bool, quiet: bool, cx: &mut App, then: impl FnOnce(bool, &mut App) + 'static) {
-    let path = format!("/api/forwards/{}", kit::enc(host));
-    let host = host.to_string();
-    crundi_shell::call(cx, move |api| api.patch(&path, &json!({ "watch": on })), move |r, cx| {
-        let r = answer(r);
-        match &r {
-            Err(e) => kit::err(cx, &eo(e, "Could not change that")),
-            Ok(_) if !quiet => kit::ok(cx, &if on { format!("You will be warned when {host} goes down") } else { format!("No longer watching {host}") }),
-            _ => {}
-        }
-        then(r.is_ok(), cx);
-    });
-}
-
-pub(super) fn fwd_watch(host: &str, on: bool, cx: &mut App) {
-    set_forward_watch(host, on, false, cx, |_, cx| { upd(cx, |s| s.fwd_at = 0.0); load(true, cx); });
-}
-
-pub(super) fn rm_fwd(host: &str, cx: &mut App) {
-    let h = host.to_string();
-    remove_forward(host, false, cx, move |ok, cx| { if ok { kit::ok(cx, &format!("Removed {h}")); } upd(cx, |s| s.fwd_at = 0.0); load(true, cx); });
-}
-
-pub(super) fn remove_orphans(cx: &mut App) {
-    let orphans: Vec<String> = rd(cx, |s| s.fwd_list.clone().unwrap_or_default()).iter().filter(|f| ss(f, "state") == "orphaned").map(|f| ss(f, "host")).collect();
-    fn next(mut left: Vec<String>, n: usize, cx: &mut App) {
-        let Some(h) = left.pop() else {
-            kit::ok(cx, &format!("Removed {n} orphaned forward{}", if n == 1 { "" } else { "s" }));
-            upd(cx, |s| s.fwd_at = 0.0);
-            load(true, cx);
-            return;
-        };
-        remove_forward(&h, true, cx, move |ok, cx| next(left, n + ok as usize, cx));
-    }
-    next(orphans, 0, cx);
-}
-
-pub(super) struct Fwd { pub(super) host: String, pub(super) sub: String, pub(super) tags: Vec<Chip>, pub(super) chips: Vec<Chip>, pub(super) watch: bool }
-pub(super) struct Group { pub(super) title: String, pub(super) help: &'static str, pub(super) rows: Vec<Fwd> }
-
-impl Docker {
-    /// Forwards: (the count line, empty, orphans, the groups, nothing matching).
-    pub(super) fn forwards(&self) -> (String, bool, usize, Vec<Group>, bool) {
-        const GROUPS: [(&str, &str, &str); 4] = [
-            ("orphaned", "Nothing behind it", "No container publishes this port and nothing answers on it. Left over from something that is gone, most likely."),
-            ("stopped", "Container stopped", "The container that publishes this port is not running."),
-            ("container", "Running container", ""),
-            ("other", "Another program", "Something on this machine answers on the port, but not a container."),
-        ];
-        let list = self.fwd_list.clone().unwrap_or_default();
-        let f = self.cur_filter();
-        let orphans = list.iter().filter(|x| ss(x, "state") == "orphaned").count();
-        let head = format!("{} forwards{}", list.len(), if orphans > 0 { format!(", {orphans} with nothing behind them") } else { String::new() });
-        let shown: Vec<&Value> = list.iter().filter(|fw| {
-            let c = fw.get("container").map(|c| ss(c, "name")).unwrap_or_default();
-            fmt::matches(&f, &[ss(fw, "host"), ss(fw, "url"), ss(fw, "port"), ss(fw, "project"), c, ss(fw, "state")])
-        }).collect();
-        let nomatch = !list.is_empty() && shown.is_empty();
-        let groups = GROUPS.iter().filter_map(|(state, title, help)| {
-            let rows: Vec<Fwd> = shown.iter().filter(|fw| ss(fw, "state") == *state).map(|fw| {
-                let mut tags = Vec::new();
-                if t(fw, "public") { tags.push(chip("public", "warn", "", "")); }
-                let watch = t(fw, "watch");
-                if watch { tags.push(Chip { tip: "You are warned when this goes down".into(), ..chip("watched", "ok", "watch", "") }); }
-                let mut chips = Vec::new();
-                if let Some(c) = fw.get("container").filter(|c| c.is_object()) {
-                    let live = running(c);
-                    let h = ss(c, "health");
-                    let tone = if h == "unhealthy" { "bad" } else if live { "ok" } else { "" };
-                    let mut ch = chip(&format!("{}{}", ss(c, "name"), if h == "unhealthy" { " \u{b7} unhealthy" } else { "" }), tone, "open", &ss(c, "name"));
-                    ch.tip = if live { format!("Running{}", if h.is_empty() { String::new() } else { format!(", {h}") }) } else { "Stopped".into() };
-                    chips.push(ch);
-                }
-                chips.push(chip("Open", "fwd", "url", &ss(fw, "url")));
-                let (p, d) = (ss(fw, "project"), ss(fw, "description"));
-                Fwd {
-                    host: ss(fw, "host"),
-                    sub: format!("port {} \u{b7} {}{}{}", ss(fw, "port"), if ss(fw, "mode") == "path" { "path" } else { "subdomain" }, if p.is_empty() { String::new() } else { format!(" \u{b7} {p}") }, if d.is_empty() { String::new() } else { format!(" \u{b7} {d}") }),
-                    tags, chips, watch,
-                }
-            }).collect();
-            if rows.is_empty() { None } else { Some(Group { title: format!("{} \u{b7} {}", title.to_uppercase(), rows.len()), help, rows }) }
-        }).collect();
-        (head, list.is_empty(), orphans, groups, nomatch)
-    }
-
-    pub(super) fn render_form(&self, blind: bool) -> Div {
-        let Some(i) = &self.inputs else { return div() };
-        let labels: Vec<SharedString> = self.form_labels.iter().map(|l| SharedString::from(l.clone())).collect();
-        div().flex().flex_col().gap(T::SP_6)
-            .child(div().flex().flex_wrap().items_center().gap(T::SP_8).p(T::SP_10).rounded(T::R_CONTROL).bg(T::bg_tertiary()).border_1().border_color(T::border())
-                .when(blind, |d| d.child(div().w(T::SP_48 + T::SP_40).child(w::input(&i.form_target))))
-                .child(div().flex_1().min_w_0().min_w(T::SP_48 + T::SP_48).child(w::input(&i.form_name)))
-                .child(w::select("dk-form-mode", labels, Some(self.form_mode), "", false, |m, _, cx| upd(cx, |s| s.form_mode = m)))
-                .child(w::check("dk-form-public", "Public", self.form_public, |on, _, cx| { let on = *on; upd(cx, |s| s.form_public = on); }))
-                .child(w::check("dk-form-watch", "Warn if it goes down", self.form_watch, |on, _, cx| { let on = *on; upd(cx, |s| s.form_watch = on); }))
-                .child(w::primary("dk-form-create", "Create").icon(IconName::Check).on_click(|_, window, cx| create_forward(window, cx)))
-                .child(w::button("dk-form-cancel", "Cancel").on_click(|_, _, cx| upd(cx, |s| s.form = None))))
-            .child(div().text_size(T::TEXT_12).text_color(T::text_muted()).child(self.form_help.clone()))
-    }
-
-    pub(super) fn render_forwards(&self) -> Div {
-        let (head, empty, orphans, groups, nomatch) = self.forwards();
-        let blind = self.form.as_deref() == Some("any");
-        let mut p = div().flex().flex_col().gap(T::SP_12);
-        if empty {
-            let mut e = dk_empty(IconName::Globe, "No forwards", "A forward reaches a port on this machine through Crundi, by name: for a container, or for anything else listening here.");
-            e = if blind { e.child(self.render_form(true)) } else { e.child(w::primary("dk-fwd-add-empty", "Add forward").icon(IconName::Plus).on_click(|_, window, cx| open_form("any", window, cx))) };
-            return p.child(e);
-        }
-        p = p.child(div().flex().items_center().gap(T::SP_8).child(quiet(head)).child(div().flex_1().min_w_0())
-            .child(w::primary("dk-fwd-add", "Add forward").icon(IconName::Plus).on_click(|_, window, cx| open_form("any", window, cx)))
-            .when(orphans > 0, |d| d.child(w::arm_button("dk-rm-orphans", "Remove orphaned", Some(IconName::Trash), format!("Remove {orphans} orphaned?"), |_, cx| remove_orphans(cx)).look("danger"))));
-        if blind { p = p.child(self.render_form(true)); }
-        for (gi, g) in groups.iter().enumerate() {
-            let mut l = dk_list();
-            for (i, f) in g.rows.iter().enumerate() {
-                if i > 0 { l = l.child(w::rule()); }
-                let k = gi * 1000 + i;
-                let (h1, h2, watch) = (f.host.clone(), f.host.clone(), f.watch);
-                l = l.child(row_frame(("dk-fwd", k))
-                    .child(div().flex().flex_col().flex_grow(16.).flex_basis(relative(0.)).min_w_0().gap(T::SP_2)
-                        .child(div().flex().items_center().gap(T::SP_6).child(div().truncate().text_size(T::TEXT_13).text_color(T::text()).child(f.host.clone()))
-                            .children(f.tags.iter().enumerate().map(|(j, c)| chip_el(("dk-fwd-tag", k * 8 + j), c))))
-                        .child(mono_sub(f.sub.clone())))
-                    .child(chips_el("dk-fwd-chip", k, &f.chips).flex_grow(10.).flex_basis(relative(0.)).min_w_0())
-                    .child(w::icon_toggle(("dk-fwd-watch", k), IconName::Bell, "Warn if it goes down", watch).on_click(move |_, _, cx| fwd_watch(&h1, !watch, cx)))
-                    .child(w::arm_button(("dk-fwd-rm", k), "", Some(IconName::Trash), "Remove?", move |_, cx| rm_fwd(&h2, cx)).look("danger")));
+fn ask_project(f: &Value, window: &mut Window, cx: &mut App) {
+    let host = ss(f, "host");
+    form::pick_project(format!("Which project does {host} serve?"), "Outside collaborators on that project can open it.", &ss(f, "project"), move |to, reply, cx| {
+        let (p, h, to) = (path(&host), host.clone(), to.to_string());
+        let body = json!({ "project": to });
+        kit::go(cx, move |api| kit::meant(api.patch(&p, &body)), move |r, cx| match r {
+            Ok(v) => {
+                reply.done(cx);
+                let name = store::read(cx, |s| store::name_of(&s.projects, &to));
+                said(&v, &if to.is_empty() { format!("{h} is not linked to a project") } else { format!("{h} now serves {name}") }, cx);
             }
-            p = p.child(div().flex().flex_col().gap(T::SP_6).child(group_title(g.title.clone()))
-                .when(!g.help.is_empty(), |d| d.child(quiet(g.help)))
-                .child(l));
-        }
-        if nomatch { p = p.child(quiet("Nothing matches the filter.")); }
-        p
-    }
+            Err(e) => reply.refused(kit::why(&e), "", cx),
+        });
+    }, window, cx);
+}
+
+fn ask_remove(f: &Value, window: &mut Window, cx: &mut App) {
+    let host = ss(f, "host");
+    let p = path(&host);
+    rows::ask(format!("Remove the forward {host}?"), format!("{} stops answering. What runs behind it is left alone.", ss(f, "url")), "Remove", window, cx,
+        move |api| api.delete(&p), move |v, cx| said(&v, &format!("Removed {host}"), cx));
+}
+
+/// Each taken away; those that stay, and why.
+fn drop_all(api: &Api, hosts: &[String]) -> Vec<(String, String)> {
+    hosts.iter().filter_map(|h| match kit::meant(api.delete(&path(h))) { Ok(v) if !kit::waits(&v) => None, Ok(_) => Some((h.clone(), WAITS.into())), Err(e) => Some((h.clone(), kit::why(&e))) }).collect()
+}
+/// "2 could not be removed: hook, old-api: it is in use".
+pub fn not_gone(left: &[(String, String)]) -> String {
+    let names = left.iter().map(|l| l.0.as_str()).collect::<Vec<_>>().join(", ");
+    let why = left.last().map(|l| l.1.as_str()).filter(|w| !w.is_empty());
+    format!("{} could not be removed: {names}{}", left.len(), why.map(|w| format!(". {w}")).unwrap_or_default())
+}
+
+/// Those with nothing behind them, by name; which of them stayed is said.
+pub fn ask_remove_orphans(window: &mut Window, cx: &mut App) {
+    let hosts = orphans(cx);
+    if hosts.is_empty() { return; }
+    let (one, all) = (hosts.len() == 1, hosts.len());
+    let f = w::form::Form {
+        title: format!("Remove {}?", plural(all, "orphaned forward")).into(),
+        intro: format!("Nothing is behind {}: {}.", if one { "it" } else { "them" }, hosts.join(", ")).into(),
+        ok: "Remove".into(), danger: true, ..Default::default()
+    };
+    rows::form(window, cx, f, move |_, reply, _, cx| {
+        // (Pressed again after some stayed: only those.)
+        let there = orphans(cx);
+        let hosts: Vec<String> = hosts.iter().filter(|h| there.contains(h)).cloned().collect();
+        kit::go(cx, move |api| { let left = drop_all(api, &hosts); Ok((hosts.len() - left.len(), left)) }, move |r, cx| {
+            let Ok((n, left)) = r else { return };
+            let words = format!("Removed {}", plural(n, "orphaned forward"));
+            if left.is_empty() { kit::with_window(cx, |window, cx| reply.done(window, cx)); kit::ok(cx, &words); } else { kit::err(cx, &words); reply.refused(not_gone(&left), None, cx); }
+            store::reload(cx);
+        });
+    });
+}
+
+/// Add a forward: to a container's port, or (`port` 0) to any on this machine.
+pub fn ask_add(port: u16, container: Option<(String, String)>, project: String, window: &mut Window, cx: &mut App) {
+    let opts = form::Opts { port, container: container.map(|(name, service)| form::Container { name, service }), project, ..Default::default() };
+    form::open(opts, std::rc::Rc::new(|a: &form::Added, cx: &mut App| {
+        if a.pending { kit::info(cx, WAITS) } else { kit::ok(cx, &format!("Forward ready: {}", a.url)) }
+        store::load(V::Forwards, None, cx);
+    }), window, cx);
 }
