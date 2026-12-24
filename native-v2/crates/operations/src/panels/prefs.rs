@@ -9,7 +9,6 @@
 //! tests.
 
 
-use crundi_theme::T;
 use crundi_widgets as w;
 use gpui::*;
 use serde_json::{json, Value};
@@ -147,34 +146,31 @@ pub fn props(cx: &App) -> Value {
 
 // ─── Settings › Desktop App ───
 
-/// The three rows (the Desktop App section's own look: a title, a line
-/// under it, the control on the right).
+/// The three rows, in the page's shared list (`w::list_card`, `w::set_row`),
+/// as the rest of This PC.
 pub fn part(_window: &mut Window, cx: &mut App) -> AnyElement {
     crundi_core::driver::rendered("widget-prefs");
     let p = get(cx);
-    let row = |title: &str, sub: &str, control: AnyElement| div().flex().items_center().gap(T::SP_12)
-        .child(div().flex().flex_col().gap(T::SP_2).flex_1().min_w_0()
-            .child(div().text_size(T::TEXT_14).text_color(T::text()).child(title.to_string()))
-            .child(div().text_size(T::TEXT_11).text_color(T::text_muted()).child(sub.to_string())))
-        .child(div().flex().flex_none().child(control));
     let (ml, mv, mi) = choices(&MINUTES, p.minutes, minutes_label);
     let (pl, pv, pi) = choices(&PAGES, p.pages, pages_label);
-    div().flex().flex_col().gap(T::SP_12)
-        .child(row("Keep widget pages loaded for",
-            "A widget in the Widgets tab or in a pane of its own comes back at once, as you left it, within this time. Elsewhere 30 seconds.",
-            w::select("widget-minutes", ml, Some(mi), "", false, move |i, _, cx| {
+    let warm = move |on: bool, cx: &mut App| set(Prefs { warm: on, ..get(cx) }, cx);
+    w::list_card()
+        .row(w::set_row("settings-widget-minutes", "Keep widget pages loaded for")
+            .desc("A widget in the Widgets tab or in a pane of its own comes back at once, as you left it, within this time. Elsewhere 30 seconds.")
+            .control(w::select("widget-minutes", ml, Some(mi), "", false, move |i, _, cx| {
                 let v = mv.get(i).copied().unwrap_or(10);
                 set(Prefs { minutes: v, ..get(cx) }, cx);
-            }).into_any_element()))
-        .child(row("Widget pages kept loaded",
-            "At most this many; past it, the one seen longest ago is freed first. One on screen never is.",
-            w::select("widget-pages", pl, Some(pi), "", false, move |i, _, cx| {
+            })))
+        .row(w::set_row("settings-widget-pages", "Widget pages kept loaded")
+            .desc("At most this many; past it, the one seen longest ago is freed first. One on screen never is.")
+            .control(w::select("widget-pages", pl, Some(pi), "", false, move |i, _, cx| {
                 let v = pv.get(i).copied().unwrap_or(5);
                 set(Prefs { pages: v, ..get(cx) }, cx);
-            }).into_any_element()))
-        .child(row("Start the browser in the background when the app opens",
-            "Widgets, embeds and drawer pages then open without waiting for the browser. It uses its memory from launch.",
-            w::switch("warm-browser", p.warm, |v, _, cx| set(Prefs { warm: *v, ..get(cx) }, cx)).into_any_element()))
+            })))
+        .row(w::set_row("settings-warm-browser", "Start the browser in the background when the app opens")
+            .desc("Widgets, embeds and drawer pages then open without waiting for the browser. It uses its memory from launch.")
+            .control(w::switch("warm-browser", p.warm, move |v, _, cx| warm(*v, cx)))
+            .press(move |_, cx| warm(!p.warm, cx)))
         .into_any_element()
 }
 

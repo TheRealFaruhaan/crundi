@@ -128,7 +128,7 @@ impl Render for Device {
                 .row(channel("settings-app-channel", self.dev(), "", "".into(), move |dev, window, cx| me1.update(cx, |p, cx| p.set_channel(dev, window, cx))))
                 .row(w::set_row("settings-app-auto", "Look for updates by itself").desc("When it starts and once a day. It always asks before it installs.").control(toggle("settings-app-auto-on", auto, Self::set_auto)).press(press(auto, Self::set_auto)))
                 .row(w::set_row("settings-app-launch", format!("Start with {SYSTEM}")).desc("Quietly, in the tray.").error(self.base.why("launch")).control(toggle("settings-app-launch-on", launch, Self::set_launch)).press(press(launch, Self::set_launch))), "").into_any_element());
-            if !worker.is_empty() { out.push(part("settings-worker", "Worker", stack(worker), "").into_any_element()); }
+            if !worker.is_empty() { out.push(part("settings-worker", "Worker", stack(worker), "This server then uses this PC for heavy work: builds, renders and whole chats. It shows in Workers, with a terminal on it for you.").into_any_element()); }
             out.push(part("settings-terminals", "Terminals", w::list_card().row(w::set_row("settings-newline", "New line key").desc("Starts a new line in a terminal. The other key sends.")
                 .control(w::segmented("settings-newline-key", &["Shift + Enter", if cfg!(target_os = "macos") { "Control + Enter" } else { "Ctrl + Enter" }], (self.newline == "ctrl") as usize, move |i, _, cx| me2.update(cx, |p, cx| p.set_newline(*i == 1, cx))))), "").into_any_element());
             if !widgets.is_empty() { out.push(part("settings-widgets", "Widgets and browser", stack(widgets), "").into_any_element()); }
