@@ -121,6 +121,32 @@ jobs:
           retention-days: 7
           compression-level: 0
 
+      # The same for Windows, for the virtual machine and for a try by hand. A
+      # picture of the build, not a check: it never fails the run.
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        working-directory: native-v2
+        run: |
+          PKG="$(cygpath -u "$RUNNER_TEMP")/crundi-v2-windows-x86_64"
+          CEF="$(cygpath -u "$CEF_PATH")"
+          rm -rf "$PKG" && mkdir -p "$PKG"
+          cp target/release/crundi-v2.exe target/release/crundi-browser-host.exe "$PKG/"
+          for f in "$CEF"/*; do
+            case "$(basename "$f")" in include|cmake|libcef_dll|CMakeLists.txt|CREDITS.html|archive.json|cef_sandbox*|*.lib) continue ;; esac
+            cp -rL "$f" "$PKG/"
+          done
+          ls "$PKG" | head -40; du -sh "$PKG"
+
+      - name: Upload the Windows build
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: crundi-v2-windows-x86_64
+          path: ${{ runner.temp }}/crundi-v2-windows-x86_64
+          retention-days: 7
+
       - name: Unit tests
         timeout-minutes: 45
         working-directory: native-v2
