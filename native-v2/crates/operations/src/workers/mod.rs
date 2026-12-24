@@ -29,7 +29,7 @@ impl Render for Page {
         crundi_core::driver::rendered("workers");
         let page = div().size_full().flex().flex_col().min_h_0().bg(T::bg0());
         match caps::has(cx, CAP) {
-            Some(false) => page.child(w::not_loaded("workers-none", "the workers", &w::LoadError::Missing, None).name("Workers").icon(Ico::Workers)),
+            Some(false) => page.child(w::not_loaded("workers-none", "the workers", &w::LoadError::Missing, None).name("workers").icon(Ico::Workers)),
             Some(true) => page.child(w::empty_state("Workers come to this client in a later version").icon(Ico::Workers)),
             // (Not known yet is not "no".)
             None => page,
