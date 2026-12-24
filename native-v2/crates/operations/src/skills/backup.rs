@@ -401,14 +401,16 @@ impl Held for Backup {
 }
 
 impl Backup {
-    fn box_(&self, i: usize) -> w::InFocus<w::Input> {
+    fn box_(&self, i: usize, cx: &App) -> w::InFocus<w::Input> {
         let e = &self.boxes[i];
         let f = if (SECRET..=PASS2).contains(&i) { w::secret_field(e) } else { w::input(e) };
-        w::invalid(f, !self.hold.wrong(BOXES[i].0).is_empty()).font_family(T::MONO_DS)
+        // (Words in an empty one are words: `.is-words`.)
+        let words = (SECRET..=PASS).contains(&i) && e.read(cx).value().is_empty();
+        w::invalid(f, !self.hold.wrong(BOXES[i].0).is_empty()).when(!words, |f| f.font_family(T::MONO_DS))
     }
-    fn row(&self, i: usize, label: &'static str) -> w::SetRow { w::set_row(kit::row_id(BOXES[i].0), label).error(self.hold.wrong(BOXES[i].0)).field(self.box_(i)) }
-    fn number(&self, i: usize, label: &'static str, unit: &'static str) -> w::SetRow {
-        w::set_row(kit::row_id(BOXES[i].0), label).error(self.hold.wrong(BOXES[i].0)).field(self.box_(i).suffix(div().flex_none().text_color(T::t3()).child(unit)))
+    fn row(&self, cx: &App, i: usize, label: &'static str) -> w::SetRow { w::set_row(kit::row_id(BOXES[i].0), label).error(self.hold.wrong(BOXES[i].0)).field(self.box_(i, cx)) }
+    fn number(&self, cx: &App, i: usize, label: &'static str, unit: &'static str) -> w::SetRow {
+        w::set_row(kit::row_id(BOXES[i].0), label).error(self.hold.wrong(BOXES[i].0)).field(self.box_(i, cx).suffix(div().flex_none().text_color(T::t3()).child(unit)))
     }
     /// A control of two or three words.
     fn seg(&self, cx: &Context<Self>, name: &'static str, words: &[&'static str], ids: &'static [&'static str], on: usize) -> Div {
@@ -462,23 +464,23 @@ impl Render for Backup {
         let mut tried = w::set_row("row-test", "Test the connection").control(kit::button(self, cx, "test", "Test", w::Kind::Default, false, None, false));
         match &self.test { Some(Ok(())) => tried = tried.desc("Connected: the bucket can be listed"), Some(Err(e)) => tried = tried.error(e.clone()), None => {} }
         let storage = w::list_card()
-            .row(self.row(0, "Endpoint").desc("Any S3-compatible storage: Cloudflare R2, AWS S3, Backblaze B2, MinIO, Wasabi.").stack())
-            .row(self.row(1, "Bucket")).row(self.row(2, "Region").desc("R2 uses auto. AWS needs the bucket\u{2019}s.")).row(self.row(3, "Folder"))
+            .row(self.row(cx, 0, "Endpoint").desc("Any S3-compatible storage: Cloudflare R2, AWS S3, Backblaze B2, MinIO, Wasabi.").stack())
+            .row(self.row(cx, 1, "Bucket")).row(self.row(cx, 2, "Region").desc("R2 uses auto. AWS needs the bucket\u{2019}s.")).row(self.row(cx, 3, "Folder"))
             .row(w::set_row("row-vhost", "Addresses").control(self.seg(cx, "vhost", &["Path", "Virtual-hosted"], &["false", "true"], set.vhost as usize)))
-            .row(self.row(4, "Access key ID").stack()).row(self.row(SECRET, "Secret access key").stack()).row(tried);
-        let pass = w::list_card().row(self.row(PASS, if t(d, "hasPassphrase") { "New passphrase" } else { "Passphrase" }).stack()).row(self.row(PASS2, "Again").stack());
+            .row(self.row(cx, 4, "Access key ID").stack()).row(self.row(cx, SECRET, "Secret access key").stack()).row(tried);
+        let pass = w::list_card().row(self.row(cx, PASS, if t(d, "hasPassphrase") { "New passphrase" } else { "Passphrase" }).stack()).row(self.row(cx, PASS2, "Again").stack());
         let mut sched = w::list_card().row(kit::switch_row(self, cx, "on", "Back up by itself", "If you are using Crundi when one is due, it waits until you have left.", set.on, false));
         if set.on {
             sched = sched.row(w::set_row("row-often", "How often").control(self.seg(cx, "often", &["Daily", "Weekly", "By hours"], &OFTEN, set.often)));
             let me = cx.weak_entity();
             let pick = move |name: &'static str| { let me = me.clone(); move |v: String, window: &mut Window, cx: &mut App| { let me = me.clone(); window.defer(cx, move |window, cx| if let Some(me) = me.upgrade() { Backup::choose(&me, name, &v, window, cx); }); } };
             if set.often == 1 { let day = pick("day"); sched = sched.row(w::set_row("row-day", "On").field(w::dropdown_of("day", DAYS.map(SharedString::from).to_vec(), set.day, false, true, move |i, window, cx| day(i.to_string(), window, cx)))); }
-            if set.often == 2 { sched = sched.row(self.number(HOURS, "Every", "hours")); }
+            if set.often == 2 { sched = sched.row(self.number(cx, HOURS, "Every", "hours")); }
             let zone = s(d, "timezone");
             sched = sched.row(w::set_row("row-time", if set.often == 2 { "Counted from" } else { "At" }).desc(if zone.is_empty() { zone } else { format!("{zone} time") })
                 .field(w::when("time", w::WhenKind::Time, &set.time, w::WhenOpts::default(), pick("time")).full()));
         }
-        sched = sched.row(self.number(KEEP, "Keep the last", "backups").desc("Older scheduled ones are deleted after each new one. 0 keeps them all. Those made by hand stay until you delete them."));
+        sched = sched.row(self.number(cx, KEEP, "Keep the last", "backups").desc("Older scheduled ones are deleted after each new one. 0 keeps them all. Those made by hand stay until you delete them."));
         let show = kit::button(self, cx, "show", if self.items.is_some() { "Refresh" } else { "Show" }, w::Kind::Default, true, None, false);
         page.section(kit::part("st-backups", "Backups").right(now).child(w::list_card().block(kv)))
             .section(kit::part("st-storage", "Storage").child(storage))

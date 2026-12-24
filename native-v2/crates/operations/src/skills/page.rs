@@ -184,8 +184,9 @@ impl Render for Skills {
         if let Some(f) = &self.file {
             let page = w::view_page("settings-skill-file").form().scroll(&self.scroll);
             let Some(e) = &f.text else { return page.section(w::empty_state(if f.large { "Too large to open here" } else { "Not a text file" }).icon(Ico::File).body("Download it to look at it.")); };
+            // 4a: the shared text area's 12 come on top of the kit's own insets (12 and 8); the web's text stands 12 in.
             let h = sizes::CODE_H.min(window.viewport_size().height * sizes::CODE_PART);
-            return page.section(w::textarea(e).font_family(T::MONO_DS).line_height(relative(sizes::CODE_LH)).h(h).readonly(!f.edit).aria_label(f.path.clone()));
+            return page.section(w::textarea(e).px_0().py(T::S_1).font_family(T::MONO_DS).line_height(relative(sizes::CODE_LH)).h(h).readonly(!f.edit).aria_label(f.path.clone()));
         }
         if let Some((sk, d)) = self.at.as_ref().and_then(|(id, d)| Some((self.find(id)?, d))) { return self.skill(w::view_page("settings-skill").form().scroll(&self.scroll), sk, d, cx); }
         list::view(self, w::view_page("settings-skills-page").form().scroll(&self.hold.scroll), cx)
