@@ -278,6 +278,8 @@ pub struct Workbench {
     revealed: Option<(u32, (f32, f32))>,
     /// The window it is drawn in (what it says goes there).
     window: Option<AnyWindowHandle>,
+    /// Each project's place (session.json's `wb_place`, read once): written when it changes.
+    places: HashMap<String, store::WbPlace>,
 }
 
 /// The mosaic's rectangles for a project and an area (the grid's width,
@@ -289,7 +291,7 @@ impl Workbench {
         cx.set_global(Handle(cx.entity().downgrade()));
         let project = stores.projects.read(cx).open.clone();
         Workbench { stores, project, layouts: HashMap::new(), panes: HashMap::new(), out: HashSet::new(), full_focus: cx.focus_handle(), area: (0., 0.), focused: 0, full: None, gutter: None, scroll: ScrollHandle::new(), seeded: None, pend: 0, protect: HashMap::new(), chip_leaf: None,
-            origin: Rc::new(Cell::new((0., 0.))), press: None, drag: None, moved: false, ghost: None, edge: None, laid: None, sf: 1., revealed: None, window: None }
+            origin: Rc::new(Cell::new((0., 0.))), press: None, drag: None, moved: false, ghost: None, edge: None, laid: None, sf: 1., revealed: None, window: None, places: store::load().wb_place }
     }
 
     /// The open project's mosaic (loaded from the saved layouts the first
@@ -327,16 +329,54 @@ impl Workbench {
 
     fn changed(&mut self, cx: &mut Context<Self>) { self.save(); cx.notify(); }
 
-    /// Another project: its own layout.
+    /// Another project: its own layout, its panels as they stood (kept by
+    /// project: `render` keeps every kept project's), and its place: the
+    /// panel in focus, the grid's scroll and a full panel (redesign-8-2.md 7.3).
+    /// It never moves the keyboard's focus itself: what had it in a project
+    /// left is not drawn (keys reach only what is), and has it again there.
     pub fn set_project(&mut self, alias: &str, cx: &mut Context<Self>) {
         if self.project == alias { return; }
+        let o = self.scroll.offset();
+        self.place_set(|p| { p.left = (-f32::from(o.x)).max(0.).round(); p.top = (-f32::from(o.y)).max(0.).round(); });
         self.project = alias.to_string();
-        self.full = None;
         self.seeded = None;
         self.press = None;
         self.drag = None;
         self.ghost = None;
+        self.laid = None;
+        let at = self.places.get(alias).cloned().unwrap_or_default();
+        let m = self.mosaic_ro_mut();
+        let focused = (!at.focus.is_empty()).then(|| m.leaf_of(&at.focus)).flatten();
+        let full = (!at.full.is_empty() && m.leaf_of(&at.full).is_some()).then(|| at.full.clone());
+        if let Some(l) = focused { self.focused = l; }
+        self.full = full;
+        self.scroll.set_offset(point(px(-at.left), px(-at.top)));
+        self.revealed = Some((self.focused, self.area));
         cx.notify();
+    }
+
+    /// The open project's place changed (`f` changes it): written to
+    /// session.json only when it differs.
+    fn place_set(&mut self, f: impl FnOnce(&mut store::WbPlace)) {
+        if self.project.is_empty() { return; }
+        let p = self.project.clone();
+        let at = self.places.entry(p.clone()).or_default();
+        let before = at.clone();
+        f(at);
+        if *at == before { return; }
+        let v = at.clone();
+        store::update(|s| { s.wb_place.insert(p, v); });
+    }
+
+    /// The panel in focus, as the place keeps it.
+    fn note_focus(&mut self) {
+        let k = self.focused_key().unwrap_or_default();
+        self.place_set(|p| p.focus = k);
+    }
+
+    fn note_full(&mut self) {
+        let k = self.full.clone().unwrap_or_default();
+        self.place_set(|p| p.full = k);
     }
 
     /// Put a pane in the layout (the launcher put in for an empty
@@ -394,6 +434,10 @@ impl Workbench {
     /// Every panel of the layout (those held elsewhere too).
     pub fn keys(&mut self) -> Vec<String> { self.mosaic_ro().keys() }
 
+    /// The panels of another project's layout as it stands (a kept project's,
+    /// P2d); none for one not laid out here.
+    pub fn keys_in(&self, project: &str) -> Vec<String> { self.layouts.get(project).map(|m| m.keys()).unwrap_or_default() }
+
     /// The panels laid out here.
     pub fn keys_here(&mut self) -> Vec<String> { let out = self.out.clone(); self.mosaic_ro().keys_here(&out) }
 
@@ -437,7 +481,7 @@ impl Workbench {
     }
 
     pub fn focus_key(&mut self, key: &str, cx: &mut Context<Self>) {
-        if let Some(l) = self.mosaic().leaf_of(key) { if self.focused != l { self.focused = l; cx.notify(); } }
+        if let Some(l) = self.mosaic().leaf_of(key) { if self.focused != l { self.focused = l; self.note_focus(); cx.notify(); } }
     }
 
     fn key_of(&mut self, leaf: u32) -> Option<String> {
@@ -459,7 +503,7 @@ impl Workbench {
 
     fn focus_pane(&mut self, leaf: u32, cx: &mut Context<Self>) {
         // (A press focuses what it is on where it is: the strip doesn't jump under the pointer.)
-        if self.focused != leaf { self.focused = leaf; self.revealed = Some((leaf, self.area)); cx.notify(); }
+        if self.focused != leaf { self.focused = leaf; self.revealed = Some((leaf, self.area)); self.note_focus(); cx.notify(); }
     }
 
     pub fn split(&mut self, leaf: u32, down: bool, cx: &mut Context<Self>) {
@@ -477,7 +521,7 @@ impl Workbench {
         close(&k2, cx, Box::new(move |ok, cx| if ok {
             let _ = me.update(cx, |w, cx| {
                 if let Some(l) = w.mosaic().leaf_of(&key) { w.mosaic().close(l); }
-                if w.full.as_deref() == Some(key.as_str()) { w.full = None; }
+                if w.full.as_deref() == Some(key.as_str()) { w.full = None; w.note_full(); }
                 w.changed(cx);
             });
         }));
@@ -486,6 +530,7 @@ impl Workbench {
     fn pane_full(&mut self, leaf: u32, window: &mut Window, cx: &mut Context<Self>) {
         let Some(key) = self.key_of(leaf) else { return };
         self.full = if self.full.as_deref() == Some(key.as_str()) { None } else { Some(key) };
+        self.note_full();
         self.press = None;
         // Esc leaves it (`full_esc`): the cover takes the focus, unless what
         // has it is in the panel (a chat's box), once it is drawn there.
@@ -502,6 +547,7 @@ impl Workbench {
     /// nearer the focus): only what is left reaches the cover.
     fn full_esc(&mut self, cx: &mut Context<Self>) -> bool {
         if self.full.take().is_none() { return false; }
+        self.note_full();
         cx.notify();
         true
     }
@@ -764,7 +810,7 @@ impl Workbench {
     fn empty_leaf(&self, id: u32, w: f32, open: &[String], cx: &mut Context<Self>) -> Div {
         // The chips wrap in a row at most 300 wide, centred (.me-chips).
         let mut chips = div().flex().flex_wrap().justify_center().gap(T::SP_6).max_w(T::LEAF_CHIPS_W).mb(T::SP_2);
-        for (k, label) in empty_chips(open) {
+        for (k, label) in empty_chips(open, crundi_shell::collaborator(cx)) {
             let icon = if k == "widget" { IconName::LayoutGrid } else { add_menu::icon_of(k) };
             let me = cx.entity();
             let tip = if k == "widget" { "Add a widget".to_string() } else { format!("Add {label}") };
@@ -818,11 +864,12 @@ impl Workbench {
 }
 
 /// An empty pane's chips (the web's emptyLeafHtml): Terminal, the panels not
-/// in the workbench yet (Notes always), Widget (the web's widgetsOn: always
-/// for the owner; v2 has no collaborator sign-in yet).
-fn empty_chips(open: &[String]) -> Vec<(&'static str, &'static str)> {
+/// in the workbench yet (Notes always), Widget (the web's widgetsOn); a
+/// collaborator is not offered the panels of the tabs he has no route to.
+fn empty_chips(open: &[String], collab: bool) -> Vec<(&'static str, &'static str)> {
     let mut items: Vec<(&'static str, &'static str)> = vec![("terminal", "Terminal")];
     for (k, l) in [("files", "Files"), ("git", "Git"), ("kanban", "Kanban"), ("notes", "Notes"), ("mindmap", "Mindmap"), ("media", "Media"), ("factory", "Factory")] {
+        if add_menu::hidden(k, collab) { continue; }
         if k == "notes" || !open.iter().any(|o| o == k) { items.push((k, l)); }
     }
     items.push(("widget", "Widget"));
@@ -842,6 +889,7 @@ pub fn add_pane(kind: &str, window: &mut Window, cx: &mut App) {
     if kind == "fit" { if let Some(wb) = wb { wb.update(cx, |w, cx| w.fit(window, cx)); } return; }
     if let Some(p) = kind.strip_prefix("layout:") { if let Some(wb) = wb { let p = p.to_string(); wb.update(cx, |w, cx| w.preset(&p, cx)); } return; }
     let kind = if kind == "panel" { "widget" } else { kind };
+    if add_menu::hidden(kind, stores.projects.read(cx).collaborator()) { return; }
     if kind == "terminal" {
         if !crundi_shell::run_action(&stores, "wb-chip:terminal", window, cx) { if let Some(wb) = wb { wb.update(cx, |w, cx| w.add_launcher(cx)); } }
         return;
@@ -868,8 +916,12 @@ impl Render for Workbench {
         let open: Vec<String> = leaves.iter().filter_map(|l| l.key.as_deref()).filter_map(|k| k.strip_prefix("panel:").map(|r| r.split(':').next().unwrap_or("").to_string())).collect();
         // Panes no longer laid out drop their views.
         let keys: Vec<String> = leaves.iter().filter_map(|l| l.key.clone()).collect();
+        // (A kept project's panels stay as they stand, its layout's: redesign-8-2.md 7.2.
+        // A project let go drops them at once: `init`'s on_release.)
         let project = self.project.clone();
-        self.panes.retain(|k, _| k.project == project && keys.contains(&k.key));
+        let kept = crundi_shell::keep::kept(cx);
+        let layouts = &self.layouts;
+        self.panes.retain(|k, _| if k.project == project { keys.contains(&k.key) } else { kept.contains(&k.project) && layouts.get(&k.project).is_some_and(|m| m.leaf_of(&k.key).is_some()) });
         let me = cx.entity();
         let (me2, origin) = (me.downgrade(), self.origin.clone());
         let measure = canvas(
@@ -1024,6 +1076,8 @@ pub fn sideways(e: &ScrollEvent, window: &Window) -> bool {
 
 /// The workbench tab and its "+" (the area's registration).
 pub fn init(cx: &mut App) {
+    // A project let go: its panels' views go (its layout and place stay, in session.json).
+    crundi_shell::keep::on_release(cx, |p, cx| if let Some(w) = workbench(cx) { w.update(cx, |w, _| w.panes.retain(|k, _| k.project != p)); });
     // A new pane's launcher (F18): the workbench's own kind.
     register_kind(cx, PaneKind {
         prefix: "pend:",
@@ -1071,6 +1125,23 @@ pub fn init(cx: &mut App) {
             match name {
                 "add-menu" => { add_menu::set_open(s(0) != "false", window, cx); return Some(serde_json::json!({ "ok": true })); }
                 "add-pane" => { add_pane(&s(0), window, cx); return Some(serde_json::json!({ "ok": true })); }
+                // A launcher's buttons as pressed (its pane key: chat, shell,
+                // terminal) and its Runs on ("" this server, or a PC's where).
+                "launcher-press" | "launcher-place" => {
+                    let l = launcher::find(&s(0), cx)?;
+                    let what = s(1);
+                    l.update(cx, |l, cx| match (name, what.as_str()) {
+                        ("launcher-place", at) => l.pick_place(at, cx),
+                        (_, "chat") => l.chat(cx),
+                        (_, "shell") => l.terminal(launcher::LaunchKind::Shell, window, cx),
+                        _ => l.terminal(launcher::LaunchKind::Terminal, window, cx),
+                    });
+                    return Some(serde_json::json!({ "ok": true }));
+                }
+                // Bring changes back for chat (or terminal) s(0) on PC s(1).
+                "pull-open" => { pull::open(&s(0), &s(1), window, cx); return Some(serde_json::json!({ "ok": true })); }
+                // Its buttons: tick <i>:<true|false>, bring [all], cancel, again, close.
+                "pull-act" => { let ok = pull::act(&s(0), &s(1), window, cx); return Some(serde_json::json!({ "ok": ok })); }
                 _ => {}
             }
             let w = workbench(cx)?;
@@ -1087,6 +1158,8 @@ pub fn init(cx: &mut App) {
                 "pane-full" => { let l = leaf_of(&w, &s(0), cx)?; w.update(cx, |w, cx| w.pane_full(l, window, cx)); }
                 "pane-move" => { let h = head_at(&w, &s(0), cx)?; let act = if s(1) == "left" || s(1) == "-1" { HeadAct::MoveLeft } else { HeadAct::MoveRight }; h.update(cx, |h, cx| h.host_act(act, window, cx)); }
                 "pane-esc" => { w.update(cx, |w, cx| w.full_esc(cx)); }
+                // A press on a pane: it is the focused one.
+                "pane-focus" => { let l = leaf_of(&w, &s(0), cx)?; w.update(cx, |w, cx| w.focus_pane(l, cx)); }
                 "pane-size" => { let h = head_at(&w, &s(0), cx)?; h.update(cx, |h, cx| h.open_size(window, cx)); }
                 "pane-pin" => { let l = leaf_of(&w, &s(0), cx)?; w.update(cx, |w, cx| w.pane_pin(l, cx)); }
                 "pane-maximize" => { let l = leaf_of(&w, &s(0), cx)?; w.update(cx, |w, cx| w.pane_maximize(l, cx)); }
@@ -1103,7 +1176,8 @@ pub fn init(cx: &mut App) {
         .state(|stores, _, cx| {
             let add = add_menu::props(cx);
             let last = launcher::last_mode(&stores.projects.read(cx).open);
-            let Some(w) = workbench(cx) else { return serde_json::json!({ "addMenu": add, "launchLast": last }) };
+            let (launchers, pull) = (launcher::props(cx), pull::props(cx));
+            let Some(w) = workbench(cx) else { return serde_json::json!({ "addMenu": add, "launchLast": last, "launchers": launchers, "pull": pull }) };
             let (keys, focused, heads, head_props, leaves, full, drag, grid) = w.update(cx, |w, cx| {
                 let heads: serde_json::Map<String, serde_json::Value> = w.panes.iter().filter_map(|(k, p)| p.read(cx).head.read(cx).drawn_title().map(|t| (k.key.clone(), t.into()))).collect();
                 let props: serde_json::Map<String, serde_json::Value> = w.panes.iter().map(|(k, p)| (k.key.clone(), p.read(cx).head.read(cx).props(cx))).collect();
@@ -1118,8 +1192,12 @@ pub fn init(cx: &mut App) {
                 let b = w.grid_bounds();
                 let grid = serde_json::json!({ "x": f32::from(b.origin.x), "y": f32::from(b.origin.y), "w": f32::from(b.size.width), "h": f32::from(b.size.height),
                     "scroll": -f32::from(w.scroll.offset().x), "max": f32::from(w.scroll.max_offset().x), "edge": w.edge.is_some() });
-                (w.keys_here(), w.focused_key(), heads, props, leaves, w.full.clone(), drag, grid)
+                // Each panel's frame by its key (the same ids after a switch
+                // and back: the project's panels kept as they stood, P2d).
+                let ids: serde_json::Map<String, serde_json::Value> = w.panes.iter().filter(|(k, _)| k.project == w.project).map(|(k, p)| (k.key.clone(), p.entity_id().as_u64().into())).collect();
+                (w.keys_here(), w.focused_key(), heads, props, leaves, w.full.clone(), drag, (grid, ids))
             });
+            let (grid, pane_ids) = grid;
             // "heads": each pane head's title as it last drew it (F29);
             // "headProps": its tags, buttons, lock, "…" menu and rename box;
             // "leaves": every leaf (empty ones too), its pane, its ×'s
@@ -1127,8 +1205,10 @@ pub fn init(cx: &mut App) {
             // pane over the window; "drag": a pane being moved; "addMenu":
             // the "+" menu; "launchLast": the launcher's last-used mode;
             // "grid": the grid's box in the window, its sideways scroll and
-            // its most, and the edge ramp running (F181).
-            serde_json::json!({ "panes": keys, "focusedPane": focused, "heads": heads, "headProps": head_props, "leaves": leaves, "full": full, "drag": drag, "grid": grid, "addMenu": add, "launchLast": last })
+            // its most, and the edge ramp running (F181); "launchers": each
+            // launcher's Runs on, busy button and words; "pull": Bring changes
+            // back's dialog.
+            serde_json::json!({ "panes": keys, "focusedPane": focused, "heads": heads, "headProps": head_props, "leaves": leaves, "full": full, "drag": drag, "grid": grid, "addMenu": add, "launchLast": last, "launchers": launchers, "pull": pull, "paneIds": pane_ids })
         }));
 }
 
@@ -1137,10 +1217,25 @@ mod tests {
     use super::empty_chips;
     #[test]
     fn chips_leave_out_what_is_open() {
-        let chips = empty_chips(&["git".into(), "notes".into()]);
+        let chips = empty_chips(&["git".into(), "notes".into()], false);
         assert!(!chips.iter().any(|(k, _)| *k == "git"));
         assert!(chips.iter().any(|(k, _)| *k == "notes"));
         assert_eq!(chips.first().unwrap().1, "Terminal");
         assert_eq!(chips.last().unwrap().1, "Widget");
+    }
+
+    #[test]
+    fn a_collaborator_is_offered_by_shells_list() {
+        // Shell's list decides (cloud job R puts Notes in it, as the web's):
+        // a panel shows when its tab does; Factory is the Factories tab's.
+        let chips = empty_chips(&[], true);
+        let menu: Vec<&str> = crate::add_menu::items(true).iter().map(|i| i.0).collect();
+        for (kind, tab) in [("notes", "notes"), ("factory", "factories"), ("kanban", "kanban"), ("files", "files")] {
+            assert_eq!(chips.iter().any(|(k, _)| *k == kind), !crundi_shell::collab_hidden(tab), "{kind}'s chip");
+            assert_eq!(menu.contains(&kind), !crundi_shell::collab_hidden(tab), "{kind} in the menu");
+        }
+        assert!(!menu.contains(&"factory") && menu.contains(&"terminal") && menu.contains(&"widget"));
+        assert!(chips.iter().any(|(k, _)| *k == "terminal") && chips.iter().any(|(k, _)| *k == "widget"));
+        assert_eq!(crate::add_menu::items(false).len(), crate::add_menu::ITEMS.len());
     }
 }

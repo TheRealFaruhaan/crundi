@@ -185,6 +185,13 @@ pub fn close_window(window: &mut Window, cx: &mut App) {
 /// The API of the signed-in server (None when signed out).
 pub fn api(cx: &App) -> Option<Api> { cx.try_global::<StoresHandle>().and_then(|h| h.0.session.read(cx).api.clone()) }
 
+/// A tab a collaborator has no route to (the shell's one list, tabs.rs
+/// COLLAB_HIDDEN_TABS): the workbench hides the panels of those tabs too.
+pub fn collab_hidden(tab: &str) -> bool { tabs::COLLAB_HIDDEN_TABS.contains(&tab) }
+
+/// Whether the one signed in is a collaborator.
+pub fn collaborator(cx: &App) -> bool { cx.try_global::<StoresHandle>().is_some_and(|h| h.0.projects.read(cx).collaborator()) }
+
 /// The open project's alias ("" for none).
 pub fn project(cx: &App) -> String { cx.try_global::<StoresHandle>().map(|h| h.0.projects.read(cx).open.clone()).unwrap_or_default() }
 

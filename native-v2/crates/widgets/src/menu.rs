@@ -88,6 +88,9 @@ pub struct MenuRow {
     /// A status dot at the end ("ok", "warn", "bad", "parked", "idle"): the
     /// project menu's state of each project.
     pub dot: Option<&'static str>,
+    /// A tag after the value (DS Tag: its words and tone), as the shell's chips
+    /// menu says "approve" for a widget waiting for it (the web's wf-badge).
+    pub tag: Option<(SharedString, &'static str)>,
     /// A switch item (a panel's "Pin size and position", a chat's "Enter
     /// sends"): the row is the control, its switch drawn at the end, on or off.
     pub switch: Option<bool>,
@@ -122,6 +125,7 @@ impl MenuRow {
     pub fn sep(mut self) -> Self { self.sep = true; self }
     pub fn pic(mut self, letters: impl Into<SharedString>, image: Option<ImageSource>) -> Self { self.pic = Some(MenuPic { letters: letters.into(), image }); self }
     pub fn dot(mut self, tone: &'static str) -> Self { self.dot = Some(tone); self }
+    pub fn tag(mut self, text: impl Into<SharedString>, tone: &'static str) -> Self { self.tag = Some((text.into(), tone)); self }
     /// A switch item, on or off (DS › Menu item with a switch): flipped, not
     /// chosen, so the menu stays.
     pub fn switch(mut self, on: bool) -> Self { self.switch = Some(on); self.keep = true; self }
@@ -414,6 +418,7 @@ fn item(i: usize, r: &MenuRow, ticks: bool, hi: bool, ring: bool, live: bool) ->
         .when(!r.value.is_empty() || !r.kids.is_empty(), |d| d.child(div().flex_none().ml_auto().h(px(19.5)).flex().items_center().gap(T::S_1)
             .text_size(T::TX_META).text_color(T::t3()).whitespace_nowrap().child(r.value.clone())
             .when(!r.kids.is_empty(), |d| d.child(crate::icon(IconName::ChevronRight, T::IC_CHEV)))))
+        .when_some(r.tag.clone(), |d, (t, tone)| d.child(div().flex_none().when(r.value.is_empty() && r.kids.is_empty(), |d| d.ml_auto()).h(px(19.5)).flex().items_center().child(crate::tag(t, tone))))
         .when(!r.key.is_empty(), |d| d.child(div().flex_none().ml_auto().mt(px(1.)).child(crate::kbd(r.key.clone()))))
         .when_some(r.dot, |d, tone| d.child(div().flex_none().ml_auto().h(px(19.5)).flex().items_center().child(crate::status_dot(tone, false))))
         .when_some(r.switch, |d, on| d.child(div().flex_none().ml_auto().child(crate::switch_face(on, false).when(off, |s| s.opacity(T::O_OFF)))))

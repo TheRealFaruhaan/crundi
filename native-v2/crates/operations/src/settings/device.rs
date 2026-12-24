@@ -72,6 +72,8 @@ impl Device {
         let key = if ctrl { "ctrl" } else { "shift" };
         local::update(|l| l.newline = key.into());
         self.newline = key.into();
+        // The terminals' feet follow at once (their hint, their Enter).
+        crundi_workspace::terms::newline_changed(cx);
         cx.notify();
     }
 }

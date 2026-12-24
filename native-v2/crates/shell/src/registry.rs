@@ -19,7 +19,7 @@ pub const TABS: &[(&str, &str, IconName, &str)] = &[
     ("notes", "Notes", IconName::StickyNote, "planning"),
     ("mindmap", "Mindmap", IconName::Share2, "planning"),
     ("media", "Media", IconName::Images, "workspace"),
-    ("panels", "Panels", IconName::LayoutGrid, "operations"),
+    ("panels", "Widgets", IconName::LayoutGrid, "operations"),
     ("factories", "Factories", IconName::Factory, "planning"),
     ("schedule", "Schedule", IconName::Clock, "planning"),
     ("services", "Services", IconName::Server, "operations"),
