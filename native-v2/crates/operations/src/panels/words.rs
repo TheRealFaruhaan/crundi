@@ -22,6 +22,7 @@ const ALLOW: &[(&str, &[&str])] = &[
     ("core/src/flow/team.rs", &["The branch Panels never comes back."]),
     ("core/src/git_graph.rs", &["\"panel\":{", "panel step"]),
     ("core/src/jump.rs", &["Jump to a panel, card or chat", "atlas chat panel"]),
+    ("desktop/src/cru_dock.rs", &["Dock as a side panel"]),
     ("desktop/src/cru_ui.rs", &["Fold the panel", "Close the panel"]),
     ("planning/src/factories/canvas/tests.rs", &["after Lead (Panel)", "Fix the panel now"]),
     ("planning/src/factories/editor/side_factory.rs", &["in the Team panel"]),

@@ -127,7 +127,7 @@ fn two_projects_panels_side_by_side(cx: &mut TestAppContext) {
     t.project(&m, "two", cx);
     cx.update(|_, cx| a.update(cx, |a, cx| a.load(cx)));
     cx.run_until_parked();
-    assert_eq!((names(&a, cx), names(&m, cx)), (vec!["a.csv".to_string()], vec!["b.csv".to_string()]), "one's panel stays one's");
+    assert_eq!((names(&a, cx), names(&m, cx)), (vec!["a.csv".to_string()], vec!["b.csv".to_string()]), "one's list stays one's");
     assert!(cx.update(|_, cx| super::panel_of("one", cx).is_some_and(|p| p == a)));
     drop(a);
     cx.run_until_parked();
