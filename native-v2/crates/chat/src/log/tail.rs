@@ -262,6 +262,6 @@ impl Render for TailView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered("log-tail");
         let el = self.log.upgrade().and_then(|l| l.update(cx, |l, cx| l.tail_el(window, cx)));
-        div().size_full().max_w(T::LOG_COL_W).mx_auto().flex().flex_col().children(el)
+        div().size_full().flex().justify_center().child(div().h_full().flex_1().min_w_0().max_w(T::LOG_COL_W).flex().flex_col().children(el))
     }
 }

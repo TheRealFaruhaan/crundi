@@ -11,7 +11,7 @@
 
 use super::LogView;
 use crundi_core::{agents, chat::Shown};
-use crundi_theme::T;
+use crundi_theme::{IconName, T};
 use crundi_widgets as w;
 use gpui::{prelude::FluentBuilder as _, *};
 use serde_json::{json, Value};
@@ -158,15 +158,16 @@ fn panel_entries(st: &crate::store::ChatStore, tid: &str) -> Vec<Shown> {
     raw.iter().filter_map(Shown::of).collect()
 }
 
-/// The panel's head (44, as the plan's): (back link), the title 14/600, its
-/// line in mono 12 `t3`, Close.
+/// The panel's head (the web's .cc-agpanel-head, at least 48): (‹ Agents),
+/// the title 13/500 over its line 12 `t2`, ×.
 fn head(back_link: Option<&'static str>, title: String, sub: String, fs: f32, cx: &mut Context<LogView>) -> Div {
-    div().flex().flex_none().items_center().gap(T::S_2).h(px(44.)).pl(T::S_4).pr(T::S_2).border_b_1().border_color(T::line())
-        .when_some(back_link, |d, b| d.child(w::small_button("ag-back", b, None, w::Kind::Ghost)
+    div().flex().flex_none().items_center().gap(T::S_2).min_h(T::H_ROW).pt(T::S_1).pb(T::S_1).pl(T::S_3).pr(T::S_2).border_b_1().border_color(T::line())
+        .when_some(back_link, |d, b| d.child(w::small_button("ag-back", b, Some(IconName::ChevronLeft), w::Kind::Ghost)
             .tooltip("Back to the list").on_click(cx.listener(|v, _, _, cx| back(v, cx)))))
-        .child(div().flex_none().max_w(relative(0.6)).truncate().text_size(T::TX_TITLE * fs).font_weight(T::W_600).text_color(T::t1()).child(title))
-        .child(div().flex_1().min_w_0().truncate().font_family(T::MONO_DS).text_size(T::TX_META * fs).text_color(T::t3()).child(sub))
-        .child(w::small_button("ag-close", "Close", None, w::Kind::Ghost).on_click(cx.listener(|v, _, _, cx| close(v, cx))))
+        .child(div().flex_1().min_w_0().flex().flex_col().line_height(relative(T::LH))
+            .child(div().truncate().text_size(T::TX * fs).font_weight(T::W_500).text_color(T::t1()).child(title))
+            .child(div().truncate().text_size(T::TX_META * fs).text_color(T::t2()).child(sub)))
+        .child(w::icon_button("ag-close", IconName::X, "Close").on_click(cx.listener(|v, _, _, cx| close(v, cx))))
 }
 
 /// One entry of a panel's transcript, as the log draws it.
@@ -195,11 +196,13 @@ fn entry_el(v: &mut LogView, e: &Shown, task: bool, fs: f32, cx: &mut Context<Lo
     })
 }
 
-/// Over the log (inset 8, the plan's card): the open panel (None: none).
+/// Over the log (the web's .cc-agpanel: from 48 in at the left to the
+/// right edge, the whole height, a `line_2` edge on its left): the open
+/// panel (None: none).
 pub fn sheet(v: &mut LogView, _window: &mut Window, cx: &mut Context<LogView>) -> Option<AnyElement> {
     let fs = v.fs();
-    let frame = || div().id("ag-sheet").occlude().absolute().inset(T::S_2).flex().flex_col().overflow_hidden()
-        .rounded(T::R_CARD).border_1().border_color(T::line_2()).bg(T::bg2()).shadow(T::shadow_float())
+    let frame = || div().id("ag-sheet").occlude().absolute().top_0().bottom_0().right_0().left(T::S_6 * 2.).flex().flex_col().overflow_hidden()
+        .border_l_1().border_color(T::line_2()).bg(T::bg1()).shadow(T::shadow_float())
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
     let (tid, from_list) = v.ui.agents.panel.clone()?;
     let a = v.store.read(cx).conv.agents.iter().find(|a| s(a, "toolUseId") == tid).cloned()?;
@@ -216,14 +219,14 @@ pub fn sheet(v: &mut LogView, _window: &mut Window, cx: &mut Context<LogView>) -
     let prompt = s(&a, "prompt");
     let summary = s(&a, "summary");
     let sum: Vec<AnyElement> = if summary.is_empty() { vec![] } else { let b = v.ui.md.blocks(&format!("agsum-{tid}"), &summary); super::md::draw(&b, fs, T::t1()) };
-    let back = from_list.then_some(if task { "‹ Commands" } else { "‹ Agents" });
+    let back = from_list.then_some(if task { "Commands" } else { "Agents" });
     let empty = els.is_empty().then(|| agents::empty_text(&a));
     Some(frame()
         .child(head(back, agents::label(&a), agents::panel_sub(&a), fs, cx))
         .child(div().id("ag-panel").flex_1().min_w_0().min_h_0().overflow_y_scroll().track_scroll(&v.ui.agents.panel_scroll)
-            .child(div().flex().flex_col().gap(T::S_3).px(T::S_4).py(T::S_3)
-                .when(!prompt.is_empty(), |d| d.child(div().id("ag-prompt").max_h(T::COMPOSER_MAX).overflow_y_scroll().px(T::S_3).py(T::S_2)
-                    .rounded(T::R_CTL).bg(T::bg0()).border_1().border_color(T::line())
+            .child(div().flex().flex_col().gap(T::S_1).px(T::S_4).py(T::S_3)
+                .when(!prompt.is_empty(), |d| d.child(div().id("ag-prompt").mb(T::S_2).max_h(T::COMPOSER_MAX).overflow_y_scroll().px(T::S_3).py(T::S_2)
+                    .rounded(T::R_CTL).bg(T::bg2()).border_1().border_color(T::line())
                     .text_size(T::TX_DESC * fs).line_height(relative(T::LH)).text_color(T::t2()).child(prompt)))
                 .children(sum)
                 .children(els)
