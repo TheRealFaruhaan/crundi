@@ -55,7 +55,7 @@ fn the_editor_draws_what_an_edit_changed(cx: &mut TestAppContext) {
     let p = cx.update(|cx| h.edit.read(cx).parts.clone());
     let told = Told::default();
     told.watch("frame", &p.frame, cx); told.watch("top", &p.top, cx); told.watch("notes", &p.notes, cx); told.watch("left", &p.left, cx); told.watch("side", &p.side, cx);
-    told.watch("page", &h.shown.page, cx); told.watch("dialogs", &h.shown.dialogs, cx); told.watch("tab", &h.shown.tab, cx);
+    told.watch("page", &h.shown.home, cx); told.watch("sheet", &h.shown.sheet, cx); told.watch("tab", &h.shown.tab, cx);
     // The same value again: nothing at all.
     cx.update(|cx| edit_field("ed", "name", "Pair", cx));
     assert!(told.take(cx).is_empty());

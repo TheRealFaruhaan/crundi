@@ -211,7 +211,12 @@ function scheme() {
   return 'http';
 }
 
-export function add({ name, port, mode = '', isPublic = false, description = '', project = '' } = {}) {
+/**
+ * Make a forward. replace: the one of that name, when there is one, takes the new port, way and visibility in one
+ * save, so its address is never down in between; its watch goes with it, and so do its project and description
+ * where none is given. Refused, nothing has changed.
+ */
+export function add({ name, port, mode = '', isPublic = false, description, project, replace = false } = {}) {
   const p = Number(port);
   if (!Number.isInteger(p) || p < 1 || p > 65535) return { ok: false, error: `Not a usable port: ${port}` };
 
@@ -223,9 +228,8 @@ export function add({ name, port, mode = '', isPublic = false, description = '',
   if (RESERVED.has(host)) return { ok: false, error: `"${host}" is reserved.` };
 
   const s = load();
-  if (s.forwards.some(f => f.host === host)) {
-    return { ok: false, error: `"${host}" is already in use.` };
-  }
+  const had = s.forwards.find(f => f.host === host) || null;
+  if (had && !replace) return { ok: false, error: inUse(host) };
 
   const f = {
     host,
@@ -243,17 +247,22 @@ export function add({ name, port, mode = '', isPublic = false, description = '',
     //
     // Private is still the default, and publishing is still an explicit choice.
     public: !!isPublic,
-    description: String(description || '').slice(0, 200),
+    description: String(description ?? had?.description ?? '').slice(0, 200),
     // The project this forward serves. Outside collaborators on that project
     // may open it while private; nobody else outside can.
-    project: String(project || '').toLowerCase().trim(),
-    createdAt: Date.now(),
+    project: String((project ?? had?.project) || '').toLowerCase().trim(),
+    createdAt: had?.createdAt || Date.now(),
+    ...(had?.watch ? { watch: true } : {}),
   };
-  s.forwards.push(f);
-  if (!save()) return { ok: false, error: 'Could not save' };
-  console.log(`[forwards] ${f.host} -> localhost:${p}${isPublic ? ' (public)' : ''}`);
+  const before = s.forwards;
+  s.forwards = had ? before.map(x => (x === had ? f : x)) : [...before, f];
+  if (!save()) { s.forwards = before; return { ok: false, error: 'Could not save' }; }
+  console.log(`[forwards] ${f.host} -> localhost:${p}${isPublic ? ' (public)' : ''}${had ? ' (replaced)' : ''}`);
   return { ok: true, forward: { ...f, url: urlFor(f) } };
 }
+
+/** What is said of a name that is taken. */
+export function inUse(host) { return `"${host}" is already in use.`; }
 
 export function remove(host) {
   const s = load();

@@ -16,6 +16,7 @@
 //! - the disk ([`storage_disk`]) is shown only when its `total` is not 0;
 //! - a result has up to 10 `errors` ([`result_words`]): the first 5 are shown.
 
+use chrono::{DateTime, Datelike, Local, TimeZone};
 use serde_json::Value;
 use std::collections::HashMap;
 
@@ -803,6 +804,360 @@ pub fn clean_count(storage: &Value) -> String {
     format!("{done} of {}", clean_rows(storage).len().max(done))
 }
 
+// ─── A PC's page ───
+
+fn local(at: i64) -> Option<DateTime<Local>> {
+    Local.timestamp_millis_opt(at).single().filter(|_| at != 0)
+}
+
+/// "14:12" here, for `at` (ms since 1970); "" for none.
+pub fn clock(at: i64) -> String {
+    local(at).map(|d| d.format("%H:%M").to_string()).unwrap_or_default()
+}
+
+/// "24 Oct 2026" here, as dates are written everywhere in Crundi.
+pub fn day(at: i64) -> String {
+    local(at).map(|d| format!("{} {}", d.day(), d.format("%b %Y"))).unwrap_or_default()
+}
+
+/// A time of the server's JSON in ms since 1970; 0 for none.
+pub fn time_of(v: &Value, k: &str) -> i64 {
+    ms(v.get(k))
+}
+
+/// How it gets its updates: "updates itself", "updates with the PC app", or "".
+fn upd_word(w: &Value) -> &'static str {
+    match s(w, "updates") {
+        "self" => "updates itself",
+        "app" => "updates with the PC app",
+        _ => "",
+    }
+}
+
+/// The line at the head of its page, words and figures in turn (the version is mono):
+/// "Online, connected 2 h ago · ", "1.31.0", ", updates with the PC app".
+pub fn head_parts(w: &Value, now: i64) -> [String; 3] {
+    let since = if is(w, "online") && is(w, "connectedSince") { format!(", connected {}", ago(ms(w.get("connectedSince")), now)) } else { String::new() };
+    let state = format!("{}{since}", state_word(w, now));
+    let version = s(w, "version").to_string();
+    if version.is_empty() {
+        return [state, version, String::new()];
+    }
+    let upd = upd_word(w);
+    [format!("{state} · "), version, if upd.is_empty() { String::new() } else { format!(", {upd}") }]
+}
+
+/// A figure of a PC: its name and value, whether the value is words (not mono) and whether it has a Copy.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Figure {
+    pub name: &'static str,
+    pub value: String,
+    pub words: bool,
+    pub copy: bool,
+}
+
+/// Its figures, those that are known, in the page's order.
+pub fn figures(w: &Value) -> Vec<Figure> {
+    let i = w.get("info").unwrap_or(&NULL);
+    let join = |bits: &[String], by: &str| bits.iter().filter(|b| !b.is_empty()).cloned().collect::<Vec<_>>().join(by);
+    let either = |k: &str, yes: &str, no: &str| match i.get(k) {
+        Some(Value::Bool(true)) => yes.to_string(),
+        Some(Value::Bool(false)) => no.to_string(),
+        _ => String::new(),
+    };
+    let had = |v: Option<&Value>, k: &str| v.and_then(|v| v.get(k)).filter(|x| !x.is_null()).is_some();
+    let kind = match s(w, "kind") {
+        "tray" => "Tray app",
+        "headless" => "Headless",
+        "electron" | "native" => "Crundi PC client",
+        k => k,
+    };
+    let version = s(w, "version");
+    let os = if s(i, "os").is_empty() { String::new() } else { join(&[os_word(s(i, "os")).into(), s(i, "osVersion").into(), s(i, "arch").into()], " ") };
+    let cpu = i.get("cpu").map_or(String::new(), |c| {
+        let threads = num(c, "threads");
+        join(&[s(c, "model").into(), if threads != 0.0 { format!("{threads} threads") } else { String::new() }], ", ")
+    });
+    let ram = num(i, "ramMb");
+    let ram = if ram == 0.0 {
+        String::new()
+    } else {
+        format!("{}{}", size(mb(ram)), if had(Some(i), "ramFreeMb") { format!(", {} free", size(mb(num(i, "ramFreeMb")))) } else { String::new() })
+    };
+    let gpus: Vec<String> = list(i, "gpus")
+        .iter()
+        .map(|g| {
+            let vram = num(g, "vramMb");
+            let name = if s(g, "name").is_empty() { s(g, "vendor") } else { s(g, "name") };
+            format!("{name}{}", if vram != 0.0 { format!(" ({})", size(mb(vram))) } else { String::new() })
+        })
+        .collect();
+    let gpus = if gpus.is_empty() && is(w, "info") { "None found".into() } else { gpus.join(", ") };
+    let disk = i.get("disk");
+    let free = if had(disk, "freeMb") {
+        let d = disk.unwrap_or(&NULL);
+        let total = num(d, "totalMb");
+        format!("{}{}", size(mb(num(d, "freeMb"))), if total != 0.0 { format!(" of {}", size(mb(total))) } else { String::new() })
+    } else {
+        String::new()
+    };
+    let load = list(i, "load").iter().map(|x| x.as_f64().map_or("-".into(), |x| format!("{x:.2}"))).collect::<Vec<_>>().join(" ");
+    let f = |name, value: String| Figure { name, value, words: matches!(name, "Runs as" | "Power" | "Claude" | "Joined"), copy: matches!(name, "Work folder" | "Host name") };
+    vec![
+        f("Runs as", format!("{kind}{}", if version.is_empty() { String::new() } else { format!(" {version}") })),
+        f("System", os),
+        f("CPU", cpu),
+        f("Memory", ram),
+        f("GPU", gpus),
+        f("Free disk", free),
+        f("Work folder", s(i, "workDir").into()),
+        f("Load", load),
+        f("Power", either("onBattery", "On battery", "Plugged in")),
+        f("Claude", either("claudeLoggedIn", "Signed in", "Not signed in")),
+        f("Host name", s(i, "hostname").into()),
+        f("Joined", day(ms(w.get("createdAt")))),
+    ]
+    .into_iter()
+    .filter(|x| !x.value.is_empty())
+    .collect()
+}
+
+/// The PC has details, and in them no idle time: "Only when I am away" has no effect on it.
+pub fn no_idle(w: &Value) -> bool {
+    w.get("info").is_some_and(|i| i.is_object() && i.get("idleSec").is_none_or(Value::is_null))
+}
+
+/// The tools it found, by name, with their versions.
+pub fn tools(w: &Value) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = w.get("info").and_then(|i| i.get("tools")).and_then(Value::as_object).into_iter().flatten().map(|(k, v)| (k.clone(), v.as_str().map_or_else(|| v.to_string(), String::from))).collect();
+    out.sort();
+    out
+}
+
+/// The last 50 lines of the PC's own log with their level ("info", "warn", "error"): "11:48:00  A pull took 41 s".
+pub fn log_lines(w: &Value) -> Vec<(String, String)> {
+    let all = list(w, "logs");
+    let at = |l: &Value| local(ms(l.get("at"))).map(|d| d.format("%H:%M:%S").to_string()).unwrap_or_default();
+    all[all.len().saturating_sub(50)..].iter().map(|l| (format!("{}  {}", at(l), s(l, "text")), s(l, "level").to_string())).collect()
+}
+
+/// Its history as text: "2026-12-23 11:56:00  settings (owner): Studio".
+pub fn history_text(history: &[Value]) -> String {
+    let word = |e: &Value, k: &str| e.get(k).filter(|v| truthy(Some(*v))).map(|v| v.as_str().map_or_else(|| v.to_string(), String::from));
+    let line = |e: &Value| {
+        let at = local(ms(e.get("at"))).map(|d| d.format("%Y-%m-%d %H:%M:%S").to_string()).unwrap_or_default();
+        format!("{at}  {}{}{}", s(e, "type"), word(e, "by").map(|b| format!(" ({b})")).unwrap_or_default(), word(e, "to").map(|t| format!(": {t}")).unwrap_or_default())
+    };
+    history.iter().map(line).collect::<Vec<_>>().join("\n")
+}
+
+/// How long it took: "42 s", "6 min 52 s", "1 h 3 min".
+pub fn duration(ms: f64) -> String {
+    let t = round_half_up(ms / 1000.0).max(0);
+    if t < 60 {
+        format!("{t} s")
+    } else if t < 3600 {
+        format!("{} min {} s", t / 60, t % 60)
+    } else {
+        format!("{} h {} min", t / 3600, t % 3600 / 60)
+    }
+}
+
+/// A job's row: its dot (`live`: it runs), its command, its state and what it is of, how long it took and how long ago.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Job {
+    pub id: String,
+    pub dot: Dot,
+    pub live: bool,
+    pub running: bool,
+    pub command: String,
+    pub sub: String,
+    pub took: String,
+    pub ago: String,
+}
+
+pub fn job(j: &Value, now: i64) -> Job {
+    let (state, running, offline) = (s(j, "state"), is(j, "running"), is(j, "offline"));
+    let dot = match state {
+        "done" => Dot::Ok,
+        "failed" | "lost" | "error" | "refused" => Dot::Bad,
+        _ if running => Dot::Warn,
+        _ => Dot::Idle,
+    };
+    let word = if running && offline {
+        "PC away".to_string()
+    } else if running && !s(j, "phase").is_empty() {
+        s(j, "phase").into()
+    } else if state == "failed" && !running {
+        format!("failed (exit {})", j.get("exitCode").unwrap_or(&NULL))
+    } else {
+        state.into()
+    };
+    let commit: String = s(j, "commit").chars().take(7).collect();
+    let from = match (s(j, "branch"), commit.as_str()) {
+        ("", _) => s(j, "source").to_string(),
+        (b, "") => b.into(),
+        (b, c) => format!("{b} {c}"),
+    };
+    let back = j.get("artifacts").filter(|a| a.is_object()).map(|a| format!("{} back ({})", plural(bytes(a, "count"), "file", "files"), size(num(a, "bytes")))).unwrap_or_default();
+    Job {
+        id: s(j, "job").into(),
+        dot,
+        live: running && !offline,
+        running,
+        command: s(j, "command").into(),
+        sub: [word, s(j, "project").into(), from, back].into_iter().filter(|b| !b.is_empty()).collect::<Vec<_>>().join(" · "),
+        took: j.get("durationMs").and_then(Value::as_f64).map(duration).unwrap_or_default(),
+        ago: ago(ms(j.get("createdAt")), now),
+    }
+}
+
+// ─── What is asked before anything goes ───
+
+/// A question about folders or files that go: its title and words, and each with its size.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Goes {
+    pub title: String,
+    pub words: String,
+    pub files: Vec<(String, String)>,
+    /// The copies meant (caches of the ones named).
+    pub ids: Vec<String>,
+}
+
+fn folder(c: &Value) -> String {
+    if s(c, "folder").is_empty() { s(c, "id") } else { s(c, "folder") }.into()
+}
+
+/// Clear the caches of the copies named on `pc`, or of every copy (None): None when there is nothing to clear.
+pub fn ask_caches(report: &Value, ids: Option<&[&str]>, pc: &str) -> Option<Goes> {
+    let e = cache_estimate(report, ids);
+    let copies: Vec<&Value> = list(report, "copies").iter().filter(|c| e.ids.iter().any(|i| i == s(c, "id"))).collect();
+    if copies.is_empty() {
+        return None;
+    }
+    let passed = match e.skipped {
+        0 => String::new(),
+        1 => " 1 copy in use is passed by.".into(),
+        n => format!(" {n} copies in use are passed by."),
+    };
+    Some(Goes {
+        title: match ids {
+            None => format!("Clear every cache on {pc}?"),
+            Some(_) => format!("Clear the caches of {}?", plural(copies.len() as i64, "copy", "copies")),
+        },
+        words: format!("Build output and installed packages (node_modules, target, .venv and the like) are deleted; the next build makes them again. Frees {}.{passed}", size(e.bytes as f64)),
+        files: copies.iter().map(|c| (folder(c), size(num(c, "cacheBytes")))).collect(),
+        ids: e.ids,
+    })
+}
+
+/// Remove the worker's own files on `pc`.
+pub fn ask_own(report: &Value, pc: &str) -> Goes {
+    Goes {
+        title: format!("Remove the worker\u{2019}s own files on {pc}?"),
+        words: format!("Pieces of pulls and uploads, output of chats that have ended, records of chats whose folder is gone and logs of jobs that ended. What was written in the last 10 minutes stays. Frees up to {}.", size(totals(report).own as f64)),
+        files: list(report, "temp").iter().map(|x| (own_name(x), size(num(x, "bytes")))).collect(),
+        ids: vec![],
+    }
+}
+
+/// A copy that may hold work: it goes only when it is meant by its name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Risky {
+    pub id: String,
+    pub folder: String,
+    pub why: String,
+}
+
+/// What removing copies asks.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Removal {
+    pub title: String,
+    pub words: String,
+    /// These go when it is answered yes.
+    pub safe: Vec<String>,
+    /// One: its folder's name is typed. Several: each is ticked by name.
+    pub risky: Vec<Risky>,
+}
+
+impl Removal {
+    /// None of them can go now: `title` and `words` say why, and there is nothing to answer.
+    pub fn stopped(&self) -> bool {
+        self.safe.is_empty() && self.risky.is_empty()
+    }
+
+    /// What is typed over the field of the one that holds work.
+    pub fn typed_label(&self) -> String {
+        self.risky.first().map(|r| format!("{} To remove it with that, type its folder\u{2019}s name: {}", r.why, r.folder)).unwrap_or_default()
+    }
+
+    /// The copies to send and those of them confirmed, by what was typed (`name`) or ticked; Err: why nothing is sent.
+    /// Nothing goes on a guess: a name that is not the folder's whole name confirms nothing.
+    pub fn answer(&self, name: &str, ticked: &[bool]) -> Result<(Vec<String>, Vec<String>), &'static str> {
+        let one = self.risky.len() == 1;
+        if one && !name.trim().is_empty() && name.trim() != self.risky[0].folder {
+            return Err("Type the folder\u{2019}s name as it is shown");
+        }
+        let meant = |i: usize, r: &Risky| if one { name.trim() == r.folder } else { ticked.get(i) == Some(&true) };
+        let confirm: Vec<String> = self.risky.iter().enumerate().filter(|(i, r)| meant(*i, r)).map(|(_, r)| r.id.clone()).collect();
+        let copies: Vec<String> = self.safe.iter().chain(&confirm).cloned().collect();
+        if copies.is_empty() {
+            return Err(if one { "Type the folder\u{2019}s name to remove it." } else { "Tick the folders to remove with what they hold." });
+        }
+        Ok((copies, confirm))
+    }
+}
+
+/// What removing the copies `ids` from `pc` asks. Those not in the report are left out.
+pub fn ask_remove(report: &Value, ids: &[&str], pc: &str) -> Removal {
+    let copies: Vec<&Value> = list(report, "copies").iter().filter(|c| ids.contains(&s(c, "id"))).collect();
+    let (mut safe, mut risky, mut blocked, mut total) = (Vec::new(), Vec::new(), Vec::new(), 0);
+    for c in &copies {
+        let k = remove_check(c, report, Some(ids));
+        match k.how {
+            How::Safe => safe.push(s(c, "id").to_string()),
+            How::Confirm => risky.push(Risky { id: s(c, "id").into(), folder: folder(c), why: k.why }),
+            How::Blocked => {
+                blocked.push((*c, k.why));
+                continue;
+            }
+        }
+        total += bytes(c, "bytes");
+    }
+    let n = (safe.len() + risky.len()) as i64;
+    if n == 0 {
+        let title = match blocked.as_slice() {
+            [(c, _)] => format!("{} cannot be removed now", copy_name(c)),
+            _ => "These cannot be removed now".into(),
+        };
+        let many = blocked.len() > 1;
+        let words = blocked.iter().map(|(c, why)| if many { format!("{}: {why}", folder(c)) } else { why.clone() }).collect::<Vec<_>>().join(" ");
+        return Removal { title, words, ..Default::default() };
+    }
+    let words = if risky.len() == 1 && copies.len() == 1 {
+        format!("Its folder is deleted on the PC, {}.", size(total as f64))
+    } else {
+        let nothing = match safe.len() {
+            0 => String::new(),
+            1 => " 1 copy holds nothing the server does not have.".into(),
+            k => format!(" {k} copies hold nothing the server does not have."),
+        };
+        let low = |w: &str| {
+            let mut c = w.chars();
+            c.next().map(|f| f.to_lowercase().chain(c).collect::<String>()).unwrap_or_default()
+        };
+        let stay = blocked.iter().map(|(c, why)| format!("{}, {}", folder(c), low(why))).collect::<Vec<_>>().join(" ");
+        let stays = match blocked.len() {
+            0 => String::new(),
+            1 => format!(" 1 copy stays: {stay}"),
+            k => format!(" {k} copies stay: {stay}"),
+        };
+        format!("Their folders are deleted on the PC, up to {}.{nothing}{stays}", size(total as f64))
+    };
+    let title = if copies.len() == 1 { format!("Remove {}?", copy_name(copies[0])) } else { format!("Remove {} from {pc}?", plural(n, "copy", "copies")) };
+    Removal { title, words, safe, risky }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -992,5 +1347,102 @@ mod tests {
         eq("work warn", cs.iter().map(|c| work_warn(c).to_string()).collect::<Vec<_>>().join(","), "false,false,true,true,true,false,false,false");
 
         assert!(wrong.is_empty(), "{} of {checks} checks wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+
+    /// A PC's page on the fixture's PCs (the times written here are those of the place it runs in).
+    #[test]
+    fn a_pcs_page() {
+        let f = json("workers-storage-ui.json");
+        let now = f["now"].as_i64().unwrap();
+        let ws = f["list"]["workers"].as_array().unwrap();
+        assert_eq!(head_parts(&ws[0], now), ["Online, connected 2 h ago · ".to_string(), "1.31.0".into(), ", updates with the PC app".into()]);
+        assert_eq!(head_parts(&json!({ "online": false }), now), ["Never connected".to_string(), String::new(), String::new()]);
+        let of = |w: &Value| figures(w).into_iter().map(|x| format!("{}: {}", x.name, x.value)).collect::<Vec<_>>();
+        assert_eq!(
+            of(&ws[0]),
+            ["Runs as: Crundi PC client 1.31.0", "System: Windows 11 23H2 x86_64", "CPU: Intel Core i7-10750H, 16 threads", "Memory: 14 GB, 6 GB free", "GPU: NVIDIA GeForce RTX 2060 (6 GB), AMD Radeon Graphics (512 MB)", "Free disk: 120 GB of 476 GB", "Work folder: C:\\Users\\farhan\\crundi-work", "Power: Plugged in", "Claude: Signed in", "Host name: farhan-RP-15", "Joined: 24 Oct 2026"]
+        );
+        let laptop = of(&ws[1]);
+        for line in ["Runs as: Tray app 0.6.2", "Memory: 16 GB", "GPU: None found", "Load: 0.40 0.60 0.50", "Power: On battery", "Claude: Not signed in"] {
+            assert!(laptop.iter().any(|l| l == line), "{line} in {laptop:?}");
+        }
+        assert!(of(&json!({ "name": "New" })).is_empty(), "never connected: no figures");
+        assert_eq!((no_idle(&ws[0]), no_idle(&ws[1]), no_idle(&json!({}))), (false, true, false));
+        assert_eq!(tools(&ws[0]).iter().map(|t| t.0.as_str()).collect::<Vec<_>>(), ["cargo", "claude", "docker", "git", "node"]);
+        let lines = log_lines(&ws[0]);
+        assert_eq!((lines.len(), lines[1].1.as_str()), (2, "warn"));
+        assert!(lines[1].0.ends_with(":00  A pull took 41 s") && lines[1].0.len() == "11:48:00  A pull took 41 s".len(), "{lines:?}");
+        assert_eq!(history_text(&[json!({ "type": "paused", "by": "owner" }), json!({ "type": "renamed", "to": "Studio" })]), "  paused (owner)\n  renamed: Studio");
+    }
+
+    #[test]
+    fn a_jobs_row() {
+        for (ms, want) in [(41_600.0, "42 s"), (412_000.0, "6 min 52 s"), (3_780_000.0, "1 h 3 min")] {
+            assert_eq!(duration(ms), want);
+        }
+        let now = 10_000_000;
+        let j = job(&json!({ "job": "j1", "command": "cargo build", "state": "failed", "exitCode": 101, "project": "crundi", "branch": "dev", "commit": "0123456789", "durationMs": 1000, "createdAt": now - 3_600_000 }), now);
+        assert_eq!((j.dot, j.live, j.sub.as_str(), j.took.as_str(), j.ago.as_str()), (Dot::Bad, false, "failed (exit 101) · crundi · dev 0123456", "1 s", "1 h ago"));
+        let run = |extra: Value| {
+            let mut v = json!({ "state": "running", "running": true, "source": "copy", "artifacts": { "count": 1, "bytes": 2048 } });
+            v.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            job(&v, now)
+        };
+        assert_eq!((run(json!({ "phase": "building" })).sub.as_str(), run(json!({})).live), ("building · copy · 1 file back (2 KB)", true));
+        let away = run(json!({ "offline": true }));
+        assert_eq!((away.sub.starts_with("PC away"), away.live, away.running), (true, false, true));
+    }
+
+    /// Nothing goes on a guess: what is asked, and what an answer sends.
+    #[test]
+    fn what_a_removal_asks_and_sends() {
+        let f = json("workers-storage-ui.json");
+        let rep = &f["storage"]["w-studio"]["report"];
+        let all: Vec<&str> = list(rep, "copies").iter().map(|c| s(c, "id")).collect();
+        let how = |id: &str| remove_check(list(rep, "copies").iter().find(|c| s(c, "id") == id).unwrap(), rep, Some(&[id])).how;
+        // One that is safe: nothing to type.
+        let r = ask_remove(rep, &["chat:a1f3c2d4e5b6a7c8"], "Studio PC");
+        assert_eq!((r.title.as_str(), r.risky.len()), ("Remove Fix the login form?", 0));
+        assert_eq!(r.words, "Their folders are deleted on the PC, up to 1.4 GB. 1 copy holds nothing the server does not have.");
+        assert_eq!(r.answer("", &[]), Ok((vec!["chat:a1f3c2d4e5b6a7c8".into()], vec![])));
+        // One that holds work: its folder's name, whole.
+        let id = "chat:a3c4d5e6f7a8b9c0";
+        assert_eq!(how(id), How::Confirm);
+        let r = ask_remove(rep, &[id], "Studio PC");
+        assert!(r.words.starts_with("Its folder is deleted on the PC, ") && r.typed_label().ends_with("To remove it with that, type its folder\u{2019}s name: crundi@a3c4d5e6f7a8b9c0"));
+        assert_eq!(r.answer(" ", &[]), Err("Type the folder\u{2019}s name to remove it."));
+        for near in ["crundi@a3c4", "crundi", "Crundi@a3c4d5e6f7a8b9c0", id] {
+            assert_eq!(r.answer(near, &[true]), Err("Type the folder\u{2019}s name as it is shown"), "{near}");
+        }
+        assert_eq!(r.answer(" crundi@a3c4d5e6f7a8b9c0 ", &[]), Ok((vec![id.into()], vec![id.into()])));
+        // Several: each that holds work is ticked; what is blocked stays, and is said.
+        let r = ask_remove(rep, &all, "Studio PC");
+        assert!(r.title.starts_with("Remove ") && r.title.ends_with(" from Studio PC?") && r.words.contains(" stay"), "{r:?}");
+        assert!(r.risky.len() > 1);
+        let (copies, confirm) = r.answer("", &vec![false; r.risky.len()]).unwrap();
+        assert_eq!((copies, confirm), (r.safe.clone(), vec![]), "none ticked: only what the server has");
+        let mut tick = vec![false; r.risky.len()];
+        tick[1] = true;
+        let (copies, confirm) = r.answer("", &tick).unwrap();
+        assert_eq!((copies.len(), &confirm[..]), (r.safe.len() + 1, &[r.risky[1].id.clone()][..]));
+        let only = Removal { safe: vec![], ..r };
+        assert_eq!(only.answer("", &[]), Err("Tick the folders to remove with what they hold."));
+        // None can go: it says why, and there is nothing to send.
+        let r = ask_remove(rep, &["clone:crundi"], "Studio PC");
+        assert!(r.stopped() && r.title == "Shared clone cannot be removed now" && r.words.contains("Remove those first."), "{r:?}");
+        assert!(ask_remove(rep, &["chat:nobody"], "Studio PC").stopped());
+    }
+
+    #[test]
+    fn what_clearing_says() {
+        let f = json("workers-storage-ui.json");
+        let rep = &f["storage"]["w-studio"]["report"];
+        let c = ask_caches(rep, None, "Studio PC").unwrap();
+        assert!(c.title == "Clear every cache on Studio PC?" && c.words.ends_with("Frees 5.4 GB. 1 copy in use is passed by.") && c.files.len() == 4, "{c:?}");
+        let one = ask_caches(rep, Some(&["chat:a1f3c2d4e5b6a7c8"]), "Studio PC").unwrap();
+        assert_eq!((one.title.as_str(), one.ids.len()), ("Clear the caches of 1 copy?", 1));
+        assert_eq!(ask_caches(rep, Some(&[]), "Studio PC"), None);
+        let own = ask_own(rep, "Studio PC");
+        assert!(own.words.ends_with("Frees up to 932 MB.") && own.files.iter().any(|x| x.0 == "Bundles and tars of pulls and uploads"));
     }
 }

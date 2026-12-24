@@ -86,6 +86,10 @@ pub fn init(cx: &mut App) {
     crundi_shell::register_login_restore(cx, &e, open_login_restore, login_restore);
 }
 
+/// Settings' pages Skills, and Backup and restore.
+pub fn make_skills(_: &mut Window, cx: &mut App) -> Box<dyn crate::settings::pages::PageView> { crate::settings::legacy::page("skills", &[("skills", "Skills")], cx) }
+pub fn make_backup(_: &mut Window, cx: &mut App) -> Box<dyn crate::settings::pages::PageView> { crate::settings::legacy::page("backup", &[("backup", "Backup and restore")], cx) }
+
 /// Settings → Skills (its fold's body).
 pub fn skills_section(want: crate::rows::Want, window: &mut Window, cx: &mut App) -> crate::rows::Parts { ensure(cx); list::render(want, window, cx) }
 /// Settings → Usage.

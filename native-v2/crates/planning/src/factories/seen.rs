@@ -69,7 +69,7 @@ pub(super) fn run_event(d: &Value, cx: &mut App) {
     let (sub, view, mine, live) = with(cx, |s| (s.tab.sub.clone(), s.tab.view.clone(), s.panel.project.clone(), s.panel.active.clone()));
     let shown = run::run_id(cx);
     let due = Due {
-        page: tab_visible(cx) && sub.is_empty() && ((view == "runs" && !loose) || (view == "library" && lib)),
+        page: tab_visible(cx) && sub.is_empty() && (view != "runs" || !loose),
         run: !lib && run::placed(cx) && (id.is_empty() || id == shown),
         panel: panel_visible(cx) && !(loose && live.is_some()) && (p.is_empty() || p == mine || (!id.is_empty() && live.as_deref() == Some(&id))),
     };

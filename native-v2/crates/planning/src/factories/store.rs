@@ -7,7 +7,7 @@
 //! - `RunStore`: the run on show (a new one for each run opened);
 //! - `EditStore`: the factory open in the editor (a new one for each);
 //! - `Folds`: the closed departments and the folded rows, kept on this PC;
-//! - the tab's and the panel's place (`F`), the dialogs (`dlg::D`) and
+//! - the tab's and the panel's place (`F`), the forms (`start::Forms`) and
 //!   the text fields, sizes and pointer of the canvases (`parts::P`).
 //!
 //! None of these notifies by itself. What is drawn from them is a `Part`: the
@@ -21,6 +21,7 @@
 //! leaves, and the leaves: `Leaf`, one per part.
 
 use super::{editor, list, model, panel, parts, run, seen::Due, start, transcript, Shape};
+use crundi_widgets as w;
 use gpui::*;
 use serde_json::{Map, Value};
 use std::{collections::HashMap, ops::Deref, rc::Rc};
@@ -57,14 +58,17 @@ impl<T: PartialEq + Default + 'static> Part<T> {
 impl<T> Part<T> { pub fn get(&self) -> Shared<T> { self.0.clone() } }
 
 type Draw<T> = fn(&T, &mut parts::P, &mut Window, &mut Context<parts::P>) -> AnyElement;
+type Plain<T> = fn(&T, &mut Window, &mut App) -> AnyElement;
+
+/// How a leaf draws: with the old canvases' fields, or from its part alone.
+enum Look<T: 'static> { Fields(Entity<parts::P>, Draw<T>), Plain(Plain<T>) }
 
 /// A view that draws one part and nothing else.
 pub struct Leaf<T: 'static> {
     /// Its name in the driver's render counts.
     name: &'static str,
     part: Entity<Part<T>>,
-    fields: Entity<parts::P>,
-    draw: Draw<T>,
+    look: Look<T>,
     fit: Fit,
     _sub: Subscription,
 }
@@ -77,8 +81,13 @@ struct Fit { on: bool, height: Option<Pixels>, cached: bool }
 
 impl<T: PartialEq + 'static> Leaf<T> {
     pub fn new(name: &'static str, part: &Entity<Part<T>>, fields: &Entity<parts::P>, draw: Draw<T>, cx: &mut App) -> Entity<Self> {
-        let (part, fields) = (part.clone(), fields.clone());
-        cx.new(|cx| Leaf { name, _sub: cx.observe(&part, |l: &mut Self, _, cx| { l.fit.height = None; cx.notify(); }), part, fields, draw, fit: Fit::default() })
+        Self::make(name, part, Look::Fields(fields.clone(), draw), cx)
+    }
+    /// One that needs nothing but its part.
+    pub fn plain(name: &'static str, part: &Entity<Part<T>>, draw: Plain<T>, cx: &mut App) -> Entity<Self> { Self::make(name, part, Look::Plain(draw), cx) }
+    fn make(name: &'static str, part: &Entity<Part<T>>, look: Look<T>, cx: &mut App) -> Entity<Self> {
+        let part = part.clone();
+        cx.new(|cx| Leaf { name, _sub: cx.observe(&part, |l: &mut Self, _, cx| { l.fit.height = None; cx.notify(); }), part, look, fit: Fit::default() })
     }
 
     /// Placed over all the room its parent gives.
@@ -113,15 +122,102 @@ impl<T: PartialEq + 'static> Leaf<T> {
 impl<T: PartialEq + 'static> Render for Leaf<T> {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered(self.name);
-        let (shown, draw) = (self.part.read(cx).get(), self.draw);
-        // (An update, not a read: a text field's state is made on its first draw.)
-        let el = self.fields.update(cx, |p, cx| draw(&shown, p, window, cx));
+        let shown = self.part.read(cx).get();
+        let el = match &self.look {
+            // (An update, not a read: a text field's state is made on its first draw.)
+            Look::Fields(fields, draw) => { let draw = *draw; fields.update(cx, |p, cx| draw(&shown, p, window, cx)) }
+            Look::Plain(draw) => { let draw = *draw; draw(&shown, window, cx) }
+        };
         if !self.fit.on { return el; }
         let me = cx.entity().downgrade();
         div().relative().w_full().child(el)
             .child(canvas(move |b, _, cx| { let _ = me.update(cx, |l, cx| l.measured(b.size.height, cx)); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full())
             .into_any_element()
     }
+}
+
+/// A list's rows, each with a part and a leaf of its own: a row that changed
+/// draws alone; whoever places them draws again only when one came, went or
+/// moved (`set` says so).
+pub struct Rows<T: 'static> { name: &'static str, draw: Plain<T>, rows: Vec<RowOf<T>> }
+struct RowOf<T: 'static> { id: String, part: Entity<Part<T>>, leaf: Entity<Leaf<T>> }
+
+impl<T: PartialEq + Default + 'static> Rows<T> {
+    pub fn new(name: &'static str, draw: Plain<T>) -> Self { Rows { name, draw, rows: vec![] } }
+    pub fn len(&self) -> usize { self.rows.len() }
+    pub fn leaf(&self, i: usize) -> Option<&Entity<Leaf<T>>> { self.rows.get(i).map(|r| &r.leaf) }
+    pub fn iter(&self) -> impl Iterator<Item = (&str, &Entity<Leaf<T>>)> { self.rows.iter().map(|r| (r.id.as_str(), &r.leaf)) }
+    /// What the rows show now, in their order. True: they are not the same rows in the same places.
+    pub fn set(&mut self, now: Vec<(String, T)>, cx: &mut App) -> bool {
+        let same = now.len() == self.rows.len() && now.iter().zip(&self.rows).all(|(a, b)| a.0 == b.id);
+        if same { for ((_, v), r) in now.into_iter().zip(&self.rows) { Part::set(&r.part, v, cx); } return false; }
+        let mut had: HashMap<String, RowOf<T>> = std::mem::take(&mut self.rows).into_iter().map(|r| (r.id.clone(), r)).collect();
+        for (id, v) in now {
+            let r = had.remove(&id).unwrap_or_else(|| { let part = Part::new(cx); RowOf { id, leaf: Leaf::plain(self.name, &part, self.draw, cx), part } });
+            Part::set(&r.part, v, cx);
+            self.rows.push(r);
+        }
+        true
+    }
+    #[cfg(test)]
+    pub fn part(&self, id: &str) -> Option<&Entity<Part<T>>> { self.rows.iter().find(|r| r.id == id).map(|r| &r.part) }
+}
+
+// ─── What the server said ───
+
+/// An answer to something asked for.
+pub enum Said {
+    Ok(Value),
+    /// The owner has to approve it first: neither done nor refused.
+    Sent,
+    /// Refused, or not reached: why, and the whole answer.
+    No(String, Value),
+}
+impl Said {
+    pub fn of(r: Result<Value, String>) -> Said {
+        match r {
+            Err(e) => Said::No(e, Value::Null),
+            Ok(v) if model::b(&v, "pendingApproval") => Said::Sent,
+            Ok(v) if model::b(&v, "ok") => Said::Ok(v),
+            Ok(v) => Said::No(model::s(&v, "error"), v),
+        }
+    }
+}
+/// What is said while it waits for the owner.
+pub const SENT: &str = "Sent to the owner to approve";
+
+/// Ask the server to do something. `done` hears what came of it.
+pub fn send(cx: &mut App, path: &'static str, body: Value, done: impl FnOnce(Said, &mut App) + 'static) {
+    crundi_shell::call(cx, move |api| api.post(path, &body), move |r, cx| { done(Said::of(r), cx); super::publish(cx); });
+}
+/// The same, where only a refusal says something: a toast with why, or `or`.
+pub fn send_or(cx: &mut App, path: &'static str, body: Value, or: &'static str, done: impl FnOnce(Value, &mut App) + 'static) {
+    send(cx, path, body, move |r, cx| if let Some(v) = did(r, or, cx) { done(v, cx); });
+}
+/// Done: its answer. Else the toast that says why not.
+pub fn did(r: Said, or: &str, cx: &mut App) -> Option<Value> {
+    match r {
+        Said::Ok(v) => return Some(v),
+        Said::Sent => toast(cx, SENT, w::Toast::Info),
+        Said::No(why, _) => toast(cx, if why.is_empty() { or } else { &why }, w::Toast::Error),
+    }
+    None
+}
+/// With the window, once what is under way is done (a press holds the window; an answer has none).
+pub fn window(cx: &mut App, f: impl FnOnce(&mut Window, &mut App) + 'static) { cx.defer(move |cx| crate::util::in_window(cx, f)); }
+/// A toast, from anywhere.
+pub fn toast(cx: &mut App, text: &str, kind: w::Toast) { crate::util::toast(cx, text, kind); }
+
+/// What is kept on this PC (a test's own, in a test).
+pub mod prefs {
+    #[cfg(not(test))]
+    pub use crate::util::prefs::{get, set};
+    #[cfg(test)]
+    thread_local! { static KEPT: std::cell::RefCell<std::collections::HashMap<String, String>> = Default::default(); }
+    #[cfg(test)]
+    pub fn get(k: &str) -> String { KEPT.with(|m| m.borrow().get(k).cloned().unwrap_or_default()) }
+    #[cfg(test)]
+    pub fn set(k: &str, v: &str) { KEPT.with(|m| m.borrow_mut().insert(k.into(), v.into())); }
 }
 
 // ─── The entities ───
@@ -136,7 +232,8 @@ pub struct Handles {
     pub edit: Entity<editor::EditStore>,
     #[allow(dead_code)] // The canvas's departments and the run's tree (4a, P2 and P3) are the first to read them.
     pub folds: Entity<Folds>,
-    pub dialogs: Entity<start::D>,
+    /// The forms that are open.
+    pub forms: Entity<start::Forms>,
     pub fields: Entity<parts::P>,
     /// What the tab, the panel and what is over both show.
     pub shown: Shown,
@@ -149,9 +246,9 @@ pub struct Shown {
     pub badge: Entity<Part<String>>,
     pub tab: Entity<Part<Shape>>,
     pub panel: Entity<Part<Shape>>,
-    pub page: Entity<Part<list::Page>>,
+    /// The tab's one screen (its own parts: `list::Home`).
+    pub home: Entity<list::Home>,
     pub idle: Entity<Part<panel::Idle>>,
-    pub dialogs: Entity<Part<start::Open>>,
     pub sheet: Entity<Part<transcript::Sheet>>,
 }
 
@@ -163,9 +260,9 @@ pub fn handles(cx: &mut App) -> Handles {
         run: RunStore::make(run::blank(), cx),
         edit: editor::EditStore::make(editor::blank(), cx),
         folds: cx.new(|_| Folds::default()),
-        dialogs: cx.new(|_| start::D::default()),
+        forms: cx.new(|_| start::Forms::default()),
         fields: cx.new(|_| parts::P::default()),
-        shown: Shown { badge: Part::new(cx), tab: Part::new(cx), panel: Part::new(cx), page: Part::new(cx), idle: Part::new(cx), dialogs: Part::new(cx), sheet: Part::new(cx) },
+        shown: Shown { badge: Part::new(cx), tab: Part::new(cx), panel: Part::new(cx), home: list::Home::make(cx), idle: Part::new(cx), sheet: Part::new(cx) },
     };
     cx.set_global(h.clone());
     h
@@ -194,7 +291,7 @@ pub struct F {
 }
 
 pub(super) fn fresh() -> F {
-    F { tab: list::Tab { view: "library".into(), lib_loading: true, runs_loading: true, clean_loading: true, clean_days: "0".into(), ..Default::default() },
+    F { tab: list::Tab::fresh(),
         panel: panel::Panel { state: "loading".into(), ..Default::default() }, cur_tab: "workbench".into(), ..Default::default() }
 }
 
@@ -208,7 +305,8 @@ pub struct Lists {
     pub factories: Option<Shared<Vec<Value>>>,
     pub templates: Shared<Vec<Value>>,
     pub runs: Option<Shared<Vec<Value>>>,
-    pub leftovers: Option<(Shared<Vec<Value>>, Value)>,
+    /// Every project's triggers (the tab's; the panel has its project's own).
+    pub triggers: Option<Shared<Vec<Value>>>,
     projects: HashMap<String, OfProject>,
 }
 

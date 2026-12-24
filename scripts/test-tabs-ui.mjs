@@ -383,6 +383,10 @@ TABS.push({
       await go('backup'); put(set('Passphrase').querySelector('input'), 'long enough'); put(set('Again').querySelector('input'), 'long enough'); click(btn('Save')); await wait(() => set('New passphrase'), 1500); const f = set('New passphrase'); o.pass = f && f.querySelector('input').placeholder; o.empty = f && f.querySelector('input').value === ''; o.sans = f && f.querySelector('input').classList.contains('is-words'); return o;`);
     ok(r.one === 1 && r.two && r.kept === 'Typing' && /^Set\. Leave empty/.test(r.pass || '') && r.empty && r.sans, at + 'the project\'s own prompt follows the project but not over typed words; a saved passphrase is said as set', r);
 
+    // A prompt that is too long is said and refused, never cut without a word.
+    r = await run(GO + `await go('prompt'); const a = $('.ds-page textarea'), n = count('POST /api/settings'), o = {}; put(a, 'x'.repeat(8003)); await idle(50); o.len = a.value.length; o.said = $('.ds-page').textContent; click(btn('Save')); await idle(200); o.sent = count('POST /api/settings') - n; o.toast = JSON.stringify(CTX.said.slice(-1)); put(a, 'Be brief.'); await idle(50); o.after = $('.ds-page').textContent; return o;`);
+    ok(r.len === 8003 && /8003 of 8000, 3 too long/.test(r.said) && r.sent === 0 && /at most 8000 characters/.test(r.toast) && !/too long/.test(r.after), at + 'a system prompt that is too long says so and is not saved, nor cut', { ...r, said: undefined, after: undefined });
+
     // A sign-in test whose page is left before it began: its window closes and nobody waits for it.
     const cfg = ST_GET['/api/auth/config'];
     ST.x['/api/auth/config'] = () => { const d = cfg(); d.oauth.google = { configured: true, verified: false, allowed: 'a@example.com', clientId: 'x', secretSet: true }; return d; };
@@ -1818,12 +1822,15 @@ TABS.push({
   name: 'Services', css: ['services.css'], scripts: ['crundi-forward-form.js', 'crundi-services.js'],
   api: (m, p, body, q) => {
     if (globalThis.SV_OLD) return undefined;
+    if (p === '/api/handshake') return globalThis.SV_REPLACE ? { ok: true, server: { capabilities: ['handshake', 'forward-replace'] } } : { ok: true, server: { capabilities: ['handshake'] } };
+    // A collaborator's public address waits for the owner.
+    if (m === 'POST' && p === '/api/forwards' && globalThis.SV_WAIT && body.public) return { ok: false, pendingApproval: true, requestId: 'r2', error: 'Sent to the owner to approve.', status: 202 };
     if (p === '/sv-collab') { globalThis.SV_COLLAB = true; return { ok: true }; }
     if (p === '/sv-flag') { globalThis['SV_' + q.get('k')] = q.get('v') === '1'; return { ok: true }; }
     if (m === 'GET' && /\/logs$/.test(p) && globalThis.SV_LOGFAIL) return { ok: false, error: 'the log is gone', status: 500 };
     if (m === 'GET' && /\/logs$/.test(p) && globalThis.SV_LOG2) return { logs: SV.logs.concat(['GET /again 200 2 ms']) };
-    if (m === 'GET' && p === '/api/services') return { services: SV.services };
-    if (m === 'GET' && p === '/api/forwards') return { ok: true, forwards: SV.forwards, domain: 'harbour.example.com' };
+    if (m === 'GET' && p === '/api/services') return { services: globalThis.SV_WAIT ? SV.services.map((s) => ({ ...s, mine: true })) : SV.services };
+    if (m === 'GET' && p === '/api/forwards') return { ok: true, forwards: globalThis.SV_PRIV ? SV.forwards.map((f) => (f.host === 'web' ? { ...f, public: false } : f)) : SV.forwards, domain: 'harbour.example.com' };
     if (m === 'GET' && p === '/api/forwards/options') return { ok: true, domain: 'harbour.example.com', choices: [{ id: 'subdomain', available: true, suggestedDomain: 'harbour.example.com' }, { id: 'path', available: true }] };
     if (m === 'GET' && /^\/api\/services\/[^/]+\/logs$/.test(p)) return { logs: SV.logs };
     if (m === 'POST' && p === '/api/services' && globalThis.SV_COLLAB) return { ok: false, pendingApproval: true, requestId: 'r1', error: 'Sent to the project owner.', status: 202 };
@@ -1832,8 +1839,9 @@ TABS.push({
     return undefined;
   },
   mount: `window.TOASTS = []; window.STATS = ${JSON.stringify(SV.stats)};
-    window.TAB = CrundiServices.mount(document.getElementById('host'), { apiFetch: (u, i) => fetch(u, i), toast: (t, k) => TOASTS.push([t, k || '']), icon: (n) => CrundiDS.ic(n), role: () => window.ROLE || 'owner', project: () => window.PROJ || 'harbour', projects: () => [{ alias: 'harbour', name: 'Harbour' }, { alias: 'atlas', name: 'Atlas' }], changed: () => {} });
-    TAB.show(); TAB.stats(STATS);`,
+    window.SVLIST = ${JSON.stringify(SV.services)}; window.SENT = [];
+    window.REMOUNT = () => { window.TAB = CrundiServices.mount(document.getElementById('host'), { apiFetch: (u, i) => { if (i && i.method && i.method !== 'GET') SENT.push([i.method + ' ' + u, i.body ? JSON.parse(i.body) : null]); return fetch(u, i); }, toast: (t, k) => TOASTS.push([t, k || '']), icon: (n) => CrundiDS.ic(n), role: () => window.ROLE || 'owner', project: () => window.PROJ || 'harbour', projects: () => [{ alias: 'harbour', name: 'Harbour' }, { alias: 'atlas', name: 'Atlas' }], changed: () => {} }); TAB.show(); TAB.stats(STATS); };
+    REMOUNT();`,
   ready: `$('.sv-row .ds-lrow__name') && document.querySelector('.sv-count')`,
   refresh: `(async () => { await TAB.refresh(); TAB.stats(JSON.parse(JSON.stringify(STATS))); })()`,
   open: `if (innerWidth < 760) click($('.sv-open')); await wait(() => $('.sv-page'))`,
@@ -1881,6 +1889,26 @@ TABS.push({
         TOASTS.length = 0; await fetch('/sv-flag?k=REFUSE&v=0'); const n2 = CALLS.length; click($('[data-a="expose"][data-v="path"]')); const f = await wait(() => dlg() && dlg().querySelector('input[name="name"]') && dlg()); put(f.querySelector('input[name="name"]'), 'docs'); const pub = f.querySelector('input[name="public"]'); if (pub.checked) pub.click(); f.querySelector('[data-ds-dlg=ok]').click(); await wait(() => !dlg()); await idle(300);
         o.good = CALLS.slice(n2).filter((c) => c[0] !== 'GET').map((c) => c[0] + ' ' + c[1]); return o;`);
       ok(r.other && r.other.err && same(r.other.calls, ['POST /api/forwards']) && r.same.err && same(r.same.calls.slice(0, 3), ['DELETE /api/forwards/web', 'POST /api/forwards', 'POST /api/forwards']) && r.tunnel.length === 1 && /tunnel$/.test(r.tunnel[0]) && same(r.good.slice(0, 2), ['POST /api/forwards', 'DELETE /api/forwards/web']), at + 'a new address is made before the old one goes: refused, the old one is never taken away, or is put back when the name is the same', r);
+      // An address of the same name: an older server's old one goes first and is put back while the owner is asked; one
+      // that names forward-replace is asked once, to change it in one step.
+      r = await run(H + `const o = {}; window.ROLE = 'collaborator'; const last = () => { const a = $$('.ds-dlg.is-open'); return a[a.length - 1]; };
+        const ask = async (name, pub, mode) => { SENT.length = 0; click($('[data-a="expose"][data-v="' + mode + '"]')); const f = await wait(() => last() && last().querySelector('input[name="name"]') ? last() : null); put(f.querySelector('input[name="name"]'), name); const c = f.querySelector('input[name="public"]'); if (c.checked !== pub) c.click(); f.querySelector('[data-ds-dlg=ok]').click();
+          if (pub) { const q = await wait(() => last() && last() !== f ? last() : null); q.querySelector('[data-ds-dlg=ok]').click(); } await idle(400); const why = dlg() ? [...f.querySelectorAll('.ds-dlg__err, .ds-alert')].map(tx).join(' ') : ''; if (dlg()) { press('Cancel'); await wait(() => !dlg()); }
+          const got = { why, note: tx($('.sv-left .ds-alert--info')), calls: SENT.slice() }; const x = $('[data-a="note-x"]'); if (x) click(x); await idle(); return got; };
+        await fetch('/sv-flag?k=WAIT&v=1'); await fetch('/sv-flag?k=PRIV&v=1'); await TAB.refresh(); await idle();
+        o.old = await ask('web', true, 'path'); await fetch('/sv-flag?k=PRIV&v=0'); await TAB.refresh(); await idle(); o.oldPublic = await ask('web', true, 'path');
+        await fetch('/sv-flag?k=REPLACE&v=1'); REMOUNT(); await wait(() => row('web')); click(row('web').querySelector('.sv-open')); await wait(() => $('[data-a="expose"][data-v="path"]')); await idle(200);
+        o.wait = await ask('web', true, 'path'); window.ROLE = 'owner'; await fetch('/sv-flag?k=WAIT&v=0'); o.now = await ask('web', false, 'path'); o.other = await ask('docs', false, 'path'); return o;`);
+      const posts = (x) => ((x || {}).calls || []).map((c) => c[0]);
+      ok(same(posts(r.old), ['DELETE /api/forwards/web', 'POST /api/forwards', 'POST /api/forwards']) && /^Sent to the owner to approve\. web stays as it is/.test(r.old.note) && !r.old.why && r.old.calls[2][1].public === false, at + 'an older server: an address of the same name that has to wait for the owner is put back, and the note says so', r);
+      ok(r.oldPublic && !r.oldPublic.calls.length && /would take web down until the owner answers/.test(r.oldPublic.why), at + 'an older server: a public one, which only the owner could put back, is not taken down for a question', r.oldPublic);
+      ok(r.wait && same(posts(r.wait), ['POST /api/forwards']) && r.wait.calls[0][1].replace === true && /^Sent to the owner to approve: a public address needs their OK/.test(r.wait.note), at + 'forward-replace: one request with replace: true, nothing taken down while the owner is asked, and the note stays', r.wait);
+      ok(r.now && same(posts(r.now), ['POST /api/forwards']) && r.now.calls[0][1].replace === true && r.now.calls[0][1].name === 'web', at + 'forward-replace: the owner’s change of the same name is one request', r.now);
+      ok(same(posts(r.other).slice(0, 2), ['POST /api/forwards', 'DELETE /api/forwards/web']) && !('replace' in r.other.calls[0][1]), at + 'forward-replace: another name is made first, then the old one goes, as before', r.other);
+      // Ended right after Start: an error only when it crashed.
+      r = await run(H + `const say = async (status) => { TOASTS.length = 0; await TAB.refresh(); const l = JSON.parse(JSON.stringify(SVLIST)); const s = l.filter((x) => x.name === 'worker')[0]; s.status = 'stopped'; s.startedAt = 1; TAB.state(l); await idle(); click(row('worker').querySelector('[data-a="start"]')); await idle(50); s.startedAt = 2; s.status = status; TAB.state(l); return TOASTS.slice(); };
+        const o = { stopped: await say('stopped'), crashed: await say('crashed') }; TOASTS.length = 0; return o;`);
+      ok(same(r.stopped[0], ['worker has ended. Its log says more.', 'info']) && same(r.crashed[0], ['worker ended with an error. Its log says why.', 'error']), at + 'a service that ends right after Start: an error only when it crashed', r);
       // A forward no service shows: its menu, Remove asks.
       r = await run(H + `click($('.sv-fwds [data-a="fwd-menu"].ds-ib')); await wait(() => items().length); const it = items().map(tx); item('Remove').click(); await wait(dlg); const t = tx(dlg().querySelector('.ds-dlg__t')); press('Remove'); await wait(() => !dlg()); await idle(); return { it, t, del: sent('DELETE', /\\/api\\/forwards\\/grafana$/) };`);
       ok(r.it.some((x) => /^Open/.test(x)) && r.it.some((x) => /^Copy the address/.test(x)) && r.it.some((x) => /^Project/.test(x)) && r.it.some((x) => /^Warn me if it goes down/.test(x)) && r.t === 'Remove grafana?' && r.del === 1, at + 'a loose forward: Open, Copy, its project, a warning when it goes down, and Remove after asking', r);

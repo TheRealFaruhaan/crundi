@@ -693,9 +693,10 @@
         var max = Number(d.systemPromptMax) || 8000, proj = p.ctx.project();
         function box(value, hint, label) {
           var a = DS().field({ kind: 'area', rows: 7, value: value || '', placeholder: hint, label: label });
-          a.maxLength = max;
+          // Never cut what is pasted without a word: too long is said, and Save refuses it.
+          a.over = function () { return Math.max(0, a.value.length - max); };
           a.count = h('span', 'ds-t-meta');
-          var say = function () { a.count.textContent = a.value.length + ' of ' + max; };
+          var say = function () { a.count.textContent = a.value.length + ' of ' + max + (a.over() ? ', ' + a.over() + ' too long' : ''); a.count.style.color = a.over() ? 'var(--bad)' : ''; };
           a.addEventListener('input', say); say();
           return a;
         }
@@ -712,6 +713,7 @@
         p.dirty(changed);
         p.on('project', function () { if (!changed()) p.again(); });
         p.foot([btn('Save', async function () {
+          if (all.over() || (one && one.over())) { p.ctx.toast('Not saved: a prompt has at most ' + max + ' characters', 'error'); return; }
           try {
             A.ok(await A.post('/api/settings', { systemPrompt: all.value }));
             was = all.value;

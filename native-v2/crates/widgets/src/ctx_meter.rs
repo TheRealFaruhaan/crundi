@@ -12,7 +12,12 @@ use gpui::{prelude::FluentBuilder as _, *};
 /// What the meter is given: tokens (None: unknown, nothing drawn), the
 /// model's window and the auto-compact point (0: not known).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Ctx { pub tokens: Option<f64>, pub window: f64, pub compact_at: f64 }
+pub struct Ctx {
+    pub tokens: Option<f64>, pub window: f64, pub compact_at: f64,
+    /// The window Claude Code raised it from (0: not raised): the composer's
+    /// title ends ", raised by Claude Code from 200k" (claude-chat.js `paintCtx`).
+    pub raised_from: f64,
+}
 
 impl Ctx {
     /// "Context: 136.0k of 1M, auto-compact at 400k" (the tooltip and the name).
@@ -20,8 +25,9 @@ impl Ctx {
         let Some(t) = self.tokens else { return String::new() };
         let known = self.window > 0.;
         let marked = known && self.compact_at > 0. && self.compact_at <= self.window;
-        format!("Context: {}{}{}", tok_text(t), if known { format!(" of {}", tok_round(self.window)) } else { String::new() },
-            if marked { format!(", auto-compact at {}", tok_round(self.compact_at)) } else { String::new() })
+        format!("Context: {}{}{}{}", tok_text(t), if known { format!(" of {}", tok_round(self.window)) } else { String::new() },
+            if marked { format!(", auto-compact at {}", tok_round(self.compact_at)) } else { String::new() },
+            if self.raised_from > 0. { format!(", raised by Claude Code from {}", crundi_core::models::size_text(self.raised_from as u64)) } else { String::new() })
     }
     /// The figure: "136.0k", with `long` "136.0k of 1M".
     pub fn figure(&self, long: bool) -> String {
@@ -58,7 +64,7 @@ mod tests {
     /// The web's titles and figures (/dev/style, Context meter).
     #[test]
     fn the_words_are_the_webs() {
-        let c = |t: f64, w: f64, a: f64| Ctx { tokens: Some(t), window: w, compact_at: a };
+        let c = |t: f64, w: f64, a: f64| Ctx { tokens: Some(t), window: w, compact_at: a, raised_from: 0. };
         assert_eq!(c(84_200., 1e6, 400_000.).title(), "Context: 84.2k of 1M, auto-compact at 400k");
         assert_eq!(c(181_500., 200_000., 167_000.).title(), "Context: 181.5k of 200k, auto-compact at 167k");
         assert_eq!(c(52_300., 1e6, 0.).title(), "Context: 52.3k of 1M");
@@ -66,5 +72,6 @@ mod tests {
         assert_eq!(c(136_000., 1e6, 400_000.).figure(true), "136.0k of 1M");
         assert_eq!(c(136_000., 1e6, 400_000.).figure(false), "136.0k");
         assert_eq!(Ctx::default().title(), "", "no tokens known: nothing");
+        assert_eq!(Ctx { raised_from: 200_000., ..c(52_300., 1e6, 0.) }.title(), "Context: 52.3k of 1M, raised by Claude Code from 200k");
     }
 }

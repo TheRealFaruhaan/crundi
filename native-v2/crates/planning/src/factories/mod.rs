@@ -12,17 +12,18 @@
 //! |---|---|
 //! | list | the tab's page: Library and Runs, their loads and buttons |
 //! | cleanup | its Cleanup page |
-//! | start, triggers | the start form; a trigger's row and dialog (today's: dlg.rs) |
+//! | start, triggers | the start form; a trigger's row and dialog |
+//! | secrets | a secret's PIN or passphrase, and its new lock |
 //! | editor | the editor |
 //! | run, transcript | a run's screen; a person's transcript over it (today's: view.rs, cp_head.rs) |
 //! | panel | the panel: the switch of projects, its lists, its page with no run going |
 //! | cards, run_tree, detail | the panel's and the run screen's parts to come |
-//! | canvas | the new canvas (not on show yet) |
+//! | canvas | the canvas of the editor and the panel; the run's screen takes it next |
 //! | store | the state, one entity per thing, each drawn by its own view |
 //! | seen | what is on show, and what the events read again |
 //!
-//! The entries of these modules are the way in: nothing outside dlg.rs,
-//! view.rs and cp_head.rs calls into those files.
+//! The entries of these modules are the way in: nothing outside view.rs
+//! and cp_head.rs calls into those files.
 //!
 //! A handler changes the state (`with(cx, …)`), then `publish` works out what
 //! each view shows and puts in what differs: only those views draw again.
@@ -34,6 +35,7 @@
 pub mod model;
 mod words;
 mod store;
+mod sizes;
 mod seen;
 #[allow(dead_code)] // The editor of before was the last to call some of it; job AD deletes the file.
 mod parts;
@@ -41,7 +43,7 @@ mod list;
 mod cleanup;
 mod start;
 mod triggers;
-mod dlg;
+mod secrets;
 mod editor;
 #[allow(dead_code)] // The editor of before was the last to call some of it; job AD deletes the file.
 mod valid;
@@ -55,6 +57,7 @@ mod cp_head;
 mod journal;
 mod panel;
 mod cards;
+mod run_store;
 mod run_tree;
 mod canvas;
 #[cfg(test)]
