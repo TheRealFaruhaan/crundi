@@ -30,7 +30,7 @@ use std::{cell::{Cell, RefCell}, collections::HashMap, rc::Rc, sync::Arc, time::
 // ─── State ───
 
 /// The sections, by key, in the page's order.
-pub const SECTIONS: &[&str] = &["server", "cc", "whatsnew", "sysprompt", "skills", "usage", "voice", "channels", "notify", "signin", "phone", "session", "config", "terminal", "backup", "pcworker", "desktop"];
+pub const SECTIONS: &[&str] = &["server", "cc", "whatsnew", "chats", "sysprompt", "skills", "usage", "voice", "channels", "notify", "signin", "phone", "session", "config", "terminal", "backup", "pcworker", "desktop"];
 
 /// The text boxes the driver can type into (its names), and the screen's own.
 const FIELDS: &[&str] = &["projects-dir", "web-port", "tunnel-token", "tunnel-url", "data-dir", "sysprompt", "proj-sysprompt",
@@ -1430,7 +1430,7 @@ enum Item { Group(&'static str), Fold(&'static str, &'static str) }
 
 const ITEMS: &[Item] = &[
     Item::Group("CRUNDI"), Item::Fold("server", "Server"), Item::Fold("cc", "Claude Code"), Item::Fold("whatsnew", "What\u{2019}s new"),
-    Item::Group("CLAUDE"), Item::Fold("sysprompt", "System prompt"), Item::Fold("skills", "Skills"), Item::Fold("usage", "Usage"),
+    Item::Group("CLAUDE"), Item::Fold("chats", "New chats"), Item::Fold("sysprompt", "System prompt"), Item::Fold("skills", "Skills"), Item::Fold("usage", "Usage"),
     Item::Group("CRU"), Item::Fold("voice", "Voice assistant"),
     Item::Group("NOTIFICATIONS"), Item::Fold("channels", "Notification Channels"), Item::Fold("notify", "Notification Settings"),
     Item::Group("ACCESS"), Item::Fold("signin", "Sign-in"), Item::Fold("phone", "Phone app"), Item::Fold("session", "Session"),
@@ -1446,6 +1446,8 @@ fn body_of(key: &str, want: Want, window: &mut Window, cx: &mut App) -> Parts {
         "whatsnew" => Parts::one(row().gap(T::SP_12)
             .child(div().flex_1().min_w_0().text_size(T::TEXT_12).text_color(T::text_muted()).child("A short tour of what the latest update added. It shows by itself once after each update."))
             .child(w::button("set-whatsnew", "Show it again").on_click(|_, _, cx| whats_new(cx)))),
+        // What new chats start with (the chat crate's: chat/src/settings.rs).
+        "chats" => { let p = crate::compat::settings_parts(window, cx, "new-chats"); Parts::one(div().flex().flex_col().children(p)) }
         "sysprompt" => sysprompt_body(want, window, cx),
         "skills" => crate::skills::skills_section(want, window, cx),
         "usage" => crate::skills::usage_section(want, window, cx),

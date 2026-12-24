@@ -41,10 +41,7 @@ impl ChatPane {
         // The composer is cached at the height it measured itself (it grows
         // with its text: a change of height notifies it, and so the
         // Workbench, its ancestor).
-        // The schedule panel (2.10), while open, is a view of its own over
-        // the chat's foot (the web's .cc-schedpanel), at its measured height.
-        let c = self.composer.read(cx);
-        let (h, sched) = (c.height, c.sched.clone());
+        let h = self.composer.read(cx).height;
         // A parked chat shows no composer unless peeked at (2.23).
         let parked = self.log.read(cx).hides_composer();
         // The streaming tail at the log's foot (log/tail.rs), over the list's
@@ -63,12 +60,19 @@ impl ChatPane {
         // system (the dashed outline) and a reference dragged from another
         // panel (w::ref_target); either goes in at the box's caret (2.7).
         let (c1, c2) = (self.composer.clone(), self.composer.clone());
+        // The panel's height, for the field's cap (40% of it, 9.1): told to
+        // the composer only when it changes.
+        let (c3, ph) = (self.composer.downgrade(), self.composer.read(cx).panel_h);
+        let measure = canvas(move |b, window, cx| if (b.size.height - ph).abs() > px(0.5) {
+            let c3 = c3.clone();
+            window.defer(cx, move |_, cx| { let _ = c3.update(cx, |c, cx| { c.panel_h = b.size.height; cx.notify(); }); });
+        }, |_, _, _, _| {}).absolute().size_full();
         let body = div().id(("chat-body", self.store.entity_id().as_u64() as usize)).relative().flex().flex_col().size_full().min_h_0().bg(T::bg())
             .child(self.log.clone().cached(StyleRefinement::default().w_full().flex_1().min_h_0()))
             .children(tail)
             .children(act)
             .when(!parked, |d| d.child(self.composer.clone().cached(StyleRefinement::default().w_full().h(h).flex_none())))
-            .when_some(sched.filter(|_| !parked), |d, (v, sh)| d.child(v.cached(StyleRefinement::default().absolute().left(T::SP_8).right(T::SP_8).bottom(T::SP_8).h(sh).max_h(relative(0.82)))))
+            .child(measure)
             .drag_over::<ExternalPaths>(|s, _, _, _| s.border_2().border_dashed().border_color(T::accent()))
             // (Deferred, as the reference below: the composer's box is
             // reached through the window, which a drop's handler is inside.)

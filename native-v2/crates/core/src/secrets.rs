@@ -29,6 +29,15 @@ pub fn lock_ok(lock: &str, text: &str) -> bool {
     if lock == "pin" { text.len() == 6 && text.chars().all(|c| c.is_ascii_digit()) } else { (1..=1024).contains(&text.chars().count()) }
 }
 
+/// A grant's time in short, in its row (the web's `until`): "until 14:05",
+/// "until it ends".
+pub fn until(expires_at: Option<&str>) -> String {
+    match expires_at.filter(|a| !a.is_empty()).and_then(|a| DateTime::parse_from_rfc3339(a).ok()) {
+        Some(at) => format!("until {}", at.with_timezone(&Local).format("%H:%M")),
+        None => "until it ends".into(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -41,6 +50,9 @@ mod tests {
         assert_eq!(when(None, now), "until this chat ends");
         assert_eq!(when(Some(""), now), "until this chat ends");
         assert_eq!(when(Some(&iso(15)), now), "until 12:24 (15 min left)");
+        assert_eq!(until(Some(&iso(15))), "until 12:24");
+        assert_eq!(until(None), "until it ends");
+        assert_eq!(until(Some("")), "until it ends");
         assert_eq!(when(Some(&iso(60)), now), "until 13:09 (1 h left)");
         assert_eq!(when(Some(&iso(135)), now), "until 14:24 (2 h 15 min left)");
         assert_eq!(when(Some(&(now + Duration::seconds(20)).to_rfc3339()), now), "until 12:09 (less than a minute left)");
