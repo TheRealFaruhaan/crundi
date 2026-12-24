@@ -59,7 +59,7 @@ export async function run(T, t) {
   // on the pad: the Inbox button looks as it did before (no focus ring left on it).
   await T.ui('tab', 'workbench');
   await t.sleep(300);
-  await T.mouse('click', 120, 832);
+  await T.mouse('click', 28, 834);
   await T.until('the Inbox, from its button', (p) => p.tab === 'inbox', 3000);
   await T.mouse('move', 700, 500);
   await t.sleep(400);

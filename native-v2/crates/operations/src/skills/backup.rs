@@ -404,8 +404,8 @@ impl Backup {
     fn box_(&self, i: usize, cx: &App) -> w::InFocus<w::Input> {
         let e = &self.boxes[i];
         let f = if (SECRET..=PASS2).contains(&i) { w::secret_field(e) } else { w::input(e) };
-        // (Words in an empty one are words: `.is-words`.)
-        let words = (SECRET..=PASS).contains(&i) && e.read(cx).value().is_empty();
+        // (Words in an empty one are words: `.is-words`; a number is in the UI's face.)
+        let words = i >= HOURS || (SECRET..=PASS).contains(&i) && e.read(cx).value().is_empty();
         w::invalid(f, !self.hold.wrong(BOXES[i].0).is_empty()).when(!words, |f| f.font_family(T::MONO_DS))
     }
     fn row(&self, cx: &App, i: usize, label: &'static str) -> w::SetRow { w::set_row(kit::row_id(BOXES[i].0), label).error(self.hold.wrong(BOXES[i].0)).field(self.box_(i, cx)) }

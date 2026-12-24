@@ -26,7 +26,6 @@ export async function run(T, t) {
     await t.sleep(800);
     const r1 = (await T.state()).renders || {};
     t.check('Settings › Voice assistant shows "On this device" (Desktop\'s part)', (r1['voice-device'] || 0) > (r0['voice-device'] || 0), { before: r0['voice-device'], after: r1['voice-device'] });
-    await T.ui('ops:settings-open', 'voice', 'false');
     await T.ui('tab', 'workbench');
   }
   // Training fetches the models first (engine::install, ~40 MB): never on every run. Without a
@@ -42,7 +41,7 @@ export async function run(T, t) {
   await T.act('wake-take', silent);
   await T.until('a silent take is refused, as the web says', (p) => W(p).trainBad && /Nothing was heard\. Speak a little closer\. Record it again\./.test(W(p).trainMsg) && W(p).trainPos === 0);
   for (let i = 1; i <= 2; i++) await T.act('wake-take', fx(`draco-train${i}`));
-  await T.until('…two kept', (p) => W(p).trainPos === 2 && W(p).trainMsg === 'Got it.');
+  await T.until('…two kept', (p) => W(p).trainPos === 2 && W(p).trainMsg === 'Got it');
   await toDevice();
   await T.snap('desktop', 'wake-training');
   for (let i = 3; i <= 5; i++) await T.act('wake-take', fx(`draco-train${i}`));
@@ -94,7 +93,7 @@ export async function run(T, t) {
   await T.until('Cru closed: listening again', (p) => !D(p).cru.open && W(p).state === 'listening', 30000);
   await T.act('wake-set', 'false');
   await T.act('wake-forget');
-  await T.until('Forget asks first', (p) => /Forget your/.test(p.dialog?.title || ''));
+  await T.until('Forget asks first', (p) => /^Forget the .Hey Cru. training/.test(p.dialog?.title || ''));
   await T.ui('dialog-answer', 'true');
   await T.until('…and forgets: off, untrained', (p) => !W(p).trained && !W(p).enabled);
   await T.act('wake-cond', '', '');

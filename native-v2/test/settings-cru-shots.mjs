@@ -98,6 +98,11 @@ const STATES = [
   ['settings-backup-running', '4b-backup-running', 'backup'],
   ['settings-backup-due', '4b-backup-due', 'backup'],
   ['settings-backup-new', '4b-backup-new', 'backup'],
+  // No picture of the web's: the notice over another page, a menu, dialogs, the page further down.
+  ['settings-backup-schedule', '4b-plain', 'backup', chain(() => set('show'), wait(700), to('Schedule'))],
+  ['settings-skills-add', '4b-plain', 'skills', () => press('Add')],
+  ['settings-skill-new', '4b-plain', 'skills', chain(() => set('add', 'new'), wait(500))],
+  ['settings-backup-notice', '4b-backup-due', 'backup', chain(() => ui('ops:settings-open', 'general'), wait(700))],
 ];
 
 await d.send({ cmd: 'resize', w: 1440, h: 900 });
