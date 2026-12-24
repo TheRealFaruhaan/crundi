@@ -28,11 +28,25 @@
 //!
 //! Everything else is the web's: the list, placement, the tab's bar and
 //! panes, grants, the chooser, docks, chips and their popover, events.
-//! view.rs draws it.
+//!
+//! The parts: this file (the list, placement, the state, events, the
+//! driver), `view` (the copies of a page and their bridge), `frame` (one
+//! frame, the pane, the inline card, the docks), `chip` (the top bar's
+//! chips and their popover), `tab` (the Widgets tab and the chooser),
+//! `prefs` (the pages' lifetimes in Settings).
 
-mod view;
+mod chip;
+mod frame;
 pub mod prefs;
-pub use view::{chips, dock, inline_card, overlay};
+mod tab;
+mod view;
+use chip::*;
+use frame::*;
+use tab::*;
+use view::*;
+pub use chip::{chips, overlay};
+pub use frame::{dock, inline_card};
+pub use tab::{view, Screen};
 
 use crundi_core::api::ApiError;
 use crate::compat::AreaEvent;
@@ -118,65 +132,7 @@ pub fn slot_options(w: &Value) -> (Vec<&'static str>, Vec<String>, usize) {
     (labels, values, i)
 }
 
-/// A tab row's line: "closed", or its slot's first word ("docked",
-/// "workbench", "panels", "inline", "top").
-pub fn item_sub(w: &Value) -> String {
-    if s(w, "state") != "open" { return "closed".into(); }
-    slot_label(&s(w, "slot")).split(' ').next().unwrap_or("").to_lowercase()
-}
 
-/// A tab row's badge and its tone: waiting for approval, or faulted.
-pub fn item_badge(w: &Value) -> (&'static str, &'static str) {
-    if flag(w, "needsGrant") { ("approve", "warn") } else if n(w, "faults") > 0.0 { ("error", "error") } else { ("", "") }
-}
-
-/// The tab's order: open first, then the newest.
-pub fn tab_order(list: &[Value]) -> Vec<Value> {
-    let mut v = list.to_vec();
-    v.sort_by(|a, b| {
-        let oa = (s(a, "state") != "open") as u8;
-        let ob = (s(b, "state") != "open") as u8;
-        oa.cmp(&ob).then(n(b, "updatedAt").total_cmp(&n(a, "updatedAt")))
-    });
-    v
-}
-
-/// The chooser's line for a panel.
-pub fn pick_status(w: &Value, place: &str) -> &'static str {
-    if s(w, "state") != "open" { "closed" } else { match place { "cell" => "already open", "dock" => "docked to a chat", "chip" => "top bar", _ => "Widgets tab" } }
-}
-
-/// The tab bar's scope control: "local" (Make global), "global" (Global:
-/// back to this project), "other" (a badge: from another project).
-pub fn scope_of(w: &Value, project: &str) -> &'static str {
-    if !flag(w, "global") { return "local"; }
-    let home = s(w, "home");
-    if home.is_empty() || home == pkey(project) { "global" } else { "other" }
-}
-
-/// A dotted path into a value (a chip's value).
-pub fn path_get<'a>(v: &'a Value, path: &str) -> Option<&'a Value> {
-    if path.is_empty() { return Some(v); }
-    path.split('.').try_fold(v, |cur, p| cur.get(p))
-}
-
-/// A chip's value as text: at most 60 characters, objects as JSON.
-pub fn chip_text(v: Option<&Value>) -> String {
-    let t = match v { None | Some(Value::Null) => String::new(), Some(Value::String(x)) => x.clone(), Some(o) => o.to_string() };
-    t.chars().take(60).collect()
-}
-
-/// A chip's tone from its value (the web's toneOf): `chip.tone` maps the
-/// value at its path to a tone, else its `else`; only the design system's
-/// tones count (ok, warn, bad, info a coloured dot; default, muted the plain one).
-pub fn chip_tone(w: &Value, value: &Value) -> String {
-    let Some(t) = w.get("chip").and_then(|c| c.get("tone")).filter(|t| t.get("map").is_some_and(|m| m.is_object())) else { return String::new() };
-    let key = path_get(value, t.get("path").and_then(|p| p.as_str()).unwrap_or("")).filter(|k| !k.is_null());
-    let key = key.map(|k| match k { Value::String(x) => x.clone(), o => o.to_string() });
-    let tone = key.and_then(|k| t["map"].get(&k).cloned()).unwrap_or_else(|| t.get("else").cloned().unwrap_or(Value::Null));
-    let tone = match tone { Value::String(x) => x, Value::Null => String::new(), o => o.to_string() };
-    if ["ok", "warn", "bad", "info", "default", "muted"].contains(&tone.as_str()) { tone } else { String::new() }
-}
 
 /// A frame key's parts: (frame, project, id).
 pub fn parse_key(key: &str) -> Option<(String, String, String)> {
@@ -204,149 +160,13 @@ pub(crate) fn key_of(frame: &str, project: &str, id: &str, cx: &App) -> String {
     place_key(frame, project, id, global)
 }
 
-/// The places whose copies are widget pages of their own: the Widgets tab
-/// and a widget in a pane of its own (the longer grace).
-pub fn own_page(frame: &str) -> bool { matches!(frame, "tab" | "cell") }
 
-/// One copy as the tick sees it.
-#[derive(Clone, Debug)]
-pub struct Look {
-    pub frame: String,
-    /// Since it was last drawn (None: never).
-    pub unseen: Option<Duration>,
-    /// It holds a page.
-    pub live: bool,
-}
-
-/// What the tick does with the copies (indices into the looks).
-#[derive(Debug, Default, PartialEq)]
-pub struct Plan { pub free: Vec<usize>, pub forget: Vec<usize> }
-
-/// Drawn within this: on screen (never freed, never counted out).
-pub const ON_SCREEN: Duration = Duration::from_secs(2);
-
-/// The one rule of every copy's page: freed once not drawn for its grace
-/// (`widget` for a page of its own, `other` elsewhere; 2 s at least); past
-/// `cap` live pages, the ones seen longest ago are freed early, never one
-/// on screen; a copy not drawn for its grace (30 s at least) and 5 s is
-/// forgotten.
-pub fn plan(looks: &[Look], widget: Duration, other: Duration, cap: usize) -> Plan {
-    let grace = |l: &Look| if own_page(&l.frame) { widget } else { other }.max(ON_SCREEN);
-    let past = |l: &Look, d: Duration| l.unseen.is_none_or(|u| u > d);
-    let mut p = Plan::default();
-    for (i, l) in looks.iter().enumerate() {
-        if l.live && past(l, grace(l)) { p.free.push(i); }
-        if past(l, grace(l).max(Duration::from_secs(30)) + Duration::from_secs(5)) { p.forget.push(i); }
-    }
-    let mut kept: Vec<usize> = (0..looks.len()).filter(|i| looks[*i].live && !p.free.contains(i)).collect();
-    if kept.len() > cap {
-        // The off-screen ones, seen longest ago first.
-        let mut off: Vec<usize> = kept.iter().copied().filter(|i| past(&looks[*i], ON_SCREEN)).collect();
-        off.sort_by_key(|i| std::cmp::Reverse(looks[*i].unseen.unwrap_or(Duration::MAX)));
-        for i in off {
-            if kept.len() <= cap { break; }
-            p.free.push(i);
-            kept.retain(|k| *k != i);
-        }
-    }
-    p
-}
-
-/// The frame's name as the panel's context says it (the web's).
-pub fn frame_name(frame: &str) -> &'static str {
-    match frame.split(':').next().unwrap_or("") {
-        "tab" => "tab", "cell" => "cell", "inline" => "inline", "dock" => "dock", "chip" => "chipbar", "pop" => "chip", _ => "cell",
-    }
-}
-
-/// The title channel's prefix (an invisible separator, then "wg<load>").
-const TITLE_MARK: char = '\u{2063}';
-
-/// The messages a page wrote to its title for load `nonce`: (seq, message).
-pub fn parse_title(title: &str, nonce: u64) -> Option<Vec<(u64, Value)>> {
-    let rest = title.strip_prefix(TITLE_MARK)?.strip_prefix("wg")?;
-    let (nn, body) = rest.split_once(' ')?;
-    if nn.parse::<u64>().ok()? != nonce { return None; }
-    let arr: Vec<Value> = serde_json::from_str(body).ok()?;
-    Some(arr.into_iter().filter_map(|e| Some((e.get(0)?.as_u64()?, e.get(1)?.clone()))).collect())
-}
-
-/// JSON for inside a <script>: no "</" that could end it.
-fn script_json(v: &Value) -> String { v.to_string().replace("</", "<\\/").replace('\u{2028}', "\\u2028").replace('\u{2029}', "\\u2029") }
-
-/// The page for a view: the server's document with the bridge ahead of the
-/// runtime (see the top of this file). `init` is the runtime's first message.
-pub fn build_html(doc: &str, nonce: u64, init: &Value) -> String {
-    let shim = format!(
-        r#"<script data-crundi>(function(){{var N={nonce},I={init},q=0,out=[],real=window.postMessage.bind(window);
-function flush(){{var s=JSON.stringify(out);while(s.length>3000&&out.length>1){{out.shift();s=JSON.stringify(out);}}document.title='\u2063wg'+N+' '+s;}}
-function give(m){{m.crundi=1;m.__in=1;window.postMessage(m,'*');}}
-window.postMessage=function(m,o){{
-if(m&&m.crundi===1&&m.__in){{delete m.__in;return real(m,'*');}}
-if(m&&m.crundi===1){{
-if(m.t==='ready'){{setTimeout(function(){{give(I);setTimeout(function(){{give({{t:'measure'}});}},200);}},0);}}
-if(m.t==='height')out=out.filter(function(x){{return x[1].t!=='height';}});
-if(m.t==='lint')return;
-out.push([++q,m]);if(out.length>12)out.shift();flush();return;}}
-return real(m,o);}};}})();</script>"#,
-        nonce = nonce, init = script_json(init)
-    );
-    match doc.find("<head>") {
-        Some(i) => format!("{}{}{}", &doc[..i + 6], shim, &doc[i + 6..]),
-        None => format!("{shim}{doc}"),
-    }
-}
-
-/// A picture's size from its header (PNG; anything else 16:10).
-pub fn image_size(b: &[u8]) -> (f32, f32) {
-    if b.len() >= 24 && &b[1..4] == b"PNG" {
-        let w = u32::from_be_bytes([b[16], b[17], b[18], b[19]]) as f32;
-        let h = u32::from_be_bytes([b[20], b[21], b[22], b[23]]) as f32;
-        if w > 0.0 && h > 0.0 { return (w, h); }
-    }
-    (16.0, 10.0)
-}
 
 /// Does a tool call show an inline card under it (widget_open, slot inline)?
 pub fn is_inline_card(tool: &str, input: &Value) -> bool { tool.ends_with("widget_open") && s(input, "slot") == "inline" && !s(input, "id").is_empty() }
 
 // ─── State ───
 
-pub(crate) struct Grant { hash: String, pub(crate) items: Vec<(String, String)> }
-
-#[derive(Default)]
-pub(crate) struct View {
-    frame: String,
-    alias: String,
-    id: String,
-    /// Each load of the page; the title channel names it.
-    nonce: u64,
-    loading: bool,
-    /// "" not yet, "loading", "error", "ready".
-    pub(crate) state: String,
-    pub(crate) error: String,
-    pub(crate) grant: Option<Grant>,
-    pub(crate) grant_hidden: bool,
-    pub(crate) approving: bool,
-    pub(crate) height: f32,
-    pub(crate) measured: bool,
-    chip_w: f32,
-    pub(crate) title: String,
-    last_seq: u64,
-    faults: u32,
-    calls: Vec<Instant>,
-    store_call: Option<Instant>,
-    size: (f32, f32),
-    seen: Option<Instant>,
-    /// Not drawn: its page hidden in the browser host (no frames) until drawn again.
-    hidden: bool,
-    handed: Option<Instant>,
-    reload_at: Option<Instant>,
-    msgs: u64,
-    /// The engine's panel showing it, and its view.
-    panel: Option<usize>,
-    pub(crate) page: Option<PageView>,
-}
 
 #[derive(Default)]
 pub(crate) struct St {
@@ -368,7 +188,7 @@ pub(crate) struct St {
     /// A chip's tone (the web's chipTones): ok, warn, bad, info, default, muted or "".
     chip_tones: HashMap<String, String>,
     pop: String,
-    views: HashMap<String, View>,
+    views: HashMap<String, PageCopy>,
     cells_sig: String,
     opened: String,
     last_call: Value,
@@ -520,87 +340,10 @@ fn sync_cells(cx: &mut App) {
     });
 }
 
-fn load_chip_value(wv: &Value, cx: &mut App) {
-    let Some(chip) = wv.get("chip").filter(|c| c.is_object()) else { return };
-    let source = s(chip, "source");
-    if source.is_empty() { return; }
-    let path = s(chip, "path");
-    let id = s(wv, "id");
-    let p = with(cx, |st| st.project.clone());
-    let q = format!("/api/widgets/data?project={}&id={}&source={}", enc(&p), enc(&id), enc(&source));
-    let wv2 = wv.clone();
-    crundi_shell::call(cx, move |api| api.get(&q), move |r, cx| {
-        let Ok(d) = r else { return };
-        let entry = if ok_of(&d) { d.get("data").and_then(|x| x.get(&source)).and_then(|e| e.get("value")) } else { None };
-        let text = chip_text(entry.and_then(|v| path_get(v, &path)));
-        let tone = entry.map(|v| chip_tone(&wv2, v)).unwrap_or_default();
-        with(cx, |st| { st.chip_tones.insert(id.clone(), tone); st.chip_values.insert(id, text); });
-        bump(cx);
-    });
-}
 
-/// A version's time as the web's toLocaleString.
-fn when(ms: f64) -> String {
-    use chrono::TimeZone;
-    chrono::Local.timestamp_millis_opt(ms as i64).single().map(|t| t.format("%d/%m/%Y, %H:%M:%S").to_string()).unwrap_or_default()
-}
 
-// ─── The tab ───
+// ─── Changes to a widget ───
 
-fn select(id: &str, cx: &mut App) {
-    with(cx, |st| { st.selected = id.to_string(); st.pane.clear(); });
-    bump(cx);
-}
-
-fn show_pane(pane: &str, cx: &mut App) {
-    let (p, id) = with(cx, |st| { st.pane = pane.to_string(); (st.project.clone(), st.selected.clone()) });
-    if pane == "history" {
-        with(cx, |st| { st.versions.clear(); st.versions_state = "loading".into(); });
-        let q = format!("/api/widgets/versions?project={}&id={}", enc(&p), enc(&id));
-        crundi_shell::call(cx, move |api| api.get(&q), move |r, cx| {
-            let list = r.ok().filter(ok_of).and_then(|d| d.get("versions").and_then(|x| x.as_array()).cloned()).unwrap_or_default();
-            with(cx, |st| { st.versions_state = if list.is_empty() { "empty".into() } else { "list".into() }; st.versions = list; });
-            bump(cx);
-        });
-    }
-    if pane == "checks" { load_shots(cx); }
-    bump(cx);
-}
-
-/// The screenshots of Claude's last check (the web's shotsNode).
-fn load_shots(cx: &mut App) {
-    let (p, id, seq) = with(cx, |st| { st.checks_seq += 1; st.shots.clear(); st.checks_state = "loading".into(); (st.project.clone(), st.selected.clone(), st.checks_seq) });
-    let q = format!("/api/widgets/renders?project={}&id={}", enc(&p), enc(&id));
-    crundi_shell::call(cx, move |api| api.get(&q), move |r, cx| {
-        if with(cx, |st| st.checks_seq != seq) { return; }
-        let renders = r.ok().filter(ok_of).and_then(|d| d.get("renders").cloned()).unwrap_or(Value::Null);
-        let shots = renders.get("shots").and_then(|x| x.as_array()).cloned().unwrap_or_default();
-        let at = s(&renders, "at");
-        with(cx, |st| {
-            st.checks_state = if shots.is_empty() { "none".into() } else { "list".into() };
-            st.shots = shots.iter().map(|sh| {
-                let (f, stt) = (s(sh, "frame"), s(sh, "state"));
-                (if stt != "live" { format!("{f} · {stt}") } else { f }, None)
-            }).collect();
-        });
-        bump(cx);
-        let Some(api) = crundi_shell::api(cx) else { return };
-        for (i, sh) in shots.iter().enumerate() {
-            let name = format!("{}--{}", s(sh, "frame"), s(sh, "state"));
-            let path = format!("/api/widgets/render-image?project={}&id={}&name={}&t={}", enc(&p), enc(&id), enc(&name), enc(&at));
-            let api = api.clone();
-            crundi_shell::run(cx, move || api.get_bytes(&path).ok().filter(|(st, b)| *st == 200 && !b.is_empty()).map(|(_, b)| b), move |b, cx| {
-                let Some(b) = b else { return };
-                if with(cx, |st| st.checks_seq != seq) { return; }
-                let (w0, h0) = image_size(&b);
-                let fmt = if b.starts_with(b"\x89PNG") { ImageFormat::Png } else if b.starts_with(b"RIFF") { ImageFormat::Webp } else { ImageFormat::Jpeg };
-                let img = Arc::new(Image::from_bytes(fmt, b));
-                with(cx, |st| if let Some(x) = st.shots.get_mut(i) { x.1 = Some((img, w0, h0)); });
-                bump(cx);
-            });
-        }
-    });
-}
 
 fn user_patch(id: &str, patch: Value, cx: &mut App, then: impl FnOnce(bool, &mut App) + 'static) {
     let p = with(cx, |st| st.project.clone());
@@ -615,344 +358,20 @@ fn user_patch(id: &str, patch: Value, cx: &mut App, then: impl FnOnce(bool, &mut
     });
 }
 
-fn set_scope(id: &str, global: bool, cx: &mut App) {
-    let p = with(cx, |st| st.project.clone());
-    let body = json!({ "project": p, "id": id, "global": global });
-    crundi_shell::call(cx, move |api| api.post("/api/widgets/scope", &body), move |r, cx| {
-        let v = match r { Ok(v) => v, Err(e) => return toast_error(cx, e) };
-        if !ok_of(&v) { return toast_error(cx, err_or(&v, if global { "Could not make it global" } else { "Could not change it" })); }
-        if global {
-            let k = v.get("inPlace").and_then(|x| x.as_array()).map(|a| a.len()).unwrap_or(0);
-            toast(cx, format!("Now global: shown in every project{}", if k > 0 { format!(". It still reads {k} file{} from this project", if k == 1 { "" } else { "s" }) } else { String::new() }), w::Toast::Info);
-        } else {
-            toast(cx, "Back in this project only", w::Toast::Info);
-        }
-    });
-}
 
-fn delete(id: &str, window: &mut Window, cx: &mut App) {
-    let Some(wv) = with(cx, |st| by_id(st, id)) else { return };
-    let (p, id) = (with(cx, |st| st.project.clone()), id.to_string());
-    let msg = format!("Delete \"{}\" and its source files? This cannot be undone.", s(&wv, "title"));
-    w::ask_confirm(window, cx, w::Ask { title: "Delete panel".into(), message: msg.into(), ok: "Delete".into(), danger: true, ..Default::default() }, move |ok, _, cx| {
-        if !ok { return; }
-        let body = json!({ "project": p, "id": id });
-        crundi_shell::call(cx, move |api| api.post("/api/widgets/delete", &body), |r, cx| match r {
-            Ok(v) if !ok_of(&v) => toast_error(cx, err_or(&v, "Could not delete")),
-            Err(e) => toast_error(cx, e),
-            _ => {}
-        });
-    });
-}
-
-fn restore(id: &str, version: &str, cx: &mut App) {
-    let p = with(cx, |st| st.project.clone());
-    let ver: Value = version.parse::<u64>().map(Value::from).unwrap_or_else(|_| Value::from(version));
-    let body = json!({ "project": p, "id": id, "version": ver });
-    let version = version.to_string();
-    crundi_shell::call(cx, move |api| api.post("/api/widgets/rollback", &body), move |r, cx| match r {
-        Ok(v) if ok_of(&v) => { toast(cx, format!("Restored v{version}"), w::Toast::Info); show_pane("", cx); }
-        Ok(v) => toast_error(cx, err_or(&v, "Could not restore")),
-        Err(e) => toast_error(cx, e),
-    });
-}
-
-/// Reload: every copy of the panel in this project loads again.
-fn reload_id(id: &str, cx: &mut App) {
-    let pk = with(cx, |st| pkey(&st.project));
-    let keys: Vec<String> = with(cx, |st| st.views.iter().filter(|(_, v)| v.id == id && (v.alias == GLOBAL || pkey(&v.alias) == pk)).map(|(k, _)| k.clone()).collect());
-    for k in keys { load(&k, cx); }
-}
 
 fn slot(id: &str, v: &str, cx: &mut App) {
     let in_pop = with(cx, |st| st.pop == id);
     user_patch(id, json!({ "slot": v }), cx, move |_, cx| if in_pop { close_pop(cx); });
 }
 
-fn pin(id: &str, cx: &mut App) {
-    let pinned = with(cx, |st| by_id(st, id).is_some_and(|w| s(&w, "lifecycle") == "pinned"));
-    user_patch(id, json!({ "pinned": !pinned }), cx, |_, _| {});
-}
 
 /// Select a panel in the Panels tab from elsewhere (Cru's show_in_crundi,
 /// the web's CrundiWidgets.selectInTab). Added by Desktop (F150).
 pub fn show(id: &str, cx: &mut App) { select(id, cx); }
 
-fn reopen(id: &str, cx: &mut App) { user_patch(id, json!({ "closed": false }), cx, |_, _| {}); }
 
-fn retry(cx: &mut App) { with(cx, |st| st.error.clear()); bump(cx); refresh(cx); }
 
-fn open_tab(id: &str, cx: &mut App) {
-    with(cx, |st| { st.selected = id.to_string(); st.pane.clear(); });
-    crate::compat::show_tab(cx, "panels");
-    bump(cx);
-}
-
-// ─── Views (the copies on screen) ───
-
-/// A copy's view, made the first time it is drawn (its first load then).
-pub(crate) fn ensure_view(key: &str, cx: &mut App) -> Option<PageView> {
-    let (frame, alias, id) = parse_key(key)?;
-    if let Some(p) = with(cx, |st| st.views.get(key).and_then(|v| v.page.clone())) { return Some(p); }
-    let page = crate::web::host(cx).map(|h| h.page_view(cx));
-    let first = with(cx, |st| {
-        let v = st.views.entry(key.to_string()).or_insert_with(|| View { frame, alias, id, ..Default::default() });
-        v.page = page.clone();
-        v.seen = Some(Instant::now());
-        v.state.is_empty()
-    });
-    if first { let k = key.to_string(); cx.defer(move |cx| load(&k, cx)); }
-    ticker(cx);
-    page
-}
-
-/// A copy's box was laid out: it is on screen (and this big). One that gave
-/// its browser back loads again.
-pub(crate) fn seen_box(key: &str, b: Bounds<Pixels>, cx: &mut App) {
-    let (w0, h0) = (f32::from(b.size.width), f32::from(b.size.height));
-    let host = crate::web::host(cx);
-    let again = with(cx, |st| {
-        let Some(v) = st.views.get_mut(key) else { return false };
-        v.seen = Some(Instant::now());
-        v.size = (w0, h0);
-        // Drawn again: shown in the host at once.
-        if std::mem::take(&mut v.hidden) { if let Some(i) = v.panel { if let Some(h) = &host { h.panel_parked(i, false); } } }
-        v.state == "ready" && !v.loading && v.panel.is_none() && v.reload_at.is_none() && v.handed.is_none_or(|t| t.elapsed() > Duration::from_millis(1500))
-    });
-    if again { with(cx, |st| if let Some(v) = st.views.get_mut(key) { v.reload_at = Some(Instant::now()); }); let _ = cx; }
-}
-
-/// The engine panel is there and has drawn.
-fn panel_live(i: Option<usize>, cx: &App) -> (bool, bool) {
-    let (Some(i), Some(h)) = (i, crate::web::host(cx)) else { return (false, false) };
-    let p = h.panel_state(i);
-    (p.live, p.painted)
-}
-
-pub(crate) fn painted(key: &str, cx: &App) -> bool { panel_live(rd(cx, |st| st.views.get(key).and_then(|v| v.panel)), cx).1 }
-
-/// Load (or reload) a view's page: its document and data, then the page.
-fn load(key: &str, cx: &mut App) {
-    let Some((alias, id, frame, nonce)) = with(cx, |st| st.views.get_mut(key).map(|v| {
-        v.loading = true;
-        v.nonce += 1;
-        v.reload_at = None;
-        if v.state.is_empty() { v.state = "loading".into(); }
-        (v.alias.clone(), v.id.clone(), v.frame.clone(), v.nonce)
-    })) else { return };
-    bump(cx);
-    let chip = frame == "chip";
-    let doc_q = format!("/api/widgets/doc?project={}&id={}{}", enc(&alias), enc(&id), if chip { "&chip=1" } else { "" });
-    let data_q = format!("/api/widgets/data?project={}&id={}", enc(&alias), enc(&id));
-    let key = key.to_string();
-    crundi_shell::call(cx, move |api| {
-        let doc = match api.get(&doc_q) {
-            Ok(d) => d,
-            // "No such widget" comes as a 404 with the server's words.
-            Err(ApiError::Status(404, m)) if !m.is_empty() => json!({ "ok": false, "error": m }),
-            Err(e) => return Err(e),
-        };
-        let data = if ok_of(&doc) { api.get(&data_q).unwrap_or(Value::Null) } else { Value::Null };
-        Ok(json!({ "doc": doc, "data": data }))
-    }, move |r, cx| loaded(&key, nonce, r, cx));
-}
-
-fn loaded(key: &str, nonce: u64, r: Result<Value, String>, cx: &mut App) {
-    let mut hand: Option<String> = None;
-    let started = crate::web::started(cx);
-    let stale = with(cx, |st| {
-        let Some(v) = st.views.get_mut(key) else { return true };
-        if v.nonce != nonce { return true; }
-        v.loading = false;
-        match &r {
-            Err(e) => { v.state = "error".into(); v.error = e.clone(); }
-            Ok(d) => {
-                let doc = d.get("doc").cloned().unwrap_or(Value::Null);
-                if !ok_of(&doc) {
-                    v.state = "error".into();
-                    v.error = err_or(&doc, "This panel could not be loaded.");
-                } else if !started {
-                    v.state = "error".into();
-                    v.error = "The browser did not start, so panels cannot be shown here.".into();
-                } else {
-                    v.state = "ready".into();
-                    v.error.clear();
-                    v.title = doc.get("widget").map(|x| s(x, "title")).unwrap_or_default();
-                    let g = doc.get("grant").cloned().unwrap_or(Value::Null);
-                    v.grant = (flag(&g, "needed") && !flag(&g, "granted")).then(|| Grant {
-                        hash: s(&g, "hash"),
-                        items: g.get("items").and_then(|x| x.as_array()).map(|a| a.iter().map(|i| (s(i, "what"), s(i, "detail"))).collect()).unwrap_or_default(),
-                    });
-                    v.grant_hidden = false;
-                    v.approving = false;
-                    v.last_seq = 0;
-                    v.faults = 0;
-                    let data = d.get("data").cloned().unwrap_or(Value::Null);
-                    let ok = ok_of(&data);
-                    let init = json!({
-                        "t": "init",
-                        "data": if ok { data.get("data").cloned().unwrap_or(json!({})) } else { json!({}) },
-                        "store": if ok { data.get("store").cloned().filter(|x| x.is_object()).unwrap_or(json!({})) } else { json!({}) },
-                        "context": { "frame": frame_name(&v.frame), "platform": "desktop", "touch": false, "width": v.size.0.round(), "height": v.size.1.round() },
-                    });
-                    hand = Some(build_html(&s(&doc, "html"), nonce, &init));
-                    v.handed = Some(Instant::now());
-                }
-            }
-        }
-        false
-    });
-    if stale { return; }
-    if let Some(html) = hand { show_html(key, &html, cx); }
-    bump(cx);
-}
-
-/// Put the page in the view's engine panel (made, or navigated again).
-fn show_html(key: &str, html: &str, cx: &mut App) {
-    use base64::Engine as _;
-    let url = format!("data:text/html;charset=utf-8;base64,{}", base64::engine::general_purpose::STANDARD.encode(html.as_bytes()));
-    let Some((panel, page, size)) = with(cx, |st| st.views.get(key).map(|v| (v.panel, v.page.clone(), v.size))) else { return };
-    let Some(h) = crate::web::host(cx) else { return };
-    let i = match panel {
-        Some(i) if panel_live(Some(i), cx).0 => { h.panel_navigate(i, &url); i }
-        other => {
-            if let Some(i) = other { h.panel_close(i); }
-            let i = h.panel_open(&url);
-            if size.0 > 1.0 && size.1 > 1.0 { h.panel_resized(i, size.0, size.1); }
-            i
-        }
-    };
-    with(cx, |st| if let Some(v) = st.views.get_mut(key) { v.panel = Some(i); });
-    if let Some(p) = page { (p.set_panel)(Some(i), cx); }
-}
-
-/// A view gives its browser back (not drawn for a while, or signed out).
-fn release(key: &str, cx: &mut App) {
-    let (panel, page) = with(cx, |st| st.views.get_mut(key).map(|v| { v.handed = None; v.hidden = false; (v.panel.take(), v.page.clone()) }).unwrap_or((None, None)));
-    if let (Some(i), Some(h)) = (panel, crate::web::host(cx)) { h.panel_close(i); }
-    if let Some(p) = page { (p.set_panel)(None, cx); }
-}
-
-/// The page's messages, from its title (see the top of this file).
-fn read_title(key: &str, cx: &mut App) {
-    let Some((nonce, panel)) = with(cx, |st| st.views.get(key).map(|v| (v.nonce, v.panel))) else { return };
-    let Some(i) = panel else { return };
-    let Some(h) = crate::web::host(cx) else { return };
-    let title = h.panel_state(i).title;
-    let Some(msgs) = parse_title(&title, nonce) else { return };
-    let fresh: Vec<Value> = with(cx, |st| {
-        let Some(v) = st.views.get_mut(key) else { return vec![] };
-        let out: Vec<Value> = msgs.iter().filter(|(q, _)| *q > v.last_seq).map(|(_, m)| m.clone()).collect();
-        if let Some((q, _)) = msgs.last() { v.last_seq = v.last_seq.max(*q); }
-        v.msgs += out.len() as u64;
-        out
-    });
-    for m in fresh { on_message(key, &m, cx); }
-}
-
-fn on_message(key: &str, m: &Value, cx: &mut App) {
-    match s(m, "t").as_str() {
-        "height" => {
-            with(cx, |st| if let Some(v) = st.views.get_mut(key) {
-                v.height = n(m, "h") as f32;
-                v.measured = true;
-                if m.get("w").is_some() { v.chip_w = n(m, "w") as f32; }
-            });
-            bump(cx);
-        }
-        "fault" => {
-            let Some((alias, id, k)) = with(cx, |st| st.views.get_mut(key).map(|v| { v.faults += 1; (v.alias.clone(), v.id.clone(), v.faults) })) else { return };
-            // A handful is a diagnosis; a flood is a loop.
-            if k > 5 { return; }
-            let body = json!({ "project": alias, "id": id, "message": s(m, "message").chars().take(500).collect::<String>(), "where": s(m, "where").chars().take(120).collect::<String>() });
-            crundi_shell::call(cx, move |api| api.post("/api/widgets/fault", &body), |_, _| {});
-        }
-        "call" => on_call(key, m, cx),
-        _ => {}
-    }
-}
-
-/// Something done inside a panel: toast and openLink here, the rest by the server.
-fn on_call(key: &str, m: &Value, cx: &mut App) {
-    let Some((alias, id, ok)) = with(cx, |st| st.views.get_mut(key).map(|v| {
-        let now = Instant::now();
-        v.calls.retain(|t| now.duration_since(*t) < Duration::from_secs(10));
-        let ok = v.calls.len() < 40;
-        if ok { v.calls.push(now); }
-        (v.alias.clone(), v.id.clone(), ok)
-    })) else { return };
-    if !ok { return; }
-    let op = s(m, "op");
-    let a = m.get("args").cloned().unwrap_or(Value::Null);
-    match op.as_str() {
-        "toast" => {
-            let text: String = s(&a, "text").chars().take(200).collect();
-            toast(cx, text, if s(&a, "kind") == "error" { w::Toast::Error } else { w::Toast::Info });
-            with(cx, |st| st.last_call = json!({ "op": op, "ok": true }));
-        }
-        "openLink" => {
-            let url = s(&a, "url");
-            let lower = url.to_lowercase();
-            // http(s) only: never javascript: or data: in a real browser.
-            if lower.starts_with("http://") || lower.starts_with("https://") {
-                with(cx, |st| st.opened = url.clone());
-                if std::env::var_os("CRUNDI_TEST_PORT").is_none() { let _ = open::that(&url); }
-            }
-            with(cx, |st| st.last_call = json!({ "op": op, "url": url }));
-        }
-        _ => {
-            if op == "store.set" { with(cx, |st| if let Some(v) = st.views.get_mut(key) { v.store_call = Some(Instant::now()); }); }
-            let body = json!({ "project": alias, "id": id, "op": op, "args": a });
-            let op2 = op.clone();
-            crundi_shell::call(cx, move |api| api.post("/api/widgets/call", &body), move |r, cx| {
-                let res = match r { Ok(v) => v, Err(e) => json!({ "ok": false, "error": e }) };
-                with(cx, |st| st.last_call = json!({ "op": op2, "result": res }));
-            });
-        }
-    }
-}
-
-fn approve(key: &str, cx: &mut App) {
-    let Some((alias, id, hash)) = with(cx, |st| st.views.get_mut(key).and_then(|v| { v.approving = true; v.grant.as_ref().map(|g| (v.alias.clone(), v.id.clone(), g.hash.clone())) })) else { return };
-    bump(cx);
-    let body = json!({ "project": alias, "id": id, "hash": hash });
-    let key = key.to_string();
-    crundi_shell::call(cx, move |api| api.post("/api/widgets/grant", &body), move |r, cx| {
-        let v = r.unwrap_or_else(|e| json!({ "ok": false, "error": e }));
-        if ok_of(&v) { return toast(cx, "Approved", w::Toast::Info); }
-        toast_error(cx, err_or(&v, "Could not approve"));
-        if flag(&v, "stale") { load(&key, cx); } else { with(cx, |st| if let Some(v) = st.views.get_mut(&key) { v.approving = false; }); bump(cx); }
-    });
-}
-
-fn not_now(key: &str, cx: &mut App) {
-    with(cx, |st| if let Some(v) = st.views.get_mut(key) { v.grant_hidden = true; });
-    bump(cx);
-}
-
-/// What a copy shows: (state, error, grant items when the banner shows,
-/// approving, height when measured, title, chip width).
-pub(crate) struct FrameInfo { pub state: String, pub error: String, pub grant: Option<Vec<(String, String)>>, pub approving: bool, pub height: Option<f32>, pub title: String }
-
-pub(crate) fn frame_info(key: &str, cx: &App) -> FrameInfo {
-    rd(cx, |st| match st.views.get(key) {
-        None => FrameInfo { state: "loading".into(), error: String::new(), grant: None, approving: false, height: None, title: String::new() },
-        Some(v) => FrameInfo {
-            state: if v.state.is_empty() { "loading".into() } else { v.state.clone() }, error: v.error.clone(),
-            grant: v.grant.as_ref().filter(|_| !v.grant_hidden).map(|g| g.items.clone()), approving: v.approving,
-            height: v.measured.then_some(v.height), title: v.title.clone(),
-        },
-    })
-}
-
-/// The panels docked to a chat: (id, title, approve, collapsed, the slot select).
-pub(crate) fn docks(chat: &str, cx: &App) -> Vec<Value> {
-    let (p, list) = rd(cx, |st| (st.project.clone(), st.widgets.clone()));
-    let mut live = live_chats(&p, cx);
-    // The chat asking is on screen, whatever the last state said.
-    if !live.iter().any(|c| c == chat) { live.push(chat.to_string()); }
-    list.into_iter().filter(|w| s(w, "chat") == chat && place_of(w, &live) == "dock").collect()
-}
 
 /// A pane's panel: "panel:widget:@<id>" that one; a chooser's pick ("" none yet).
 pub(crate) fn picked_of(key: &str, cx: &App) -> String {
@@ -960,23 +379,8 @@ pub(crate) fn picked_of(key: &str, cx: &App) -> String {
     rd(cx, |st| st.picked.get(key).map(|x| x.0.clone()).unwrap_or_default())
 }
 
-fn pick(key: &str, id: &str, cx: &mut App) {
-    with(cx, |st| st.picked.insert(key.to_string(), (id.to_string(), Instant::now())));
-    bump(cx);
-    let (k, i) = (key.to_string(), id.to_string());
-    user_patch(id, json!({ "closed": false, "slot": "cell" }), cx, move |ok, cx| {
-        if !ok { with(cx, |st| if st.picked.get(&k).is_some_and(|x| x.0 == i) { st.picked.remove(&k); }); bump(cx); }
-    });
-}
 
-fn collapse(id: &str, c: bool, cx: &mut App) {
-    with(cx, |st| if let Some(w) = st.widgets.iter_mut().find(|w| s(w, "id") == id) { w["collapsed"] = Value::Bool(c); });
-    bump(cx);
-    user_patch(id, json!({ "collapsed": c }), cx, |_, _| {});
-}
 
-fn open_pop(id: &str, cx: &mut App) { with(cx, |st| st.pop = id.to_string()); bump(cx); }
-fn close_pop(cx: &mut App) { with(cx, |st| st.pop.clear()); bump(cx); }
 
 // ─── Live events ───
 
@@ -1057,7 +461,7 @@ impl Render for PaneView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered("panel-pane");
         let key = self.key.clone();
-        view::pane(&key, window, cx)
+        pane(&key, window, cx)
     }
 }
 
@@ -1070,112 +474,9 @@ pub fn place_pane(cx: &mut App) {
     });
 }
 
-/// Is a copy on screen? Known for the tab, the popover and the workbench's
-/// panes (None for a chat's inline card and dock: their own draws say so).
-fn on_screen(key: &str, cx: &mut App) -> Option<bool> {
-    let (frame, _, id) = parse_key(key)?;
-    let tab = crate::compat::current_tab(cx);
-    // Only the copy its place draws now: the widget's key in this project
-    // (a copy left under its other scope, global or not, is not on screen).
-    let project = rd(cx, |st| st.project.clone());
-    if matches!(frame.as_str(), "tab" | "pop" | "cell") && key != key_of(&frame, &project, &id, cx) { return Some(false); }
-    Some(match frame.as_str() {
-        "tab" => tab == "panels" && with(cx, |st| st.selected == id && st.pane.is_empty()),
-        "pop" => with(cx, |st| st.pop == id),
-        "cell" => tab == "workbench" && crundi_workbench::workbench(cx).is_some_and(|wb| {
-            let keys = wb.update(cx, |w, _| w.keys());
-            keys.iter().any(|k| k.starts_with("panel:widget:") && picked_of(k, cx) == id)
-        }),
-        _ => return None,
-    })
-}
-
-/// While copies exist, every 250 ms: the pages' messages, due reloads,
-/// copies no longer on screen give their browser back and are forgotten
-/// (30 s); every 25 s the server hears which panels are on screen. It stops
-/// when no copy is left (nothing wakes an idle window).
-fn ticker(cx: &mut App) {
-    if with(cx, |st| std::mem::replace(&mut st.ticking, true)) { return; }
-    cx.spawn(async move |cx: &mut AsyncApp| loop {
-        cx.background_executor().timer(Duration::from_millis(250)).await;
-        let go = cx.update(|cx| {
-            tick(cx);
-            with(cx, |st| { if st.views.is_empty() { st.ticking = false; false } else { true } })
-        });
-        if !go { break; }
-    }).detach();
-}
-
-fn tick(cx: &mut App) {
-    let keys: Vec<String> = with(cx, |st| st.views.keys().cloned().collect());
-    for k in &keys { read_title(k, cx); }
-    // A copy known to be on screen is seen now (a cached view on a still
-    // screen is not laid out again, so its own report would stop).
-    let now = Instant::now();
-    for k in &keys {
-        if on_screen(k, cx) == Some(true) { with(cx, |st| if let Some(v) = st.views.get_mut(k) { v.seen = Some(now); }); }
-    }
-    let other = crate::web::unload_grace(cx);
-    let (widget, cap) = (prefs::grace(cx), prefs::cap(cx));
-    let host = crate::web::host(cx);
-    let (due, free, gone, watch) = with(cx, |st| {
-        st.ticks += 1;
-        let now = Instant::now();
-        let due: Vec<String> = st.views.iter().filter(|(_, v)| v.reload_at.is_some_and(|t| t <= now) && !v.loading).map(|(k, _)| k.clone()).collect();
-        // Not drawn: hidden at once (no frames); then `plan`'s rule.
-        let hide: Vec<usize> = st.views.values_mut().filter(|v| v.panel.is_some() && !v.hidden && v.seen.is_none_or(|t| t.elapsed() > ON_SCREEN)).filter_map(|v| { v.hidden = true; v.panel }).collect();
-        if let Some(h) = &host { for i in hide { h.panel_parked(i, true); } }
-        let keys: Vec<String> = st.views.keys().cloned().collect();
-        let looks: Vec<Look> = keys.iter().map(|k| { let v = &st.views[k]; Look { frame: v.frame.clone(), unseen: v.seen.map(|t| now.saturating_duration_since(t)), live: v.panel.is_some() } }).collect();
-        let p = plan(&looks, widget, other, cap);
-        (due, p.free.iter().map(|i| keys[*i].clone()).collect::<Vec<_>>(), p.forget.iter().map(|i| keys[*i].clone()).collect::<Vec<_>>(), st.ticks % 100 == 0)
-    });
-    for k in due {
-        let drawn = with(cx, |st| st.views.get(&k).is_some_and(|v| v.seen.is_some_and(|t| t.elapsed() < Duration::from_secs(2))));
-        if drawn { load(&k, cx); } else { with(cx, |st| if let Some(v) = st.views.get_mut(&k) { v.reload_at = None; }); release(&k, cx); }
-    }
-    for k in free { release(&k, cx); }
-    for k in gone { release(&k, cx); with(cx, |st| st.views.remove(&k)); }
-    if watch { keep_alive(cx); }
-}
-
-fn keep_alive(cx: &mut App) {
-    let (p, list, mut by) = with(cx, |st| {
-        let mut by: HashMap<String, Vec<String>> = HashMap::new();
-        for v in st.views.values().filter(|v| v.seen.is_some_and(|t| t.elapsed() < Duration::from_secs(2))) {
-            let e = by.entry(v.alias.clone()).or_default();
-            if !e.contains(&v.id) { e.push(v.id.clone()); }
-        }
-        (st.project.clone(), st.widgets.clone(), by)
-    });
-    for wv in list.iter().filter(|w| s(w, "state") == "open" && s(w, "slot") == "chip") {
-        let e = by.entry(p.clone()).or_default();
-        let id = s(wv, "id");
-        if !e.contains(&id) { e.push(id); }
-    }
-    for (alias, ids) in by {
-        let body = json!({ "project": alias, "ids": ids });
-        crundi_shell::call(cx, move |api| api.post("/api/widgets/watch", &body), |_, _| {});
-    }
-}
 
 // ─── The spine (lib.rs) ───
 
-/// The Panels tab's view (a cached leaf): redrawn when the panels change.
-pub struct Screen { _sub: Subscription }
-impl Render for Screen {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        crundi_core::driver::rendered("panels");
-        view::tab(window, cx)
-    }
-}
-
-/// This screen's tab ("" for none): its page.
-pub fn view(tab: &str, _window: &mut Window, cx: &mut App) -> Option<AnyView> {
-    if tab != "panels" { return None; }
-    let sig = state(cx);
-    Some(cx.new(|cx| Screen { _sub: cx.observe(&sig, |_, _, cx| cx.notify()) }).into())
-}
 
 pub fn on_event(e: &AreaEvent, cx: &mut App) {
     match e {
