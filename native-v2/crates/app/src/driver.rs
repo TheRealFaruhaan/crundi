@@ -60,12 +60,15 @@ fn windows(window: &mut Window, cx: &mut App) -> Value {
             "bounds": { "x": f32::from(b.origin.x), "y": f32::from(b.origin.y), "w": f32::from(b.size.width), "h": f32::from(b.size.height) },
             "active": w.is_window_active(), "visible": w.is_visible(), "draws": w.crundi_frames() })
     };
-    let mut all = Vec::new();
+    // (This window is being updated: GPUI leaves it out of `cx.windows()`.)
+    let name = window_name(here, cx);
+    let main = name == "main";
+    let mut all = vec![info(window, name, main)];
     for h in cx.windows() {
+        if h.window_id() == here { continue; }
         let name = window_name(h.window_id(), cx);
         let main = name == "main";
-        let v = if h.window_id() == here { Some(info(window, name, main)) } else { cx.update_window(h, |_, w, _| info(w, name, main)).ok() };
-        if let Some(v) = v { all.push(v); }
+        if let Ok(v) = cx.update_window(h, |_, w, _| info(w, name, main)) { all.push(v); }
     }
     all.sort_by_key(|v| !v["main"].as_bool().unwrap_or(false));
     Value::Array(all)

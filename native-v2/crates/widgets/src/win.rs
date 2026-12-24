@@ -30,8 +30,20 @@ pub enum Slot { Main, Win(WindowId) }
 struct MainWin(WindowId);
 impl Global for MainWin {}
 
+/// The windows' handles as their layers were last drawn (and the main one's
+/// as named). `cx.windows()` leaves out the window being updated now (GPUI
+/// leases it), so a call from inside its update finds it here.
+#[derive(Default)]
+struct Handles(HashMap<WindowId, AnyWindowHandle>);
+impl Global for Handles {}
+
+fn know(h: AnyWindowHandle, cx: &mut App) {
+    if cx.try_global::<Handles>().is_some_and(|k| k.0.contains_key(&h.window_id())) { return; }
+    cx.default_global::<Handles>().0.insert(h.window_id(), h);
+}
+
 /// The shell names its main window (each time it opens one).
-pub fn set_main_window(id: WindowId, cx: &mut App) { cx.set_global(MainWin(id)); }
+pub fn set_main_window(h: AnyWindowHandle, cx: &mut App) { cx.set_global(MainWin(h.window_id())); know(h, cx); }
 
 /// The main window's id, once the shell has named it.
 pub fn main_window_id(cx: &App) -> Option<WindowId> { cx.try_global::<MainWin>().map(|m| m.0) }
@@ -48,10 +60,17 @@ pub fn slot(window: &Window, cx: &App) -> Slot { slot_of(window.window_handle().
 pub fn slot_now(cx: &App) -> Slot { cx.crundi_window_now().map_or(Slot::Main, |id| slot_of(id, cx)) }
 
 /// The window that draws `slot` now (the main one: the named one, or with
-/// none named the only one there is).
+/// none named the only one there is), the one being updated included.
 pub fn window_of(slot: Slot, cx: &App) -> Option<AnyWindowHandle> {
-    let id = match slot { Slot::Win(id) => id, Slot::Main => match main_window_id(cx) { Some(id) => id, None => return cx.windows().into_iter().next() } };
-    cx.windows().into_iter().find(|w| w.window_id() == id)
+    let known = |id: WindowId| cx.try_global::<Handles>().and_then(|k| k.0.get(&id).copied());
+    let id = match slot {
+        Slot::Win(id) => id,
+        Slot::Main => match main_window_id(cx) {
+            Some(id) => id,
+            None => return cx.windows().into_iter().next().or_else(|| cx.crundi_window_now().and_then(known)),
+        },
+    };
+    cx.windows().into_iter().find(|w| w.window_id() == id).or_else(|| known(id))
 }
 
 /// One kind of layer, by slot.
@@ -86,6 +105,7 @@ pub fn slots<T: 'static>(cx: &App) -> Vec<Slot> {
 /// What a window draws over everything: its dialogs, then its toast, menu
 /// and questions. `Shell` calls it, and so will a panel window.
 pub fn layers(window: &Window, cx: &mut App) -> Div {
+    know(window.window_handle(), cx);
     let s = slot(window, cx);
     div().child(crate::modal::layer_in(s, cx)).child(crate::ask::layer_in(s, cx))
 }
@@ -93,6 +113,7 @@ pub fn layers(window: &Window, cx: &mut App) -> Div {
 /// Window `id` closed: its set goes; a dialog or a question in it hears
 /// Cancel, in the main window. (Registered by `crate::init`.)
 pub(crate) fn closed(id: WindowId, cx: &mut App) {
+    if cx.has_global::<Handles>() { cx.global_mut::<Handles>().0.remove(&id); }
     let s = slot_of(id, cx);
     if s == Slot::Main { return; }
     let modal = take::<crate::ModalLayer>(s, cx);
@@ -125,7 +146,7 @@ mod tests {
         cx.update(|cx| { gpui_component::init(cx); crundi_theme::init(cx); crate::init(cx); });
         let w1 = cx.add_window(|_, _| Win);
         let w2 = cx.add_window(|_, _| Win);
-        cx.update(|cx| set_main_window(w1.window_id(), cx));
+        cx.update(|cx| set_main_window(w1.into(), cx));
         cx.run_until_parked();
         (w1, w2)
     }
@@ -180,5 +201,29 @@ mod tests {
         });
         // Window 1 never had them.
         assert_eq!(w1.update(cx, |_, _, cx| (crate::modal_open(cx), crate::ask_props(cx).is_null())).unwrap(), (false, true));
+    }
+
+    /// Inside a window's own update GPUI leaves it out of `cx.windows()`:
+    /// it is still found, and a menu replaced there hears its close.
+    #[gpui::test]
+    fn the_window_being_updated_is_found(cx: &mut TestAppContext) {
+        let (w1, w2) = open(cx);
+        let (id1, id2) = (w1.window_id(), w2.window_id());
+        let found = w1.update(cx, |_, _, cx| (window_of(Slot::Main, cx).map(|h| h.window_id()), window_of(Slot::Win(id2), cx).map(|h| h.window_id()))).unwrap();
+        assert_eq!(found, (Some(id1), Some(id2)));
+        assert_eq!(w2.update(cx, |_, _, cx| window_of(Slot::Win(id2), cx).map(|h| h.window_id())).unwrap(), Some(id2));
+        let closed: Rc<RefCell<u32>> = Rc::default();
+        let c = closed.clone();
+        w1.update(cx, move |_, _, cx| {
+            let opts = crate::MenuOpts { closed: Some(Rc::new(move |_, _| *c.borrow_mut() += 1)), ..Default::default() };
+            crate::open_menu(cx, crate::Placement::At(point(px(20.), px(20.))), vec![crate::MenuRow::item("a", "A")], opts, |_, _, _| {});
+            crate::open_menu(cx, crate::Placement::At(point(px(40.), px(20.))), vec![crate::MenuRow::item("b", "B")], crate::MenuOpts::default(), |_, _, _| {});
+        }).unwrap();
+        cx.run_until_parked();
+        assert_eq!(*closed.borrow(), 1, "the first menu heard it was closed");
+        // Closed: forgotten.
+        w2.update(cx, |_, window, _| window.remove_window()).unwrap();
+        cx.run_until_parked();
+        assert_eq!(cx.update(|cx| window_of(Slot::Win(id2), cx)), None);
     }
 }

@@ -154,7 +154,7 @@ fn open_main(stores: &crundi_shell::Stores, bounds: Bounds<Pixels>, cx: &mut App
     cx.open_window(opts, move |window, cx| {
         // The main window (windows spec 3.10): its layers are `Slot::Main`'s,
         // and `crundi_shell::main_window` finds it; named before anything in it is made.
-        crundi_widgets::set_main_window(window.window_handle().window_id(), cx);
+        crundi_widgets::set_main_window(window.window_handle(), cx);
         // The system's close goes the ×'s way (crundi_shell::close_window).
         window.on_window_should_close(cx, |window, cx| { crundi_shell::close_window(window, cx); false });
         let shell = cx.new(|cx| crundi_shell::Shell::new(s.clone(), window, cx));
