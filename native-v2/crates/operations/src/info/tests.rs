@@ -305,12 +305,12 @@ fn a_project_without_git_is_offered_it(cx: &mut TestAppContext) {
     wait(cx);
     let q = cx.update(|_, cx| w::ask_props(cx));
     assert_eq!((&q["title"], &q["lose"][0]["name"]), (&json!("Set up Git in Demo app?"), &json!("id_rsa (a key)")));
-    answer(cx, false);
+    drive(cx, "act", "git-cancel", "");
     wait(cx);
     assert_eq!(now(cx)["sheet"]["values"]["name"], "Sam", "back in the form, as it was typed");
-    drive(cx, "field", "ok", "");
+    drive(cx, "act", "collab-create", "");
     wait(cx);
-    answer(cx, true);
+    drive(cx, "act", "git-go", "");
     wait(cx);
     assert_eq!(sent(&f), ["create", "gitPreview", "create", "gitPreview", "initGit", "create"]);
     assert_eq!(now(cx)["cred"]["rows"][2], json!(["Passcode", "p1"]));

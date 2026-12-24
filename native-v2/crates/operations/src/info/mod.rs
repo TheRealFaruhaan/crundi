@@ -162,6 +162,9 @@ fn act(action: &str, arg: &str, window: &mut Window, cx: &mut App) {
         "inv-open" => invite::open(window, cx),
         // A project of the open form, chosen or not.
         "inv-project" => { let mut on = sheet::picked(sheet::props(cx)["values"]["projects"].as_str().unwrap_or("")); if let Some(i) = on.iter().position(|x| x == arg) { on.remove(i); } else { on.push(arg.into()); } sheet::drive("projects", &on.join("\n"), window, cx); }
+        // The form's Create access, and the Git question's two buttons.
+        "collab-create" => { sheet::drive("ok", "", window, cx); }
+        "git-go" | "git-cancel" => { w::ask_answer(action == "git-go", None, window, cx); }
         "collab-sandbox-setup" => people::set_up(window, cx),
         "collab-domain-remove" => if let Some((id, host)) = arg.split_once('\n') { people::drop_site(id, host, cx) },
         "collab-unrevoke" => people::do_it(arg, "restore", window, cx),
