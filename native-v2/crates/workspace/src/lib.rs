@@ -8,15 +8,11 @@
 //!   terms.rs     3.2 the Claude terminal panes (term:<id>): state, screen, cursor, input bar
 //!   vt.rs        their terminal emulator (native-gpui's, unchanged)
 //!   git/         3.3 Git: status, staging, discard, commit, pull, push
-//!   diff.rs      the line diff, its chunks and patches (native-gpui's, unchanged)
-//!   diffview.rs  the diff (a file window) with staging per chunk
 //!   frames.rs    pages shown live (a PDF, a video, audio): the Desktop area's browser hook
 //!   files/       3.4 Files: browse, search, the row menu, upload, download
-//!   wins.rs      the floating file windows: the editor, the viewer, the diff; the Arrange bar
+//!   wins.rs      the floating file windows: the editor, the viewer, another screen's view (a diff); the Arrange bar
 //!   media.rs     3.5 Media: the library, its cards and the lightbox
 
-pub mod diff;
-pub mod diffview;
 pub mod files;
 pub mod frames;
 pub mod git;
@@ -360,14 +356,12 @@ fn test_ui(stores: &crundi_shell::Stores, name: &str, a: &[String], window: &mut
 
 /// The area's part of the driver's state ("workspace").
 fn state(window: &mut Window, cx: &mut App) -> Value {
-    let mut all_wins = diffview::props(cx);
-    all_wins.extend(wins::props(cx));
     let vs = f32::from(window.viewport_size().width);
     json!({ "workspace": {
         "git": git::props(cx),
         "files": files::view(cx).map(|f| f.read(cx).props(cx)).unwrap_or(json!({ "state": "loading", "rows": [] })),
         "media": media::view(cx).map(|m| m.read(cx).props()).unwrap_or(json!({ "state": "loading", "cards": [] })),
-        "wins": all_wins,
+        "wins": wins::props(cx),
         "terms": terms::props(cx),
         "copied": cx.try_global::<Copied>().map(|c| c.0.clone()).unwrap_or_default(),
         "menu": w::menu_props(cx),

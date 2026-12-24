@@ -193,18 +193,26 @@ if (only !== 'small') {
   await act('commit', 'Step three is quick');
   await until('Amend makes it again', () => git(P, 'log', '-1', '--format=%s') === 'Step three is quick' && git(P, 'rev-parse', 'HEAD') !== first && git(P, 'rev-parse', 'HEAD~1') === git(P, 'rev-parse', `${first}~1`));
 
-  // From Files: a file of a repository inside the project, its history, its blame, and its changes.
-  await act('from', 'tools/helper', 'helper.sh', 'history');
-  await until('a file\'s history, from another part of Crundi', (s) => G(s).tool?.diff?.file === 'helper.sh' && G(s).repo === 'tools/helper');
-  await act('from', '', 'src/server.js', 'blame');
-  await until('its blame', (s) => G(s).repo === '' && /blame/i.test(JSON.stringify(G(s).tool)));
+  // From Files: its menu's File history and Blame, and Open in Git over an open file that is changed.
+  const helper = join(P, 'tools/helper/helper.sh');
+  await T.ui('tab', 'files');
+  await T.ui('workspace:files-open', helper);
+  const inFiles = (s) => (s.workspace.files.tabs || []).find((x) => x.title === helper && x.state === 'text');
+  await until('Files has it open', (s) => !!inFiles(s));
+  await T.ui('workspace:win-tool', String(inFiles(await T.state())?.id), 'git');
+  await until('Open in Git shows its changes, in its own repository', (s) => s.tab === 'git' && G(s).repo === 'tools/helper' && G(s).diff?.file === 'helper.sh' && G(s).diff.view?.ready);
   await act('mode', 'graph');
-  await act('repo', 'tools/helper');
-  await until('another repository\'s graph', (s) => G(s).repo === 'tools/helper' && G(s).graph?.graph?.rows > 0);
-  await act('from', 'tools/helper', 'helper.sh', 'diff');
-  await until('its changes', (s) => G(s).mode === 'changes' && G(s).diff?.file === 'helper.sh' && G(s).diff.view?.ready);
-  await act('from', '', 'src/server.js', 'diff');
-  await until('and back in the first', (s) => G(s).repo === '' && G(s).diff?.file === 'src/server.js');
+  await until('that repository\'s graph', (s) => G(s).graph?.graph?.rows > 0);
+  await T.ui('tab', 'files');
+  await T.ui('workspace:files-do', 'history', join(P, 'src/server.js'));
+  await until('File history shows a file\'s commits, in another repository', (s) => s.tab === 'git' && G(s).repo === '' && G(s).tool?.kind === 'history' && G(s).tool.data?.commits.length > 1 && G(s).tool.diff?.file === 'src/server.js');
+  await T.ui('tab', 'files');
+  await T.ui('workspace:files-do', 'blame', helper);
+  await until('Blame shows who wrote its lines', (s) => s.tab === 'git' && G(s).repo === 'tools/helper' && G(s).tool?.kind === 'blame' && G(s).tool.data?.lines > 0);
+  await act('back');
+  await until('Back leaves it', (s) => !G(s).tool);
+  await act('repo', '');
+  await act('mode', 'changes');
 
   // The graph and its search.
   await act('show', 'graph');

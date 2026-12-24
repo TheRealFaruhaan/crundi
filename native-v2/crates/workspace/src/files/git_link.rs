@@ -48,14 +48,12 @@ pub fn changed(project: &str, file: &str, cx: &mut App, then: impl FnOnce(bool, 
 }
 
 /// What of a file Git shows.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum GitView { History, Blame, Diff }
+pub use crate::git::FileView as GitView;
 
 /// The one door to Git's screens for a file (`repo`: which of the project's, "" for its own; `file`: its path in that
-/// repository). Today it shows the Git tab; its own history, blame and difference open here once they are there.
+/// repository).
 pub fn open_in_git(project: &str, repo: &str, file: &str, view: GitView, cx: &mut App) {
-    log::debug!("files: {view:?} of {file} in {project} {repo}");
-    crundi_shell::stores(cx).nav.update(cx, |n, cx| n.show_tab("git", cx));
+    crate::git::show(project, crate::git::Want { repo: repo.into(), file: file.into(), view }, cx);
 }
 
 pub fn go(project: &str, file: &str, view: GitView, cx: &mut App) {

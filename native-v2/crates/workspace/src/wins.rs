@@ -18,7 +18,7 @@ mod open;
 
 pub use open::*;
 
-use crate::{diffview::DiffWin, files::{doc::Doc, doc_view::DocView, kept::Kept}};
+use crate::{files::{doc::Doc, doc_view::DocView, kept::Kept}};
 use crundi_core::files::{arrange_rects, dragged, max_rect, new_rect, resized, snap_rect, zone_at, Rect, WIN_MIN_H as MIN_H, WIN_MIN_W as MIN_W, WIN_TOP as TOP, WIN_ZONE};
 use crundi_theme::{IconName, T};
 use crundi_widgets as w;
@@ -97,7 +97,6 @@ pub struct FileWin {
     pub zoom: Option<Entity<w::ZoomView>>,
     /// A PDF's address (shown as a page).
     pub page: Option<String>,
-    pub diff: Option<Entity<DiffWin>>,
     /// Another screen's view (`open_view`; a diff's too), and the icon before its title.
     pub view: Option<AnyView>,
     pub icon: Option<IconName>,
@@ -112,7 +111,7 @@ impl FileWin {
     pub fn value(&self, cx: &App) -> String { self.text.as_ref().map(|t| t.read(cx).value().to_string()).unwrap_or_default() }
     /// Edited since opened or saved.
     pub fn dirty(&self) -> bool { self.doc.as_ref().is_some_and(|d| d.dirty) }
-    /// A file (not a diff, nor another screen's view).
+    /// A file (not another screen's view).
     pub fn is_file(&self) -> bool { matches!(self.kind, "edit" | "view") }
     /// Its text can be changed and saved.
     pub fn editable(&self) -> bool { self.text.is_some() && self.shown == Shown::Text && self.doc.as_ref().is_some_and(|d| d.locked().is_none()) }
@@ -479,7 +478,7 @@ fn add(kind: &'static str, host: Host, project: &str, file: &str, cx: &mut App) 
         let was = l.front_id();
         l.wins.push(FileWin {
             id, kind, host, shown: if file_view { Shown::Loading } else { Shown::View }, project: project.into(), file: file.into(), size: -1, doc: None, source: false, edit: true, line: None, keys: false, in_git: false, seq: 0, save_label: "Save".into(),
-            close_after: false, picture_after: false, text: None, pending: None, zoom: None, page: None, diff: None, view: None, icon: None,
+            close_after: false, picture_after: false, text: None, pending: None, zoom: None, page: None, view: None, icon: None,
             body: file_view.then(|| cx.new(|cx| DocView::new(id, &me, cx))), frame: (host == Host::Win).then(|| cx.new(|cx| Frame::new(id, &me, cx))), r, max: false,
         });
         if host == Host::Win { if let Some(w) = was { l.told(w, cx); } l.opened(cx); } else { l.at.insert(project.into(), id); cx.emit(Said::Tabs { show: true }); }
@@ -498,26 +497,14 @@ pub fn open_view(project: &str, title: &str, icon: IconName, view: impl Into<Any
         return Some(id);
     }
     let view = view.into();
-    put_view("own", project, title, Some(icon), cx, |_, _| (view, None))
-}
-
-/// A new window holding the view `make` gives for its id.
-fn put_view(kind: &'static str, project: &str, title: &str, icon: Option<IconName>, cx: &mut App, make: impl FnOnce(u32, &mut App) -> (AnyView, Option<Entity<DiffWin>>)) -> Option<u32> {
-    let id = add(kind, Host::Win, project, title, cx)?;
-    let (view, diff) = make(id, cx);
-    layer(cx)?.update(cx, |l, cx| { if let Some(wn) = l.find(id) { (wn.view, wn.diff, wn.icon) = (Some(view), diff, icon); } l.told(id, cx); cx.notify(); });
+    let id = add("own", Host::Win, project, title, cx)?;
+    layer(cx)?.update(cx, |l, cx| { if let Some(wn) = l.find(id) { (wn.view, wn.icon) = (Some(view), Some(icon)); } l.told(id, cx); cx.notify(); });
     Some(id)
 }
 
 /// The window `open_view` would bring to the front for this project and title.
 pub fn view_open(project: &str, title: &str, cx: &App) -> Option<u32> {
     layer(cx)?.read(cx).wins.iter().find(|w| w.kind == "own" && w.project == project && w.file == title).map(|w| w.id)
-}
-
-/// A diff in a new window (feOpenDiff): `make` builds its view. (Until Git's screens open theirs with `open_view`. A
-/// diff is what the file was at one moment, so a second one of a file has a window of its own, as before.)
-pub fn add_diff(project: &str, file: &str, cx: &mut App, make: impl FnOnce(u32, &mut App) -> Entity<DiffWin>) {
-    put_view("diff", project, file, None, cx, |id, cx| { let v = make(id, cx); (v.clone().into(), Some(v)) });
 }
 
 /// One open file, as the driver sees it.
@@ -535,18 +522,16 @@ pub(crate) fn doc_props(w: &FileWin, cx: &App) -> Value {
 }
 
 pub fn props(cx: &App) -> Vec<Value> {
-    layer(cx).map(|l| { let l = l.read(cx); l.floating().filter(|w| w.diff.is_none()).map(|w| { let r = l.shown_rect(w); let mut v = doc_props(w, cx); for (k, x) in [("x", json!(r.x)), ("y", json!(r.y)), ("w", json!(r.w)), ("h", json!(r.h)), ("max", json!(w.max)), ("front", json!(l.front_id() == Some(w.id))), ("arrange", json!(l.arrange))] { v[k] = x; } v }).collect() }).unwrap_or_default()
+    layer(cx).map(|l| { let l = l.read(cx); l.floating().map(|w| { let r = l.shown_rect(w); let mut v = doc_props(w, cx); for (k, x) in [("x", json!(r.x)), ("y", json!(r.y)), ("w", json!(r.w)), ("h", json!(r.h)), ("max", json!(w.max)), ("front", json!(l.front_id() == Some(w.id))), ("arrange", json!(l.arrange))] { v[k] = x; } v }).collect() }).unwrap_or_default()
 }
 
-/// The driver's actions on the windows ("workspace:win-<op>", "workspace:diff-<op>"); those of a file work on one in a
+/// The driver's actions on the windows ("workspace:win-<op>"); those of a file work on one in a
 /// tab too.
 pub fn act(name: &str, a: &[String], window: &mut Window, cx: &mut App) -> Option<Value> {
     let s = |i: usize| a.get(i).cloned().unwrap_or_default();
     let id: u32 = s(0).parse().unwrap_or(0);
     let body = |cx: &App| layer(cx)?.read(cx).get(id)?.body.clone();
     match name {
-        "diff-step" => { let d: i32 = s(1).parse().unwrap_or(0); crate::diffview::find(cx, id)?.update(cx, |w, cx| w.step(d, cx)); }
-        "diff-stage" => { let c: usize = s(1).parse().unwrap_or(0); crate::diffview::find(cx, id)?.update(cx, |w, cx| w.stage(c, cx)); }
         "win-close" => { let l = layer(cx)?; if !l.read(cx).has(id) { return None; } l.update(cx, |l, cx| l.ask_close(id, cx)); }
         "win-recheck" => { layer(cx)?.update(cx, |l, cx| l.recheck(id, cx)); }
         "win-read-again" => { layer(cx)?.update(cx, |l, cx| l.ask_read_again(id, cx)); }
