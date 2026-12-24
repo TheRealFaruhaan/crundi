@@ -150,6 +150,17 @@ pub fn set_inbox_badge(cx: &mut App, supported: bool, unread: i64) {
     if *e.read(cx) != b { e.update(cx, |x, cx| { *x = b; cx.notify(); }); }
 }
 
+/// Escape that nothing else took, from anywhere in the window (the web's
+/// escAnywhere): what closes on it says so (Desktop's floating Cru). Not
+/// while a field is being typed in or a menu or dialog is open (views.rs).
+struct EscAnywhere(std::rc::Rc<dyn Fn(&mut Window, &mut App) -> bool>);
+impl Global for EscAnywhere {}
+pub fn set_esc_anywhere(cx: &mut App, f: impl Fn(&mut Window, &mut App) -> bool + 'static) { cx.set_global(EscAnywhere(std::rc::Rc::new(f))); }
+pub(crate) fn esc_anywhere(window: &mut Window, cx: &mut App) -> bool {
+    let Some(f) = cx.try_global::<EscAnywhere>().map(|e| e.0.clone()) else { return false };
+    f(window, cx)
+}
+
 /// Where Cru's mark was last painted (Cru's screen opens under it, at its
 /// right, as the web's anchor). Set in the top bar's paint; read in handlers.
 #[derive(Clone, Copy)]

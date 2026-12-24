@@ -108,6 +108,8 @@ pub fn init(cx: &mut App) {
     // Leaving asks in the window: shown first if it is hidden to the tray,
     // opened again if it was closed to it (B12).
     crundi_shell::session::set_window_opener(cx, |cx| if ctx::closed().is_some() { reopen(cx) } else if ctx::hidden() { ctx::raise() });
+    // Escape after a press on the page closes floating Cru, as the web's.
+    crundi_shell::set_esc_anywhere(cx, |_, _| cru::esc_anywhere());
     // What a crash left switched off on the desktop (the kid lock's) comes back.
     kidlock::restore_left_over();
     // The kid screen and the PC lock: nobody is there (the shell's presence report).
