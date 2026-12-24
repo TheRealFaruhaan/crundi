@@ -1,7 +1,7 @@
 # Phase 8: jobs for cloud sessions
 
-All jobs, A to AJ, are done and joined (24 Dec).
-Nothing is out. Read "For
+Jobs A to AJ are done and joined (24 Dec). Out: AK
+and AL, at the end of this file. Read "For
 every job" first, then the second batch's rules, then the third batch's, then
 wave two's: a later rule wins over an earlier one.
 
@@ -1482,3 +1482,80 @@ The owner pastes this to his coordinator, **when job R is joined and pushed**. X
 > commits, open no pull request, and end with the report the rules ask for."
 > Three things to watch. Tell me, and session AJ, as soon as AI has pushed its first commit, with its branch name and the commit. Tell AA, AB and AC when one of them is joined, so
 > that the others merge the branch. Tell session Y when V is joined: its last point waits for it. Report each session's branch and its last message to me when it ends.
+
+## Jobs AK and AL (24 Dec): what is left that a cloud session can do
+
+The rules: "For every job", the second and the third batch's and wave two's, but for
+these. Start from `factory/crundi-redesign-director-517113` as it is on GitHub when you
+start: every tab is joined there. All the shared controls are there and you change none.
+Docker and a real browser host are not needed for either. Side by side the two never
+meet in a file.
+
+## Job AK: the notices' place, the kid mode card, and every way to a run
+
+**Files:** `crates/shell/src/{notices,jump}.rs`; new `crates/desktop/src/kid_card.rs`,
+`crates/desktop/src/notify.rs`, one `pub mod` and one `init` line in `desktop/src/lib.rs`;
+in `operations/src/skills/backup.rs` the notice only (`Due`, and where it is placed);
+in `planning/src/factories` one public function that opens a run (`open_run(id, cx)`), and
+the area's `jump_go`; `core/src/jump.rs` for the rows; new `test/desktop/kidcard.mjs`,
+`test/open-run.mjs`. Not yours: `desktop/src/{cru*,wake,pclock,tray}`, `shell/src/{views,slots,lib}.rs`.
+If the strip needs a line in `views.rs`, name it in your report instead.
+
+1. **One place for the notices** (web: `.shl-notices` in `src/design-system/shell.css` 211,
+   `kid.css`, `settings.css` 85; `docs/build/redesign-8-3.md` 7.4's last paragraph). The strip
+   between the tab bar and the page (`notices::Strip`) takes notices from the other areas:
+   `notices::provide(cx, key, order, view, shows)`. No height when empty, one line each from
+   720 wide, folded below as the web's, and one notice that changes redraws itself alone.
+   The new-version notice stays the first.
+2. **"A backup is due"** moves there from the bottom left, with the web's words, Run now,
+   Skip and Close; not on the page Settings, Backup and restore, as on the web (`noticesFit`).
+3. **The kid mode card** (`redesign-8-3.md` 7.2; `app/vendor/crundi-kid.js` `frames`, `line`,
+   `build`): in the same place, on this client while the child is on **another** device;
+   never on the child's own, never for a collaborator, not on Settings, Kid mode. Pause or
+   Resume, Add 15 min, End kid mode (asks), "Asking you: …" with Open. Folded, the pill.
+   "12 min" changes once a minute, by one timer, only while it is on screen.
+4. **A run opens from everywhere**, as on the web: the jump list has the running and waiting
+   factories (web: `shlJump` in `src/webapp-html.js`; if the web's list has none, leave the
+   list as it is and say so), a system notification about a factory opens its run, a link
+   `#factory-run=<id>` in a message, the inbox or a notification opens it in the client, not
+   the system's browser (web: 2986, 6105), and a Kanban card's run line. A run of another
+   project switches to it first; one that is gone says so. Never for a collaborator.
+
+**Done when:** each of the four has its test; a suite holds the shell with the strip empty,
+and with the kid card in it, still for 3 s (but the minute); pictures of the card and the
+backup notice beside the web's at 1440 and 1024.
+
+## Job AL: the host of the native widgets, and the microphone field
+
+**Files:** new `crates/operations/src/panels/host.rs` and `host/` beside it (its parts), one
+`mod` line in `operations/src/panels.rs`, the dependency in `operations/Cargo.toml`; in
+`crates/native-widgets/src/capture/` new `mic.rs` and its line in `mod.rs`; new
+`test/operations/nativewidgets.mjs`; the gallery's page for the field. `Cargo.lock` as cargo
+writes it for that one line. The rest of `panels.rs` and `panels/view.rs` is PC builder 1's
+at this moment: he builds the frames that show your host's widgets.
+
+1. **The real host**: `native-widgets/src/host.rs` is the contract, `redesign-8-3.md` 3.4,
+   9.7, 9.8, 9.13 and 9.14 say what it answers, `app/vendor/crundi-native-widgets.js` and
+   `crundi-widgets.js` (`mountCell` and what it hands a native body) are the reference, and
+   `src/widget-api.js` the server. One host per widget, not per copy; values and revisions
+   from the server's events, first the values, then the copies told; saves of one key one
+   after the other; files only from the widget's own address, our sign-in to no other one;
+   downloads, uploads with progress and stop, the system's file dialog; actions, prompts,
+   events, grants refused with the server's words. A sign-out or a closed widget ends its
+   sound, its uploads and its actions.
+2. **The player** behind `play`, `Do::Sound` and `Do::Speak` (what plays a sound in
+   `core/src/voiceio.rs` or the chat today, reused; no new sound library without asking):
+   one sound a widget, mute per widget kept on this PC, length, position from memory, ended
+   and failed words. Tested without a sound device: say how.
+3. **`mic`** (9.9; Android's and the web's field as the reference): record, stop, play,
+   again, take away; at most the field's time; "No microphone was found." and the other words
+   of the web's `mediaRefusal`; it shares the microphone with Cru and the chat's recorder by
+   the one rule in `core/src/voiceio.rs`. Tests record from a file (`CRUNDI_TEST_MIC_WAV`).
+4. **A small door for PC builder 1**: `panels::host::body(project, id, place, window, cx) ->
+   AnyElement`, which draws a native widget at a place, with its first loading, "could not be
+   loaded" and `set_seen`. He builds against that name from now on; do not change it.
+
+**Done when:** unit tests against a fake server for each row of 9.14's table, with two copies
+and a slow first answer; `nativewidgets.mjs` on the stub server shows the four examples from
+the server, a form saved and seen in a second copy, an action, a refused grant; a widget that
+shows, and one that plays while hidden, draw nothing for 3 s beyond what 9.11 allows.
