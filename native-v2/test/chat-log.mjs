@@ -32,7 +32,7 @@ mkdirSync(tdir, { recursive: true });
 writeFileSync(join(tdir, '0b8a2c1e-1111-4222-8333-944455556666.jsonl'), JSON.stringify({ type: 'ai-title', aiTitle: 'Docs rewrite' }) + '\n' + JSON.stringify({ type: 'user', message: { role: 'user', content: 'rewrite the docs' } }) + '\n');
 await T.ui('resume-open');
 let s = await untilLog('the picker opens with the earlier conversation', (l) => l.resume?.picker?.rows?.length === 1);
-t.check('its heading is the web\'s', s?.log?.resume?.picker?.heading === 'Open UI Mode', s?.log?.resume);
+t.check('its heading is the web\'s', s?.log?.resume?.picker?.heading === 'Open Chat', s?.log?.resume);
 t.check('the row is the transcript\'s title', s?.log?.resume?.picker?.rows?.[0]?.title === 'Docs rewrite', s?.log?.resume);
 await t.sleep(400);
 await snap('resume-picker');

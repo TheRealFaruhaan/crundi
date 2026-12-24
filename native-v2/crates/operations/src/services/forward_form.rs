@@ -40,7 +40,7 @@ pub(crate) struct Opts {
 
 /// What came of it: it is there, at `url`, or it waits for the owner.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct Added { pub pending: bool, pub host: String, pub url: String }
+pub(crate) struct Added { pub pending: bool, pub host: String, pub url: String, pub mode: String, pub port: i64 }
 pub(crate) type Done = Rc<dyn Fn(&Added, &mut App)>;
 
 /// Open it. `done` once the forward is there, or sent to the owner.
@@ -283,6 +283,7 @@ impl Sheet {
             intro: "Anyone who knows the address reaches it without signing in to Crundi. Only do this for something that has its own sign-in.".into(),
             ok: "Publish".into(), danger: true, ..Default::default()
         };
+        let f = super::kit::with_icon(f, crundi_theme::IconName::Globe);
         window.defer(cx, move |window, cx| w::form(window, cx, f, |_, reply, window, cx| reply.done(window, cx), move |yes, _, cx| {
             if yes { return send(me.clone(), cx); }
             // Not published: the form stays as it was, and says why nothing happened.
@@ -303,7 +304,9 @@ fn send(me: WeakEntity<Sheet>, cx: &mut App) {
     let Some(s) = me.upgrade() else { return };
     let (body, watch, key, asks_port) = { let s = s.read(cx); (s.body(cx), s.is.watch, s.is.key.clone(), s.is.port == 0) };
     let at = if key.is_empty() { None } else { store::read(cx, |s| Standing::of(s, &key)) };
-    kit::go(cx, move |api| reach::send(api, at.as_ref(), &body, watch), move |r, cx| {
+    let how = reach::How { replace: crundi_shell::caps::has(cx, "forward-replace") == Some(true), guest: store::read(cx, |s| s.guest) };
+    let (mode, port) = (kit::s(&body, "mode"), kit::n(&body, "port") as i64);
+    kit::go(cx, move |api| reach::send(api, at.as_ref(), &body, watch, how), move |r, cx| {
         let sent = r.unwrap_or_else(|e: ApiError| Sent { refused: Some(kit::why(&e)), ..Default::default() });
         for words in &sent.said { kit::err(cx, words); }
         if let Some(why) = sent.refused {
@@ -316,7 +319,7 @@ fn send(me: WeakEntity<Sheet>, cx: &mut App) {
         let host = if f.host.is_empty() { me.upgrade().map(|s| s.read(cx).typed(cx)).unwrap_or_default() } else { f.host };
         let done = me.upgrade().and_then(|s| match &s.read(cx).then { Then::Add(d) => Some(d.clone()), _ => None });
         close(me, cx);
-        if let Some(d) = done { d(&Added { pending: kit::waits(&sent.answer), host, url: f.url }, cx); }
+        if let Some(d) = done { d(&Added { pending: kit::waits(&sent.answer), host, url: f.url, mode, port }, cx); }
     });
 }
 
@@ -376,11 +379,11 @@ impl Sheet {
         let why = self.why(id, cx);
         div().id(name).relative().flex().flex_col().rounded(T::R_CTL).cursor_pointer().role(Role::CheckBox).aria_label(label).aria_toggled(if on { Toggled::True } else { Toggled::False }).track_focus(at)
             .on_click(cx.listener(move |s, _, _, cx| s.set(id, if on { "false" } else { "true" }, cx)))
-            .child(div().flex().items_center().gap(T::CHECK_GAP)
+            .child(div().flex().items_center().gap(T::S_2)
                 .child(div().relative().flex_none().when(w::looks::key_focused(at, window), |d| d.child(ring(T::R_KEY, sizes::RING))).child(w::check((name, 1usize), "", on, |_, _, _| {})))
                 .child(w::find::mark(label)).child(div().min_w_0().text_size(T::TX_DESC).line_height(relative(1.5)).text_color(T::t2()).child(label)))
             // (Its reason takes the place of its line.)
-            .map(|d| if !why.is_empty() { d.child(small(why, T::bad()).mt(T::S_2)) } else if desc.is_empty() { d } else { d.child(small(desc, T::t3()).mt(T::S_2).pl(T::CHECKBOX + T::CHECK_GAP)) })
+            .map(|d| if !why.is_empty() { d.child(small(why, T::bad()).mt(T::S_2)) } else if desc.is_empty() { d } else { d.child(small(desc, T::t3()).mt(T::S_2).pl(T::CHECKBOX + T::S_2)) })
     }
 }
 

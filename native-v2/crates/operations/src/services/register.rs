@@ -28,6 +28,7 @@ pub fn open_with(values: &[String], window: &mut Window, cx: &mut App) {
         ok: "Register".into(),
         ..Default::default()
     };
+    let f = super::kit::with_icon(f, crundi_theme::IconName::Check);
     store::quiet(cx, |s| s.registering = true);
     w::form(window, cx, f, move |v, reply, _, cx| send(&alias, &v, reply, cx), |_, _, cx| store::quiet(cx, |s| s.registering = false));
 }

@@ -44,10 +44,24 @@ fn put_back(api: &Api, f: &Fwd) -> ApiResult<()> {
     Ok(())
 }
 
-/// A forward, made; a service's takes the place of the way it has. Only one of
-/// the same name goes first (the server holds one of a name); refused, it
-/// comes back as it was. An answer that waits for the owner changes nothing else.
-pub fn send(api: &Api, at: Option<&Standing>, body: &Value, watch: bool) -> ApiResult<Sent> {
+/// What the server and the one who asks allow a move: the server changes an
+/// address of the same name in one step (`forward-replace`), and whether an
+/// outside collaborator asks (a public address waits for the owner).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct How { pub replace: bool, pub guest: bool }
+
+/// The words when an older server would have to take a public address down
+/// while the owner decides on its new one.
+pub fn would_drop(name: &str) -> String { format!("This server would take {name} down until the owner answers. Give the new address another name.") }
+
+/// A forward, made; a service's takes the place of the way it has. A working
+/// address is never taken down for the new one: of the same name, a server
+/// with `forward-replace` changes it in one step (`replace`), and refused or
+/// waiting for the owner the old one still stands; another name is made
+/// first and the old one goes after. An older server holds one of a name, so
+/// there it goes first and comes back when the new one is refused or waits;
+/// a collaborator's public address, there, is not taken down at all.
+pub fn send(api: &Api, at: Option<&Standing>, body: &Value, watch: bool, how: How) -> ApiResult<Sent> {
     let name = kit::s(body, "name");
     let had = at.and_then(|a| a.fwd.as_ref());
     let same = had.filter(|f| f.host == name);
@@ -55,16 +69,24 @@ pub fn send(api: &Api, at: Option<&Standing>, body: &Value, watch: bool) -> ApiR
     let ended = |e: ApiError| if matches!(e, ApiError::SignedOut) { Err(e) } else { Ok(kit::why(&e)) };
     let mut body = body.clone();
     if let Some(f) = had.filter(|f| !f.description.is_empty() && body.get("description").is_none()) { body["description"] = json!(f.description); }
-    if let Some(f) = same && let Err(e) = drop_it(api, &f.host) { out.refused = Some(ended(e)?); return Ok(out); }
+    // Taken down first only on an older server, and never where it would stay down.
+    let first = same.filter(|_| !how.replace);
+    if let Some(f) = first && how.guest && f.public && kit::t(&body, "public") { out.refused = Some(would_drop(&f.host)); return Ok(out); }
+    if same.is_some() && how.replace { body["replace"] = json!(true); }
+    if let Some(f) = first && let Err(e) = drop_it(api, &f.host) { out.refused = Some(ended(e)?); return Ok(out); }
     match kit::meant(api.post("/api/forwards", &body)) {
         Err(e) => {
             out.refused = Some(ended(e)?);
-            if let Some(f) = same && let Err(e) = put_back(api, f) { out.said.push(format!("Could not put {} back: {}", f.host, ended(e)?)); }
+            if let Some(f) = first && let Err(e) = put_back(api, f) { out.said.push(format!("Could not put {} back: {}", f.host, ended(e)?)); }
             return Ok(out);
         }
         Ok(v) => out.answer = v,
     }
-    if kit::waits(&out.answer) { return Ok(out); }
+    if kit::waits(&out.answer) {
+        // Waiting for the owner: the old one stands meanwhile (put back on an older server).
+        if let Some(f) = first && let Err(e) = put_back(api, f) { out.said.push(format!("Could not put {} back: {}", f.host, ended(e)?)); }
+        return Ok(out);
+    }
     let host = out.answer.pointer("/forward/host").and_then(Value::as_str).unwrap_or(&name).to_string();
     if let Some(at) = at && let Err(e) = clear(api, at, had.filter(|f| f.host != host)) { out.said.push(ended(e)?); }
     // A watch that was on the old one goes with it to the new.
@@ -113,7 +135,7 @@ fn run(cx: &mut App, work: impl FnOnce(&Api) -> ApiResult + Send + 'static, done
 /// A service's address was named: said, or a line until the owner answers.
 fn done(_key: &str) -> forward_form::Done {
     std::rc::Rc::new(move |d, cx| {
-        if d.pending { store::note("Sent to the owner to approve: a public address needs their OK.", Until::Public { host: d.host.clone() }, cx); }
+        if d.pending { store::note("Sent to the owner to approve: a public address needs their OK.", Until::Public { host: d.host.clone(), mode: d.mode.clone(), port: d.port }, cx); }
         else { kit::ok(cx, &format!("Reachable at {}", d.url)); }
         store::load(cx);
     })

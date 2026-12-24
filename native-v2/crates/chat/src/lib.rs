@@ -56,6 +56,9 @@ pub fn find(cx: &App, id: &str) -> Option<Entity<ChatStore>> { cx.try_global::<C
 /// A chat's pane log, if its pane was made (the log's driver actions).
 pub fn log_of(cx: &App, id: &str) -> Option<Entity<log::LogView>> { cx.try_global::<Chats>().and_then(|c| c.panes.get(id)).map(|p| p.log.clone()) }
 
+/// A chat's composer, if its pane was made (Peek gives it the keyboard).
+pub(crate) fn composer_of(cx: &App, id: &str) -> Option<Entity<composer::Composer>> { cx.try_global::<Chats>().and_then(|c| c.panes.get(id)).map(|p| p.composer.clone()) }
+
 fn pane_view(cx: &mut App, id: &str, window: &mut Window) -> ChatPane {
     if let Some(p) = cx.default_global::<Chats>().panes.get(id) { return p.clone(); }
     let s = store(cx, id);
@@ -182,6 +185,7 @@ pub fn head_info(stores: &Stores, id: &str, meta: &store::Meta, cx: &App) -> Hea
     if title.is_empty() { title = meta.title.clone(); }
     if title.is_empty() { title = "Chat".into(); }
     let state = match listed {
+        Some(t) if t.get("kind").and_then(|k| k.as_str()) == Some("parked") => "parked".into(),
         Some(t) if crundi_core::head::chat_state(t) == "exited" => "exited".into(),
         _ => crundi_core::head::composer_state(&meta.state, meta.sending),
     };

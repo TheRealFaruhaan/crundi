@@ -29,6 +29,8 @@ struct Open {
     edge: Option<Pixels>,
     /// What of its fields is changed (`modal_asks`).
     dirty: Option<Rc<dyn Fn(&App) -> Dirty>>,
+    /// Its top that share of the window down (`modal_top`); None: in the middle.
+    top: Option<f32>,
 }
 
 /// The modal layer (v2): one view, over the window, that draws the open
@@ -64,10 +66,18 @@ pub fn modal_pinned_edge(_window: &mut Window, cx: &mut App, width: Pixels, edge
     open_in(cx, width, body, Rc::new(on_close), true, Some(edge));
 }
 
+/// `modal` with its top `top` of the window down whatever it holds, so a
+/// dialog whose steps differ in height does not move (the web's resume
+/// chooser: 15vh).
+pub fn modal_top(_window: &mut Window, cx: &mut App, width: Pixels, top: f32, body: AnyView, on_close: impl Fn(&mut Window, &mut App) + 'static) {
+    open_in(cx, width, body, Rc::new(on_close), false, None);
+    modal_layer(cx).update(cx, |l, _| if let Some(o) = l.0.as_mut() { o.top = Some(top); });
+}
+
 fn open(cx: &mut App, width: Pixels, body: AnyView, on_close: Rc<dyn Fn(&mut Window, &mut App)>, pinned: bool) { open_in(cx, width, body, on_close, pinned, None) }
 
 fn open_in(cx: &mut App, width: Pixels, body: AnyView, on_close: Rc<dyn Fn(&mut Window, &mut App)>, pinned: bool, edge: Option<Pixels>) {
-    let open = Open { width, body, on_close, focus: cx.focus_handle(), scroll: ScrollHandle::new(), pinned, edge, dirty: None };
+    let open = Open { width, body, on_close, focus: cx.focus_handle(), scroll: ScrollHandle::new(), pinned, edge, dirty: None, top: None };
     modal_layer(cx).update(cx, |l, cx| { l.0 = Some(open); cx.notify(); });
 }
 
@@ -117,6 +127,7 @@ impl Render for ModalLayer {
             let body = div().flex().flex_col().w_full().min_h_0().max_h_full().child(h.body.clone());
             return overlay_dialog_view(m, window, body.into_any_element(), h.edge).into_any_element();
         }
+        if let Some(top) = h.top { return crate::overlay::overlay_modal_at(m, window, vec![h.body.clone().into_any_element()], top).into_any_element(); }
         overlay_modal(m, window, vec![h.body.clone().into_any_element()]).into_any_element()
     }
 }

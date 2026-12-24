@@ -20,7 +20,8 @@ pub fn register(cx: &mut App) {
             let listed = p.terminals.iter().find(|t| t.get("id").and_then(|i| i.as_str()) == Some(id));
             let plan = crate::log::goal::plan_status(id, cx).map(|(st, _)| st).unwrap_or_default();
             let mut e = wb::HeadExtra::chat_from(listed, &plan);
-            e.secrets = crate::composer::secrets::secrets_count(id, cx);
+            // A parked chat's head has no key (the web's headHtmlParked): its composer, which draws the popover, is shut.
+            e.secrets = if crate::log::parked::item(cx, id).is_some() { None } else { crate::composer::secrets::secrets_count(id, cx) };
             e
         })
         .on_action(|key, action, window, cx| {

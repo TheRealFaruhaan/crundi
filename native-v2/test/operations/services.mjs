@@ -91,13 +91,16 @@ export async function run(T, t) {
     await T.snap('services-narrow');
     await T.act('services-back');
     await T.until('services: Back to the list', (p) => svc(p).sel === null);
-    // A list whose figures do not change is not drawn (a `sleep` stays at 0%).
-    await still('the list alone, one running');
+    // A list whose figures do not change is not drawn (a `sleep` stays at 0%). At 800 its rows show their lines
+    // (sizes::LINES_FROM), and a service a minute old still gets a new point of its 60 at a poll: that row's line
+    // is drawn again then (a leaf drawn draws what holds it), at most once per 2 s poll.
+    await still('the list alone, one running', { services: 2, 'services-list': 2 });
   }
   await T.d.send({ cmd: 'resize', w: 1440, h: 900 });
   await T.until('services: wide again', (p) => svc(p).wide && svc(p).sel === KEY);
-  // The page of one that runs counts its time: once a second, that view alone (and the empty frame round it).
-  await still('the page of one that runs', { 'services-page': 4, services: 4 });
+  // The page of one that runs counts its time as the web's words ("2h 3m"): once a minute, that leaf alone
+  // (services-up; at most once in 3 s), and the page for new figures.
+  await still('the page of one that runs', { 'services-page': 4, services: 4, 'services-up': 1 });
 
   // ─── How it is reached ───
   const opts = (await T.api.http('GET', '/api/forwards/options')).body || {};

@@ -215,7 +215,7 @@ fn rgb3(r: u8, g: u8, b: u8) -> Hsla { rgb(((r as u32) << 16) | ((g as u32) << 8
 
 /// TERM_THEME's sixteen: black, red, green, yellow, blue, magenta, cyan,
 /// white, then the bright ones.
-fn named() -> [Hsla; 16] {
+pub(crate) fn named() -> [Hsla; 16] {
     [T::bg_tertiary(), T::red(), T::green(), T::yellow(), T::accent(), T::ws_term_magenta(), T::ws_term_cyan(), T::text(),
      T::text_muted(), T::ws_diff_del_text(), T::ws_diff_add_text(), T::amber(), T::accent_hover(), T::ws_term_magenta_hi(), T::ws_term_cyan_hi(), T::white()]
 }
@@ -244,7 +244,7 @@ fn resolve(c: vt::Color, fallback: Hsla, bold: bool, named: &[Hsla]) -> Hsla {
 }
 
 /// A run's colours as drawn (inverse swapped, dim faded): fg, bg.
-fn run_colors(st: &vt::Style, named: &[Hsla]) -> (Hsla, Option<Hsla>) {
+pub(crate) fn run_colors(st: &vt::Style, named: &[Hsla]) -> (Hsla, Option<Hsla>) {
     let mut fg = resolve(st.fg, T::text(), st.bold, named);
     let bgc = if st.bg == vt::Color::Default { None } else { Some(resolve(st.bg, T::bg(), false, named)) };
     let mut bg = bgc;

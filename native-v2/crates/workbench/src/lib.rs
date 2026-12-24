@@ -1101,7 +1101,7 @@ pub fn init(cx: &mut App) {
             // The kinds' areas place their panes now that there is a workbench
             // (the chats the state listed before it was made).
             let (s, h) = (stores.clone(), window.window_handle());
-            cx.defer(move |cx| { let _ = h.update(cx, |_, window, cx| { crundi_shell::run_action(&s, "workbench-ready", window, cx); }); });
+            cx.defer(move |cx| { let _ = h.update(cx, |_, window, cx| { crundi_shell::run_action(&s, "workbench-ready", window, cx); parked::sync(&s, cx); }); });
             w.into()
         })
         // The project bar's "+" (F77).
@@ -1210,6 +1210,8 @@ pub fn init(cx: &mut App) {
             // back's dialog.
             serde_json::json!({ "panes": keys, "focusedPane": focused, "heads": heads, "headProps": head_props, "leaves": leaves, "full": full, "drag": drag, "grid": grid, "addMenu": add, "launchLast": last, "launchers": launchers, "pull": pull, "paneIds": pane_ids })
         }));
+    // Parked terminals (P2e): after this area, before the terminals' own.
+    parked::init(cx);
 }
 
 #[cfg(test)]

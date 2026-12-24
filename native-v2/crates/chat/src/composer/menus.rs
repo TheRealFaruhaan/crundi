@@ -138,7 +138,8 @@ pub fn with_facts<R>(c: &Composer, cx: &App, f: impl FnOnce(&Facts) -> R) -> R {
     let facts = Facts {
         mode, skip: cm.skip, bypass: cm.bypass.as_ref(), confined: sh.is_some_and(|s| s.confined), live: cm.running && !c.exited,
         working: matches!(st.as_str(), "working" | "needs-input"), caps: &caps,
-        models: sh.map(|s| s.models.as_slice()).unwrap_or(&none), model_id: cm.model_id.as_deref().unwrap_or(""), model: &cm.model,
+        models: sh.map(|s| s.models.as_slice()).unwrap_or(&none), model_id: cm.model_id.as_deref().filter(|m| !m.is_empty()).unwrap_or(if cm.model.is_empty() { c.pk_model.as_str() } else { "" }),
+        model: if cm.model.is_empty() { &c.pk_model } else { &cm.model },
         effort: cm.effort.as_deref().unwrap_or(""), per_turn_effort: cm.per_turn_effort, ultracode: cm.ultracode.unwrap_or(false),
         ultracode_available: cm.ultracode_available, context: cm.context.as_ref(), autocompact: cm.autocompact.as_deref().unwrap_or(""),
         ac_pending: c.ac_pending, defaults: sh.and_then(|s| s.defaults.as_ref()),
