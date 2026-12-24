@@ -1,9 +1,11 @@
 //! Settings' frame, with no server.
 
-use super::{frame, legacy, on_signed_out, open, pages::{self, PAGES}};
+use super::{frame, on_signed_out, on_tab, open, pages::{self, PAGES}, props, test_ui, view};
+use crate::homepool::testkit;
 use core::prelude::v1::test;
 use gpui::*;
-use std::{cell::Cell, rc::Rc};
+use serde_json::{json, Value};
+use std::{cell::Cell, rc::Rc, sync::{Arc, Mutex}};
 
 pub(super) struct Host(AnyView, Pixels);
 impl Render for Host { fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement { div().w(self.1).h(px(600.)).flex().flex_col().child(self.0.clone()) } }
@@ -51,22 +53,6 @@ fn a_page_opens_by_its_new_and_its_old_name(cx: &mut TestAppContext) {
     assert_eq!(on(cx), Some("pin"));
 }
 
-/// Something typed and not saved: Stay keeps the page and the words, Leave
-/// goes and the words are those that are saved.
-#[gpui::test]
-fn leaving_with_a_change_asks(cx: &mut TestAppContext) {
-    let (_, cx) = tab(cx, 1000.);
-    cx.update(|window, cx| { frame::go(Some("config"), window, cx); legacy::type_into("web-port", "4000", cx); });
-    assert_eq!(on(cx), Some("config"));
-    let answer = |yes: bool, cx: &mut VisualTestContext| { cx.update(|window, cx| frame::go(Some("prompt"), window, cx)); cx.run_until_parked(); assert!(cx.update(|window, cx| crundi_widgets::ask_answer(yes, None, window, cx)), "it asks"); on(cx) };
-    assert_eq!(answer(false, cx), Some("config"));
-    assert_eq!(cx.update(|_, cx| legacy::typed("web-port", cx)), "4000");
-    assert_eq!(answer(true, cx), Some("prompt"));
-    assert_eq!(cx.update(|_, cx| legacy::typed("web-port", cx)), "");
-    cx.update(|window, cx| frame::go(Some("config"), window, cx));
-    assert_eq!(on(cx), Some("config"), "nothing changed: no question");
-}
-
 /// What the list knows draws it again only when it is something new, and is
 /// forgotten with the sign-in, but for this app's own update.
 #[gpui::test]
@@ -90,3 +76,206 @@ fn the_list_draws_only_news(cx: &mut TestAppContext) {
     });
 }
 
+// ─── The pages, with a small server ───
+
+/// It answers as Settings needs it, `over` first; every path it was asked for is kept.
+fn server(over: impl Fn(&str, &Value) -> Option<Value> + Send + 'static) -> (testkit::Fake, Arc<Mutex<Vec<String>>>) {
+    let asked = Arc::new(Mutex::new(vec![]));
+    let a = asked.clone();
+    let f = testkit::Fake::start(move |path, body| {
+        a.lock().unwrap().push(path.to_string());
+        if let Some(v) = over(path, body) { return v; }
+        match path {
+            "/api/settings" => json!({ "ok": true, "systemPrompt": "Saved words.", "systemPromptMax": 40, "settings": { "WEB_PORT": "4000", "PROJECTS_DIR": "/srv/projects" }, "envPath": "/srv/.env", "autoParkMinutes": 60, "autoParkMin": 10, "limitWarmup": { "enabled": false }, "notifyPrefs": { "finished": "always" } }),
+            "/api/auth/config" => json!({ "ok": true, "password": true, "passwordSet": true, "telegram": false, "telegramAvailable": true, "telegramBot": { "tokenSet": true, "status": "connected" }, "oauth": {} }),
+            "/api/notify/channels" => json!({ "ok": true, "channels": [{ "id": "telegram", "label": "Telegram", "enabled": true, "available": true, "describe": "To the chat", "telegram": { "tokenSet": true, "chatId": "1" } }] }),
+            "/api/update/status" => json!({ "ok": true, "update": { "current": "1.0.0", "channel": "production" }, "canRestart": true }),
+            "/api/claude-update/status" => json!({ "ok": true, "claude": { "installed": "2.1", "canUpdate": true } }),
+            "/api/auth/sessions" => json!({ "ok": true, "sessions": [{ "id": "a", "current": true, "createdAt": 1 }, { "id": "b", "createdAt": 1, "ip": "10.0.0.2" }, { "id": "c", "createdAt": 1 }] }),
+            "/api/push/mobile" => json!({ "ok": true, "hasKey": true, "keyHint": "ck_1", "relayUrl": "https://push.example.com" }),
+            "/api/voice/kid" => json!({ "error": "no kid mode" }),
+            _ => json!({ "ok": true }),
+        }
+    });
+    (f, asked)
+}
+
+fn opened<'a>(cx: &'a mut TestAppContext, f: &testkit::Fake) -> &'a mut VisualTestContext {
+    let cx = testkit::window(cx, f);
+    let v = cx.update(|window, cx| { on_tab("settings", cx); view("settings", window, cx).unwrap() });
+    testkit::show(cx, v);
+    cx
+}
+fn try_ui(name: &str, args: &[&str], cx: &mut VisualTestContext) -> bool {
+    let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+    let said = cx.update(|window, cx| test_ui(name, &args, window, cx));
+    cx.run_until_parked();
+    said.is_some_and(|v| v["ok"] == true)
+}
+fn ui(name: &str, args: &[&str], cx: &mut VisualTestContext) { assert!(try_ui(name, args, cx), "{name} {args:?}"); }
+/// A value of the settings' props, by its path.
+fn at(path: &str, cx: &mut VisualTestContext) -> Value { cx.run_until_parked(); cx.update(|window, cx| props(window, cx)).pointer(path).cloned().unwrap_or(Value::Null) }
+fn yes(on: bool, cx: &mut VisualTestContext) { assert!(cx.update(|window, cx| crundi_widgets::ask_answer(on, None, window, cx)), "it asks"); cx.run_until_parked(); }
+
+/// H9: what is typed on one page is still there after another one is saved,
+/// and after the tab was away; and a tab switch asks the server for nothing.
+#[gpui::test]
+fn typed_words_stay_when_another_page_is_saved(cx: &mut TestAppContext) {
+    let (f, asked) = server(|_, _| None);
+    let cx = opened(cx, &f);
+    ui("settings-open", &["config"], cx);
+    assert_eq!(at("/pages/config/fields/web-port", cx), "4000");
+    ui("settings-open", &["prompt"], cx);
+    assert_eq!(at("/pages/prompt/all", cx), "Saved words.");
+    ui("settings-field", &["sysprompt", "Typed and not saved"], cx);
+    // Another page's own box, its Save, and one that saves at once.
+    ui("settings-field", &["web-port", "4100"], cx);
+    ui("settings-do", &["save-config"], cx);
+    assert_eq!(f.posts("/api/settings").last().unwrap()["settings"]["WEB_PORT"], "4100");
+    ui("settings-do", &["update-check"], cx);
+    let n = asked.lock().unwrap().len();
+    cx.update(|_, cx| { on_tab("services", cx); on_tab("settings", cx); });
+    assert_eq!(at("/pages/prompt/all", cx), "Typed and not saved");
+    assert_eq!(asked.lock().unwrap().len(), n, "a tab switch asks for nothing");
+    assert_eq!(at("/dirty", cx), true);
+    ui("settings-do", &["save-prompts"], cx);
+    assert_eq!(f.posts("/api/settings").last().unwrap(), &json!({ "systemPrompt": "Typed and not saved" }));
+    assert_eq!(at("/dirty", cx), false);
+}
+
+/// Something typed and not saved: Stay keeps the page and the words, Leave
+/// goes and the words are those that are saved.
+#[gpui::test]
+fn leaving_with_a_change_asks(cx: &mut TestAppContext) {
+    let (f, _) = server(|_, _| None);
+    let cx = opened(cx, &f);
+    ui("settings-open", &["config"], cx);
+    ui("settings-field", &["web-port", "4100"], cx);
+    ui("settings-open", &["prompt"], cx);
+    yes(false, cx);
+    assert_eq!((at("/page", cx), at("/pages/config/fields/web-port", cx)), (json!("config"), json!("4100")));
+    ui("settings-open", &["prompt"], cx);
+    yes(true, cx);
+    assert_eq!((at("/page", cx), at("/pages/config/fields/web-port", cx)), (json!("prompt"), json!("4000")));
+    ui("settings-open", &["config"], cx);
+    assert_eq!(at("/page", cx), "config", "nothing changed: no question");
+}
+
+/// Too long is said and not cut, and is not sent.
+#[gpui::test]
+fn a_prompt_that_is_too_long_is_said(cx: &mut TestAppContext) {
+    let (f, _) = server(|_, _| None);
+    let cx = opened(cx, &f);
+    ui("settings-open", &["sysprompt"], cx);
+    assert_eq!(at("/pages/prompt/count", cx), "12 of 40");
+    let long = "x".repeat(43);
+    ui("settings-field", &["sysprompt", &long], cx);
+    ui("settings-do", &["save-prompts"], cx);
+    assert_eq!((at("/pages/prompt/all", cx), at("/pages/prompt/count", cx)), (json!(long), json!("43 of 40, 3 too long")));
+    assert!(f.posts("/api/settings").is_empty());
+}
+
+/// Only the kind that was changed is sent; one that is refused goes back,
+/// with the reason in its row.
+#[gpui::test]
+fn one_kind_of_notification_at_a_time(cx: &mut TestAppContext) {
+    let (f, _) = server(|path, body| (path == "/api/settings" && body["notifyPrefs"].get("serviceUp").is_some()).then(|| json!({ "error": "Not now" })));
+    let cx = opened(cx, &f);
+    ui("settings-open", &["notify"], cx);
+    let on = |k: &str, cx: &mut VisualTestContext| at(&format!("/pages/notifications/events/{k}"), cx);
+    assert_eq!((on("finished", cx), on("serviceDown", cx), on("factory", cx)), (json!("always"), json!("always"), Value::Null), "a server from before factories");
+    ui("settings-do", &["notify-pref", "finished", "never"], cx);
+    assert_eq!(f.posts("/api/settings"), [json!({ "notifyPrefs": { "finished": "never" } })]);
+    assert_eq!(on("finished", cx), "never");
+    ui("settings-do", &["notify-pref", "serviceUp", "always"], cx);
+    assert_eq!((on("serviceUp", cx), at("/pages/notifications/why/serviceUp", cx)), (json!("away"), json!("Not now")));
+}
+
+/// A page that did not load says why, and Retry (or coming back online) reads that page alone.
+#[gpui::test]
+fn each_page_has_its_own_failure(cx: &mut TestAppContext) {
+    let up = Arc::new(Mutex::new(false));
+    let u = up.clone();
+    let (f, asked) = server(move |path, _| (path == "/api/auth/sessions" && !*u.lock().unwrap()).then(|| json!({ "error": "Down" })));
+    let cx = opened(cx, &f);
+    ui("settings-open", &["general"], cx);
+    ui("settings-open", &["session"], cx);
+    assert_eq!((at("/pages/sessions/state", cx), at("/pages/general/state", cx)), (json!("error"), json!("data")));
+    *up.lock().unwrap() = true;
+    asked.lock().unwrap().clear();
+    ui("settings-do", &["sess-toggle"], cx);
+    assert_eq!((at("/pages/sessions/state", cx), at("/pages/sessions/others", cx)), (json!("data"), json!(2)));
+    assert_eq!(*asked.lock().unwrap(), ["/api/auth/sessions"]);
+}
+
+/// What ends something is asked for first; a No sends nothing.
+#[gpui::test]
+fn what_ends_something_asks(cx: &mut TestAppContext) {
+    let (f, _) = server(|_, _| None);
+    let cx = opened(cx, &f);
+    ui("settings-open", &["session"], cx);
+    ui("settings-do", &["sess-revoke", "b"], cx);
+    yes(false, cx);
+    assert!(f.posts("/api/auth/sessions/revoke").is_empty());
+    ui("settings-do", &["sess-revoke", "b"], cx);
+    yes(true, cx);
+    ui("settings-do", &["sess-revoke-others"], cx);
+    yes(true, cx);
+    assert_eq!(f.posts("/api/auth/sessions/revoke"), [json!({ "id": "b" }), json!({ "others": true })]);
+    ui("settings-do", &["restart"], cx);
+    yes(false, cx);
+    assert!(f.posts("/api/restart").is_empty());
+}
+
+/// A dialog's box is opened by its old name; it waits for what will do, and a
+/// refusal stays in it with the words.
+#[gpui::test]
+fn a_dialog_with_a_hidden_box(cx: &mut TestAppContext) {
+    let (f, _) = server(|path, body| (path == "/api/auth/config" && body["action"] == "set-password").then(|| if body["password"] == "123456789012" { json!({ "error": "Too easy" }) } else { json!({ "ok": true, "totpSecret": "ABCD", "uri": "otpauth://totp/x" }) }));
+    let cx = opened(cx, &f);
+    ui("settings-open", &["signin"], cx);
+    ui("settings-field", &["new-password", "short"], cx);
+    assert_eq!((at("/form/title", cx), at("/form/fields/new-password/why", cx), at("/form/waits", cx)), (json!("Change the password"), json!("At least 12 characters"), json!(true)));
+    ui("settings-field", &["new-password", "123456789012"], cx);
+    ui("settings-do", &["set-password"], cx);
+    assert_eq!((at("/form/alert", cx), at("/form/busy", cx)), (json!("Too easy"), json!(false)));
+    ui("settings-field", &["new-password", "correct horse battery"], cx);
+    ui("settings-do", &["set-password"], cx);
+    assert_eq!((at("/form", cx), at("/pages/signin/code", cx)), (Value::Null, json!(true)));
+    // The code is shown once: leaving asks.
+    ui("settings-open", &["general"], cx);
+    yes(false, cx);
+    ui("settings-do", &["have-code"], cx);
+    ui("settings-open", &["general"], cx);
+    assert_eq!(at("/page", cx), "general");
+}
+
+/// An older server keeps the Telegram bot in Configuration: three fields more, both or neither.
+#[gpui::test]
+fn an_older_servers_telegram_fields(cx: &mut TestAppContext) {
+    let (f, _) = server(|path, body| (path == "/api/auth/config" && body.is_null()).then(|| json!({ "ok": true, "password": true })));
+    let cx = opened(cx, &f);
+    ui("settings-open", &["config"], cx);
+    ui("settings-field", &["bot-token", " 1:A "], cx);
+    ui("settings-do", &["save-config"], cx);
+    assert!(f.posts("/api/settings").is_empty(), "the username is missing");
+    ui("settings-field", &["bot-user", "me"], cx);
+    ui("settings-field", &["bot-chat", " 77 "], cx);
+    ui("settings-do", &["save-config"], cx);
+    let sent = f.posts("/api/settings").pop().unwrap();
+    assert_eq!((&sent["chatId"], &sent["settings"]["TELEGRAM_BOT_TOKEN"], &sent["settings"]["ALLOWED_USERNAME"], &sent["settings"]["PROJECTS_DIR"]), (&json!("77"), &json!("1:A"), &json!("me"), &json!("/srv/projects")));
+    assert_eq!((at("/pages/config/fields/bot-chat", cx), at("/dirty", cx), at("/pages/config/saved", cx)), (json!("77"), json!(false), json!(true)));
+}
+
+/// Every page of the table can be opened alone, and says it has its data.
+#[gpui::test]
+fn each_page_alone(cx: &mut TestAppContext) {
+    let (f, _) = server(|_, _| None);
+    let cx = opened(cx, &f);
+    for p in PAGES.iter().filter(|p| p.act.is_none()) {
+        if !cx.update(|_, cx| (p.when)(cx)) { continue; }
+        ui("settings-again", &[], cx);
+        ui("settings-open", &[p.id], cx);
+        assert_eq!((at("/page", cx), at("/state", cx)), (json!(p.id), json!("data")), "{}", p.id);
+    }
+}

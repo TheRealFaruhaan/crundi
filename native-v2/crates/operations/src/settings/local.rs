@@ -1,9 +1,12 @@
 //! Settings kept on this PC, not on the server (the Slint client's
 //! settings/local.rs): the terminal's newline key (the web keeps it in
-//! localStorage). The Desktop App section's choices (automatic updates,
-//! the channel, launching at startup) are crundi_shell::lifecycle's, kept
+//! localStorage). This PC's choices (automatic updates, the channel,
+//! starting with the system) are crundi_shell::lifecycle's, kept
 //! where Electron kept them.
 
+use super::{kit::{held, Base, Body}, pages::PageView};
+use crundi_widgets as w;
+use gpui::{App, Context, IntoElement, ParentElement as _, Render, Window, div};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
@@ -55,28 +58,22 @@ pub fn update(f: impl FnOnce(&mut Local)) {
     if let Ok(t) = serde_json::to_string_pretty(&l.to_json()) { let _ = std::fs::write(p, t); }
 }
 
-/// The hint under "Launch at startup" (the web's names Windows).
-pub fn launch_hint() -> String {
-    let os = if cfg!(target_os = "windows") { "Windows" } else if cfg!(target_os = "macos") { "macOS" } else { "you sign in" };
-    if cfg!(any(target_os = "windows", target_os = "macos")) { format!("Start Crundi in the tray when {os} starts.") } else { format!("Start Crundi in the tray when {os}.") }
-}
-
-/// Whether the client starts with the system (one implementation:
-/// crundi_shell::lifecycle, Electron's names).
-pub fn launch() -> bool { crundi_shell::lifecycle::launch_enabled() }
-
-pub fn set_launch(on: bool) -> Result<(), String> { crundi_shell::lifecycle::set_launch(on).map(|_| ()) }
-
-/// Automatic updates and the channel live in update-config.json, as Electron's.
-pub fn auto_update() -> bool { crundi_shell::lifecycle::auto_update() }
-pub fn channel() -> &'static str { crundi_shell::lifecycle::channel() }
-
 // ─── What's new ───
 
 /// The row in the list: the whole tour, or "Nothing new to show for this version."
-pub fn whatsnew(cx: &mut gpui::App) { crate::extras::open_whatsnew(true, cx); }
-/// It has no page of its own; were it opened as one, it is the row again.
-pub fn make_whatsnew(_: &mut gpui::Window, cx: &mut gpui::App) -> Box<dyn super::pages::PageView> { super::legacy::page("whatsnew", &[("whatsnew", "What\u{2019}s new")], cx) }
+pub fn whatsnew(cx: &mut App) { crate::extras::open_whatsnew(true, cx); }
+/// It has no page of its own: the row does it. (Were it opened as one, it is the button.)
+pub fn make_whatsnew(_: &mut Window, cx: &mut App) -> Box<dyn PageView> { held(cx, |_| WhatsNew { base: Base::new() }) }
+
+struct WhatsNew { base: Base }
+impl Body for WhatsNew {
+    fn base(&self) -> &Base { &self.base }
+    fn base_mut(&mut self) -> &mut Base { &mut self.base }
+    fn load(&mut self, _: &mut Context<Self>) { self.base.read_now(); }
+}
+impl Render for WhatsNew {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement { w::view_page("settings-whatsnew-col").form().section(div().child(w::button("settings-whatsnew", "What\u{2019}s new").on_click(|_, _, cx| whatsnew(cx)))) }
+}
 
 #[cfg(test)]
 mod tests {

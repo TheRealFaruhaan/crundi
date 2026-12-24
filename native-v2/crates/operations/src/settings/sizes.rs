@@ -19,3 +19,7 @@ pub const NEWS_LH: f32 = 1.4;
 
 /// The keys' ring inside a row, as the shared rows have it.
 pub fn ring_in() -> Vec<BoxShadow> { vec![BoxShadow { color: T::accent(), offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: T::S_05, inset: true }] }
+/// `.st-when`: the select of one kind of notification.
+pub const WHEN_W: Pixels = px(148.);
+/// `.ar-ph__pic`: the pairing picture.
+pub const PAIR_PIC: Pixels = px(300.);
