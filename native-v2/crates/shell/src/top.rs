@@ -111,6 +111,20 @@ fn probe(parts: &Rc<Cell<Parts>>, put: fn(&mut Parts, Bounds<Pixels>)) -> impl I
     canvas(move |b, _, _| { let mut v = p.get(); put(&mut v, b); p.set(v); }, |_, _, _, _| {}).absolute().inset_0()
 }
 
+/// The search's words, whole or not at all: where they would be cut ("Ju…"
+/// says nothing) the icon and the keys stand alone. Drawn into the room
+/// left, so nothing is laid out again for it.
+fn search_words() -> impl IntoElement {
+    const WORDS: &str = "Jump to a panel, card or chat";
+    canvas(|_, _, _| {}, |b, _, window, cx| {
+        let run = TextRun { len: WORDS.len(), font: crundi_theme::ui_font(), color: T::t3(), background_color: None, underline: None, strikethrough: None };
+        let line = window.text_system().shape_line(WORDS.into(), T::TX_META, &[run], None);
+        if line.width > b.size.width { return; }
+        let h = line.ascent + line.descent;
+        let _ = line.paint(point(b.left(), b.top() + (b.size.height - h) / 2.), h, TextAlign::Left, None, window, cx);
+    }).flex_1().min_w_0().h_full()
+}
+
 /// What the bar needs (at its step) and has, from its parts: the left's
 /// content with the name at its least (36, the place at 152), the search at
 /// its least, no spare room; and the leaves at the right as they are.
@@ -250,7 +264,7 @@ impl Render for TopBar {
                 .h(T::H_SM).pl(T::S_3).pr(T::S_1).rounded(T::R_CTL).border_1().border_color(T::line()).bg(T::bg1()).cursor_pointer()
                 .text_size(T::TX_META).text_color(T::t3()).hover(|s| s.bg(T::bg2()).border_color(T::line_2()))
                 .child(w::icon(IconName::Search, T::IC))
-                .child(div().flex_1().min_w_0().truncate().child("Jump to a panel, card or chat"))
+                .child(search_words())
                 .child(w::kbd("Ctrl K"))
                 .child(w::find::label_mark("Jump to a panel, card or chat"))
                 .child(probe(&parts, |p, b| p.search = Some(b)))
