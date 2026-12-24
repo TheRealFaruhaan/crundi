@@ -89,7 +89,7 @@ async function skeleton() {
   await back('Back saves and shows the library');
 
   await fx('new');
-  await T.until('New factory asks for a name', (p) => DLG(p)?.value === 'New factory');
+  await T.until('New factory asks for a name', (p) => (DLG(p)?.fields?.[0] ?? DLG(p))?.value === 'New factory');
   await answer(true, 'Two step');
   const sk = E(await T.until('a new factory has a task, the Director and a result', (p) => E(p)?.state === 'ok' && E(p).name === 'Two step' && E(p).nodes.length === 3));
   const dir = sk.nodes.find((n) => n.kind === 'manager');
