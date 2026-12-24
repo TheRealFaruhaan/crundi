@@ -3,6 +3,7 @@ package mv.obitech.crundi.ui.planning
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -76,5 +77,25 @@ class SendToChatTest {
         compose.onNodeWithText("This project has no chat open", useUnmergedTree = true).assertExists()
         compose.onNode(hasText("Send to a chat")).assertIsNotEnabled()
         compose.runOnIdle { assertEquals(0, sent) }
+    }
+
+    @Test fun anIdeaOfNoProjectNeedsAnyChat() {
+        val homes = SendToChat.homes(ServerState(terminals = others))
+        assertEquals("This project has no chat open", SendToChat.whyAmong(homes, "crundi")); assertNull(SendToChat.whyAmong(homes, "Ledger"))
+        assertNull(SendToChat.whyAmong(homes, null)); assertEquals("No chat is open", SendToChat.whyAmong(emptySet(), null)); assertNull(SendToChat.whyAmong(null, "crundi"))
+    }
+
+    /** The Mindmap's item, as the server's chats come and go. */
+    @Test fun withoutAChatTheIdeasItemSaysWhy() {
+        val http = FakeTransport().on("GET /api/mindmap", """{"ok":true,"mindmap":{"nodes":[{"id":"mm1","text":"Login flow","project":"crundi","effectiveProject":"crundi"}]}}""")
+        MindMapFocus.pending = "mm1"
+        show("""{"terminals":[{"id":"c9","project":"ledger","title":"Elsewhere","kind":"ui"}]}""", http) { MindMapRoute() }
+        compose.waitUntil(10_000) { compose.onAllNodes(hasText("Login flow")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Details").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("This project has no chat open"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasText("Send to a chat")).assertIsNotEnabled()
+        http.pushEvent("state", """{"terminals":[{"id":"c1","project":"crundi","title":"Release notes","kind":"ui"}]}""")
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("This project has no chat open"), useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
+        compose.onNode(hasText("Send to a chat")).assertIsEnabled()
     }
 }

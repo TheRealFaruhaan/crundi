@@ -291,7 +291,7 @@ private fun SplitHalf(
             // The half in focus goes on top, so its outline is whole where the halves meet.
             .zIndex(if (focused && enabled) 1f else 0f)
             .then(dsPressScale(down))
-            .alpha(dsFade(!dim))
+            .alpha(if (dim && !LocalDsReadOnly.current) dsFade(false) else 1f)
             .dsFocusRing(focused && enabled, shape)
             .size(width, DsDimens.HSm)
             .background(dsColor(if (held && enabled) DsColors.PrimaryHover else DsColors.T1), shape)

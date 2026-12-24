@@ -202,7 +202,8 @@ internal fun IdeaDetails(ctx: MindDetailsCtx, n: MindNode, phone: Boolean = dsPh
                     if (folded) ctx.collapsed.remove(n.id) else ctx.collapsed.add(n.id)
                 }, icon = if (folded) "eye" else "eye-off", tick = false)
             }
-            DsMenuItem("Send to a chat", { cb.onSend(n) }, icon = "send", tick = false)
+            val noChat = cb.sendWhy(n)
+            DsMenuItem("Send to a chat", { cb.onSend(n) }, icon = "send", tick = false, description = noChat, unavailable = noChat != null)
             DsMenuItem("Delete", { ctx.go(MindPopup.Delete(n.id)) }, icon = "trash", tick = false, danger = true)
         }
     }
