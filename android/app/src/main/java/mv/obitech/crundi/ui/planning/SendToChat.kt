@@ -25,6 +25,8 @@ import mv.obitech.crundi.ui.shell.LocalAppServices
 /** Send to a chat, for a note's blocks and an idea: which chats there are, and why one, or none, can take words now. */
 object SendToChat {
     const val NONE = "This project has no chat open"
+    /** The same for an idea of no project, which may go to any project's chat. */
+    const val NONE_AT_ALL = "No chat is open"
     const val PARKED = "Resume this pane first"
 
     /** The project's chats in their order (every project's when null), the parked ones too; null before the server's state is known. */
@@ -32,7 +34,18 @@ object SendToChat {
         ?.filter { (it.isChat || (it.isParked && it.paneKind == "ui")) && (project == null || it.project.equals(project, true)) }?.sortedBy { it.order }
 
     /** Why "Send to a chat" cannot be used: the project has none; null when it can, or when that is not known yet. */
-    fun why(state: ServerState?, project: String): String? = if (chats(state, project)?.isEmpty() == true) NONE else null
+    fun why(state: ServerState?, project: String): String? = whyAmong(homes(state), project)
+
+    /** The projects with a chat, in lower case; null before the server's state is known. */
+    fun homes(state: ServerState?): Set<String>? = chats(state, null)?.map { it.project.lowercase() }?.toSet()
+
+    /** [why] among the [homes]: an idea of no [project] needs a chat of any. */
+    fun whyAmong(homes: Set<String>?, project: String?): String? = when {
+        homes == null -> null
+        project == null -> if (homes.isEmpty()) NONE_AT_ALL else null
+        project.lowercase() in homes -> null
+        else -> NONE
+    }
 
     /** The chats to choose from: a parked one takes no words until it is resumed, as with a drop. */
     fun items(chats: List<Pane>, onPick: (Pane) -> Unit): List<DsActItem> =
@@ -59,7 +72,7 @@ internal fun SendToChatSheet(project: String?, text: String, join: String, onDon
         when (val c = SendToChat.chats(state, project)?.let { Load.Ready(it) } ?: read) {
             is Load.Loading -> DsLoading(fill = false)
             is Load.Failed -> DsFailed(c.message, null)
-            is Load.Ready -> if (c.value.isEmpty()) DsEmpty(if (project == null) "No chat is open" else SendToChat.NONE, icon = "message-square", fill = false)
+            is Load.Ready -> if (c.value.isEmpty()) DsEmpty(if (project == null) SendToChat.NONE_AT_ALL else SendToChat.NONE, icon = "message-square", fill = false)
             else DsActionRows(SendToChat.items(c.value) { p ->
                 val host = runCatching { java.net.URI(api.transport.baseUrl).host }.getOrNull().orEmpty()
                 val box = ChatDrafts.of(ctx, host).Composer(p.id)

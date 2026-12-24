@@ -396,19 +396,21 @@ fun DsTextArea(
 ) {
     val src = dsSource(interactionSource)
     val focused by src.collectIsFocusedAsState()
-    val able = dsEnabled(enabled)
-    val base = DsType.Desc.copy(color = DsColors.T1, fontSize = DsPlanningDimens.AreaText, lineHeight = DsPlanningDimens.AreaText * DsPlanningDimens.AreaLine)
+    val able = enabled && LocalDsEnabled.current
+    val readOnly = LocalDsReadOnly.current
+    val base = DsType.Desc.copy(color = if (readOnly) DsColors.T2 else DsColors.T1, fontSize = DsPlanningDimens.AreaText, lineHeight = DsPlanningDimens.AreaText * DsPlanningDimens.AreaLine)
     val style = if (mono) base.merge(DsType.Figures).copy(fontFamily = DsType.Mono) else base
     BasicTextField(
         value = value,
         onValueChange = onChange,
         enabled = able,
+        readOnly = readOnly,
         minLines = minLines,
         maxLines = maxLines,
         textStyle = style,
         cursorBrush = SolidColor(DsColors.T1),
         interactionSource = src,
-        modifier = modifier.alpha(dsFade(enabled)).dsFocusRing(focused && able, DsPlanningDimens.AreaShape),
+        modifier = modifier.alpha(if (able || !LocalDsEnabled.current) 1f else DsDimens.DisabledAlpha).dsFocusRing(focused && able, DsPlanningDimens.AreaShape),
         decorationBox = { inner ->
             Box(
                 Modifier

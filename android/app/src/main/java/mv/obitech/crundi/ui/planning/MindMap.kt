@@ -1,6 +1,8 @@
 package mv.obitech.crundi.ui.planning
 
 import mv.obitech.crundi.ui.ds.dsCouldNotLoad
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -114,6 +116,8 @@ class MindMapCallbacks(
     val onRetry: () -> Unit = {},
     /** Its reference into a chat's message box (the chats are asked for then). */
     val onSend: (MindNode) -> Unit = {},
+    /** Why it cannot go to a chat now (its project has none open); null when it can. */
+    val sendWhy: (MindNode) -> String? = { null },
     val onRetryMedia: () -> Unit = {},
     /** The linked card on its board, its project opened first. */
     val onOpenCard: (project: String, taskId: String) -> Unit = { _, _ -> onOpenKanban() },
@@ -173,7 +177,9 @@ fun MindMapRoute() {
         MindIdeaSaver({ t, p -> api.mindmap.add(t, p).id }, { id, p, i -> api.mindmap.move(id, p, i) }) { e -> refused("An idea was not added", e) }
     }
     var sendFor by remember { mutableStateOf<MindNode?>(null) }
-    val cb = remember {
+    val chatHomes = remember(api) { api.events.state.map { SendToChat.homes(it) }.distinctUntilChanged() }
+        .collectAsStateWithLifecycle(SendToChat.homes(api.events.lastState))
+    val cb = remember(chatHomes) {
         MindMapCallbacks(
             onAdd = { t, p -> actions.run { api.mindmap.add(t, p) } },
             onSave = { n, t, notes, done ->
@@ -196,6 +202,7 @@ fun MindMapRoute() {
             onOpenKanban = { nav.area(Area.Kanban) },
             onRetry = { loader.refresh() },
             onSend = { sendFor = it },
+            sendWhy = { SendToChat.whyAmong(chatHomes.value, it.effectiveProject) },
             onRetryMedia = { media.refresh() },
             onOpenCard = { p, task ->
                 val s = services.shell.state.value
