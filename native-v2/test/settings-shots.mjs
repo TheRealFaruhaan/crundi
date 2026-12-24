@@ -5,8 +5,8 @@
 // (test/tools/shots-states-4b.mjs), a picture of the window as
 // screens/redesign-8/cloud/AI/<name>-native.png (SHOTS_OUT: another folder).
 //
-//   node native-v2/test/tools/shots-server.mjs up 4784            (the front on 4785)
-//   CRUNDI_TEST_PORT=4786 dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1000x24" node native-v2/test/settings-shots.mjs http://127.0.0.1:4785 [name …]
+//   node native-v2/test/tools/shots-server.mjs up 4784            (it prints the front, 4788 here)
+//   CRUNDI_TEST_PORT=4790 dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1000x24" node native-v2/test/settings-shots.mjs http://127.0.0.1:4788 [name …]
 //   node native-v2/test/tools/shots-server.mjs down 4784
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, createWriteStream } from 'node:fs';
