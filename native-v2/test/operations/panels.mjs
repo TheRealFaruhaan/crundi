@@ -142,9 +142,14 @@ export async function run(T, t) {
   t.check('panels: "…" of its pane: the frame\'s rows', await rowsAt('cell') === 'move,tab,keep', await rowsAt('cell'));
   // Still: nothing drawn in 3 s.
   if (await T.settle()) {
-    const m = T.frames.mark();
+    const m = T.frames.mark(), s0 = await T.state(), r0 = s0.renders || {}, b0 = s0.areas?.desktop || {};
     await t.sleep(3000);
-    t.check('panels: a widget pane on a still screen draws nothing in 3 s', T.frames.since(m).frames === 0, T.frames.since(m));
+    // What drew, by its name, when anything did; and the page frames the app took meanwhile.
+    const drew = Object.entries((await T.state()).renders || {}).map(([k, n]) => [k, n - (r0[k] ?? 0)]).filter(([, n]) => n > 0);
+    const s1 = await T.state(), b1 = s1.areas?.desktop || {}, pumps = (b1.pumps ?? 0) - (b0.pumps ?? 0);
+    // And the copies whose page said or drew anything meanwhile.
+    const said = Object.entries(mine(s1).views || {}).map(([k, v]) => [k, v, mine(s0).views?.[k] || {}]).filter(([, v, u]) => ['msgs', 'height', 'chipW', 'painted', 'posts', 'w', 'h', 'state'].some((f) => v[f] !== u[f])).map(([k, v, u]) => ({ k, msgs: [u.msgs, v.msgs], height: [u.height, v.height], size: [u.w, u.h, v.w, v.h] }));
+    t.check('panels: a widget pane on a still screen draws nothing in 3 s', T.frames.since(m).frames === 0, { ...T.frames.since(m), drew, said, pageFrames: (b1.browserHost?.frames ?? 0) - (b0.browserHost?.frames ?? 0), pumps, why: (b1.pumpWhy || []).slice(-Math.max(1, pumps)) });
   }
 
   // ── Approval: a command source asks first ──
@@ -295,4 +300,134 @@ async function lifetimes(T, t, { mcp, mine, view, drawn, ID }) {
   t.check('lifetimes: …with no page open', p && Object.keys(mine(p).views || {}).length === 0, p && mine(p).views);
   r = await T.act('panels-prefs', '-', '-', 'false');
   t.check('lifetimes: the warm browser off again (as today: started for the first page, stopped when idle)', r.prefs?.warm === false && r.prefs?.hostWarm === false && clientJson().warmBrowser === false, r);
+
+  const sleep = t.sleep;
+  const of = (s, id) => (s.areas?.nativeWidgets || []).find((w) => w.id === id);
+  const calm = async () => { await T.mouse('move', 5, 890); await T.ui('toasts-clear'); await T.settle(1200, 9000); };
+  /** A control by its words, pressed as a person does. */
+  const press = async (words) => {
+    const b = await T.ui('find', words);
+    if (!t.check(`"${words}" is on the screen`, b?.ok, b)) return null;
+    await T.mouse('click', b.x + b.w / 2, b.y + b.h / 2);
+    await sleep(250);
+    return b;
+  };
+  // ── The camera field (P1g), on the browser host's fake device (CRUNDI_TEST_PORT
+  // gives it Chrome's own: a moving test picture, never this PC's camera) ──
+  {
+    const BH = (s) => s.areas?.desktop?.browserHost || {};
+    /** All these words on the screen within `ms`. */
+    const showing = async (what, words, ms = 20000) => {
+      const end = Date.now() + ms;
+      while (Date.now() < end) { let all = true; for (const w of words) all = all && !!(await T.ui('find', w))?.ok; if (all) return t.check(what, true) ?? true; await sleep(200); }
+      return t.check(what, false, words) ?? false;
+    };
+    const m = { title: 'Shots', slot: 'tab', sources: {}, view: { type: 'stack', children: [
+      { type: 'camera', id: 'pic', label: 'Photo' },
+      { type: 'camera', id: 'clip', label: 'Clip', mode: 'video', maxSeconds: 3 },
+    ] } };
+    const r = await mcp('widget_open', { alias: 'demo', id: 'shots', title: 'Shots', slot: 'tab', manifest: m });
+    t.check('a widget with two camera fields', r.ok !== false, r);
+    await T.ui('tab', 'panels');
+    await T.until('camera: listed', (p) => mine(p).widgets.some((w) => w.id === 'shots'));
+    await T.act('panels-select', 'shots');
+    await T.until('camera: it is read and on the screen', (s) => of(s, 'shots')?.loaded && of(s, 'shots')?.onScreen >= 1, 20000);
+    await calm();
+    await T.snap('operations', 'camera-before');
+    const views0 = BH(await T.state()).views ?? 0;
+    // A photo: the camera opens live, the shutter takes it, it is shown, Use keeps it.
+    await press('Take a photo');
+    await T.until('the camera is live: its page is open', (s) => of(s, 'shots')?.cameras === 1, 20000);
+    await showing('…and its shutter stands over the picture', ['Take the photo']);
+    await sleep(1200);
+    await T.mouse('move', 5, 890);
+    await T.snap('operations', 'camera-live');
+    await press('Take the photo');
+    await showing('taken: Retake and Use', ['Use', 'Retake'], 10000);
+    await T.until('…and the light is off: no camera page open', (s) => of(s, 'shots')?.cameras === 0, 5000);
+    await T.mouse('move', 5, 890);
+    await T.snap('operations', 'camera-taken');
+    await press('Use');
+    let st = await T.until('Use: the photo is on the server', (s) => of(s, 'shots')?.store?.pic?.ref, 15000);
+    const pic = st && of(st, 'shots').store.pic;
+    t.check('a JPEG named photo.jpg', pic?.name === 'photo.jpg' && pic?.mime === 'image/jpeg', pic);
+    await calm();
+    await T.snap('operations', 'camera-used');
+    // Opened, then Cancel: the light goes off.
+    await press('Take a photo');
+    await T.until('opened again', (s) => of(s, 'shots')?.cameras === 1, 20000);
+    await showing('live again: Cancel', ['Cancel']);
+    await press('Cancel');
+    await T.until('Cancel: the light is off', (s) => of(s, 'shots')?.cameras === 0, 5000);
+    // A clip: Record, Stop, Use; its length said.
+    await press('Record a video');
+    await T.until('the video camera is live', (s) => of(s, 'shots')?.cameras === 1, 20000);
+    await showing('…with Record', ['Record']);
+    await sleep(800);
+    await press('Record');
+    await sleep(1800);
+    await T.mouse('move', 5, 890);
+    await T.snap('operations', 'camera-recording');
+    await press('Stop');
+    await showing('recorded: Use', ['Use'], 15000);
+    await press('Use');
+    st = await T.until('Use: the clip is on the server', (s) => of(s, 'shots')?.store?.clip?.ref, 20000);
+    const clip = st && of(st, 'shots').store.clip;
+    t.check('a video with its length', /^video\.(webm|mp4)$/.test(clip?.name || '') && /^video\//.test(clip?.mime || '') && clip?.seconds >= 1 && clip?.seconds <= 4, clip);
+    t.check('no camera page is left open', of(await T.state(), 'shots')?.cameras === 0);
+    // Open, then another tab: hidden, its light goes off.
+    await press('Take a photo');
+    await T.until('opened for the tab change', (s) => of(s, 'shots')?.cameras === 1, 20000);
+    await T.ui('tab', 'workbench');
+    await T.until('another tab: the camera page closed', (s) => of(s, 'shots')?.cameras === 0, 10000);
+    await T.ui('tab', 'panels');
+    await T.act('panels-select', 'shots');
+    await sleep(1500);
+    // Open while the widget closes: its page goes with it.
+    await press('Take a photo');
+    await T.until('open once more', (s) => of(s, 'shots')?.cameras === 1, 20000);
+    const views1 = BH(await T.state()).views ?? 0;
+    await mcp('widget_close', { alias: 'demo', id: 'shots' });
+    await T.until('the widget closed: the camera page closed with it', (s) => (BH(s).views ?? 0) < views1, 15000);
+    t.check('as many browser views as before the camera', (BH(await T.state()).views ?? 0) <= views0, { views0, now: BH(await T.state()).views });
+  }
+
+  // ── A widget's upload and download through the system's dialogs, answered by
+  // the driver (pick-next: the dialog's answer, as the person's choice) ──
+  {
+    const { writeFileSync, mkdirSync: mk } = await import('node:fs');
+    const m = { title: 'Papers', slot: 'tab', sources: {}, view: { type: 'stack', children: [
+      { type: 'file', id: 'doc', label: 'Document' },
+      { type: 'download', label: 'Get the notes', from: { path: './notes.txt' } },
+    ] } };
+    const r = await mcp('widget_open', { alias: 'demo', id: 'papers', title: 'Papers', slot: 'tab', manifest: m });
+    t.check('dialogs: a widget with a file field and a download', r.ok !== false, r);
+    const own = join(T.projDir, '.crundi/widgets/papers');
+    mk(own, { recursive: true });
+    writeFileSync(join(own, 'widget.json'), JSON.stringify(m, null, 2));
+    writeFileSync(join(own, 'notes.txt'), 'the notes, whole');
+    const mine2 = join(T.configDir, 'dialogs');
+    mk(mine2, { recursive: true });
+    writeFileSync(join(mine2, 'upload.txt'), 'chosen by the person');
+    await T.ui('tab', 'panels');
+    await T.until('dialogs: listed', (p) => mine(p).widgets.some((w) => w.id === 'papers'));
+    await T.act('panels-select', 'papers');
+    await T.until('dialogs: read and on the screen', (s) => of(s, 'papers')?.loaded && of(s, 'papers')?.onScreen >= 1, 20000);
+    await sleep(800);
+    // Upload: the dialog answers upload.txt; the file goes to the server and into the store.
+    await T.ui('pick-next', join(mine2, 'upload.txt'));
+    await press('Choose a file');
+    const st = await T.until('dialogs: the chosen file is uploaded', (s) => of(s, 'papers')?.store?.doc?.ref || of(s, 'papers')?.store?.doc?.[0]?.ref, 20000);
+    const doc = st && of(st, 'papers').store.doc;
+    t.check('dialogs: …under its name', JSON.stringify(doc || {}).includes('upload.txt'), doc);
+    await T.snap('operations', 'dialogs-uploaded');
+    // Download: the dialog answers where; the file is written there whole.
+    const to = join(mine2, 'saved-notes.txt');
+    await T.ui('pick-next', to);
+    await press('Get the notes');
+    let saved = '';
+    for (let i = 0; i < 50 && saved !== 'the notes, whole'; i++) { await sleep(200); try { saved = readFileSync(to, 'utf8'); } catch { /* not yet */ } }
+    t.check('dialogs: the download is saved where the dialog said, whole', saved === 'the notes, whole', saved);
+    await mcp('widget_close', { alias: 'demo', id: 'papers' });
+  }
 }

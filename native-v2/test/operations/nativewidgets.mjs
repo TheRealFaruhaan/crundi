@@ -241,4 +241,7 @@ await T.snap(AREA, 'mic-cannot-play-native');
   await press('Remove recording.wav');
   await T.until('and is taken away', (s) => of(s, 'memo')?.store && !of(s, 'memo').store.memo);
 }
+// The camera field (P1g) is panels.mjs's: its page is a frame of the browser
+// host, whose events the desktop area's pump takes, and the gallery's window
+// has no desktop area.
 await T.end();

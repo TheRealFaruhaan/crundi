@@ -75,7 +75,10 @@ fn news(m: &Value, parts: &mut Vec<String>) -> Option<Cam> {
     let s = |k: &str| m[k].as_str().unwrap_or_default().to_string();
     let whole = |parts: &mut Vec<String>| -> Option<Rc<Vec<u8>>> {
         let all: String = parts.drain(..).collect();
-        base64::engine::general_purpose::STANDARD.decode(all).ok().filter(|b| !b.is_empty()).map(Rc::new)
+        // The base64 alone, also from a page that sent its data URL's head
+        // (a clip's type has a comma: "video/webm;codecs=vp8,opus;base64,…").
+        let b64 = all.split_once(";base64,").map_or(all.as_str(), |(_, b)| b);
+        base64::engine::general_purpose::STANDARD.decode(b64).ok().filter(|b| !b.is_empty()).map(Rc::new)
     };
     match m["k"].as_str()? {
         "live" => Some(Cam::Live),
@@ -105,7 +108,7 @@ var P={prefix},A={ask};
 function say(m){{m.cru='cam';try{{console.debug(P+JSON.stringify(m));}}catch(e){{}}}}
 var v=document.getElementById('v'),clip=document.getElementById('clip'),stream=null,rec=null,chunks=[],t0=0,timer=0;
 function stop(){{if(stream)stream.getTracks().forEach(function(t){{try{{t.stop();}}catch(e){{}}}});stream=null;v.srcObject=null;}}
-function send(kind,b,more){{var r=new FileReader();r.onload=function(){{var s=String(r.result);s=s.slice(s.indexOf(',')+1);var n=Math.max(1,Math.ceil(s.length/A.part));for(var i=0;i<n;i++)say({{k:'part',i:i,d:s.slice(i*A.part,(i+1)*A.part)}});var m={{k:kind,parts:n,mime:b.type}};for(var x in more)m[x]=more[x];say(m);}};r.readAsDataURL(b);}}
+function send(kind,b,more){{var r=new FileReader();r.onload=function(){{var s=String(r.result);s=s.slice(s.indexOf(';base64,')+8);var n=Math.max(1,Math.ceil(s.length/A.part));for(var i=0;i<n;i++)say({{k:'part',i:i,d:s.slice(i*A.part,(i+1)*A.part)}});var m={{k:kind,parts:n,mime:b.type}};for(var x in more)m[x]=more[x];say(m);}};r.readAsDataURL(b);}}
 if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){{say({{k:'refused',name:'secure',message:''}});return;}}
 navigator.mediaDevices.getUserMedia({{video:{{facingMode:A.front?'user':'environment'}},audio:!!A.video}}).then(function(s){{stream=s;v.srcObject=s;v.play().catch(function(){{}});say({{k:'live'}});}},function(e){{say({{k:'refused',name:(e&&e.name)||'',message:(e&&e.message)||''}});}});
 window.camShutter=function(){{
@@ -188,6 +191,9 @@ mod tests {
         assert!(parts.is_empty());
         news(&json!({ "k": "part", "i": 0, "d": base64::engine::general_purpose::STANDARD.encode(b"webm") }), &mut parts);
         assert_eq!(news(&json!({ "k": "clip", "mime": "video/webm;codecs=vp8,opus", "seconds": 3 }), &mut parts), Some(Cam::Clip { bytes: Rc::new(b"webm".to_vec()), mime: "video/webm".into(), seconds: 3 }));
+        // What the page sent in round 10 (its cut at the first comma, inside the codecs): still the clip.
+        news(&json!({ "k": "part", "i": 0, "d": format!("opus;base64,{}", base64::engine::general_purpose::STANDARD.encode(b"webm")) }), &mut parts);
+        assert_eq!(news(&json!({ "k": "clip", "mime": "video/webm;codecs=vp8,opus", "seconds": 2 }), &mut parts), Some(Cam::Clip { bytes: Rc::new(b"webm".to_vec()), mime: "video/webm".into(), seconds: 2 }));
         assert_eq!(news(&json!({ "k": "refused", "name": "NotFoundError", "message": "Requested device not found" }), &mut parts), Some(Cam::Refused { name: "NotFoundError".into(), message: "Requested device not found".into() }));
         assert_eq!(news(&json!({ "k": "shot" }), &mut parts), Some(Cam::Refused { name: String::new(), message: "the photo could not be made".into() }));
     }
@@ -199,5 +205,7 @@ mod tests {
         assert!(p.contains(r#""most":60"#) && p.contains(r#""video":true"#) && p.contains(r#""front":true"#));
         assert!(page(false, false, 0).contains(r#""most":1"#));
         assert!(p.contains("getUserMedia") && p.contains("camShutter"));
+        // The data URL is cut after ";base64,", never at its first comma (a clip's codecs have one).
+        assert!(p.contains("indexOf(';base64,')+8") && !p.contains("indexOf(',')+1"));
     }
 }

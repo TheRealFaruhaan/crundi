@@ -1872,6 +1872,7 @@ name = "crundi-browser-host"
 version = "0.1.0"
 dependencies = [
  "ash",
+ "base64 0.22.1",
  "cef",
  "crundi-browser-link",
  "libc",
