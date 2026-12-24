@@ -360,6 +360,55 @@ fn uploads_go_up_are_refused_and_are_stopped(cx: &mut TestAppContext) {
     assert_eq!(log.posted().len(), 2, "nothing of them was sent");
 }
 
+/// Stopped in the middle, the request ends there: the server never has all of it.
+#[test]
+fn an_upload_is_cut_off_where_it_is() {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", l.local_addr().unwrap());
+    let way = files::Way::default();
+    let stop = way.clone();
+    let server = std::thread::spawn(move || {
+        let (mut s, _) = l.accept().unwrap();
+        let mut b = vec![0; 1 << 16];
+        let mut got = s.read(&mut b).unwrap();
+        stop.stop();
+        loop { match s.read(&mut b) { Ok(0) | Err(_) => return got, Ok(n) => got += n } }
+    });
+    let api = crundi_core::api::Api::new(&base, crundi_core::api::Tokens::from_answer(&json!({ "token": "t", "refreshToken": "r" })).unwrap(), |_| {});
+    let size = 24 << 20;
+    assert_eq!(files::up(&api, json!({}), "a", "", vec![0; size], &way).ok(), Some(Err(String::new())));
+    drop(api);
+    let got = server.join().unwrap();
+    assert!(got < size, "{got} of {size}");
+}
+
+/// A frame that scrolls, with a form in it that is higher than the frame.
+struct Scrolls(ScrollHandle);
+impl Render for Scrolls {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        scrolls("demo", "w", Place::Cell, &self.0, cx);
+        div().id("frame").w(px(300.)).h(px(200.)).overflow_y_scroll().track_scroll(&self.0).child(div().w_full().h(px(600.)).child(body("demo", "w", Place::Cell, window, cx)))
+    }
+}
+#[gpui::test]
+fn a_field_is_brought_into_view(cx: &mut TestAppContext) {
+    let (f, _) = full(json!([{ "type": "code", "text": "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl\nm\nn\no\np\nq\nr\ns\nt" }]));
+    let cx = window(cx, &f);
+    let by = ScrollHandle::new();
+    let v = { let by = by.clone(); cx.new(|_| Scrolls(by)) };
+    show(cx, v.into());
+    wait(0, cx);
+    let live = live(cx);
+    let at = |y: f32| Do::Focus { at: Bounds { origin: point(px(10.), px(y)), size: size(px(50.), px(30.)) } };
+    act(&live, at(100.), cx);
+    assert_eq!(by.offset().y, px(0.), "it is in view");
+    act(&live, at(250.), cx);
+    assert_eq!(by.offset().y, px(-92.), "as little as shows it, with some air");
+    cx.run_until_parked();
+    act(&live, at(-50.), cx);
+    assert_eq!(by.offset().y, px(-30.));
+}
+
 // ─── Its sounds (9.7, 9.14) ───
 
 /// What a speaker was given: `(begin or not, its rate, its samples)`.
@@ -550,4 +599,40 @@ fn closed_or_signed_out_its_sound_ends(cx: &mut TestAppContext) {
     wait(20_000, cx);
     assert_eq!((told.borrow().len(), ears.opened()), (1, 1), "nothing more is told, and it does not begin again");
     assert!(!cx.update(|_, cx| w.read(cx).busy()));
+}
+
+/// A rule that plays when its data turns true (9.7): once for both copies,
+/// never at what stood there first, however late that came.
+#[gpui::test]
+fn a_rule_sounds_once_for_all_copies(cx: &mut TestAppContext) {
+    for slow in [false, true] {
+        let has = Has::new(json!([{ "type": "text", "text": "{{d.up}}" }]), json!({ "d": { "value": { "up": true }, "rev": 1 } }), json!({}));
+        has.set("/doc/when", json!([{ "if": "d.up", "do": [{ "kind": "sound", "sound": "chime" }] }]));
+        let (f, _) = has.serve();
+        let mut own = cx.clone();
+        let cx = window(&mut own, &f);
+        let ears = Ears::listen(false, cx);
+        let turn = |up: bool, rev: u64, cx: &mut VisualTestContext| { has.set("/data/d", json!({ "value": { "up": up }, "rev": rev })); event("data", "d", cx); cx.run_until_parked(); };
+        if slow {
+            // It is asked, and there is news of it before the first answer is here.
+            let w = cx.update(|_, cx| host("demo", "w", cx));
+            event("data", "d", cx);
+            assert!(!cx.update(|_, cx| w.read(cx).live.loaded()));
+            two(cx);
+            drop(w);
+        } else { two(cx); }
+        cx.run_until_parked();
+        assert_eq!((copies(cx).len(), ears.opened()), (2, 0), "what stood there makes no sound");
+        turn(false, 2, cx);
+        assert_eq!(ears.opened(), 0);
+        turn(true, 3, cx);
+        assert_eq!(ears.opened(), 1, "one change is one sound");
+        // The link was gone, and it turned meanwhile: once, too.
+        turn(false, 4, cx);
+        has.set("/data/d", json!({ "value": { "up": true }, "rev": 5 }));
+        cx.update(|_, cx| for w in every(cx) { w.update(cx, |w, cx| w.connected(cx)); });
+        cx.run_until_parked();
+        assert_eq!(ears.opened(), 2);
+        cx.update(|_, cx| signed_out(cx));
+    }
 }

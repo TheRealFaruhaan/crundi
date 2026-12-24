@@ -272,7 +272,7 @@ pub fn signed_out(cx: &mut App) {
 struct Off;
 
 /// One file to the widget. The outer failure is the sign-in's or the link's.
-fn up(api: &Api, mut body: Value, name: &str, mime: &str, bytes: Vec<u8>, way: &Way) -> Result<Result<Value, String>, ApiError> {
+pub(super) fn up(api: &Api, mut body: Value, name: &str, mime: &str, bytes: Vec<u8>, way: &Way) -> Result<Result<Value, String>, ApiError> {
     use base64::Engine as _;
     body["name"] = name.into();
     body["mime"] = if mime.is_empty() { "application/octet-stream" } else { mime }.into();
