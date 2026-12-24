@@ -546,6 +546,15 @@ From `~/.cache/crundi-native-logs/builds.tsv` on the PC (`tools/pc-build.sh` wri
 | 24 Dec 22:18, r10 | 2251a2d7+ | `test -p crundi-desktop -- pclock` | 6 | 146 s | 2.4 GB | 6.6 GB | 0 |
 | 24 Dec 22:40, r10 | 9eddec87 | client, the joined tree as it came (a baseline for the cru and inbox parts) | 6 | 153 s | 2.4 GB | 6.1 GB | 0 |
 | 24 Dec 22:53, r10 | 39c79243 | client, back to the head | 6 | 172 s | 2.2 GB | 6.3 GB | 0 |
+| 24 Dec 21:42, r11 (Android 2) | 789e323a+ | client (rows 11-16, old names out) | 6 | 164 s | 2.3 GB | 7.4 GB | 0 |
+| 24 Dec 21:59, r11 (Android 2) | 789e323a+ | client (the live screen's box, the mic's focus) | 6 | 124 s | 2.4 GB | 6.0 GB | 0 |
+| 24 Dec 22:09, r11 (Android 2) | 789e323a+ | `check -p crundi-desktop` | 6 | 47 s | 0.8 GB | 7.3 GB | 0 |
+| 24 Dec 22:14, r11 (Android 2) | 789e323a+ | client (the box's scrollbar, tabs findable) | 6 | 157 s | 2.4 GB | 5.8 GB | 0 |
+| 24 Dec 22:20, r11 (Android 2) | 789e323a+ | client (the spotlight's note) | 6 | 95 s | 2.2 GB | 6.9 GB | 0 |
+| 24 Dec 22:31, r11 (Android 2) | 789e323a+ | `test -p crundi-desktop -- cru` | 6 | 138 s | 2.4 GB | 6.1 GB | 0 |
+| 24 Dec 22:49, r11 (Android 2) | 789e323a+ | client (the spotlight's ring) | 6 | 145 s | 2.4 GB | 6.2 GB | 0 |
+
+**The Windows VM** (Android 2, r11, 24 Dec; `tools/win-check.mjs` through `tools/pc-win.sh`, which takes the build lock, waits for 9000 MB and always stops win11): four starts, about 20 minutes of VM in all. (1) 35 s: the script refused the desktop bus (run it under `dbus-run-session`). (2) about 5 min: through `ssh -L` the driver's port answers at once even before the app listens, so the link hung (the script now counts a link only once a state question is answered, and every question has a time limit). (3) about 4 min: a `Remove-Item` of a missing file ends PowerShell with exit 1 over ssh, which failed every picture (now `; exit 0`). (4) about 7 min: the whole check, results and pictures in `screens/redesign-8/windows/`. The VM held 6 GB; the least available on the PC was 8.4 GB before each start. The owner's own Crundi runs in the VM's session: the script stops only crundi-v2 and crundi-browser-host, by id.
 **Never on the owner's desktop** (Director, round 8): every program a worker starts on the PC, the client above all, runs through `tools/pc-run.sh`, which unsets Wayland and, unless DISPLAY is an Xvfb already, starts an Xvfb of its own; the suites and picture scripts stop unless DISPLAY is an Xvfb (`test/virtual.mjs`). A client started by hand once opened its windows on the owner's screen (P2, round 7: WAYLAND_DISPLAY inherited).
 
 **The client binary is shared too** (N4, 24 Dec): `~/.cache/crundi-native-target/debug/crundi-v2` is whoever built last; a suite or a shots run right after your build can run another builder's tree (N4's first delivery-2 pictures did). Copy it aside as the build ends (`cp … /tmp/<step>/crundi-v2`) and run with `NATIVE_BIN` on the copy.

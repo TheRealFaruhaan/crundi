@@ -131,6 +131,10 @@ pub struct CruScreen {
     /// How many turns it last drew, and the jump button's dot (a new one came while up the list).
     count: usize,
     jump_new: bool,
+    /// The live screen's box, scrolled when its blocks are taller (its scrollbar reads it), and what the bar was
+    /// last drawn for.
+    scr_scroll: ScrollHandle,
+    scr_seen: std::cell::Cell<(f32, f32)>,
     /// The kid screen's mic (cru_kid_ui.rs).
     pub(crate) liquid: w::Liquid,
     pub(crate) start: Instant,
@@ -172,7 +176,7 @@ impl CruScreen {
             this.rings = r;
             if this.copy.open { this.feed(cx); }
         });
-        CruScreen { input: None, pin_in: None, frame, fieldv, micv, focus: cx.focus_handle(), shown: false, list: Self::chat_list(), row_sigs: vec![], count: 0, jump_new: false,
+        CruScreen { input: None, pin_in: None, frame, fieldv, micv, focus: cx.focus_handle(), shown: false, list: Self::chat_list(), row_sigs: vec![], count: 0, jump_new: false, scr_scroll: ScrollHandle::new(), scr_seen: Default::default(),
             liquid: Default::default(), start: Instant::now(), prev: None, copy: Copy::default(), rings, level: 0., frame_due: false, win: None, kb: false, _subs: vec![sub] }
     }
 
@@ -258,7 +262,9 @@ impl CruScreen {
                     i.update(cx, |s, cx| s.set_value(t, window, cx));
                 }
                 // Docked she is a column beside the page: the keys stay where they are (focusIn).
-                if self.copy.dock {} else if kb && self.copy.kid.is_none() { self.focus_box(window, cx); } else { window.focus(&self.focus, cx); }
+                // Opened by hovering, the keys stay where they are too; else the field when typing, or the mic (focusIn).
+                if self.copy.dock || cru::with(|c| c.how == "hover") {} else if kb && self.copy.kid.is_none() { self.focus_box(window, cx); }
+                else if self.copy.kid.is_none() { let f = self.micv.read(cx).focus.clone(); window.focus(&f, cx); } else { window.focus(&self.focus, cx); }
             } else if let Some(f) = self.prev.take() {
                 // Back to what had the keys (a chat's composer, as the web). Gone meanwhile, the shell's focus-lost
                 // rule gives them to the window's root.
@@ -318,7 +324,7 @@ impl CruScreen {
     /// The live screen's panel (.crv-scr): its head (the title; Fold the panel in the chat view; Full view; Close the
     /// panel) and its body (blocks, then the frame). In Cru's full view and on the kid screen, no head; folded (the
     /// chat view), the head alone.
-    pub(crate) fn screen_panel(&self, full: bool, kid: bool, chat: bool) -> Option<Div> {
+    pub(crate) fn screen_panel(&self, full: bool, kid: bool, chat: bool, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
         let scr = self.copy.screen.as_ref()?;
         let title = scr.get("title").and_then(|t| t.as_str()).unwrap_or("").to_string();
         let video = scr.get("video").is_some();
@@ -330,11 +336,28 @@ impl CruScreen {
             .when(chat, |d| d.child(w::icon_button("cru-scr-min", IconName::ChevronUp, "Fold the panel").on_click(|_, _, _| cru_screen::fold())))
             .when(!video, |d| d.child(w::icon_button("cru-full", IconName::Maximize2, "Full view: Cru's screen over the whole area").on_click(|_, _, _| cru_screen::full_view())))
             .child(w::icon_button("cru-scr-x", IconName::X, "Close the panel").on_click(|_, _, _| cru_screen::close_screen()));
-        let grow = full || kid;
-        let mut body = div().flex().flex_col().gap(T::S_2).when(grow, |d| d.flex_1().min_h_0());
-        if !blocks.is_empty() { body = body.child(div().id("cru-blocks").when(!grow, |d| d.max_h(T::CRU_SCREEN_H)).overflow_y_scroll().child(cru_blocks::blocks(&blocks, kid))); }
+        // (.crv-scr: it fills the room in the voice view, Full view and docked (300 high there); in the chat view it is
+        // as tall as it holds, 42vh at most. .crv-scr-b: the blocks in a box, 12 in, the line's edge, bg2, 13 at 1.5,
+        // scrolled when they are taller.)
+        let grow = full || kid || !chat || self.copy.dock;
+        let mut body = div().flex().flex_col().gap(T::S_2).min_h_0().when(grow, |d| d.flex_1());
+        if !blocks.is_empty() {
+            let bx = div().id("cru-blocks").flex().flex_col().min_h_0().overflow_y_scroll().track_scroll(&self.scr_scroll).when(grow, |d| d.flex_1())
+                .when(!kid, |d| d.p(T::S_3).rounded(T::R_CARD).bg(T::bg2()).border_1().border_color(T::line()).text_size(T::TX).line_height(relative(1.5)))
+                .child(cru_blocks::blocks(&blocks, kid));
+            // Its scrollbar (the web's 6 px one), inside the edge, shown only when the blocks are taller than the box.
+            let h = &self.scr_scroll;
+            let (vh, max, off) = (f32::from(h.bounds().size.height), f32::from(h.max_offset().y).max(0.), -f32::from(h.offset().y));
+            // (Measured as the last frame laid it out: once more when that changed, then still.)
+            if self.scr_seen.get() != (vh, max) { self.scr_seen.set((vh, max)); window.request_animation_frame(); }
+            let (h2, me) = (h.clone(), cx.entity_id());
+            let bar = (!kid).then(|| w::scrollbar("cru-blocks-bar", true, vh, vh + max, off, px(0.), window, cx, move |to, _, cx| {
+                h2.set_offset(point(px(0.), -px(to.clamp(0., max)))); cx.notify(me);
+            })).flatten().map(|b| div().absolute().top(T::CRV_SCR_BAR_IN).bottom(T::CRV_SCR_BAR_IN).right(T::CRV_SCR_BAR_IN).w(T::CRV_BAR_W).child(b));
+            body = body.child(div().relative().flex().flex_col().min_h_0().when(grow, |d| d.flex_1()).child(bx).children(bar));
+        }
         if target { body = body.child(div().when(grow, |d| d.flex_1().min_h_0()).when(!grow, |d| d.h(T::CRU_SCREEN_H)).child(self.frame.clone())); }
-        Some(div().flex().flex_col().when(grow, |d| d.flex_1().min_h_0()).when(!kid && !full, |d| d.child(head)).when(!folded, |d| d.child(body)))
+        Some(div().flex().flex_col().min_h_0().when(grow, |d| d.flex_1()).when(!kid && !full, |d| d.child(head)).when(!folded, |d| d.child(body)))
     }
 }
 
@@ -750,7 +773,7 @@ impl CruScreen {
         let dot = self.fieldv.read(cx).colors_now().0;
         // A blocked screen's reason is its notice (the web's block()).
         let note = if un { c.unavailable.clone() } else { c.notice.clone() };
-        let panel = self.screen_panel(full, false, chat_view);
+        let panel = self.screen_panel(full, false, chat_view, window, cx);
         let has_scr = panel.is_some();
         let field_shown = !chat_view && !has_scr;
         // The floating form's size: 400 x min(600, 100vh - 60); 580 x 760 with a screen; Full view wider still.
@@ -775,7 +798,7 @@ impl CruScreen {
         let mut panel = panel;
         if chat_view {
             // The chat view: the live screen above the messages.
-            if let Some(p) = panel.take() { col = col.child(div().flex_none().w_full().map(|d| if dock { d.h(T::CRV_DOCK_SCR_H) } else { d.max_h(vp.height * 0.42) }).px(T::S_4).pt(T::S_2).child(p)); }
+            if let Some(p) = panel.take() { col = col.child(div().flex().flex_col().flex_none().w_full().map(|d| if dock { d.h(T::CRV_DOCK_SCR_H) } else { d.max_h(vp.height * 0.42) }).px(T::S_4).pt(T::S_2).child(p)); }
             let chat = self.chat(&phase, &c.interim, c.more, &c.saying, window, cx);
             col = col.child(w::layer(chat));
             // A picture opened from a reply, the files being saved (the chat's own).
@@ -783,7 +806,8 @@ impl CruScreen {
         } else {
             // The voice view: the live screen takes the field's place.
             if let Some(p) = panel.take() {
-                col = col.child(div().flex().flex_col().flex_1().min_h_0().w_full().px(T::S_4).pt(T::S_2).child(p));
+                // (.crv-scr: 8 16 0; in Full view 10 12 0.)
+                col = col.child(div().flex().flex_col().flex_1().min_h_0().w_full().map(|d| if full { d.px(T::S_3).pt(T::SP_10) } else { d.px(T::S_4).pt(T::S_2) }).child(p));
             } else {
                 col = col.child(div().flex_1().min_h(T::CRV_FIELD_MIN).w_full().child(self.fieldv.clone().cached(StyleRefinement::default().size_full())));
             }

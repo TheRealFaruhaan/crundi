@@ -1193,12 +1193,6 @@ impl T {
     pub fn vault_yellow_edge() -> Hsla { rgba(0xf59e0b40).into() }
     // ── end operations ──
     // ── desktop ──
-    /// Cru's mark (app/vendor/crundi-voice.js cruIcon): the stroke's gradient,
-    /// sky to indigo to violet to pink, at these offsets; the dark layer
-    /// behind it; its height in the top bar (its width is 150/90 of it).
-    pub const CRU_MARK: [(f32, u32); 4] = [(0.0, 0x38bdf8), (0.4, 0x6366f1), (0.72, 0xa78bfa), (1.0, 0xe879f9)];
-    pub const CRU_MARK_DARK: [(f32, u32); 3] = [(0.0, 0x0c4a6e), (0.45, 0x312e81), (1.0, 0x701a75)];
-    pub const CRU_MARK_H: Pixels = px(24.);
     /// Crundi's mark (widgets::brand_mark): the head in the top bar (the web's 24),
     /// larger on the sign-in screen; the name 15/24 of the head's height, 8/24 apart.
     pub const BRAND_HEAD: Pixels = px(24.);
@@ -1296,6 +1290,8 @@ impl T {
     /// The chat's scrollbar (the web's ::-webkit-scrollbar in .crv-chat): 6 wide, 2 in from the edge.
     pub const CRV_BAR_W: Pixels = px(6.);
     pub const CRV_BAR_EDGE: Pixels = px(2.);
+    /// The live screen's box's scrollbar (the page's ::-webkit-scrollbar in .crv-scr-b): inside its 1 px edge.
+    pub const CRV_SCR_BAR_IN: Pixels = px(1.);
     /// The header (48; 12 16 0 16): the mark 20, "Cru" 13/500, the state's dot 6 and word 12 `t2`.
     pub const CRV_HEAD_H: Pixels = px(48.);
     pub const CRV_MARK: Pixels = px(20.);
@@ -1312,6 +1308,8 @@ impl T {
     pub const CRV_MIC_ICON: Pixels = px(22.);
     pub const CRV_MIC_R1: Pixels = px(6.);
     pub const CRV_MIC_R2: Pixels = px(12.);
+    /// Its focus ring (.crv-mic:focus-visible: 2 of accent, 14 out): the ring's outer edge from the mic's.
+    pub const CRV_MIC_FOCUS: Pixels = px(16.);
     /// The words: at most 40% of Cru's height; the reply 16 at 1.5, four lines.
     pub const CRV_WORDS_SHARE: f32 = 0.4;
     pub const CRV_REPLY: Pixels = px(16.);
@@ -1320,52 +1318,17 @@ impl T {
     pub const CRV_HOLD_MS: u64 = 350;
     pub const CRV_SLIDE: Pixels = px(80.);
     pub const CRV_HOLD_SEND_MS: u64 = 700;
-    /// Cru's screen (crundi-voice.js .cv-ov on a wide window): 400 by 600
-    /// under the top bar's mark, 580 by 760 with Cru's live screen up; the
-    /// room it leaves under the window (100vh - 70); the field's least height.
-    pub const CRU_W: Pixels = px(400.);
-    pub const CRU_H: Pixels = px(600.);
-    pub const CRU_W_SCR: Pixels = px(580.);
-    pub const CRU_W_FULL: Pixels = px(1000.);
-    pub const CRU_H_SCR: Pixels = px(760.);
-    pub const CRU_ROOM: Pixels = px(70.);
-    pub const CRU_FIELD_MIN: Pixels = px(230.);
-    /// The field's share of the room against the words' (.cv-field flex 1.5, .cv-words flex 1).
-    pub const CRU_FIELD_GROW: f32 = 1.5;
-    /// The round buttons (.cv-x), the ⋯ menu's least width, a bubble's
-    /// sharp corner (.cv-m border-bottom radius 5), the say-it button's room.
-    pub const CRU_BTN: Pixels = px(34.);
-    pub const CRU_BTN_ICON: Pixels = px(16.);
-    pub const CRU_MENU_W: Pixels = px(220.);
-    pub const CRU_BUBBLE_R: Pixels = px(16.);
-    /// A card in a reply (.cv-card): 560px at most, 14px corners.
+    /// A card in a reply (.cv-card): 560px at most.
     pub const CRU_CARD_MAX_W: Pixels = px(560.);
-    pub const CRU_CARD_R: Pixels = px(14.);
-    pub const CRU_BUBBLE_TAIL: Pixels = px(5.);
-    pub const CRU_SAY_ROOM: Pixels = px(40.);
-    /// The × by his words (.cv-cx 26) and on a faded bubble (.cv-drop 28).
-    pub const CRU_CX: Pixels = px(26.);
-    pub const CRU_DROP_BTN: Pixels = px(28.);
-    /// A bubble's widest share of the chat (.cv-m max-width 82%).
-    pub const CRU_BUBBLE_SHARE: f32 = 0.82;
-    /// The liquid mic (.cv-mic): its box (112, 64 in the chat view), the
-    /// canvas around it (272 by 152), the sphere's radius.
-    pub const CRU_MIC: Pixels = px(112.);
-    pub const CRU_MIC_CHAT: Pixels = px(64.);
+    /// A checklist on Cru's screen and cards (.crv-b-c): the box 13 with radius 4, 3 down from the line's top,
+    /// 3 between the rows.
+    pub const CRU_CHECK: Pixels = px(13.);
+    pub const CRU_CHECK_R: Pixels = px(4.);
+    pub const CRU_CHECK_GAP: Pixels = px(3.);
+    /// The liquid mic (.cv-mic): the canvas around it (272 by 152), the sphere's radius.
     pub const CRU_MIC_CANVAS_W: Pixels = px(272.);
     pub const CRU_MIC_CANVAS_H: Pixels = px(152.);
     pub const CRU_MIC_R: Pixels = px(30.);
-    /// The field (drawField): the head's largest size unit (L), a cell's
-    /// radius (idle, busy), the strands' and the drops' widths, the cells'
-    /// ring from the field's edge, a cell's name under it.
-    pub const CRU_HEAD_L: Pixels = px(38.);
-    pub const CRU_CELL_R: Pixels = px(17.);
-    pub const CRU_CELL_R_IDLE: Pixels = px(13.);
-    pub const CRU_CELL_INSET_X: Pixels = px(46.);
-    pub const CRU_CELL_INSET_Y: Pixels = px(34.);
-    pub const CRU_STRAND: Pixels = px(4.);
-    pub const CRU_DROP: Pixels = px(2.2);
-    pub const CRU_CELL_NAME: Pixels = px(10.5);
     /// Cru's own colours (crundi-voice.js C, KIND, PALETTE, MIC_COLORS):
     /// violet (ask), fuchsia (wait), orange and soft red (the mic's offline
     /// and problem), the mic's dark layers, the disc, the cells' names, the
@@ -1381,11 +1344,9 @@ impl T {
     pub fn cru_label() -> Hsla { rgb(0xb8b8d0).into() }
     pub fn cru_drop() -> Hsla { rgb(0x7dd3fc).into() }
     pub fn cru_me() -> Hsla { rgb(0x2b2b55).into() }
-    /// Cru's live screen: the panel's frame height, the full view's least
-    /// window width, a chip's edge and fill strength.
+    /// Cru's live screen: the panel's frame height, Cru's words under its full view (66),
+    /// the full view's least window width, a chip's edge and fill strength.
     pub const CRU_SCREEN_H: Pixels = px(300.);
-    /// The live screen's head buttons (.cv-scr-h .cv-x 28), Cru's words under its full view (66).
-    pub const CRU_SCR_BTN: Pixels = px(28.);
     pub const CRU_FULL_WORDS_H: Pixels = px(66.);
     pub const CRU_FULL_MIN_W: Pixels = px(900.);
     pub const CHIP_EDGE: f32 = 0.45;
@@ -1499,55 +1460,22 @@ impl T {
     pub const KID_BTN_DROP: Pixels = px(5.);
     pub fn kid_pin_scrim() -> Hsla { Self::bg0().opacity(0.94) }
     pub fn kid_pin_key() -> Hsla { rgb(0x1a1a28).into() }
-    /// The PC lock (src/webapp-html.js #pc-lock): the badge, the clock, the
-    /// PIN box and its keypad, the full screen's night and the visible
-    /// lock's see-through veil and ring.
-    pub const PCL_TOP: Pixels = px(18.);
-    pub const PCL_TIME: Pixels = px(140.);
-    pub const PCL_DATE: Pixels = px(28.);
-    pub const PCL_KEY_W: Pixels = px(64.);
-    pub const PCL_KEY_H: Pixels = px(52.);
-    pub const PCL_KEY_R: Pixels = px(12.);
-    pub const PCL_BOX_R: Pixels = px(18.);
-    pub const PCL_IN_W: Pixels = px(220.);
-    pub const PCL_IN_W_VIS: Pixels = px(160.);
-    /// .pcl-in's height: 24px text, 10px padding and a 1px edge (18px, 8px when visible).
-    pub const PCL_IN_H: Pixels = px(52.);
-    pub const PCL_IN_H_VIS: Pixels = px(40.);
-    pub const PCL_IN_R: Pixels = px(10.);
-    pub const PCL_ERR_H: Pixels = px(18.);
-    pub const PCL_HINT: f32 = 0.7;
-    pub const SP_14: Pixels = px(14.);
-    pub const SP_22: Pixels = px(22.);
+    /// Two type sizes off the scale: the wake word's "Hey Cru" (18) and the sign-in's heading (24).
     pub const TEXT_18: Pixels = px(18.);
     pub const TEXT_24: Pixels = px(24.);
-    pub fn pcl_full() -> Hsla { rgb(0x0b1022).into() }
-    pub fn pcl_glow_a() -> Hsla { rgb(0x3b3f8f).into() }
-    pub fn pcl_glow_b() -> Hsla { rgb(0x0e7490).into() }
-    pub fn pcl_vis() -> Hsla { rgba(0x08_0a_18_61).into() }
-    pub fn pcl_vis_ring() -> Hsla { rgba(0xa5b4fc8c).into() }
-    pub fn pcl_badge() -> Hsla { rgba(0x00000073).into() }
-    pub fn pcl_badge_edge() -> Hsla { rgba(0xffffff40).into() }
-    pub fn pcl_box() -> Hsla { rgba(0x0f1228b8).into() }
-    pub fn pcl_box_edge() -> Hsla { rgba(0xffffff24).into() }
-    pub fn pcl_key() -> Hsla { rgba(0xffffff14).into() }
-    pub fn pcl_key_hover() -> Hsla { rgba(0xffffff29).into() }
-    pub fn pcl_key_edge() -> Hsla { rgba(0xffffff2e).into() }
-    /// .pcl-in's edge (white at .3).
-    pub fn pcl_in_edge() -> Hsla { rgba(0xffffff4d).into() }
-    pub fn pcl_err() -> Hsla { rgb(0xfca5a5).into() }
     /// Cru's ring (#cru-spot): 6 px out from its target, a 2 px edge; its note
-    /// (#cru-spot-note) at most 320 wide, 12 px from the target, its shadow
-    /// 0 10px 30px rgba(0,0,0,.45).
+    /// (#cru-spot-note) at most 320 wide, 12 px from the target.
     pub const CRU_SPOT_PAD: Pixels = px(6.);
     pub const CRU_SPOT_EDGE: Pixels = px(2.);
+    /// The ring's corners (10), and its glow: 4 px of the accent at 20% (box-shadow 0 0 0 4px).
+    pub const CRU_SPOT_R: Pixels = px(10.);
+    pub const CRU_SPOT_GLOW: Pixels = px(4.);
+    pub const CRU_SPOT_GLOW_O: f32 = 0.2;
     pub const CRU_NOTE_MAX_W: Pixels = px(320.);
     pub const CRU_NOTE_GAP: Pixels = px(12.);
-    pub const CRU_NOTE_SHADOW_Y: Pixels = px(10.);
-    pub const CRU_NOTE_SHADOW_BLUR: Pixels = px(30.);
     /// #cru-spot-note: kept this far inside the window; its line height; its 1 px edges, both sides.
     pub const CRU_NOTE_EDGE: Pixels = px(8.);
-    pub const LH_CRU_NOTE: f32 = 1.4;
+    pub const LH_CRU_NOTE: f32 = 1.5;
     pub const CRU_NOTE_BORDERS: Pixels = px(2.);
     /// The kid screen's thinking dots (.kid-dots: 14 px dots, 10 px apart, an 18 px row).
     pub const KID_DOT: Pixels = px(14.);
@@ -1555,9 +1483,6 @@ impl T {
     pub const KID_DOTS_H: Pixels = px(18.);
     /// How far they bob up (cvkdots: translateY(-5px) at the top).
     pub const KID_DOTS_RISE: f32 = 5.;
-    /// Cru's reply line under the screen (20 px lines).
-    pub const CRU_REPLY_LH: Pixels = px(20.);
-    pub fn cru_note_shadow() -> Hsla { rgba(0x00000073).into() }
     // ── end desktop ──
     // ── chat ──
     /// The chat log (claude-chat.js's CSS): "Go to the newest message" (38

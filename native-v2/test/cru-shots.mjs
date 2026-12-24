@@ -1,5 +1,6 @@
 // The native half of Cru's picture pairs (docs/build/redesign-8-3.md 11.2,
-// rows 1 to 10: floating, then docked): the client signed in to the shots front (test/tools/
+// rows 1 to 16: floating, docked, her live screen, a message, the mark, the
+// spotlight, over a dialog and the lock, the server gone): the client signed in to the shots front (test/tools/
 // shots-server.mjs), each state brought about in the scene of the web's half
 // (test/tools/shots-states-3.mjs), the field held at the web's FIELD levels
 // (the driver's cru-freeze, as the web's test page freezes its frame), a
@@ -53,6 +54,7 @@ const mouse = (kind, x, y) => d.send({ cmd: 'mouse', kind, x, y });
 const scene = (name) => fetch(`${FRONT}/__shots`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ scene: name }) });
 const cru = (s) => s.areas?.desktop?.cru || {};
 const U = (s) => cru(s).ui || {};
+const scr = (s) => s.areas?.desktop?.cruScreen || {};
 let missed = 0;
 async function until(what, test, ms = 15000) {
   const end = Date.now() + ms;
@@ -141,6 +143,74 @@ const STATES = [
   // 8, 9; 10 is the second of them at 1200 wide (she floats there)
   ['cru-docked', async () => { await open('cru-talk', DOCKED); await act('cru-state', 'listen'); await until('docked, two days of talk', (s) => U(s).form === 'dock' && U(s).bubbles >= 7, 8000); await sleep(1500); await freeze('quiet'); }],
   ['cru-docked-drawer', async () => { await open('cru-talk', DOCKED, true); await act('cru-state', 'listen'); await until('the talk', (s) => U(s).bubbles >= 7 || U(s).field !== undefined, 8000); await sleep(1500); await freeze('quiet'); }, ['-1024', '-1200'], () => act('drawer', 'false')],
+  // 11: her live screen, floating, docked, in Full view
+  ['cru-screen', async () => { await open('cru-screen'); await until('her screen', (s) => scr(s).screen?.title === C.SCREEN.title, 8000); await act('cru-state', 'listen'); await word('Listening'); await sleep(800); await freeze('quiet'); }],
+  ['cru-screen-docked', async () => { await open('cru-screen', DOCKED); await until('her screen, docked', (s) => scr(s).screen?.title === C.SCREEN.title && U(s).form === 'dock', 8000); await act('cru-state', 'listen'); await word('Listening'); await sleep(800); await freeze('quiet'); }],
+  ['cru-screen-full', async () => { await open('cru-screen-full'); await until('her screen, Full view', (s) => scr(s).full, 8000); await act('cru-state', 'listen'); await word('Listening'); await sleep(800); await freeze('quiet'); }],
+  // 12: a message while she is closed: she opens for it and says it
+  ['cru-message', async () => {
+    if (cru(await state()).open) { await act('cru'); await until('Cru closed', (s) => !cru(s).open, 5000); }
+    await act('cru-reset'); await mouse('move', 1300, 860); await act('cru-freeze', '');
+    writeFileSync(join(configDir, 'cru.json'), JSON.stringify({ keyboard: false, voiceOff: false, chatView: false }));
+    await scene('cru'); await sleep(300);
+    // (No pointer since: the web's page is a fresh one, where a focus given is shown. A key that does nothing here.)
+    await key('End');
+    await act('cru-report', JSON.stringify({ speak: C.NEWS, show: '- Monday 4 January\n- Saturday 9 January' }));
+    await until('opened by it, saying it', (s) => cru(s).open && cru(s).reply === C.NEWS, 8000);
+    await word('Speaking'); await freeze('speak');
+  }],
+  // 13: the mark with unread messages (she is closed), and rested on (she opens, listening)
+  ['cru-mark-unread', async () => {
+    if (cru(await state()).open) { await act('cru'); await until('Cru closed', (s) => !cru(s).open, 5000); }
+    await act('cru-reset'); await mouse('move', 1300, 860);
+    await scene('cru-unread'); await sleep(300); await act('cru-unread');
+    // (The count is not in the driver's state: its answer is given a moment.)
+    await sleep(1500);
+  }, false, async () => { await scene('cru'); await act('cru-unread'); }],
+  ['cru-mark-hover', async () => {
+    if (cru(await state()).open) { await act('cru'); await until('Cru closed', (s) => !cru(s).open, 5000); }
+    await act('cru-reset'); await act('cru-freeze', '');
+    writeFileSync(join(configDir, 'cru.json'), JSON.stringify({ keyboard: false, voiceOff: false, chatView: false }));
+    await scene('cru'); await sleep(300);
+    await mouse('move', 26, 21); await act('cru-hover');
+    await until('open by the hover', (s) => cru(s).open && U(s).w > 0, 8000); await act('cru-state', 'listen'); await word('Listening'); await freeze('quiet');
+  }, false, () => mouse('move', 1300, 860)],
+  // 14: the spotlight on a tab, with her note
+  ['cru-spotlight', async () => { await open('cru'); await act('cru-state', 'listen'); await word('Listening'); await freeze('quiet'); await act('cru-ui-go', JSON.stringify({ id: 'shot', highlight: 'Schedule', note: 'The boats that sail by themselves are in here.' }));
+    const s = await until('the highlight answered', (s) => cru(s).lastAck?.id === 'shot', 6000); if (!s?.areas.desktop.cru.lastAck.found) console.log('(the highlight:', JSON.stringify(s && cru(s).lastAck), ')'); await sleep(900); }],
+  // 15: over a dialog left open
+  ['cru-over-dialog', async () => {
+    if (cru(await state()).open) { await act('cru'); await until('Cru closed', (s) => !cru(s).open, 5000); }
+    await act('test-ask', JSON.stringify({ title: 'Close this chat?', message: 'The Claude session stops. The conversation stays in the list of sessions.', ok: 'Close the chat', danger: true }));
+    await until('the dialog', (s) => s.dialog?.title === 'Close this chat?', 5000);
+    await open('cru'); await key('End'); await act('cru-state', 'listen'); await word('Listening'); await freeze('quiet');
+  }, false, async () => { await act('cru'); await key('Escape'); await until('the dialog gone', (s) => !s.dialog, 4000); }],
+  // 16: the server gone (then back)
+  ['cru-server-gone', async () => { await open('cru'); await act('cru-state', 'listen'); await word('Listening'); await freeze('quiet'); await scene('down'); await until('the connection lost', (s) => !s.online, 30000);
+    // (Her voice link closed, as the web's picture closes it: the state stands in for a link the picture never opened.)
+    await act('cru-state', 'offline'); await word('Offline'); await sleep(1500); }, false, async () => { await scene('base'); await until('back online', (s) => s.online, 40000); await sleep(1000); }],
+  // 15: over the lock (last: the lock stays on)
+  ['cru-over-lock', async () => {
+    if (cru(await state()).open) { await act('cru'); await until('Cru closed', (s) => !cru(s).open, 5000); }
+    await act('cru-reset'); await act('cru-freeze', '');
+    writeFileSync(join(configDir, 'cru.json'), JSON.stringify({ keyboard: false, voiceOff: false, chatView: false }));
+    // (The stub server under the front locks, as kid-shots.mjs does, with a PIN set as Settings sets one;
+    // then the scene answers as the web's.)
+    await scene('base'); await sleep(300);
+    await ui('tab', 'settings'); await ui('ops:settings-open', 'pin');
+    const pg = await until('the PIN page', (s) => s.areas?.ops?.settings?.pages?.pin, 6000);
+    if (pg && !pg.areas.ops.settings.pages.pin.set) {
+      await ui('ops:settings-do', 'pin'); await sleep(400);
+      await ui('ops:settings-do', 'form', 'pin', '2468'); await ui('ops:settings-do', 'form', 'ok');
+      await until('a PIN', (s) => s.areas.ops.settings.pages.pin.set, 6000);
+    }
+    await ui('tab', 'workbench'); await sleep(1500);
+    await act('tray-pick', 'lock-full');
+    await until('the full lock', (s) => s.areas?.desktop?.lock?.on, 10000);
+    await scene('cru-locked'); await sleep(300);
+    await act('cru'); await until('Cru open over it', (s) => cru(s).open && U(s).w > 0, 8000);
+    await act('cru-state', 'listen'); await act('cru-hear', 'when does the last boat leave for Pearl'); await word('Listening'); await freeze('voice');
+  }, false, async () => { await act('cru'); await scene('base'); await act('lock-pin', '2468'); await until('unlocked', (s) => !s.areas?.desktop?.lock?.on, 8000); }],
 ];
 
 async function signIn() {

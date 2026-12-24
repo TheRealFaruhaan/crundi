@@ -242,7 +242,7 @@ Web: CV (`markup`, `render`, `moving`, `drawField`, `layoutCells`, `drawRings`, 
 ### 6.1 Forms and room
 
 - Which form, and the widths, come from the ported module (`cruForm`). What the shell hands it: window width, whether the drawer is open and how wide, the workbench's least width, locked, kid.
-- **Docked** is a column between workbench and drawer. If the drawer sits at the left (`d.left`), Cru stays at the right of the workbench. If there is no room for both she floats, and goes back when there is; his choice is stored, not the form of the moment. `DRAWER_RESERVE` stays 420; the drawer's own least becomes the web's 480 with Cru beside it.
+- **Docked** is a column at the window's right edge, as on the web: right of the drawer when the drawer is open at the right, right of the workbench when the drawer sits at the left (`d.left`) or is closed. If there is no room for both she floats, and goes back when there is; his choice is stored, not the form of the moment. `DRAWER_RESERVE` stays 420; the drawer's own least becomes the web's 480 with Cru beside it.
 - **Stored in the client's local settings**: form, width, chat view or voice, keyboard or mic. Names as the web's keys.
 - **Floating**: from the left mark, over dialogs and the PC lock. Opened by hovering the mark for 350 ms, by a click, the key, Hey Cru or a message. A hover that leaves for 700 ms closes her, unless anything in her was pressed. **Docked never opens or closes by a hover.**
 - **Screen**: floating grows to 580 × 760; docked it takes the field's place, the words under it; Full view as today. `screenCloseSeconds` counts from her last word about it, one timer, only while a screen is there. `cru_frame` keeps its page while she is closed for as long as today.

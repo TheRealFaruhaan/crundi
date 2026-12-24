@@ -4,7 +4,7 @@
 //! (ok green, warn yellow, bad red, info sky, muted). Every size and colour
 //! a token; `kid` takes the kid screen's colours.
 
-use crundi_theme::{IconName, T};
+use crundi_theme::T;
 use gpui::{prelude::FluentBuilder as _, *};
 use serde_json::Value;
 use std::{collections::HashMap, sync::Arc};
@@ -49,11 +49,13 @@ fn text_em(t: &str, bold: bool) -> f32 {
 
 pub fn blocks(list: &[Value], kid: bool) -> Div {
     let (fg, sub) = if kid { (T::kid_text(), T::kid_text()) } else { (T::text(), T::text_secondary()) };
-    let mut d = div().flex().flex_col().gap(T::SP_8).text_color(fg);
+    // (.crv-scr-b and .crv-card: 10 between blocks.)
+    let mut d = div().flex().flex_col().gap(if kid { T::SP_8 } else { T::SP_10 }).text_color(fg);
     for (n, b) in list.iter().enumerate() {
         let el: Option<AnyElement> = match s(b, "type").as_str() {
-            "heading" => Some(div().text_size(if kid { T::KID_HEADING } else { T::TEXT_16 }).font_weight(T::W_BOLD).child(s(b, "text")).into_any_element()),
-            "text" => Some(div().text_size(if kid { T::KID_TEXT } else { T::TEXT_13 }).text_color(sub).child(s(b, "text")).into_any_element()),
+            // (.crv-b-h 15/500; .crv-b-t in the box's own colour.)
+            "heading" => Some(div().text_size(if kid { T::KID_HEADING } else { T::TEXT_15 }).font_weight(if kid { T::W_BOLD } else { T::W_500 }).child(s(b, "text")).into_any_element()),
+            "text" => Some(div().text_size(if kid { T::KID_TEXT } else { T::TEXT_13 }).child(s(b, "text")).into_any_element()),
             "list" => {
                 let ordered = b.get("ordered").and_then(|x| x.as_bool()).unwrap_or(false);
                 let mut l = div().flex().flex_col().gap(T::SP_4).pl(T::SP_8);
@@ -66,12 +68,14 @@ pub fn blocks(list: &[Value], kid: bool) -> Div {
                 Some(l.into_any_element())
             }
             "checklist" => {
-                let mut l = div().flex().flex_col().gap(T::SP_4);
+                // (.crv-b-c: 3 above, below and between the rows; a 13 box with a t3 edge, radius 4, 3 down, filled ok when done; done words t2, struck.)
+                let mut l = div().flex().flex_col().gap(T::CRU_CHECK_GAP).py(T::CRU_CHECK_GAP);
                 for it in b.get("items").and_then(|x| x.as_array()).cloned().unwrap_or_default() {
                     let done = it.get("done").and_then(|x| x.as_bool()).unwrap_or(false);
-                    l = l.child(div().flex().items_center().gap(T::SP_8).text_size(T::TEXT_13)
-                        .child(div().text_size(T::ICON_MD).text_color(if done { T::green() } else { T::text_muted() }).child(if done { IconName::SquareCheck } else { IconName::Square }))
-                        .child(div().flex_1().when(done, |d| d.line_through().text_color(T::text_muted())).child(s(&it, "text"))));
+                    l = l.child(div().flex().items_start().gap(T::SP_8).text_size(T::TEXT_13)
+                        .child(div().flex_none().size(T::CRU_CHECK).mt(T::CRU_CHECK_GAP).rounded(T::CRU_CHECK_R).border_1()
+                            .map(|d| if done { d.bg(T::ok()).border_color(T::ok()) } else { d.border_color(T::t3()) }))
+                        .child(div().flex_1().when(done, |d| d.line_through().text_color(sub)).child(s(&it, "text"))));
                 }
                 Some(l.into_any_element())
             }
@@ -104,7 +108,7 @@ pub fn blocks(list: &[Value], kid: bool) -> Div {
                 let v = b.get("value").and_then(|x| x.as_f64()).unwrap_or(0.0).clamp(0.0, 100.0);
                 Some(div().flex().flex_col().gap(T::SP_4)
                     .child(div().text_size(T::TEXT_12).text_color(sub).child(format!("{} {}%", s(b, "label"), v.round())))
-                    .child(div().h(T::SP_6).rounded(T::R_PILL).bg(T::bg_tertiary()).child(div().h_full().rounded(T::R_PILL).bg(T::accent()).w(relative(v as f32 / 100.0))))
+                    .child(div().h(T::SP_6).rounded(T::R_PILL).bg(T::bg3()).child(div().h_full().rounded(T::R_PILL).bg(if kid { T::accent() } else { T::t2() }).w(relative(v as f32 / 100.0))))
                     .into_any_element())
             }
             "image" => {

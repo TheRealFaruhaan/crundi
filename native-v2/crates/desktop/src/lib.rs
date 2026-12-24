@@ -737,6 +737,8 @@ fn test_ui(name: &str, args: &[String]) -> Option<Value> {
         "cru-unattach" => { cru::unattach(a(0).parse().unwrap_or(0)); ok() }
         "cru-ui-go" => { if let Ok(mut v) = serde_json::from_str::<Value>(&a(0)) { v["page"] = json!(cru::page_id()); cru::ui_go(&v); } ok() }
         "cru-history" => { cru::history(None); ok() }
+        // Her unread count read again (as at a connect).
+        "cru-unread" => { cru::load_unread(); ok() }
         // A paste of copied files into Cru's typing box; the conversation as the history gives it.
         "cru-paste" => { let took = cru_ui::test_paste(args.iter().map(std::path::PathBuf::from).collect()); Some(json!({ "ok": took })) }
         "cru-turns" => { cru::test_turns(&a(0)); ok() }
@@ -795,7 +797,14 @@ fn test_ui(name: &str, args: &[String]) -> Option<Value> {
         "cru-frame-message" => { if let Ok(v) = serde_json::from_str::<Value>(&a(0)) { cru_screen::message(&v); } ok() }
         // A confirm left open (as a dialog over the window would be), for the kid screen and the
         // lock to close (F212).
-        "test-ask" => { ctx::on_app(|win, cx| w::ask_confirm(win, cx, w::Ask { title: "Left open".into(), message: "A dialog".into(), ..Default::default() }, |_, _, _| {})); ok() }
+        // A confirm left open: "Left open", or the one given ({"title","message","ok","danger"}, a picture's).
+        "test-ask" => {
+            let v: Value = serde_json::from_str(&a(0)).unwrap_or_default();
+            let s = |k: &str, d: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or(d).to_string();
+            let ask = w::Ask { title: s("title", "Left open").into(), message: s("message", "A dialog").into(), ok: s("ok", "").into(), danger: v["danger"] == json!(true), ..Default::default() };
+            ctx::on_app(move |win, cx| w::ask_confirm(win, cx, ask, |_, _, _| {}));
+            ok()
+        }
         "kid-start" => { cru_kid::start(&Some(a(0)).filter(|x| !x.is_empty()).unwrap_or_else(|| "tray".into())); ok() }
         "kid-device" => { cru_kid::test_mark(a(0) != "false"); ok() }
         "kid-state" => { if let Ok(v) = serde_json::from_str::<Value>(&a(0)) { cru_kid::state(&v); } ok() }
