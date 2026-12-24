@@ -77,7 +77,9 @@ await snap('chat-head-wide');
   const want = { size: w < 591, controls: w < 591, kind: w < 531, word: w < 496, secrets: w < 439 };
   t.check(`a chat ${Math.round(w)} wide folds as the web`, Object.entries(want).every(([k, v]) => hp.folds[k] === v), { w, folds: hp.folds });
   const tail = ['split-right', 'split-down', 'move-left', 'move-right', 'rename'];
-  t.check('…its "…" ends with the web\'s rows in order: Split right, Split down, Move left, Move right, Rename', JSON.stringify(ids.slice(-5)) === JSON.stringify(tail) && (!want.controls || (ids.includes('pin') && ids.includes('full'))), ids);
+  // (As the web's: the chat's session row may head it, and its own rows, Let Claude name it to Put away, follow Rename.)
+  const at = ids.indexOf('split-right'), after = ids.slice(at + tail.length);
+  t.check('…its "…" has the web\'s rows in order: Split right, Split down, Move left, Move right, Rename, then only the chat\'s own', at >= 0 && JSON.stringify(ids.slice(at, at + tail.length)) === JSON.stringify(tail) && after.every((i) => i.startsWith('own:')) && ids.slice(0, at).every((i) => !i.startsWith('own:')) && (!want.controls || (ids.includes('pin') && ids.includes('full'))), ids);
 }
 
 // Rename: a click on the title, type, Enter.
