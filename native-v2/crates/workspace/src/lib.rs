@@ -269,7 +269,7 @@ pub fn init(cx: &mut App) {
             git::project_switched(&k.git, cx);
             if let Some(f) = files::view(cx) { f.update(cx, |f, cx| f.switched(&k.files, cx)); }
             if let Some(m) = media::view(cx) { m.update(cx, |m, cx| m.switched(&k.media, cx)); }
-            terms::clear(cx);
+            // The project left keeps its terminals while it is kept (P2d).
             terms::sync(stores, cx);
         })
         .on_signed_in(|_, cx| { caps::forget(); if let Some(l) = wins::layer(cx) { l.update(cx, |l, cx| l.signed_in(cx)); } })
@@ -322,6 +322,8 @@ impl Global for Kept {}
 
 fn kept(cx: &mut App) -> Kept {
     if let Some(k) = cx.try_global::<Kept>() { return k.clone(); }
+    // A kept project let go: its terminals go with it.
+    crundi_shell::keep::on_release(cx, |p, cx| terms::release(p, cx));
     let k = Kept { git: crundi_shell::keep::Kept::new(cx), files: crundi_shell::keep::Kept::new(cx), media: crundi_shell::keep::Kept::new(cx), left: crundi_shell::project(cx) };
     cx.set_global(k.clone());
     k

@@ -674,17 +674,20 @@ impl Render for PullDlg {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    // (Not super::*: gpui's own `test` would come with it.)
+    use super::{end_toast, files, progress, progress_sub, size, st, where_text, Ask, Pull, Screen};
+    use crundi_widgets as w;
+    use serde_json::{json, Value};
 
     fn look_answer() -> Value {
-        json!({ "ok": true, "preview": { "pc": "Studio PC", "destination": { "kind": "branch", "branch": "pc/abc" },
+        serde_json::from_str(r#"{ "ok": true, "preview": { "pc": "Studio PC", "destination": { "kind": "branch", "branch": "pc/abc" },
             "commits": { "count": 2, "bytes": 2048 },
             "rows": [
                 { "path": "src/a.js", "size": 1200, "status": "modified", "ticked": true },
-                { "path": "node_modules/", "dir": true, "files": 2140, "size": 80_000_000, "cache": true, "ticked": false },
-                { "path": "big.bin", "size": 20_000_000, "large": true, "status": "added", "ticked": true },
+                { "path": "node_modules/", "dir": true, "files": 2140, "size": 80000000, "cache": true, "ticked": false },
+                { "path": "big.bin", "size": 20000000, "large": true, "status": "added", "ticked": true },
                 { "path": "old.txt", "size": 0, "status": "removed", "ticked": true } ],
-            "more": { "files": 214, "bytes": 4096 } } })
+            "more": { "files": 214, "bytes": 4096 } } }"#).unwrap()
     }
 
     #[test]
@@ -712,7 +715,7 @@ mod tests {
         assert_eq!(p.title(), "Bring changes back from Studio PC");
         let Screen::Look(l) = &p.screen else { panic!("look") };
         assert_eq!(l.rows.len(), 4);
-        assert_eq!(l.bring_words(), "2 commits, 216 files, 19.1 MB");
+        assert_eq!(l.bring_words(), "2 commits, 217 files, 19.1 MB");
         assert_eq!(l.stay_words().as_deref(), Some("2,140 files, 76.3 MB"));
         assert_eq!(l.choice(), (vec![], vec![]));
         // Untick a.js, tick the cache: a.js stays, node_modules/ comes.

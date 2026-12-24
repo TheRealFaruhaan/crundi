@@ -492,6 +492,8 @@ fn save_prompts(cx: &mut App) {
 fn set_newline(cx: &mut App, i: i32) {
     local::update(|l| l.newline = if i == 1 { "ctrl".into() } else { "shift".into() });
     upd(cx, |s| s.newline_key = i);
+    // The terminals' feet follow at once (their hint, their Enter).
+    crundi_workspace::terms::newline_changed(cx);
 }
 
 fn autopark_commit(cx: &mut App, text: &str) {

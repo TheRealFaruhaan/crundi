@@ -430,7 +430,7 @@ mod tests {
 
     #[test]
     fn runs_on_with_none_one_and_gone() {
-        use super::*;
+        use super::{kept_place, place_hint, places_of, Place};
         // None: an older server answers without places; a refusal; nothing.
         assert!(places_of(&serde_json::json!({ "ok": true })).is_empty());
         assert!(places_of(&serde_json::json!({ "ok": false, "error": "Only the owner" })).is_empty());

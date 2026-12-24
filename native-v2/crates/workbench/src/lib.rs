@@ -434,6 +434,10 @@ impl Workbench {
     /// Every panel of the layout (those held elsewhere too).
     pub fn keys(&mut self) -> Vec<String> { self.mosaic_ro().keys() }
 
+    /// The panels of another project's layout as it stands (a kept project's,
+    /// P2d); none for one not laid out here.
+    pub fn keys_in(&self, project: &str) -> Vec<String> { self.layouts.get(project).map(|m| m.keys()).unwrap_or_default() }
+
     /// The panels laid out here.
     pub fn keys_here(&mut self) -> Vec<String> { let out = self.out.clone(); self.mosaic_ro().keys_here(&out) }
 
