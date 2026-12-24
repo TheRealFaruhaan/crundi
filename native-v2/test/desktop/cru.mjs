@@ -628,5 +628,7 @@ export async function run(T, t) {
     await T.until('…and resting on the mark opens her again', (p) => C(p).open, 4000);
     await T.act('cru');
     await T.until('closed', (p) => !C(p).open, 4000);
+    // An idle client holds no audio output (voiceio::speaker opens it around a sound only).
+    await T.until('…a few seconds on, no audio output is held open', (p) => C(p).speakersOpen === 0, 5000);
   }
 }
