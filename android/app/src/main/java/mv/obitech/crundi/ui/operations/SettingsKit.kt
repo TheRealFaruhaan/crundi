@@ -338,12 +338,12 @@ fun SettingsTextRow(
     else DsSmallField(value, onChange, Modifier.fillMaxWidth(), placeholder = placeholder, mono = value.isNotEmpty() || ' ' !in placeholder, height = dsFieldHeight(), keyboard = PlainKeys)
 }
 
-/** A setting that is a number, with its unit in the field, at its end. [decimal]: money. */
+/** A setting that is a number, with its unit in the field, at its end. [decimal]: money. [placeholder]: what empty means ("No limit"). */
 @Composable
-fun SettingsNumberRow(label: String, value: String, onChange: (String) -> Unit, unit: String, desc: String? = null, error: String? = null, enabled: Boolean = true, decimal: Boolean = false, onFocus: (Boolean) -> Unit = {}, onDone: (() -> Unit)? = null) =
+fun SettingsNumberRow(label: String, value: String, onChange: (String) -> Unit, unit: String, desc: String? = null, error: String? = null, enabled: Boolean = true, decimal: Boolean = false, placeholder: String = "", onFocus: (Boolean) -> Unit = {}, onDone: (() -> Unit)? = null) =
     DsSettingRow(label, desc = desc, error = error, enabled = enabled) {
         DsSmallField(
-            value, { t -> onChange(t.filter { it.isDigit() || (decimal && it == '.') }.take(8)) }, Modifier.fillMaxWidth(), mono = true, height = dsFieldHeight(),
+            value, { t -> onChange(t.filter { it.isDigit() || (decimal && it == '.') }.take(8)) }, Modifier.fillMaxWidth(), placeholder = placeholder, mono = value.isNotEmpty() || ' ' !in placeholder, height = dsFieldHeight(),
             keyboard = KeyboardOptions(keyboardType = if (decimal) KeyboardType.Decimal else KeyboardType.Number, imeAction = if (onDone != null) ImeAction.Done else ImeAction.Default),
             actions = KeyboardActions(onDone = onDone?.let { d -> { d() } }), onFocus = onFocus,
             trailing = if (unit.isEmpty()) null else { { DsFieldNote(unit) } },

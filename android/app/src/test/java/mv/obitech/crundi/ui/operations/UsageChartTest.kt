@@ -236,4 +236,10 @@ class UsageChartTest {
         assertEquals("14:05", usageReadoutWhen(t, 24 * hour, z))
         assertEquals("23 Dec, 14:05", usageReadoutWhen(t, 7 * 24 * hour, z))
     }
+
+    @Test fun spendWithoutALimitSaysSo() {
+        assertEquals("\$3.50 of \$50.00", spendOf(3.5, 50.0))
+        assertEquals("\$3.50, no limit", spendOf(3.5, 100_000.0))
+        assertEquals("\$0.00 of \$0.00", spendOf(0.0, 0.0))
+    }
 }
