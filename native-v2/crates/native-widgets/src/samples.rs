@@ -171,8 +171,10 @@ impl Host for Memory {
     fn play(&self, p: Play, cx: &mut App) -> Rc<dyn Player> {
         self.played.borrow_mut().push(p.track);
         hush(&self.playing, cx);
+        // As the client's host: a browser's recording has no decoder.
+        let cannot = matches!(self.played.borrow().last(), Some(Track::File(r)) if r.ends_with(".webm")).then(|| "This PC cannot play this file".to_string());
         let tone = Rc::new_cyclic(|me| Tone { me: me.clone(), clock: cx.background_executor().clone(), at: Cell::new(0.), since: Cell::new(None), looped: p.looped, told: p.told, ends: RefCell::default(), slot: self.playing.clone() });
-        if let Some(e) = self.failing("sound") { (tone.told)(Played::Failed(e), cx); return tone; }
+        if let Some(e) = self.failing("sound").or(cannot) { (tone.told)(Played::Failed(e), cx); return tone; }
         (tone.told)(Played::Length(TONE), cx);
         tone.play(cx);
         tone

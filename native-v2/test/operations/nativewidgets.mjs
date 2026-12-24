@@ -201,7 +201,10 @@ const row = async () => { const b = await T.ui('find', 'Play'); return b; };
 await T.ui('gallery', 'native:mics');
 await sleep(600);
 await T.snap(AREA, 'mic-states-native');
-await press('Play');
+// The browser's recording is two fields below the PC's own.
+const web = await T.ui('find', 'Play');
+if (check('the recordings have a play button', web?.ok, web)) await T.mouse('click', web.x + web.w / 2, web.y + web.h / 2 + 210);
+await sleep(400);
 check('a recording this PC cannot play offers Download', (await T.ui('find', 'Download'))?.ok);
 await T.snap(AREA, 'mic-cannot-play-native');
 {

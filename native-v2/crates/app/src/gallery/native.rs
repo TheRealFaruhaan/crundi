@@ -110,7 +110,7 @@ fn host_of(name: &str, file: &Value, own: bool) -> Rc<Memory> {
     let host = Memory::sample(name, file);
     if own {
         host.keeps_failing.set(true);
-        host.fail_on(match name { "form-states" => "download", "sounds" | "mics" => "sound", "files" => "upload", _ => "run" }, if name == "sounds" { "" } else if name == "mics" { "This PC cannot play this file" } else { "the server cannot be reached" });
+        host.fail_on(match name { "form-states" => "download", "sounds" => "sound", "files" => "upload", _ => "run" }, if name == "sounds" { "" } else { "the server cannot be reached" });
         if name == "files-going" { host.stuck.set(Some(0.4)); }
         if name.starts_with("files") { host.keep("files/1-sunset.png", "image/png", include_bytes!("../../assets/icon-256.png").to_vec()); }
         host.delay.set(1000);

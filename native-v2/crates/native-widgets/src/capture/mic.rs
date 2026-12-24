@@ -320,6 +320,8 @@ impl Leaf {
         let now = match mic.now { Now::Still => "still", Now::Opening => "opening", Now::On { .. } | Now::Held => "on", Now::Making => "making" };
         (now, mic.why.as_ref().map(|w| w.to_string()), mic.clips.iter().find(|c| c.1.on).map(|c| c.0.clone()))
     }
+    /// Seconds of the one that is on.
+    fn mic_heard(&self) -> Option<f64> { match &self.field.as_ref().unwrap().cap.as_ref().unwrap().mic.now { Now::On { take, .. } => Some(take.seconds()), _ => None } }
 }
 
 #[cfg(test)]
@@ -355,10 +357,16 @@ mod tests {
     fn press_record(n: &Entity<Native>, cx: &mut VisualTestContext) { click_part(n, "1", 30., 18. + 4. + 16., cx); }
     fn press_done(n: &Entity<Native>, cx: &mut VisualTestContext) { let b = at(n, "1", cx); click(f32::from(b.right()) - 15., f32::from(b.top()) + 42., cx); }
     fn press_cancel(n: &Entity<Native>, cx: &mut VisualTestContext) { let b = at(n, "1", cx); click(f32::from(b.right()) - 80., f32::from(b.top()) + 42., cx); }
-    /// The file goes by in its own time, not the test's.
-    fn hear(ms: u64, cx: &mut VisualTestContext) {
+    /// The file goes by in its own time, not the test's: until that much was
+    /// heard (a busy PC gives it slower), or it records no more.
+    fn hear(ms: u64, n: &Entity<Native>, cx: &mut VisualTestContext) {
         let t = Instant::now();
-        while t.elapsed() < Duration::from_millis(ms) { std::thread::sleep(Duration::from_millis(20)); wait(100, cx); }
+        while t.elapsed() < Duration::from_secs(20) {
+            std::thread::sleep(Duration::from_millis(20));
+            wait(100, cx);
+            if n.update(cx, |n, cx| n.leaf("1").unwrap().read(cx).mic_heard()).is_none_or(|s| s * 1000. >= ms as f64) { return; }
+        }
+        panic!("{ms} ms were not heard in 20 s");
     }
 
     #[gpui::test]
@@ -373,7 +381,7 @@ mod tests {
         assert_eq!(drawn(cx, |cx| wait(3000, cx)), [], "it only waits");
         press_record(&n, cx);
         assert_eq!((says(&n, cx).0, high(&n, cx)), ("on", 18. + 4. + 40.));
-        let parts = drawn(cx, |cx| hear(1300, cx));
+        let parts = drawn(cx, |cx| hear(1300, &n, cx));
         assert!(parts.iter().all(|p| p.0 == "nw:mic"), "{parts:?}");
         press_done(&n, cx);
         assert_eq!(says(&n, cx).0, "still");
@@ -399,7 +407,7 @@ mod tests {
         // Again: what plays is silent, the new one takes its place.
         press_record(&n, cx);
         assert_eq!((says(&n, cx).0, says(&n, cx).2), ("on", None));
-        hear(150, cx);
+        hear(150, &n, cx);
         press_done(&n, cx);
         wait(400, cx);
         assert_eq!((&host.stored("memo").unwrap()["ref"], &host.stored("memo").unwrap()["seconds"]), (&json!("files/2-recording.wav"), &json!(0)));
@@ -416,7 +424,7 @@ mod tests {
         let host = one(1);
         let (n, cx) = mount(&host, 360., cx);
         press_record(&n, cx);
-        hear(1500, cx);
+        hear(1500, &n, cx);
         assert_eq!(says(&n, cx).0, "still");
         wait(400, cx);
         assert_eq!(host.stored("memo").unwrap()["seconds"], json!(1));
@@ -432,7 +440,7 @@ mod tests {
         let host = one(60);
         let (n, cx) = mount(&host, 360., cx);
         press_record(&n, cx);
-        hear(100, cx);
+        hear(100, &n, cx);
         press_cancel(&n, cx);
         assert_eq!(says(&n, cx), ("still", None, None));
         press_record(&n, cx);
@@ -461,7 +469,7 @@ mod tests {
         let _f = File::new("then", 1);
         press_record(&n, cx);
         assert_eq!(says(&n, cx), ("on", None, None), "another press tries again");
-        hear(150, cx);
+        hear(150, &n, cx);
         press_done(&n, cx);
         wait(400, cx);
         let row = high(&n, cx);
