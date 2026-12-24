@@ -14,9 +14,11 @@
 //!   on `bad` at 8% in `bad`. Over 400 lines, "Show all 1,204 lines".
 //! - `day_label` (`.cc-day`): mono 11/500 `t3`, centred, 12 above and under.
 //! - `upload_row` (`.cc-up`): 24 high, 12 in: the name 12 `t2`, the bar (4
-//!   high, at least 40, `bg3`, its fill `t2`) and the share mono 12 `t3`.
+//!   high, at least 40, `bg3`, its fill `t2`; twice the name's share of the
+//!   room) and the share mono 12 `t3`, "saving" once it is all sent.
 //! - `sched_row` (`.cc-srow`): 32 high, a dashed `line_2` edge, radius 8, 12
-//!   in at the start and 4 at the end: the clock 13 `t3`, when 12 `t2`, the
+//!   in at the start and 4 at the end: the clock 13 `t3`, when 12 `t2` (its
+//!   times mono, `when_mono`), the
 //!   message 12.5 `t2` cut at its end, then Edit and Cancel (24 row icon
 //!   buttons). `sched_more` ("2 more"): 12 `t2`, 24 high, under the rows.
 
@@ -140,11 +142,14 @@ pub fn day_label(text: impl Into<SharedString>) -> Div {
 pub fn upload_row(id: impl Into<ElementId>, name: impl Into<SharedString>, share: f32) -> Stateful<Div> {
     let s = if share.is_finite() { share.clamp(0., 1.) } else { 0. };
     let name: SharedString = name.into();
-    let pct = format!("{}%", (s * 100.).round() as i32);
+    // All of it sent, the server is saving it (the web's `p >= 1 ? 'saving'`).
+    let pct = if s >= 1. { "saving".to_string() } else { format!("{}%", (s * 100.).round() as i32) };
     div().id(id).flex().items_center().gap(T::S_2).min_w_0().h(T::UP_ROW_H).px(T::S_3)
         .role(Role::ProgressIndicator).aria_label(format!("{name}, {pct}"))
-        .child(div().flex_shrink_1().min_w_0().truncate().text_size(T::TX_META).text_color(T::t2()).child(name))
-        .child(div().relative().flex_grow_1().flex_basis(px(0.)).flex_shrink_1().min_w(T::UP_BAR_MIN).h(T::CTX_BAR_H).rounded(T::CTX_BAR_H / 2.).bg(T::bg3()).overflow_hidden()
+        // The name `flex: 1 1 auto`, the bar `2 1 0` (chat-composer.css): what
+        // is left past the name's words goes a third to it, two to the bar.
+        .child(div().flex_auto().min_w_0().truncate().text_size(T::TX_META).text_color(T::t2()).child(name))
+        .child(div().relative().flex_basis(px(0.)).flex_shrink_1().map(|mut d| { d.style().flex_grow = Some(2.); d }).min_w(T::UP_BAR_MIN).h(T::CTX_BAR_H).rounded(T::CTX_BAR_H / 2.).bg(T::bg3()).overflow_hidden()
             .child(div().absolute().top_0().bottom_0().left_0().w(relative(s)).rounded(T::CTX_BAR_H / 2.).bg(T::t2())))
         .child(div().flex_none().min_w(T::MONO_4CH).flex().justify_end().font_family(T::MONO_DS).text_size(T::TX_META).line_height(relative(1.)).text_color(T::t3()).child(pct))
 }
@@ -172,11 +177,23 @@ impl RenderOnce for SchedRow {
             .border_1().border_dashed().border_color(T::line_2()).rounded(T::R_CTL).text_color(T::t2())
             .aria_label(format!("Scheduled {when}: {text}"))
             .child(div().flex().flex_none().text_color(T::t3()).child(ico(Ico::Clock, T::IC_ROW)))
-            .child(div().flex_none().whitespace_nowrap().text_size(T::TX_META).child(when))
+            .child(when_mono(&when).text_size(T::TX_META))
             .child(div().flex_1().min_w_0().truncate().text_size(T::TX_DESC).child(text))
             .child(tool("edit", IconName::Pencil, "Edit", edit))
             .child(tool("cancel", IconName::X, "Cancel", cancel))
     }
+}
+
+/// When a scheduled message goes, "tomorrow 09:00": its times mono (the
+/// web's `whenHtml`), the words in the UI face, on one line.
+pub fn when_mono(when: &str) -> Div {
+    let mut d = div().flex().flex_none().items_baseline().whitespace_nowrap();
+    for (i, part) in when.split(' ').enumerate() {
+        let mono = part.len() >= 4 && part.contains(':') && part.chars().all(|c| c.is_ascii_digit() || c == ':');
+        if i > 0 { d = d.child(" "); }
+        d = d.child(if mono { div().font_family(T::MONO_DS).child(part.to_string()) } else { div().child(part.to_string()) });
+    }
+    d
 }
 
 /// "2 more" under the scheduled rows.

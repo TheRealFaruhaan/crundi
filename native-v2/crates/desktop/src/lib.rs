@@ -144,6 +144,8 @@ pub fn init(cx: &mut App) {
     wake::init();
     // Settings › Voice assistant › On this device: "Hey Cru" on this PC (F129).
     crundi_operations::register_settings_part(cx, "voice-device", wake::settings_part);
+    // Settings › Claude › New chats (the chat crate's rows, 9.8).
+    crundi_operations::register_settings_part(cx, "new-chats", crundi_chat::settings::part);
     // Settings › This PC as a worker (the PC client only).
     crundi_operations::register_settings_part(cx, "pc-worker", local::worker_part);
     tray::start(false);
