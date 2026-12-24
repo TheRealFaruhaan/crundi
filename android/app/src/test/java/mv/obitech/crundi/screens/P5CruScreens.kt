@@ -191,6 +191,8 @@ class P5CruScreens : ScreenshotTest() {
         assertEquals("Claude \$1.20 of \$20 · Deepgram \$12.50 of \$200", spendingRow(spend).text)
         assertEquals("Deepgram \$12.50 of \$200", spendingRow(spend.copy(brain = "claude-code")).text)
         assertEquals("Claude \$1.20 of \$12.50 · Deepgram \$12.50 of \$5", spendingRow(spend.copy(brain = "api", monthlyLimitUsd = 12.5, deepgramLimitUsd = 5.0)).text)
+        // The most the server takes is no limit.
+        assertEquals("Claude \$1.20, no limit · Deepgram \$12.50, no limit", spendingRow(spend.copy(monthlyLimitUsd = 100_000.0, deepgramLimitUsd = 100_000.0)).text)
     }
 
     @Test fun kid() {

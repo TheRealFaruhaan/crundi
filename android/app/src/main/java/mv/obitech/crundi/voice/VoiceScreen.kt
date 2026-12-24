@@ -401,7 +401,7 @@ private val HEADER_H = 48.dp
 /**
  * The menu's spending row (O5), as the web's spendLine: "Claude $1.20 of $20 · Deepgram $0.40 of $200". Claude's
  * part only with the API brain (no brain said counts as the API); Deepgram's limit $200 when none is set. What
- * was spent has two decimals ($12.50); a limit is whole when it is ($20), else two decimals. The words are
+ * was spent has two decimals ($12.50); a limit of none is ", no limit", else it is whole when it is ($20), else two decimals. The words are
  * Geist, the amounts Geist Mono with tabular figures (as spans).
  */
 fun spendingRow(sp: mv.obitech.crundi.api.VoiceSettings?): androidx.compose.ui.text.AnnotatedString {
@@ -413,6 +413,7 @@ fun spendingRow(sp: mv.obitech.crundi.api.VoiceSettings?): androidx.compose.ui.t
             if (length > 0) append(" · ")
             append("$name ")
             withStyle(mono) { append(money(used)) }
+            if (limit >= VoiceApi.NO_LIMIT_USD) { append(", no limit"); return }
             append(" of ")
             withStyle(mono) { append("$" + fmtUsd(limit)) }
         }

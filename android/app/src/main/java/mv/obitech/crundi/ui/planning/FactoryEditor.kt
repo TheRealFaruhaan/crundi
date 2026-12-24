@@ -143,6 +143,9 @@ enum class EditorTab(val label: String, val icon: String) { Add("Add", "plus"), 
 /** As the web's save status: Saved, Saving…, Unsaved, Changed elsewhere, Not saved. */
 enum class SaveState(val label: String) { Saved("Saved"), Saving("Saving…"), Dirty("Unsaved"), Conflict("Changed elsewhere"), Error("Not saved") }
 
+/** Why nothing can be added while a dry run is on. */
+internal const val DRY_ADD = "End the dry run first"
+
 /** What the side panel shows besides what is selected: the issues, this factory's runs, the Dry run. */
 enum class SideView { Inspect, Issues, Runs, DryRun }
 
@@ -233,6 +236,10 @@ class FactoryEditorState(
     val history = EditHistory()
     /** The Dry run: kept while its panel is closed, its tokens shown on the canvas while it is open. */
     val dry = DryRunState()
+    /** Why nothing can be added now: a dry run walks this flow until it is ended; null when it can. */
+    val addWhy: String? get() = if (dry.step != null) DRY_ADD else null
+    /** Said instead of adding, while a dry run is on. */
+    private fun heldByDry(): Boolean { toast = addWhy ?: return false; return true }
     /** Bumped on every change (and undo, redo): the autosave waits on it. */
     var rev by mutableIntStateOf(0)
         private set
@@ -349,6 +356,7 @@ class FactoryEditorState(
     fun outputsFor(n: FactoryNode) = FactoryEdit.outputsOf(n) + if (n.type in FactoryEdit.AGENTS) listOf("note") else emptyList()
 
     fun add(kind: String) {
+        if (heldByDry()) return
         val (f, id) = FactoryEdit.addNode(factory, kind, Position(centre.x - 110, centre.y - 40))
         mutate { f }
         selection = EditSel.Node(id)
@@ -360,11 +368,27 @@ class FactoryEditorState(
     /** On a phone a new step's person is picked in the Team panel (wider, in the step's own panel). */
     var dsPhoneHint = true
 
+    /** "Add a branch" to a manager or the Director. */
+    fun addBranch(managerNodeId: String) { if (!heldByDry()) mutate { FactoryEdit.addBranch(it, managerNodeId) } }
+
     /** "Add a step after the Finish" (3.3.6), selected at once. */
     fun addAfterFinish(managerNodeId: String) {
+        if (heldByDry()) return
         val r = FactoryEdit.addStepAfterFinish(factory, managerNodeId) ?: return
         mutate { r.first }
         select(EditSel.Node(r.second))
+    }
+
+    /** A person from a template (null: Blank), for the step that waits for one; their panel opens. */
+    fun addPerson(p: PersonaTemplate?) {
+        if (heldByDry()) return
+        val m = FactoryEdit.newEmployee(factory, p, skillNames.takeIf { it.isNotEmpty() })
+        val to = rosterAddTo
+        mutate { FactoryEdit.addEmployee(it, m, to) }
+        rosterSel = m.id
+        rosterAddTo = null
+        side = SideView.Inspect
+        tab = EditorTab.Team
     }
 
     /** Remove someone from the team: asked first, unless they run a department that still holds branches or steps (then the reason is shown). */
@@ -375,6 +399,7 @@ class FactoryEditorState(
 
     /** A manager whose node was deleted gets one again, where the view is. */
     fun placeManager(id: String) {
+        if (heldByDry()) return
         // In the middle of the view, as any step added from this panel ([add]).
         mutate { FactoryEdit.makeManager(it, id, at = Position(centre.x - 110, centre.y - 40)) }
         factory.nodes.firstOrNull { FactoryEdit.isManagerNode(it) && it.employeeId == id }?.let { selection = EditSel.Node(it.id) }
@@ -793,12 +818,19 @@ private fun EditorToast(st: FactoryEditorState, modifier: Modifier) {
 @Composable
 private fun LeftColumn(st: FactoryEditorState, modifier: Modifier) {
     Column(modifier.background(DsColors.Bg1).verticalScroll(rememberScrollState()).padding(horizontal = DsDimens.S2, vertical = DsDimens.S3)) {
+        DryAddNote(st)
         Palette(st)
         Spacer(Modifier.height(DsDimens.S4))
         DsSectionHead("Team", count = st.factory.roster.size.toString())
         TeamTree(st, small = true)
         AddPerson(st, Modifier.padding(top = DsDimens.S1))
     }
+}
+
+/** Over what adds to the flow or the team, while a dry run is on (the web's ff-left__why). */
+@Composable
+private fun DryAddNote(st: FactoryEditorState) {
+    if (st.addWhy != null) Hint("Nothing can be added during a dry run. End it first.", Modifier.padding(start = DsDimens.S2, end = DsDimens.S2, top = DsDimens.S1, bottom = DsDimens.S2))
 }
 
 /** The flow's items as one-line rows (3.3.2): tap to add it in the middle of the view. */
@@ -808,38 +840,41 @@ private fun Palette(st: FactoryEditorState) {
     val node = (st.selection as? EditSel.Node)?.let { s -> f.nodes.firstOrNull { it.id == s.id } }
     val leads = node != null && node.type == "manager" && st.branches
     val person = node != null && node.type in FactoryEdit.AGENTS
+    val why = st.addWhy
     var decision by remember { mutableStateOf(false) }
     DsSectionHead("Add to the flow")
-    PaletteRow("user", "Step") { st.add("employee:") }
+    PaletteRow("user", "Step", why = why) { st.add("employee:") }
     Box {
-        PaletteRow("decide", "Decision", open = decision) { decision = true }
+        PaletteRow("decide", "Decision", open = decision, why = why) { decision = true }
         DsMenu(decision, { decision = false }, beside = true) {
             DsMenuItem("Yes or no", { decision = false; st.add("decision:yesno") })
             DsMenuItem("Pick one", { decision = false; st.add("decision:one") })
             DsMenuItem("Pick any", { decision = false; st.add("decision:many") }, description = "Comes with its Join")
         }
     }
-    PaletteRow("branch", "Branch", right = if (leads) null else "Manager only", enabled = leads) { node?.let { n -> st.mutate { FactoryEdit.addBranch(it, n.id) } } }
-    PaletteRow("join", "Join") { st.add("join") }
-    PaletteRow("wait", "Wait") { st.add("wait") }
-    PaletteRow("ask", "Ask me") { st.add("ask") }
-    PaletteRow("note", "Note", right = if (person) null else "From a person", enabled = person) { node?.let { st.startConnect(it.id, "note") } }
+    PaletteRow("branch", "Branch", right = if (leads) null else "Manager only", enabled = leads, why = why) { node?.let { n -> st.addBranch(n.id) } }
+    PaletteRow("join", "Join", why = why) { st.add("join") }
+    PaletteRow("wait", "Wait", why = why) { st.add("wait") }
+    PaletteRow("ask", "Ask me", why = why) { st.add("ask") }
+    PaletteRow("note", "Note", right = if (person) null else "From a person", enabled = person, why = why) { node?.let { st.startConnect(it.id, "note") } }
     // A manager whose node was deleted is offered again, as its manager node (the web's palette).
-    if (st.branches) for (r in FactoryEdit.managersWithoutNode(f)) PaletteRow("crown", r.name.ifEmpty { "Unnamed" }, right = "Place") { st.placeManager(r.id) }
+    if (st.branches) for (r in FactoryEdit.managersWithoutNode(f)) PaletteRow("crown", r.name.ifEmpty { "Unnamed" }, right = "Place", why = why) { st.placeManager(r.id) }
 }
 
-/** One palette row: 32 high, a 14 icon, 8 to the words, a quiet word at the end. */
+/** One palette row: 32 high, a 14 icon, 8 to the words, a quiet word at the end; greyed when it cannot be used now ([why], for a screen reader: [DryAddNote] says it on screen). */
 @Composable
-private fun PaletteRow(icon: String, label: String, right: String? = null, enabled: Boolean = true, open: Boolean = false, onClick: () -> Unit) {
+private fun PaletteRow(icon: String, label: String, right: String? = null, enabled: Boolean = true, open: Boolean = false, why: String? = null, onClick: () -> Unit) {
+    val able = enabled && why == null
     Row(
         Modifier.fillMaxWidth().heightIn(min = EditorDimens.PaletteRow)
             .background(if (open) DsColors.Bg3 else Color.Transparent, DsDimens.ShapeCtl)
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(enabled = able, onClick = onClick)
+            .then(if (why != null) Modifier.semantics { stateDescription = why } else Modifier)
             .padding(horizontal = DsDimens.S2),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2),
     ) {
-        DsIcon(icon, size = EditorDimens.PaletteIcon, tint = if (enabled) DsColors.T2 else DsColors.T3)
-        Text(label, style = DsType.Control.copy(color = if (enabled) DsColors.T1 else DsColors.T3), modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        DsIcon(icon, size = EditorDimens.PaletteIcon, tint = if (able) DsColors.T2 else DsColors.T3)
+        Text(label, style = DsType.Control.copy(color = if (able) DsColors.T1 else DsColors.T3), modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (right != null) Text(right, style = DsType.Meta.copy(color = DsColors.T3), maxLines = 1, softWrap = false)
     }
 }
@@ -886,22 +921,12 @@ private fun TeamTree(st: FactoryEditorState, small: Boolean, onPerson: (String) 
 private fun AddPerson(st: FactoryEditorState, modifier: Modifier = Modifier) {
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
-        DsButton(if (st.rosterAddTo != null) "Add someone for this step" else "Add a person", { open = true }, variant = DsButtonVariant.Ghost, small = true, icon = "plus")
+        DsButton(if (st.rosterAddTo != null) "Add someone for this step" else "Add a person", { open = true }, variant = DsButtonVariant.Ghost, small = true, icon = "plus", enabled = st.addWhy == null, hint = st.addWhy)
         Choices(open, { open = false }, "Add a person", "Templates are starting points: change the persona however you like") {
-            for (p in st.data.personas) ChoiceRow(p.name, { open = false; addPerson(st, p) }, icon = "user")
-            ChoiceRow("Blank", { open = false; addPerson(st, null) }, icon = "plus")
+            for (p in st.data.personas) ChoiceRow(p.name, { open = false; st.addPerson(p) }, icon = "user")
+            ChoiceRow("Blank", { open = false; st.addPerson(null) }, icon = "plus")
         }
     }
-}
-
-private fun addPerson(st: FactoryEditorState, p: PersonaTemplate?) {
-    val m = FactoryEdit.newEmployee(st.factory, p, st.skillNames.takeIf { it.isNotEmpty() })
-    val to = st.rosterAddTo
-    st.mutate { FactoryEdit.addEmployee(it, m, to) }
-    st.rosterSel = m.id
-    st.rosterAddTo = null
-    st.side = SideView.Inspect
-    st.tab = EditorTab.Team
 }
 
 // ═══ Side panel (3.3.4) ═══
@@ -1230,7 +1255,7 @@ private fun BranchesField(st: FactoryEditorState, node: FactoryNode) {
             HLine()
         }
         Spacer(Modifier.height(DsDimens.S2))
-        DsButton("Add a branch", { st.mutate { FactoryEdit.addBranch(it, node.id) } }, variant = DsButtonVariant.Ghost, small = true, icon = "plus")
+        DsButton("Add a branch", { st.addBranch(node.id) }, variant = DsButtonVariant.Ghost, small = true, icon = "plus", enabled = st.addWhy == null, hint = st.addWhy)
         if (rows.isNotEmpty()) Hint("Each starts at this node and comes back to it. They work at the same time, each its own loop; the Finish is refused while one is out.")
     }
 }
@@ -1264,7 +1289,7 @@ private fun FinishField(st: FactoryEditorState, node: FactoryNode) {
                         if (!FactoryEdit.connected(st.factory, node.id, "finish", id)) FactoryEdit.connect(st.factory, node.id, "finish", id, onward = true)?.let { r -> st.mutate { r.first } }
                     }, icon = lookOf(t).icon, ticked = fin?.target == id)
                 }
-                ChoiceRow("Add a step after the Finish", { open = false; st.addAfterFinish(node.id) }, icon = "plus", ticked = false)
+                ChoiceRow("Add a step after the Finish", { open = false; st.addAfterFinish(node.id) }, icon = "plus", ticked = false, why = st.addWhy)
             }
         }
     }
@@ -1298,7 +1323,7 @@ private fun WhoDoesIt(st: FactoryEditorState, node: FactoryNode) {
             DsSelectField(f.roster.firstOrNull { it.id == node.employeeId }?.let { FactoryEdit.shownName(it) }.orEmpty(), { open = true }, placeholder = "Nobody yet", open = open, label = "Who does this step")
             Choices(open, { open = false }, "Who does this step") {
                 for (p in employees) ChoiceRow(p.name.ifEmpty { "Unnamed" }, { open = false; st.mutate { FactoryEdit.updateNode(it, node.id) { n -> n.copy(employeeId = p.id) } } }, icon = "user", ticked = p.id == node.employeeId)
-                ChoiceRow("Add someone to the team", { open = false; st.rosterAddTo = node.id; st.rosterSel = null; st.tab = EditorTab.Team }, icon = "plus", ticked = false)
+                ChoiceRow("Add someone to the team", { open = false; st.rosterAddTo = node.id; st.rosterSel = null; st.tab = EditorTab.Team }, icon = "plus", ticked = false, why = st.addWhy)
             }
         }
     }
@@ -2007,20 +2032,22 @@ private fun Tabs(st: FactoryEditorState, open: Boolean) {
 @Composable
 private fun ColumnScope.PhoneAdd(st: FactoryEditorState) {
     val people = st.factory.roster.filter { it.id != FactoryEdit.MANAGER_ID && it.role != "manager" }
+    val why = st.addWhy
+    DryAddNote(st)
     Column {
         DsSectionHead("People")
-        for (r in people) PaletteRow("user", r.name.ifEmpty { "Unnamed" }) { st.add("employee:" + r.id) }
-        if (st.branches) for (r in FactoryEdit.managersWithoutNode(st.factory)) PaletteRow("crown", r.name.ifEmpty { "Unnamed" }, right = "Manager: its node") { st.placeManager(r.id) }
-        PaletteRow("plus", "Someone new") { st.add("employee:") }
+        for (r in people) PaletteRow("user", r.name.ifEmpty { "Unnamed" }, why = why) { st.add("employee:" + r.id) }
+        if (st.branches) for (r in FactoryEdit.managersWithoutNode(st.factory)) PaletteRow("crown", r.name.ifEmpty { "Unnamed" }, right = "Manager: its node", why = why) { st.placeManager(r.id) }
+        PaletteRow("plus", "Someone new", why = why) { st.add("employee:") }
     }
     Column {
         DsSectionHead("Flow")
-        PaletteRow("decide", "Yes or no question") { st.add("decision:yesno") }
-        PaletteRow("decide", "Pick one") { st.add("decision:one") }
-        PaletteRow("decide", "Pick any (parallel)", right = "Comes with its Join") { st.add("decision:many") }
-        PaletteRow("join", "Join") { st.add("join") }
-        PaletteRow("ask", "Ask me") { st.add("ask") }
-        PaletteRow("wait", "Wait", right = "A time, a command, a signal") { st.add("wait") }
+        PaletteRow("decide", "Yes or no question", why = why) { st.add("decision:yesno") }
+        PaletteRow("decide", "Pick one", why = why) { st.add("decision:one") }
+        PaletteRow("decide", "Pick any (parallel)", right = "Comes with its Join", why = why) { st.add("decision:many") }
+        PaletteRow("join", "Join", why = why) { st.add("join") }
+        PaletteRow("ask", "Ask me", why = why) { st.add("ask") }
+        PaletteRow("wait", "Wait", right = "A time, a command, a signal", why = why) { st.add("wait") }
     }
     Hint("Tap to add it in the middle of the view. Long-press a step and drag to move it; long-press and let go to connect it to the next step, or to leave a note for someone. Tap a connection's dot to change it.")
 }
@@ -2031,6 +2058,7 @@ private fun ColumnScope.PhoneTeam(st: FactoryEditorState) {
     val f = st.factory
     val r = f.roster.firstOrNull { it.id == st.rosterSel }
     if (r == null) {
+        DryAddNote(st)
         Column {
             DsSectionHead(if (st.rosterAddTo != null) "Someone for this step" else "Team", count = f.roster.size.toString())
             TeamTree(st, small = false) { id ->
@@ -2245,9 +2273,9 @@ private fun Choices(open: Boolean, onDismiss: () -> Unit, title: String, descrip
 private val LocalChoicesPhone = androidx.compose.runtime.staticCompositionLocalOf { false }
 
 @Composable
-private fun ChoiceRow(title: String, onClick: () -> Unit, icon: String? = null, ticked: Boolean? = null, mono: Boolean = false, description: String? = null, value: String? = null) {
-    if (LocalChoicesPhone.current) DsSheetRow(icon, title, onClick, ticked = ticked, monoTitle = mono, description = description, value = value)
-    else DsMenuItem(title, onClick, icon = icon, selected = ticked, monoTitle = mono, description = description,
+private fun ChoiceRow(title: String, onClick: () -> Unit, icon: String? = null, ticked: Boolean? = null, mono: Boolean = false, description: String? = null, value: String? = null, why: String? = null) {
+    if (LocalChoicesPhone.current) DsSheetRow(icon, title, onClick, ticked = ticked, monoTitle = mono, description = why ?: description, value = value, unavailable = why != null)
+    else DsMenuItem(title, onClick, icon = icon, selected = ticked, monoTitle = mono, description = why ?: description, unavailable = why != null,
         trailing = value?.let { v -> { Text(v, style = DsType.Meta.copy(color = DsColors.T3), maxLines = 1, softWrap = false) } })
 }
 

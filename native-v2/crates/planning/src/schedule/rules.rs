@@ -126,7 +126,8 @@ pub fn local_tz() -> String {
             if ok(z) { return z.to_string(); }
         }
     }
-    String::new()
+    // (Windows has none of the files: its own name for the zone, turned into the IANA one.)
+    iana_time_zone::get_timezone().ok().filter(|z| ok(z)).unwrap_or_default()
 }
 
 #[cfg(test)]
