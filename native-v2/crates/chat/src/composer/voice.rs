@@ -151,7 +151,7 @@ pub fn init(cx: &mut App) {
     // Esc in the recording chat (the focused pane's), wherever the focus is
     // in it, ends voice mode or drops a hold (before the bindings).
     cx.intercept_keystrokes(|e, _, cx| {
-        if e.keystroke.key != "escape" || rec_chat(cx).is_none() { return; }
+        if e.keystroke.key != "escape" || w::keys_held() || rec_chat(cx).is_none() { return; }
         let chat = crate::focused_chat(cx);
         if escape(cx, &chat) { cx.stop_propagation(); }
     }).detach();

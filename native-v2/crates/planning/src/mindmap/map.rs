@@ -60,7 +60,7 @@ impl Render for Shape {
         rendered("mindmap-msg");
         let middle = || div().size_full().flex().items_center().justify_center().px(T::S_4).py(T::S_6);
         match (self.look.state, &self.look.failed) {
-            ("failed", Some(e)) => middle().child(w::not_loaded("mm-failed", "the mind map", e, Some(reload_act())).name("the mind map").icon(Ico::Mindmap)).into_any_element(),
+            ("failed", Some(e)) => middle().child(w::not_loaded("mm-failed", "the mind map", e, Some(reload_act())).name("the mind map").icon(Ico::Mindmap).fit()).into_any_element(),
             ("empty", _) => {
                 let at = self.at.clone();
                 middle().child(w::empty_state("No ideas yet").icon(Ico::Mindmap).body("Add one, or use \u{201c}Brainstorm in the Mind map\u{201d} on a Kanban card to extend a task here.")

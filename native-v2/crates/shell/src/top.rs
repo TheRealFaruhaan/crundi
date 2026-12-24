@@ -182,7 +182,7 @@ fn end_flash(turn: u64, cx: &mut App) {
 /// `crundi / Project ▾` (the switcher), the jump search, the spare room
 /// (the Shell's: it drags the window) and a panel's chips at the right (the
 /// "chips" top item). It measures itself for the fold by fit (TopFit).
-pub struct TopBar { stores: Stores, shown: (String, Option<Arc<Image>>), chips: Vec<Slot>, chips_folded: bool, menu_open: bool, anchor: Option<w::Anchor>, flash: Option<String>, parts: Rc<Cell<Parts>>, told: Rc<Cell<Option<(f32, f32)>>>, _subs: Vec<Subscription> }
+pub struct TopBar { stores: Stores, shown: (String, Option<Arc<Image>>), chips: Entity<TopChips>, chips_w: Option<Pixels>, menu_open: bool, anchor: Option<w::Anchor>, flash: Option<String>, parts: Rc<Cell<Parts>>, told: Rc<Cell<Option<(f32, f32)>>>, _subs: Vec<Subscription> }
 
 impl TopBar {
     pub(crate) fn new(stores: Stores, cx: &mut Context<Self>) -> Self {
@@ -193,15 +193,12 @@ impl TopBar {
             let same = n.0 == this.shown.0 && match (&n.1, &this.shown.1) { (Some(a), Some(b)) => Arc::ptr_eq(a, b), (None, None) => true, _ => false };
             if !same { this.shown = n; cx.notify(); }
         })];
-        let chips: Vec<Slot> = slots::top_items(cx).into_iter().filter(|s| s.name == "chips").collect();
-        subs.extend(slots::observe_slots(&chips, cx));
         let fl = name_flash(cx);
         subs.push(cx.observe(&fl, |this: &mut Self, f, cx| { let l = f.read(cx).line.clone(); if l != this.flash { this.flash = l; cx.notify(); } }));
-        // Step 1 folds the chips into "Widgets n": they redraw then, and only then.
-        let fit = top_fit(cx);
-        subs.push(cx.observe(&fit, |this: &mut Self, f, cx| { let c = f.read(cx).fold().chips; if c != this.chips_folded { this.chips_folded = c; cx.notify(); } }));
+        let bar = cx.entity().downgrade();
+        let chips = cx.new(|cx| TopChips::new(bar, cx));
         let shown = of(stores.projects.read(cx));
-        TopBar { stores, shown, chips, chips_folded: false, menu_open: false, anchor: None, flash: None, parts: Rc::default(), told: Rc::default(), _subs: subs }
+        TopBar { stores, shown, chips, chips_w: None, menu_open: false, anchor: None, flash: None, parts: Rc::default(), told: Rc::default(), _subs: subs }
     }
 
     /// A press on `Project ▾`, where it was last laid out (the driver).
@@ -229,7 +226,6 @@ impl Render for TopBar {
         crundi_core::driver::rendered("top-bar");
         let (name, picon) = self.shown.clone();
         let name_raw = name.clone();
-        let chips: Vec<AnyElement> = self.chips.iter().filter_map(|s| (s.draw)(window, cx)).collect();
         let wide = window.viewport_size().width >= SEARCH_FROM;
         self.parts.set(Parts::default());
         let parts = self.parts.clone();
@@ -276,7 +272,10 @@ impl Render for TopBar {
             d
         });
         let fill = div().relative().flex_1().min_w_0().h_full().child(probe(&parts, |p, b| p.fill = Some(b)));
-        let chips = (!chips.is_empty()).then(|| div().relative().flex().flex_none().items_center().gap(T::SP_6).children(chips).child(probe(&parts, |p, b| p.chips = Some(b))));
+        // The chips at the width they last took (their own view: the bar redrawn, they are not); with none, out of the row.
+        let cw = self.chips_w.unwrap_or(px(0.));
+        let chips_v = self.chips.clone().cached(StyleRefinement::default().flex_none().h_full().w(cw));
+        let chips = if cw > px(0.) { div().relative().flex_none().h_full().child(chips_v).child(probe(&parts, |p, b| p.chips = Some(b))) } else { div().absolute().size_0().overflow_hidden().child(chips_v) };
         // Last: everything above is laid out; what the bar needs goes to the fit.
         let (p3, told) = (parts.clone(), self.told.clone());
         let measure = canvas(move |row, window, cx| {
@@ -287,7 +286,38 @@ impl Render for TopBar {
             cx.defer(move |cx| e.update(cx, |f, cx| if f.measured(m.0, m.1) { cx.notify(); }));
         }, |_, _, _, _| {}).absolute().inset_0();
         w::layer(div().relative().flex().size_full().min_w_0().items_center().gap(T::S_2).pl(T::S_2).overflow_hidden()
-            .child(place).children(search).child(fill).children(chips).child(measure))
+            .child(place).children(search).child(fill).child(chips).child(measure))
+    }
+}
+
+/// The widget chips (`slots` "chips"), a view of their own in the bar: a new message's line there redraws the bar
+/// and not them. They tell the bar the width they take; only a change lays the bar out again.
+pub struct TopChips { chips: Vec<Slot>, folded: bool, bar: WeakEntity<TopBar>, _subs: Vec<Subscription> }
+
+impl TopChips {
+    fn new(bar: WeakEntity<TopBar>, cx: &mut Context<Self>) -> Self {
+        let chips: Vec<Slot> = slots::top_items(cx).into_iter().filter(|s| s.name == "chips").collect();
+        let mut subs = slots::observe_slots(&chips, cx);
+        // Step 1 folds the chips into "Widgets n": they redraw then, and only then.
+        let fit = top_fit(cx);
+        subs.push(cx.observe(&fit, |this: &mut Self, f, cx| { let c = f.read(cx).fold().chips; if c != this.folded { this.folded = c; cx.notify(); } }));
+        TopChips { chips, folded: false, bar, _subs: subs }
+    }
+}
+
+impl Render for TopChips {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let els: Vec<AnyElement> = self.chips.iter().filter_map(|s| (s.draw)(window, cx)).collect();
+        let bar = self.bar.clone();
+        // At its own width, from the leaf's right edge (as `slots::measured`).
+        div().size_full().relative().child(div().absolute().top_0().bottom_0().right_0().flex().items_center().gap(T::SP_6).children(els)
+            .child(canvas(move |b, _, cx| {
+                let w = b.size.width;
+                let bar = bar.clone();
+                if bar.upgrade().is_some_and(|t| t.read(cx).chips_w != Some(w)) {
+                    cx.defer(move |cx| { let _ = bar.update(cx, |t, cx| if t.chips_w != Some(w) { t.chips_w = Some(w); cx.notify(); }); });
+                }
+            }, |_, _, _, _| {}).absolute().inset_0()))
     }
 }
 

@@ -143,7 +143,8 @@ export async function run(T_, t) {
   if (!lose) console.log('dialog:', JSON.stringify(DLG(await T.props())));
   await T.key('Escape');
   await T.until('Escape closes Cleanup; the list is under it', (p) => !F(p).cleanup.open && F(p).view === 'library');
-  // A plain refusal of a save is shown whole (fe2e4a70), as the branches' one would be: here the factory is deleted elsewhere while open.
+  // A factory deleted elsewhere while open: Export and Duplicate refused (the refused save itself and Back's question
+  // are factory-editor.mjs' checks; here they are only waited for).
   await fx('view', 'library');
   const tw = F(await T.until('the library again', (p) => F(p).view === 'library' && F(p).library.factories.length === 2)).library.factories.find((f) => f.name === 'Two step');
   await fx('edit', tw.id);
@@ -151,17 +152,23 @@ export async function run(T_, t) {
   await T.api.http('POST', '/api/factories', { action: 'delete', id: tw.id });
   await T.act('factories-node-click', 'e', E(twe).nodes.find((n) => n.kind === 'employee').id);
   await fe('ed', 'label', 'Gone elsewhere');
-  await T.until('the server\'s refusal is shown whole', (p) => E(p).saveLabel === 'Not saved' && E(p).toast === 'Factory not found', 10000);
+  await quietly((p) => E(p).saveLabel === 'Not saved', 10000);
   // Export and Duplicate save first: refused, they say so, and why.
   await fx('export', tw.id);
   await T.until('Export says Not exported, with the reason', (p) => /Not exported: .*Factory not found/.test(JSON.stringify(p.toast || '')), 8000);
   await fx('copy', tw.id);
   await T.until('Duplicate says Not copied, with the reason', (p) => /Not copied: .*Factory not found/.test(JSON.stringify(p.toast || '')), 8000);
-  // Leaving what could not be saved (asked: factory-editor.mjs checks the question).
+  // Back to the library, leaving the edit (factory-editor.mjs checks the question).
   await fx('e-back');
-  await T.until('Back asks before it lets go of an edit', (p) => !!DLG(p));
+  await quietly((p) => !!DLG(p), 8000);
   await answer(true);
-  await T.until('Leave without saving shows the library', (p) => F(p).sub === '' && F(p).view === 'library' && F(p).library.factories.length === 1);
+  await T.until('the library, without the factory deleted elsewhere', (p) => F(p).sub === '' && F(p).view === 'library' && F(p).library.factories.length === 1);
+}
+
+/** Waits for `test` without counting it as a check (another suite checks it). */
+async function quietly(test, ms) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) { try { if (test(await T.props())) return; } catch { /* not yet */ } await sleep(120); }
 }
 
 /** Nothing is drawn, and no view's count moves, for three seconds. */

@@ -2,19 +2,19 @@
 //! show_embed call showed, under its card (the web host's toolExtra; native
 //! -gpui's media.rs): pictures (a click opens the viewer: zoom, pan, the
 //! chat's other pictures), videos (their poster and Play: the system's
-//! player), audio pills, file cards (Download, with its row's progress),
+//! player), audio pills, file cards (Download: the client's one, crundi_shell::downloads),
 //! and frames (frames.rs). Every rule (names, sizes, words) is
 //! crundi_core::media's. A box's size is known before anything loads, so a
 //! picture landing never changes a row's height.
 //!
 //! Window-wide (a Global of handles and fetched pictures, read in handlers
 //! and by the logs that draw them): the decoded pictures by
-//! "<chat>|<name>", the viewer, the download rows. A change redraws the
+//! "<chat>|<name>", the viewer. A change redraws the
 //! chat's logs through its store.
 //!
 //! Outside a log (F149: Cru's replies, the web's CrundiWidgets.replyMedia):
 //! `reply_media` draws a session's items the same way, and `host_overlay`
-//! the viewer and the download rows for it; a change redraws the view that
+//! the viewer for it; a change redraws the view that
 //! drew them last (`Media::hosts`).
 
 use super::LogView;
@@ -24,9 +24,7 @@ use crundi_widgets as w;
 use gpui::{prelude::FluentBuilder as _, *};
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::Arc;
 
 /// A picture (or poster) as fetched: loading | ready | gone | empty, or
 /// fetching (a video or audio on its way to the system's player).
@@ -35,10 +33,9 @@ pub struct Pic { pub state: String, pub img: Option<Arc<RenderImage>>, pub size:
 
 pub struct Viewer { pub list: Vec<String>, pub at: usize, pub scale: f32, pub pan: (f32, f32), focus: Option<FocusHandle>, focused: bool, drag: Option<(Point<Pixels>, (f32, f32))> }
 
-pub struct Dl { pub id: u32, pub chat: String, pub name: String, pub line: String, pub state: String, pub frac: f32, cancel: Arc<AtomicBool> }
 
 #[derive(Default)]
-pub struct Media { pub cache: HashMap<String, Pic>, pub viewer: Option<Viewer>, pub dls: Vec<Dl>, seq: u32, pub opened: String, hosts: HashMap<String, EntityId> }
+pub struct Media { pub cache: HashMap<String, Pic>, pub viewer: Option<Viewer>, pub opened: String, hosts: HashMap<String, EntityId> }
 impl Global for Media {}
 
 fn g(cx: &mut App) -> &mut Media { cx.default_global::<Media>() }
@@ -47,11 +44,8 @@ fn gr(cx: &App) -> Option<&Media> { cx.try_global::<Media>() }
 const ZOOM_STEP: f32 = 1.4;
 const ZOOM_MAX: f32 = 8.0;
 const ZOOM_DOUBLE: f32 = 2.5;
-const LINGER_DONE: u64 = 4500;
-const LINGER_CANCEL: u64 = 1200;
-const LINGER_FAIL: u64 = 7000;
 
-/// The chat's logs draw again (its pictures, the viewer, the downloads).
+/// The chat's logs draw again (its pictures, the viewer).
 pub(crate) fn redraw(chat: &str, cx: &mut App) {
     if let Some(s) = crate::find(cx, chat) { s.update(cx, |_, cx| cx.notify()); }
     if let Some(id) = gr(cx).and_then(|m| m.hosts.get(chat).copied()) { cx.notify(id); }
@@ -89,13 +83,13 @@ pub fn media_json(chat: &str, t: &Shown, cx: &App) -> Value {
     }).collect::<Vec<_>>() })
 }
 
-/// The window-wide state for the driver: the pictures' states, the viewer, the downloads, the last file opened.
+/// The window-wide state for the driver: the pictures' states, the viewer, the last file opened.
 pub fn state(chat: &str, cx: &App) -> Value {
-    let Some(m) = gr(cx) else { return json!({ "pics": {}, "viewer": null, "downloads": [], "opened": "" }) };
+    let Some(m) = gr(cx) else { return json!({ "pics": {}, "viewer": null, "opened": "" }) };
     let pre = format!("{chat}|");
     let pics: serde_json::Map<String, Value> = m.cache.iter().filter(|(k, _)| k.starts_with(&pre)).map(|(k, p)| (k[pre.len()..].to_string(), json!({ "state": p.state, "size": p.size.map(|(w, h)| json!([w, h])) }))).collect();
     let viewer = m.viewer.as_ref().map(|v| json!({ "at": v.at, "count": v.list.len(), "key": v.list[v.at], "scale": v.scale }));
-    json!({ "pics": pics, "viewer": viewer, "downloads": m.dls.iter().map(|d| json!({ "name": d.name, "line": d.line, "state": d.state })).collect::<Vec<_>>(), "opened": m.opened })
+    json!({ "pics": pics, "viewer": viewer, "opened": m.opened })
 }
 
 pub fn act(name: &str, args: &[String], chat: &str, cx: &mut App) -> Option<Value> {
@@ -193,10 +187,9 @@ pub fn reply_media(session: &str, id: &str, items: &[Value], host: EntityId, win
     Some(div().flex().flex_col().gap(T::SP_8).min_w_0().children(nodes).into_any_element())
 }
 
-/// For a host outside a log: the viewer and the download rows of `session`.
+/// For a host outside a log: the viewer of `session`.
 pub fn host_overlay(session: &str, window: &mut Window, cx: &mut App) -> Vec<AnyElement> {
     let mut out = vec![];
-    if let Some(t) = tray(session, window, cx) { out.push(t); }
     if let Some(e) = viewer(session, window, cx) { out.push(e); }
     out
 }
@@ -344,12 +337,10 @@ pub fn clamp_pan(pan: (f32, f32), pic: (f32, f32), room: (f32, f32)) -> (f32, f3
     (pan.0.clamp(-mx, mx), pan.1.clamp(-my, my))
 }
 
-/// Over the whole window: the viewer (when its picture is this chat's) and
-/// the download rows (this chat's).
+/// Over the whole window: the viewer (when its picture is this chat's).
 pub fn overlay(v: &mut LogView, window: &mut Window, cx: &mut Context<LogView>) -> Vec<AnyElement> {
     let chat = v.chat(cx);
     let mut out = vec![];
-    if let Some(t) = tray(&chat, window, cx) { out.push(t); }
     if let Some(e) = viewer(&chat, window, cx) { out.push(e); }
     out
 }
@@ -437,7 +428,8 @@ pub fn play(chat: &str, name: &str, filename: &str, cx: &mut App) {
     let (chat, label) = (chat.to_string(), if filename.is_empty() { name.to_string() } else { filename.to_string() });
     crundi_shell::run(cx, move || -> Result<std::path::PathBuf, String> {
         if path.metadata().is_ok_and(|m| m.len() > 0) { return Ok(path); }
-        stream_to(&api, &url, &path, &mut |_, _| {}, &AtomicBool::new(false)).map(|_| path)
+        use crundi_core::download::{fetch, Failed, Way};
+        fetch(&api, &url, &path, &Way::default()).map(|_| path).map_err(|e| match e { Failed::Said(w) => w, _ => String::new() })
     }, move |r, cx| {
         g(cx).cache.remove(&key);
         redraw(&chat, cx);
@@ -469,119 +461,10 @@ fn toast(cx: &mut App, text: &str) {
     let _ = win.update(cx, move |_, window, cx| w::toast(window, cx, t, w::Toast::Error));
 }
 
-/// Stream a GET to `<path>.part`, renamed when complete ("\0cancel" when cancelled).
-fn stream_to(api: &crundi_core::api::Api, url: &str, path: &std::path::Path, prog: &mut dyn FnMut(u64, u64), cancel: &AtomicBool) -> Result<u64, String> {
-    use std::io::Write;
-    let part = { let mut p = path.as_os_str().to_owned(); p.push(".part"); std::path::PathBuf::from(p) };
-    let res = (|| {
-        let mut f = std::fs::File::create(&part).map_err(|e| e.to_string())?;
-        let (mut got, mut werr) = (0u64, None);
-        let r = api.get_stream(url, &mut |b, total| {
-            if cancel.load(Ordering::Relaxed) { return false; }
-            if let Err(e) = f.write_all(b) { werr = Some(e.to_string()); return false; }
-            got += b.len() as u64;
-            prog(got, total);
-            true
-        }).map_err(|e| e.to_string())?;
-        drop(f);
-        if let Some(e) = werr { return Err(e); }
-        match r {
-            (200, _) => { std::fs::rename(&part, path).map_err(|e| e.to_string())?; Ok(got) }
-            (499, _) => Err("\u{0}cancel".into()),
-            (st, text) => Err(serde_json::from_str::<Value>(&text).ok().and_then(|v| v.get("error").and_then(|e| e.as_str()).map(str::to_string)).unwrap_or_else(|| format!("Download failed ({st})"))),
-        }
-    })();
-    if res.is_err() { let _ = std::fs::remove_file(&part); }
-    res
-}
-
-/// Download: where to save (the driver's pick, else the system's dialog in
-/// Downloads, the name filled in; cancelled: nothing), then the file streams into its row.
+/// Download: the client's one (crundi_shell::downloads: where to save, its row, Cancel, Saved).
 pub fn download(chat: &str, id: &str, filename: &str, cx: &mut App) {
-    let name = if filename.is_empty() { "file".to_string() } else { filename.to_string() };
-    let url = format!("/api/chat-media/file?session={chat}&id={id}");
-    let chat = chat.to_string();
-    if let Some(p) = crundi_core::driver::take_pick() { start_download(chat, url, name, p, cx); return; }
-    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(std::path::PathBuf::from).unwrap_or_default();
-    let dir = if home.join("Downloads").is_dir() { home.join("Downloads") } else { home };
-    let rx = cx.prompt_for_new_path(&dir, Some(&name));
-    cx.spawn(async move |cx: &mut AsyncApp| {
-        if let Ok(Ok(Some(p))) = rx.await { let _ = cx.update(|cx| start_download(chat, url, name, p, cx)); }
-    }).detach();
-}
-
-fn start_download(chat: String, url: String, name: String, path: std::path::PathBuf, cx: &mut App) {
-    let Some(api) = crundi_shell::api(cx) else { return };
-    let cancel = Arc::new(AtomicBool::new(false));
-    let m = g(cx);
-    m.seq += 1;
-    let id = m.seq;
-    m.dls.push(Dl { id, chat: chat.clone(), name, line: "Starting…".into(), state: "running".into(), frac: 0.0, cancel: cancel.clone() });
-    redraw(&chat, cx);
-    let prog = Arc::new(Mutex::new((0u64, 0u64, false)));
-    let p2 = prog.clone();
-    let c2 = chat.clone();
-    // The row's line at most every 120 ms, only while it runs.
-    cx.spawn(async move |cx: &mut AsyncApp| loop {
-        cx.background_executor().timer(Duration::from_millis(120)).await;
-        let (got, total, fresh) = { let mut p = p2.lock().unwrap(); let r = *p; p.2 = false; r };
-        let go = cx.update(|cx| {
-            let Some(d) = g(cx).dls.iter_mut().find(|d| d.id == id) else { return false };
-            if d.state != "running" { return false; }
-            if fresh {
-                d.line = if total > 0 { format!("{} of {}", media::fmt_dl_size(got), media::fmt_dl_size(total)) } else { media::fmt_dl_size(got) };
-                d.frac = if total > 0 { got as f32 / total as f32 } else { 0.0 };
-                redraw(&c2, cx);
-            }
-            true
-        });
-        if !go { break; }
-    }).detach();
-    crundi_shell::run(cx, move || stream_to(&api, &url, &path, &mut |g, t| { *prog.lock().unwrap() = (g, t, true); }, &cancel), move |r, cx| {
-        let (state, line, linger) = match r {
-            Ok(n) => ("done", format!("Saved · {}", media::fmt_dl_size(n)), LINGER_DONE),
-            Err(e) if e == "\u{0}cancel" => ("cancelled", "Cancelled".to_string(), LINGER_CANCEL),
-            Err(e) => ("failed", e, LINGER_FAIL),
-        };
-        if let Some(d) = g(cx).dls.iter_mut().find(|d| d.id == id) { d.state = state.into(); d.line = line; if state == "done" { d.frac = 1.0; } }
-        redraw(&chat, cx);
-        cx.spawn(async move |cx: &mut AsyncApp| {
-            cx.background_executor().timer(Duration::from_millis(linger)).await;
-            let _ = cx.update(|cx| { g(cx).dls.retain(|d| d.id != id); redraw(&chat, cx); });
-        }).detach();
-    });
-}
-
-pub fn dl_close(id: u32, cx: &mut App) {
-    let m = g(cx);
-    let chat = m.dls.iter().find(|d| d.id == id).map(|d| d.chat.clone()).unwrap_or_default();
-    if let Some(d) = m.dls.iter().find(|d| d.id == id && d.state == "running") { d.cancel.store(true, Ordering::Relaxed); return; }
-    m.dls.retain(|d| d.id != id);
-    redraw(&chat, cx);
-}
-
-/// The download rows, top right under the top bar.
-fn tray(chat: &str, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
-    let m = gr(cx)?;
-    let rows: Vec<AnyElement> = m.dls.iter().filter(|d| d.chat == chat).map(|d| {
-        let tone = match d.state.as_str() { "done" => T::green(), "failed" => T::red(), _ => T::accent() };
-        let id = d.id;
-        div().occlude().flex().items_center().gap(T::SP_10).pl(T::SP_12).pr(T::SP_10).py(T::SP_10).bg(T::bg_secondary()).border_1().border_color(T::border())
-            .rounded(T::R_CONTROL).shadow_md().relative().overflow_hidden()
-            .child(div().absolute().left_0().top_0().bottom_0().w(T::SP_2 + px(1.)).bg(tone))
-            .child(div().text_color(if d.state == "running" { T::accent_hover() } else { tone }).child(w::icon(IconName::Download, T::ICON_LG)))
-            .child(div().flex_1().min_w_0().flex().flex_col().gap(T::SP_2)
-                .child(div().text_size(T::TEXT_12).font_weight(T::W_SEMIBOLD).text_color(T::text()).truncate().child(d.name.clone()))
-                .child(div().text_size(T::TEXT_11).text_color(T::text_secondary()).truncate().child(d.line.clone()))
-                .when(d.state != "failed", |c| c.child(div().h(T::SP_2 + px(1.)).w_full().rounded(T::R_PILL).bg(T::bg_tertiary())
-                    .child(div().h_full().w(relative(d.frac.clamp(0.0, 1.0))).rounded(T::R_PILL).bg(if d.state == "done" { T::green() } else { T::accent() })))))
-            .child(w::icon_button(SharedString::from(format!("dlx-{id}")), IconName::X, if d.state == "running" { "Cancel" } else { "Close" }).on_click(move |_, _, cx| dl_close(id, cx)))
-            .into_any_element()
-    }).collect();
-    if rows.is_empty() { return None; }
-    Some(deferred(anchored().position(point(px(0.), T::TOPBAR_H + T::SP_48 + T::SP_16)).child(
-        div().w(window.viewport_size().width).flex().justify_end().pr(T::SP_16).child(div().w(T::DIALOG_W - T::SP_40 - T::SP_20).flex().flex_col().gap(T::SP_8).children(rows))
-    )).with_priority(1).into_any_element())
+    let name = if filename.is_empty() { "file" } else { filename };
+    crundi_shell::downloads::save(&format!("/api/chat-media/file?session={chat}&id={id}"), name, 0, cx);
 }
 
 #[cfg(test)]

@@ -114,6 +114,31 @@ thread_local! {
     static TEST_MIC: std::cell::RefCell<Option<crundi_core::voiceio::mic::Hold>> = const { std::cell::RefCell::new(None) };
 }
 
+/// A file dialog of Cru's live page: none while the PC is locked or in kid mode (then or by the time it is
+/// answered); else the system's, as a page's own (the driver's pick first).
+fn cru_files(a: web::frames::FilesAsked) {
+    let shut = || pclock::on() || cru_kid::on();
+    if shut() { return web::frames::files_chosen(&a.key, a.req, vec![]); }
+    let (key, req) = (a.key.clone(), a.req);
+    ctx::bg(move |_| {
+        if let Some(p) = crundi_core::driver::take_pick() { return vec![p]; }
+        let exts: Vec<String> = a.accept.iter().filter_map(|t| t.strip_prefix('.')).map(str::to_string).collect();
+        let mut d = rfd::FileDialog::new();
+        if !a.title.is_empty() { d = d.set_title(&a.title); }
+        if !exts.is_empty() { d = d.add_filter("", &exts); }
+        let start = std::path::Path::new(&a.path);
+        match a.mode {
+            1 => d.pick_files().unwrap_or_default(),
+            2 => d.pick_folder().into_iter().collect(),
+            3 => { if let Some(n) = start.file_name() { d = d.set_file_name(n.to_string_lossy()); } d.save_file().into_iter().collect() }
+            _ => d.pick_file().into_iter().collect(),
+        }
+    }, move |paths: Vec<std::path::PathBuf>| {
+        let paths = if shut() { vec![] } else { paths.into_iter().map(|p| p.to_string_lossy().into_owned()).collect() };
+        web::frames::files_chosen(&key, req, paths);
+    });
+}
+
 /// Register the area (before the window opens): its tabs, the shell's
 /// actions, the live events it hears, the driver's actions and state.
 pub fn init(cx: &mut App) {
@@ -122,8 +147,8 @@ pub fn init(cx: &mut App) {
     crundi_shell::session::set_window_opener(cx, |cx| if ctx::closed().is_some() { reopen(cx) } else if ctx::hidden() { ctx::raise() });
     // Escape after a press on the page closes floating Cru, as the web's.
     crundi_shell::set_esc_anywhere(cx, |_, _| cru::esc_anywhere());
-    // Cru's live page opens no window while the PC is locked.
-    web::frames::hold_popups(|k| k == cru_screen::FRAME && pclock::on());
+    // Cru's live page: its file dialogs are ours, and it opens no window and no dialog while the PC is locked or in kid mode.
+    web::frames::set_rule(web::frames::Rule { asks: |k| k == cru_screen::FRAME, held: |k| k == cru_screen::FRAME && (pclock::on() || cru_kid::on()), files: cru_files });
     // What a crash left switched off on the desktop (the kid lock's) comes back.
     kidlock::restore_left_over();
     // The kid screen and the PC lock: nobody is there (the shell's presence report).
@@ -793,6 +818,8 @@ fn test_ui(name: &str, args: &[String]) -> Option<Value> {
         "cru-screen-full" => { cru_screen::full_view(); ok() }
         "cru-screen-normal" => { cru_screen::normal_view(); ok() }
         "cru-fold" => { cru_screen::fold(); ok() }
+        // A press at (x, y) of Cru's page, as the person's (a page's file input asks for one).
+        "cru-frame-press" => { let (x, y) = (a(0).parse().unwrap_or(0.), a(1).parse().unwrap_or(0.)); for k in [1, 2] { web::frames::pointer(cru_screen::FRAME, k, x, y, MouseButton::Left, 1); } ok() }
         // A message as Cru's page posts it.
         "cru-frame-message" => { if let Ok(v) = serde_json::from_str::<Value>(&a(0)) { cru_screen::message(&v); } ok() }
         // A confirm left open (as a dialog over the window would be), for the kid screen and the

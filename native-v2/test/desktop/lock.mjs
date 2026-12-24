@@ -180,6 +180,56 @@ export async function run(T, t) {
     await T.ui('tab', 'inbox');
   }
 
+  // Cru's page asks for a file and for a new window: the system's dialog (the driver's pick) and the system's browser
+  // as a page's own; while the PC is locked or in kid mode, neither.
+  {
+    const CS = (p) => D(p).cruScreen;
+    const picked = join(T.projDir, 'held-pick.txt');
+    writeFileSync(picked, 'invented\n');
+    const doc = `<!doctype html><title>HOW</title><body style="margin:0"><input id="f" type="file" style="display:block;width:100vw;height:60px;margin:0"><a id="o" href="https://example.invalid/HOW" target="_blank" style="display:block;width:100vw;height:60px">open</a><script>f.onchange=function(){document.title='picked '+(f.files[0]?f.files[0].name:'none')}</script></body>`;
+    const page = async (what) => {
+      // (After the screen the server has, which Cru asks for as she opens.)
+      await t.sleep(1200);
+      await T.act('cru-event', JSON.stringify({ type: 'screen', screen: { title: 'Files', doc: doc.replaceAll('HOW', what) } }));
+      const got = await T.until(`${what}: the page in Cru's frame`, (p) => CS(p).frame && CS(p).painted && CS(p).title === what, 30000);
+      if (!got) { const q = await T.state(); console.log(`(${what}: Cru's screen ${JSON.stringify({ ...CS(q), screen: !!CS(q).screen, open: D(q).cru.open })})`); }
+      return got;
+    };
+    const press = async (y) => T.act('cru-frame-press', 20, y);
+    await T.act('cru');
+    await T.until('Cru open', (p) => D(p).cru.open, 8000);
+    await page('open');
+    await T.ui('workspace:pick-next', picked);
+    await press(30);
+    await T.until('…its file input: the system\'s dialog, the file in the page', (p) => CS(p).title === 'picked held-pick.txt', 10000);
+    await press(90);
+    await T.until('…its link to a new window: the system\'s browser', (p) => CS(p).opened === 'https://example.invalid/open', 10000);
+    await T.act('cru');
+    for (const how of ['lock', 'kid']) {
+      if (how === 'lock') { await T.act('tray-pick', 'lock-full'); await T.until('locked', (p) => L(p).on, 15000); await T.act('cru'); }
+      else await T.act('kid-start', 'tray');
+      await T.until(`${how}: Cru's screen`, (p) => D(p).cru.open, 15000);
+      await page(how);
+      await T.ui('workspace:pick-next', picked);
+      await press(30);
+      await press(90);
+      await t.sleep(1500);
+      p = await T.state();
+      t.check(`…${how}: no file dialog and no new window from her page`, CS(p).title === how && CS(p).opened !== `https://example.invalid/${how}`, { title: CS(p).title, opened: CS(p).opened });
+      if (how === 'lock') { await T.act('cru'); await T.api.http('POST', '/api/lock/end', {}); await T.until('…ended', (p) => !L(p).on && !D(p).cru.open, 10000); }
+      else { await T.api.http('POST', '/api/voice/kid/end', {}); await T.act('kid-state', JSON.stringify({ on: false })); await T.until('…ended', (p) => !D(p).kid.on && !D(p).cru.open, 10000); }
+    }
+    // Unlocked again: the dialog as before (it takes the pick left from above).
+    await T.act('cru');
+    await page('again');
+    await press(30);
+    await T.until('unlocked: her page\'s file dialog again', (p) => CS(p).title === 'picked held-pick.txt', 10000);
+    await T.act('cru-screen-close');
+    await T.act('cru');
+    await T.until('…Cru closed', (p) => !D(p).cru.open, 8000);
+    rmSync(picked, { force: true });
+  }
+
   // Auto lock: the setting comes with the server's event; the PC's idle time (as the OS would say it).
   await T.api.http('POST', '/api/lock/auto', { on: true, minutes: 1, mode: 'visible' });
   await T.until('auto lock on: the idle watch runs', (p) => L(p).auto.on && L(p).auto.minutes === 1 && L(p).idleWatch, 10000);

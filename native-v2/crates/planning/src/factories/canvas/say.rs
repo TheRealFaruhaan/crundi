@@ -292,14 +292,14 @@ fn used_rounds(run: &Value, v: &RunView, e: &Value) -> i64 {
 }
 
 /// What a Dry run says at the steps themselves: who holds each, in core's words, warn while one waits on the person;
-/// the ways taken so far, and a loop's rounds (`taken`: how often each connection was, by its id).
+/// the ways taken so far (`taken`: how often each connection was, by its id). A loop keeps its own words ("No, max 3"),
+/// as the web's editor draws it; its rounds are in the Dry run's panel.
 pub fn of_dry(f: &Value, tokens: &[(String, String)], taken: &HashMap<String, i64>) -> Live {
     let mut at: HashMap<&str, Vec<&str>> = HashMap::new();
     for (id, s) in tokens { at.entry(id).or_default().push(s); }
     let lines = if tokens.is_empty() && taken.is_empty() { HashMap::new() } else {
         tree::edges(f).into_iter().map(|e| {
-            let (n, max) = (taken.get(node_id(e)).copied().unwrap_or(0), tree::max_rounds(e));
-            (node_id(e).to_string(), LineLive { used: n > 0, words: (max > 0).then(|| format!("{} of {max}", n.min(max))), ..Default::default() })
+            (node_id(e).to_string(), LineLive { used: taken.get(node_id(e)).is_some_and(|n| *n > 0), ..Default::default() })
         }).collect()
     };
     Live { cards: at.into_iter().map(|(id, l)| (id.to_string(), holder(&l))).collect(), lines, ..Default::default() }
@@ -333,11 +333,11 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn a_dry_run_says_who_holds_and_the_rounds() {
+    fn a_dry_run_says_who_holds_and_the_ways_taken() {
         let f = json!({ "roster": [], "nodes": [{ "id": "a", "type": "employee" }, { "id": "b", "type": "decision" }], "edges": [{ "id": "x", "kind": "flow", "source": "a", "sourceHandle": "out", "target": "b" }, { "id": "y", "kind": "flow", "source": "b", "sourceHandle": "no", "target": "a", "maxRounds": 3 }] });
         let l = of_dry(&f, &[("a".into(), "work".into()), ("b".into(), "ask".into())], &HashMap::from([("y".to_string(), 1)]));
         assert_eq!((l.cards["a"].dot, l.cards["b"].dot), (Dot::Ok, Dot::Warn));
-        assert_eq!((l.lines["x"].used, l.lines["y"].used, l.lines["y"].words.as_deref()), (false, true, Some("1 of 3")));
+        assert_eq!((l.lines["x"].used, l.lines["y"].used, l.lines["y"].words.as_deref()), (false, true, None));
         assert!(of_dry(&f, &[], &HashMap::new()).lines.is_empty());
     }
 

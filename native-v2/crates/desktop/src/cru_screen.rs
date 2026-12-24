@@ -240,7 +240,7 @@ pub fn props() -> Value {
     with(|s| json!({
         "screen": s.screen, "frame": !s.target.is_empty(), "full": s.screen.as_ref().is_some_and(|x| kit::truthy(x.get("full").unwrap_or(&Value::Null))),
         "painted": frames::painted(FRAME), "loads": frames::loads(FRAME), "socket": cru::with(|c| c.listen.is_some()),
-        "title": frames::title(FRAME), "lastMessage": s.last,
+        "title": frames::title(FRAME), "lastMessage": s.last, "opened": frames::opened(),
     }))
 }
 

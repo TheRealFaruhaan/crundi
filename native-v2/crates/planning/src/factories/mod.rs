@@ -189,7 +189,7 @@ pub fn init(cx: &mut App) {
     });
     let badge = store::handles(cx).shown.badge;
     let b2 = badge.clone();
-    crundi_shell::register_tab_badge(cx, "factories", &badge, move |_, cx| { let b = b2.read(cx).get().to_string(); (!b.is_empty()).then(|| w::tab_count(b).into_any_element()) });
+    crundi_shell::register_tab_badge(cx, "factories", &badge, move |_, cx| { let b = b2.read(cx).get().to_string(); (!b.is_empty()).then(|| crundi_shell::slots::tab_number(b).into_any_element()) });
 }
 
 pub fn on_signed_in(_: &Stores, cx: &mut App) {

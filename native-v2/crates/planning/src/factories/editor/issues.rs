@@ -43,14 +43,17 @@ pub(super) fn issues(d: &Side) -> (AnyElement, Div) {
     (head, o.child(hint("Checked by the server each time the factory saves")))
 }
 
-/// One of them: what is wrong and how it is fixed, all of their words (a shared list row keeps to one line).
+/// One of them: what is wrong and how it is fixed, each on one line and cut as the web's list row (LRow); the
+/// whole words in its tip.
 fn row(i: usize, x: Issue) -> AnyElement {
     let (icon, c) = if x.error { (Ico::AlertCircle, T::bad()) } else { (Ico::AlertTriangle, T::warn()) };
     let key = x.key;
+    let whole = if x.fix.is_empty() { x.message.to_string() } else { format!("{}\n{}", x.message, x.fix) };
     div().id(("ed-issue", i)).w_full().flex().items_start().gap(T::S_3).py(z::FIELD_GAP).px(T::S_2).rounded(T::R_CTL)
         .child(div().flex().flex_none().pt(T::S_05).text_color(c).child(w::ico(icon, T::IC)))
-        .child(div().flex_1().min_w_0().flex().flex_col().child(div().text_size(T::TX).font_weight(T::W_500).child(x.message))
-            .when(!x.fix.is_empty(), |d| d.child(div().text_size(T::TX_META).text_color(T::t2()).child(x.fix))))
+        .child(div().flex_1().min_w_0().flex().flex_col().child(div().truncate().text_size(T::TX).font_weight(T::W_500).child(x.message))
+            .when(!x.fix.is_empty(), |d| d.child(div().truncate().text_size(T::TX_META).text_color(T::t2()).child(x.fix))))
+        .tooltip(w::tooltip(whole))
         .when(!key.is_empty(), |d| d.cursor_pointer().tab_index(0).role(Role::Button).hover(|s| s.bg(T::bg2())).active(|s| s.bg(T::bg3())).focus_visible(|s| s.bg(T::bg3())).on_click(a("e-issue", key)))
         .into_any_element()
 }

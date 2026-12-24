@@ -7,9 +7,6 @@
 //! run's figures, its short id, what it waits for (`flow::live`), how long ago
 //! (`time`).
 
-// The screens that draw these come after this file.
-#![allow(dead_code)]
-
 use super::answers::{arr, b, iso_ms, n, s};
 use crundi_core::{flow::live::{self, Dot, Figures, MonoText, Tone}, time};
 use serde_json::Value;
@@ -21,16 +18,6 @@ pub fn plural(k: u64, one: &str, many: &str) -> String { format!("{k} {}", if k 
 
 /// What is left of a wait: "2 h 5 min", "12 min", "40 s", "any moment".
 pub fn left(iso: &str, now: f64) -> String { super::answers::left(iso, now) }
-
-/// "0", "512 B", "1.5 KB", "3.0 GB".
-pub fn size(bytes: f64) -> String {
-    if bytes.is_nan() || bytes < 1.0 { return "0".into(); }
-    let units = ["B", "KB", "MB", "GB"];
-    let mut v = bytes;
-    let mut i = 0;
-    while v >= 1024.0 && i < 3 { v /= 1024.0; i += 1; }
-    if i == 0 { format!("{v:.0} B") } else { format!("{v:.1} {}", units[i]) }
-}
 
 // ─── A run's status ───
 
@@ -64,12 +51,6 @@ pub fn live_word(run: &Value) -> &'static str {
     let st = s(run, "status");
     if st == "running" && !s(run, "waitingOn").is_empty() { return if parked(run) { "Paused" } else { "Waiting on you" }; }
     status(&st).unwrap_or("Running")
-}
-
-/// A saved factory's row while a run of it is on: "Running, r1".
-pub fn saved_word(run: &Value) -> String {
-    let id = live::short(run);
-    if id.is_empty() { live_word(run).into() } else { format!("{}, {id}", live_word(run)) }
 }
 
 /// The run's dot, and whether somebody works (the server's `view.working`).
@@ -198,11 +179,6 @@ mod tests {
     }
 
     #[test]
-    fn sizes() {
-        for (x, w) in [(0.0, "0"), (512.0, "512 B"), (1536.0, "1.5 KB"), (5.0 * 1024.0 * 1024.0, "5.0 MB"), (3.0 * 1024f64.powi(3), "3.0 GB"), (5000.0 * 1024f64.powi(3), "5000.0 GB")] { assert_eq!(size(x), w); }
-    }
-
-    #[test]
     fn status_words() {
         let w = |st: &str, on: &str| status_word(&json!({ "status": st, "waitingOn": on }));
         assert_eq!(w("running", ""), "Running");
@@ -217,12 +193,6 @@ mod tests {
         assert_eq!((l("running", "usage"), l("running", "ask"), l("crashed", "ask"), l("hibernating", "")), ("Paused", "Waiting on you", "Crashed", "Running"));
     }
 
-    #[test]
-    fn a_saved_factorys_row_says_the_runs_own_state() {
-        let r = |st: &str| saved_word(&json!({ "status": st, "short": "r1" }));
-        assert_eq!((r("running"), r("crashed"), r("paused")), ("Running, r1".into(), "Crashed, r1".into(), "Paused, r1".into()));
-        assert_eq!(saved_word(&json!({ "status": "crashed" })), "Crashed");
-    }
 
     #[test]
     fn dots() {

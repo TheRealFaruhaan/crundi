@@ -203,8 +203,8 @@ fn e_act(a: &str, x: &str, y: &str, cx: &mut App) {
     if CHANGES.contains(&a) && seats && with(cx, |e| e.dry.is_some()) { flash(HELD, cx); return; }
     match a {
         "e-back" => leave(cx, crate::factories::close_sub),
-        // Its runs are a page of the tab.
-        "e-runs" => leave(cx, |cx| { crate::factories::close_sub(cx); crate::factories::list::set_view("runs", cx); }),
+        // Its runs: the tab's Runs, of this factory (the web's onRuns).
+        "e-runs" => { let id = with(cx, |e| e.id.clone()); crate::factories::list::runs_of(&id, cx); }
         // Retry sends it whatever changed; Ctrl+S ("key") only what did.
         "e-save" => { if x != "key" { with(cx, |e| if e.state == "ok" { e.dirty = true; }); } save_now(cx, |_, _| {}); }
         "e-reload" => reload(cx),
