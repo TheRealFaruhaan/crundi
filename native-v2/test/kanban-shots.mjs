@@ -68,6 +68,8 @@ await ui('usage-clock', 'off');
 await scene('4a');
 await ui('select-project', 'orchard');
 await until('Orchard open', (s) => s.project === 'orchard');
+// (The rail and the bar name it once the project list is read.)
+await until('the project list', (s) => (s.projects || []).includes('orchard'));
 
 const RICH = 'Sell a crate of pears';
 const cardOf = (b, title) => b.columns?.flatMap((c) => c.cards).find((c) => c.title === title);
