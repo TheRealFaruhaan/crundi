@@ -592,7 +592,7 @@ impl Changes {
             Row::Clean { short, .. } => {
                 let words = if short.is_empty() { w::words("Every file here is as it was in the last commit.") } else { w::words("Every file here is as it was in ").mono(short).text(".") };
                 div().w_full().child(empty(Ico::Check, "No changes", words)
-                    .child(w::small_button("git-open-graph", "Open the graph", None, w::Kind::Default).on_click(cx.listener(|_, _, _, cx| cx.emit(Say::Graph))))).into_any_element()
+                    .child(w::small_button("git-open-graph", if self.store.read(cx).collab { "Open the history" } else { "Open the graph" }, None, w::Kind::Default).on_click(cx.listener(|_, _, _, cx| cx.emit(Say::Graph))))).into_any_element()
             }
             Row::Worktree { of, branch, place, dir } => line(div()).child(w::tip(div().id(SharedString::from(format!("wt-{dir}"))).flex().items_center().gap(T::S_2).h(S::FILE).mb(T::S_2).px(T::S_2).text_size(T::TX_META).text_color(T::t2())
                 .child(div().flex_none().mx(px(1.)).text_color(T::t3()).child(w::ico(Ico::Layers, S::LETTER_IC)))

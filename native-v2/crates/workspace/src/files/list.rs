@@ -230,7 +230,7 @@ impl ListView {
         if s.project.is_empty() { return mid(w::empty_state("No project is open").icon(Ico::Folder).body("Open one to see its files.").into_any_element()); }
         if let Some((at, why)) = &s.lost {
             let (st, at) = (self.store.clone(), at.clone());
-            return Some(div().p(T::S_3).child(w::not_loaded("files-lost", "the folder", why, Some(w::act(move |_, cx| st.update(cx, |s, cx| s.go(at.clone(), cx))))).icon(Ico::Folder)).into_any_element());
+            return Some(div().p(T::S_3).child(w::not_loaded("files-lost", "the folder", why, Some(w::act(move |_, cx| st.update(cx, |s, cx| s.go(at.clone(), cx))))).icon(Ico::Folder).name("files")).into_any_element());
         }
         let Some(d) = &s.dir else { return mid(super::doc_view::loading().into_any_element()) };
         if let Some(f) = &s.found {

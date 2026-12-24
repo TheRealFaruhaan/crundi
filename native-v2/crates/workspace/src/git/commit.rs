@@ -49,12 +49,13 @@ pub fn staged(info: Option<&Value>) -> usize {
 pub fn state(s: &GitStore, repo: &str, text: &str, amend: bool, busy: bool) -> State {
     let Some(r) = s.repo(repo) else { return State::default() };
     if let Some(d) = r.doing.as_ref().filter(|d| d.kind != "conflicts") {
-        return State { said: if d.kind == "merge" { "Continue commits this".into() } else { format!("Continue goes on with the {}", d.kind) }, ..Default::default() };
+        // (A collaborator has no Continue: nothing is said of it.)
+        return State { said: if s.collab { String::new() } else if d.kind == "merge" { "Continue commits this".into() } else { format!("Continue goes on with the {}", d.kind) }, ..Default::default() };
     }
     let n = staged(s.info(repo).map(|v| &**v));
     let (runs, empty) = (s.running(repo).is_some(), text.trim().is_empty());
     let why = if busy { "" } else if runs { "Another git operation is running here" } else if amend { "" } else if n == 0 { "Nothing is staged" } else if empty { "Write a message first" } else { "" };
-    State { label: match (busy, amend) { (true, true) => "Amending…", (true, _) => "Committing…", (_, true) => "Amend", _ => "Commit" }, n, off: busy || !why.is_empty(), why, said: String::new(), can_amend: !r.head.unborn && !s.older() }
+    State { label: match (busy, amend) { (true, true) => "Amending…", (true, _) => "Committing…", (_, true) => "Amend", _ => "Commit" }, n, off: busy || !why.is_empty(), why, said: String::new(), can_amend: !r.head.unborn && !s.older() && !s.collab }
 }
 
 impl CommitBox {
@@ -160,7 +161,8 @@ impl CommitBox {
                 });
             });
         };
-        let act = amend || at.store.read(cx).caps.is_some_and(|c| c.commit_act);
+        // (A collaborator's commit is her own route, never the owner's act.)
+        let act = amend || at.store.read(cx).caps.is_some_and(|c| c.commit_act) && !at.store.read(cx).collab;
         // (After this one's own update: what it stands in may be asked meanwhile.)
         cx.defer(move |cx| {
             if act {

@@ -25,7 +25,7 @@ pub struct Sidebar {
     /// event). Render reads no entity (F244): GPUI redraws a view when any
     /// entity it read while rendering notifies, and Projects notifies on
     /// every terminals change, most of which the sidebar doesn't show.
-    seen: (Vec<Project>, String, String, usize),
+    seen: (Vec<Project>, String, String, usize, bool),
     /// Each row's icon, copied with `seen`.
     icons: Vec<Option<Arc<Image>>>,
     /// Where each row was drawn (the drag's targets).
@@ -35,7 +35,7 @@ pub struct Sidebar {
     _subs: Vec<Subscription>,
 }
 
-fn seen_of(p: &crate::Projects) -> (Vec<Project>, String, String, usize) { (p.list.clone(), p.open.clone(), p.mode.clone(), p.icons_ready()) }
+fn seen_of(p: &crate::Projects) -> (Vec<Project>, String, String, usize, bool) { (p.list.clone(), p.open.clone(), p.mode.clone(), p.icons_ready(), p.collaborator()) }
 fn icons_of(p: &crate::Projects) -> Vec<Option<Arc<Image>>> { p.list.iter().map(|r| p.icon_of(&r.alias)).collect() }
 
 impl Sidebar {
@@ -123,7 +123,7 @@ impl Render for Sidebar {
         crundi_core::driver::rendered("sidebar");
         let folded = self.folded.unwrap_or(false);
         let wide = !folded;
-        let (list_, open, _, _) = self.seen.clone();
+        let (list_, open, _, _, _) = self.seen.clone();
         let dragging = self.drag.as_ref().filter(|d| d.active).map(|d| (d.alias.clone(), d.target));
         self.rows.borrow_mut().clear();
         // Under 1024 the names list lies over the workbench and closes after a choice (F224).
@@ -184,11 +184,13 @@ impl Render for Sidebar {
         let add = w::rail_add("add-project").when(wide, |d| d.w_full().h(T::H_CTL + T::S_1).justify_start().gap(T::S_2).px(T::S_2).rounded(T::R_CTL)
             .child(div().flex_1().text_size(T::TX).text_color(T::t2()).child("Add project")))
             .tooltip(w::tooltip("Add project")).on_click(move |_, window, cx| { registry::run_action(&s1, "add-project", window, cx); });
-        list = list.child(add);
+        // A collaborator adds no project and has no Settings (the web's is-collab rules).
+        let collab = self.seen.4;
+        if !collab { list = list.child(add); }
         let count = (ib.unread > 0).then(|| SharedString::from(if ib.unread > 99 { "99+".to_string() } else { ib.unread.to_string() }));
         let foot = w::rail_foot_box().when(wide, |d| d.flex_row().justify_start().w_full())
-            .child(w::rail_foot("app-settings", IconName::Settings, None).child(w::find::label_mark("App settings")).tooltip(w::tooltip("App settings"))
-                .on_click(move |_, _, cx| s3.nav.update(cx, |n, cx| n.show_tab("settings", cx))))
+            .when(!collab, |d| d.child(w::rail_foot("app-settings", IconName::Settings, None).child(w::find::label_mark("App settings")).tooltip(w::tooltip("App settings"))
+                .on_click(move |_, _, cx| s3.nav.update(cx, |n, cx| n.show_tab("settings", cx)))))
             .child(w::rail_foot("names", if wide { IconName::ChevronsLeft } else { IconName::ChevronsRight }, None)
                 .child(w::find::label_mark(if wide { "Hide project names" } else { "Show project names" }))
                 .tooltip(w::tooltip(if wide { "Hide project names" } else { "Show project names" }))

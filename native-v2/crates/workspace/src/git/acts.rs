@@ -84,7 +84,7 @@ pub struct Now {
     pub older: bool,
     /// An operation runs here.
     pub busy: bool,
-    /// A collaborator (an owner's client, as this one is, has none).
+    /// Signed in as a collaborator: she commits and stages, and nothing else is hers to do here.
     pub collab: bool,
     /// The screen is 900 wide or more.
     pub wide: bool,
@@ -104,6 +104,7 @@ impl Now {
             refs: s.refs(repo).and_then(|r| r.held.clone()),
             older: s.older(),
             busy: s.running(repo).is_some(),
+            collab: s.collab,
             ..Default::default()
         }
     }

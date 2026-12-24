@@ -222,11 +222,13 @@ impl CommitView {
         let when = |i: usize, date: &str| w::tip(meta(acts::ago(date)).id(("git-commit-when", i)), acts::long_time(date));
         let title = stash.map(|s| s.message.clone()).filter(|m| !m.is_empty()).unwrap_or_else(|| c.subject.clone());
         let me = cx.entity();
+        // (A collaborator's commit has no menu: nothing of the owner's is done to it.)
+        let collab = self.store.read(cx).collab;
         let say = |d: Do| cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(Says::Do(d.clone())));
         let hash_button = |id: ElementId| div().id(id).flex().flex_none().items_center().gap(T::S_1).cursor_pointer().text_color(T::t2()).font_family(T::MONO_DS).rounded(T::R_KEY).tab_index(0).focus_visible(|d| d.bg(T::bg3())).hover(|d| d.text_color(T::t1()));
         let head = div().flex().items_start().gap(T::S_1)
             .child(div().flex_1().min_w_0().mt(S::TITLE_DOWN).text_size(S::TITLE).line_height(relative(1.45)).font_weight(T::W_500).text_color(T::t1()).child(title))
-            .when(self.head && stash.is_none(), |d| d.child(w::icon_button("git-commit-more", IconName::Ellipsis, "What to do with it").on_click(move |e, window, cx| { let (me, at, key) = (me.clone(), e.position(), window.last_input_was_keyboard()); cx.defer(move |cx| Self::menu(&me, w::Placement::At(at), key, cx)); })))
+            .when(self.head && stash.is_none() && !collab, |d| d.child(w::icon_button("git-commit-more", IconName::Ellipsis, "What to do with it").on_click(move |e, window, cx| { let (me, at, key) = (me.clone(), e.position(), window.last_input_was_keyboard()); cx.defer(move |cx| Self::menu(&me, w::Placement::At(at), key, cx)); })))
             .when(self.head, |d| d.child(w::icon_button("git-commit-x", IconName::X, "Close").on_click(cx.listener(|_, _, _, cx| cx.emit(Says::Close)))));
         let line = div().flex().flex_wrap().items_center().gap_x(T::S_3).gap_y(T::S_2).mt(T::S_3).text_size(T::TX_META).text_color(T::t3());
         let line = match stash {
@@ -428,7 +430,7 @@ impl Screens {
             .child(w::icon_button("git-commit-back", IconName::ArrowLeft, "Back").on_click(cx.listener(|v, _, window, cx| v.close(window, cx))))
             .child(div().flex_1().min_w_0().truncate().font_weight(T::W_500).when(!stash, |d| d.font_family(T::MONO_DS)).child(if stash { "Stash".to_string() } else { short }))
             .when(!stash, |d| d.child(w::icon_button("git-commit-copy", IconName::Copy, "Copy the hash").on_click(cx.listener(move |v, _, window, cx| v.act(Do::Copy { text: hash.clone(), said: "Copied the hash" }, window, cx)))))
-            .when(!stash, |d| d.child(w::icon_button("git-commit-more", IconName::Ellipsis, "What to do with it").on_click(move |e, window, cx| { let (c, at, key) = (c.clone(), e.position(), window.last_input_was_keyboard()); cx.defer(move |cx| CommitView::menu(&c, w::Placement::At(at), key, cx)); })))
+            .when(!stash && !self.store.read(cx).collab, |d| d.child(w::icon_button("git-commit-more", IconName::Ellipsis, "What to do with it").on_click(move |e, window, cx| { let (c, at, key) = (c.clone(), e.position(), window.last_input_was_keyboard()); cx.defer(move |cx| CommitView::menu(&c, w::Placement::At(at), key, cx)); })))
     }
 
     pub fn set_ground(&self, ground: Hsla, cx: &mut App) { self.graph.update(cx, |g, cx| g.set_ground(ground, cx)); }

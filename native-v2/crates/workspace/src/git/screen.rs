@@ -176,7 +176,7 @@ impl Git {
         }
         let s = self.store.read(cx);
         for r in s.list.iter().flat_map(|l| &l.repos).filter(|r| !r.head.detached && !r.head.branch.is_empty()) { self.last_branch.insert(r.repo.clone(), r.head.branch.clone()); }
-        let read = s.has_graph() && s.repo(&self.repo).is_some_and(|r| r.error.is_empty()) && s.refs(&self.repo).is_none_or(|r| r.held.is_none() && !r.reading);
+        let read = s.full() && s.repo(&self.repo).is_some_and(|r| r.error.is_empty()) && s.refs(&self.repo).is_none_or(|r| r.held.is_none() && !r.reading);
         if read && self.asked.insert(self.repo.clone()) { let (s, r) = (self.store.clone(), self.repo.clone()); cx.defer(move |cx| GitStore::run(&s, cx, |s| s.read_refs(&r))); }
         self.tell_bands(cx);
     }
@@ -199,7 +199,8 @@ impl Git {
             if self.over { self.over = false; self.focus_list(window, cx); }
             return;
         };
-        if sel.conflict && self.store.read(cx).has_graph() {
+        // (A collaborator does not resolve: the file in conflict opens as its diff, read only.)
+        if sel.conflict && self.store.read(cx).full() {
             let narrow = !self.wide();
             if let Side::Conflict(c, _) = &self.side && { let c = c.read(cx); c.repo == sel.repo && c.file == sel.file.file } { return c.clone().update(cx, |c, cx| c.set_narrow(narrow, cx)); }
             let (at, kept) = (self.over_at(&sel.repo, cx), self.kept.clone());

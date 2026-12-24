@@ -47,6 +47,8 @@ pub struct Fail {
 impl Fail {
     pub fn new(code: &str, error: &str) -> Fail { Fail { code: code.into(), error: error.into(), ..Default::default() } }
     pub fn older() -> Fail { Fail::new("unsupported-server", OLDER) }
+    /// What a collaborator is not asked for (the server's words when it refuses her).
+    pub fn collab() -> Fail { Fail::new("forbidden", "Not available to collaborator access.") }
     /// The sign-in ended before the answer came: nobody is told of it.
     pub fn late() -> Fail { Fail::new("signed-out", "") }
     pub fn offline() -> Fail { Fail::new("offline", "The server cannot be reached. Check the connection and try again.") }
@@ -424,6 +426,9 @@ pub struct GitStore {
     pub project: String,
     /// None until the server was asked.
     pub caps: Option<Caps>,
+    /// Signed in as a collaborator (the state's role): her own branch, read and committed through her own routes; the
+    /// owner's (the graph, the branches, stashes, conflicts, acts) are never asked (the web's `collab()`).
+    pub collab: bool,
     pub list: Option<Rc<Repos>>,
     /// Nothing could be read; or the list on show could not be asked for again.
     pub error: Option<Fail>,
@@ -445,14 +450,14 @@ pub struct GitStore {
     conflicts: Option<String>,
     asks: Vec<Ask>,
     news: Vec<News>,
-    _session: Option<(Subscription, Subscription)>,
+    _session: Option<(Subscription, Subscription, Subscription)>,
 }
 
 impl EventEmitter<News> for GitStore {}
 
 impl GitStore {
     pub fn new(project: &str) -> GitStore {
-        GitStore { project: project.into(), caps: None, list: None, error: None, stale: None, places: Default::default(), ops: vec![], asker: Default::default(), asked: 0, turn: 0, fresh: false, waits: false, timer: None, op_timer: None, asking_ops: vec![], conflicts: None, asks: vec![], news: vec![], _session: None }
+        GitStore { project: project.into(), caps: None, collab: false, list: None, error: None, stale: None, places: Default::default(), ops: vec![], asker: Default::default(), asked: 0, turn: 0, fresh: false, waits: false, timer: None, op_timer: None, asking_ops: vec![], conflicts: None, asks: vec![], news: vec![], _session: None }
     }
 
     fn tell(&mut self, repo: &str, kind: Kind) { let n = News { repo: repo.into(), kind }; if !self.news.contains(&n) { self.news.push(n); } }
@@ -473,6 +478,10 @@ impl GitStore {
     pub fn running(&self, repo: &str) -> Option<&Op> { self.ops.iter().find(|o| o.runs() && o.repo == repo) }
 
     pub fn has_graph(&self) -> bool { self.caps.is_some_and(|c| c.graph) }
+    /// The owner's newer routes are asked here: the server has them and this is not a collaborator.
+    pub fn full(&self) -> bool { self.has_graph() && !self.collab }
+    /// The history is read as a plain log (an older server's, or a collaborator's own branch).
+    fn flat_log(&self) -> bool { self.caps.is_some_and(|c| !c.graph || self.collab) }
     /// The server is known to have none of the newer routes. (Not asked yet is not that.)
     pub fn older(&self) -> bool { self.caps.is_some_and(|c| !c.graph) }
 
@@ -593,7 +602,7 @@ impl GitStore {
 
     /// The files in conflict, once for each state of the repository; none are kept once nothing is in conflict or under way.
     fn read_conflicts(&mut self, r: &Repo) {
-        let on = self.has_graph() && (r.doing.is_some() || r.counts.conflicted > 0);
+        let on = self.full() && (r.doing.is_some() || r.counts.conflicted > 0);
         let p = self.place(&r.repo);
         if !on {
             p.conflicts_rev.clear();
@@ -638,11 +647,11 @@ impl GitStore {
 
     /// Read the branches, remotes and tags (what is held stays on show meanwhile).
     pub fn read_refs(&mut self, repo: &str) {
-        let caps = self.caps;
+        let (caps, collab) = (self.caps, self.collab);
         let p = self.place(repo);
         p.refs.load += 1;
         let load = p.refs.load;
-        if caps.is_some_and(|c| !c.graph) { if p.refs.took(load, Err(Fail::older())) { self.tell(repo, Kind::Refs); } return; }
+        if caps.is_some_and(|c| !c.graph) || collab { if p.refs.took(load, Err(if collab { Fail::collab() } else { Fail::older() })) { self.tell(repo, Kind::Refs); } return; }
         p.refs.reading = true;
         self.asks.push(Ask::Refs { repo: repo.into(), load });
     }
@@ -655,11 +664,11 @@ impl GitStore {
         self.tell(repo, Kind::Refs);
     }
     pub fn read_stashes(&mut self, repo: &str) {
-        let caps = self.caps;
+        let (caps, collab) = (self.caps, self.collab);
         let p = self.place(repo);
         p.stashes.load += 1;
         let load = p.stashes.load;
-        if caps.is_some_and(|c| !c.graph) { if p.stashes.took(load, Err(Fail::older())) { self.tell(repo, Kind::Stashes); } return; }
+        if caps.is_some_and(|c| !c.graph) || collab { if p.stashes.took(load, Err(if collab { Fail::collab() } else { Fail::older() })) { self.tell(repo, Kind::Stashes); } return; }
         p.stashes.reading = true;
         self.asks.push(Ask::Stashes { repo: repo.into(), load });
     }
@@ -715,7 +724,7 @@ impl GitStore {
 
     /// Read again after the repository moved: as many rows as were there, quietly.
     pub fn reread_graph(&mut self, repo: &str) {
-        let old = self.caps.is_some_and(|c| !c.graph);
+        let old = self.flat_log();
         let g = &mut self.place(repo).graph;
         if g.rows.is_empty() || old { g.stale = false; return self.reset_graph(repo, true); }
         g.load += 1;
@@ -733,7 +742,7 @@ impl GitStore {
     }
 
     fn took_graph(&mut self, repo: &str, load: u64, page: Page, r: Answer) {
-        let old = self.caps.is_some_and(|c| !c.graph);
+        let old = self.flat_log();
         let g = &mut self.place(repo).graph;
         if load != g.load { return; }
         let v = match r {
@@ -839,7 +848,7 @@ impl GitStore {
 
     /// Every one that runs is asked for.
     fn ask_ops(&mut self) {
-        if !self.has_graph() { return; }
+        if !self.full() { return; }
         let ids: Vec<String> = self.ops.iter().filter(|o| o.runs()).map(|o| o.id.clone()).collect();
         for id in ids { self.ask_op(&id); }
     }
@@ -870,7 +879,7 @@ impl GitStore {
             Ask::Info { repo, since, .. } => q("info", repo, &[("since", since.clone())]),
             Ask::Graph { repo, page, limit, cursor, .. } => {
                 let g = self.graph(repo);
-                if !self.has_graph() { return q("log", repo, &[("limit", "50".into()), ("skip", if *page == Page::Next { g.map_or(0, |g| g.rows.len()) } else { 0 }.to_string())]); }
+                if self.flat_log() || !self.has_graph() { return q("log", repo, &[("limit", "50".into()), ("skip", if *page == Page::Next { g.map_or(0, |g| g.rows.len()) } else { 0 }.to_string())]); }
                 let refs = g.and_then(|g| g.refs.as_ref()).map(|r| r.join(",")).unwrap_or_default();
                 q("graph", repo, &[("limit", limit.to_string()), ("cursor", cursor.clone().unwrap_or_default()), ("refs", refs), ("q", g.map(|g| g.search.clone()).unwrap_or_default())])
             }
@@ -920,7 +929,7 @@ impl GitStore {
     pub fn reset(&mut self) {
         let new = GitStore::new(&self.project);
         let old = std::mem::replace(self, new);
-        (self.asker, self.asked, self.turn, self._session) = (old.asker, old.asked, old.turn + 1, old._session);
+        (self.asker, self.asked, self.turn, self._session, self.collab) = (old.asker, old.asked, old.turn + 1, old._session, old.collab);
         self.asker.reset();
         self.tell("", Kind::Repos);
     }
@@ -993,7 +1002,18 @@ pub fn of(project: &str, cx: &mut App) -> Entity<GitStore> {
             if s.asker.shown { s.refresh(true); }
             s.pump(cx);
         });
-        GitStore { _session: Some((sub, can)), ..GitStore::new(project) }
+        // Who is signed in: a collaborator's store asks her routes only.
+        let projects = crundi_shell::stores(cx).projects;
+        let role = cx.observe(&projects, |s: &mut GitStore, p, cx| {
+            let c = p.read(cx).collaborator();
+            if c == s.collab { return; }
+            s.reset();
+            s.collab = c;
+            if s.asker.shown { s.refresh(true); }
+            s.pump(cx);
+        });
+        let collab = projects.read(cx).collaborator();
+        GitStore { _session: Some((sub, can, role)), collab, ..GitStore::new(project) }
     }));
     rest.push(s.clone());
     if rest.len() > KEEP { rest.remove(0); }
@@ -1511,5 +1531,24 @@ pub mod tests {
         assert_eq!(act("pull", json!({ "how": null })), ["/api/git/push", "/api/git/pull"]);
         assert_eq!(act("push", json!({ "force": true })).len(), 2);
         assert_eq!(got.borrow().as_slice(), [Err(Fail::older())]);
+    }
+
+    #[test]
+    fn a_collaborator_reads_her_own_branch_only() {
+        let mut s = store(fixture("repos-one"));
+        s.asks.clear();
+        s.collab = true;
+        // Her history is her branch's log, in pages of 50; the owner's graph, branches and stashes are never asked.
+        s.see_graph("");
+        assert_eq!(s.path(&s.asks[0]), "/api/git/log?project=demo&limit=50&skip=0");
+        s.asks.clear();
+        s.read_refs("");
+        s.read_stashes("");
+        assert!(s.asks.is_empty(), "nothing asked of the owner's routes");
+        assert_eq!(s.refs("").and_then(|r| r.error.as_ref()).map(|f| f.code.as_str()), Some("forbidden"));
+        assert!(!s.full() && s.has_graph() && !s.older(), "the server has them; she is not an older server's client");
+        // Signed out and in again: still hers.
+        s.reset();
+        assert!(s.collab);
     }
 }
