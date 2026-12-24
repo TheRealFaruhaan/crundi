@@ -375,14 +375,16 @@ pub(super) fn save_pane(key: &str, page: Option<(&str, &str)>, cx: &App) {
     prefs::set(&k, &v.to_string());
 }
 
-/// A view came on show (the tab, or a pane by its key).
-pub(super) fn attach(key: &str, cx: &mut App) {
+/// A view came on show (the tab, or a pane by its key), of the open project.
+pub(super) fn attach(key: &str, cx: &mut App) { let p = project(cx); attach_in(key, &p, cx); }
+
+/// A pane came on show, of its own project.
+pub(super) fn attach_in(key: &str, p: &str, cx: &mut App) {
     if key.is_empty() { load_tab(cx); render("", cx); return; }
-    let p = project(cx);
     let fresh = with(cx, |s| {
         s.seen.insert(key.to_string());
         if idx(s, key).is_some() { return false; }
-        s.places.push(place_new(key, &p));
+        s.places.push(place_new(key, p));
         true
     });
     if fresh {

@@ -6,7 +6,7 @@
 //! kind (`KindHead::parts`), each a view of its own, and what folds under a
 //! width of the panel is `sizes.rs`.
 
-use super::{panel_load, run_of, set_view, sizes as z, Bench, Show, KEY};
+use super::{run_of, set_view, sizes as z, Bench, Show, KEY};
 use crate::factories::{list, run_store::{self, Bar}, store::Part};
 use crundi_theme::{IconName, T};
 use crundi_widgets as w;
@@ -55,7 +55,8 @@ pub(super) fn folds(width: f32) -> (bool, bool) { (width >= z::FOLD_CLOCK, width
 fn pressed(a: &str, b: &Entity<Bench>, cx: &mut App) {
     match a {
         "fac-open" => if let Some(r) = run_of(b, cx) { let id = r.read(cx).id.clone(); list::open_run_in_tab(&id, cx); },
-        "fac-refresh" => { let p = b.read(cx).project.clone(); super::load(&p, cx); panel_load(cx) }
+        // (Its own project's alone: a pane of another project asks for nothing.)
+        "fac-refresh" => { let p = b.read(cx).project.clone(); super::load(&p, cx); }
         "fac-tree" => set_view(b, false, cx),
         "fac-canvas" => set_view(b, true, cx),
         _ => {}

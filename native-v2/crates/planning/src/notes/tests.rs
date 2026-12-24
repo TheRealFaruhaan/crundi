@@ -551,3 +551,17 @@ fn each_pane_hears_its_own_projects_notes(cx: &mut TestAppContext) {
     assert_eq!(t.cx.update(|cx| super::store::saved_pane("pb", cx)), Some(("q2".into(), "q2".into())));
     assert!(!super::prefs::get(&super::store::panes_key("one")).contains("\"pb\""));
 }
+
+/// W-C: the main window moves to another project; its panes move with it,
+/// a pane of another project (in a window of its own) stays where it is.
+#[gpui::test]
+fn a_project_switch_leaves_another_projects_pane(cx: &mut TestAppContext) {
+    let mut t = start(cx);
+    t.cx.update(|cx| { super::store::attach_in("pa", "one", cx); super::store::attach_in("pb", "two", cx); });
+    t.run();
+    let of = |t: &mut T, k: &str| t.cx.update(|cx| rd(cx, |s| s.places.iter().find(|p| p.key == k).map(|p| (p.project.clone(), p.pages.len())).unwrap()));
+    assert_eq!((of(&mut t, "pa"), of(&mut t, "pb")), (("one".into(), 2), ("two".into(), 1)));
+    t.project("three");
+    assert_eq!(of(&mut t, "pa").0, "three", "the main window's pane goes with it");
+    assert_eq!(of(&mut t, "pb"), ("two".into(), 1), "two's pane is left as it was");
+}

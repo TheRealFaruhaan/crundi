@@ -13,7 +13,7 @@ use std::{collections::HashMap, io::{BufRead, BufReader, Read, Write}, net::{Tcp
 
 /// What the server has, by project, and whether it answers.
 #[derive(Default)]
-pub struct Srv { lists: HashMap<String, Vec<Value>>, down: bool, refuse: Option<&'static str>, got: Vec<Value> }
+pub struct Srv { lists: HashMap<String, Vec<Value>>, down: bool, refuse: Option<&'static str>, got: Vec<Value>, gets: Vec<String> }
 
 fn serve(srv: &Mutex<Srv>, mut c: TcpStream) -> Option<()> {
     let mut r = BufReader::new(c.try_clone().ok()?);
@@ -47,6 +47,7 @@ fn serve(srv: &Mutex<Srv>, mut c: TcpStream) -> Option<()> {
         return write!(c, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{a}", a.len()).ok();
     }
     let project = path.split(['?', '&']).find_map(|p| p.strip_prefix("project=")).unwrap_or("");
+    sv.gets.push(project.to_string());
     let a = json!({ "ok": true, "items": sv.lists.get(project).cloned().unwrap_or_default() }).to_string();
     write!(c, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{a}", a.len()).ok()
 }
@@ -112,6 +113,30 @@ fn a_failed_load_is_not_an_empty_list(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let p = cx.update(|_, cx| m.read(cx).props());
     assert_eq!((p["state"].as_str().unwrap(), p["error"].as_str().unwrap().is_empty()), ("error", false));
+}
+
+/// W-C: Media panels of two projects side by side, each with its own list;
+/// the open project moving takes neither along; a panel gone is freed, and
+/// the media event asks nothing for it.
+#[gpui::test]
+fn two_projects_panels_side_by_side(cx: &mut TestAppContext) {
+    let (t, m, cx) = start(cx);
+    let (a, b) = cx.update(|window, cx| (super::panel("one", window, cx), super::panel("two", window, cx)));
+    cx.run_until_parked();
+    assert_eq!((names(&a, cx), names(&b, cx)), (vec!["a.csv".to_string()], vec!["b.csv".to_string()]));
+    t.project(&m, "two", cx);
+    cx.update(|_, cx| a.update(cx, |a, cx| a.load(cx)));
+    cx.run_until_parked();
+    assert_eq!((names(&a, cx), names(&m, cx)), (vec!["a.csv".to_string()], vec!["b.csv".to_string()]), "one's panel stays one's");
+    assert!(cx.update(|_, cx| super::panel_of("one", cx).is_some_and(|p| p == a)));
+    drop(a);
+    cx.run_until_parked();
+    assert!(cx.update(|_, cx| super::panel_of("one", cx).is_none()), "freed with its pane");
+    let asked = |t: &T, p: &str| t.srv.lock().unwrap().gets.iter().filter(|x| *x == p).count();
+    let before = (asked(&t, "one"), asked(&t, "two"));
+    media(&t, cx);
+    assert_eq!(asked(&t, "one"), before.0, "nobody shows one's list: nothing is asked for it");
+    assert!(asked(&t, "two") > before.1, "the list on show is read again");
 }
 
 /// As the live hub hands it out: to every area.

@@ -245,10 +245,9 @@ pub fn init(cx: &mut App) {
     crundi_workbench::register_kind(cx, crundi_workbench::PaneKind {
         prefix: "panel:kanban",
         chat: false,
-        make: Rc::new(|_, stores, _, cx| {
+        make: Rc::new(|id, stores, _, cx| {
             // The pane is its project's for as long as it is there.
-            let p = crundi_shell::project(cx);
-            let st = store_of(&p, cx);
+            let st = store_of(&id.project, cx);
             let host = Host::new(stores, st.clone(), cx);
             // The board now (a pane opened, or restored with the layout).
             load_store(&st, cx);
@@ -264,7 +263,7 @@ pub fn init(cx: &mut App) {
     // The pane's head as the web's headHtmlPanel: its icon, Refresh.
     crundi_workbench::register_head(cx, "panel:kanban", crundi_workbench::KindHead::new().icon(crundi_theme::IconName::Kanban)
         .button(crundi_workbench::HeadButton::icon("refresh", crundi_theme::IconName::RefreshCw, "Refresh"))
-        .on_action(|_, action, _, cx| if action == "refresh" { load(cx); }));
+        .on_action(|id, action, _, cx| if action == "refresh" { let st = store_of(&id.project, cx); load_store(&st, cx); }));
 }
 
 /// The Kanban tab's view (layout: its body places the cached parts).

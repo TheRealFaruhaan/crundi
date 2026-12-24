@@ -73,10 +73,9 @@ pub fn init(cx: &mut App) {
     wb::register_kind(cx, wb::PaneKind {
         prefix: PANEL,
         chat: false,
-        make: Rc::new(|_, _, window, cx| {
+        make: Rc::new(|id, _, window, cx| {
             // (The panel is its project's for as long as it lives.)
-            let project = crundi_shell::project(cx);
-            let host = Host::new(make(Some(project), window, cx), cx);
+            let host = Host::new(make(Some(id.project.clone()), window, cx), cx);
             // The map again as the pane opens, as the tab's (its events are
             // let go while it is not on show; a pane opened on the
             // workbench changes no tab, F260).

@@ -125,12 +125,13 @@ impl Render for Tab {
 }
 
 /// A panel kind (Git, Files, Media in a pane): its view, cached, as the body.
-fn panel_kind(prefix: &'static str, title: &'static str, make: fn(&mut Window, &mut App) -> AnyView) -> PaneKind {
+/// Made for the panel's own project (`PanelId`).
+fn panel_kind(prefix: &'static str, title: &'static str, make: fn(&str, &mut Window, &mut App) -> AnyView) -> PaneKind {
     PaneKind {
         prefix,
         chat: false,
-        make: Rc::new(move |_, _, window, cx| {
-            let v = make(window, cx);
+        make: Rc::new(move |id, _, window, cx| {
+            let v = make(&id.project, window, cx);
             PaneParts {
                 body: Rc::new(move |_| v.clone().cached(StyleRefinement::default().size_full()).into_any_element()),
                 info: Rc::new(move |_| HeadInfo { title: title.into(), long: String::new(), state: String::new() }),
@@ -142,12 +143,12 @@ fn panel_kind(prefix: &'static str, title: &'static str, make: fn(&mut Window, &
     }
 }
 
-/// A panel's Refresh (refreshWbCell): its list again.
-fn refresh(prefix: &str, cx: &mut App) {
+/// A panel's Refresh (refreshWbCell): the list of its own project again.
+fn refresh(prefix: &str, project: &str, cx: &mut App) {
     match prefix {
-        "panel:git" => { let p = crundi_shell::project(cx); git::refresh(&p, cx) }
-        "panel:files" => if let Some(f) = files::view(cx) { f.update(cx, |f, cx| f.load(None, cx)); },
-        _ => if let Some(m) = media::view(cx) { m.update(cx, |m, cx| m.load(cx)); },
+        "panel:git" => git::refresh(project, cx),
+        "panel:files" => if let Some(f) = files::panel_of(project, cx) { f.update(cx, |f, cx| f.load(None, cx)); },
+        _ => if let Some(m) = media::panel_of(project, cx) { m.update(cx, |m, cx| m.load(cx)); },
     }
 }
 
@@ -177,8 +178,9 @@ fn watch_tab_switch(stores: &crundi_shell::Stores, cx: &mut App) {
             "workbench" => {
                 let Some(w) = wb::workbench(cx) else { return };
                 let keys = w.update(cx, |w, _| w.keys());
+                let open = crundi_shell::project(cx);
                 for p in ["panel:files", "panel:media"] {
-                    if keys.iter().any(|k| k == p) { refresh(p, cx); }
+                    if keys.iter().any(|k| k == p) { refresh(p, &open, cx); }
                 }
             }
             _ => {}
@@ -187,8 +189,8 @@ fn watch_tab_switch(stores: &crundi_shell::Stores, cx: &mut App) {
 }
 
 fn git_view(window: &mut Window, cx: &mut App) -> AnyView { git::ensure(window, cx).into() }
-fn files_view(window: &mut Window, cx: &mut App) -> AnyView { files::ensure(window, cx).into() }
-fn media_view(window: &mut Window, cx: &mut App) -> AnyView { media::ensure(window, cx).into() }
+fn files_view(project: &str, window: &mut Window, cx: &mut App) -> AnyView { files::panel(project, window, cx).into() }
+fn media_view(project: &str, window: &mut Window, cx: &mut App) -> AnyView { media::panel(project, window, cx).into() }
 
 /// An empty pane's chip (the web's emptyLeafHtml): a panel in the
 /// workbench (one of each: a second says so), or a new terminal launcher.
@@ -211,14 +213,14 @@ pub fn init(cx: &mut App) {
     kept(cx);
     wins::init(cx);
     media::init(cx);
-    wb::register_kind(cx, panel_kind("panel:git", "Git", |window, cx| { let p = crundi_shell::project(cx); git::panel(&p, window, cx) }));
+    wb::register_kind(cx, panel_kind("panel:git", "Git", |p, window, cx| git::panel(p, window, cx)));
     wb::register_kind(cx, panel_kind("panel:files", "Files", files_view));
     wb::register_kind(cx, panel_kind("panel:media", "Media", media_view));
     // The panels' heads as the web's headHtmlPanel: the kind's icon, Refresh.
     for (prefix, icon) in [("panel:git", IconName::GitBranch), ("panel:files", IconName::Folder), ("panel:media", IconName::Images)] {
         wb::register_head(cx, prefix, wb::KindHead::new().icon(icon)
             .button(wb::HeadButton::icon("refresh", IconName::RefreshCw, "Refresh"))
-            .on_action(move |_, action, _, cx| if action == "refresh" { refresh(prefix, cx); }));
+            .on_action(move |id, action, _, cx| if action == "refresh" { refresh(prefix, &id.project, cx); }));
     }
     // The Claude terminal panes (3.2): a chat's head (dot, A- ↺ A+, the
     // two-click ×), the screen and its input bar.
@@ -247,8 +249,8 @@ pub fn init(cx: &mut App) {
     wb::launcher::set_terminal_launcher(cx, Rc::new(|l, _, cx| terms::launch(l, cx)));
     let mut area = Area::new("workspace")
         .tab("git", |stores, window, cx| { watch_tab_switch(stores, cx); let v = git_view(window, cx); cx.new(|_| Tab(v)).into() })
-        .tab("files", |stores, window, cx| { watch_tab_switch(stores, cx); let v = files_view(window, cx); cx.new(|_| Tab(v)).into() })
-        .tab("media", |stores, window, cx| { watch_tab_switch(stores, cx); let v = media_view(window, cx); cx.new(|_| Tab(v)).into() })
+        .tab("files", |stores, window, cx| { watch_tab_switch(stores, cx); let v: AnyView = files::ensure(window, cx).into(); cx.new(|_| Tab(v)).into() })
+        .tab("media", |stores, window, cx| { watch_tab_switch(stores, cx); let v: AnyView = media::ensure(window, cx).into(); cx.new(|_| Tab(v)).into() })
         .on_batch(|stores, batch, cx| {
             terms::route(batch, cx);
             if batch.iter().any(|e| matches!(e, Event::Connected(true))) { caps::forget(); terms::resubscribe(cx); wb::launcher::reconnected(cx); }
@@ -302,7 +304,10 @@ pub fn init(cx: &mut App) {
         // A path clicked in a chat: in the file viewer (the web's openPathFromChat).
         .action("open-path", |_, _, cx| {
             let p = cx.try_global::<crundi_shell::OpenPath>().map(|o| o.0.clone()).unwrap_or_default();
-            files::open_path("", &p, cx);
+            // (In the chat's own project; "" is the open one.)
+            let chat = cx.try_global::<crundi_shell::OpenPathChat>().map(|c| c.0.clone()).unwrap_or_default();
+            let project = crundi_shell::project_of_chat(&chat, cx).unwrap_or_default();
+            files::open_path(&project, &p, cx);
         })
         .test_ui(|stores, name, a, window, cx| test_ui(stores, name, a, window, cx))
         .state(|_, window, cx| state(window, cx));
@@ -354,17 +359,17 @@ fn test_ui(stores: &crundi_shell::Stores, name: &str, a: &[String], window: &mut
             terms::launch(&l, cx);
             return ok;
         }
-        "open-path" => { files::open_path("", &s(0), cx); return ok; }
-        "lb-close" => { if let Some(m) = media::view(cx) { m.update(cx, |m, cx| if m.lb.is_some() { m.close_lightbox(cx) }); } return ok; }
+        "open-path" => { files::open_path(&s(1), &s(0), cx); return ok; }
+        "lb-close" => { if let Some(m) = media::on_screen(cx) { m.update(cx, |m, cx| if m.lb.is_some() { m.close_lightbox(cx) }); } return ok; }
         // A panel's Refresh in its pane head (git, files, media).
-        "panel-refresh" => { refresh(&format!("panel:{}", s(0)), cx); return ok; }
+        "panel-refresh" => { let p = crundi_shell::project(cx); refresh(&format!("panel:{}", s(0)), &p, cx); return ok; }
         _ => {}
     }
     if name.starts_with("term-") { return terms::act(name, a, window, cx); }
     if let Some(op) = name.strip_prefix("git-") { return git::act(op, a, window, cx); }
     if let Some(op) = name.strip_prefix("files-") { return files::act(op, a, window, cx); }
     if let Some(op) = name.strip_prefix("media-") {
-        let m = media::ensure(window, cx);
+        let m = match media::on_screen(cx) { Some(m) => m, None => media::ensure(window, cx) };
         m.update(cx, |m, cx| match op {
             "upload" => m.upload(cx),
             "search" => m.set_search(&s(0), window, cx),
@@ -389,8 +394,8 @@ fn state(window: &mut Window, cx: &mut App) -> Value {
     let vs = f32::from(window.viewport_size().width);
     json!({ "workspace": {
         "git": git::props(cx),
-        "files": files::view(cx).map(|f| f.read(cx).props(cx)).unwrap_or(json!({ "state": "loading", "rows": [] })),
-        "media": media::view(cx).map(|m| m.read(cx).props()).unwrap_or(json!({ "state": "loading", "cards": [] })),
+        "files": files::on_screen(cx).map(|f| f.read(cx).props(cx)).unwrap_or(json!({ "state": "loading", "rows": [] })),
+        "media": media::on_screen(cx).map(|m| m.read(cx).props()).unwrap_or(json!({ "state": "loading", "cards": [] })),
         "wins": wins::props(cx),
         "terms": terms::props(cx),
         "copied": cx.try_global::<Copied>().map(|c| c.0.clone()).unwrap_or_default(),
