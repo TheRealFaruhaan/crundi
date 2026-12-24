@@ -131,9 +131,14 @@ fn trimmed(body: &str) -> bool { body.lines().count() > 4 }
 /// The two drawers above the box: handed over on top, held under it.
 pub fn render(c: &mut Composer, cx: &mut Context<Composer>) -> Option<AnyElement> {
     let h = handed(c);
-    if h.is_none() && c.queue.held.is_empty() { return None; }
+    if h.is_none() && c.queue.held.is_empty() && c.held_cmd.is_none() { return None; }
     let fs = c.fs();
-    let mut col = div().flex().flex_col().gap(crundi_theme::T::SP_6).w_full();
+    let mut col = div().flex().flex_col().gap(crundi_theme::T::S_1).w_full();
+    // A typed /autocompact the server holds (F73): not taken back, the server has it.
+    if let Some(cmd) = &c.held_cmd {
+        col = col.child(w::queue_drawer("q-cmd", w::Drawer { held: false, label: "Held".into(), note: "until this turn ends".into(), body: cmd.clone().into(),
+            hint: "Auto-compact, from the end of this turn".into(), tip: "Claude Code applies it when this turn ends".into(), clickable: false }, fs));
+    }
     if let Some((h, body)) = h {
         let (label, note, hint, tip, _) = handed_words(&h);
         let hint = if trimmed(&body) { format!("Shown trimmed · {hint}") } else { hint.to_string() };
@@ -165,5 +170,5 @@ pub fn test_ui(c: &mut Composer, name: &str, _args: &[String], window: &mut Wind
 /// qSent, qSentKind (recallable | started | waiting), qHeld, qHeldN.
 pub fn state(c: &Composer, _cx: &App) -> Value {
     let (sent, kind) = handed(c).map(|(h, b)| (b, handed_words(&h).4)).unwrap_or_default();
-    json!({ "qSent": sent, "qSentKind": kind, "qHeld": c.queue.held.join("\n"), "qHeldN": c.queue.held.len() })
+    json!({ "qSent": sent, "qSentKind": kind, "qHeld": c.queue.held.join("\n"), "qHeldN": c.queue.held.len(), "heldCmd": c.held_cmd })
 }

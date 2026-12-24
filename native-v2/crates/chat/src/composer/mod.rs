@@ -82,6 +82,15 @@ pub struct Composer {
     /// The pill whose menu is open ("mode" | "model", and its submenu), and where.
     pub(crate) menu: Option<(String, String)>,
     pub(crate) menu_at: Bounds<Pixels>,
+    /// The pill menu's generation (as later.rs's): a late `closed` of a menu
+    /// already replaced leaves the new one alone.
+    pub(crate) menu_gen: u64,
+    /// Where the pills and Send are drawn (their own measurers): a menu the
+    /// driver opens stands where a click puts it.
+    pub(crate) anchors: [w::Anchor; 3],
+    /// A typed /autocompact the server holds for the turn's end (F73): its
+    /// drawer, until its context comes or the chat ends.
+    pub(crate) held_cmd: Option<String>,
     /// An Auto-compact size held for the turn's end.
     pub(crate) ac_pending: Option<Win>,
     _subs: Vec<Subscription>,
@@ -99,7 +108,15 @@ impl Composer {
         let pings = later::pings(cx);
         let mut subs = vec![
             cx.observe_in(&meta_e, window, |this: &mut Self, m: Entity<ChatComposer>, window, cx| { let n = m.read(cx).0.clone(); this.meta_changed(n, window, cx); }),
-            cx.observe(&sh, |_, _, cx| cx.notify()),
+            // The lists or the defaults came: an open menu shows them (its rows were made when it opened).
+            cx.observe_in(&sh, window, |this: &mut Self, _, window, cx| {
+                if let Some((k, sub)) = this.menu.clone() {
+                    let (k, sub): (&'static str, &'static str) = (if k == "mode" { "mode" } else { "model" }, match sub.as_str() { "effort" => "effort", "compact" => "compact", _ => "" });
+                    let at = this.menu_at;
+                    menus::reopen(this, k, sub, at, window, cx);
+                }
+                cx.notify();
+            }),
             cx.observe(&pings, |this: &mut Self, p, cx| { let p = p.read(cx); let (chats, projects, seq) = (p.chats.clone(), p.projects.clone(), p.seq); let _ = seq; later::pinged(this, &later::Pings { seq, chats, projects }, cx); }),
             cx.observe_in(&stores.projects, window, |this: &mut Self, _, window, cx| {
                 let ex = exited_in(&this.stores, &this.id, cx);
@@ -131,7 +148,7 @@ impl Composer {
         let mut c = Composer {
             store, id, meta, input, stores, exited, ctrl, enter_hover, stop_armed: false, stop_gen: 0, height: px(96.), width: px(0.), origin: Point::default(), panel_h: px(0.),
             last_text: String::new(), parked, shown: (None, String::new(), None), slash: Default::default(), queue: Default::default(), attach: attach::State::new(),
-            later: Default::default(), menu: None, menu_at: Bounds::default(), ac_pending: None, _subs: subs,
+            later: Default::default(), menu: None, menu_at: Bounds::default(), menu_gen: 0, anchors: Default::default(), held_cmd: None, ac_pending: None, _subs: subs,
         };
         if parked { drafts::set_parked(&mut c, true, window, cx); }
         drafts::restore(&mut c, window, cx);
@@ -161,7 +178,7 @@ impl Composer {
         let was = self.state_now();
         let ran = self.meta.running;
         // A size held for the turn's end has gone to Claude Code once its context comes again.
-        if self.ac_pending.is_some() && (n.context != self.meta.context || !n.running) { self.ac_pending = None; }
+        if (self.ac_pending.is_some() || self.held_cmd.is_some()) && (n.context != self.meta.context || !n.running) { self.ac_pending = None; self.held_cmd = None; }
         self.meta = n;
         if self.meta.running && !ran { menus::load(cx, false); }
         // Retry's bytes are kept only while their line shows.
@@ -181,7 +198,7 @@ impl Composer {
         let now = self.state_now();
         if self.stop_armed && now != "working" { self.stop_armed = false; }
         queue::on_state(self, &now, cx);
-        if now == "exited" { voice::chat_ended(cx, &self.id); }
+        if now == "exited" { voice::chat_ended(cx, &self.id); self.held_cmd = None; self.ac_pending = None; }
     }
 
     fn text_changed(&mut self, cx: &mut Context<Self>) {
@@ -207,6 +224,9 @@ impl Composer {
         self.input.update(cx, |st, cx| { st.set_value(text.to_string(), window, cx); st.set_selected_range(n..n, cx); });
         self.text_changed(cx);
     }
+
+    /// The field grows to 40% of the panel (9.1), then scrolls.
+    fn field_max(&self) -> Pixels { if self.panel_h > px(0.) { (self.panel_h * 0.4).max(px(96.)) } else { px(240.) } }
 
     pub fn focus_box(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.input.update(cx, |st, cx| st.focus(window, cx));
@@ -254,13 +274,33 @@ impl Composer {
         let me = cx.entity().downgrade();
         crundi_shell::call(cx, move |api| match stub { Some(v) => Ok(v), None => api.post(&path, &json!({ "text": body })) }, move |r, cx| {
             let _ = me.update(cx, |this, cx| match r {
+                // A typed /autocompact held for the turn's end: its drawer, and the
+                // model menu's Auto-compact row shows the size "From the end of this turn".
+                Ok(v) if v.get("ok").and_then(|o| o.as_bool()) != Some(false) && v.get("command").and_then(|c| c.as_str()) == Some("autocompact") && v.get("from").and_then(|f| f.as_str()) == Some("turn-end") => {
+                    this.held_cmd = Some(v.get("text").and_then(|t| t.as_str()).filter(|t| !t.is_empty()).unwrap_or(&text).to_string());
+                    match v.get("autocompact") {
+                        Some(Value::String(a)) if a == "auto" => this.ac_pending = Some(crundi_core::models::Win::Auto),
+                        Some(x) => if let Some(n) = x.as_u64().or_else(|| x.as_str().and_then(|t| t.parse().ok())) { this.ac_pending = Some(crundi_core::models::Win::Size(n)); },
+                        None => {}
+                    }
+                    let mut m = this.store.read(cx).meta(cx);
+                    m.sending = false;
+                    this.store.update(cx, |s, cx| { s.set_meta(m, cx); s.edit_conv(|c| c.drop_slot(&text), cx); s.clear_alert(cx); });
+                    cx.notify();
+                }
                 Ok(v) if v.get("ok").and_then(|o| o.as_bool()) != Some(false) => {
                     let injected = v.get("injected").and_then(|x| x.as_bool()).unwrap_or(false);
                     let uuid = v.get("uuid").and_then(|x| x.as_str()).unwrap_or("").to_string();
                     this.store.update(cx, |s, cx| { s.edit_conv(|c| c.sent(&text, injected, &uuid), cx); s.clear_alert(cx); });
                 }
-                Ok(v) => { let e = v.get("error").and_then(|e| e.as_str()).filter(|e| !e.is_empty()).unwrap_or("Failed to send").to_string(); this.refused(text, e, cx) }
-                Err(e) => this.refused(text, e, cx),
+                // A refused command in the server's own words; a message as the web says it.
+                Ok(v) => {
+                    let said = v.get("error").and_then(|e| e.as_str()).filter(|e| !e.is_empty());
+                    let e = if v.get("command").is_some_and(|c| !c.is_null()) { said.unwrap_or("The server refused it.").to_string() }
+                        else { format!("The message did not go: {}", menus::plain(said.unwrap_or("the server refused it"))) };
+                    this.refused(text, e, cx)
+                }
+                Err(e) => this.refused(text, format!("The message did not go: {}", menus::plain(&e)), cx),
             });
         });
     }
@@ -471,8 +511,13 @@ impl Render for Composer {
         let focus = self.input.focus_handle(cx);
         let focused = focus.is_focused(window);
         let field = if recording { voice::rec_box(self, cx) } else {
-            let mbox = w::message_box(&self.input, fs).on_paste(attach::paste_handler(cx));
-            div().flex_1().min_w_0()
+            // The field has no box of its own: the composer's card is its box (DS › Composer bar).
+            let mbox = w::message_box(&self.input, fs).appearance(false).bg(gpui::transparent_black()).border_0().rounded_none().p_0()
+                .max_h(self.field_max()).on_paste(attach::paste_handler(cx));
+            // The text box pads itself (gpui-component's medium size): taken back,
+            // so the text stands where the card's padding puts it, as on the web.
+            let (fx, fy) = (gpui_component::Size::Medium.input_px(), gpui_component::Size::Medium.input_py());
+            div().flex_1().min_w_0().mx(-fx).my(-fy)
                 .capture_action(cx.listener(|this, a: &Enter, window, cx| {
                     if slash::enter(this, window, cx) { cx.stop_propagation(); return; }
                     // The Enter that would send, in a blank field: nothing (no send, no newline).
@@ -504,10 +549,12 @@ impl Render for Composer {
             let me2 = me.clone();
             let off = exited;
             let tip = if busy { "Queue: it goes in after this step" } else { "Send" };
-            w::split_button("cc-send", if busy { IconName::Layers } else { IconName::ArrowUp }, tip, self.later.menu_open, off,
+            let send_a = w::Anchor::of("cc-send-a", window, cx);
+            self.anchors[2] = send_a.clone();
+            div().relative().flex_none().child(w::split_button("cc-send", if busy { IconName::Layers } else { IconName::ArrowUp }, tip, self.later.menu_open, off,
                 move |_, window, cx| { let _ = me.update(cx, |c, cx| c.send(window, cx)); },
                 move |b, _, window, cx| { let _ = me2.update(cx, |c, cx| { c.later.at = b; later::open_menu(c, window, cx); }); },
-                window, cx).into_any_element()
+                window, cx)).child(send_a.measure()).into_any_element()
         };
         let bar = div().flex().items_center().gap(px(6.)).min_w_0().mt(T::S_1)
             .child(attach::button(self, cx))
@@ -523,7 +570,7 @@ impl Render for Composer {
             .border_1().border_color(T::line_2()).rounded(T::R_CARD).bg(T::bg2())
             .when(exited, |d| d.opacity(T::O_OFF))
             .when(focused, |d| d.child(w::looks::ring_box(T::R_CARD)))
-            .child(div().relative().flex().min_w_0().max_h(if self.panel_h > px(0.) { (self.panel_h * 0.4).max(px(96.)) } else { px(240.) }).child(field)
+            .child(div().relative().flex().min_w_0().max_h(self.field_max()).child(field)
                 .children(slash::render(self, cx).map(|l| div().absolute().bottom_full().left(-T::S_3).right(-px(6.)).mb(px(14.)).child(l))))
             .child(w::layer(bar));
 
@@ -547,19 +594,24 @@ impl Render for Composer {
         }, |_, _, _, _| {}).absolute().size_full();
 
         // The project's scheduled messages, over the composer's foot (its own card).
+        // Over "and N more", its end at the link's (the composer's corner when the link is not drawn).
+        let more = self.later.more_at.bounds();
+        let at = if more.size.width > px(0.) && self.later.items.len() > 3 { point(more.right(), more.top() - T::S_1) } else { point(self.origin.x + self.width - T::S_2, self.origin.y) };
         let list = later::list(self, cx).map(|l| deferred(anchored().anchor(gpui::Anchor::BottomRight)
-            .position(point(self.origin.x + self.width - T::S_2, self.origin.y)).snap_to_window_with_margin(T::S_2)
+            .position(at).snap_to_window_with_margin(T::S_2)
             .child(div().w(px(360.)).child(l))).with_priority(1));
 
         let col = div().relative().flex().flex_col().w_full().max_w(T::FULL_CHAT_W + T::S_2 * 2.).mx_auto().px(T::S_2).pb(T::S_2).gap(T::S_1)
             .children(voice::vline(self, cx))
             .children(queue::render(self, cx))
-            .children(later::rows(self, cx))
+            .children(later::rows(self, window, cx))
             .children(attach::rows(self))
             .children(alert)
             .child(the_box)
             .child(measure);
-        div().w_full().bg(T::bg()).child(col).children(list)
+        div().w_full().bg(T::bg())
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| if e.keystroke.key == "escape" && this.later.list_open { later::close_list(this, cx); cx.stop_propagation(); }))
+            .child(col).children(list)
     }
 }
 

@@ -105,7 +105,7 @@ pub(crate) fn refusal(r: &Result<Value, (u16, String)>, what: &str) -> Option<St
 }
 
 /// The web's plainErr: a lost connection in words, no closing stop.
-fn plain(e: &str) -> String {
+pub(crate) fn plain(e: &str) -> String {
     let l = e.to_lowercase();
     if l.contains("cannot be reached") || l.contains("failed to fetch") || l.contains("network") { return "the server cannot be reached".into(); }
     e.trim_end_matches('.').to_string()
@@ -164,12 +164,13 @@ fn lead_icon(name: &str) -> IconName {
 
 /// The mode pill: its icon and name ("Accept edits"), the short word under
 /// 483 of the bar ("Edits"), the icon alone under 326.
-pub fn mode_pill(c: &Composer, window: &mut Window, cx: &mut Context<Composer>) -> AnyElement {
+pub fn mode_pill(c: &mut Composer, window: &mut Window, cx: &mut Context<Composer>) -> AnyElement {
     let md = m::mode_of(m::norm_mode(&c.meta.mode));
     let bar = c.width - T::S_4 - px(2.);
     let label = if bar > px(0.) && bar <= px(326.) { "" } else if bar > px(0.) && bar <= px(483.) { md.short } else { md.name };
     let anchor = w::Anchor::of("cc-mode-a", window, cx);
     let a = anchor.clone();
+    c.anchors[0] = anchor.clone();
     let open = c.menu.as_ref().is_some_and(|(k, _)| k == "mode");
     w::tip(w::select_pill("cc-mode", Some(lead_icon(md.icon)), label, open).child(anchor.measure())
         .on_click(cx.listener(move |this, _, window, cx| open_menu(this, "mode", "", a.bounds(), window, cx))),
@@ -178,12 +179,13 @@ pub fn mode_pill(c: &Composer, window: &mut Window, cx: &mut Context<Composer>) 
 
 /// The model pill: the family, its version ("Opus 5.5"); the family alone
 /// under 348, no chevron under 299 (the bar's content width).
-pub fn model_pill(c: &Composer, window: &mut Window, cx: &mut Context<Composer>) -> AnyElement {
+pub fn model_pill(c: &mut Composer, window: &mut Window, cx: &mut Context<Composer>) -> AnyElement {
     let (fam, ver, tip) = with_facts(c, cx, |f| { let (a, b) = m::pill_words(f); let n = f.name(); (a, b, if n.is_empty() { "Model".to_string() } else { m::now_line(f) }) });
     let bar = c.width - T::S_4 - px(2.);
     let label = if bar > px(0.) && bar <= px(348.) { fam } else { format!("{fam}{ver}") };
     let anchor = w::Anchor::of("cc-model-a", window, cx);
     let a = anchor.clone();
+    c.anchors[1] = anchor.clone();
     let open = c.menu.as_ref().is_some_and(|(k, _)| k == "model");
     w::tip(w::select_pill("cc-model", None, label, open).min_w(px(36.)).child(anchor.measure())
         .on_click(cx.listener(move |this, _, window, cx| open_menu(this, "model", "", a.bounds(), window, cx))), tip).into_any_element()
@@ -222,20 +224,31 @@ fn menu_for(c: &Composer, which: &str, sub: &str, cx: &App) -> Menu {
 }
 
 /// Open a pill's menu over it (again, with `sub`, after a row that keeps it open).
-pub fn open_menu(c: &mut Composer, which: &'static str, sub: &'static str, at: Bounds<Pixels>, _window: &mut Window, cx: &mut Context<Composer>) {
+pub fn open_menu(c: &mut Composer, which: &'static str, sub: &'static str, at: Bounds<Pixels>, window: &mut Window, cx: &mut Context<Composer>) {
     load(cx, true);
+    show(c, which, sub, at, window, cx);
+}
+
+fn show(c: &mut Composer, which: &'static str, sub: &'static str, at: Bounds<Pixels>, _window: &mut Window, cx: &mut Context<Composer>) {
     let menu = menu_for(c, which, sub, cx);
     c.menu = Some((which.to_string(), sub.to_string()));
     c.menu_at = at;
+    c.menu_gen += 1;
+    let this_gen = c.menu_gen;
     cx.notify();
     let me = cx.entity().downgrade();
     let me2 = me.clone();
-    let opts = w::MenuOpts { opener: Some(format!("cc-{which}").into()), closed: Some(std::rc::Rc::new(move |_, cx| { let _ = me2.update(cx, |c, cx| if c.menu.is_some() { c.menu = None; cx.notify(); }); })), ..Default::default() };
+    let opts = w::MenuOpts { opener: Some(format!("cc-{which}").into()), closed: Some(std::rc::Rc::new(move |_, cx| { let _ = me2.update(cx, |c, cx| if c.menu.is_some() && c.menu_gen == this_gen { c.menu = None; cx.notify(); }); })), ..Default::default() };
     let items: Vec<m::Item> = menu.items().into_iter().cloned().collect();
     w::open_menu(cx, w::Placement::Above(at), rows_of(&menu), opts, move |id, window, cx| {
         let Some(it) = id.parse::<usize>().ok().and_then(|i| items.get(i).cloned()) else { return };
         let _ = me.update(cx, |c, cx| act(c, which, &it, window, cx));
     });
+}
+
+/// The open menu again, with what is known now (not asked again).
+pub(crate) fn reopen(c: &mut Composer, which: &'static str, sub: &'static str, at: Bounds<Pixels>, window: &mut Window, cx: &mut Context<Composer>) {
+    show(c, which, sub, at, window, cx);
 }
 
 /// A row chosen.
@@ -369,7 +382,8 @@ pub fn test_ui(c: &mut Composer, name: &str, args: &[String], window: &mut Windo
         "composer-menu" => {
             let which: &'static str = if a(0) == "mode" { "mode" } else { "model" };
             let sub: &'static str = match a(1).as_str() { "effort" => "effort", "compact" => "compact", _ => "" };
-            let at = if c.menu_at.size.width > px(0.) { c.menu_at } else { Bounds::new(point(px(200.), px(800.)), size(px(80.), px(24.))) };
+            let pill = c.anchors[if which == "mode" { 0 } else { 1 }].bounds();
+            let at = if pill.size.width > px(0.) { pill } else { Bounds::new(point(px(200.), px(800.)), size(px(80.), px(24.))) };
             open_menu(c, which, sub, at, window, cx);
         }
         "composer-shared-load" => load(cx, true),
