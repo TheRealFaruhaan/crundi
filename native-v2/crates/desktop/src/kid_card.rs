@@ -242,3 +242,38 @@ impl Render for Card {
         }).into_any_element()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core::prelude::v1::test;
+
+    fn k(v: Value) -> Value { let mut k = json!({ "on": true, "since": 60_000 }); k.as_object_mut().unwrap().extend(v.as_object().unwrap().clone()); k }
+
+    #[test]
+    fn the_words_as_the_web() {
+        assert_eq!(line(&k(json!({})), 60_000 * 13 + 59_000), "12 min");
+        assert_eq!(line(&k(json!({ "extraMinutes": 15, "playing": "Letters", "paused": true })), 60_000 * 13), "12 min, +15 added \u{b7} Letters \u{b7} paused");
+        assert_eq!(line(&json!({ "on": true, "since": 90_000 }), 60_000), "0 min", "a clock that is behind");
+        assert_eq!(pill_words(&k(json!({})), 60_000 * 2), "Kid mode \u{b7} 1 min");
+        assert_eq!(ask(&k(json!({ "asks": [{ "title": "More time?" }, { "title": "Another" }] }))).as_deref(), Some("Asking you: More time?"));
+        assert_eq!((ask(&k(json!({ "asks": [] }))), ask(&k(json!({})))), (None, None));
+    }
+
+    #[test]
+    fn the_minute_turns_with_the_words() {
+        for now in [60_000, 60_001, 90_000, 119_999, 120_000, 7_000_123] {
+            let then = now + next_minute(&k(json!({})), now).as_millis() as i64;
+            assert_eq!(minutes(&k(json!({})), then), minutes(&k(json!({})), now) + 1, "{now}");
+            assert!((1..=60_050).contains(&(then - now)), "{now}");
+        }
+    }
+
+    #[test]
+    fn why_it_did_not_work() {
+        assert_eq!(refused(Ok(json!({ "ok": true }))), None);
+        assert_eq!(refused(Ok(json!({ "ok": false }))).as_deref(), Some(NOTHING));
+        assert_eq!(refused(Err(ApiError::Status(400, "Kid mode is off".into()))).as_deref(), Some("Kid mode is off"));
+        assert_eq!(refused(Err(ApiError::Status(500, "".into()))).as_deref(), Some(NOTHING));
+    }
+}

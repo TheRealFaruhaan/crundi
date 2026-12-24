@@ -197,6 +197,22 @@ pub fn step(active: isize, delta: isize, n: usize) -> isize {
     (active + delta).rem_euclid(n as isize)
 }
 
+// ─── A link to a factory's run ───
+
+/// An id as the server makes them (the web's `[A-Za-z0-9_-]+`).
+pub fn run_id(id: &str) -> bool { (1..=80).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') }
+
+/// The run a link is of: the web's address of one (`<server>/#factory-run=<id>`)
+/// or the Inbox's (`/factories/run/<id>`), and the server it names ("" for
+/// none: this one).
+pub fn run_link(link: &str) -> Option<(&str, &str)> {
+    let link = link.trim();
+    let (page, id) = link.split_once("#factory-run=").or_else(|| link.split_once("/factories/run/").map(|(p, id)| (p, id.trim_end_matches('/'))))?;
+    let page = page.split('?').next().unwrap_or("").trim_end_matches('/');
+    let server = page.is_empty() || ["http://", "https://"].iter().any(|p| page.len() >= p.len() && page.as_bytes()[..p.len()].eq_ignore_ascii_case(p.as_bytes()));
+    (server && run_id(id)).then_some((page, id))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -276,5 +292,24 @@ mod tests {
         assert_eq!(step(2, 1, 3), 0);
         assert_eq!(step(0, 1, 0), -1);
         assert!(!Row::Head("x").pickable());
+    }
+
+    #[test]
+    fn a_link_to_a_run() {
+        for (link, want) in [
+            ("#factory-run=run_1-a", Some(("", "run_1-a"))),
+            ("/#factory-run=r1", Some(("", "r1"))),
+            ("/?theme=dark#factory-run=r1", Some(("", "r1"))),
+            ("https://crundi.example.com/#factory-run=r1", Some(("https://crundi.example.com", "r1"))),
+            ("HTTP://localhost:4780#factory-run=r1", Some(("HTTP://localhost:4780", "r1"))),
+            ("/factories/run/r1/", Some(("", "r1"))),
+            ("https://crundi.example.com/factories/run/r1", Some(("https://crundi.example.com", "r1"))),
+            ("#factory-run=", None),
+            ("#factory-run=a b", None),
+            ("#factory-run=../x", None),
+            ("javascript:x#factory-run=r1", None),
+            ("https://crundi.example.com/#factory", None),
+            ("\u{e9}t\u{e9}#factory-run=r1", None),
+        ] { assert_eq!(run_link(link), want, "{link}"); }
     }
 }
