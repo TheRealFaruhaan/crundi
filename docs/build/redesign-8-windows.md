@@ -204,6 +204,16 @@ Three steps. **W-B waits for N2, P2b, P2d and delivery 1**; W-A only for cloud j
 
 If 1 fails: out only by the row on Wayland. If 2 fails: back by dragging only on X11 and Windows. Neither stops the card; both are told to the owner.
 
+**Answers (PC builder 2, round 7, 24 Dec, on 7b7b90d3).** A throwaway example, not committed: two 400×300 windows of ours, A at x 0 and B at x 500, every mouse event each one gets written with its time, and one `InputState` made in A (with A's own `on_focus`/`on_blur` and a subscription to its events) drawn in B. It was driven by xdotool on Xvfb with no window manager (plain X11, gpui-pre 0.3.12 as vendored, without patch (i)). GNOME (mutter, on X11 or Wayland) needs the owner's own session, which a worker may not use, so 1 and 2 on GNOME are still open.
+
+1. **X11: yes.** Pressed in A at (98, 150) and moved right: A keeps every move, with `pressed=Left`, out to (698, 150), 298 px past its right edge, and gets the release there: `A up (698, 150)`. B gets nothing meanwhile (the pointer is grabbed by A). GNOME Wayland: not measured.
+2. **X11: no move to B.** After the release over B, B hears nothing until the pointer next moves: its first event came 1.0 s later, with the next xdotool move. The release shows no Enter or move at that point. So "back by dragging" must take the place from A's own release (A's origin plus the release point; on X11 it is outside A's bounds, as 1 shows), not wait for a move in B. GNOME Wayland: not measured.
+3. **Without the patch (X11):** a press on the box in B focuses it (`is_focused(B's window)` true), and typing works (three `Change` events, value "abc"). **Not working:** no `InputEvent::Focus` or `Blur` was ever sent; the `on_focus`/`on_blur` registered in A never fired; the caret is not drawn and does not blink (B was drawn again only on the presses and keys, never on a blink beat; the picture after the last press shows the ring and "abc", no caret); and after a press in A, B still draws the box as focused, with no Blur. The input method could not be tried: Xvfb has no IBus or fcitx. **With the patch:** it needs Native's vendored patch (i), not on the PC yet, so not tried.
+4. **Not tried:** it needs the tray and Wayland (the owner's session).
+5. **Not tried:** it needs a playing web page in CEF in a panel window, which is W-B's.
+
+So 1 holds on X11 and 2 does not as a move: it needs the release point. 3 confirms that patch (i) is needed for caret, Focus and Blur.
+
 ## 5. Tests
 
 | Where | What |

@@ -91,7 +91,7 @@ pub fn file(x: &File, n: &Now) -> Vec<Item> {
     let (fresh, gone) = (x.status == "untracked", x.status == "deleted");
     let one = vec![x.file.clone()];
     // (No icon of its own for a history in the menus yet: the nearest.)
-    let history = it(IconName::Clock, "File history", Do::History(x.file.clone())).off(n.off(What::Graph)).unless(fresh, NEW_FILE);
+    let history = it(IconName::RotateCcwClock, "File history", Do::History(x.file.clone())).off(n.off(What::Graph)).unless(fresh, NEW_FILE);
     let blame = it(IconName::User, "Blame", Do::Blame(x.file.clone())).off(n.off(What::Graph)).unless(fresh, NEW_FILE).unless(gone, "The file is deleted");
     groups([
         vec![Some(it(IconName::GitCompare, "Open the diff", Do::OpenDiff(f()))), open(gone), folder],

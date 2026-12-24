@@ -150,11 +150,16 @@ impl MediaView {
 
     /// " to Atlas, the open project" while all projects are shown.
     pub(super) fn place_words(&self, cx: &App) -> String {
-        if self.target.is_some() || !self.all() { return String::new(); }
+        // (The web's whereWords: said when the list shows every project, or
+        // when the upload goes to a project other than the open one.)
+        if self.target.is_some() { return String::new(); }
+        let here = self.project == crundi_shell::project(cx);
+        if here && !self.all() { return String::new(); }
         if self.project.is_empty() { return ", in no project".into(); }
         let st = crundi_shell::stores(cx);
         let p = st.projects.read(cx);
-        format!(" to {}, the open project", p.list.iter().find(|p| p.alias == self.project).map(|p| p.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| self.project.clone()))
+        let name = p.list.iter().find(|p| p.alias == self.project).map(|p| p.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| self.project.clone());
+        place_words_of(&name, here)
     }
 
     /// Upload: the system's dialog, several at once.
@@ -198,6 +203,9 @@ impl MediaView {
     }
 }
 
+/// " to Harbour", or " to Harbour, the open project" (the web's whereWords).
+fn place_words_of(name: &str, here: bool) -> String { format!(" to {name}{}", if here { ", the open project" } else { "" }) }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -209,6 +217,13 @@ mod tests {
     fn next(q: &mut Queue) -> (String, Option<(usize, usize, String)>) {
         let (j, l) = q.next();
         (j.map(|j| file_name(&j.path)).unwrap_or_default(), l.map(|l| (l.done, l.failed.len(), l.to.project)))
+    }
+
+    #[test]
+    fn another_project_is_named() {
+        // The web's whereWords: another project by its name; the open one says so.
+        assert_eq!(place_words_of("Harbour", false), " to Harbour");
+        assert_eq!(place_words_of("Atlas", true), " to Atlas, the open project");
     }
 
     #[test]

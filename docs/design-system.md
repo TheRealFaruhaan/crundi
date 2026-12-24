@@ -340,7 +340,7 @@ Composer bar, in order: Attach · Permission mode pill · Model pill · Context 
 
 ### Terminal panel
 
-- Header as any panel: icon, title, kind "Terminal", then pin, full screen, close ("…" and close on the phone). The output is on `--bg0` in Geist Mono 12.
+- Header as any panel: icon, title, kind "Terminal", then pin, full screen, close ("…" and close on the phone). The output is on `--bg0` in Geist Mono, 14 px by default (owner, 24 Dec: as the web's and Android's terminal). "Aa" changes it a pixel a step from 8 to 28, Reset back to 14; a size the person set stays: each terminal keeps its own, and the last one set is where a new terminal starts (the web's `crundi_term_font` and `crundi_font_default`, the PC client's the same names in its config folder).
 - **Its own input** at the panel's foot, in the composer pattern: the field on top ("Type to this terminal"), the tools row under it. There is no shared bar under the workbench.
 - **Desktop web and the PC client**: the field, the hint "Ctrl Enter sends" (two keycaps), Attach, and Send as the split button's plain half. No key tools.
 - **Phones** get the key tools as well. A phone here is the web UI at phone width (the condition today's code uses: `isMobileTerm()` in `src/webapp-html.js`, 768 px wide or less) and the Android app. The foot is the same without the hint, plus:

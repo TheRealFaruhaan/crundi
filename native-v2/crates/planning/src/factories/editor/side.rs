@@ -3,6 +3,29 @@
 
 use super::*;
 
+/// Why a control is off while a dry run is on.
+pub(super) const HELD: &str = "End the dry run first";
+/// Over the fields of a step, a person, a connection and the settings while a dry run is on.
+const CHANGE_HELD: &str = "Nothing can be changed during a dry run. End it first.";
+
+thread_local! {
+    /// Whether the panel being drawn is held by a dry run: the pieces below read it (they are made without the panel).
+    static HOLD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+/// A dry run holds the panel being drawn: switches, choices, Delete and adding are off, the boxes read only.
+pub(super) fn held() -> bool { HOLD.with(|h| h.get()) }
+/// A button that changes the factory: off, saying why, while a dry run is on.
+pub(super) fn hold(b: gpui_component::button::Button, off: bool, on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> gpui_component::button::Button {
+    if held() { w::disabled(b, true).tooltip(HELD) } else { w::disabled(b, off).on_click(on_click) }
+}
+
+/// A segmented control that changes the factory: dimmed, not pressable, saying why, while a dry run is on (the
+/// shared segmented control has no off state of its own; its keys reach a factory that refuses the change).
+pub(super) fn hold_seg(id: &'static str, el: Div) -> AnyElement {
+    if !held() { return el.into_any_element(); }
+    w::tip(div().id(id).relative().flex().opacity(T::O_OFF).child(el).child(div().absolute().inset_0().occlude()), HELD).into_any_element()
+}
+
 /// Which panel.
 #[derive(Clone, Default, PartialEq, Debug)]
 pub enum Pane { #[default] Settings, Person { id: String, node: String }, Node(String), Edge(String), Team(Option<String>), Issues, Dry }
@@ -27,6 +50,8 @@ pub struct Side {
     pub dry: Option<Dry>,
     pub dry_err: String,
     pub dry_busy: bool,
+    /// A dry run is on: nothing of the factory can be changed (`held()` while the panel is drawn).
+    pub held: bool,
 }
 
 impl Side {
@@ -45,7 +70,7 @@ impl Side {
         };
         let dry = if pane == Pane::Dry { e.dry.clone() } else { None };
         Side { pane, f, v: e.validation.clone(), can, known: e.known.clone(), secrets: e.secrets.clone(), workers: e.workers.clone(), windows: e.windows.clone(), sizes: e.sizes.clone(), sects: e.sects.clone(),
-            renaming: e.renaming.clone(), slash, draft: e.draft(), dry, dry_err: e.dry_err.clone(), dry_busy: e.dry_busy }
+            renaming: e.renaming.clone(), slash, draft: e.draft(), dry, dry_err: e.dry_err.clone(), dry_busy: e.dry_busy, held: e.dry.is_some() }
     }
     /// What the boxes are of: another panel has its own.
     fn scope(&self) -> String {
@@ -106,6 +131,9 @@ pub(super) fn left(key: &str, cx: &mut App) {
 pub(super) fn side_view(d: &Side, p: &mut Fields, window: &mut Window, cx: &mut Context<Fields>) -> AnyElement {
     let scope = d.scope();
     p.scope(&scope, d.known.clone());
+    let changes = matches!(d.pane, Pane::Settings | Pane::Person { .. } | Pane::Node(_) | Pane::Edge(_) | Pane::Team(_));
+    p.held = d.held && changes;
+    HOLD.with(|h| h.set(p.held));
     let (head, body) = match &d.pane {
         Pane::Settings => settings(d, p, window, cx),
         Pane::Person { id, node } => person_side(d, id, node, p, window, cx),
@@ -115,6 +143,9 @@ pub(super) fn side_view(d: &Side, p: &mut Fields, window: &mut Window, cx: &mut 
         Pane::Issues => issues(d),
         Pane::Dry => dry(d, p, window, cx),
     };
+    HOLD.with(|h| h.set(false));
+    // (A dry run: the web's ff-hint over the fields, as the left column's.)
+    let body = if p.held { div().flex().flex_col().gap(T::S_3).child(div().id("ed-held").role(Role::Status).text_size(T::TX_META).line_height(relative(T::LH)).text_color(T::t3()).child(w::find::mark(CHANGE_HELD)).child(CHANGE_HELD)).child(body) } else { body };
     // (.ff-pbody: its scroll is the panel's own, and starts over with another panel.)
     div().id("ed-side").key_context("FactorySide").size_full().flex().flex_col().bg(T::bg1()).border_l_1().border_color(T::line()).text_size(T::TX).line_height(relative(T::LH)).text_color(T::t1())
         .child(head)
@@ -143,7 +174,7 @@ impl Head {
             .child(div().flex_1())
             .child(div().flex().flex_none().items_center().gap(T::S_05)
                 .when(self.copy, |d| d.child(w::icon_button("ed-copy", IconName::Copy, "Copy as JSON").on_click(a("e-copy-json", ""))))
-                .when_some(self.delete, |d, (tip, what, x)| d.child(w::icon_button("ed-delete", IconName::Trash, tip).on_click(a(what, x))))
+                .when_some(self.delete, |d, (tip, what, x)| d.child(hold(w::icon_button("ed-delete", IconName::Trash, tip), false, a(what, x))))
                 .when(self.close, |d| d.child(w::icon_button("ed-close", IconName::X, "Close").on_click(a("e-close", "")))))
             .into_any_element()
     }
@@ -187,14 +218,15 @@ pub(super) fn warn(key: &'static str, t: impl Into<SharedString>) -> w::Notice {
 /// A tick that is the field `key` ("1" or "0").
 pub(super) fn tick(key: impl Into<String>, label: impl Into<SharedString>, on: bool) -> w::Check {
     let key = key.into();
-    w::check(SharedString::from(format!("ed-{key}")), label, on, move |v, _, cx| set(&key, if *v { "1" } else { "0" }, cx))
+    let c = w::check(SharedString::from(format!("ed-{key}")), label, on, move |v, _, cx| set(&key, if *v { "1" } else { "0" }, cx));
+    if held() { gpui_component::Disableable::disabled(c, true) } else { c }
 }
 
 /// A select over values: what is chosen is the value itself, so one this client does not know stays what it is.
 pub(super) fn pick(key: &'static str, rows: Vec<(String, String)>, now: &str) -> impl IntoElement + use<> {
     let on = rows.iter().position(|r| r.0 == now).unwrap_or(usize::MAX);
     let vals: Vec<String> = rows.iter().map(|r| r.0.clone()).collect();
-    w::dropdown_of(SharedString::from(format!("ed-{key}")), rows.into_iter().map(|r| r.1.into()).collect(), on, false, true, move |i, _, cx| if let Some(v) = vals.get(i) { set(key, v, cx) })
+    w::dropdown_of(SharedString::from(format!("ed-{key}")), rows.into_iter().map(|r| r.1.into()).collect(), on, held(), true, move |i, _, cx| if let Some(v) = vals.get(i) { set(key, v, cx) })
 }
 pub(super) fn rows(l: &[(&str, &str)]) -> Vec<(String, String)> { l.iter().map(|(v, t)| (v.to_string(), t.to_string())).collect() }
 

@@ -84,9 +84,9 @@ fn choices(p: &mut Fields, key: &'static str, l: &[(String, String)], min: usize
         let gone = id.clone();
         d = d.child(div().w_full().flex().items_center().gap(T::S_1)
             .child(div().flex_1().min_w_0().child(line(p, &format!("{key}-label:{id}"), label, &format!("Choice {}", i + 1), PLAIN, window, cx)))
-            .child(w::disabled(w::icon_button((key, i), IconName::X, "Remove"), l.len() <= min).on_click(move |_, _, cx| set(&format!("{key}-remove"), &gone, cx))));
+            .child(hold(w::icon_button((key, i), IconName::X, "Remove"), l.len() <= min, move |_, _, cx| set(&format!("{key}-remove"), &gone, cx))));
     }
-    d.child(div().flex().child(w::small_button((key, 999usize), add, Some(IconName::Plus), w::Kind::Ghost).on_click(move |_, _, cx| set(&format!("{key}-add"), "", cx))))
+    d.child(div().flex().child(hold(w::small_button((key, 999usize), add, Some(IconName::Plus), w::Kind::Ghost), false, move |_, _, cx| set(&format!("{key}-add"), "", cx))))
 }
 
 const WAITS: [(&str, &str); 4] = [("0", "A command to succeed (CI, a deploy, a health check)"), ("1", "A signal (a URL called by CI or a hook, or you)"), ("2", "A length of time"), ("3", "A time of day")];
@@ -108,7 +108,7 @@ pub(super) fn node(d: &Side, id: &str, p: &mut Fields, window: &mut Window, cx: 
             o = o.child(field("Who does this step", pick("who-id", l, who), ""));
             if let Some(r) = tree::person(f, who) {
                 if d.can.branch() && s(r, "role") != "manager" {
-                    o = o.child(div().w_full().flex().flex_col().gap(z::FIELD_GAP).child(div().child(w::small_button("ed-make", format!("Make {} a manager", team::name_of(Some(r))), Some(IconName::Crown), w::Kind::Ghost).on_click(a("e-make-manager", id))))
+                    o = o.child(div().w_full().flex().flex_col().gap(z::FIELD_GAP).child(div().child(hold(w::small_button("ed-make", format!("Make {} a manager", team::name_of(Some(r))), Some(IconName::Crown), w::Kind::Ghost), false, a("e-make-manager", id))))
                         .child(hint("A manager runs a department: branches that start at this step and come back to it. It keeps its memory (recommended for managers: keeps the context of the department).")));
                 }
                 o = o.child(step_runs_on(d, n, "Runs on", "Leave empty to run where the person runs (their Team setting). A worker PC's name runs this step there.", p, window, cx))

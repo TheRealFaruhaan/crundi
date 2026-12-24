@@ -57,7 +57,7 @@ fn rows(a: &About) -> Vec<w::MenuRow> {
     if a.svg { out.push(if a.source { item("picture", "Show the picture", IconName::Image) } else { item("source", "Edit the source", IconName::Pencil) }); }
     let mut g = vec![];
     if a.git && a.in_git { g.push(item("git", "Open in Git", IconName::GitCompare)); }
-    if a.git { g.push(item("history", "File history", IconName::Clock)); g.push(item("blame", "Blame", IconName::User)); }
+    if a.git { g.push(item("history", "File history", IconName::RotateCcwClock)); g.push(item("blame", "Blame", IconName::User)); }
     let n = out.len();
     for (i, r) in g.into_iter().enumerate() { out.push(if i == 0 && n > 0 { r.sep() } else { r }); }
     let path = item("path", "Copy the path", IconName::Copy);

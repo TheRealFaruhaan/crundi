@@ -113,6 +113,8 @@ pub fn init(cx: &mut App) {
     // Leaving asks in the window: shown first if it is hidden to the tray,
     // opened again if it was closed to it (B12).
     crundi_shell::session::set_window_opener(cx, |cx| if ctx::closed().is_some() { reopen(cx) } else if ctx::hidden() { ctx::raise() });
+    // Escape after a press on the page closes floating Cru, as the web's.
+    crundi_shell::set_esc_anywhere(cx, |_, _| cru::esc_anywhere());
     // What a crash left switched off on the desktop (the kid lock's) comes back.
     kidlock::restore_left_over();
     // The kid screen and the PC lock: nobody is there (the shell's presence report).
@@ -152,6 +154,7 @@ pub fn init(cx: &mut App) {
     wake::init();
     // Settings › Voice assistant › On this device: "Hey Cru" on this PC (F129).
     crundi_operations::register_settings_part(cx, "voice-device", wake::settings_part);
+    crundi_operations::register_settings_busy(cx, "voice-device", |_| wake::training());
     // Settings › Claude › New chats (the chat crate's rows, 9.8).
     crundi_operations::register_settings_part(cx, "chats", crundi_chat::settings::part);
     // Settings › This PC as a worker (the PC client only).
@@ -407,7 +410,7 @@ pub fn pump(window: &mut Window, cx: &mut App) {
         if tray::has_picks() { why.push("tray".into()); }
         if hotkeys::has_presses() { why.push("keys".into()); }
         if local::waiting() { why.push("local".into()); }
-        for (k, d) in [("cru", cru::next_due()), ("wake", wake::next_due()), ("notify", notify::next_due()), ("drawer", drawer::next_due()), ("kidwatch", ctx::watch_due())] { if d.is_some_and(|t| t <= Instant::now()) { why.push(format!("{k}-due")); } }
+        for (k, d) in [("cru", cru::next_due()), ("wake", wake::next_due()), ("notify", notify::next_due()), ("drawer", drawer::next_due()), ("updater", updater::next_due()), ("worker", local::worker::next_due()), ("kidwatch", ctx::watch_due())] { if d.is_some_and(|t| t <= Instant::now()) { why.push(format!("{k}-due")); } }
         if why.is_empty() { why.push("?".into()); }
         PUMP_WHY.with(|w| { let mut w = w.borrow_mut(); w.push_back(why.join(",")); while w.len() > 24 { w.pop_front(); } });
     }
@@ -780,7 +783,7 @@ fn test_ui(name: &str, args: &[String]) -> Option<Value> {
 /// Each part's next deadline in ms from now (the driver's state).
 fn due_ms() -> Value {
     let ms = |d: Option<Instant>| d.map(|t| t.saturating_duration_since(Instant::now()).as_millis() as u64);
-    json!({ "web": ms(web::next_due()), "cru": ms(cru::next_due()), "wake": ms(wake::next_due()), "notify": ms(notify::next_due()), "drawer": ms(drawer::next_due()) })
+    json!({ "web": ms(web::next_due()), "cru": ms(cru::next_due()), "wake": ms(wake::next_due()), "notify": ms(notify::next_due()), "drawer": ms(drawer::next_due()), "updater": ms(updater::next_due()), "worker": ms(local::worker::next_due()), "kidwatch": ms(ctx::watch_due()) })
 }
 
 /// What the test driver sees of the area (the Slint client's names).

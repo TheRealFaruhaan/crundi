@@ -13,6 +13,11 @@ pub struct Repo { pub repo: String, pub dir: String }
 struct Repos(HashMap<String, Vec<Repo>>);
 impl Global for Repos {}
 
+/// What was asked of a project's files while its repositories were still being read: asked once they come.
+#[derive(Default)]
+struct Waiting(HashMap<String, Vec<Box<dyn FnOnce(&mut App)>>>);
+impl Global for Waiting {}
+
 fn able(cx: &App) -> bool { !crundi_shell::stores(cx).projects.read(cx).collaborator() && crundi_shell::caps::has(cx, "git-graph") == Some(true) }
 
 /// The repository a file stands in: the innermost of them.
@@ -26,10 +31,15 @@ pub fn load(project: &str, again: bool, cx: &mut App) {
     let Some(api) = crundi_shell::api(cx) else { return };
     let project = project.to_string();
     cx.default_global::<Repos>().0.entry(project.clone()).or_default();
+    cx.default_global::<Waiting>().0.entry(project.clone()).or_default();
     let url = format!("/api/git/repos?project={}", crate::enc(&project));
-    crundi_shell::run(cx, move || answered(api.get(&url)), move |r, cx| if let Ok(v) = r {
-        let l = v.get("repos").and_then(|r| r.as_array()).map(|l| l.iter().map(|r| Repo { repo: s(r, "repo"), dir: s(r, "dir") }).collect()).unwrap_or_default();
-        cx.default_global::<Repos>().0.insert(project, l);
+    crundi_shell::run(cx, move || answered(api.get(&url)), move |r, cx| {
+        if let Ok(v) = r {
+            let l = v.get("repos").and_then(|r| r.as_array()).map(|l| l.iter().map(|r| Repo { repo: s(r, "repo"), dir: s(r, "dir") }).collect()).unwrap_or_default();
+            cx.default_global::<Repos>().0.insert(project.clone(), l);
+        }
+        let waited = cx.default_global::<Waiting>().0.remove(&project).unwrap_or_default();
+        for f in waited { f(cx); }
     });
 }
 
@@ -40,6 +50,13 @@ pub fn can(project: &str, file: &str, cx: &App) -> bool {
 
 /// Whether Git has it as changed: `then` hears it, unless there is nothing to ask.
 pub fn changed(project: &str, file: &str, cx: &mut App, then: impl FnOnce(bool, &mut App) + 'static) {
+    // (Opened before its project's repositories are known: asked when they come, not dropped.)
+    if !cx.default_global::<Repos>().0.contains_key(project) { load(project, false, cx); }
+    if let Some(w) = cx.default_global::<Waiting>().0.get_mut(project) {
+        let (p, f) = (project.to_string(), file.to_string());
+        w.push(Box::new(move |cx| changed(&p, &f, cx, then)));
+        return;
+    }
     let Some(r) = cx.try_global::<Repos>().and_then(|r| r.0.get(project)).and_then(|l| in_repo(l, file)).cloned() else { return };
     let (Some(api), true) = (crundi_shell::api(cx), able(cx)) else { return };
     let name = rules::rel(&r.dir, file);

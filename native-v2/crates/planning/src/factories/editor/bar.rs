@@ -34,7 +34,7 @@ pub(super) fn top_view(d: &Top, _: &mut Fields, window: &mut Window, cx: &mut Co
         let b = if d.narrow == 0 { w::small_button(id, label, Some(if how == "close" { IconName::Minus } else { IconName::Maximize }), w::Kind::Ghost).tooltip(tip) } else { w::ico_button(id, icon, tip) };
         b.on_click(a("e-fold-all", how))
     };
-    let mut l = vec![w::MenuRow::title(untitled.clone()), w::MenuRow::item("e-tidy", "Tidy the layout").icon(IconName::LayoutDashboard).off(d.dry), w::MenuRow::item("cv-fit", "Fit to screen").icon(IconName::Maximize),
+    let mut l = vec![w::MenuRow::title(untitled.clone()), { let t = w::MenuRow::item("e-tidy", "Tidy the layout").icon(IconName::LayoutDashboard); if d.dry { t.unavailable(HELD) } else { t } }, w::MenuRow::item("cv-fit", "Fit to screen").icon(IconName::Maximize),
         w::MenuRow::item("e-settings", "Settings").icon(IconName::Settings), w::MenuRow::item("dry", "Dry run").icon(IconName::Route)];
     l.extend([w::MenuRow::item("e-export", "Export").icon(IconName::Download).sep(), w::MenuRow::item("e-copy", "Duplicate").icon(IconName::Copy), w::MenuRow::item("e-delete-factory", "Delete").icon(IconName::Trash).danger()]);
     let m = opener("ed-more-menu", l, true, |id, _, cx| match id.as_str() { "dry" => fact("e-tab", "dry", "", cx), "cv-fit" => fact("cv-fit", "e", "", cx), id => fact(id, "", "", cx) }, window, cx);
@@ -50,8 +50,8 @@ pub(super) fn top_view(d: &Top, _: &mut Fields, window: &mut Window, cx: &mut Co
             .when(d.depts, |x| x.child(div().flex().flex_none().gap(T::S_05).child(folds("ed-open-all", "Open all", Ico::Maximize, "Open every department", "open")).child(folds("ed-close-all", "Close all", Ico::Minimize, "Close every department", "close"))))
             .children(pill)
             .child(div().flex().flex_none().items_center().gap(T::S_05)
-                .child(w::disabled(w::ico_button("ed-undo", Ico::Undo, "Undo (Ctrl+Z)"), !d.can_undo).on_click(a("e-undo", "")))
-                .child(w::disabled(w::ico_button("ed-redo", Ico::Redo, "Redo (Ctrl+Shift+Z)"), !d.can_redo).on_click(a("e-redo", "")))
+                .child(if d.dry { w::disabled(w::ico_button("ed-undo", Ico::Undo, HELD), true) } else { w::disabled(w::ico_button("ed-undo", Ico::Undo, "Undo (Ctrl+Z)"), !d.can_undo).on_click(a("e-undo", "")) })
+                .child(if d.dry { w::disabled(w::ico_button("ed-redo", Ico::Redo, HELD), true) } else { w::disabled(w::ico_button("ed-redo", Ico::Redo, "Redo (Ctrl+Shift+Z)"), !d.can_redo).on_click(a("e-redo", "")) })
                 .child(div().relative().child(w::icon_button("ed-more-menu", IconName::Ellipsis, "More: Tidy, Fit, Settings, Dry run, Export, Duplicate, Delete").on_click(move |e, _, cx| go(e.is_keyboard(), cx))).child(m.at.measure())))
             .child(w::disabled(w::small_button("ed-save", "Save", None, w::Kind::Default).tooltip("Save now (Ctrl+S)"), d.save == "saving").on_click(a("e-save", "")))
             .child({

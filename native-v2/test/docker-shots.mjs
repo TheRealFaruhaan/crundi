@@ -90,6 +90,7 @@ const pull = async () => { await act('pull'); await dialog(); };
 const STATES = [
   ['docker', null, '4b-plain', true],
   ['docker-menu', more('atlas-web-1')],
+  ['docker-hover', async () => { const f = await ui('find', 'atlas-web-1'); if (f?.ok) await d.send({ cmd: 'mouse', kind: 'move', x: f.x + f.w / 2, y: f.y + f.h / 2 }); }],
   ['docker-cleans', bar],
   ['docker-stop', chain(page('atlas-web-1'), () => act('ctr', '', 'stop'), dialog)],
   ['docker-remove', chain(page('atlas-web-1'), () => act('ctr', '', 'remove'), dialog)],

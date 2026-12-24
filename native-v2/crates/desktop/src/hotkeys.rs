@@ -33,9 +33,10 @@ pub fn props() -> serde_json::Value {
 // ─── Settings › PIN and PC lock: the words under it (the slot `pin-keys`) ───
 
 /// The web's words, true for this PC: a key another program holds is left out,
-/// and where neither can be had at all (Wayland, macOS) the other ways are named.
+/// and where neither can be had at all (Wayland, macOS) the keys of Crundi's own window are named.
 fn words(keys: &[(&'static str, bool)]) -> String {
     const REST: &str = "from here or the phone you can unlock it at once. Hey Cru still works while it is locked.";
+    if keys.is_empty() { return format!("In Crundi's own window: Ctrl + Shift + L locks it with the screen visible, Super + Shift + L in full. Elsewhere, lock it from here, the tray or the phone. There only the PIN opens it; {REST}"); }
     let name = |a: &str| if a.starts_with("Super") { "Super + Shift + L" } else { "Ctrl + Shift + L" };
     let does = |a: &str| if a.starts_with("Super") { "in full" } else { "with the screen visible" };
     let (held, taken): (Vec<&(&str, bool)>, Vec<&(&str, bool)>) = keys.iter().partition(|k| k.1);
@@ -135,6 +136,7 @@ mod tests {
         assert_eq!(words(&[(C, true), (S, true)]), "On the PC: Ctrl + Shift + L locks it with the screen visible, Super + Shift + L in full. There only the PIN opens it; from here or the phone you can unlock it at once. Hey Cru still works while it is locked.");
         assert!(words(&[(C, false), (S, true)]).starts_with("On the PC: Super + Shift + L locks it in full. Another program uses Ctrl + Shift + L. There only the PIN"));
         assert!(words(&[(C, false), (S, false)]).starts_with("Another program uses Ctrl + Shift + L and Super + Shift + L. Lock it from here, the tray or the phone."));
-        assert!(words(&[]).starts_with("Lock it from here, the tray or the phone. On the PC only the PIN opens it;"));
+        // Wayland, macOS: no key for the whole system, so those of Crundi's own window (they stay).
+        assert!(words(&[]).starts_with("In Crundi's own window: Ctrl + Shift + L locks it with the screen visible, Super + Shift + L in full. Elsewhere, lock it from here, the tray or the phone. There only the PIN"));
     }
 }

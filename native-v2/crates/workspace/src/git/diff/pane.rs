@@ -207,7 +207,7 @@ impl DiffPane {
         if !t.fixed() { group(vec![Some(if t.staged() { it("unstage", IconName::Minus, "Unstage file") } else { it("stage", IconName::Plus, "Stage file") })]); }
         if !self.form.tool {
             group(vec![
-                Some(why(it("history", IconName::Clock, "File history"), graph.clone().or(fresh.then(|| NEW.into())))),
+                Some(why(it("history", IconName::RotateCcwClock, "File history"), graph.clone().or(fresh.then(|| NEW.into())))),
                 Some(why(it("blame", IconName::User, "Blame"), graph.or(gone.then(|| "The file is deleted".into())).or(fresh.then(|| NEW.into())))),
             ]);
         }

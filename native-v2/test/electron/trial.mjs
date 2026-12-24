@@ -7,6 +7,12 @@
 export async function run(T, t) {
   const D = T.D;
   const at = async (words) => { const b = await T.ui('find', words); return b.ok ? { x: b.x + b.w / 2, y: b.y + b.h / 2 } : null; };
+  // A project in the sidebar, by its row there (its name is on the Inbox's page too).
+  const row = async (alias) => {
+    const r = (await T.state()).railRows?.find((x) => x.alias === alias);
+    t.check(`the sidebar's "${alias}" is on screen`, !!r);
+    if (r) await T.mouse('click', r.x + r.w / 2, r.y + r.h / 2);
+  };
   const click = async (words) => { const p = await at(words); t.check(`"${words}" is on screen`, !!p); if (p) await T.mouse('click', p.x, p.y); return !!p; };
 
   // ─── T5: the kid screen's lock ───
@@ -37,7 +43,7 @@ export async function run(T, t) {
       const what = 'the open project';
       await T.mouse('click', inbox.x, inbox.y);
       await T.until('the Inbox open', (p) => p.tab === 'inbox', 5000);
-      await click('Demo');
+      await row('demo');
       await T.until(`…${what} clicked: its workbench again`, (p) => p.tab === 'workbench' && p.project === 'demo', 5000);
     }
     const r = await T.api.http('POST', '/api/projects', { alias: 'demo2', name: 'Second', path: '/tmp/crundi-v2-trial-demo2', create: true });
@@ -45,9 +51,9 @@ export async function run(T, t) {
     await T.until('…in the sidebar', (p) => (p.projects || []).includes('demo2'), 10000);
     await T.mouse('click', inbox.x, inbox.y);
     await T.until('the Inbox open again', (p) => p.tab === 'inbox', 5000);
-    await click('Second');
+    await row('demo2');
     await T.until('…another project clicked: its workbench, the sidebar on it', (p) => p.tab === 'workbench' && p.project === 'demo2', 5000);
-    await click('Demo');
+    await row('demo');
     await T.until('…back to Demo', (p) => p.project === 'demo', 5000);
   } else t.check('the Inbox button (the server has an Inbox)', false);
 

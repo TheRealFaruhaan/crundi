@@ -90,7 +90,7 @@ pub fn init(cx: &mut App) {
         close: None,
         zoom: None,
     });
-    wb::register_head(cx, PANEL, wb::KindHead::new().icon(crundi_theme::IconName::Network)
+    wb::register_head(cx, PANEL, wb::KindHead::new().icon(crundi_theme::IconName::Waypoints)
         .button(wb::HeadButton::text("mm-help", "?", "Mindmap shortcuts"))
         .button(wb::HeadButton::icon("refresh", crundi_theme::IconName::RefreshCw, "Refresh"))
         .on_action(|_, action, window, cx| match action { "mm-help" => open_help(window, cx), "refresh" => load(cx), _ => {} }));

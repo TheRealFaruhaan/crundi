@@ -140,7 +140,12 @@ impl Bands {
 
     pub fn props(&self, cx: &App) -> Value {
         let s = self.store.read(cx);
-        json!({ "run": s.running(&self.repo).map(|o| json!({ "act": o.act, "title": o.title, "pct": o.pct, "line": o.line, "cancel": o.can_cancel })), "doing": s.repo(&self.repo).and_then(|r| r.doing.as_ref()).map(|d| json!({ "kind": d.kind, "label": d.label })),
+        json!({ "run": s.running(&self.repo).map(|o| json!({ "act": o.act, "title": o.title, "pct": o.pct, "line": o.line, "cancel": o.can_cancel })), "doing": s.repo(&self.repo).and_then(|r| r.doing.as_ref().map(|d| (r, d))).map(|(r, d)| {
+                // What the band's Continue says: the files still in conflict, and whether it is on.
+                let cf = s.conflicts(&self.repo);
+                let left = cf.map_or(r.counts.conflicted as usize, |c| c.files.len());
+                json!({ "kind": d.kind, "label": d.label, "left": left, "go": left == 0 && !cf.is_some_and(|c| c.can_continue == Some(false)) })
+            }),
             "stale": s.stale.as_ref().map(|f| f.error.clone()), "fails": self.fails.iter().map(|x| json!({ "error": x.f.fail.error, "act": x.f.act, "repo": x.f.repo, "code": x.f.fail.code, "ways": x.f.ways.iter().map(|w| w.label.clone()).collect::<Vec<_>>(), "words": x.words, "detail": x.f.fail.detail })).collect::<Vec<_>>() })
     }
     /// For the driver: a failure's way on, by its words.

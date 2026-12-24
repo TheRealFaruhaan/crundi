@@ -635,6 +635,9 @@ pub const LUCIDE: &[(&str, Ico)] = &[
     ("icons/layout-panel-top.svg", Ico::SplitDown),
     ("icons/link.svg", Ico::Link),
     ("icons/list.svg", Ico::List),
+    ("icons/list-indent-decrease.svg", Ico::Outdent),
+    ("icons/list-indent-increase.svg", Ico::Indent),
+    ("icons/list-ordered.svg", Ico::ListOrdered),
     ("icons/list-tree.svg", Ico::Tree),
     ("icons/lock.svg", Ico::Lock),
     ("icons/mail.svg", Ico::Mail),
@@ -659,10 +662,12 @@ pub const LUCIDE: &[(&str, Ico)] = &[
     ("icons/pin-off.svg", Ico::Pin),
     ("icons/play.svg", Ico::Play),
     ("icons/plus.svg", Ico::Plus),
+    ("icons/quote.svg", Ico::Quote),
     ("icons/redo-2.svg", Ico::Redo),
     ("icons/refresh-cw.svg", Ico::Refresh),
     ("icons/repeat.svg", Ico::Loop),
     ("icons/rotate-ccw.svg", Ico::RotateCcw),
+    ("icons/rotate-ccw-clock.svg", Ico::History),
     ("icons/route.svg", Ico::Route),
     ("icons/rows-2.svg", Ico::Rows),
     ("icons/scissors.svg", Ico::Scissors),
@@ -684,6 +689,7 @@ pub const LUCIDE: &[(&str, Ico)] = &[
     ("icons/square-terminal.svg", Ico::Terminal),
     ("icons/star.svg", Ico::Star),
     ("icons/sticky-note.svg", Ico::Note),
+    ("icons/table.svg", Ico::Table),
     ("icons/terminal.svg", Ico::Terminal),
     ("icons/text-wrap.svg", Ico::CornerDownLeft),
     ("icons/trash.svg", Ico::Trash),
@@ -696,6 +702,7 @@ pub const LUCIDE: &[(&str, Ico)] = &[
     ("icons/video.svg", Ico::Film),
     ("icons/volume-2.svg", Ico::Volume2),
     ("icons/volume-x.svg", Ico::VolumeX),
+    ("icons/waypoints.svg", Ico::Mindmap),
     ("icons/x.svg", Ico::X),
     ("icons/zap.svg", Ico::Zap),
 ];
@@ -779,6 +786,9 @@ mod tests {
         assert_eq!(IconName::LayoutPanelTop.path().as_ref(), "icons/layout-panel-top.svg");
         assert_eq!(IconName::Link.path().as_ref(), "icons/link.svg");
         assert_eq!(IconName::List.path().as_ref(), "icons/list.svg");
+        assert_eq!(IconName::ListIndentDecrease.path().as_ref(), "icons/list-indent-decrease.svg");
+        assert_eq!(IconName::ListIndentIncrease.path().as_ref(), "icons/list-indent-increase.svg");
+        assert_eq!(IconName::ListOrdered.path().as_ref(), "icons/list-ordered.svg");
         assert_eq!(IconName::ListTree.path().as_ref(), "icons/list-tree.svg");
         assert_eq!(IconName::Lock.path().as_ref(), "icons/lock.svg");
         assert_eq!(IconName::Mail.path().as_ref(), "icons/mail.svg");
@@ -804,10 +814,12 @@ mod tests {
         assert_eq!(IconName::PinOff.path().as_ref(), "icons/pin-off.svg");
         assert_eq!(IconName::Play.path().as_ref(), "icons/play.svg");
         assert_eq!(IconName::Plus.path().as_ref(), "icons/plus.svg");
+        assert_eq!(IconName::Quote.path().as_ref(), "icons/quote.svg");
         assert_eq!(IconName::Redo2.path().as_ref(), "icons/redo-2.svg");
         assert_eq!(IconName::RefreshCw.path().as_ref(), "icons/refresh-cw.svg");
         assert_eq!(IconName::Repeat.path().as_ref(), "icons/repeat.svg");
         assert_eq!(IconName::RotateCcw.path().as_ref(), "icons/rotate-ccw.svg");
+        assert_eq!(IconName::RotateCcwClock.path().as_ref(), "icons/rotate-ccw-clock.svg");
         assert_eq!(IconName::Route.path().as_ref(), "icons/route.svg");
         assert_eq!(IconName::Rows2.path().as_ref(), "icons/rows-2.svg");
         assert_eq!(IconName::Scissors.path().as_ref(), "icons/scissors.svg");
@@ -830,6 +842,7 @@ mod tests {
         assert_eq!(IconName::Star.path().as_ref(), "icons/star.svg");
         assert_eq!(IconName::StickyNote.path().as_ref(), "icons/sticky-note.svg");
         assert_eq!(IconName::Sun.path().as_ref(), "icons/sun.svg");
+        assert_eq!(IconName::Table.path().as_ref(), "icons/table.svg");
         assert_eq!(IconName::Terminal.path().as_ref(), "icons/terminal.svg");
         assert_eq!(IconName::TextWrap.path().as_ref(), "icons/text-wrap.svg");
         assert_eq!(IconName::Trash.path().as_ref(), "icons/trash.svg");
@@ -842,6 +855,7 @@ mod tests {
         assert_eq!(IconName::Video.path().as_ref(), "icons/video.svg");
         assert_eq!(IconName::Volume2.path().as_ref(), "icons/volume-2.svg");
         assert_eq!(IconName::VolumeX.path().as_ref(), "icons/volume-x.svg");
+        assert_eq!(IconName::Waypoints.path().as_ref(), "icons/waypoints.svg");
         assert_eq!(IconName::X.path().as_ref(), "icons/x.svg");
         assert_eq!(IconName::Zap.path().as_ref(), "icons/zap.svg");
     }

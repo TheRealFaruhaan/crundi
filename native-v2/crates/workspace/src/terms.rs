@@ -37,8 +37,49 @@ use std::{cell::Cell as StdCell, collections::HashMap, rc::Rc, sync::{Arc, Mutex
 pub fn key_of(id: &str) -> String { format!("term:{id}") }
 pub fn id_of(key: &str) -> String { key.strip_prefix("term:").unwrap_or(key).to_string() }
 
-/// A pane's text size (A- / A+), as a chat's: 13 px and a pixel a step.
-pub fn scale(zoom: i32) -> f32 { (13.0 + zoom as f32) / 13.0 }
+/// A terminal's text size (A- / A+, the web's setTermFont): 14 px at first,
+/// a pixel a step from 8 to 28; Reset is 14 again.
+pub const FONT_BASE: i32 = 14;
+pub const FONT_LO: i32 = 8;
+pub const FONT_HI: i32 = 28;
+
+/// What the sizes are kept under, the web's own names: `crundi_term_font`
+/// (each terminal's size, pinned when it first shows, so a later default
+/// does not move it) and `crundi_font_default`'s `term` (the size a new
+/// terminal starts at: the last one set; its `chat` is the chats').
+pub mod fonts {
+    use serde_json::{json, Value};
+    fn path() -> std::path::PathBuf { crundi_core::store::config_dir().join("terminals.json") }
+    fn all() -> Value {
+        if cfg!(test) { return json!({}); }
+        std::fs::read_to_string(path()).ok().and_then(|s| serde_json::from_str(&s).ok()).filter(Value::is_object).unwrap_or(json!({}))
+    }
+    fn ok(v: Option<&Value>) -> Option<i32> { v.and_then(Value::as_i64).map(|n| n as i32).filter(|n| (super::FONT_LO..=super::FONT_HI).contains(n)) }
+    /// Terminal `id`'s size: its own, else the default, else 14; and whether it was its own.
+    pub fn of(id: &str) -> (i32, bool) {
+        let a = all();
+        match ok(a.get("crundi_term_font").and_then(|m| m.get(id))) {
+            Some(n) => (n, true),
+            None => (ok(a.get("crundi_font_default").and_then(|d| d.get("term"))).unwrap_or(super::FONT_BASE), false),
+        }
+    }
+    /// Keep terminal `id` at `px`; `default`: the size new terminals start at too.
+    pub fn keep(id: &str, px: i32, default: bool) {
+        if cfg!(test) { return; }
+        let mut a = all();
+        if !a["crundi_term_font"].is_object() { a["crundi_term_font"] = json!({}); }
+        a["crundi_term_font"][id] = json!(px);
+        if default {
+            if !a["crundi_font_default"].is_object() { a["crundi_font_default"] = json!({}); }
+            a["crundi_font_default"]["term"] = json!(px);
+        }
+        let _ = std::fs::create_dir_all(crundi_core::store::config_dir());
+        if let Err(e) = std::fs::write(path(), a.to_string()) { log::warn!("terminals: the text size was not kept: {e}"); }
+    }
+}
+
+/// The size after A- (`d` < 0), A+ (`d` > 0) or Reset (0), as the web's.
+pub fn next_font(now: i32, d: i32) -> i32 { if d == 0 { FONT_BASE } else { (now + d.signum()).clamp(FONT_LO, FONT_HI) } }
 
 fn send(cx: &App, id: &str, data: &str) {
     if data.is_empty() { return; }
@@ -57,7 +98,8 @@ pub struct TermState {
     pub back: usize,
     pub sized: bool,
     sent: (usize, usize),
-    pub zoom: i32,
+    /// The text size in px (`fonts`).
+    pub font: i32,
     /// The output batches fed (one per frame at most).
     pub batches: u64,
     /// A cell's size as last measured by the screen (the cursor reads it).
@@ -68,7 +110,7 @@ pub struct TermState {
 
 impl TermState {
     fn new(id: &str, project: &str) -> Self {
-        TermState { id: id.to_string(), project: project.to_string(), term: vt::Term::new(80, 24), back: 0, sized: false, sent: (0, 0), zoom: 0, batches: 0, cell: Rc::new(StdCell::new((8., 16.))), screen_h: Rc::new(StdCell::new(0.)) }
+        TermState { id: id.to_string(), project: project.to_string(), term: vt::Term::new(80, 24), back: 0, sized: false, sent: (0, 0), font: FONT_BASE, batches: 0, cell: Rc::new(StdCell::new((8., 16.))), screen_h: Rc::new(StdCell::new(0.)) }
     }
 
     /// A frame's output, joined: fed once, one notify.
@@ -195,8 +237,11 @@ impl TermState {
     }
 
     pub fn set_zoom(&mut self, d: i32, cx: &mut Context<Self>) {
-        let z = if d == 0 { 0 } else { (self.zoom + d).clamp(-4, 12) };
-        if z != self.zoom { self.zoom = z; cx.notify(); }
+        let f = next_font(self.font, d);
+        // (The web's applyCellFont: kept for this terminal, and the size new ones start at, reset too.)
+        let id = self.id.clone();
+        crundi_shell::run(cx, move || fonts::keep(&id, f, true), |_, _| {});
+        if f != self.font { self.font = f; cx.notify(); }
     }
 
     pub fn props(&self) -> Value {
@@ -204,7 +249,7 @@ impl TermState {
         json!({
             "id": self.id, "key": key_of(&self.id), "cols": self.term.cols, "rows": self.term.rows, "sized": self.sized,
             "screen": self.term.screen_text(), "cursor": [cx, cy], "alt": self.term.is_alt(), "back": self.back,
-            "scrollback": self.term.scrollback.len(), "title": self.term.title, "zoom": self.zoom, "batches": self.batches,
+            "scrollback": self.term.scrollback.len(), "title": self.term.title, "zoom": self.font - FONT_BASE, "font": self.font, "batches": self.batches,
         })
     }
 }
@@ -622,7 +667,7 @@ impl Render for TermScreen {
         crundi_core::driver::rendered("term-screen");
         let t0 = std::time::Instant::now();
         let st = self.state.read(cx);
-        let fsize = T::TEXT_13 * scale(st.zoom);
+        let fsize = px(st.font as f32);
         let sf = window.scale_factor();
         // The cell: the mono face's advance at this size, measured on a
         // shaped line of cells (a glyph's advance alone may be off by the
@@ -872,7 +917,6 @@ pub fn newline_changed(cx: &mut App) {
 pub struct TermInput {
     state: Entity<TermState>,
     id: String,
-    zoom: i32,
     /// Settings' New line key is Ctrl Enter (then Enter sends).
     ctrl: bool,
     /// The lines the field grows to (40% of the panel).
@@ -888,8 +932,6 @@ impl TermInput {
         let ctrl = newline_ctrl();
         let input = cx.new(|cx| w::TextareaState::new(window, cx).auto_grow(1, 5).submit_on_enter(ctrl).placeholder("Type to this terminal"));
         let mut subs = vec![
-            // Only the text size redraws the foot (never the output).
-            cx.observe(&state, |this: &mut Self, s, cx| { let z = s.read(cx).zoom; if z != this.zoom { this.zoom = z; cx.notify(); } }),
             cx.subscribe_in(&input, window, |this, st, ev: &w::InputEvent, window, cx| {
                 let w::InputEvent::PressEnter { secondary, shift } = ev else { return };
                 // The New line key (the web's keydown): with Ctrl Enter for a
@@ -903,12 +945,12 @@ impl TermInput {
         ];
         let focus = input.focus_handle(cx);
         subs.extend(w::watch_focus(&focus, window, cx));
-        let (id, zoom) = { let s = state.read(cx); (s.id.clone(), s.zoom) };
+        let id = state.read(cx).id.clone();
         let me = cx.entity().downgrade();
         let feet = cx.default_global::<Feet>();
         feet.0.retain(|w| w.upgrade().is_some());
         feet.0.push(me);
-        TermInput { state, id, zoom, ctrl, rows: 5, input, up: Up::default(), height: px(76.), _subs: subs }
+        TermInput { state, id, ctrl, rows: 5, input, up: Up::default(), height: px(76.), _subs: subs }
     }
 
     pub fn text(&self, cx: &App) -> String { self.input.read(cx).value().to_string() }
@@ -1079,7 +1121,6 @@ impl Render for TermInput {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered("term-input");
         let id = self.id.clone();
-        let fs = scale(self.zoom);
         let me = cx.entity();
         let measure = canvas(move |b, _, cx| {
             let h = b.size.height;
@@ -1100,7 +1141,7 @@ impl Render for TermInput {
         // sides and none above and below at this one; the box's S_2 and these
         // 4 put the text the web's s-3 in.)
         let field = gpui_component::input::Textarea::new(&self.input).appearance(false).bordered(false)
-            .with_size(gpui_component::Size::XSmall).p_0().font_family(T::MONO_DS).text_size(T::TX_META * fs).line_height(relative(1.5)).text_color(T::t1())
+            .with_size(gpui_component::Size::XSmall).p_0().font_family(T::MONO_DS).text_size(T::TX_META).line_height(relative(1.5)).text_color(T::t1())
             .on_paste(Self::paste_handler(cx));
         let field = if focused { field.into_any_element() } else { w::text_box(&f, field, window, cx) };
         let hint = div().flex().flex_none().items_center().gap(T::S_05).text_size(T::TX_META).text_color(T::t3()).whitespace_nowrap()
@@ -1194,7 +1235,10 @@ pub fn ensure(id: &str, window: &mut Window, cx: &mut App) -> TermParts {
         let p = crundi_shell::stores(cx).projects.read(cx);
         p.terminals.iter().find(|t| t.get("id").and_then(|i| i.as_str()) == Some(id)).and_then(|t| t.get("project").and_then(|x| x.as_str())).map(String::from).unwrap_or_else(|| p.open.clone())
     };
-    let state = cx.new(|_| TermState::new(id, &project));
+    // Its size: its own, else the default, pinned to it now (the web's cellFont on first mount).
+    let (font, own) = fonts::of(id);
+    if !own { let id = id.to_string(); crundi_shell::run(cx, move || fonts::keep(&id, font, false), |_, _| {}); }
+    let state = cx.new(|_| { let mut s = TermState::new(id, &project); s.font = font; s });
     let screen = cx.new(|cx| TermScreen::new(state.clone(), cx));
     let focus = screen.read(cx).focus.clone();
     let cursor = cx.new(|cx| TermCursor::new(state.clone(), focus, window, cx));
@@ -1468,6 +1512,20 @@ mod tests {
         cx.run_until_parked();
         assert_eq!(n.get(), 1);
         st.read_with(cx, |t, _| { assert_eq!(t.batches, 1); assert!(t.term.scrollback.len() > 150); });
+    }
+
+    #[test]
+    fn text_size_as_the_webs() {
+        // 14 at first; a pixel a step from 8 to 28; Reset is 14 whatever it was.
+        assert_eq!(super::FONT_BASE, 14);
+        assert_eq!(super::next_font(14, 1), 15);
+        assert_eq!(super::next_font(14, -1), 13);
+        assert_eq!(super::next_font(28, 1), 28);
+        assert_eq!(super::next_font(8, -1), 8);
+        assert_eq!(super::next_font(20, 0), 14);
+        assert_eq!(super::next_font(14, 5), 15, "a step, however far the driver says");
+        // (No file in tests: the default.)
+        assert_eq!(super::fonts::of("t1"), (14, false));
     }
 
     #[test]

@@ -56,7 +56,7 @@ async function idle(name, live = null) {
   // a poll brings new ones, at most once per poll, and nothing else draws
   // (its page's rows, "ops-row", are that screen's: crates/operations/src/rows.rs).
   t.check(`${name}: still, it redraws only for new figures (at most once per ${live.every / 1000} s poll)`,
-    f.frames <= Math.ceil(3000 / live.every) + shellDrew && mine.every((k) => k === live.view || k === 'ops-row'), { f, drawn });
+    f.frames <= Math.ceil(3000 / live.every) + shellDrew && mine.every((k) => [].concat(live.view).includes(k) || k === 'ops-row'), { f, drawn });
 }
 
 for (const name of SECTIONS) {
@@ -82,7 +82,7 @@ if (!ONLY.length || ONLY.includes('idle')) {
     await T.ui('tab', tab);
     await t.sleep(1500);
     // Info's machine figures (2 s) and Docker's container list (3 s) are live.
-    const live = { info: { every: 2000, view: 'info' }, docker: { every: 3000, view: 'docker' } }[tab] || null;
+    const live = { info: { every: 2000, view: 'info' }, docker: { every: 3000, view: ['docker', 'docker-list'] } }[tab] || null;
     await idle(`the ${tab} tab`, live);
   }
   await T.ui('tab', 'workbench');

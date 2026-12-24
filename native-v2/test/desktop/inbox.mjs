@@ -9,8 +9,8 @@
 // when a new message comes; a message's link reads back to it; one screen at a
 // time under 760; a run of messages, its keys and its thumb.
 
-import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { writePng } from '../png.mjs';
 
 /** The server's tools, as a chat calls them (/api/mcp/call with the internal key). */
 function mcpOf(T) {
@@ -116,8 +116,8 @@ export async function run(T, t) {
   // A picture and a file: the picture opens in the viewer, the file is downloaded.
   {
     const dot = '/tmp/crundi-inbox-dot.png', to = `${T.OUT}/inbox-saved.txt`;
-    writeFileSync(dot, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'));
-    execFileSync('convert', [dot, '-resize', '320x160!', dot]);
+    // A 320 by 160 picture of one colour (test/png.mjs: no ImageMagick needed).
+    writePng(dot, { w: 320, h: 160, rgba: Buffer.alloc(320 * 160 * 4).fill(Buffer.from([0x3b, 0x82, 0xf6, 0xff])) });
     writeFileSync('/tmp/crundi-inbox-notes.txt', 'five lines\n');
     rmSync(to, { force: true });
     t.check('a picture and a file to the owner', (await mcp('send_photo_to_user', { path: dot, caption: 'The dot' })).ok && (await mcp('send_file_to_user', { path: '/tmp/crundi-inbox-notes.txt' })).ok);

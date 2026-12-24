@@ -110,7 +110,7 @@ impl Toolbar {
         let anchor = w::Anchor::of("mm-projects-at", window, cx);
         let (a, at) = (anchor.clone(), self.at.clone());
         let open = move |e: &ClickEvent, _: &mut Window, cx: &mut App| {
-            let mut rows: Vec<w::MenuRow> = list.iter().map(|p| w::MenuRow::item(format!("p:{}", p.key), p.name.clone()).icon(if p.key.is_empty() { IconName::Network } else { IconName::Folder }).on(!p.off)).collect();
+            let mut rows: Vec<w::MenuRow> = list.iter().map(|p| w::MenuRow::item(format!("p:{}", p.key), p.name.clone()).icon(if p.key.is_empty() { IconName::Waypoints } else { IconName::Folder }).on(!p.off)).collect();
             rows.push(w::MenuRow::item("all", "Show all").icon(IconName::Eye).off(!some_off).sep());
             let at = at.clone();
             w::open_menu(cx, w::Placement::Below(a.bounds()), rows, w::MenuOpts { keyboard: e.is_keyboard(), opener: Some("mm-projects".into()), ..Default::default() },

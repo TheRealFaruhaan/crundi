@@ -131,6 +131,9 @@ pub struct NameFlash { line: Option<String>, turn: u64 }
 struct NameFlashH(Entity<NameFlash>);
 impl Global for NameFlashH {}
 
+/// The line the project name's place says now, if any (the driver's "nameFlash").
+pub(crate) fn flash_props(cx: &App) -> Option<String> { cx.try_global::<NameFlashH>().and_then(|h| h.0.read(cx).line.clone()) }
+
 fn name_flash(cx: &mut App) -> Entity<NameFlash> {
     if let Some(h) = cx.try_global::<NameFlashH>() { return h.0.clone(); }
     let e = cx.new(|_| NameFlash::default());

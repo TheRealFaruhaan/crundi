@@ -160,6 +160,14 @@ pub fn where_text(host: &str, project: &str, tab: &str) -> String {
 
 pub fn available() -> bool { kit::get().api.is_some() }
 
+/// Escape from the page (the shell's esc_anywhere, the web's escAnywhere):
+/// floating Cru closes, its open menu first. The kid screen keeps it.
+pub fn esc_anywhere() -> bool {
+    if !with(|c| c.open) || crate::cru_kid::on() { return false; }
+    if with(|c| c.menu) { with(|c| c.menu = false); render(); return true; }
+    close();
+    true
+}
 pub fn toggle() { if with(|c| c.open) { close() } else { open(false) } }
 
 /// The top-bar mark's click: a hover-opened screen stays; else it toggles.

@@ -314,7 +314,12 @@ impl Render for Shell {
             // Ctrl K: the jump list, from anywhere that let the key through
             // (a page in the drawer, a terminal's own screen keep it), not over a dialog.
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
-                if crate::jump::is_ctrl_k(&e.keystroke) && crate::jump::keys_free(window, cx) { cx.stop_propagation(); crate::jump::toggle(&this.stores, cx); }
+                if crate::jump::is_ctrl_k(&e.keystroke) && crate::jump::keys_free(window, cx) { cx.stop_propagation(); crate::jump::toggle(&this.stores, cx); return; }
+                // Escape after a press on the page: what floats over it closes (crate::esc_anywhere),
+                // unless a field, a kit popover or sheet has the keys, or a menu or dialog is open (they take their own Escape).
+                let typing = window.context_stack().iter().any(|c| ["Input", "Popover", "PopoverContent", "Select", "Sheet"].iter().any(|k| c.contains(k)));
+                if e.keystroke.key == "escape" && !e.keystroke.modifiers.modified() && !typing && crundi_widgets::menu_opener(cx).is_none()
+                    && crate::jump::keys_free(window, cx) && crate::esc_anywhere(window, cx) { cx.stop_propagation(); }
             }))
             .capture_key_up(cx.listener(|this, e: &KeyUpEvent, window, cx| {
                 if this.ptt_held && crate::ptt::releases(&crate::ptt::get(), &e.keystroke.key) { this.ptt_held = false; registry::run_action(&this.stores.clone(), "cru-ptt-up", window, cx); }
@@ -356,6 +361,8 @@ pub fn driver_state(stores: &Stores, cx: &App) -> Value {
         "tabsFold": crate::tabs::fold_props(),
         // The top bar's fold by fit (8.1): its step, what it needs and has.
         "topFit": cx.try_global::<crate::top::TopFitH>().map(|h| h.0.read(cx).props()),
+        // A new message's line in the project name's place (3.5 s), null when none.
+        "nameFlash": crate::top::flash_props(cx),
         // Icon… open: its step, the source line, busy, the error (null when closed).
         "iconDlg": crate::icon_dlg::driver_state(cx),
         // An open context menu (the project's, the switcher, More).

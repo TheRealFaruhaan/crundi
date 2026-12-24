@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// Over the palette while a dry run is on (the web's ff-left__why).
+const ADD_HELD: &str = "Nothing can be added during a dry run. End it first.";
+
 pub(super) const TEMPLATES: &str = "Templates are starting points: change the persona however you like";
 
 /// A person of the team.
@@ -58,6 +61,9 @@ pub(super) fn left_view(d: &LeftCol, _: &mut Fields, window: &mut Window, cx: &m
     let shut = |k: &str| d.shut.contains(k);
     let fold = |k: &'static str| move |_: &mut Window, cx: &mut App| fact("e-shut", k, "", cx);
     let mut o = div().id("ed-left").size_full().flex().flex_col().overflow_y_scroll().bg(T::bg1()).border_r_1().border_color(T::line()).text_color(T::t1()).line_height(relative(T::LH)).pt(T::S_2).px(T::S_2).pb(T::S_4)
+        // (A dry run: nothing is added until it ends; the web's .ff-hint .ff-left__why.)
+        .when(d.dry, |o| o.child(div().id("ed-dry-why").w_full().flex_none().pt(T::S_1).px(T::S_2).pb(T::S_2).role(Role::Status).text_size(T::TX_META).line_height(relative(T::LH)).text_color(T::t3())
+            .child(w::find::mark(ADD_HELD)).child(ADD_HELD)))
         .child(div().w_full().flex_none().px(T::S_2).child(w::sect("ed-add-head", "Add to the flow").folds(!shut("add"), fold("add"))));
     if !shut("add") { for (kind, icon, label) in ROWS { o = o.child(add_row(d, kind, icon, label, window, cx)); } }
     o = o.child(div().w_full().flex_none().mt(T::S_4).px(T::S_2).child(w::sect("ed-team-head", "Team").n(d.total).folds(!shut("team"), fold("team"))));
@@ -74,7 +80,10 @@ pub(super) fn left_view(d: &LeftCol, _: &mut Fields, window: &mut Window, cx: &m
     }
     let m = opener("ed-add-person", template_rows(), false, |id, _, cx| { with(cx, |e| e.add_to = None); fact("e-add-person", &id, "", cx) }, window, cx);
     let go = m.go;
-    o.child(div().relative().flex_none().self_start().mt(T::S_2).ml(T::S_1).child(w::small_button("ed-add-person", "Add a person", Some(IconName::Plus), w::Kind::Ghost).on_click(move |e, _, cx| go(e.is_keyboard(), cx))).child(m.at.measure())).into_any_element()
+    // A dry run: off, its tip says why (a person still opens).
+    let add = w::small_button("ed-add-person", "Add a person", Some(IconName::Plus), w::Kind::Ghost);
+    let add = if d.dry { w::disabled(add, true).tooltip("End the dry run first") } else { add.on_click(move |e, _, cx| go(e.is_keyboard(), cx)) };
+    o.child(div().relative().flex_none().self_start().mt(T::S_2).ml(T::S_1).child(add).child(m.at.measure())).into_any_element()
 }
 
 fn add_row(d: &LeftCol, kind: &'static str, icon: Ico, label: &'static str, window: &mut Window, cx: &mut App) -> AnyElement {

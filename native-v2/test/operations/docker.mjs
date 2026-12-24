@@ -74,7 +74,8 @@ export async function run(T, t) {
     for (let i = 0; i < 3; i++) {
       await t.sleep(6500); // (a poll, each 5 s at most, takes in what turned)
       const age = ages(), a = mine(await T.state());
-      await t.sleep(3000);
+      // (Others' figures may move once a poll, every 3 s: a window shorter than a poll holds one at most.)
+      await t.sleep(Object.keys(most).length ? 2500 : 3000);
       const b = mine(await T.state());
       more = Object.entries(b).map(([k, n]) => [k, n - (a[k] ?? 0)]).filter(([k, n]) => n > (most[k] ?? 0));
       if (!more.length || age === ages()) break;
@@ -224,11 +225,12 @@ export async function run(T, t) {
     // With the only busy container paused, the figures of the list stand still.
     await T.act('docker-back');
     p = await T.until('docker: back to the list', (p) => dk(p).page === null && dk(p).view === 'containers' && row(p, NAME2)?.state === 'paused');
-    // (Other containers of this machine may move theirs: then one draw a poll.)
+    // (Other containers of this machine may move theirs: then one draw a poll, of the list and of the
+    // tab over it, which a view's change marks too.)
     const alone = p && dk(p).rows.filter((r) => r.state === 'running').length === 1;
     // (Its forward is read again within 15 s, and may say that it stopped.)
     await t.sleep(16000);
-    await still(alone ? 'the list, its figures unchanged' : 'the list, others\' figures at most once a poll', alone ? {} : { docker: 1, 'ops-row': 40 });
+    await still(alone ? 'the list, its figures unchanged' : 'the list, others\' figures at most once a poll', alone ? {} : { docker: 1, 'docker-list': 1, 'ops-row': 40 });
     // A log that says nothing new.
     await T.act('docker-open', QUIET);
     await T.act('docker-tab', 'logs');
@@ -334,6 +336,9 @@ export async function run(T, t) {
     await T.until('docker: Project asks', (p) => form(p)?.title === `Which project does dk${tag} serve?`);
     await T.key('Escape');
     await T.until('docker: and is left', (p) => !form(p) && dk(p).view === 'forwards');
+    // Copy the address (after Open, as Android's and the web's menu): on this display's own clipboard.
+    await T.act('docker-fwd-act', `dk${tag}`, 'copy');
+    await T.until('docker: Copy the address says Copied', (p) => p.toast === 'Copied', 6000);
     await T.act('docker-fwd-add', '0');
     await T.until('docker: the form for any port', (p) => form(p)?.title === 'Add a forward' && form(p).port === '');
     await T.act('services-edit-port', '1');
