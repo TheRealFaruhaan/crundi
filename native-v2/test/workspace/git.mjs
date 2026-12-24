@@ -34,7 +34,8 @@ async function until(what, test, ms = 9000) {
   t.check(what, false, { toast: s.toast, branch: g.branch, state: g.state, mode: g.mode, bands: g.bands, ask: await ask(), diff: g.diff?.file, conflict: g.conflict && { ...g.conflict, text: undefined }, wins: g.wins, staged: g.staged, changes: g.changes });
   return null;
 }
-const git = (dir, ...a) => execFileSync('git', a, { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'] }).toString().trim();
+// (No optional locks: a status that refreshes the index would stand in the way of the server's own git.)
+const git = (dir, ...a) => execFileSync('git', ['--no-optional-locks', ...a], { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'] }).toString().trim();
 /** The question that is open, as the driver sees it. */
 const ask = async () => (await act('show', 'props')).ask;
 async function asked(what, test = () => true) {
@@ -198,7 +199,8 @@ if (only !== 'small') {
   await T.ui('tab', 'files');
   await T.ui('workspace:files-open', helper);
   const inFiles = (s) => (s.workspace.files.tabs || []).find((x) => x.title === helper && x.state === 'text');
-  await until('Files has it open', (s) => !!inFiles(s));
+  // (Open in Git is in its menu once Git says that it is changed.)
+  await until('Files has it open', (s) => !!inFiles(s)?.git);
   await T.ui('workspace:win-tool', String(inFiles(await T.state())?.id), 'git');
   await until('Open in Git shows its changes, in its own repository', (s) => s.tab === 'git' && G(s).repo === 'tools/helper' && G(s).diff?.file === 'helper.sh' && G(s).diff.view?.ready);
   await act('mode', 'graph');

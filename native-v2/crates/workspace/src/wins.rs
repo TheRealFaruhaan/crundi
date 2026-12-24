@@ -512,7 +512,7 @@ pub(crate) fn doc_props(w: &FileWin, cx: &App) -> Value {
     let d = w.doc.as_ref();
     let (state, why) = match &w.shown { Shown::Loading => ("loading", ""), Shown::Text => ("text", ""), Shown::Picture => ("picture", ""), Shown::Page => ("page", ""), Shown::View => ("view", ""), Shown::Cannot(w) => ("cannot", w.as_str()), Shown::Gone(w) => ("gone", w.as_str()), Shown::Failed(w) => ("failed", w.as_str()) };
     json!({
-        "id": w.id, "kind": w.kind, "title": w.file, "dirty": w.dirty(), "save": w.word(), "state": state, "why": why, "source": w.source, "edit": w.edit && w.editable(),
+        "id": w.id, "kind": w.kind, "title": w.file, "dirty": w.dirty(), "git": w.in_git, "save": w.word(), "state": state, "why": why, "source": w.source, "edit": w.edit && w.editable(),
         "gone": d.is_some_and(|d| d.gone), "changed": d.is_some_and(|d| d.changed), "failed": d.map(|d| d.failed.clone()).unwrap_or_default(), "locked": d.and_then(|d| d.locked()).map(|l| l.words()).unwrap_or_default(),
         "loading": match &w.shown { Shown::Loading => "Loading\u{2026}", Shown::Cannot(w) | Shown::Gone(w) | Shown::Failed(w) => w, _ => "" }, "img": w.zoom.is_some(), "page": w.page.is_some(),
         "zoom": w.zoom.as_ref().map(|z| z.read(cx).percent_words()), "lines": w.text.as_ref().map(|_| w.value(cx).split('\n').count()).unwrap_or(0),
