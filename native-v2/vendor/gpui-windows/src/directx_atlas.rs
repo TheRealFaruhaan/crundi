@@ -4,7 +4,7 @@ use windows::Win32::Graphics::{
     Direct3D11::{
         D3D11_BIND_SHADER_RESOURCE, D3D11_BOX, D3D11_CPU_ACCESS_READ, D3D11_MAP_READ,
         D3D11_MAPPED_SUBRESOURCE, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11_USAGE_STAGING,
-        ID3D11Device, ID3D11DeviceContext, ID3D11ShaderResourceView, ID3D11Texture2D,
+        ID3D11Device, ID3D11Device1, ID3D11DeviceContext, ID3D11ShaderResourceView, ID3D11Texture2D,
     },
     Dxgi::Common::*,
 };
@@ -26,6 +26,19 @@ struct DirectXAtlasTextures {
     // (emptied with the textures on a lost device), and the next one.
     page_generations: std::collections::HashMap<u32, u64>,
     next_page_generation: u64,
+    // crundi patch (h): the browser host's slots opened here (emptied on a lost device),
+    // the next one's number, and which adapter this is (asked once per device).
+    slots: std::collections::HashMap<u64, PageSlotTexture>,
+    next_slot: u64,
+    gpu: Option<Option<gpui::GpuIdentity>>,
+}
+
+/// crundi patch (h): a slot of the browser host's, opened by its NT handle.
+struct PageSlotTexture {
+    texture: ID3D11Texture2D,
+    width: u32,
+    height: u32,
+    format: PageFormat,
 }
 
 struct DirectXAtlasTexture {
@@ -47,6 +60,9 @@ impl DirectXAtlas {
             subpixel_textures: Default::default(),
             page_generations: Default::default(),
             next_page_generation: 0,
+            slots: Default::default(),
+            next_slot: 1,
+            gpu: None,
         })))
     }
 
@@ -76,6 +92,9 @@ impl DirectXAtlas {
             textures.polychrome_textures = AtlasTextureList::default();
             textures.subpixel_textures = AtlasTextureList::default();
             textures.page_generations.clear();
+            // crundi patch (h): the old device's slots are gone with it.
+            textures.slots.clear();
+            textures.gpu = None;
         });
     }
 }
@@ -99,7 +118,12 @@ impl PlatformAtlas for DirectXAtlas {
     // the polychrome list, drawn as any image; written in place by `UpdateSubresource`. All
     // of it on the UI thread, which owns the immediate context, as the renderer does.
     fn new_page_texture(&self, size: Size<DevicePixels>) -> anyhow::Result<Option<PageTile>> {
-        self.0.lock().backend.push_page_texture(size).map(Some)
+        self.0.lock().backend.push_page_texture(size, PageFormat::Bgra).map(Some)
+    }
+
+    // crundi patch (h): a page texture in a slot's byte order (a GPU copy keeps it).
+    fn new_page_texture_as(&self, size: Size<DevicePixels>, format: PageFormat) -> anyhow::Result<Option<PageTile>> {
+        self.0.lock().backend.push_page_texture(size, format).map(Some)
     }
 
     fn write_page_texture(
@@ -162,12 +186,15 @@ impl PlatformAtlas for DirectXAtlas {
         let b = &lock.backend;
         let Some(texture) = b.page(page) else { return Ok(None) };
         let (w, h) = (page.tile.bounds.size.width.0 as u32, page.tile.bounds.size.height.0 as u32);
+        let mut own = D3D11_TEXTURE2D_DESC::default();
+        unsafe { texture.texture.GetDesc(&mut own) };
+        let rgba = own.Format == DXGI_FORMAT_R8G8B8A8_UNORM;
         let desc = D3D11_TEXTURE2D_DESC {
             Width: w,
             Height: h,
             MipLevels: 1,
             ArraySize: 1,
-            Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+            Format: own.Format,
             SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
             Usage: D3D11_USAGE_STAGING,
             BindFlags: 0,
@@ -190,8 +217,117 @@ impl PlatformAtlas for DirectXAtlas {
             }
             b.device_context.Unmap(&staging, 0);
         }
+        // (Always BGRA out: an RGBA page texture, a slot's copy, is swapped.)
+        if rgba { for px in out.chunks_exact_mut(4) { px.swap(0, 2); } }
         Ok(Some(out))
     }
+
+    // crundi patch (h): the GPU path on Windows (step 5): this adapter's LUID, the host's
+    // slots opened by their NT handles, and the copy into a page texture on the GPU.
+    fn page_gpu(&self) -> Option<gpui::GpuIdentity> {
+        let mut lock = self.0.lock();
+        let b = &mut lock.backend;
+        if b.gpu.is_none() { b.gpu = Some(adapter_identity(&b.device)); }
+        b.gpu.clone().flatten()
+    }
+
+    fn import_page_slot(&self, desc: &gpui::PageSlotDesc, handle: gpui::PageSlotHandle) -> anyhow::Result<Option<gpui::PageSlot>> {
+        use std::os::windows::io::AsRawHandle;
+        use windows::core::Interface;
+        let mut lock = self.0.lock();
+        let b = &mut lock.backend;
+        anyhow::ensure!(desc.width > 0 && desc.height > 0 && desc.width <= 16384 && desc.height <= 16384, "a slot of {}x{}", desc.width, desc.height);
+        let dev1: ID3D11Device1 = b.device.cast()?;
+        // (Our duplicate of the host's handle is closed when `handle` goes, at the end.)
+        let texture: ID3D11Texture2D = unsafe { dev1.OpenSharedResource1(windows::Win32::Foundation::HANDLE(handle.as_raw_handle())) }?;
+        let mut d = D3D11_TEXTURE2D_DESC::default();
+        unsafe { texture.GetDesc(&mut d) };
+        let want = if desc.format == PageFormat::Rgba { DXGI_FORMAT_R8G8B8A8_UNORM } else { DXGI_FORMAT_B8G8R8A8_UNORM };
+        anyhow::ensure!(d.Format == want, "the slot is in format {} for {:?}", d.Format.0, desc.format);
+        anyhow::ensure!(d.Width >= desc.width && d.Height >= desc.height, "the slot is {}x{}, said to be {}x{}", d.Width, d.Height, desc.width, desc.height);
+        let id = b.next_slot;
+        b.next_slot += 1;
+        b.slots.insert(id, PageSlotTexture { texture, width: desc.width, height: desc.height, format: desc.format });
+        Ok(Some(gpui::PageSlot(id)))
+    }
+
+    fn drop_page_slot(&self, slot: gpui::PageSlot) {
+        self.0.lock().backend.slots.remove(&slot.0);
+    }
+
+    fn page_slot_live(&self, slot: gpui::PageSlot) -> bool {
+        self.0.lock().backend.slots.contains_key(&slot.0)
+    }
+
+    fn copy_page_slot(&self, page: &PageTile, slot: gpui::PageSlot, rect: Bounds<DevicePixels>, done: gpui::PageCopyDone) -> anyhow::Result<bool> {
+        let lock = self.0.lock();
+        let b = &lock.backend;
+        let (Some(texture), Some(s)) = (b.page(page), b.slots.get(&slot.0)) else { return Ok(false) };
+        let (x, y) = (rect.origin.x.0.max(0) as u32, rect.origin.y.0.max(0) as u32);
+        let (w, h) = (rect.size.width.0.max(0) as u32, rect.size.height.0.max(0) as u32);
+        let (pw, ph) = (page.tile.bounds.size.width.0 as u32, page.tile.bounds.size.height.0 as u32);
+        anyhow::ensure!(x + w <= s.width && y + h <= s.height && x + w <= pw && y + h <= ph, "a copy of {w}x{h} at {x},{y} (slot {}x{}, page {pw}x{ph})", s.width, s.height);
+        let mut own = D3D11_TEXTURE2D_DESC::default();
+        unsafe { texture.texture.GetDesc(&mut own) };
+        let page_format = if own.Format == DXGI_FORMAT_R8G8B8A8_UNORM { PageFormat::Rgba } else { PageFormat::Bgra };
+        anyhow::ensure!(page_format == s.format, "a {:?} slot into a {:?} page texture", s.format, page_format);
+        let (ox, oy) = (page.tile.bounds.origin.x.0 as u32, page.tile.bounds.origin.y.0 as u32);
+        let from = D3D11_BOX { left: x, top: y, front: 0, right: x + w, bottom: y + h, back: 1 };
+        unsafe { b.device_context.CopySubresourceRegion(&texture.texture, 0, ox + x, oy + y, 0, &s.texture, 0, Some(&from)) };
+        // The slot goes back to the host only once the GPU has read it: an event query,
+        // waited for here (a copy on the GPU, well under a millisecond), 100 ms at most.
+        let finished = wait_for_gpu(&b.device, &b.device_context);
+        if !finished { log::warn!("a page slot's copy did not end in 100 ms"); }
+        drop(lock);
+        done(true);
+        Ok(true)
+    }
+}
+
+/// crundi patch (h): everything submitted on `context` done on the GPU (an event query), or
+/// 100 ms gone.
+fn wait_for_gpu(device: &ID3D11Device, context: &ID3D11DeviceContext) -> bool {
+    use windows::Win32::Graphics::Direct3D11::{D3D11_QUERY_DESC, D3D11_QUERY_EVENT, ID3D11Query};
+    let desc = D3D11_QUERY_DESC { Query: D3D11_QUERY_EVENT, MiscFlags: 0 };
+    let mut query: Option<ID3D11Query> = None;
+    if unsafe { device.CreateQuery(&desc, Some(&mut query)) }.is_err() { return false; }
+    let Some(query) = query else { return false };
+    unsafe {
+        context.End(&query);
+        context.Flush();
+    }
+    let end = std::time::Instant::now() + std::time::Duration::from_millis(100);
+    loop {
+        // (S_FALSE, not done yet, is a success too: the event's BOOL says.)
+        let mut finished = windows::core::BOOL(0);
+        let asked = unsafe { context.GetData(&query, Some(&mut finished as *mut _ as *mut std::ffi::c_void), std::mem::size_of::<windows::core::BOOL>() as u32, 0) };
+        if asked.is_err() { return false; }
+        if finished.as_bool() { return true; }
+        if std::time::Instant::now() >= end { return false; }
+        std::thread::yield_now();
+    }
+}
+
+/// crundi patch (h): which adapter `device` is on (`page_gpu`): its LUID, and its name, ids
+/// and driver version as the driver's words (the crash guard's key, browser-gpu.json).
+fn adapter_identity(device: &ID3D11Device) -> Option<gpui::GpuIdentity> {
+    use windows::core::Interface;
+    use windows::Win32::Graphics::Dxgi::{IDXGIDevice, IDXGIAdapter};
+    let dxgi: IDXGIDevice = device.cast().ok()?;
+    let adapter: IDXGIAdapter = unsafe { dxgi.GetAdapter() }.ok()?;
+    let d = unsafe { adapter.GetDesc() }.ok()?;
+    let name = String::from_utf16_lossy(&d.Description).trim_end_matches('\0').to_string();
+    let version = unsafe { adapter.CheckInterfaceSupport(&IDXGIDevice::IID) }.ok().map(|v| {
+        let v = v as u64;
+        format!("{}.{}.{}.{}", v >> 48, (v >> 32) & 0xffff, (v >> 16) & 0xffff, v & 0xffff)
+    }).unwrap_or_default();
+    let luid = ((d.AdapterLuid.HighPart as u32 as u64) << 32) | d.AdapterLuid.LowPart as u64;
+    Some(gpui::GpuIdentity {
+        render_node: String::new(),
+        driver: format!("{name} [{:04x}:{:04x}] {version}", d.VendorId, d.DeviceId).trim_end().to_string(),
+        modifiers: Vec::new(),
+        adapter: luid,
+    })
 }
 
 impl AtlasBackend for DirectXAtlasTextures {
@@ -358,7 +494,7 @@ impl DirectXAtlasTextures {
 
     // crundi patch (h): a page texture, of exactly its size and filled by one tile, so no
     // image is ever placed in it.
-    fn push_page_texture(&mut self, size: Size<DevicePixels>) -> anyhow::Result<PageTile> {
+    fn push_page_texture(&mut self, size: Size<DevicePixels>, format: PageFormat) -> anyhow::Result<PageTile> {
         anyhow::ensure!(
             size.width.0 > 0 && size.height.0 > 0 && size.width.0 <= 16384 && size.height.0 <= 16384,
             "a page texture of {}x{} does not fit",
@@ -370,7 +506,7 @@ impl DirectXAtlasTextures {
             Height: size.height.0 as u32,
             MipLevels: 1,
             ArraySize: 1,
-            Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+            Format: if format == PageFormat::Rgba { DXGI_FORMAT_R8G8B8A8_UNORM } else { DXGI_FORMAT_B8G8R8A8_UNORM },
             SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
             Usage: D3D11_USAGE_DEFAULT,
             BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
@@ -549,6 +685,125 @@ mod tests {
             })
             .expect("allocation should succeed")
             .expect("callback returns Some")
+    }
+
+    // crundi patch (h): the GPU path's sharing on Windows (docs/build/redesign-8-gpu.md 7.1):
+    // a slot made in another process, as the browser host makes it (a shared texture with an
+    // NT handle, duplicated into this process), opened, copied whole and in part, read back.
+    // On WARP, so it runs in CI and the VM, and never skipped: no WARP device fails it.
+
+    const SLOT_W: u32 = 64;
+    const SLOT_H: u32 = 48;
+
+    fn slot_pixel(x: u32, y: u32) -> [u8; 4] {
+        [(x * 4) as u8, (y * 5) as u8, 200, 255]
+    }
+
+    /// The child's side (run by the test below as its own process, with CRUNDI_SLOT_PARENT):
+    /// the slot made, filled, its handle duplicated into the parent and printed; it lives
+    /// until the parent says so on stdin.
+    #[test]
+    #[ignore]
+    fn page_slot_child() {
+        use windows::Win32::Foundation::{CloseHandle, DUPLICATE_SAME_ACCESS, DuplicateHandle, HANDLE};
+        use windows::Win32::Graphics::Direct3D11::{D3D11_BIND_SHADER_RESOURCE, D3D11_RESOURCE_MISC_SHARED, D3D11_RESOURCE_MISC_SHARED_NTHANDLE};
+        use windows::Win32::Graphics::Dxgi::{DXGI_SHARED_RESOURCE_READ, DXGI_SHARED_RESOURCE_WRITE, IDXGIResource1};
+        use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcess, PROCESS_DUP_HANDLE};
+        use windows::core::{Interface, PCWSTR};
+        let Ok(parent) = std::env::var("CRUNDI_SLOT_PARENT") else { return };
+        let parent: u32 = parent.parse().unwrap();
+        let mut device: Option<ID3D11Device> = None;
+        let mut context: Option<ID3D11DeviceContext> = None;
+        unsafe { D3D11CreateDevice(None, D3D_DRIVER_TYPE_WARP, HMODULE::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut device), None, Some(&mut context)) }.unwrap();
+        let (device, context) = (device.unwrap(), context.unwrap());
+        let desc = D3D11_TEXTURE2D_DESC {
+            Width: SLOT_W, Height: SLOT_H, MipLevels: 1, ArraySize: 1, Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 }, Usage: D3D11_USAGE_DEFAULT,
+            BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32, CPUAccessFlags: 0,
+            MiscFlags: (D3D11_RESOURCE_MISC_SHARED.0 | D3D11_RESOURCE_MISC_SHARED_NTHANDLE.0) as u32,
+        };
+        let mut texture: Option<ID3D11Texture2D> = None;
+        unsafe { device.CreateTexture2D(&desc, None, Some(&mut texture)) }.unwrap();
+        let texture = texture.unwrap();
+        let mut px = Vec::new();
+        for y in 0..SLOT_H { for x in 0..SLOT_W { px.extend_from_slice(&slot_pixel(x, y)); } }
+        unsafe { context.UpdateSubresource(&texture, 0, None, px.as_ptr() as _, SLOT_W * 4, 0) };
+        assert!(wait_for_gpu(&device, &context), "the child's write did not end");
+        let own = unsafe { texture.cast::<IDXGIResource1>().unwrap().CreateSharedHandle(None, (DXGI_SHARED_RESOURCE_READ | DXGI_SHARED_RESOURCE_WRITE).0, PCWSTR::null()) }.unwrap();
+        let target = unsafe { OpenProcess(PROCESS_DUP_HANDLE, false, parent) }.unwrap();
+        let mut theirs = HANDLE::default();
+        unsafe { DuplicateHandle(GetCurrentProcess(), own, target, &mut theirs, 0, false, DUPLICATE_SAME_ACCESS) }.unwrap();
+        unsafe { let _ = CloseHandle(own); let _ = CloseHandle(target); }
+        println!("SLOT {}", theirs.0 as usize);
+        use std::io::{BufRead, Write};
+        std::io::stdout().flush().unwrap();
+        let mut line = String::new();
+        let _ = std::io::stdin().lock().read_line(&mut line);
+        drop(texture);
+    }
+
+    #[test]
+    fn a_slot_made_in_another_process_is_imported_and_copied() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::os::windows::io::FromRawHandle;
+        let atlas = create_atlas().expect("no WARP device: the sharing test of 7.1 must run on Windows");
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["page_slot_child", "--ignored", "--nocapture", "--test-threads=1"])
+            .env("CRUNDI_SLOT_PARENT", std::process::id().to_string())
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut out = BufReader::new(child.stdout.take().unwrap());
+        let mut value = None;
+        let mut line = String::new();
+        while out.read_line(&mut line).unwrap() > 0 {
+            if let Some(v) = line.trim().strip_prefix("SLOT ") { value = Some(v.parse::<usize>().unwrap()); break; }
+            line.clear();
+        }
+        let value = value.expect("the child sent no slot");
+        let handle = unsafe { std::os::windows::io::OwnedHandle::from_raw_handle(value as *mut std::ffi::c_void) };
+        let desc = gpui::PageSlotDesc { width: SLOT_W, height: SLOT_H, format: PageFormat::Bgra, stride: SLOT_W * 4, offset: 0, modifier: 0 };
+        // Refused: bigger than the texture, another byte order.
+        let big = gpui::PageSlotDesc { width: 128, height: 128, ..desc.clone() };
+        assert!(atlas.import_page_slot(&big, handle.try_clone().unwrap()).is_err(), "a slot said to be bigger than its texture");
+        let rgba = gpui::PageSlotDesc { format: PageFormat::Rgba, ..desc.clone() };
+        assert!(atlas.import_page_slot(&rgba, handle.try_clone().unwrap()).is_err(), "a BGRA slot said to be RGBA");
+        let slot = atlas.import_page_slot(&desc, handle).unwrap().expect("the slot was not opened");
+        assert!(atlas.page_slot_live(slot));
+        let size = Size { width: DevicePixels(SLOT_W as i32), height: DevicePixels(SLOT_H as i32) };
+        let whole = Bounds { origin: Point { x: DevicePixels(0), y: DevicePixels(0) }, size };
+        // All of it.
+        let page = atlas.new_page_texture(size).unwrap().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        assert!(atlas.copy_page_slot(&page, slot, whole, Box::new(move |ok| { let _ = tx.send(ok); })).unwrap());
+        assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(5)), Ok(true), "the copy's end was not told");
+        let read = atlas.read_page_texture(&page).unwrap().unwrap();
+        for y in 0..SLOT_H { for x in 0..SLOT_W {
+            let i = ((y * SLOT_W + x) * 4) as usize;
+            assert_eq!(&read[i..i + 4], &slot_pixel(x, y), "at {x},{y}");
+        } }
+        // A rectangle of it, into a page texture of zeros: only that rectangle changes.
+        let part = atlas.new_page_texture(size).unwrap().unwrap();
+        let zeros = vec![0u8; (SLOT_W * SLOT_H * 4) as usize];
+        assert!(atlas.write_page_texture(&part, whole, (SLOT_W * 4) as usize, &zeros, PageFormat::Bgra).unwrap());
+        let r = Bounds { origin: Point { x: DevicePixels(8), y: DevicePixels(4) }, size: Size { width: DevicePixels(16), height: DevicePixels(12) } };
+        assert!(atlas.copy_page_slot(&part, slot, r, Box::new(|_| {})).unwrap());
+        let read = atlas.read_page_texture(&part).unwrap().unwrap();
+        for y in 0..SLOT_H { for x in 0..SLOT_W {
+            let i = ((y * SLOT_W + x) * 4) as usize;
+            let inside = (8..24).contains(&x) && (4..16).contains(&y);
+            assert_eq!(&read[i..i + 4], if inside { slot_pixel(x, y) } else { [0, 0, 0, 0] }, "at {x},{y}");
+        } }
+        // A rectangle past the slot is refused.
+        let past = Bounds { origin: Point { x: DevicePixels(60), y: DevicePixels(0) }, size: Size { width: DevicePixels(16), height: DevicePixels(16) } };
+        assert!(atlas.copy_page_slot(&page, slot, past, Box::new(|_| {})).is_err());
+        // The adapter is known (its LUID).
+        assert!(atlas.page_gpu().is_some_and(|g| g.adapter != 0), "no adapter identity");
+        atlas.drop_page_slot(slot);
+        assert!(!atlas.page_slot_live(slot));
+        writeln!(child.stdin.take().unwrap(), "done").unwrap();
+        assert!(child.wait().unwrap().success(), "the child failed");
     }
 
     #[test]

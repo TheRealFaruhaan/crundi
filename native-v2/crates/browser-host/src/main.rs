@@ -48,6 +48,17 @@ mod cef_app {
                     cl.append_switch_with_value(Some(&CefString::from("use-angle")), Some(&CefString::from("gl-egl")));
                     cl.append_switch_with_value(Some(&CefString::from("ozone-platform")), Some(&CefString::from("x11")));
                 }
+                // Windows' GPU mode: Chromium on the app's adapter (3.3, 3.5:
+                // the LUID settles it), "high,low" as Chromium reads it. A
+                // texture from another adapter fails the check or its first
+                // frame, which is 3.6's fallback.
+                #[cfg(windows)]
+                if crate::slots::mode() == crate::gpu::Mode::Gpu {
+                    if let Some(luid) = crate::slots::with(|s| s.app.as_ref().map(|a| a.adapter)).filter(|l| *l != 0) {
+                        let v = format!("{},{}", (luid >> 32) as u32 as i32, luid as u32);
+                        cl.append_switch_with_value(Some(&CefString::from("use-adapter-luid")), Some(&CefString::from(v.as_str())));
+                    }
+                }
                 // Sign-ins to CEF's GetAuthCredentials (views.rs: the Server
                 // and homepool proxies answer there). Without it CEF 156
                 // hands them to Chrome's own prompt, which a windowless view

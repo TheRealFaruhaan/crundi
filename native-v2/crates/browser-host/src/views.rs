@@ -37,7 +37,7 @@ struct HView {
     epochs: u32,
     /// The GPU path's slots (slots/mod.rs), and whether a GPU frame of
     /// this view was sent yet (then the person may have seen it).
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     slots: crate::slots::ViewSlots,
     sent_gpu: bool,
     /// Not on screen (`Cmd::Hidden`): no frames sent. `hide_gen` tells
@@ -120,7 +120,7 @@ pub fn close_all() {
 
 fn close(id: u64) {
     let Some(v) = with(|v| v.remove(&id)) else { return };
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     drop(v.slots);
     if let Some(h) = v.browser.and_then(|b| b.host()) { h.close_browser(1); }
     drop(v.seg);
@@ -138,13 +138,13 @@ pub fn handle(c: Cmd) -> bool {
         },
         Cmd::SlotFailed { id, epoch, slot, why } => {
             let _ = slot;
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
             {
                 let before = crate::slots::mode();
                 let renewed = with(|v| v.get_mut(&id).filter(|x| x.slots.epoch == epoch).map(|x| { x.slots.renew(&format!("the app could not take a slot: {why}")); x.slots.halves.all(); }).is_some());
                 if before != crate::slots::mode() { to_readback(); } else if renewed { if let Some(hh) = host_of(id) { hh.invalidate(PaintElementType::VIEW); } }
             }
-            #[cfg(not(target_os = "linux"))]
+            #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
             let _ = (id, epoch, why);
         }
         Cmd::Quit => return false,
@@ -176,7 +176,7 @@ pub fn handle(c: Cmd) -> bool {
         Cmd::Hidden { id, on } => {
             let ch = with(|v| v.get_mut(&id).map(|x| { let ch = x.hidden != on; x.hidden = on; if on { behind_all(x); } if ch { x.hide_gen += 1; } ch }).unwrap_or(false));
             // Hidden: its slots go after 10 s, from a timer set now that runs once (3.2).
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
             if ch && on {
                 let hide = with(|v| v.get(&id).map(|x| x.hide_gen)).unwrap_or(0);
                 post_delayed_task(ThreadId::UI, Some(&mut FreeSlots::new(id, hide)), 10_000);
@@ -207,9 +207,9 @@ pub fn handle(c: Cmd) -> bool {
         Cmd::Release { id, epoch, slot } => {
             let redraw = with(|v| v.get_mut(&id).map(|x| {
                 if x.seg_epoch == epoch { return x.halves.release(slot as usize); }
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
                 { x.slots.release(epoch, slot) }
-                #[cfg(not(target_os = "linux"))]
+                #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
                 false
             }).unwrap_or(false));
             if redraw { if let Some(hh) = host_of(id) { hh.invalidate(PaintElementType::VIEW); } }
@@ -241,7 +241,7 @@ fn open(id: u64, url: &str, frame: bool, network: &str, proxy: Option<Proxy>, or
     with(|v| v.insert(id, HView {
         browser: None, frame, network: if frame { String::new() } else { network.to_string() }, w: w.max(1), h: h.max(1), dpr: dpr.max(0.5),
         seg: None, seg_epoch: 0, halves: Halves::new(0, 0), epochs: 0,
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
         slots: Default::default(),
         sent_gpu: false, hidden: false, hide_gen: 0, origin: origin.to_string(), _obs: None,
     }));
@@ -530,7 +530,7 @@ fn paint(id: u64, buffer: *const u8, width: i32, height: i32, dirty: &[Rect]) {
 /// segment's halves and the slots.
 fn behind_all(x: &mut HView) {
     x.halves.all();
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     x.slots.halves.all();
 }
 
@@ -591,14 +591,24 @@ fn paint_gpu(id: u64, tex: *mut std::ffi::c_void) {
     paint_read(id, |x, place| READER.with(|r| unsafe { r.borrow_mut().read(tex, &mut |w, h| place(x, w, h)) }));
 }
 
-/// Linux: a frame of CEF's, through a slot to the app's GPU (slots/mod.rs),
-/// or read back into the segment (the fallback).
-#[cfg(target_os = "linux")]
-fn paint_linux(id: u64, info: &AcceleratedPaintInfo) {
+/// A frame of CEF's, through a slot to the app's GPU (slots/mod.rs), or
+/// read back into the segment (the fallback: Linux through its slots'
+/// device, Windows and macOS with gpu.rs's `Reader` as before the slots).
+#[cfg(any(target_os = "linux", windows, target_os = "macos"))]
+fn paint_shared(id: u64, info: &AcceleratedPaintInfo) {
     use crate::gpu::Mode;
     use crate::slots::Outcome;
     let t0 = std::time::Instant::now();
-    let f = match crate::slots::linux::parse(info) { Ok(f) => f, Err(e) => return gpu_error(id, e) };
+    // (Windows and macOS: the readback as before, straight from CEF's texture.)
+    #[cfg(any(windows, target_os = "macos"))]
+    if crate::slots::mode() == crate::gpu::Mode::Readback {
+        #[cfg(windows)]
+        paint_gpu(id, info.shared_texture_handle as *mut std::ffi::c_void);
+        #[cfg(target_os = "macos")]
+        paint_gpu(id, info.shared_texture_io_surface);
+        return;
+    }
+    let f = match crate::slots::sys::parse(info) { Ok(f) => f, Err(e) => return gpu_error(id, e) };
     match with(|v| v.get_mut(&id).map(|x| { if x.hidden { behind_all(x); } x.hidden })) {
         None => return,
         Some(true) => return count(|s| s.hidden += 1),
@@ -625,6 +635,7 @@ fn paint_linux(id: u64, info: &AcceleratedPaintInfo) {
             }
             if crate::slots::mode() != before { to_readback(); }
         }
+        #[cfg(target_os = "linux")]
         Mode::Readback => {
             if f.scaled() { return count(|s| s.scaled += 1); }
             let (w, h) = f.size();
@@ -633,7 +644,7 @@ fn paint_linux(id: u64, info: &AcceleratedPaintInfo) {
                 x.slots.read_back(&f, unsafe { &mut *dst }).map(|_| (w, h))
             });
         }
-        Mode::Cpu => {}
+        _ => {}
     }
     let ms = t0.elapsed().as_secs_f64() * 1000.0;
     count(|s| if ms > s.longest_ms { s.longest_ms = (ms * 100.0).round() / 100.0; });
@@ -642,7 +653,7 @@ fn paint_linux(id: u64, info: &AcceleratedPaintInfo) {
 /// 3.6: CEF's texture could not be opened at view `id`'s first frame, so
 /// nothing was shown: its browser is made again without shared textures,
 /// at its address, and so is every later view.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows, target_os = "macos"))]
 fn remake_without_shared(id: u64, why: &str) {
     crate::slots::with(|s| s.no_shared = true);
     crate::slots::set_mode(crate::gpu::Mode::Cpu, &format!("CEF's texture could not be opened at a view's first frame ({why}): browsers are made without shared textures"));
@@ -655,7 +666,7 @@ fn remake_without_shared(id: u64, why: &str) {
 
 /// The GPU path became the readback (3.6): every view's slots go (the
 /// app's imports with them), and each view draws one whole frame again.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows, target_os = "macos"))]
 fn to_readback() {
     let ids: Vec<u64> = with(|v| v.iter_mut().map(|(id, x)| {
         if let Some(e) = x.slots.free() { emit(&Ev::Unslot { id: *id, epoch: e }); }
@@ -665,12 +676,12 @@ fn to_readback() {
     for id in ids { if let Some(hh) = host_of(id) { hh.invalidate(PaintElementType::VIEW); } }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
 fn to_readback() {}
 
 // A hidden view's slots, 10 s after the hide (3.2): freed if it is still
 // hidden since that hide.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows, target_os = "macos"))]
 wrap_task! {
     pub struct FreeSlots {
         id: u64,
@@ -751,12 +762,8 @@ wrap_render_handler! {
         fn on_accelerated_paint(&self, _browser: Option<&mut Browser>, type_: PaintElementType, _dirty: Option<&[Rect]>, info: Option<&AcceleratedPaintInfo>) {
             if type_ != PaintElementType::VIEW { return; }
             let Some(_info) = info else { return };
-            #[cfg(target_os = "linux")]
-            paint_linux(self.id, _info);
-            #[cfg(windows)]
-            paint_gpu(self.id, _info.shared_texture_handle as *mut std::ffi::c_void);
-            #[cfg(target_os = "macos")]
-            paint_gpu(self.id, _info.shared_texture_io_surface);
+            #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
+            paint_shared(self.id, _info);
         }
     }
 }

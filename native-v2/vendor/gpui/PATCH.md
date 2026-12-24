@@ -458,8 +458,40 @@ it back (the queue-family ownership of `VK_QUEUE_FAMILY_EXTERNAL`), and
 calls `done` when the GPU has finished, so the slot can go back to the host
 (`Release`). `new_page_texture_as` makes a texture in the slot's format
 (BGRA or RGBA). A device lost clears the imports with the atlas; the owner
-makes them again from the handles it keeps. Windows and macOS answer
-`None` and refuse slots until steps 5 and 6.
+makes them again from the handles it keeps.
+
+On Windows (step 5) a slot is a Direct3D 11 texture shared by an NT handle
+the browser host duplicated into the app (`PageSlotHandle` is an
+`OwnedHandle` there, an `OwnedFd` on Linux, a `PageSurface` on macOS).
+`page_gpu` answers with the adapter's LUID (`adapter`), which the host's
+device and Chromium (`use-adapter-luid`) follow; `import_page_slot` opens
+the handle (`OpenSharedResource1`) and refuses a texture of another format
+or smaller than the slot said; `copy_page_slot` copies the rectangle
+(`CopySubresourceRegion`) and waits on an event query, 100 ms at most,
+before `done`. A device lost clears the slots with the atlas.
+
+On macOS (step 6) a slot is an IOSurface the browser host made; its mach
+port crosses by a bootstrap service the app checked in, and the app holds
+the surface as a `PageSurface` (one retain; `try_clone` retains again).
+`page_gpu` answers with the Metal device's registry id (`adapter`), its
+name and the system's version; `import_page_slot` makes a texture on the
+surface's plane 0 and
+refuses a surface smaller than the slot said or of another pixel format;
+`copy_page_slot` blits the rectangle into the page texture on a queue of
+the atlas's own, calls `done` from the command buffer's completed handler,
+and waits for it (100 ms at most) so the next frame's draw on the
+renderer's queue sees it. An RGBA slot copies into an RGBA page texture
+(`new_page_texture_as`), still read back as BGRA. The Metal renderer has no
+lost-device path, so its slots are never cleared for one.
+
+Whether the GPU path is on when nobody says (`CRUNDI_BROWSER_GPU` unset,
+`browser-link/src/gpu.rs` `DEFAULT_ON`): on Windows yes, behind the check
+of build spec 3.6 (D13; the sharing test in `vendor/gpui-windows/PATCH.md`
+runs in CI); on Linux no:
+measured (`perf/pages-2026-12-24.md`), it costs the processor far less at
+1920x1080 but not at the drawer's size, where a video costs more, so the
+rule of build spec 7.3 is not met; on macOS no, until somebody with a Mac
+has seen it draw (O5).
 
 ## (i) A prepaint tried again takes its a11y nodes back
 

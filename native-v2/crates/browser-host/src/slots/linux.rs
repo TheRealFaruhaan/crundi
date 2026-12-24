@@ -56,8 +56,17 @@ impl Drop for Gpu {
     }
 }
 
-/// A device on the physical device whose render node is `node` (the app's).
-pub fn open(node: &str) -> Result<Rc<Gpu>, String> {
+/// What a slot crosses to the app with: its dma-buf's fd.
+pub type Handle = OwnedFd;
+
+/// A slot's (or the check's) message, its fd beside it on the link (`SCM_RIGHTS`).
+pub fn send(ev: &crate::ipc::Ev, fd: OwnedFd) { crate::host::emit_fd(ev, Some(fd)); }
+
+/// A device on the app's GPU: the physical device whose render node is the app's.
+pub fn open(app: &crate::gpu::GpuIdentity) -> Result<Rc<Gpu>, String> { open_node(&app.render_node) }
+
+/// A device on the physical device whose render node is `node`.
+fn open_node(node: &str) -> Result<Rc<Gpu>, String> {
     let entry = unsafe { ash::Entry::load() }.map_err(|e| format!("no Vulkan loader: {e}"))?;
     let app = vk::ApplicationInfo::default().api_version(vk::API_VERSION_1_2);
     let instance = unsafe { entry.create_instance(&vk::InstanceCreateInfo::default().application_info(&app), None) }.map_err(|e| format!("vkCreateInstance: {e}"))?;
@@ -204,7 +213,7 @@ impl Gpu {
     }
 
     /// An exportable slot of `w` x `h` in layout `modifier`: its fd, and what the app needs.
-    pub fn slot(self: &Rc<Self>, w: u32, h: u32, bgra: bool, modifier: u64) -> Result<(Slot, OwnedFd), Fault> {
+    pub fn slot(self: &Rc<Self>, w: u32, h: u32, bgra: bool, modifier: u64) -> Result<(Slot, Handle), Fault> {
         let d = &self.device;
         let mods = [modifier];
         let mut list = vk::ImageDrmFormatModifierListCreateInfoEXT::default().drm_format_modifiers(&mods);
@@ -246,7 +255,7 @@ impl Gpu {
 
     /// The check's slot (3.6): `PROBE_SIDE` square, the check's picture written into it on
     /// the GPU (a buffer copied in, so the tiling is the driver's), given to the app's queue.
-    pub fn probe(self: &Rc<Self>, app: &[u64]) -> Result<(Slot, OwnedFd), Fault> {
+    pub fn probe(self: &Rc<Self>, app: &[u64]) -> Result<(Slot, Handle), Fault> {
         let side = crate::gpu::PROBE_SIDE;
         let layout = self.pick_layout(app, true).ok_or_else(|| Fault::new("no slot layout both sides can use"))?;
         let (mut slot, fd) = self.slot(side, side, true, layout)?;
@@ -433,6 +442,10 @@ impl CefFrame {
     pub fn scaled(&self) -> bool {
         self.content != self.visible || self.source.is_some_and(|s| s != (self.visible.2, self.visible.3))
     }
+    /// The import cache's key: the buffer (device, inode), its size and layout.
+    pub fn key(&self) -> (u64, u64, u32, u32, u64) { (self.key.0, self.key.1, self.coded.0, self.coded.1, self.modifier) }
+    /// The buffer outlives the callback (CEF's pool of dma-bufs): its import is kept.
+    pub fn lasting(&self) -> bool { true }
     /// Wait for CEF's drawing to be done: the dma-buf's fence (Mesa attaches it), 100 ms at most.
     pub fn wait(&self) -> Result<(), String> {
         let mut p = libc::pollfd { fd: self.fd, events: libc::POLLIN, revents: 0 };

@@ -130,6 +130,22 @@ jobs:
           esac
           cargo test --release --workspace --no-fail-fast
 
+      # The renderers' own tests (vendor/, not workspace members): the page
+      # texture, and the GPU path's sharing of a slot made in another process
+      # (docs/build/redesign-8-gpu.md 7.1): Direct3D 11 on WARP on Windows,
+      # Metal on macOS (skips without a Metal device), Vulkan with dma-buf on
+      # Linux (skips without it).
+      - name: Renderer tests
+        working-directory: native-v2
+        env:
+          VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.json
+        run: |
+          case "$RUNNER_OS" in
+            Windows) cargo test --release -p gpui-pre-windows ;;
+            macOS) cargo test --release -p gpui-pre-apple ;;
+            Linux) cargo test --release -p gpui-pre-wgpu --test page_texture --test page_slots ;;
+          esac
+
       # Start the client with its test driver, ask it what it shows (the
       # sign-in page: no server), take a picture of the window (Linux), stop it.
       - name: Run it
