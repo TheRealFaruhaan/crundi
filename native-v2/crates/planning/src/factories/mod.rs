@@ -14,16 +14,16 @@
 //! | cleanup | its Cleanup page |
 //! | start, triggers | the start form; a trigger's row and dialog |
 //! | secrets | a secret's PIN or passphrase, and its new lock |
-//! | editor | the editor (today's: edit.rs) |
+//! | editor | the editor |
 //! | run, transcript | a run's screen; a person's transcript over it (today's: view.rs, cp_head.rs) |
 //! | panel | the panel: the switch of projects, its lists, its page with no run going |
 //! | cards, run_tree, detail | the panel's and the run screen's parts to come |
-//! | canvas | the new canvas (not on show yet) |
+//! | canvas | the canvas of the editor and the panel; the run's screen takes it next |
 //! | store | the state, one entity per thing, each drawn by its own view |
 //! | seen | what is on show, and what the events read again |
 //!
-//! The entries of these modules are the way in: nothing outside view.rs,
-//! edit.rs and cp_head.rs calls into those files.
+//! The entries of these modules are the way in: nothing outside view.rs
+//! and cp_head.rs calls into those files.
 //!
 //! A handler changes the state (`with(cx, …)`), then `publish` works out what
 //! each view shows and puts in what differs: only those views draw again.
@@ -37,7 +37,7 @@ mod words;
 mod store;
 mod sizes;
 mod seen;
-mod data;
+#[allow(dead_code)] // The editor of before was the last to call some of it; job AD deletes the file.
 mod parts;
 mod list;
 mod cleanup;
@@ -45,8 +45,9 @@ mod start;
 mod triggers;
 mod secrets;
 mod editor;
-mod edit;
+#[allow(dead_code)] // The editor of before was the last to call some of it; job AD deletes the file.
 mod valid;
+#[allow(dead_code)] // The editor of before was the last to call some of it; job AD deletes the file.
 mod engine;
 mod run;
 mod transcript;
@@ -61,10 +62,6 @@ mod run_tree;
 mod canvas;
 #[cfg(test)]
 mod redraw_tests;
-#[cfg(test)]
-mod save_tests;
-#[cfg(test)]
-mod typing_tests;
 
 use crundi_core::live::Event;
 use crundi_shell::Stores;
@@ -94,7 +91,7 @@ pub(crate) enum Body {
     Idle,
     Error(String),
     Run(Entity<store::RunStore>),
-    Edit(Entity<store::EditStore>),
+    Edit(Entity<editor::EditStore>),
 }
 
 /// Something may have changed: each part's words are worked out and the ones

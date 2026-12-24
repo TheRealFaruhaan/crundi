@@ -50,7 +50,7 @@ fn paint_ops(ops: &[Op], at: Point<Pixels>, zoom: f32, window: &mut Window, cx: 
             Op::Fill { b, r, c } => { let b = place(b); window.paint_quad(quad(b, Corners::all(px(r * zoom)).clamp_radii_for_quad_size(b.size), *c, Edges::default(), transparent_black(), BorderStyle::Solid)); }
             Op::Edge { b, r, w, c, dashed } => {
                 let b = place(b);
-                window.paint_quad(quad(b, Corners::all(px(r * zoom)).clamp_radii_for_quad_size(b.size), Hsla { a: 0., ..*c }, Edges::all(px((w * zoom).max(0.5))), *c, if *dashed { BorderStyle::Dashed } else { BorderStyle::Solid }));
+                window.paint_quad(quad(b, Corners::all(px(r * zoom)).clamp_radii_for_quad_size(b.size), Hsla { a: 0., ..*c }, Edges::all(px((w * zoom).max(0.5))), faint(*c, w * zoom, window), if *dashed { BorderStyle::Dashed } else { BorderStyle::Solid }));
             }
             Op::Words { t, x, y } => {
                 let mut p = window.pixel_snap_point(o + point(px(x * zoom), px(y * zoom)));
@@ -410,6 +410,18 @@ pub fn line_path(pts: &[P], dash: Dash, width: f32) -> Option<Path<Pixels>> {
     Some(path)
 }
 
+/// An edge thinner than a pixel is drawn one wide: fainter by as much, as a browser has it.
+pub fn faint(c: Hsla, w: f32, window: &Window) -> Hsla { c.opacity((w * window.scale_factor().max(1.0)).min(1.0)) }
+
+/// How wide a line is drawn at a zoom, in the factory's units, and what is left of its colour. Under a pixel, parts of a
+/// line would fall between two: it is made a pixel wide or a little more, in few steps, so that a zoom makes few paths.
+pub fn line_width(zoom: f32, window: &Window) -> (f32, f32) {
+    let one = 1.0 / (zoom * window.scale_factor().max(1.0)).max(0.01);
+    let mut w = z::LINE_W;
+    while w < one { w *= 1.5; }
+    (w, z::LINE_W / w)
+}
+
 /// A path at a place and zoom.
 pub fn paint_path(p: &Path<Pixels>, at: Point<Pixels>, zoom: f32, c: Hsla, window: &mut Window) {
     let mut p = p.clone();
@@ -482,7 +494,7 @@ impl Kept {
         if self.paths.len() > LINES_KEPT { self.paths.clear(); }
         self.paths.entry(h.finish()).or_insert_with(|| line_path(pts, dash, width).map(Rc::new)).clone()
     }
-    pub fn line(&mut self, l: &Line) -> Option<Rc<Path<Pixels>>> { self.path(&l.points, if is_note(l) { Dash::Note } else { Dash::None }, z::LINE_W) }
+    pub fn line(&mut self, l: &Line, width: f32) -> Option<Rc<Path<Pixels>>> { self.path(&l.points, if is_note(l) { Dash::Note } else { Dash::None }, width) }
 }
 
 /// A card's live state: its own, or its closed box's.

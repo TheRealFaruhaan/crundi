@@ -15,10 +15,10 @@
 //! scales the rest; a run's news lays out the cards whose words changed. Nothing is drawn while nothing changes, but
 //! for the dots of people at work that are in view (`marks.rs`). `tests.rs` counts all of it.
 //!
-//! Today's editor and run screen keep their old canvas until they take this one (N7, N8); until then only the
-//! driver's `factories-canvas` (`demo.rs`) and the tests show it.
+//! The editor has it (`editor/`); the run screen keeps its old one until it takes this one (N8), and until then the
+//! driver's `factories-canvas` (`demo.rs`) shows a run on it.
 
-// Its first users in the client are the editor (N7) and the run screen (N8): what only they will call is not dead.
+// What only the run screen (N8) will call is not dead.
 #![allow(dead_code)]
 
 mod bar;
@@ -44,6 +44,15 @@ use gpui::{Context, EventEmitter};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::Arc;
+
+/// Counted for the driver; and in a test for that test alone, which others draw beside.
+pub(super) fn rendered(name: &'static str) {
+    crundi_core::driver::rendered(name);
+    #[cfg(test)]
+    DREW.with_borrow_mut(|d| *d.entry(name).or_default() += 1);
+}
+#[cfg(test)]
+thread_local! { pub(super) static DREW: std::cell::RefCell<HashMap<&'static str, i64>> = std::cell::RefCell::default(); }
 
 /// What the canvas is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

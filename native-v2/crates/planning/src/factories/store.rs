@@ -229,7 +229,7 @@ pub struct Handles {
     pub place: Entity<F>,
     pub lists: Entity<Lists>,
     pub run: Entity<RunStore>,
-    pub edit: Entity<EditStore>,
+    pub edit: Entity<editor::EditStore>,
     #[allow(dead_code)] // The canvas's departments and the run's tree (4a, P2 and P3) are the first to read them.
     pub folds: Entity<Folds>,
     /// The forms that are open.
@@ -258,7 +258,7 @@ pub fn handles(cx: &mut App) -> Handles {
         place: cx.new(|_| fresh()),
         lists: cx.new(|_| Lists::default()),
         run: RunStore::make(run::blank(), cx),
-        edit: EditStore::make(editor::blank(), cx),
+        edit: editor::EditStore::make(editor::blank(), cx),
         folds: cx.new(|_| Folds::default()),
         forms: cx.new(|_| start::Forms::default()),
         fields: cx.new(|_| parts::P::default()),
@@ -345,20 +345,6 @@ pub fn show_run(v: run::V, cx: &mut App) {
     old.update(cx, |r, _| r.v.stop_timers());
     let new = RunStore::make(v, cx);
     cx.global_mut::<Handles>().run = new;
-}
-
-/// The factory open in the editor: its definition, version, checks, undo,
-/// save state and what is selected (`e`), and the parts its views draw.
-pub(crate) struct EditStore { pub e: editor::E, pub parts: editor::EditParts }
-impl EditStore {
-    pub fn make(e: editor::E, cx: &mut App) -> Entity<EditStore> { let parts = editor::EditParts::new(cx); cx.new(|_| EditStore { e, parts }) }
-}
-
-/// Another factory is in the editor (or none).
-pub fn show_edit(e: editor::E, cx: &mut App) {
-    handles(cx);
-    let new = EditStore::make(e, cx);
-    cx.global_mut::<Handles>().edit = new;
 }
 
 // ─── What is folded, kept on this PC ───

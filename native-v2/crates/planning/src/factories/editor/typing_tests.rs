@@ -2,7 +2,7 @@
 //! window: what stands in the box, what the model has. No server.
 
 // (No glob: gpui's own `test` would come with it.)
-use super::{act, edit, model::s, parts, view, with, Screen};
+use crate::factories::{act, editor as edit, model::s, parts, redraw_tests, view, with, Screen, TabRoot};
 use gpui::{TestAppContext, VisualTestContext};
 use serde_json::{json, Value};
 
@@ -12,13 +12,14 @@ fn editing(cx: &mut TestAppContext) -> &mut VisualTestContext {
     let cx = tab(cx);
     cx.update(|_, cx| {
         with(cx, |f| { f.cur_tab = "factories".into(); f.tab.sub = "editor".into(); });
-        edit::test::open(super::redraw_tests::factory(), cx);
+        edit::test::open(redraw_tests::factory(), cx);
+        for k in ["limits", "usage", "rules"] { act("e-sect", k, "", cx); }
     });
     cx.run_until_parked();
     cx
 }
 fn tab(cx: &mut TestAppContext) -> &mut VisualTestContext {
-    let (_, cx) = cx.add_window_view(|window, cx| super::TabRoot(Screen::new(false, window, cx)));
+    let (_, cx) = cx.add_window_view(|window, cx| TabRoot(Screen::new(false, window, cx)));
     cx.simulate_resize(gpui::size(gpui::px(1400.), gpui::px(1600.)));
     cx
 }
@@ -27,7 +28,7 @@ struct Box_<'a> { cx: &'a mut VisualTestContext, key: String }
 impl Box_<'_> {
     /// The keys go to it, all its text picked.
     fn pick<'a>(cx: &'a mut VisualTestContext, key: &str) -> Box_<'a> {
-        cx.update(|window, cx| parts::focus_key(key, window, cx));
+        cx.update(|window, cx| match key.strip_prefix("ed|") { Some(k) => edit::fields::focus_key(k, window, cx), None => parts::focus_key(key, window, cx) });
         cx.run_until_parked();
         cx.simulate_keystrokes("secondary-a");
         Box_ { cx, key: key.into() }
@@ -41,7 +42,7 @@ impl Box_<'_> {
         self.cx.update(|window, cx| { window.dispatch_keystroke(keystroke.clone(), cx); window.dispatch_event(gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }), cx); });
         self.cx.run_until_parked();
     }
-    fn shows(&mut self) -> String { let k = self.key.clone(); self.cx.update(|_, cx| parts::shown(&k, cx)) }
+    fn shows(&mut self) -> String { let k = self.key.clone(); self.cx.update(|_, cx| match k.strip_prefix("ed|") { Some(k) => edit::fields::shown(k, cx), None => parts::shown(&k, cx) }) }
     fn leave(&mut self) { self.cx.update(|window, cx| window.blur(cx)); self.cx.run_until_parked(); }
     fn settings(&mut self) -> Value { self.cx.update(|_, cx| edit::test::factory(cx))["settings"].clone() }
 }
@@ -103,7 +104,6 @@ fn a_list_takes_its_new_lines_commas_and_spaces(cx: &mut TestAppContext) {
     assert_eq!((b.shows(), b.settings()["rules"].clone()), ("Bash(npm test)\nWebFetch \n".into(), json!(["Bash(npm test)", "WebFetch"])));
     b.leave();
     assert_eq!(b.shows(), "Bash(npm test)\nWebFetch");
-    b.cx.update(|_, cx| act("e-tab", "team", "", cx));
     b.cx.update(|_, cx| { act("e-person", "e1", "", cx); act("e-more", "", "", cx); });
     b.cx.run_until_parked();
     for (k, typed, left) in [("ed|pinned", "/run, deploy, ", "run, deploy"), ("ed|allow", "Read, Bash(ls ), ", "Read, Bash(ls )"), ("ed|deny", "Edit,", "Edit")] {
@@ -132,9 +132,9 @@ fn a_runs_limits_show_what_apply_sends(cx: &mut TestAppContext) {
     cx.update(|_, cx| {
         with(cx, |f| { f.cur_tab = "factories".into(); f.tab.sub = "viewer".into(); f.tab.sub_id = "r1".into(); });
         view::open("r1", false, cx);
-        let mut run = super::redraw_tests::a_run();
+        let mut run = redraw_tests::a_run();
         run["limits"] = json!({ "pauseAt5h": 90, "pauseAtWeek": 90, "maxParallel": 0, "oneAtATimeAbove": 0 });
-        view::test::answer(super::redraw_tests::answer(run, &[], 0), cx);
+        view::test::answer(redraw_tests::answer(run, &[], 0), cx);
         act("v-limits-open", "", "", cx);
     });
     cx.run_until_parked();
@@ -142,7 +142,7 @@ fn a_runs_limits_show_what_apply_sends(cx: &mut TestAppContext) {
     assert_eq!(b.shows(), "90");
     b.keys("75");
     // Something else on the pane is news: it is drawn again.
-    b.cx.update(|_, cx| { let mut run = view::test::run(cx); run["usage"] = json!({ "turns": 9, "costUsd": 1.5, "chats": 1 }); view::test::read(cx); view::test::answer(super::redraw_tests::answer(run, &[], 0), cx); });
+    b.cx.update(|_, cx| { let mut run = view::test::run(cx); run["usage"] = json!({ "turns": 9, "costUsd": 1.5, "chats": 1 }); view::test::read(cx); view::test::answer(redraw_tests::answer(run, &[], 0), cx); });
     b.cx.run_until_parked();
     assert_eq!((b.shows(), b.cx.update(|_, cx| view::test::limits(cx))["pauseAt5h"].clone()), ("75".into(), json!(75)));
     for (typed, is) in [("80%", 80), ("7.5", 8), ("abc", 0)] {
@@ -163,7 +163,7 @@ fn the_slash_list_shows_the_names_enter_picks_from(cx: &mut TestAppContext) {
     assert_eq!(drawn(&mut b), ["deploy", "design"]);
     // Two others, as many.
     b.cx.simulate_keystrokes("backspace backspace");
-    b.cx.update(|window, cx| { parts::slash_type("ed|description", "/de", window, cx); parts::slash_type("ed|description", "/re", window, cx); });
+    b.cx.update(|window, cx| { edit::fields::slash_type("description", "/de", window, cx); edit::fields::slash_type("description", "/re", window, cx); });
     b.cx.run_until_parked();
     assert_eq!(drawn(&mut b), ["release", "review"]);
     b.cx.simulate_keystrokes("enter");
@@ -188,6 +188,6 @@ fn the_editor_has_the_canvass_rules(cx: &mut TestAppContext) {
     assert_eq!((s(&last(cx), "source"), last(cx)["maxRounds"].clone()), ("m".into(), json!(0)));
     assert!(!led(cx, "m", "b1", "w"), "where it leads already: no edit");
     // What holds people stays; a step goes with its lines.
-    let del = |cx: &mut VisualTestContext, id: &str| { cx.update(|_, cx| { edit::node_down(cx, id); edit::node_up(id, false, cx); edit::key("delete", cx); }); cx.update(|_, cx| edit::test::factory(cx))["nodes"].as_array().unwrap().iter().any(|n| n["id"] == json!(id)) };
+    let del = |cx: &mut VisualTestContext, id: &str| { cx.update(|_, cx| { edit::select(Some(edit::Sel::Node(id.into())), cx); edit::key("delete", cx); }); cx.update(|_, cx| edit::test::factory(cx))["nodes"].as_array().unwrap().iter().any(|n| n["id"] == json!(id)) };
     assert!(del(cx, "m") && del(cx, "s") && !del(cx, "w"));
 }

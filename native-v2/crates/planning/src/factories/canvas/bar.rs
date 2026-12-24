@@ -8,7 +8,7 @@ use super::sizes as z;
 use super::view::CanvasView;
 use super::Mode;
 use crate::util::prefs;
-use crundi_core::driver::rendered;
+use super::rendered;
 use crundi_theme::{Ico, T};
 use crundi_widgets as w;
 use gpui::{prelude::FluentBuilder as _, *};
@@ -50,6 +50,7 @@ impl Bar {
         self.shown = s;
         cx.notify();
     }
+    pub fn set_mode(&mut self, mode: Mode, cx: &mut Context<Self>) { self.mode = mode; cx.notify(); }
     pub fn rows(live: &Live) -> (Vec<Out>, Vec<Back>, bool) { (live.out.clone(), live.returns.clone(), live.still) }
     /// Whether its card takes the canvas's bottom right (a fit keeps clear of it).
     pub fn has_out(&self) -> bool { !self.shown.out.is_empty() }
