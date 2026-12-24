@@ -13,9 +13,12 @@ export async function run(T, t) {
   await t.sleep(2000);
   await T.act('cru-keyboard', 'true');
   await T.act('cru');
-  await T.until('Cru opens, with its events socket', (p) => D(p).cru.open && CS(p).socket);
+  await T.until('Cru opens', (p) => D(p).cru.open);
   // Keyboard mode, Cru asleep: nothing animates (the mark still).
-  await T.until('…asleep (no Claude key here)', (p) => D(p).cru.phase === 'ended' && D(p).cru.unavailable);
+  const asleep = await T.until('…asleep (no Claude key here)', (p) => D(p).cru.phase === 'ended' && D(p).cru.unavailable);
+  // (Her keyboard socket opens at once and goes with the answer "no Claude key", as the web opens none then: the
+  // old "with its events socket" was true only when it looked before that answer, 25 Dec.)
+  t.check('…and holds no socket while asleep, as the web', !!asleep && !CS(asleep).socket, asleep && CS(asleep).socket);
   await t.sleep(1200);
   const blocks = [
     { type: 'heading', text: 'Your day' }, { type: 'text', text: 'Three things, one done.' },
@@ -69,6 +72,19 @@ export async function run(T, t) {
   await snap('cru-full');
   await T.act('cru-screen-normal');
   await T.until('Normal view: the panel again', (p) => !CS(p).full && CS(p).screen && !D(p).cru.ui?.full);
+  {
+    // The keys follow (the web's crv-scr-full and crv-fullx, 25 Dec): Enter on Full view leaves them on the header's
+    // Normal view, and Enter there gives them back to Full view.
+    let p = await T.state();
+    for (let i = 0; i < 80 && D(p).cru.ui?.keys !== 'full-view'; i++) { await T.key('Tab'); p = await T.state(); }
+    t.check('Tab reaches Full view', D(p).cru.ui?.keys === 'full-view', D(p).cru.ui?.keys);
+    if (D(p).cru.ui?.keys === 'full-view') {
+      await T.key('Enter');
+      await T.until('…Enter: the full view, the keys on Normal view (its minimize icon before the words)', (p) => D(p).cru.ui?.full && D(p).cru.ui.keys === 'normal-view', 5000);
+      await T.key('Enter');
+      await T.until('…Enter again: the normal view, the keys back on Full view', (p) => !D(p).cru.ui?.full && D(p).cru.ui?.keys === 'full-view', 5000);
+    }
+  }
   // The chat view: the panel above the messages, folded to its head and back (Fold the panel).
   const wasChat = D(await T.state()).cru.ui?.view === 'chat';
   if (!wasChat) await T.act('cru-menu', 'chat-view');

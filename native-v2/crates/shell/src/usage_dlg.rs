@@ -322,14 +322,19 @@ pub fn init(cx: &mut App) {
 pub(crate) fn is_open(h: &Entity<Hist>, cx: &App) -> bool { h.read(cx).open }
 
 /// Open the usage history over the window (the meters' press).
-pub fn open(window: &mut Window, cx: &mut App) {
+pub fn open(window: &mut Window, cx: &mut App) { open_then(window, cx, |_| {}); }
+
+/// The same, told when it closes (Cru's rings: she stays open under it, and over the page again after it); false
+/// when it does not open.
+pub fn open_then(window: &mut Window, cx: &mut App, closed: impl Fn(&mut App) + 'static) -> bool {
     // The account's usage history: a collaborator gets their own bar and nothing else.
-    if crate::stores(cx).projects.read(cx).collaborator() { return; }
+    if crate::stores(cx).projects.read(cx).collaborator() { return false; }
     let h = hist(cx);
     h.update(cx, |t, cx| t.opened(cx));
     let (h2, focus) = (h.clone(), h.read(cx).focus.clone());
-    w::modal_pinned_edge(window, cx, T::FORM_W_WIDE, T::S_5, h.into(), move |_, cx| { h2.update(cx, |t, cx| { t.open = false; t.hover = None; cx.notify(); }); });
+    w::modal_pinned_edge(window, cx, T::FORM_W_WIDE, T::S_5, h.into(), move |_, cx| { h2.update(cx, |t, cx| { t.open = false; t.hover = None; cx.notify(); }); closed(cx); });
     focus.focus(window, cx);
+    true
 }
 
 impl Hist {

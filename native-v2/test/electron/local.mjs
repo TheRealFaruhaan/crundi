@@ -160,7 +160,10 @@ async function gone(pids, ms = 8000) { const end = Date.now() + ms; while (Date.
 
 // ─── 1. The first run ───
 console.log(`client: ${BIN}\nconfig: ${ROOT}`);
+// Step 6 as on a Windows without the DisconnectRDP task (rpa.rs, only with the driver on), on the first launch only.
+env.CRUNDI_TEST_RDP = 'missing';
 await launch('first');
+delete env.CRUNDI_TEST_RDP;
 let s = await until('the all-in-one: the setup wizard on a first run', (s) => local(s).bundled && local(s).active && s.localScreen?.wizard && s.localScreen?.setup?.step === 1);
 check('the server folder and Electron\'s userData', local(s).serverDir?.replace(/\/$/, '') === SERVER_DIR.replace(/\/$/, '') && local(s).userData === ELECTRON, local(s));
 check('Electron\'s device id taken over', readFileSync(join(CFG, 'device-id'), 'utf8').trim() === DEVICE);
@@ -224,7 +227,17 @@ s = await until('step 7: updates and startup, both on', (s) => s.localScreen.set
 await snap('setup-wizard-7-updates-startup');
 await ui('setup-back');
 s = await until('Back goes to step 6', (s) => s.localScreen.setup.step === 6);
+// (CRUNDI_TEST_RDP=missing on this launch: step 6 as on a Windows without the DisconnectRDP task.)
+s = await until('step 6: the DisconnectRDP task not made, "Not set up yet"', (s) => s.localScreen.setup.rdp === 'missing', 10000);
 await snap('setup-wizard-6');
+{
+  const b = await ui('find', 'Set up now (requires admin)');
+  check('…its "Set up now (requires admin)" on screen', b.ok, b);
+  if (b.ok) await d.send({ cmd: 'mouse', kind: 'click', x: b.x + b.w / 2, y: b.y + b.h / 2 });
+  await until('…clicked: "Waiting for Windows admin prompt…" while it runs', (s) => s.localScreen.setup.rdpBusy === true, 3000);
+  s = await until('…made: "Configured", no button', (s) => s.localScreen.setup.rdp === 'made' && !s.localScreen.setup.rdpBusy && !s.localScreen.setup.rdpError, 10000);
+  await snap('setup-wizard-6-configured');
+}
 await ui('setup-next');
 await until('step 7 again', (s) => s.localScreen.setup.step === 7);
 // "Restore from a backup" instead: setup:save with nothing set up; the server starts.
@@ -294,6 +307,11 @@ check('the tray: Running, Start off, Stop on', tray(s).tooltip === 'Crundi — R
 t0 = [pid, ...tree(pid)];
 await ui('desktop:tray-pick', 'stop');
 s = await until('Stop: Stopped, out of the app, on the status screen', (s) => local(s).status === 'stopped' && !s.signedIn && s.localScreen?.status === 'stopped', 15000);
+{
+  // (Electron's line under the log: getLogPath.)
+  const f = await ui('find', `Log file: ${join(CFG, 'crundi.log')}`);
+  check('…under its log, "Log file:" and where crundi.log is', f.ok, f);
+}
 check('Stop: the server went (its shutdown) and its tree too', await gone(t0), t0.filter(alive));
 check('Stop: the server ended itself (exit 0)', /Process exited: code=0/.test(readFileSync(join(OUT, 'native-electron-second.log'), 'utf8')));
 check('the tray after Stop: Start on, Stop off', item(s, 'start').enabled && !item(s, 'stop').enabled);

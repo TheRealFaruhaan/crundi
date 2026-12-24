@@ -631,4 +631,17 @@ export async function run(T, t) {
     // An idle client holds no audio output (voiceio::speaker opens it around a sound only).
     await T.until('…a few seconds on, no audio output is held open', (p) => C(p).speakersOpen === 0, 5000);
   }
+  // Floating Cru over a dialog of the page's (the web's, 25 Dec): she opens over it and is used while it is open;
+  // Esc in her closes her alone, and the keys go back to the dialog.
+  {
+    await T.ui('usage-open');
+    await T.until('a dialog of the page\'s open (the usage history)', (p) => p.usageHistory?.open, 4000);
+    await T.act('cru');
+    await T.until('…Cru opens over it', (p) => C(p).open, 4000);
+    await T.key('Escape');
+    const p = await T.until('…Esc in her closes her alone', (p) => !C(p).open, 4000);
+    t.check('…the dialog stays', !!p?.usageHistory?.open, p?.usageHistory);
+    await T.key('Escape');
+    await T.until('…the keys are the dialog\'s again: Esc closes it', (p) => !p.usageHistory?.open, 4000);
+  }
 }

@@ -936,6 +936,9 @@ pub fn props() -> Value {
             "crashed": t.panel.is_some_and(browser::crashed),
             // Frames its page has sent, and whether the host has it hidden (no frames).
             "frames": t.panel.map(|i| browser::with(|st| st.panels.get(i).map(|p| p.frames).unwrap_or(0))).unwrap_or(0),
+            // Its view in the host, and the frames its page texture took (either path).
+            "view": t.panel.and_then(|i| browser::with(|st| st.panels.get(i).and_then(|p| p.browser))),
+            "drawn": t.panel.and_then(|i| browser::with(|st| st.panels.get(i).and_then(|p| p.browser))).map(crundi_webview::page::taken).unwrap_or(0),
             "paused": t.panel.is_some_and(browser::is_hidden),
             "loading": t.panel.is_some_and(|i| browser::with(|st| st.panels.get(i).is_some_and(|p| p.loading))),
             // A load that failed, and whether that is its network not set up (Try again).

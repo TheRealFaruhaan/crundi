@@ -878,11 +878,18 @@ fn pin_key(k: &str) -> &'static str {
     w::pin_pad::KEYS.iter().find(|x| **x == k).copied().unwrap_or("")
 }
 
-/// The layer the Cru panel, the kid screen, the PC lock and Cru's ring draw in: over the
-/// dialogs (overlay.rs priority 1, ask.rs priority 2) and the toasts, as the web's z-order
-/// (.cv-ov 9000, the kid screen 2147483000, the lock 8990 over .input-modal 210) (F212).
-pub(crate) fn top_layer(window: &Window, el: AnyElement) -> AnyElement {
+/// The layer the kid screen, the PC lock and Cru's ring draw in: over the dialogs
+/// (overlay.rs priority 1, ask.rs priority 2), floating Cru and the toasts, as the web's
+/// z-order (the kid screen 2147483000, the lock 8990 over its dialogs) (F212).
+pub(crate) fn top_layer(window: &Window, el: AnyElement) -> AnyElement { layer_at(window, el, LOCK_LAYER) }
+
+/// The deferred layers over the page, as the web's z-order: dialogs and menus 1 and 2 (overlay.rs, ask.rs, menu.rs,
+/// the viewer), floating Cru 3 (1900), a toast 4 (toast.rs, 2000), the PC lock and Cru's ring 5 (8990), and Cru while
+/// the lock is up, the last of those.
+pub(crate) const CRU_LAYER: usize = 3;
+pub(crate) const LOCK_LAYER: usize = 5;
+pub(crate) fn layer_at(window: &Window, el: AnyElement, priority: usize) -> AnyElement {
     let vp = window.viewport_size();
     deferred(anchored().position(point(px(0.), px(0.))).child(div().w(vp.width).h(vp.height).child(el)))
-        .with_priority(3).into_any_element()
+        .with_priority(priority).into_any_element()
 }

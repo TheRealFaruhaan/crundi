@@ -12,14 +12,30 @@ use serde_json::{json, Value};
 pub const TASK_NAME: &str = "DisconnectRDP";
 const BAT_FILENAME: &str = "disconnect-rdp.bat";
 
+/// Only with the test driver on: CRUNDI_TEST_RDP=missing (a Windows
+/// without the task; setup makes it) or fail (setup refused), so the
+/// wizard's step is seen on any system.
+fn test_rdp() -> Option<String> {
+    crundi_core::driver::port()?;
+    std::env::var("CRUNDI_TEST_RDP").ok().filter(|v| !v.is_empty())
+}
+static TEST_MADE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// rdp:status: { ok, supported, installed, isRdp }.
 pub fn status() -> Value {
+    if test_rdp().is_some() { return json!({ "ok": true, "supported": true, "installed": TEST_MADE.load(std::sync::atomic::Ordering::Relaxed), "isRdp": false }); }
     if !cfg!(target_os = "windows") { return json!({ "ok": true, "supported": false, "installed": false, "isRdp": false }); }
     json!({ "ok": true, "supported": true, "installed": is_task_installed(), "isRdp": is_rdp_session() })
 }
 
 /// rdp:setup: the task made (directly, else through the UAC prompt).
 pub fn setup() -> Value {
+    if let Some(t) = test_rdp() {
+        std::thread::sleep(std::time::Duration::from_millis(600));
+        if t == "fail" { return json!({ "ok": false, "error": "refused for the test (CRUNDI_TEST_RDP=fail)" }); }
+        TEST_MADE.store(true, std::sync::atomic::Ordering::Relaxed);
+        return json!({ "ok": true });
+    }
     if !cfg!(target_os = "windows") { return json!({ "ok": false, "error": "Windows only" }); }
     match create_task() { Ok(()) => json!({ "ok": true }), Err(e) => json!({ "ok": false, "error": e }) }
 }

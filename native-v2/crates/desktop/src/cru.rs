@@ -55,6 +55,8 @@ fn thumb_of(bytes: &[u8]) -> Option<std::sync::Arc<gpui::Image>> {
 #[derive(Default)]
 pub struct Cru {
     pub open: bool,
+    /// The usage dialog her rings opened is open over her (cru_field.rs).
+    pub usage_over: bool,
     /// Her messages, one at a time; opened only for them, she closes after (cru_news.rs).
     pub news: cru_news::News,
     /// His last message was typed (a message is then shown, not said).
@@ -422,7 +424,7 @@ fn act(o: cru_news::Out) {
         cru_news::Out::Tell { item, say: aloud } => {
             with(|c| {
                 c.reply = item.say.clone(); c.detail = item.show.clone(); c.heard.clear(); c.notice.clear(); c.question.clear();
-                c.turns.push(json!({ "speak": item.say, "show": item.show, "media": item.media, "at": crundi_webview::engine::now_ms() }));
+                c.turns.push(json!({ "speak": item.say, "show": item.show, "media": item.media, "at": crundi_webview::engine::now_ms(), "live": true }));
             });
             if aloud { say(&item.say, false); return; }
             render();
@@ -476,7 +478,7 @@ fn update_line(v: &Value) {
     });
     let Some(typed) = typed else { return };
     if text.is_empty() { ack_update(&id, "shown"); return; }
-    with(|c| { if let Some(r) = &mut c.req { r.shown = true; } c.turns.push(json!({ "speak": text, "at": crundi_webview::engine::now_ms() })); });
+    with(|c| { if let Some(r) = &mut c.req { r.shown = true; } c.turns.push(json!({ "speak": text, "at": crundi_webview::engine::now_ms(), "live": true })); });
     let (think, mid) = with(|c| (c.phase == "think", c.phase == "speak" && c.mid_turn == c.turn));
     if !think && !mid { ack_update(&id, "shown"); render(); return; }
     // He typed, she is muted, or he is speaking: only shown.
@@ -594,7 +596,7 @@ fn answer_came(v: Value, typed: bool, turn: u64) {
             let Some(r) = c.req.as_mut() else { break };
             if id.is_empty() || sp.is_empty() || r.had.contains(&id) { continue; }
             r.had.push(id); r.shown = true;
-            c.turns.push(json!({ "speak": sp, "at": crundi_webview::engine::now_ms() }));
+            c.turns.push(json!({ "speak": sp, "at": crundi_webview::engine::now_ms(), "live": true }));
         });
     }
     if with(talking_now) {
@@ -959,7 +961,7 @@ pub fn ask(text: &str, typed: bool) {
     let wh = where_text(&host, &kit::project(), &kit::get().tab);
     let rid = format!("w{}", crundi_webview::engine::now_ms());
     let turn = with(|c| { c.turn += 1; c.turn });
-    with(|c| { c.heard = asked.clone(); c.interim.clear(); c.phase = "think".into(); c.reply.clear(); c.detail.clear(); c.question.clear(); c.notice.clear(); c.lost = false; c.upd_q.clear(); c.upd_id.clear(); c.mid_turn = 0; c.held = None; c.held_at = None; c.turns.push(json!({ "said": asked, "at": crundi_webview::engine::now_ms(), "key": rid })); });
+    with(|c| { c.heard = asked.clone(); c.interim.clear(); c.phase = "think".into(); c.reply.clear(); c.detail.clear(); c.question.clear(); c.notice.clear(); c.lost = false; c.upd_q.clear(); c.upd_id.clear(); c.mid_turn = 0; c.held = None; c.held_at = None; c.turns.push(json!({ "said": asked, "at": crundi_webview::engine::now_ms(), "live": true, "key": rid })); });
     if !typed { tone_out(true); }
     render();
     let ids: Vec<String> = ready.iter().filter(|a| !a.id.is_empty()).map(|a| a.id.clone()).collect();
@@ -1044,7 +1046,7 @@ fn answered(v: &Value, typed: bool) {
         c.question = v.get("pending").and_then(|p| p.as_array()).and_then(|p| p.first()).map(|q| kit::s(q, "question")).unwrap_or_default();
         if v.pointer("/speaker/unrecognised").and_then(|x| x.as_bool()).unwrap_or(false) { c.notice = "Cru could not recognise who was speaking, so nothing was changed.".into(); }
         // After lines said during the turn, the answer is a message of its own (below them), not under his words.
-        if c.req.as_ref().is_some_and(|r| r.shown) { c.turns.push(json!({ "speak": speak, "show": v["show"].clone(), "media": media_of(v.get("media")), "at": crundi_webview::engine::now_ms() })); }
+        if c.req.as_ref().is_some_and(|r| r.shown) { c.turns.push(json!({ "speak": speak, "show": v["show"].clone(), "media": media_of(v.get("media")), "at": crundi_webview::engine::now_ms(), "live": true })); }
         else if let Some(t) = c.turns.last_mut() { t["speak"] = json!(speak); t["show"] = v["show"].clone(); t["media"] = Value::Array(media_of(v.get("media"))); }
     });
     let close_after = kit::truthy(v.get("close").unwrap_or(&Value::Null));
@@ -1114,14 +1116,37 @@ pub fn load_chat() { mark_seen(); history(None); }
 
 pub fn history(before: Option<u64>) {
     let path = format!("/api/voice/history?limit=40{}", before.map(|b| format!("&before={b}")).unwrap_or_default());
+    let asked = crundi_webview::engine::now_ms() as f64;
     kit::call(move |api| api.get(&path), move |r| {
         with(|c| c.older_busy = false);
         if let Ok(v) = r {
-            let turns = expand_turns(v.get("turns").and_then(|t| t.as_array()).cloned().unwrap_or_default());
-            with(|c| { c.more = kit::truthy(&v["more"]); if before.is_some() { let mut t = turns; t.extend(std::mem::take(&mut c.turns)); c.turns = t; } else { c.turns = turns; } });
+            let raw = v.get("turns").and_then(|t| t.as_array()).cloned().unwrap_or_default();
+            let turns = expand_turns(raw.clone());
+            with(|c| { c.more = kit::truthy(&v["more"]); if before.is_some() { let mut t = turns; t.extend(std::mem::take(&mut c.turns)); c.turns = t; } else { c.turns = with_live(turns, &raw, std::mem::take(&mut c.turns), asked); } });
             render();
         }
     });
+}
+
+/// The history loaded, and what came while it loaded (the web's loadChat):
+/// the messages shown here since it was asked for stay after it, unless the
+/// history has them now (in its last three turns: his words, a line said,
+/// the answer). What was shown before it was asked for is in it.
+pub fn with_live(mut turns: Vec<Value>, raw: &[Value], had: Vec<Value>, asked: f64) -> Vec<Value> {
+    let last = &raw[raw.len().saturating_sub(3)..];
+    let trim = |v: &Value, k: &str| kit::s(v, k).trim().to_string();
+    let recent: Vec<String> = last.iter().map(|m| trim(m, "said")).collect();
+    let said3: Vec<String> = last.iter().flat_map(|m| {
+        let ups: Vec<String> = m.get("updates").and_then(|u| u.as_array()).map(|u| u.iter().map(|x| x.as_str().map(str::to_string).unwrap_or_else(|| kit::s(x, "speak")).trim().to_string()).collect()).unwrap_or_default();
+        ups.into_iter().chain([trim(m, "speak"), trim(m, "show")]).filter(|x| !x.is_empty())
+    }).collect();
+    let empty = |m: &Value| trim(m, "speak").is_empty() && trim(m, "show").is_empty() && m.get("media").and_then(|x| x.as_array()).is_none_or(|x| x.is_empty());
+    turns.extend(had.into_iter().filter(|m| {
+        kit::truthy(&m["live"]) && kit::n(m, "at") >= asked
+            && !(empty(m) && recent.contains(&trim(m, "said")))
+            && !(trim(m, "said").is_empty() && said3.contains(&trim(m, "speak")))
+    }));
+    turns
 }
 
 /// A turn with lines said during it (say_now): his words, each line, then
@@ -1757,5 +1782,30 @@ mod tests {
         assert_eq!(t.len(), 4);
         assert_eq!(t[1]["speak"], "one moment");
         assert_eq!(t[2]["speak"], "done");
+    }
+
+    /// The history answering late (loadChat): what was shown meanwhile stays
+    /// after it, unless the history has it now; what is not live goes.
+    #[test]
+    fn the_history_keeps_what_came_while_it_loaded() {
+        let raw = vec![json!({ "at": 1, "said": "old", "speak": "old answer" })];
+        let had = vec![
+            json!({ "at": 0, "said": "older, from the last opening" }),
+            json!({ "at": 1, "said": "old", "live": true }),
+            json!({ "at": 2, "said": "what is running", "live": true }),
+            json!({ "at": 3, "speak": "Looking now.", "live": true }),
+        ];
+        // Asked for at 2: what came before is in it, what came since stays after it.
+        let t = with_live(expand_turns(raw.clone()), &raw, had.clone(), 2.);
+        assert_eq!(t.iter().map(|m| kit::s(m, "said") + &kit::s(m, "speak")).collect::<Vec<_>>(), ["oldold answer", "what is running", "Looking now."]);
+        // The turn is in the history now: his words, its line and its answer are not kept twice.
+        let raw = vec![json!({ "at": 2, "said": "what is running", "speak": "Two things." })];
+        let mut had2 = had.clone();
+        had2.push(json!({ "at": 4, "speak": "Two things.", "live": true }));
+        let t = with_live(expand_turns(raw.clone()), &raw, had2, 2.);
+        assert_eq!(t.iter().map(|m| kit::s(m, "said") + &kit::s(m, "speak")).collect::<Vec<_>>(), ["what is runningTwo things.", "Looking now."]);
+        let raw = vec![json!({ "at": 2, "said": "what is running", "speak": "Two things.", "updates": ["Looking now."] })];
+        let t = with_live(expand_turns(raw.clone()), &raw, had, 2.);
+        assert_eq!(t.len(), 3, "{t:?}");
     }
 }

@@ -316,9 +316,12 @@ async function main() {
     await act('go', `http://127.0.0.1:${PAGE}/`);
     s = await until((s) => D(s).drawer?.tabs?.some((t) => /A page from the PC/.test(t.title) && t.frames > 0), 90000);
     await sleep(1500);
-    const h = D(await state()).browserHost || {};
+    const now = await state();
+    const h = D(now).browserHost || {};
     const g = h.gpu || {};
-    return [!!s, `${s ? 'the page is drawn' : 'no frame of the page'}; mode ${JSON.stringify(g.mode)}, why ${JSON.stringify(g.why)}, hello ${JSON.stringify(g.hello)}, wanted ${JSON.stringify(g.wanted)}, asked ${JSON.stringify(g.asked)}; host ${JSON.stringify({ state: h.state, starts: h.starts, crashes: h.crashes, error: h.error })}; ${await picture('8-drawer')}`];
+    // (The tab as the driver sees it: its panel's count of frames, and its page texture's, either path.)
+    const tabs = (D(now).drawer?.tabs || []).map((t) => ({ title: t.title, panel: t.panel, view: t.view, frames: t.frames, drawn: t.drawn, loading: t.loading, paused: t.paused }));
+    return [!!s, `${s ? 'the page is drawn' : 'no frame of the page'}; tabs ${JSON.stringify(tabs)}; app side ${JSON.stringify(g.app || {})}; mode ${JSON.stringify(g.mode)}, why ${JSON.stringify(g.why)}, hello ${JSON.stringify(g.hello)}, wanted ${JSON.stringify(g.wanted)}, asked ${JSON.stringify(g.asked)}; host ${JSON.stringify({ state: h.state, starts: h.starts, crashes: h.crashes, error: h.error })}; ${await picture('8-drawer')}`];
   });
   await step('a widget', async () => {
     // (task-progress: the example in the dock, on screen without asking.)

@@ -75,9 +75,10 @@ let failed = 0;
 let passed = 0;
 /** The counts so far (for a suite that runs without begin()). */
 export const counts = () => ({ passed, failed });
-/** One check: prints ok / FAIL and counts. Returns ok. */
+/** One check: prints ok / FAIL and counts. Returns ok. A failure prints what it got, cut at 600 characters
+ *  (CRUNDI_TEST_FULL=1: all of it, a whole state, for a failure seen on one PC only). */
 export function check(name, ok, extra = '') {
-  console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : '  ' + JSON.stringify(extra).slice(0, 600)}`);
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : '  ' + JSON.stringify(extra).slice(0, process.env.CRUNDI_TEST_FULL ? 200000 : 600)}`);
   if (ok) passed++; else failed++;
   return ok;
 }

@@ -217,6 +217,15 @@ pub fn small_button(id: impl Into<ElementId>, label: impl Into<SharedString>, ic
     sized(look(Button::new(id), kind), Some(label.into()), icon, false, Ctl::Small)
 }
 
+/// The same with one of Crundi's own icons before the words (`Ico`: Cru's
+/// "Normal view" with minimize, as the web's `.ds-btn--sm` with its icon).
+pub fn small_ico_button(id: impl Into<ElementId>, label: impl Into<SharedString>, icon: crundi_theme::Ico, kind: Kind) -> Button {
+    let l: SharedString = label.into();
+    look(Button::new(id), kind).rounded(T::BTN_RADIUS).flex_none().h(T::BTN_H_SM).px(T::BTN_PAD_X_SM).gap(T::BTN_GAP)
+        .child(find::mark(l.clone())).child(ico(icon, T::BTN_ICON))
+        .child(div().min_w_0().whitespace_nowrap().text_size(T::BTN_TEXT_SM).font_weight(T::BTN_WEIGHT).child(l))
+}
+
 /// A button while its action runs ("Saving…"): the spinner in the icon's
 /// place, the words after it, and it does nothing by mouse or keyboard
 /// (DS › Button, busy). Draw it in the button's place, with its id.

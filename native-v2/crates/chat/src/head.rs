@@ -235,6 +235,10 @@ pub fn register(cx: &mut App) {
     wb::on_icon_picker(cx, |id, terminal, window, cx| open_icons_of(id, terminal, window, cx));
     let projects = crundi_shell::stores(cx).projects.clone();
     wb::register_head(cx, "live:", wb::KindHead::new()
+        // "Aa": the size now, A− and A+, Reset to 13 (the web's font button on a chat's head).
+        .size(|key, cx| crate::find(cx, key.trim_start_matches("live:")).map(|s| wb::TextSize {
+            now: crate::store::FONT_BASE + s.read(cx).meta(cx).zoom, base: crate::store::FONT_BASE, lo: crate::store::FONT_LO, hi: crate::store::FONT_HI,
+        }))
         // The web's tags (the plan pill with the chat's own plan status,
         // collaborator, factory), the "Secrets for this chat" lock, the PC
         // chip, its own icon, what it waits on and the two counts. Read from

@@ -468,7 +468,12 @@ device and Chromium (`use-adapter-luid`) follow; `import_page_slot` opens
 the handle (`OpenSharedResource1`) and refuses a texture of another format
 or smaller than the slot said; `copy_page_slot` copies the rectangle
 (`CopySubresourceRegion`) and waits on an event query, 100 ms at most,
-before `done`. A device lost clears the slots with the atlas.
+before `done`; past that it warns ("a page slot's copy did not end in
+100 ms") and gives the slot back all the same, which at worst shows one
+frame torn, never a stall. Seen once, on Windows' software graphics (WARP,
+"Microsoft Basic Render Driver", in the owner's VM on 24 Dec): it was the
+check's copy, and the check's byte-for-byte comparison that followed
+passed. A device lost clears the slots with the atlas.
 
 On macOS (step 6) a slot is an IOSurface the browser host made; its mach
 port crosses by a bootstrap service the app checked in, and the app holds

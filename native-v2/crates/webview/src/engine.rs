@@ -330,7 +330,7 @@ pub(crate) fn on_event(i: usize, id: u64, ev: crate::ipc::Ev) {
 /// frame notifies by itself: only the first frame, which ends the waiting
 /// state, is a change for the panel's views and bars.)
 pub(crate) fn on_frame(i: usize, id: u64) {
-    if view_of(i) != Some(id) { return; }
+    if view_of(i) != Some(id) { crate::page::stray(id, &format!("its panel {i} now shows view {:?}", view_of(i))); return; }
     let first = with(|st| { let p = &mut st.panels[i]; p.frames += 1; p.frames == 1 });
     if first { sync(i); }
 }

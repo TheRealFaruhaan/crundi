@@ -199,7 +199,9 @@ impl ChatStore {
         conv.id = id.to_string();
         let list = ListState::new(0, ListAlignment::Top, T::LOG_OVERDRAW);
         list.set_follow_mode(FollowMode::Tail);
-        let meta = cx.new(|_| ChatMeta(Meta::default()));
+        // Its text size as last set for it, else the size the last chat was set to (the web's cellFont).
+        let zoom = fonts::of(id) - FONT_BASE;
+        let meta = cx.new(|_| ChatMeta(Meta { zoom, ..Meta::default() }));
         let head = cx.new(|_| ChatHead(HeadMeta::default()));
         let composer = cx.new(|_| ChatComposer(ComposerMeta::default()));
         ChatStore { id: id.to_string(), conv, rows: vec![], span: HashMap::new(), cuts: HashMap::new(), jobs: HashMap::new(), budget: INLINE_PARSE, list, log: Default::default(), meta, head, composer, batches: 0, spliced: 0, touch: Touch::default(), shown: true, held: None }
@@ -561,10 +563,13 @@ impl ChatStore {
         crundi_shell::call(cx, move |api| api.post(&path, &serde_json::json!({})), |_, _| {});
     }
 
-    /// A- / A+ (d = -1 / 1) or reset (0).
+    /// A- / A+ (d = -1 / 1) or reset (0), kept for this chat and as the size
+    /// new chats start at (the web's applyCellFont: 9 to 24 px).
     pub fn zoom(&mut self, d: i32, cx: &mut Context<Self>) {
         let mut m = self.meta(cx);
-        m.zoom = if d == 0 { 0 } else { (m.zoom + d).clamp(-4, 8) };
+        m.zoom = if d == 0 { 0 } else { (m.zoom + d).clamp(FONT_LO - FONT_BASE, FONT_HI - FONT_BASE) };
+        let (id, px) = (self.id.clone(), FONT_BASE + m.zoom);
+        crundi_shell::run(cx, move || fonts::keep(&id, px), |_, _| {});
         self.set_meta(m, cx);
         // The rows' heights change with the text size.
         self.list.remeasure();
@@ -579,7 +584,42 @@ fn c_text(base: Option<&Cut>) -> &str { base.map_or("", |c| c.text.as_str()) }
 fn rows_kind(rows: &[Row], j: usize) -> Option<Kind> { rows.get(j).and_then(|r| r.block.as_ref()).map(|b| b.kind.clone()) }
 
 /// The text scale of a zoom step (the web's 13px base, 1px a step).
-pub fn scale(zoom: i32) -> f32 { (13.0 + zoom as f32) / 13.0 }
+pub fn scale(zoom: i32) -> f32 { (FONT_BASE + zoom) as f32 / FONT_BASE as f32 }
+
+/// A chat's text size: the web's CHAT_FONT_BASE, and setTermFont's range for a chat.
+pub const FONT_BASE: i32 = 13;
+pub const FONT_LO: i32 = 9;
+pub const FONT_HI: i32 = 24;
+
+/// The chats' text sizes, kept where the terminals' are (workspace's
+/// `terms::fonts`, terminals.json, the web's localStorage keys):
+/// `crundi_term_font` by pane id, and `crundi_font_default`'s `chat`, the
+/// size a new chat starts at (the last one set).
+pub mod fonts {
+    use serde_json::{json, Value};
+    fn path() -> std::path::PathBuf { crundi_core::store::config_dir().join("terminals.json") }
+    fn all() -> Value {
+        if cfg!(test) { return json!({}); }
+        std::fs::read_to_string(path()).ok().and_then(|s| serde_json::from_str(&s).ok()).filter(Value::is_object).unwrap_or(json!({}))
+    }
+    fn ok(v: Option<&Value>) -> Option<i32> { v.and_then(Value::as_i64).map(|n| n as i32).filter(|n| (super::FONT_LO..=super::FONT_HI).contains(n)) }
+    /// Chat `id`'s size: its own, else the chats' default, else 13.
+    pub fn of(id: &str) -> i32 {
+        let a = all();
+        ok(a.get("crundi_term_font").and_then(|m| m.get(id))).or_else(|| ok(a.get("crundi_font_default").and_then(|d| d.get("chat")))).unwrap_or(super::FONT_BASE)
+    }
+    /// Keep chat `id` at `px`, and as the size new chats start at.
+    pub fn keep(id: &str, px: i32) {
+        if cfg!(test) { return; }
+        let mut a = all();
+        if !a["crundi_term_font"].is_object() { a["crundi_term_font"] = json!({}); }
+        a["crundi_term_font"][id] = json!(px);
+        if !a["crundi_font_default"].is_object() { a["crundi_font_default"] = json!({}); }
+        a["crundi_font_default"]["chat"] = json!(px);
+        let _ = std::fs::create_dir_all(crundi_core::store::config_dir());
+        if let Err(e) = std::fs::write(path(), a.to_string()) { ::log::warn!("chats: the text size was not kept: {e}"); }
+    }
+}
 
 #[cfg(test)]
 mod tests {

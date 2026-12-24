@@ -12,7 +12,7 @@
 //! it, the window resized): it moves only when it then covers a control or
 //! no longer fits. The controls are the find marks of that frame
 //! (`find::controls`), read in the toast's own prepaint, which comes after
-//! the page's and the dialogs' (its layer is the last deferred one), with
+//! the page's, the dialogs' and floating Cru's (its layer is over theirs), with
 //! its own measured size. No timer and no frame of its own: the web looks
 //! again after a click or a change of the page; here the frame that shows
 //! the change is the look.
@@ -89,7 +89,8 @@ impl Render for ToastLayer {
         let anim = Animation::new(FADE).with_max_fps(T::ANIM_FPS);
         let key = ("toast-in", (o.n * 2 + leaving as u64) as usize);
         let moving = card.with_animation(key, anim, move |d, t| d.opacity(if leaving { 1. - t } else { t }));
-        deferred(Placed { child: moving.into_any_element(), at: self.at.clone() }).with_priority(3).into_any_element()
+        // Over floating Cru (3), under the PC lock (5): the web's 2000 between her 1900 and the lock's 8990.
+        deferred(Placed { child: moving.into_any_element(), at: self.at.clone() }).with_priority(4).into_any_element()
     }
 }
 

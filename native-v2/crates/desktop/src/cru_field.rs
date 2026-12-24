@@ -386,7 +386,14 @@ impl Render for FieldView {
         div().id("cru-field").relative().size_full().overflow_hidden()
             .child(canvas(|_, _, _| {}, move |b, _, window, cx| paint(b, &inp, &st, cols, window, cx)).absolute().inset_0())
             .child(div().absolute().inset_0().flex().items_center().justify_center()
-                .child(disc(rings.as_ref()).on_click(|_, window, cx| { crate::cru::close(); crundi_shell::usage_dlg::open(window, cx); })))
+                // The rings open the usage dialog over her, its scrim over her too; she stays open under it (O5, the web's
+                // usage sheet "is-over-cru").
+                .child(disc(rings.as_ref()).on_click(|_, window, cx| {
+                    if crundi_shell::usage_dlg::open_then(window, cx, |_| { crate::cru::with(|c| c.usage_over = false); crate::cru::render(); }) {
+                        crate::cru::with(|c| c.usage_over = true);
+                        crate::cru::render();
+                    }
+                })))
     }
 }
 

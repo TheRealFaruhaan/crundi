@@ -406,7 +406,12 @@ inside theirs.
   only the texture: the changed rectangles written from the host's
   segment (the CPU path) or a slot copied into it on the GPU (the GPU
   path). A frame notifies only the view that drew the page; a still or
-  hidden page sends no frame, so nothing is drawn for it.
+  hidden page sends no frame, so nothing is drawn for it. Either path
+  ends in the same place: `page::take` hands every frame to its owner
+  (`client::painted`, then the panel's or the frame's count), and that
+  count is what everything waiting for a first frame reads (the loading
+  state, the idle stop, the browser tools, the suites); a frame that
+  reaches no owner is logged once (`page::stray`).
 - **Wide clips** (PATCH.md (e), F213, F247): a clip that things move
   under (a scroll, a pan) whose views draw what they hold whatever is in
   view is a wide clip (`.wide_clip(margin)` on the element with the
