@@ -122,7 +122,8 @@ const inbox = [
   ['inbox-chosen', chain(SEED, choose('Open the Notes tab: five pages'))],
   ['inbox-copied', chain(SEED, async () => { const f = await ui('find', 'npm install in the try'); await mouse('click', f.x + f.w - 38, f.y - 16); }), { soon: true }],
   ['inbox-delete', chain(SEED, () => ui('desktop:inbox-delete-thread'), () => until('the question', (s) => s.dialog)), { undo: () => ui('dialog-answer', 'false', '') }],
-  ['inbox-narrow', null, { w: 700 }],
+  // (Alone: the one that was open is left by its Back.)
+  ['inbox-narrow', async () => { const f = await ui('find', 'Back'); if (f?.ok) { await mouse('click', f.x + f.w / 2, f.y + f.h / 2); await until('the list', (s) => !box(s).open); } await mouse('move', 5, 895); }, { w: 700 }],
   ['inbox-narrow-page', SEED, { w: 700 }],
   ['inbox-empty', null, { scene: '4b-no-messages' }],
   ['inbox-could-not-load', null, { scene: FAILS }],
