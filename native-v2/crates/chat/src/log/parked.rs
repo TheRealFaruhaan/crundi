@@ -102,10 +102,11 @@ pub fn go(id: &str, mode: &str, cx: &mut App, then: impl FnOnce(Result<String, S
     true
 }
 
-/// The card's words (None: clear them); words close Peek.
+/// The card's words (None: clear them); words close Peek. Deferred: a
+/// resume may be asked from inside the log's own update (its driver, a key).
 fn told(id: &str, e: Option<String>, cx: &mut App) {
     let Some(log) = crate::log_of(cx, id) else { return };
-    log.update(cx, |v, cx| { if e.is_some() { v.ui.parked.peek = false; } v.ui.parked.error = e; cx.notify(); });
+    cx.defer(move |cx| log.update(cx, |v, cx| { if e.is_some() { v.ui.parked.peek = false; } v.ui.parked.error = e; cx.notify(); }));
 }
 
 /// The stored conversation, behind the card (asked for once while parked).

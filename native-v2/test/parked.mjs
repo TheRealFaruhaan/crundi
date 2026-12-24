@@ -89,10 +89,11 @@ await T.until('4: Resume then: live', (st) => !PK(st), 30000);
 
 // ─── 5: a parked terminal ───
 await T.ui('tab', 'workbench');
-await T.ui('workspace:launch', '', 'shell');
-s = await T.until('5: a shell in the workbench', (st) => st.panes?.some((k) => k.startsWith('term:')), 30000);
-const tkey = s.panes.find((k) => k.startsWith('term:'));
-const tid = tkey.slice(5);
+const made = await T.api.http('POST', '/api/terminals/create', { project: 'demo', shell: true });
+t.check('5: the server makes a shell', made.body?.id, made.body);
+const tid = made.body.id;
+const tkey = `term:${tid}`;
+s = await T.until('5: its pane in the workbench', (st) => st.panes?.includes(tkey), 30000);
 const leafOf = (st, key) => (st.leaves || []).find((l) => l.key === key)?.id;
 const leaf = leafOf(s, tkey);
 await T.ui('workspace:term-send', tkey, 'echo parked-screen-$((40+2))');
@@ -122,6 +123,13 @@ if (pick) {
 }
 
 // ─── 7: idle, parked: nothing drawn ───
+// The chat's pane again (the shell's took the focus in 5), as a person
+// clicks in it.
+s = await T.state();
+const cl = (s.leaves || []).find((l) => l.key === `live:${chat}`);
+t.check('7: the chat\'s pane is there', cl, s.leaves);
+await T.mouse('click', cl.x + cl.w / 2, cl.y + cl.h / 2);
+await T.until('7: the chat\'s pane has the focus', (st) => st.focusedPane === `live:${chat}`, 10000);
 await park('7');
 await T.until('7: parked', (st) => PK(st)?.why, 20000);
 await T.settle();
