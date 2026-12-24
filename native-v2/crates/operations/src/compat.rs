@@ -90,7 +90,7 @@ pub fn show_tab(cx: &mut App, tab: &str) {
 /// (This PC: the app, widget pages, this PC as a worker), `pin-keys` (the keys
 /// that lock the PC). Today's page draws `voice-device`, `device-widgets` and
 /// `device-worker`; the others' pages are to come.
-pub const SETTINGS_SLOTS: [&str; 6] = ["chats", "voice-device", "device-app", "device-widgets", "device-worker", "pin-keys"];
+pub const SETTINGS_SLOTS: [&str; 7] = ["chats", "new-chats", "voice-device", "device-app", "device-widgets", "device-worker", "pin-keys"];
 
 /// A slot by its name; "pc-worker" is what Desktop still calls `device-worker`.
 fn slot_named(name: &str) -> Option<&'static str> {

@@ -133,7 +133,14 @@ impl Info {
             None if snap => self.waiting_on = Some(None),
             None => {}
         }
-        if let Some(i) = str_of("icon") { self.icon = Some(i); } else if snap { self.icon = Some(String::new()); }
+        // The server's icon is { name, color } (null: none); an older one, or a test, a bare name.
+        match v.get("icon") {
+            Some(Value::String(i)) => self.icon = Some(i.clone()),
+            Some(Value::Object(o)) => self.icon = Some(o.get("name").and_then(|n| n.as_str()).unwrap_or("").to_string()),
+            Some(_) => self.icon = Some(String::new()),
+            None if snap => self.icon = Some(String::new()),
+            None => {}
+        }
         if let Some(b) = str_of("titleBy") { self.title_by = Some(b); }
         if snap {
             if let Some(st) = str_of("status") { self.status = Some(st); }
@@ -928,6 +935,11 @@ mod info_tests {
         // Cleared: context unknown to the server, nothing waited for, no icon, perTurnEffort unknown.
         ev(&mut c, json!({ "type": "meta", "context": null, "waitingOn": null, "icon": "", "perTurnEffort": null }));
         assert_eq!((c.info.context.clone(), c.info.waiting_on.clone(), c.info.icon.as_deref(), c.info.per_turn_effort), (Some(None), Some(None), Some(""), None));
+        // The server's own shape: { name, color }, and null for none.
+        ev(&mut c, json!({ "type": "meta", "icon": { "name": "rocket", "color": "" } }));
+        assert_eq!(c.info.icon.as_deref(), Some("rocket"));
+        ev(&mut c, json!({ "type": "meta", "icon": null }));
+        assert_eq!(c.info.icon.as_deref(), Some(""));
         // Idle: no clock; ended with a code, then without one.
         ev(&mut c, json!({ "type": "state", "state": "idle", "since": 0 }));
         assert_eq!(c.info.working_since, Some(0));

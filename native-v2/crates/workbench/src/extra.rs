@@ -175,6 +175,21 @@ impl Global for Anchor {}
 pub(crate) fn set_anchor(cx: &mut App, b: Bounds<Pixels>) { cx.default_global::<Anchor>().0 = b; }
 /// The bounds of what ran the last head action (a count, a tag, "…").
 pub fn head_anchor(cx: &App) -> Bounds<Pixels> { cx.try_global::<Anchor>().map(|a| a.0).unwrap_or_default() }
+
+/// The bounds a press just left (taken: read once), else None: the action
+/// came another way (a key, the wait line, the driver), and its popover goes
+/// under the header's end (`head_end`).
+pub fn take_head_anchor(cx: &mut App) -> Option<Bounds<Pixels>> {
+    let a = cx.try_global::<Anchor>().map(|a| a.0).filter(|b| b.size.width > px(0.));
+    if a.is_some() { cx.set_global(Anchor(Bounds::default())); }
+    a
+}
+
+/// A 1 px box at the bottom right of panel `key`'s header as last drawn (the
+/// web's popover under the header's end when its button is folded).
+pub fn head_end(cx: &App, key: &str) -> Bounds<Pixels> {
+    crate::head::secrets_spot(cx, key).map(|(h, _)| Bounds::new(point(h.right() - px(1.) - crundi_theme::T::S_2, h.top()), size(px(1.), h.size.height))).unwrap_or_default()
+}
 pub type HeadAction = Rc<dyn Fn(&str, &str, &mut Window, &mut App)>;
 /// A kind's own rows of its panels' "…" (after Rename); a pick runs the
 /// row's id through `on_action`.

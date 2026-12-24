@@ -93,7 +93,7 @@ fn s(v: &Value, k: &str) -> String { v.get(k).and_then(|x| x.as_str()).unwrap_or
 /// Agents or Commands for `chat` under what was pressed (`wb::head_anchor`);
 /// pressed again on the same: closed.
 pub fn open_agents(chat: &str, task: bool, at: Option<Bounds<Pixels>>, window: Option<&mut Window>, cx: &mut App) {
-    let at = at.unwrap_or_else(|| wb::head_anchor(cx));
+    let at = at.or_else(|| wb::take_head_anchor(cx)).unwrap_or_else(|| wb::head_end(cx, &format!("live:{chat}")));
     let p = pops(cx);
     let want = Open::Agents { chat: chat.to_string(), task };
     let store = crate::find(cx, chat);
@@ -115,7 +115,7 @@ pub fn open_agents(chat: &str, task: bool, at: Option<Bounds<Pixels>>, window: O
 
 /// The icon picker for `chat`, under "…".
 pub fn open_icons(chat: &str, window: &mut Window, cx: &mut App) {
-    let at = wb::head_anchor(cx);
+    let at = wb::take_head_anchor(cx).unwrap_or_else(|| wb::head_end(cx, &format!("live:{chat}")));
     let current = crate::find(cx, chat).and_then(|s| s.read(cx).head.read(cx).0.icon.clone()).unwrap_or_default();
     let p = pops(cx);
     p.update(cx, |p, cx| {

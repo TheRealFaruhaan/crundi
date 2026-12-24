@@ -592,7 +592,7 @@ impl Render for PaneHead {
             let bid = SharedString::from(format!("{id}-count-{a}"));
             let anchor = w::Anchor::of(SharedString::from(format!("{bid}-at")), window, cx);
             let at = anchor.clone();
-            let b = w::icon_count(bid, c.icon, c.n, c.tip.clone(), c.open)
+            let b = w::icon_count_open(bid, c.icon, c.n, c.tip.clone(), true, c.open)
                 .when(c.running > 0, |b| b.child(w::status_dot("ok", true)))
                 .on_click(cx.listener(move |this, _, window, cx| { extra::set_anchor(cx, at.bounds()); this.run(a, window, cx); }));
             head = head.tool(div().relative().flex().flex_none().items_center().child(b).child(anchor.measure()));

@@ -124,13 +124,13 @@ pub fn toast_error(cx: &mut App, text: &str) { let t = text.to_string(); with_wi
 
 /// The web's confirm(): `then(true)` on OK.
 pub fn confirm(cx: &mut App, title: &str, message: &str, ok: &str, danger: bool, then: impl FnOnce(bool, &mut App) + 'static) {
-    let a = w::Ask { title: title.to_string().into(), message: message.to_string().into(), ok: ok.to_string().into(), danger, prompt: None, placeholder: "".into() };
+    let a = w::Ask { title: title.to_string().into(), message: message.to_string().into(), ok: ok.to_string().into(), ok_icon: None, danger, prompt: None, placeholder: "".into() };
     let then = Rc::new(RefCell::new(Some(then)));
     with_window(cx, move |window, cx| w::ask_confirm(window, cx, a, move |ok, _, cx| { if let Some(t) = then.borrow_mut().take() { t(ok, cx); } super::publish(cx); }));
 }
 /// A prompt for a line of text: `then(Some(text))` on OK.
 pub fn prompt(cx: &mut App, title: &str, message: &str, value: &str, ok: &str, then: impl FnOnce(Option<String>, &mut App) + 'static) {
-    let a = w::Ask { title: title.to_string().into(), message: message.to_string().into(), ok: ok.to_string().into(), danger: false, prompt: Some(value.to_string()), placeholder: "".into() };
+    let a = w::Ask { title: title.to_string().into(), message: message.to_string().into(), ok: ok.to_string().into(), ok_icon: None, danger: false, prompt: Some(value.to_string()), placeholder: "".into() };
     let then = Rc::new(RefCell::new(Some(then)));
     with_window(cx, move |window, cx| w::ask(window, cx, a, move |r, _, cx| { if let Some(t) = then.borrow_mut().take() { t(r, cx); } super::publish(cx); }));
 }

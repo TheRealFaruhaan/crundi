@@ -95,6 +95,11 @@ fn state(cx: &mut App) -> Value {
         "activity": v.activity(cx).map(|own| json!({ "label": super::activity::label(&st.conv.entries), "own": own })),
         "question": super::questions::state(v, cx),
         "agentDock": super::agents::state(v, cx),
+        // The band over the foot (its height), the wait line (the words it
+        // shows), the ended line (Claude's own code).
+        "bandH": v.ui.band_h,
+        "wait": if v.ui.waits { st.head.read(cx).0.waiting_on.as_ref().map(|w| json!({ "kind": w.kind, "words": super::wait::words_of(w).plain().to_string(), "tip": super::wait::tip_of(w) })).unwrap_or(Value::Null) } else { Value::Null },
+        "ended": v.ui.ended,
         "goal": super::goal::state(v, cx),
         "suggestion": if super::suggest::shown(st) { json!(st.conv.suggestion) } else { Value::Null },
         "recap": st.conv.recap.as_ref().map(|r| json!({ "text": r.0, "why": r.1 })),
