@@ -54,7 +54,9 @@ export async function run(T, t) {
   await T.until('(the wrong PIN\'s toast has gone)', (p) => !p.toast, 10000);
   await T.snap('desktop', 'pw-panel');
   await T.act('pw-remove', id);
-  await T.until('Delete asks first', (p) => /Delete this saved password/.test(p.dialog?.title || JSON.stringify(p.dialog || '')));
+  p = await T.until('Delete asks first', (p) => /Delete this saved password/.test(p.dialog?.title || JSON.stringify(p.dialog || '')));
+  t.check('…naming it, as the web: "<username> on <site>"', /^me@example\.com on \S/.test(p.dialog?.message || ''), p.dialog);
+  t.check('…in red', p.dialog?.danger === true, p.dialog);
   await T.ui('dialog-answer', 'true');
   await T.until('…and deletes it', (p) => PW(p).logins.length === 0);
   await T.act('panel-close');
