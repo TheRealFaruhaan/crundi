@@ -25,7 +25,7 @@ pub struct State {
 pub fn items(c: &Composer, cx: &App) -> Vec<(String, String)> {
     let text = c.text(cx);
     if c.slash.dismissed.as_deref() == Some(text.as_str()) || c.exited { return vec![]; }
-    match slash::query(&text) { Some(q) => slash::filter(&c.meta.slash, q), None => vec![] }
+    match slash::query(&text) { Some(q) => slash::filter(&c.meta.slash, q, crundi_shell::caps::has(cx, "chat-aside") != Some(false)), None => vec![] }
 }
 
 /// The box's text changed: the first item selected again.

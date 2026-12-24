@@ -22,6 +22,11 @@ pub struct Drafts {
     /// crundi_chat_ans_<chat>_<entry>, `{v: picks[], t}`), apart from the
     /// text drafts and their claims.
     answers: HashMap<String, (Value, Option<u64>)>,
+    /// Chats whose view is a parked chat's: their draft is their own alone
+    /// (the web's chatDrafts().parked, F65), in memory only.
+    parked: std::collections::HashSet<String>,
+    /// Chats that took the project's copy at restore (given back when parked).
+    adopted: std::collections::HashSet<String>,
 }
 
 impl Drafts {
@@ -80,7 +85,7 @@ impl Drafts {
     /// chat owns it. Empty removes.
     pub fn save(&mut self, chat: &str, alias: &str, text: &str, now: u64) {
         self.put(format!("chat:{chat}"), text, now);
-        if alias.is_empty() { return; }
+        if alias.is_empty() || self.parked.contains(chat) { return; }
         match self.claims.get(alias).map(String::as_str) {
             Some(owner) if owner != chat => {}
             owned => {
@@ -100,14 +105,37 @@ impl Drafts {
     /// again (under this chat, with a new time).
     pub fn restore(&mut self, chat: &str, alias: &str, now: u64) -> Option<String> {
         self.prune(now);
-        let text = self.own(chat).map(str::to_string).or_else(|| {
-            if alias.is_empty() || self.claims.get(alias).is_some_and(|o| o != chat) { return None; }
+        let own = self.own(chat).map(str::to_string);
+        let from_project = own.is_none();
+        let text = own.or_else(|| {
+            if alias.is_empty() || self.parked.contains(chat) || self.claims.get(alias).is_some_and(|o| o != chat) { return None; }
             self.project(alias).map(str::to_string)
         })?;
+        if from_project { self.adopted.insert(chat.to_string()); }
         if !alias.is_empty() { self.claims.insert(alias.to_string(), chat.to_string()); }
         self.save(chat, alias, &text, now);
         Some(text)
     }
+
+    /// The view turned out to be a parked chat's (redesign-8-2.md 9.1,
+    /// `draftParked`): from now on nothing it holds or types goes under the
+    /// project. A project draft it adopted at restore is given back (the box
+    /// is emptied: ""); a copy it left there while live goes. Answers the
+    /// box's text from now on.
+    pub fn parked(&mut self, chat: &str, alias: &str, text: &str) -> String {
+        self.parked.insert(chat.to_string());
+        let claimed = self.claims.get(alias).is_some_and(|o| o == chat);
+        if claimed { self.claims.remove(alias); }
+        if self.adopted.remove(chat) {
+            self.entries.remove(&format!("chat:{chat}"));
+            return String::new();
+        }
+        if claimed && self.project(alias) == Some(text) { self.entries.remove(&format!("project:{alias}")); }
+        text.to_string()
+    }
+
+    /// A parked chat came back live under the same id: its draft follows the project again.
+    pub fn unparked(&mut self, chat: &str) { self.parked.remove(chat); }
 
     /// A chat's held lines (2.9), kept with the drafts so a quit (or a kill)
     /// doesn't lose them; empty removes.
@@ -211,5 +239,30 @@ mod tests {
         assert_eq!(back.take_held("a"), None);
         d.set_held("a", "", 2);
         assert_eq!(d.take_held("a"), None);
+    }
+
+    #[test]
+    fn a_parked_chats_draft_is_its_own() {
+        let mut d = Drafts::default();
+        // A stranded project draft adopted by a view that turns out parked: given back, untouched.
+        d.save("old", "p", "for the next chat", 1);
+        d.release("old", "p");
+        assert_eq!(d.restore("c1", "p", 2).as_deref(), Some("for the next chat"));
+        assert_eq!(d.parked("c1", "p", "for the next chat"), "");
+        assert_eq!(d.own("c1"), None);
+        assert_eq!(d.project("p"), Some("for the next chat"));
+        assert_eq!(d.owner("p"), None);
+        // What it types now stays its own.
+        d.save("c1", "p", "mine", 3);
+        assert_eq!((d.own("c1"), d.project("p")), (Some("mine"), Some("for the next chat")));
+        // A chat that left its own copy under the project while live: the copy goes.
+        let mut e = Drafts::default();
+        e.save("c2", "q", "typed live", 1);
+        assert_eq!(e.restore("c2", "q", 2).as_deref(), Some("typed live"));
+        assert_eq!(e.parked("c2", "q", "typed live"), "typed live");
+        assert_eq!((e.own("c2"), e.project("q")), (Some("typed live"), None));
+        e.unparked("c2");
+        e.save("c2", "q", "live again", 3);
+        assert_eq!(e.project("q"), Some("live again"));
     }
 }
