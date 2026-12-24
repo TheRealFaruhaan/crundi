@@ -36,8 +36,13 @@ const seg = (of, word) => T.mouse('click', of[word], 107);
 /** Files held over a place. (After a key GPUI takes nothing as under the mouse until it moves, files too.) */
 const hold = async (x, y, ...paths) => { await T.mouse('move', x - 10, y - 10); await mine('hold', String(x), String(y), ...paths); await t.sleep(300); };
 const middle = (b) => [b[0] + b[2] / 2, b[1] + b[2] / 2];
-/** A press on something, by its words (the shell's `find`). */
-const press = async (words) => { const f = await T.ui('find', words); if (f?.ok) await T.mouse('click', f.x + f.w / 2, f.y + f.h / 2); return t.check(`"${words}" is on the screen`, f?.ok, f); };
+/** A press on something, by its words (the shell's `find`, which knows what the last frame drew). */
+const press = async (words) => {
+  let f;
+  for (let i = 0; i < 20 && !(f = await T.ui('find', words))?.ok; i++) await t.sleep(150);
+  if (f?.ok) await T.mouse('click', f.x + f.w / 2, f.y + f.h / 2);
+  return t.check(`"${words}" is on the screen`, f?.ok, f);
+};
 
 // ─── Empty, then an upload ───
 await T.ui('tab', 'media');
