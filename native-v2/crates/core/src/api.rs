@@ -282,10 +282,15 @@ struct Inner {
     refresh_lock: Mutex<()>,
     /// Told about every new pair of tokens (to save the refresh token).
     on_tokens: Box<dyn Fn(&Tokens) + Send + Sync>,
+    /// keep_fresh's thread runs (one for each Api).
+    kept_fresh: std::sync::atomic::AtomicBool,
 }
 
 #[derive(Clone)]
 pub struct Api(Arc<Inner>);
+
+/// How long before its end the access token is refreshed (keep_fresh).
+const REFRESH_AHEAD: Duration = Duration::from_secs(300);
 
 impl Api {
     pub fn new(base: &str, tokens: Tokens, on_tokens: impl Fn(&Tokens) + Send + Sync + 'static) -> Api {
@@ -295,6 +300,7 @@ impl Api {
             tokens: Mutex::new(tokens),
             refresh_lock: Mutex::new(()),
             on_tokens: Box::new(on_tokens),
+            kept_fresh: std::sync::atomic::AtomicBool::new(false),
         }))
     }
 
@@ -304,6 +310,28 @@ impl Api {
 
     pub fn access(&self) -> String {
         self.0.tokens.lock().unwrap().access.clone()
+    }
+
+    /// The access token refreshed ahead of its end (5.4 step 5), on a thread
+    /// that sleeps until five minutes before then: a socket about to connect
+    /// (Cru waking) never waits for a refresh. It ends with the Api, or when
+    /// the login is gone; a failed refresh (offline) is tried again in 30 s.
+    pub fn keep_fresh(&self) {
+        if self.0.kept_fresh.swap(true, std::sync::atomic::Ordering::Relaxed) { return; }
+        let weak = Arc::downgrade(&self.0);
+        std::thread::spawn(move || loop {
+            let Some(inner) = weak.upgrade() else { return };
+            let (access, left) = {
+                let t = inner.tokens.lock().unwrap_or_else(|p| p.into_inner());
+                (t.access.clone(), t.expires_at.saturating_duration_since(Instant::now()))
+            };
+            if left > REFRESH_AHEAD { drop(inner); std::thread::sleep(left - REFRESH_AHEAD); continue; }
+            match Api(inner).refresh_after(&access) {
+                Ok(()) => {}
+                Err(ApiError::SignedOut) => return,
+                Err(_) => std::thread::sleep(Duration::from_secs(30)),
+            }
+        });
     }
 
     /// A fresh access token if this one is near its end (for a socket about to connect).
