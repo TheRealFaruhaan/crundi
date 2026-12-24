@@ -4,7 +4,7 @@
 //!
 //! `store` holds and asks; `rules` has the pure rules, the words are
 //! `core::hp_words`; a module a part draws it. `sheet` is a form that Info
-//! uses too. The node on this PC is the desktop's (`node`).
+//! uses too, and so is `once`. The node on this PC is the desktop's (`node`).
 
 mod access;
 mod activity;
@@ -12,7 +12,7 @@ mod editor;
 mod key;
 mod networks;
 pub mod node;
-mod once;
+pub(crate) mod once;
 mod requests;
 mod rules;
 pub(crate) mod sheet;

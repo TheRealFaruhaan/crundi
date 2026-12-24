@@ -1,66 +1,49 @@
-//! Reclaim disk space.
+//! "Reclaim space": what can go from this machine, each asked about first,
+//! with what goes named.
 
-use super::*;
+use super::{ask, card, rules::Task, store::{self, Store}, tag, Ask};
+use crate::services::kit;
+use crundi_theme::{Ico, T};
+use crundi_widgets as w;
+use gpui::{prelude::FluentBuilder as _, *};
+use serde_json::json;
 
-pub(super) fn load_maint(cx: &mut App) {
-    crundi_shell::call(cx, |api| api.get("/api/maintenance"), |r, cx| with(cx, |s, _| match r {
-        Ok(d) => { s.maint = d.get("tasks").and_then(|x| x.as_array()).cloned().unwrap_or_default(); s.maint_state = if s.maint.is_empty() { "empty".into() } else { "data".into() }; }
-        Err(_) => s.maint_state = "error".into(),
-    }));
+pub fn view(s: &Store) -> Vec<AnyElement> {
+    let mut out: Vec<AnyElement> = vec![];
+    if let Some(e) = &s.tasks.why { out.push(w::not_loaded("info-tasks-why", "the clean-ups", e, Some(w::act(|_, cx| store::load_tasks(cx)))).name("reclaiming space").icon(Ico::Server).again(s.tasks.is.is_some()).into_any_element()); }
+    match &s.tasks.is {
+        Some((_, l)) if l.is_empty() => out.push(card::empty(w::empty_state("Nothing to reclaim here").icon(Ico::Trash))),
+        Some((_, l)) => out.push(l.iter().fold(w::list_card(), |c, t| c.block(row(t))).into_any_element()),
+        None => {}
+    }
+    out
 }
 
-/// A reclaim button: the first click arms it ("Clear it?"), the second runs it.
-pub(super) fn maint_click(id: String, cx: &mut App) {
-    let armed = ent(cx).read(cx).armed == id;
-    if !armed {
-        let g = with(cx, |s, _| { s.armed = id.clone(); s.arm_gen += 1; s.arm_gen });
-        cx.spawn(async move |cx: &mut AsyncApp| {
-            cx.background_executor().timer(ARM).await;
-            cx.update(|cx| with(cx, |s, _| if s.arm_gen == g { s.armed.clear(); }));
-        }).detach();
-        return;
-    }
-    with(cx, |s, _| { s.armed.clear(); s.maint_busy = id.clone(); });
-    crundi_shell::call(cx, move |api| post_raw(api, "/api/maintenance", &json!({ "id": id })), |r, cx| {
-        with(cx, |s, _| s.maint_busy.clear());
-        match r {
-            Ok(d) if rules::ok(&d) => toast(cx, match d.get("freed").and_then(|x| x.as_f64()) { None => "Done.".to_string(), Some(f) => format!("Freed {}", rules::fmt_bytes(f)) }, w::Toast::Success),
-            Ok(d) => toast(cx, rules::err_of(&d, "The command failed"), w::Toast::Error),
-            Err(e) => toast(cx, e, w::Toast::Error),
-        }
-        load_maint(cx);
-        poll(cx);
-    });
+fn row(t: &Task) -> AnyElement {
+    let id = t.id.clone();
+    let kind = if t.danger { w::Kind::Danger } else { w::Kind::Default };
+    let words = div().flex_1().min_w_0().flex().flex_col().gap(T::S_05).when(!t.has, |d| d.opacity(T::O_OFF))
+        .child(div().flex().flex_wrap().items_center().gap(T::S_2).child(w::find::mark(t.label.clone())).child(div().font_weight(T::W_500).child(t.label.clone())).when(t.root, |d| d.child(tag("root"))))
+        .child(div().text_size(T::TX_DESC).text_color(T::t2()).child(t.desc.clone()))
+        .when(!t.under.is_empty(), |d| d.child(div().text_size(T::TX_META).text_color(T::t3()).child(t.under.clone())));
+    div().id(ElementId::Name(format!("info-task-{}", t.id).into())).flex().items_center().gap(T::S_4).min_h(T::H_ROW - px(1.)).py(T::S_2).px(T::S_3).text_size(T::TX).line_height(relative(T::LH)).text_color(T::t1())
+        .child(words)
+        .child(div().flex().flex_none().items_center().gap(T::S_3)
+            .child(div().font_family(T::MONO_DS).text_size(T::TX_META).text_color(T::t2()).whitespace_nowrap().child(t.size.clone()))
+            .child(w::disabled(w::small_button("info-task-go", t.verb(), None, kind), !t.has).on_click(move |_, window, cx| clear(&id, window, cx))))
+        .into_any_element()
 }
 
-impl InfoView {
-    pub(super) fn maint_panel(&self, want: Want, _cx: &mut Context<Self>) -> Parts {
-        match self.maint_state.as_str() {
-            "loading" => return Parts::one(quiet("Measuring…")).wanting(want),
-            "error" => return Parts::one(quiet("Could not read reclaimable space.")).wanting(want),
-            "empty" => return Parts::one(quiet("Nothing on this machine to reclaim.")).wanting(want),
-            _ => {}
-        }
-        let (head, rows) = rules::maint_rows(&self.maint, &self.maint_busy);
-        let mut d = parts(px(0.)).wanting(want).part(|| div().text_size(T::TEXT_12).text_color(T::text_secondary()).child(head));
-        for (i, t) in rows.into_iter().enumerate() {
-            let id = t.id.clone();
-            let armed = self.armed == t.id;
-            let btn = if !t.busy.is_empty() { w::disabled(w::button(("maint", i), t.busy.clone()), true) }
-                else if armed { w::armed(w::danger(("maint", i), t.arm.clone()), true) }
-                else if t.danger { w::disabled(w::danger(("maint", i), "Remove").icon(IconName::Trash), !t.enabled) }
-                else { w::disabled(w::button(("maint", i), "Clear").icon(IconName::Trash), !t.enabled) };
-            d = d.part(|| div().flex().items_center().gap(T::SP_12).py(T::SP_10).when(i > 0, |d| d.border_t_1().border_color(T::border_subtle()))
-                .child(div().flex().flex_col().flex_1().min_w_0().gap(T::SP_2)
-                    .child(div().flex().items_center().gap(T::SP_6)
-                        .child(div().text_size(T::TEXT_13).text_color(T::text()).child(t.label.clone()))
-                        .when(t.root, |d| d.child(w::tag("root", "warn")))
-                        .when(t.danger, |d| d.child(w::tag("destructive", "error"))))
-                    .child(div().text_size(T::TEXT_12).text_color(T::text_muted()).child(t.desc.clone()))
-                    .when(!t.detail.is_empty(), |d| d.child(div().font_family(T::MONO).text_size(T::TEXT_12).text_color(T::yellow()).child(t.detail.clone()))))
-                .child(div().flex_none().font_family(T::MONO).text_size(T::TEXT_13).text_color(if t.none { T::text_muted() } else { T::text() }).child(t.size.clone()))
-                .child(btn.on_click(on("maint-run", id))));
-        }
-        d
-    }
+pub fn clear(id: &str, window: &mut Window, cx: &mut App) {
+    let Some(t) = store::read(cx, |s| s.tasks.is.as_ref().and_then(|l| l.1.iter().find(|t| t.id == id && t.has).cloned())) else { return };
+    let body = json!({ "id": t.id });
+    ask(Ask { title: t.ask(), words: format!("{}{}", t.desc, if t.root { " It runs as root." } else { "" }), names: t.names.clone(), ok: t.verb(), danger: t.danger },
+        move |cx, done| { let body = body.clone(); store::send(move |api| api.post("/api/maintenance", &body), cx, done) },
+        |v, cx| {
+            let freed = v.get("freed").and_then(serde_json::Value::as_f64);
+            kit::ok(cx, &freed.map_or("Done".into(), |b| format!("Freed {}", super::rules::bytes(Some(b)))));
+            store::load_tasks(cx);
+            // The disk's figure moves with it.
+            if let Some(w) = store::read(cx, |s| s.watch.clone()) { w.now(cx); }
+        }, window, cx);
 }

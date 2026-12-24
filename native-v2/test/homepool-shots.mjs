@@ -112,7 +112,27 @@ const HOMEPOOL = [
   ['homepool-activity', part('activity')],
   ['homepool-empty', part('networks'), { scene: '4b-no-homepool' }],
 ].map(([n, how, o]) => [n, how, { tab: 'homepool', ...o }]);
-const INFO = [].map(([n, how, o]) => [n, how, { tab: 'info', ...o }]);
+/** The page scrolled until these words stand near its top, as the web's pictures have it. */
+const to = (words) => async () => {
+  const wheel = (dy) => d.send({ cmd: 'mouse', kind: 'wheel', x: 1100, y: 500, dy }).then(() => sleep(300));
+  await wheel(-9000);
+  for (let i = 0; i < 12; i++) { const f = await ui('find', words); if (f?.ok && Math.abs(f.y - 146) < 3) return; await wheel(f?.ok ? f.y - 146 : 400); }
+};
+const iact = (a, arg = '') => ui('ops:info-act', a, String(arg));
+const field = (...pairs) => async () => { for (const [k, v] of pairs) { await ui('ops:info-field', k, v); await sleep(200); } };
+/** A grant's id, by whose it is and in which project. */
+const grant = async (who, project) => info(await state()).collab.people.find((p) => p.name === who).grants.find((g) => g.project === project).id;
+const people = to('Collaborators');
+const INFO = [
+  ['info', later(600), { small: true }],
+  ['info-people', people],
+  ['info-merge', chain(people, async () => iact('collab-merge-owner', await grant('Sam', 'Harbour')), dialog)],
+  ['info-merge-conflict', chain(people, async () => iact('collab-merge-owner', await grant('Ines', 'Harbour')), dialog)],
+  ['info-invite', chain(people, () => iact('inv-open'), dialog)],
+  ['info-passcode', chain(people, () => iact('inv-open'), dialog, field(['name', 'Ibrahim'], ['projects', 'harbour'], ['ok', '']), () => until('the passcode', (s) => info(s).cred)), { undo: () => iact('cred-close') }],
+  ['info-forwards', to('Forwards')],
+  ['info-log', () => iact('log-open'), { undo: () => iact('log-back') }],
+].map(([n, how, o]) => [n, how, { tab: 'info', ...o }]);
 
 let now = '4b-plain';
 for (const [name, how, { scene: sc = '4b-plain', small, undo, tab }] of [...HOMEPOOL, ...INFO]) {

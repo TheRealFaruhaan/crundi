@@ -183,10 +183,10 @@ impl Sheet {
             }
             Kind::Checks(l) => {
                 let on = picked(&i.f.value);
-                div().id(name).flex().flex_col().gap(T::S_1).max_h(sizes::PICK_MAX_H).overflow_y_scroll().py(T::S_2).px(T::S_3).rounded(T::R_CTL).border_1().border_color(T::line()).bg(T::bg0()).role(Role::Group).aria_label(i.f.label)
+                div().id(name).flex().flex_col().max_h(sizes::PICK_MAX_H).overflow_y_scroll().py(T::S_1).px(T::S_3).rounded(T::R_CTL).border_1().border_color(T::line_2()).role(Role::Group).aria_label(i.f.label)
                     .children(l.iter().enumerate().map(|(k, (id, words))| {
                         let (id2, on) = (id.clone(), on.contains(id));
-                        div().py(T::S_05).child(w::find::mark(words.clone())).child(w::check((name, k), words.clone(), on, cx.listener(move |s, _: &bool, _, cx| s.flip(name, &id2, cx))))
+                        div().flex().flex_none().items_center().h(T::H_CTL).child(w::find::mark(words.clone())).child(w::check((name, k), words.clone(), on, cx.listener(move |s, _: &bool, _, cx| s.flip(name, &id2, cx))))
                     })).into_any_element()
             }
         };
