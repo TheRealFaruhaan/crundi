@@ -251,6 +251,14 @@ async function dry() {
   await fx('e-delete'); await fx('e-add', 'wait');
   t.check('nothing on the canvas is changed in it', (await now()).nodes.length === n && (await now()).dry.on);
   t.check('…and the left column says why, its rows and Add a person off', (await T.ui('find', 'Nothing can be added during a dry run. End it first.'))?.ok === true);
+  // The whole editor is held, not only the palette: a step still opens, its fields say why, and neither a box typed
+  // into nor Undo changes anything.
+  await T.act('factories-node-click', 'e', 'wa');
+  await T.until('a step still opens during a dry run', (p) => E(p).pane?.mode === 'node' && E(p).sel === 'node:wa');
+  t.check('…its fields say why nothing changes', (await T.ui('find', 'Nothing can be changed during a dry run. End it first.'))?.ok === true);
+  const was = (await now()).nodes.find((x) => x.id === 'wa')?.title;
+  await fe('label', 'Renamed in a dry run'); await fx('e-undo');
+  t.check('…a box typed into, or Undo, changes nothing', (await now()).nodes.find((x) => x.id === 'wa')?.title === was && (await now()).dry.on, (await now()).nodes.find((x) => x.id === 'wa'));
   await fx('e-dry-end');
   await T.until('End leaves it', (p) => !E(p).dry.on);
   await back('back to the library');

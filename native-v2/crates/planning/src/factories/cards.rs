@@ -55,6 +55,8 @@ pub(super) struct Cards {
     focus: FocusHandle,
     /// The card asked for: the keys go to it, and it is scrolled to.
     aim: Option<(String, ScrollAnchor)>,
+    /// The items last drawn: the waiting part also holds the band's line, whose clock moves every second.
+    shown: Vec<WaitItem>,
     _subs: [Subscription; 2],
 }
 
@@ -67,7 +69,7 @@ impl Cards {
 
     fn make(run: &Entity<Run>, only: Which, cx: &mut App) -> Entity<Cards> {
         let (run, parts) = (run.clone(), run.read(cx).parts.clone());
-        cx.new(|cx| Cards { run, only, writing: HashMap::new(), focus: cx.focus_handle(), aim: None, _subs: [cx.observe(&parts.waiting, |c: &mut Cards, _, cx| c.moved(cx)), cx.observe(&parts.said, |_, _, cx| cx.notify())] })
+        cx.new(|cx| Cards { run, only, writing: HashMap::new(), focus: cx.focus_handle(), aim: None, shown: vec![], _subs: [cx.observe(&parts.waiting, |c: &mut Cards, _, cx| c.moved(cx)), cx.observe(&parts.said, |_, _, cx| cx.notify())] })
     }
 
     /// The keys go to it (its first button is a Tab away).
@@ -96,8 +98,11 @@ impl Cards {
 
     /// What is not asked any more takes what was written with it.
     fn moved(&mut self, cx: &mut Context<Self>) {
-        let keys: Vec<String> = self.items(cx).iter().map(|w| w.key()).collect();
+        let items = self.items(cx);
+        if items == self.shown { return; }
+        let keys: Vec<String> = items.iter().map(|w| w.key()).collect();
         self.writing.retain(|k, _| keys.contains(k));
+        self.shown = items;
         cx.notify();
     }
 

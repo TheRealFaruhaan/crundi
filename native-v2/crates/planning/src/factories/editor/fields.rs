@@ -36,6 +36,8 @@ pub(super) struct Fields {
     /// Reports to: where its keys are, and whether it was pressed (the panel it opens takes them on).
     pub reports: Option<FocusHandle>,
     pub jumped: bool,
+    /// A dry run is on: every box is read only, its words whole (side_view sets it each draw).
+    pub held: bool,
 }
 
 /// The "/" menu: under which box, where the query starts (a byte offset), the skills it offers and the one the keys are on.
@@ -98,7 +100,7 @@ pub(super) fn line(p: &mut Fields, key: &str, value: &str, placeholder: &str, lo
     if p.wants.as_deref() == Some(key) { p.wants = None; let e = e.clone(); window.defer(cx, move |window, cx| e.update(cx, |s, cx| s.focus(window, cx))); }
     // ("As the person: Office PC".)
     if let Some(x) = p.all.get_mut(key).filter(|x| x.hint != placeholder) { x.hint = placeholder.to_string(); e.update(cx, |s, cx| s.set_placeholder(placeholder.to_string(), window, cx)); }
-    div().w_full().when(look.mono, |d| d.font_family(T::MONO_DS)).child(w::input(&e).disabled(look.off)).into_any_element()
+    div().w_full().when(look.mono, |d| d.font_family(T::MONO_DS)).child(w::input(&e).disabled(look.off || p.held)).into_any_element()
 }
 
 /// A box of several lines, `rows` high at least and as high as its words up to 12. `look.slash`: "/" offers the skills
@@ -128,7 +130,9 @@ pub(super) fn area(p: &mut Fields, key: &str, value: &str, placeholder: &str, ro
         }
     };
     sync(p, key, value, window, cx);
-    let menu = p.slash.clone().filter(|m| m.key == key);
+    let off = look.off || p.held;
+    e.update(cx, |s, cx| s.set_disabled(off, cx));
+    let menu = p.slash.clone().filter(|m| m.key == key && !off);
     use gpui_component::input::{Enter, Escape, IndentInline, MoveDown, MoveUp};
     let k = key.to_string();
     let (k1, k2, k3, k4, k5) = (k.clone(), k.clone(), k.clone(), k.clone(), k.clone());

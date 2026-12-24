@@ -156,7 +156,7 @@ fn cr_form(st: &Value, p: &mut Fields, window: &mut Window, cx: &mut App) -> Div
     let is_default = l.len() == arr(&dd, "crTemplate").len() && l.iter().zip(arr(&dd, "crTemplate")).all(|(a, x)| ["id", "label", "hint"].iter().all(|k| s(a, k) == s(x, k)) && ["required", "list"].iter().all(|k| b(a, k) == b(x, k)));
     let mut c = div().w_full().flex().flex_col().gap(T::S_3).child(hint("What the person fills in to start a run. The Director gets all of it; every step gets the title, the goal and the \"done\" checks. The title and attachments are always there."));
     let mut list = div().w_full().flex().flex_col().gap(T::S_2);
-    let ib = |key: &'static str, i: usize, icon: IconName, tip: &'static str, off: bool| w::disabled(w::row_icon_button((SharedString::from(format!("ed-{key}")), i), icon, tip), off).on_click(move |_, _, cx| set(key, &i.to_string(), cx));
+    let ib = |key: &'static str, i: usize, icon: IconName, tip: &'static str, off: bool| hold(w::row_icon_button((SharedString::from(format!("ed-{key}")), i), icon, tip), off, move |_, _, cx| set(key, &i.to_string(), cx));
     for (i, x) in l.iter().enumerate() {
         list = list.child(div().w_full().flex().flex_col().gap(T::S_2).p(T::S_2).rounded(T::R_CTL).border_1().border_color(T::line()).bg(T::bg2())
             .child(div().w_full().flex().items_center().gap(T::S_1)
@@ -167,6 +167,6 @@ fn cr_form(st: &Value, p: &mut Fields, window: &mut Window, cx: &mut App) -> Div
     }
     c = c.child(list);
     c.child(div().flex().gap(T::S_2)
-        .child(w::disabled(w::small_button("ed-cr-add", "Add a section", Some(IconName::Plus), w::Kind::Default), l.len() as i64 >= int(&dd["crLimits"], "sections")).on_click(|_, _, cx| set("cr-add", "", cx)))
-        .when(!is_default, |d| d.child(w::small_button("ed-cr-default", "Back to the default", None, w::Kind::Ghost).on_click(|_, _, cx| set("cr-default", "", cx)))))
+        .child(hold(w::small_button("ed-cr-add", "Add a section", Some(IconName::Plus), w::Kind::Default), l.len() as i64 >= int(&dd["crLimits"], "sections"), |_, _, cx| set("cr-add", "", cx)))
+        .when(!is_default, |d| d.child(hold(w::small_button("ed-cr-default", "Back to the default", None, w::Kind::Ghost), false, |_, _, cx| set("cr-default", "", cx)))))
 }

@@ -90,7 +90,7 @@ pub(super) fn person_side(d: &Side, id: &str, node: &str, p: &mut Fields, window
             (None, true) => "Has its own department and branches".into(),
             _ => "A manager runs a department: branches that start at its node and come back to it".into(),
         };
-        o = o.child(field("Role", w::segmented("ed-role", &["Employee", "Manager"], manager as usize, |i, _, cx| fact("e-role", if *i == 1 { "manager" } else { "employee" }, "", cx)), explains));
+        o = o.child(field("Role", hold_seg("ed-role-held", w::segmented("ed-role", &["Employee", "Manager"], manager as usize, |i, _, cx| fact("e-role", if *i == 1 { "manager" } else { "employee" }, "", cx))), explains));
     }
     if !d.can.branch() && manager { o = o.child(warn("ed-no-branches", NO_BRANCHES)); }
     if !director {
@@ -111,7 +111,7 @@ pub(super) fn person_side(d: &Side, id: &str, node: &str, p: &mut Fields, window
     let models = field("Model", menu_field("ed-model", team::model_label(&model, &effort), false, false, l, |id, _, cx| if let Some((k, v)) = id.split_once(':') { set(if k == "m" { "model" } else { "effort" }, v, cx) }, window, cx), "");
     if director { o = o.child(models); } else {
         let fresh = s(r, "memory") == "fresh";
-        o = o.child(pair(models, field("Memory", w::segmented("ed-memory", &["Keep", "Fresh"], fresh as usize, |i, _, cx| set("memory", &i.to_string(), cx)), "")))
+        o = o.child(pair(models, field("Memory", hold_seg("ed-memory-held", w::segmented("ed-memory", &["Keep", "Fresh"], fresh as usize, |i, _, cx| set("memory", &i.to_string(), cx))), "")))
             .child(hint(if manager { "Keep is recommended for managers: it holds the context of the department" } else if fresh { "A new session each time: useful for reviewers, who should look with fresh eyes" } else { "One session for the whole run: they remember earlier steps" }).mt(z::TIGHT));
     }
     // Auto-compact, once the server is known to have it.
@@ -192,14 +192,14 @@ fn branches(d: &Side, n: &Value, p: &mut Fields, window: &mut Window, cx: &mut A
         list = list.child(div().w_full().min_w_0().flex().items_center().gap(T::S_2).h(T::H_CTL).border_b_1().border_color(T::line())
             .child(div().flex().flex_none().text_color(T::t3()).child(w::ico(Ico::Branch, z::ROW_ICON))).child(name)
             .child(div().flex_1().min_w_0().truncate().text_right().text_size(T::TX_META).text_color(if b.bad { T::bad() } else { T::t3() }).child(b.words.clone()))
-            .child(w::row_icon_button(("ed-branch-name", i), IconName::Pencil, "Rename").on_click(a("e-branch-rename", b.id.clone())))
-            .child(w::row_icon_button(("ed-branch-x", i), IconName::X, "Remove the branch").on_click(a("e-branch-remove", b.id.clone()))));
+            .child(hold(w::row_icon_button(("ed-branch-name", i), IconName::Pencil, "Rename"), false, a("e-branch-rename", b.id.clone())))
+            .child(hold(w::row_icon_button(("ed-branch-x", i), IconName::X, "Remove the branch"), false, a("e-branch-remove", b.id.clone()))));
     }
     if !l.is_empty() {
         let end = if tree::is_manager_node(Some(n)) { "only this node's Finish leaves the department." } else { "the Director's Finish ends the run." };
         o = o.child(list).child(hint(format!("Each branch is an output of this node: connect it to the branch's first step, and the last step back to this node. Branches run at the same time, each its own loop; {end}")));
     }
-    o.child(div().child(w::small_button("ed-branch-add", "Add a branch", Some(IconName::Plus), w::Kind::Ghost).on_click(a("e-branch-add", ""))))
+    o.child(div().child(hold(w::small_button("ed-branch-add", "Add a branch", Some(IconName::Plus), w::Kind::Ghost), false, a("e-branch-add", ""))))
 }
 
 /// Where a manager's Finish leads, and a step added after it.
@@ -285,15 +285,17 @@ pub(super) fn finish(to: &str, cx: &mut App) {
 /// The people, and the templates a new one starts from; `to`: the step that waits for one.
 pub(super) fn who(d: &Side, to: Option<&str>) -> (AnyElement, Div) {
     let f = &*d.f;
+    // (Picked for a step, a person is seated there: a change. Else it opens them.)
+    let seats = to.is_some();
     let mut l = div().w_full().flex().flex_col();
     for (i, r) in tree::roster(f).into_iter().enumerate() {
         let id = tree::node_id(r).to_string();
         if to.is_some() && id == DIRECTOR { continue; }
-        l = l.child(w::lrow(("ed-who", i), team::name_of(Some(r))).icon(if id == DIRECTOR || manages(Some(r)) { Ico::Crown } else { Ico::User }).sub(role_words(f, &id)).on(move |_, cx| fact("e-seat", &id, "", cx)));
+        l = l.child(w::lrow(("ed-who", i), team::name_of(Some(r))).icon(if id == DIRECTOR || manages(Some(r)) { Ico::Crown } else { Ico::User }).sub(role_words(f, &id)).off(seats && held()).tip(if seats && held() { HELD } else { "" }).on(move |_, cx| fact("e-seat", &id, "", cx)));
     }
     let mut t = div().w_full().flex().flex_col();
     for (i, (key, name, desc)) in templates().into_iter().enumerate() {
-        t = t.child(w::lrow(("ed-tpl", i), name).icon(if key.is_empty() { Ico::Plus } else { Ico::User }).sub(desc.clone()).tip(desc).on(move |_, cx| fact("e-add-person", &key, "", cx)));
+        t = t.child(w::lrow(("ed-tpl", i), name).icon(if key.is_empty() { Ico::Plus } else { Ico::User }).sub(desc.clone()).off(held()).tip(if held() { HELD.to_string() } else { desc }).on(move |_, cx| fact("e-add-person", &key, "", cx)));
     }
     let head = Head::new(Ico::User, if to.is_some() { "Who does this step" } else { "Team" }, "").no_copy().el();
     let o = body().gap(T::S_2).child(l).child(w::sect("ed-new-person", "Someone new")).child(t).child(hint(if to.is_some() { "They do this step. Templates are starting points: change the persona however you like." } else { TEMPLATES }));

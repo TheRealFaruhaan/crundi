@@ -179,6 +179,7 @@ pub(super) fn add(kind: &str, at: Option<Point<Pixels>>, cx: &mut App) {
 
 pub fn key(k: &str, cx: &mut App) {
     match k {
+        "delete" if with(cx, |e| e.dry.is_some()) => flash(HELD, cx),
         "delete" => if let Some(p) = flow_view(cx).and_then(|c| c.read(cx).selected(cx)) { on_canvas(cx, |c, cx| c.delete(p, cx)); changed(cx); },
         "escape" => { esc(cx); }
         _ => {}
@@ -192,7 +193,14 @@ pub(super) fn esc(cx: &mut App) -> bool {
     true
 }
 
+/// What changes the factory: refused while a dry run is on (whatever asks: a button, a key, the driver).
+const CHANGES: [&str; 17] = ["e-undo", "e-redo", "e-tidy", "e-add", "e-add-at", "e-delete", "e-add-person", "e-seat", "e-remove-person", "e-role", "e-make-manager",
+    "e-reports", "e-branch-add", "e-branch-remove", "e-branch-rename", "e-finish-to", "e-note"];
+
 fn e_act(a: &str, x: &str, y: &str, cx: &mut App) {
+    // (A seat picked from the Team without a step opens that person: not a change.)
+    let seats = a != "e-seat" || with(cx, |e| e.side == InSide::Team && e.add_to.is_some());
+    if CHANGES.contains(&a) && seats && with(cx, |e| e.dry.is_some()) { flash(HELD, cx); return; }
     match a {
         "e-back" => leave(cx, crate::factories::close_sub),
         // Its runs are a page of the tab.
@@ -300,6 +308,8 @@ pub(super) fn set_in(f: &mut Value, path: &[&str], v: Value) { let mut cur = f; 
 fn e_edit(k: &str, v: &str, cx: &mut App) {
     // The Dry run's notes (not the factory).
     if let Some(nk) = k.strip_prefix("dry-note:") { with(cx, |e| if let Some(d) = &mut e.dry { d.notes.insert(nk.to_string(), v.to_string()); }); return; }
+    // Nothing of the factory changes during a dry run (the boxes are read only; this is for whatever else asks).
+    if with(cx, |e| e.dry.is_some()) { return; }
     let (person, node, edge) = with(cx, |e| (e.person(), e.node().map(String::from), match &e.sel { Some(Sel::Edge(i)) => Some(i.clone()), _ => None }));
     let (k2, v2) = (k.to_string(), v.to_string());
     if let Some(id) = person && person_key(k) { mutate(&if person_typed(k) { format!("{k}:{id}") } else { String::new() }, cx, move |f| set_person(f, &id, &k2, &v2)); return; }

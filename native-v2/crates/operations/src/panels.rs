@@ -397,7 +397,32 @@ fn with<R>(cx: &mut App, f: impl FnOnce(&mut St) -> R) -> R { state(cx).update(c
 /// Read the state.
 fn rd<R>(cx: &App, f: impl FnOnce(&St) -> R) -> R { f(cx.global::<StH>().0.read(cx)) }
 
-fn bump(cx: &mut App) { state(cx).update(cx, |_, cx| cx.notify()); }
+fn bump(cx: &mut App) {
+    state(cx).update(cx, |_, cx| cx.notify());
+    // The top bar's chips hear only what they show (a run's widget events change other things: F idle, round 7).
+    let sig = chip_sig(cx);
+    let c = cx.global::<ChipsH>().0.clone();
+    if c.read(cx).0 != sig { c.update(cx, |c, cx| { c.0 = sig; cx.notify(); }); }
+}
+
+/// What the top bar's chips show, as one string: each chip's panel, words, value, tone and approval, and the one open.
+fn chip_sig(cx: &App) -> String {
+    rd(cx, |st| {
+        let mut out = format!("{}|{}|", st.project, st.pop);
+        for wv in st.widgets.iter().filter(|w| place_of(w, &st.live) == "chip") {
+            let id = s(wv, "id");
+            out.push_str(&format!("{id}\u{1}{}\u{1}{}\u{1}{}\u{1}{}\u{1}{}\u{2}", wv.get("chip").map(|c| c.to_string()).unwrap_or_default(), s(wv, "title"), flag(wv, "needsGrant"),
+                st.chip_values.get(&id).map(String::as_str).unwrap_or(""), st.chip_tones.get(&id).map(String::as_str).unwrap_or("")));
+        }
+        out
+    })
+}
+
+/// The top bar's chips watch this, not the whole state.
+#[derive(Default)]
+pub(crate) struct ChipsSeen(String);
+struct ChipsH(Entity<ChipsSeen>);
+impl Global for ChipsH {}
 
 fn by_id(st: &St, id: &str) -> Option<Value> { st.widgets.iter().find(|w| s(w, "id") == id).cloned() }
 
@@ -462,23 +487,31 @@ fn refresh(cx: &mut App) {
     if crundi_shell::api(cx).is_none() { return; }
     crundi_shell::call(cx, move |api| api.get(&format!("/api/widgets?project={}", enc(&p))), move |r, cx| {
         if with(cx, |st| st.seq != seq) { return; }
-        with(cx, |st| match r {
-            Ok(v) => {
-                st.widgets = if ok_of(&v) { v.get("widgets").and_then(|x| x.as_array()).cloned().unwrap_or_default() } else { vec![] };
-                st.loaded = true;
-                st.error.clear();
+        let moved = with(cx, |st| {
+            let was = (st.widgets.clone(), st.loaded, st.error.clone());
+            match r {
+                Ok(v) => {
+                    st.widgets = if ok_of(&v) { v.get("widgets").and_then(|x| x.as_array()).cloned().unwrap_or_default() } else { vec![] };
+                    st.loaded = true;
+                    st.error.clear();
+                }
+                // Shown (with Retry) unless panels are on screen already.
+                Err(e) => st.error = e,
             }
-            // Shown (with Retry) unless panels are on screen already.
-            Err(e) => st.error = e,
+            was != (st.widgets.clone(), st.loaded, st.error.clone())
         });
-        after_list(cx);
+        after_list(moved, cx);
     });
 }
 
-/// The list changed: the selection, the choosers' picks, chips, panes.
-fn after_list(cx: &mut App) {
+/// The list was read again: the selection, the choosers' picks, chips,
+/// panes. Redrawn only when something of it moved (`moved`: the list
+/// itself), so a server event that changes nothing here draws nothing (the
+/// top bar's chips watch this state).
+fn after_list(moved: bool, cx: &mut App) {
     let (p, list) = with(cx, |st| (st.project.clone(), st.widgets.clone()));
     let live = live_chats(&p, cx);
+    let before = with(cx, |st| (st.selected.clone(), st.pane.clone(), st.picked.len(), st.pop.clone()));
     with(cx, |st| {
         let order = tab_order(&st.widgets);
         if by_id(st, &st.selected).is_none() { st.selected = order.first().map(|w| s(w, "id")).unwrap_or_default(); st.pane.clear(); }
@@ -492,7 +525,8 @@ fn after_list(cx: &mut App) {
     });
     for wv in list.iter().filter(|w| place_of(w, &live) == "chip") { load_chip_value(wv, cx); }
     sync_cells(cx);
-    bump(cx);
+    let after = with(cx, |st| (st.selected.clone(), st.pane.clone(), st.picked.len(), st.pop.clone()));
+    if moved || before != after { bump(cx); }
 }
 
 /// The panels placed in the workbench are panes there (the web's widget
@@ -534,8 +568,8 @@ fn load_chip_value(wv: &Value, cx: &mut App) {
         let entry = if ok_of(&d) { d.get("data").and_then(|x| x.get(&source)).and_then(|e| e.get("value")) } else { None };
         let text = chip_text(entry.and_then(|v| path_get(v, &path)));
         let tone = entry.map(|v| chip_tone(&wv2, v)).unwrap_or_default();
-        with(cx, |st| { st.chip_tones.insert(id.clone(), tone); st.chip_values.insert(id, text); });
-        bump(cx);
+        let moved = with(cx, |st| { let t = st.chip_tones.insert(id.clone(), tone.clone()) != Some(tone); let v = st.chip_values.insert(id, text.clone()) != Some(text); t || v });
+        if moved { bump(cx); }
     });
 }
 
@@ -1028,7 +1062,9 @@ pub fn init(cx: &mut App) {
     prefs::init(cx);
     // Settings › Desktop App: how long and how many widget pages, the warm browser.
     crate::compat::register_settings_part(cx, "device-widgets", prefs::part);
-    crundi_shell::register_top_item(cx, "chips", &st, chips);
+    let seen = cx.new(|_| ChipsSeen::default());
+    cx.set_global(ChipsH(seen.clone()));
+    crundi_shell::register_top_item(cx, "chips", &seen, chips);
     crundi_workbench::register_kind(cx, crundi_workbench::PaneKind {
         prefix: "panel:widget",
         chat: false,
