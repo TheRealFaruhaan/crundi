@@ -54,7 +54,8 @@ pub fn quad_to(from: (f32, f32), c: (f32, f32), to: (f32, f32)) -> Op {
 }
 /// Part of an ellipse from the angle `a0`, `sweep` round (radians), as cubics; `turn`: the ellipse's own angle.
 pub fn arc(cx: f32, cy: f32, rx: f32, ry: f32, turn: f32, a0: f32, sweep: f32) -> Vec<Op> {
-    let n = (sweep.abs() / std::f32::consts::FRAC_PI_2).ceil().max(1.) as usize;
+    // A hair over a quarter is a quarter: the last digit differs by system.
+    let n = (sweep.abs() / std::f32::consts::FRAC_PI_2 - 1e-4).ceil().max(1.) as usize;
     let d = sweep / n as f32;
     let k = 4. / 3. * (d / 4.).tan();
     let (st, ct) = turn.sin_cos();

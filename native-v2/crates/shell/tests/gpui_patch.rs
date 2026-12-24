@@ -751,9 +751,9 @@ struct Rows { list: gpui::ListState, asked: Rc<Cell<bool>> }
 impl Render for Rows {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let asked = self.asked.clone();
-        div().id("rows").role(gpui::Role::List).w(px(300.)).h(px(190.)).child(gpui::list(self.list.clone(), move |ix, _, _| {
+        div().id("rows").role(gpui::Role::List).aria_label("rows").w(px(300.)).h(px(190.)).child(gpui::list(self.list.clone(), move |ix, _, _| {
             let asked = asked.clone();
-            div().id(("row", ix)).role(gpui::Role::ListItem).h(px(20.)).child(format!("row {ix}"))
+            div().id(("row", ix)).role(gpui::Role::ListItem).aria_label(format!("{ix}")).h(px(20.)).child(format!("row {ix}"))
                 .when(ix == 9, |d| d.child(gpui::canvas(move |b, window, _| if !asked.replace(true) { window.request_autoscroll(gpui::Bounds::new(b.origin + point(px(0.), px(200.)), b.size)) }, |_, _, _, _| {}).size_full()))
                 .into_any_element()
         }).size_full())
@@ -775,7 +775,7 @@ fn a_list_laid_out_again_puts_each_row_in_the_a11y_tree_once(cx: &mut TestAppCon
     let tree: serde_json::Value = serde_json::from_str(&json).unwrap();
     let nodes = tree["nodes"].as_object().unwrap();
     assert_eq!(tree["frame"]["node_count"].as_u64().unwrap() as usize, nodes.len(), "no node twice");
-    let list = nodes.values().find(|n| n["element_id"].as_str().is_some_and(|e| e.contains("rows"))).expect("the list's node");
+    let list = nodes.values().find(|n| n["aria"]["label"] == "rows").expect("the list's node");
     let kids: Vec<&str> = list["children"].as_array().unwrap().iter().map(|k| k.as_str().unwrap()).collect();
     let mut once = kids.clone(); once.sort(); once.dedup();
     assert_eq!(once.len(), kids.len(), "each row once under the list");
@@ -783,8 +783,8 @@ fn a_list_laid_out_again_puts_each_row_in_the_a11y_tree_once(cx: &mut TestAppCon
     let top = root.read_with(cx, |r, _| r.list.logical_scroll_top().item_ix);
     assert!(top >= 5, "scrolled past the first try's top rows: {top}");
     for k in &kids {
-        let id = nodes[*k]["element_id"].as_str().unwrap_or_default().to_string();
-        let ix: usize = id.rsplit(|c: char| !c.is_ascii_digit()).find(|t| !t.is_empty()).and_then(|t| t.parse().ok()).unwrap_or(0);
-        assert!(ix >= top, "a row of the first try stayed in the tree: {id}");
+        // By its label: a node's element id is in the tree of debug builds only.
+        let ix: usize = nodes[*k]["aria"]["label"].as_str().and_then(|t| t.parse().ok()).expect("a row's number");
+        assert!(ix >= top, "a row of the first try stayed in the tree: {ix}");
     }
 }

@@ -128,7 +128,7 @@ jobs:
             Windows) export PATH="$PWD/target/release:$PATH" ;;
             Linux) export LD_LIBRARY_PATH="$PWD/target/release:$LD_LIBRARY_PATH" ;;
           esac
-          cargo test --release --workspace
+          cargo test --release --workspace --no-fail-fast
 
       # Start the client with its test driver, ask it what it shows (the
       # sign-in page: no server), take a picture of the window (Linux), stop it.
