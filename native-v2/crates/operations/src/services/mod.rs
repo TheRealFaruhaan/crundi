@@ -150,7 +150,10 @@ pub fn props(_window: &mut Window, cx: &mut App) -> Value {
 }
 
 #[cfg(test)]
-mod tests {
+mod tests;
+
+#[cfg(test)]
+mod rules_tests {
     use super::{list::*, *};
 
     #[::core::prelude::v1::test]
