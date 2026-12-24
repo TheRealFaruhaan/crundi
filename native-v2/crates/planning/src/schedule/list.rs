@@ -1,145 +1,202 @@
-//! The list: its loads, what can be done with a row, and how it is drawn.
+//! The bar and the list: a row for each schedule, with when it runs, what it
+//! does, its switch and "…" (`drawBar`, `rowEl`). Only the rows on the
+//! screen are made.
 
-use super::{draft::*, rules, toast_err, in_view, Sched};
-use crundi_theme::{IconName, T};
+use super::{draft::ss, rules, sizes, store::{self, titled, Sched}};
+use crundi_core::{day::{date_text, DateOpts}, pace, sched_words as words};
+use crundi_theme::{Ico, IconName, T};
 use crundi_widgets as w;
 use gpui::{prelude::FluentBuilder as _, *};
 use serde_json::{json, Value};
+use std::rc::Rc;
 
-pub(super) fn enc(v: &str) -> String {
-    v.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+// ─── Its words ───
+
+/// When, and on which conditions: "Mon, Sat at 07:30, if 5h usage below 60%".
+pub fn when_line(x: &Value, now: i64) -> String {
+    let when = words::when_words(&chrono::Local, &rules::when_of(x), now);
+    let conds: Vec<String> = rules::conditions(x).iter().map(|c| words::cond_words(c, Some(&rules::label))).filter(|c| !c.is_empty()).collect();
+    if conds.is_empty() { when } else { format!("{when}, if {}", conds.join(" and ")) }
 }
 
-/// The web's "last run …" (toLocaleString).
-pub(super) fn last_run(iso: &str) -> String {
-    if iso.is_empty() { return String::new(); }
-    let t = crundi_core::sched::when_label(&json!({ "trigger": { "type": "time", "at": iso } }));
-    format!("last run {}", if t.is_empty() { iso.to_string() } else { t })
+/// What it does, and the first line of its prompt.
+pub fn does_line(x: &Value, services: &Value) -> String {
+    let a = &x["action"];
+    let does = words::does_words(a, services);
+    let prompt = ss(a, "prompt");
+    let first = prompt.lines().map(str::trim).find(|l| !l.is_empty()).filter(|_| a["kind"] == "agent" || a["kind"] == "chat");
+    match first { Some(l) if does.is_empty() => l.into(), Some(l) => format!("{does} · {l}"), None => does }
 }
 
-impl Sched {
-    /// GET /api/schedules (this project's, or all).
-    pub(super) fn load(&mut self, cx: &mut Context<Self>) {
-        let p = crundi_shell::project(cx);
-        let proj = if !self.all && !p.is_empty() { p } else { String::new() };
-        self.load_gen += 1;
-        let generation = self.load_gen;
-        let path = if proj.is_empty() { "/api/schedules".to_string() } else { format!("/api/schedules?project={}", enc(&proj)) };
-        let me = cx.entity().downgrade();
-        crundi_shell::call(cx, move |api| api.get(&path), move |r, cx| {
-            let _ = me.update(cx, |s, cx| {
-                if s.load_gen != generation { return; }
-                match r {
-                    Err(e) => { s.error = format!("Error: {e}"); s.state = "error"; }
-                    Ok(v) if !truthy(&v["ok"]) => { let e = ss(&v, "error"); s.error = if e.is_empty() { "Failed".into() } else { e }; s.state = "error"; }
-                    Ok(v) => {
-                        s.schedules = v["schedules"].as_array().cloned().unwrap_or_default();
-                        let n = s.schedules.len();
-                        s.list.reset(n);
-                        s.services = v["services"].as_array().cloned().unwrap_or_default();
-                        s.state = "ok";
-                    }
-                }
-                cx.notify();
-            });
+/// "Ran 07:05" today, "Ran yesterday", "Ran 20 Dec".
+pub fn ran(at: &Value, now: i64) -> w::Words {
+    use chrono::TimeZone as _;
+    let day = |ms: i64| chrono::Local.timestamp_millis_opt(ms).single().map(|t| t.date_naive());
+    let (Some(ms), Some(today)) = (pace::to_ms(at).filter(|_| words::js_truthy(Some(at))), day(now)) else { return w::Words::default() };
+    if day(ms) == Some(today) { return w::words("Ran ").mono(date_text(&chrono::Local, ms, now, DateOpts::default())); }
+    if day(ms) == today.pred_opt() { return w::words("Ran yesterday"); }
+    w::words(format!("Ran {}", date_text(&chrono::Local, ms, now, DateOpts { clock: false, ..Default::default() })))
+}
+
+pub fn now() -> i64 { chrono::Utc::now().timestamp_millis() }
+
+// ─── The bar ───
+
+pub struct Bar { store: Entity<Sched>, _sub: Subscription }
+
+impl Bar {
+    pub fn new(store: Entity<Sched>, cx: &mut Context<Self>) -> Self { Bar { _sub: cx.observe(&store, |_, _, cx| cx.notify()), store } }
+}
+
+impl Render for Bar {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crundi_core::driver::rendered("schedule-bar");
+        let s = self.store.read(cx);
+        let filter = (!s.project.is_empty()).then(|| {
+            let names = vec![s.lists().project_name(&s.project).into(), "All projects".into()];
+            div().flex_shrink(1.).w(sizes::FILTER_W).min_w_0().child(w::dropdown_of("sched-filter", names, s.all as usize, false, true, |i, _, cx| { store::upd(cx, |s, cx| s.set_all(i == 1, cx)); }))
         });
+        w::page_bar().children(filter).child(w::bar_space())
+            .child(w::small_button("sched-add", "Add", Some(IconName::Plus), w::Kind::Primary).on_click(|_, window, cx| store::open(None, window, cx)))
     }
+}
 
-    /// POST /api/schedules (schedPost): a refusal in a toast, then the list again.
-    pub(super) fn post(&mut self, body: Value, cx: &mut Context<Self>, then: impl FnOnce(Value, &mut Sched, &mut Window, &mut Context<Sched>) + 'static) {
-        crundi_shell::call(cx, move |api| api.post("/api/schedules", &body), move |r, cx| {
-            in_view(cx, move |s, window, cx| {
-                let v = match r {
-                    Ok(v) => { if !truthy(&v["ok"]) { let e = ss(&v, "error"); toast_err(window, cx, if e.is_empty() { "Failed" } else { &e }); } v }
-                    Err(e) => { toast_err(window, cx, &format!("Error: {e}")); json!({ "ok": false }) }
-                };
-                s.load(cx);
-                then(v, s, window, cx);
-            });
+// ─── The menu ───
+
+/// What can be done with a schedule, from its row and from its page.
+fn menu_rows(x: &Value, on_page: bool) -> Vec<w::MenuRow> {
+    let mut rows = vec![w::MenuRow::title(titled(&ss(x, "name")).to_string())];
+    if !on_page { rows.push(w::MenuRow::item("edit", "Edit").icon(IconName::Pencil)); }
+    if !rules::hook_url("", x).is_empty() && rules::when_of(x)["mode"] == "webhook" { rows.push(w::MenuRow::item("copy", "Copy the address").icon(IconName::Copy)); }
+    let sep = rows.len() > 1;
+    let gone = w::MenuRow::item("delete", "Delete").icon(IconName::Trash).danger();
+    rows.push(if sep { gone.sep() } else { gone });
+    rows
+}
+
+pub fn menu(x: &Value, on_page: bool) -> w::RowMenu {
+    let (id, name, x) = (ss(x, "id"), ss(x, "name"), Rc::new(x.clone()));
+    let named = if name.is_empty() { "this schedule".to_string() } else { name.clone() };
+    let x2 = x.clone();
+    w::row_menu(ElementId::Name(format!("sched-menu-{}-{id}", if on_page { "page" } else { "row" }).into()), &named, move |_| menu_rows(&x, on_page), move |what, window, cx| match what.as_str() {
+        "edit" => store::open(Some(&id), window, cx),
+        "copy" => store::copy_address(&x2, cx),
+        "delete" => store::ask_delete(&id, &name, window, cx),
+        _ => {}
+    }).tip(if on_page { "More for this schedule".to_string() } else { format!("More for {named}") })
+}
+
+// ─── The list ───
+
+pub struct List { store: Entity<Sched>, _sub: Subscription }
+
+impl List {
+    pub fn new(store: Entity<Sched>, cx: &mut Context<Self>) -> Self { List { _sub: cx.observe(&store, |_, _, cx| cx.notify()), store } }
+}
+
+/// The kit's switch with the keys: Tab reaches it, Space and Enter turn it.
+pub fn switch(id: ElementId, on: bool, says: String, keys: &FocusHandle, window: &Window, flip: w::Act) -> Stateful<Div> {
+    let (f, g) = (flip.clone(), flip);
+    w::looks::key_focus(div().id(ElementId::from((id.clone(), "keys"))), keys, T::R_PANEL, window).flex_none().rounded(T::R_PANEL).role(Role::Switch).aria_label(says.clone())
+        .on_key_down(move |e, window, cx| if matches!(e.keystroke.key.as_str(), "space" | "enter") && !e.is_held && !e.keystroke.modifiers.modified() { cx.stop_propagation(); f(window, cx); })
+        .child(w::tip(div().id("tip"), says).child(w::switch(id, on, move |_, window, cx| g(window, cx))))
+}
+
+fn row(s: &Sched, x: &Value, now: i64, services: &Value, window: &mut Window, cx: &mut App) -> AnyElement {
+    let id = ss(x, "id");
+    let name = titled(&ss(x, "name")).to_string();
+    let on = s.is_on(x);
+    let (when, does) = (when_line(x, now), does_line(x, services));
+    let live = on && !words::past(&chrono::Local, &rules::when_of(x), now);
+    let (open, turn) = (id.clone(), id.clone());
+    let m = menu(x, false);
+    let mut r = w::lrow(ElementId::Name(format!("sched-open-{id}").into()), name.clone()).dot(if live { "ok" } else { "idle" }, false).note(when.clone()).sub(does.clone())
+        .rt(ran(&x["lastRun"], now), w::Words::default()).off(!on).tip(format!("{name}\n{when}\n{does}")).on(move |window, cx| store::open(Some(&open), window, cx));
+    let keys = s.keys.get(&id);
+    if let Some(k) = keys { r = r.keys(&k.row); }
+    let project = s.shows_all().then(|| { let p = s.lists().project_name(&ss(x, "project")); w::tip(div().id("project").flex_none().max_w(sizes::TAG_MAX_W), format!("Project: {p}")).child(w::tag(p, "").max_w_full().truncate()) });
+    let line = div().id(ElementId::Name(format!("sched-row-{id}").into())).flex().items_center().gap(T::S_2).w_full().max_w(T::PAGE_COL).min_w_0().pr(T::S_2).rounded(T::R_CTL)
+        .role(Role::ListItem).hover(|d| d.bg(T::bg2()))
+        .when_some(keys, |d, k| d.track_focus(&k.line))
+        .child(div().flex_1().min_w_0().child(r))
+        .children(project)
+        .when_some(keys, |d, k| d.child(switch(ElementId::Name(format!("sched-pow-{id}").into()), on, format!("{name}: {}", if on { "on, switch off" } else { "off, switch on" }), &k.switch, window, w::act(move |_, cx| { store::upd(cx, |s, cx| s.turn(&turn, cx)); }))))
+        .child(m.button(window, cx));
+    m.on(line, window, cx).into_any_element()
+}
+
+/// In the list's place: why there is none.
+fn state(s: &Sched) -> Option<AnyElement> {
+    let whole = |e: AnyElement| Some(div().flex().flex_col().flex_1().min_h_0().w_full().max_w(T::PAGE_COL).mx_auto().p(T::S_4).child(e).into_any_element());
+    let Some(rows) = &s.rows else {
+        if let Some(e) = &s.err { return whole(w::not_loaded("sched-failed", "the schedules", e, Some(w::act(|_, cx| { store::upd(cx, |s, cx| s.load(cx)); }))).name("schedules").icon(Ico::Clock).into_any_element()); }
+        return whole(div().id("sched-loading").flex().flex_1().items_center().justify_center().when(s.slow, |d| d.role(Role::Status).aria_label("Loading schedules").child(w::spinner(T::SPIN))).into_any_element());
+    };
+    if !rows.is_empty() { return None; }
+    whole(w::empty_state(if s.shows_all() { "No scheduled tasks" } else { "No scheduled tasks for this project" }).icon(Ico::Clock)
+        .body("Run an agent, a background chat, a command or a service at a time you set, or when an address is called.")
+        .action(w::small_button("sched-add-first", "Add schedule", Some(IconName::Plus), w::Kind::Primary).on_click(|_, window, cx| store::open(None, window, cx))).into_any_element())
+}
+
+/// The thumb of a list that is longer than its room.
+fn thumb(list: &ListState) -> impl IntoElement {
+    let l = list.clone();
+    canvas(move |b, window, cx| {
+        let (len, more, at, me) = (b.size.height, l.max_offset_for_scrollbar().y, -l.scroll_px_offset_for_scrollbar().y, window.current_view());
+        let to = l.clone();
+        let mut bar = w::scrollbar("sched-list-y", true, len.into(), (len + more).into(), at.into(), px(0.), window, cx, move |y, _, cx| { to.set_offset_from_scrollbar(point(px(0.), -px(y))); cx.notify(me); })?;
+        bar.prepaint_as_root(b.origin, b.size.into(), window, cx);
+        Some(bar)
+    }, |_, bar, window, cx| if let Some(mut bar) = bar { bar.paint(window, cx) }).absolute().inset_0()
+}
+
+impl Render for List {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crundi_core::driver::rendered("schedule");
+        let s = self.store.read(cx);
+        let root = div().relative().flex().flex_col().size_full().min_h_0().text_color(T::t1());
+        if let Some(e) = state(s) { return root.child(e); }
+        let (n, store, scroll, now) = (s.list.item_count(), self.store.clone(), s.list.clone(), now());
+        let services = Rc::new(json!(s.services.as_deref()));
+        // (It is there, and only not refreshed.)
+        let failed = s.err.as_ref().map(|e| {
+            let e = if let w::LoadError::Missing = e { &w::LoadError::Said("Not found".into()) } else { e };
+            w::not_loaded("sched-failed", "the schedules", e, Some(w::act(|_, cx| { store::upd(cx, |s, cx| s.load(cx)); }))).again(true)
         });
+        root.children(failed.map(|e| div().flex_none().w_full().px(T::S_4).pt(T::S_3).child(div().w_full().max_w(T::PAGE_COL).mx_auto().child(e))))
+            .child(div().relative().flex().flex_col().flex_1().w_full().min_h_0()
+                .child(list(scroll.clone(), move |i, window, cx| store.update(cx, |s, cx| {
+                    let Some(x) = s.rows.as_ref().and_then(|r| r.get(i)).cloned() else { return div().into_any_element() };
+                    div().w_full().px(T::S_4).when(i == 0, |d| d.pt(T::S_4)).when(i + 1 == n, |d| d.pb(T::S_4)).flex().justify_center().child(row(s, &x, now, &services, window, cx)).into_any_element()
+                })).size_full())
+                .child(thumb(&scroll)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{does_line, ran, when_line};
+    use serde_json::{json, Value};
+
+    #[test]
+    fn a_rows_words() {
+        let x = json!({ "when": { "mode": "recurring", "time": "07:30", "days": [1, 6] }, "conditions": [{ "type": "usage", "metric": "5h", "op": "below", "value": 60 }, { "type": "kanban", "taskId": "t", "status": "in_progress" }, { "type": "moon" }],
+            "action": { "kind": "chat", "model": "sonnet", "prompt": "\n  Read the wind\nand more" } });
+        assert_eq!(when_line(&x, 0), "Mon, Sat at 07:30, if 5h usage below 60% and a card is in progress");
+        assert_eq!(does_line(&x, &json!([])), "Background chat · sonnet · Read the wind");
+        assert_eq!(does_line(&json!({ "action": { "kind": "command", "command": "npm test", "prompt": "left over" } }), &json!([])), "Runs npm test");
+        // One this client does not know says nothing, and stands.
+        assert_eq!((does_line(&json!({ "action": { "kind": "moon" } }), &json!([])), when_line(&json!({}), 0)), (String::new(), "No time set".into()));
     }
 
-    pub(super) fn act(&mut self, a: &str, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        match a {
-            "add" => self.open(None, cx),
-            "edit" => self.open(Some(id.to_string()), cx),
-            "filter" => { self.all = !self.all; self.load(cx); cx.notify(); }
-            "delete" => {
-                let Some(name) = self.schedules.iter().find(|x| ss(x, "id") == id).map(|x| ss(x, "name")) else { return };
-                let id = id.to_string();
-                let me = cx.entity().downgrade();
-                w::ask_confirm(window, cx, w::Ask { title: format!("Delete schedule \"{name}\"?").into(), ok: "Delete".into(), danger: true, ..Default::default() }, move |ok, _, cx| {
-                    if !ok { return; }
-                    // (Deferred: the answer may come from inside this screen's own update.)
-                    let (id, me) = (id.clone(), me.clone());
-                    cx.defer(move |cx| { let _ = me.update(cx, |s, cx| s.post(json!({ "action": "delete", "id": id }), cx, |_, _, _, _| {})); });
-                });
-            }
-            "enable" => {
-                let Some(on) = self.schedules.iter().find(|x| ss(x, "id") == id).map(|x| truthy(&x["enabled"])) else { return };
-                self.post(json!({ "action": "enable", "id": id, "enabled": !on }), cx, |_, _, _, _| {});
-            }
-            _ => {}
-        }
-    }
-
-    pub(super) fn render_list(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let has_project = !crundi_shell::project(cx).is_empty();
-        let filter = !self.all;
-        let tb = w::toolbar().px(T::SP_12).py(T::SP_10).gap(T::SP_8)
-            .child(w::primary("sched-add", "+ Add schedule").on_click(cx.listener(|s, _, window, cx| s.act("add", "", window, cx))))
-            .child(div().flex_1())
-            .when(has_project, |d| d.child(w::toggled("sched-filter", if filter { "This project" } else { "All projects" }, filter)
-                .on_click(cx.listener(|s, _, window, cx| s.act("filter", "", window, cx)))));
-        // The project on each row when the filter is off (the web's !scheduleFilter).
-        let show_proj = !filter;
-        let body = if self.schedules.is_empty() {
-            w::empty_icon(IconName::Clock, if filter && has_project { "No scheduled tasks for this project" } else { "No scheduled tasks" }).into_any_element()
-        } else {
-            // A virtualised list (only the schedules on screen are drawn): the
-            // list's padding (sp-12 across, sp-10 down) and its gap (sp-8) per row.
-            if self.list.item_count() != self.schedules.len() { self.list.reset(self.schedules.len()); }
-            let n = self.schedules.len();
-            list(self.list.clone(), cx.processor(move |s: &mut Sched, i: usize, _, cx| {
-                let Some(x) = s.schedules.get(i).cloned() else { return div().into_any_element() };
-                div().w_full().px(T::SP_12).pt(if i == 0 { T::SP_10 } else { T::SP_8 }).when(i + 1 == n, |d| d.pb(T::SP_10))
-                    .child(s.item(i, &x, show_proj, cx)).into_any_element()
-            })).flex_1().min_h_0().into_any_element()
-        };
-        div().flex().flex_col().size_full().child(tb).child(body).into_any_element()
-    }
-
-    /// One schedule (.sched-item): the switch, the body (a click edits), Edit and Delete.
-    pub(super) fn item(&self, i: usize, x: &Value, show_proj: bool, cx: &mut Context<Self>) -> AnyElement {
-        let id = ss(x, "id");
-        let on = truthy(&x["enabled"]);
-        let summary = rules::action_summary(&x["action"], &self.services);
-        let when = rules::when_summary(rules::effective_when(x).as_ref());
-        let conds: Vec<String> = x["conditions"].as_array().map(|a| a.iter().filter(|c| ss(c, "type") != "time").map(rules::cond_summary).collect()).unwrap_or_default();
-        let last = last_run(&ss(x, "lastRun"));
-        let me = cx.entity().downgrade();
-        let (id1, id2, id3, id4) = (id.clone(), id.clone(), id.clone(), id.clone());
-        let power = w::tip(div().id(("sched-pow-tip", i)).pt(T::SP_2).flex_none()
-            .child(w::switch(("sched-pow", i), on, move |_, window, cx| { let id = id1.clone(); let _ = me.update(cx, |s, cx| s.act("enable", &id, window, cx)); })),
-            if on { "Enabled — click to disable" } else { "Disabled — click to enable" });
-        let mut chips = div().flex().flex_wrap().min_w_0().gap(T::SP_4).pt(T::SP_6).child(w::tag(when, "").max_w_full().truncate());
-        for c in conds { chips = chips.child(w::tag(c, "").max_w_full().truncate()); }
-        let body = div().id(("sched-body", i)).flex().flex_col().flex_1().min_w_0().gap(T::SP_2).cursor_pointer()
-            .on_click(cx.listener(move |s, _, window, cx| s.act("edit", &id2, window, cx)))
-            .child(div().flex().items_center().gap(T::SP_6).min_w_0()
-                .child(div().min_w_0().text_size(T::TEXT_14).font_weight(T::W_SEMIBOLD).text_color(T::text()).child(ss(x, "name")))
-                .when(show_proj, |d| d.child(w::badge(ss(x, "project")))))
-            .when(!summary.is_empty(), |d| d.child(div().min_w_0().text_size(T::TEXT_13).text_color(T::text_secondary()).child(summary)))
-            .child(chips)
-            .when(!last.is_empty(), |d| d.child(div().pt(T::SP_4).text_size(T::TEXT_10).text_color(T::text_muted()).child(last)));
-        // The row (.sched-item): the shared card.
-        w::card().flex_row().items_start().gap(T::SP_10).px(T::SP_12).py(T::SP_10)
-            .when(!on, |d| d.opacity(T::SCHED_O_OFF))
-            .child(power)
-            .child(body)
-            .child(div().flex().flex_none().gap(T::SP_2)
-                .child(w::icon_button(("sched-edit", i), IconName::Pencil, "Edit").on_click(cx.listener(move |s, _, window, cx| s.act("edit", &id3, window, cx))))
-                .child(w::icon_button(("sched-del", i), IconName::Trash, "Delete").on_click(cx.listener(move |s, _, window, cx| s.act("delete", &id4, window, cx)))))
-            .into_any_element()
+    #[test]
+    fn when_it_ran() {
+        use chrono::{Duration, Local, TimeZone as _};
+        let noon = Local.with_ymd_and_hms(2026, 12, 24, 12, 0, 0).unwrap();
+        let at = |t: chrono::DateTime<Local>| ran(&json!(t.to_rfc3339()), noon.timestamp_millis()).plain().to_string();
+        assert_eq!(at(noon - Duration::minutes(295)), "Ran 07:05");
+        assert_eq!(at(noon - Duration::days(1)), "Ran yesterday");
+        assert_eq!(at(noon - Duration::days(4)), "Ran 20 Dec");
+        assert!(ran(&Value::Null, 0).is_empty() && ran(&json!(""), 0).is_empty());
     }
 }
