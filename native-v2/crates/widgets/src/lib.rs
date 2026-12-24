@@ -37,7 +37,7 @@ pub mod icon_count; pub use icon_count::{icon_count, icon_count_open, icon_count
 pub mod split_button; pub use split_button::{split, split_button, Split};
 pub mod pill; pub use pill::{count, plan_pill, pill, pill_box, select_pill, status_dot};
 pub mod seg;
-pub mod menu; pub use menu::{still_menu, sub_rows, Anchor, MenuOpts, MenuPic, MenuRow, Placement, RowKind};
+pub mod menu; pub use menu::{menu_card, still_menu, sub_rows, Anchor, MenuOpts, MenuPic, MenuRow, Placement, RowKind};
 pub use gpui_component::input::{Input, InputEvent, InputState};
 // One file per control (AREAS.md "A new control"), each once.
 pub mod modal; pub use modal::{modal, modal_asks, modal_layer, modal_leave, modal_open, modal_pinned, modal_pinned_edge, modal_top, ModalLayer};

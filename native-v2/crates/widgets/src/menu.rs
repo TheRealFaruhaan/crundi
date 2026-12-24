@@ -337,7 +337,7 @@ pub(crate) fn key(m: &mut Open, key: &str, ch: Option<&str>, now: Instant) -> Ke
 /// The card (drawn by the ask layer, over the window; a press outside closes
 /// it and goes on to what it pressed: the web's capturing pointerdown).
 pub(crate) fn draw(m: &Open, vp: Size<Pixels>, on_out: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static) -> AnyElement {
-    let rows = body(&m.rows, m.ticks(), m.hi, m.ring, true);
+    let rows = body(&m.rows, m.ticks(), m.hi, m.ring, true, None);
     let max_h = if m.opts.select { T::MENU_MAX_H.min(vp.height - T::S_4) } else { vp.height - T::S_4 };
     let min_w = match (m.opts.select, m.place) {
         (true, Placement::Below(b)) => px(160.).max(b.size.width),
@@ -361,7 +361,10 @@ pub(crate) fn draw(m: &Open, vp: Size<Pixels>, on_out: impl Fn(&MouseDownEvent, 
 
 /// The card's rows: titles, lines, groups, notes and items, a hairline
 /// before each row that asks for one (not the first).
-fn body(list: &[MenuRow], ticks: bool, hi: Option<usize>, ring: bool, live: bool) -> Vec<AnyElement> {
+/// Who hears a pick: the ask layer's open menu (None), or an in-place card's own (`menu_card`).
+type Pick = Option<Rc<dyn Fn(&str, &mut Window, &mut App)>>;
+
+fn body(list: &[MenuRow], ticks: bool, hi: Option<usize>, ring: bool, live: bool, pick: Pick) -> Vec<AnyElement> {
     let mut rows: Vec<AnyElement> = vec![];
     for (i, r) in list.iter().enumerate() {
         if r.sep && i > 0 { rows.push(div().flex_none().h(px(1.)).my(T::S_1).bg(T::line()).into_any_element()); }
@@ -370,7 +373,7 @@ fn body(list: &[MenuRow], ticks: bool, hi: Option<usize>, ring: bool, live: bool
             RowKind::Desc => div().px(T::S_2).pb(T::S_2).text_size(T::TX_META).line_height(relative(1.5)).text_color(T::t2()).child(r.label.clone()).into_any_element(),
             RowKind::Note => div().pt(px(6.)).px(T::S_2).pb(T::S_1).text_size(T::TX_META).line_height(relative(1.5)).text_color(T::t2()).child(r.label.clone()).into_any_element(),
             RowKind::Group => div().pt(px(6.)).px(T::S_2).pb(T::S_05).text_size(T::TX_META).font_weight(T::W_500).text_color(T::t3()).child(r.label.clone()).into_any_element(),
-            RowKind::Item => item(i, r, ticks, hi == Some(i), ring, live).into_any_element(),
+            RowKind::Item => item(i, r, ticks, hi == Some(i), ring, live, pick.clone()).into_any_element(),
         });
     }
     rows
@@ -383,10 +386,20 @@ pub fn still_menu(id: impl Into<ElementId>, rows: &[MenuRow], hi: Option<usize>,
     let ticks = rows.iter().any(|r| r.on);
     div().id(id).flex_none().w(T::MENU_W).flex().flex_col().p(px(6.))
         .bg(T::bg2()).border_1().border_color(T::line_2()).rounded(T::R_CARD).shadow(T::shadow_float())
-        .children(body(rows, ticks, hi, ring, false))
+        .children(body(rows, ticks, hi, ring, false, None))
 }
 
-fn item(i: usize, r: &MenuRow, ticks: bool, hi: bool, ring: bool, live: bool) -> Stateful<Div> {
+/// The menu's card in place and live, for a layer the ask layer's menus would open under (Cru's, over every
+/// dialog): the same card and rows; hover lights a row, a press tells `pick` its id (a switch row keeps the card,
+/// the caller decides). No keys of its own: the caller closes it on Esc or a press outside.
+pub fn menu_card(id: impl Into<ElementId>, rows: &[MenuRow], pick: impl Fn(&str, &mut Window, &mut App) + 'static) -> Stateful<Div> {
+    let ticks = rows.iter().any(|r| r.on && r.switch.is_none());
+    div().id(id).flex_none().w(T::MENU_W).flex().flex_col().p(px(6.))
+        .bg(T::bg2()).border_1().border_color(T::line_2()).rounded(T::R_CARD).shadow(T::shadow_float())
+        .children(body(rows, ticks, None, false, true, Some(Rc::new(pick))))
+}
+
+fn item(i: usize, r: &MenuRow, ticks: bool, hi: bool, ring: bool, live: bool, pick: Pick) -> Stateful<Div> {
     let off = r.off;
     let fg = if off { T::t3() } else if r.danger || r.armed { T::bad() } else { T::t1() };
     let icon_fg = if off { T::t3() } else if r.danger || r.armed { T::bad() } else { T::t3() };
@@ -422,10 +435,10 @@ fn item(i: usize, r: &MenuRow, ticks: bool, hi: bool, ring: bool, live: bool) ->
         .when(!r.key.is_empty(), |d| d.child(div().flex_none().ml_auto().mt(px(1.)).child(crate::kbd(r.key.clone()))))
         .when_some(r.dot, |d, tone| d.child(div().flex_none().ml_auto().h(px(19.5)).flex().items_center().child(crate::status_dot(tone, false))))
         .when_some(r.switch, |d, on| d.child(div().flex_none().ml_auto().child(crate::switch_face(on, false).when(off, |s| s.opacity(T::O_OFF)))))
-        .when(live, |d| d.on_hover(move |over, _, cx| if *over { crate::ask::menu_hover(i, cx); }))
+        .when(live && pick.is_none(), |d| d.on_hover(move |over, _, cx| if *over { crate::ask::menu_hover(i, cx); }))
         // A plain closure: menu_pick updates the layer, so a listener on it
         // would lease it twice (F227).
-        .when(live && !off, |d| d.on_click(move |_, w, cx| { crate::ask::menu_pick(&id, w, cx); }))
+        .when(live && !off, |d| d.on_click(move |_, w, cx| match &pick { Some(p) => p(&id, w, cx), None => { crate::ask::menu_pick(&id, w, cx); } }))
 }
 
 /// A button or field that opens a menu under itself: it keeps its bounds

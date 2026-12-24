@@ -71,6 +71,21 @@ pub fn changed(c: &Composer, text: &str, cx: &mut App) {
     write_soon(cx);
 }
 
+/// A box that is not a chat's (Cru's typing box, key `cru`; redesign-8-3.md C12): its text kept under its own key,
+/// with no project copy, written with the chats' drafts so it outlives a close and a restart.
+pub fn keep(cx: &mut App, key: &str, text: &str) {
+    if crundi_shell::api(cx).is_none() { return; }
+    let key = key.to_string();
+    with(cx, |s| { s.d.save(&key, "", text, now_ms()); s.dirty = true; });
+    write_soon(cx);
+}
+
+/// What `keep` kept under `key` (None: nothing, or older than the drafts' 30 days).
+pub fn kept(cx: &mut App, key: &str) -> Option<String> {
+    if crundi_shell::api(cx).is_none() { return None; }
+    with(cx, |s| s.d.own(key).map(str::to_string)).filter(|t| !t.is_empty())
+}
+
 /// A chat's held lines (2.9), kept with the drafts so they outlive the app.
 pub fn set_held(cx: &mut App, chat: &str, text: &str) {
     if crundi_shell::api(cx).is_none() { return; }
