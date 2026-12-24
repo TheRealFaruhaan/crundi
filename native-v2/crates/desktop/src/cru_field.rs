@@ -34,7 +34,13 @@ const FADE: Duration = Duration::from_millis(260);
 thread_local! {
     /// The field's loop is running (a frame is asked for): the microphone's level, heard while it is not, wakes it.
     static RUNNING: StdCell<bool> = const { StdCell::new(false) };
+    /// Held still at a level and a turn (the picture pairs: the web's FIELD, its test page's frozen frame).
+    static FROZEN: StdCell<Option<(f32, f32)>> = const { StdCell::new(None) };
 }
+/// The field held at (level, spin) for a picture, or let go (None): the test driver's.
+pub fn freeze(at: Option<(f32, f32)>) { FROZEN.with(|f| f.set(at)); }
+/// Where the field is held, if it is.
+pub fn frozen() -> Option<(f32, f32)> { FROZEN.with(|f| f.get()) }
 /// A frame is asked for now.
 pub fn running() -> bool { RUNNING.with(|r| r.get()) }
 
@@ -155,6 +161,8 @@ pub struct FieldIn {
     pub mic: bool,
     pub cells: Vec<Cell>,
     pub rings: Option<Rings>,
+    /// Held still at (level, spin): drawn so, and no frame asked for.
+    pub frozen: Option<(f32, f32)>,
 }
 
 /// The field's leaf: the canvas and the disc; its own frame loop under the gate.
@@ -178,6 +186,11 @@ impl FieldView {
     fn still(cx: &App) -> bool { cx.reduce_motion() }
 
     /// The two colours now (a cross-fade under way included).
+    /// What it draws: its state, or where it is held.
+    pub fn shown(&self) -> FieldState {
+        match self.inp.frozen { Some((lvl, spin)) => FieldState { lvl, spin, t: 0., ..Default::default() }, None => self.st.clone() }
+    }
+
     pub fn colors_now(&self) -> (Hsla, Hsla) {
         let to = colors(&self.inp.st);
         let Some(at) = self.fade_at else { return to };
@@ -199,7 +212,8 @@ impl FieldView {
     /// What it shows changed: drawn once, and on while the gate says so.
     pub fn set(&mut self, inp: FieldIn, cx: &mut Context<Self>) {
         if inp == self.inp { self.wake(cx); return; }
-        if inp.st != self.inp.st && !Self::still(cx) { self.from = self.colors_now(); self.fade_at = Some(Instant::now()); }
+        if inp.frozen.is_some() { self.fade_at = None; }
+        if inp.st != self.inp.st && !Self::still(cx) && inp.frozen.is_none() { self.from = self.colors_now(); self.fade_at = Some(Instant::now()); }
         if inp.st != self.inp.st && Self::still(cx) { self.fade_at = None; }
         self.inp = inp;
         cx.notify();
@@ -208,7 +222,7 @@ impl FieldView {
 
     /// Asks for the next frame if the gate is open and none is asked for (his voice came, a change).
     pub fn wake(&mut self, cx: &mut Context<Self>) {
-        if self.due || !moving(&self.gate(cx)) { return; }
+        if self.due || self.inp.frozen.is_some() || !moving(&self.gate(cx)) { return; }
         self.ask(cx);
     }
 
@@ -233,7 +247,7 @@ impl FieldView {
         let changed = st != self.st;
         self.st = st;
         if changed { cx.notify(); }
-        if moving(&self.gate(cx)) { self.last = Some(now); self.ask(cx); } else { self.last = None; RUNNING.with(|r| r.set(false)); }
+        if self.inp.frozen.is_none() && moving(&self.gate(cx)) { self.last = Some(now); self.ask(cx); } else { self.last = None; RUNNING.with(|r| r.set(false)); }
     }
 }
 
@@ -367,7 +381,7 @@ impl Render for FieldView {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered("cru-field");
         self.frames += 1;
-        let (inp, st, cols) = (self.inp.clone(), self.st.clone(), self.colors_now());
+        let (inp, st, cols) = (self.inp.clone(), self.shown(), self.colors_now());
         let rings = self.inp.rings.clone();
         div().id("cru-field").relative().size_full().overflow_hidden()
             .child(canvas(|_, _, _| {}, move |b, _, window, cx| paint(b, &inp, &st, cols, window, cx)).absolute().inset_0())

@@ -67,6 +67,7 @@ pub(crate) struct Copy {
     pub running: Option<(String, Vec<Value>)>,
     pub open_w: Vec<String>,
     pub open_step: Vec<String>,
+    pub open_d: Vec<String>,
 }
 
 impl Copy {
@@ -86,7 +87,7 @@ impl Copy {
             turns, pending_len: c.pending.len(),
             queued: cru::queued(c), hearing: cru::hearing(c), can_cancel: cru::can_cancel(c), cancellable: !c.no_cancel,
             screen, target, full: false, folded, detail_open: c.detail_open, hold: c.hold,
-            running: cru::running_steps(c), open_w: { let mut v: Vec<String> = c.open_w.iter().cloned().collect(); v.sort(); v }, open_step: { let mut v: Vec<String> = c.open_step.iter().cloned().collect(); v.sort(); v },
+            running: cru::running_steps(c), open_w: { let mut v: Vec<String> = c.open_w.iter().cloned().collect(); v.sort(); v }, open_step: { let mut v: Vec<String> = c.open_step.iter().cloned().collect(); v.sort(); v }, open_d: { let mut v: Vec<String> = c.open_d.iter().cloned().collect(); v.sort(); v },
             ..Default::default()
         });
         c.full = cru_screen::full();
@@ -213,7 +214,7 @@ impl CruScreen {
             FieldIn {
                 st: cru::tone(&c.phase, un).into(), phase: if un { "ended".into() } else { c.phase.clone() },
                 field: !chat && c.screen.is_none(), chat, mic: !c.keyboard,
-                cells: c.cells.clone(), rings: Some(self.rings.clone()),
+                cells: c.cells.clone(), rings: Some(self.rings.clone()), frozen: cru_field::frozen(),
             }
         };
         let tap_only = c.keyboard || c.kid.is_some();
@@ -433,9 +434,16 @@ impl CruScreen {
                 let say = (!t2.is_empty()).then(|| w::row_icon_button(("cru-say", n), IconName::Speech, if on { "Cru is saying this: tap to stop" } else { "Say it aloud" })
                     .when(on, |b| b.text_color(T::cru_speak()))
                     .on_click(move |_, _, _| if cru::with(|c| c.phase == "speak" && c.saying.trim() == t2.trim()) { cru::mic(); } else if cru::with(|c| c.phase == "listen" && c.interim.is_empty()) { cru::say(&t2, false); }));
+                // What she showed, folded under her words as a Details row (detailRow), opened by turn; alone, open.
+                let dk = format!("d{key}");
+                let d_open = text.is_empty() || self.copy.open_d.iter().any(|k| *k == dk);
+                let dk2 = dk.clone();
+                let d_row = (!show.is_empty() && !text.is_empty()).then(|| fold_head(("cru-dt-c", n), "Details", detail_count(&show), d_open, false).mt(T::S_05).ml(-T::S_1)
+                    .on_click(move |_, _, _| cru::toggle_detail(&dk2)));
                 list = list.child(div().id(("cru-reply", n)).w_full().text_size(px(15.)).line_height(relative(1.5)).text_color(T::t1())
                     .when(!text.is_empty(), |d| d.child(text.clone()))
-                    .when(!show.is_empty(), |d| d.child(div().mt(px(6.)).text_size(T::TX).text_color(T::t2()).child(show)))
+                    .children(d_row)
+                    .when(!show.is_empty() && d_open, |d| d.child(div().id(("cru-d", n)).mt(px(6.)).text_size(T::TX).text_color(T::t1()).child(detail_md(("cru-d-md", n), show.clone()))))
                     .child(div().flex().items_center().gap(T::S_2).min_h(T::H_PILL).mt(T::S_05).child(time(when.clone()).mt_0()).child(div().flex_1()).children(say)));
             }
             // What the reply showed, under its words (.crv-mm): Cru's cards drawn with the live screen's blocks; the
@@ -499,12 +507,13 @@ impl CruScreen {
             .child(div().id("cru-heard").flex().items_center().justify_center().gap(px(6.)).min_h(px(19.5)).text_size(T::TX).text_color(T::t3()).child(c.words.clone())
                 .when(c.can_cancel, |d| d.child(w::row_icon_button("cru-cx", IconName::X, "Cancel what I said").on_click(|_, _, _| cru::cancel_words()))))
             .when(!qd.is_empty(), |d| d.child(div().id("cru-q").mt(T::S_1).text_size(T::TX_META).text_color(T::t2()).child(format!("Queued, answered next: “{qd}”"))))
-            .when(!reply.is_empty(), |d| d.child(div().id("cru-reply").mt(px(6.)).text_size(T::CRV_REPLY).line_height(relative(1.5)).text_color(T::t1()).line_clamp(T::CRV_REPLY_LINES).text_ellipsis().child(reply)))
+            // (The column scrolls past its height; what is in it keeps its own height, never squeezed.)
+            .when(!reply.is_empty(), |d| d.child(div().id("cru-reply").flex_none().mt(px(6.)).text_size(T::CRV_REPLY).line_height(relative(1.5)).text_color(T::t1()).line_clamp(T::CRV_REPLY_LINES).text_ellipsis().child(reply)))
             .when(over, |d| d.child(div().mt(T::S_1).child(w::small_button("cru-overb", "Chat view", Some(IconName::MessageSquare), w::Kind::Ghost).on_click(|_, _, _| cru::menu_pick("chat-view")))))
-            .when(!detail.is_empty(), |d| d.child(div().id("cru-detail").mt(T::S_2).flex().flex_col().items_center().w_full()
-                .when(folded, |d| d.child(w::disclosure("cru-dt", "Details", c.detail_open).w_auto().on_click(|_, _, _| cru::detail_toggle())))
+            .when(!detail.is_empty(), |d| d.child(div().id("cru-detail").flex_none().mt(T::S_2).flex().flex_col().items_center().w_full()
+                .when(folded, |d| d.child(fold_head("cru-dt", "Details", detail_count(&detail), c.detail_open, false).w_auto().on_click(|_, _, _| cru::detail_toggle())))
                 .when(open, |d| d.child(div().id("cru-detail-b").w_full().mt(T::S_1).max_h(px(240.)).overflow_y_scroll().px(T::S_3).py(px(10.)).rounded(T::R_CARD).bg(T::bg2()).border_1().border_color(T::line())
-                    .text_left().text_size(T::TX).line_height(relative(1.5)).text_color(T::t1()).child(detail)))))
+                    .text_left().text_size(T::TX).line_height(relative(1.5)).text_color(T::t1()).child(detail_md("cru-detail-md", detail.clone()))))))
             .when(c.question && phase != "think", |d| d.child(yes_no(c.keyboard)))
             .when(!note.is_empty() && !c.resend, |d| d.child(div().id("cru-note").mt(T::S_2).text_size(px(12.5)).text_color(T::t2()).child(note)))
             .when(c.resend, |d| d.child(div().mt(T::S_2).child(resend_row("cru-resend"))))
@@ -540,6 +549,28 @@ pub fn step_value(s: &Value) -> String {
 
 fn plural(n: usize, one: &str) -> String { format!("{n} {one}{}", if n == 1 { "" } else { "s" }) }
 
+/// How long a written detail is (detailCount): in items when it is a list of two or more, else in lines.
+pub(crate) fn detail_count(t: &str) -> String {
+    let lines: Vec<&str> = t.lines().filter(|l| !l.trim().is_empty()).collect();
+    let item = |l: &&&str| { let l = l.trim_start(); l.starts_with("- ") || l.starts_with("* ") || l.starts_with("\u{2022} ") || { let d = l.chars().take_while(|c| c.is_ascii_digit()).count(); d > 0 && (l[d..].starts_with(". ") || l[d..].starts_with(") ")) } };
+    let items = lines.iter().filter(item).count();
+    if items >= 2 { plural(items, "item") } else { plural(lines.len().max(1), "line") }
+}
+
+/// The folded row of Workings and of a written detail (.crv-wk__h): the chevron (or the spinner while it runs), the
+/// words, how many in mono, then what `rest` adds.
+fn fold_head(id: impl Into<ElementId>, words: &'static str, count: String, open: bool, running: bool) -> Stateful<Div> {
+    div().id(id).flex().items_center().gap(px(6.)).w_full().h(T::H_SM).px(T::S_1).rounded(T::R_CTL).cursor_pointer().hover(|d| d.bg(T::bg3()))
+        .text_size(T::TX_META).font_weight(T::W_500).text_color(T::t2())
+        .child(if running { w::spinner(px(11.)).into_any_element() } else { div().text_color(T::t3()).child(w::icon(if open { IconName::ChevronDown } else { IconName::ChevronRight }, px(13.))).into_any_element() })
+        .child(words).child(div().flex_none().font_family(T::MONO).text_size(T::TX_META).font_weight(T::W_400).text_color(T::t3()).child(count))
+}
+
+/// A written detail as markdown, its links opened in the browser.
+fn detail_md(id: impl Into<ElementId>, t: String) -> AnyElement {
+    w::markdown(id, t, |u, _, _| { let _ = crundi_shell::session::open_url(u); }).into_any_element()
+}
+
 /// One turn's Workings row (workingsHtml): the spinner while it runs (with the step under way), else the chevron; "N
 /// steps"; the time. Opened, a row per step (its icon, words, how long or failed, a spinner while running), and a
 /// step's result under it when that is opened. None without steps.
@@ -550,10 +581,7 @@ fn workings_row(n: usize, key: &str, steps: &[Value], at: Option<f64>, running: 
     let now = running.then(|| list.iter().rev().find(|s| s["running"] == serde_json::json!(true)).map(|s| s["what"].as_str().unwrap_or("").to_string())).flatten();
     let k1 = key.to_string();
     let mono = |t: String| div().flex_none().font_family(T::MONO).text_size(T::TX_META).text_color(T::t3()).child(t);
-    let head = div().id(("cru-wk", n)).flex().items_center().gap(px(6.)).w_full().h(T::H_SM).px(T::S_1).rounded(T::R_CTL).cursor_pointer().hover(|d| d.bg(T::bg3()))
-        .text_size(T::TX_META).font_weight(T::W_500).text_color(T::t2())
-        .child(if running { w::spinner(px(11.)).into_any_element() } else { div().text_color(T::t3()).child(w::icon(if open { IconName::ChevronDown } else { IconName::ChevronRight }, px(13.))).into_any_element() })
-        .child("Workings").child(mono(plural(list.len(), "step")))
+    let head = fold_head(("cru-wk", n), "Workings", plural(list.len(), "step"), open, running)
         .child(match now { Some(t) => div().flex_1().min_w_0().truncate().font_weight(T::W_400).text_color(T::t2()).child(t), None => div().flex_1() })
         .children(at.map(|a| mono(cru::when(a))))
         .on_click(move |_, _, _| cru::toggle_workings(&k1));
@@ -702,18 +730,30 @@ impl CruScreen {
                 }));
             let voice = w::icon_button("cru-voice", IconName::Mic, "Back to voice")
                 .on_click(cx.listener(|this, _, window, cx| { cru::set_keyboard(false); window.focus(&this.focus, cx); }));
-            let boxed = self.input.as_ref().map(|i| { let fh = i.read(cx).focus_handle(cx); w::text_box(&fh, w::message_box(i, 1.).on_paste(paste_files), window, cx) });
+            // (As the chat's composer: the box below is the field's frame and ring; the text area has neither, and
+            // its own padding is taken back so the words stand where the box's padding puts them.)
+            let focused = self.input.as_ref().is_some_and(|i| i.read(cx).focus_handle(cx).is_focused(window));
+            let boxed = self.input.as_ref().map(|i| {
+                let fh = i.read(cx).focus_handle(cx);
+                let mbox = w::message_box(i, 1.).appearance(false).bg(gpui::transparent_black()).border_0().rounded_none().p_0().on_paste(paste_files);
+                let (fx, fy) = (gpui_component::Size::Medium.input_px(), gpui_component::Size::Medium.input_py());
+                div().flex_1().min_w_0().mx(-fx).my(-fy).child(w::text_box(&fh, mbox, window, cx))
+            });
             div().id("cru-bar").flex().flex_none().w_full().items_center().gap(T::S_2).pt(T::S_2).px(T::S_3).pb(T::S_4)
                 .child(w::layer(div().flex().flex_none().items_center().gap(T::S_1).child(voice).child(att_btn)))
-                .child(div().flex().flex_1().min_w_0().items_end().gap(T::S_1).min_h(T::H_FIELD).py(px(5.)).pl(T::S_3).pr(px(6.))
+                .child(div().id("cru-typebox").relative().flex().flex_1().min_w_0().items_end().gap(T::S_1).min_h(T::H_FIELD).py(px(5.)).pl(T::S_3).pr(px(6.))
                     .rounded(T::R_CTL).bg(T::bg2()).border_1().border_color(T::line_2())
-                    .child(div().flex_1().min_w_0().children(boxed)).child(w::layer(send)))
+                    .child(div().flex().flex_1().min_w_0().children(boxed)).child(w::layer(send))
+                    .when(focused, |d| d.child(w::looks::ring_box(T::R_CTL))))
                 .into_any_element()
         } else {
             let kb_btn = w::icon_button("cru-kb", IconName::Keyboard, "Type to Cru")
                 .on_click(cx.listener(|this, _, window, cx| { cru::set_keyboard(true); this.focus_box(window, cx); }));
             let asleep = phase == "ended" || un;
-            let chat_b = w::icon_toggle("cru-chatb", IconName::MessageSquare, "Chat view", chat_view && !full).on_click(|_, _, _| cru::menu_pick("chat-view"));
+            // (.crv-ib.is-on: t1 on bg3; on, it reads as the way back.)
+            let chat_on = chat_view && !full;
+            let chat_b = w::icon_toggle("cru-chatb", IconName::MessageSquare, if chat_on { "Back to the voice view" } else { "Chat view" }, chat_on)
+                .when(chat_on, |b| b.bg(T::bg3())).on_click(|_, _, _| cru::menu_pick("chat-view"));
             let sleep_b = w::icon_button("cru-sleep", IconName::MicOff, if asleep { "The mic is asleep: tap the mic or say Hey Cru" } else { "Stop listening: the mic sleeps until Hey Cru or a tap on the mic" })
                 .when(asleep, |b| b.opacity(T::O_OFF)).on_click(|_, _, _| cru::stop_listening());
             div().id("cru-bar").flex().flex_none().w_full().items_center().gap(T::S_2).pt(T::S_2).px(T::S_3).pb(T::S_4)
@@ -761,6 +801,7 @@ impl CruScreen {
             "micAt": (!keyboard).then(|| serde_json::json!({ "x": f32::from(left + pw / 2.), "y": f32::from(top + ph - T::S_4 - T::CRV_MIC / 2.) })),
             "typed": self.input.as_ref().map(|i| i.read(cx).value().to_string()).unwrap_or_default(),
             "workings": if chat_view { c.turns.iter().filter(|t| t.mine && (!t.workings.is_empty() || c.running.as_ref().is_some_and(|(k, s)| *k == t.key && s.iter().any(|x| x.is_object())))).count() } else { 0 },
+            "workingsKeys": if chat_view { c.turns.iter().filter(|t| t.mine && !t.workings.is_empty()).map(|t| t.key.clone()).collect::<Vec<_>>() } else { vec![] },
             "workingsOpen": c.open_w.len(), "running": c.running.as_ref().map(|(_, s)| s.iter().filter(|x| x["running"] == serde_json::json!(true)).count()).unwrap_or(0),
         });
         let mut ui = ui;
@@ -843,7 +884,8 @@ const CRU_MEDIA: &str = "cru-voice";
 
 /// A reply's media (replyMediaHtml): its cards, a line for the rest, and the time when the reply had no words.
 fn reply_media(n: usize, media: &[Value], time: Option<String>, host: EntityId, window: &mut Window, cx: &mut App) -> Stateful<Div> {
-    let mut d = div().id(("cru-mm", n)).flex().flex_col().gap(T::S_2).max_w_full().min_w_0();
+    // (.crv-mm: at the left, as wide as what it holds.)
+    let mut d = div().id(("cru-mm", n)).self_start().flex().flex_col().gap(T::S_2).max_w_full().min_w_0();
     for c in media.iter().filter(|x| x["kind"] == "card") {
         let title = c.get("title").and_then(|t| t.as_str()).unwrap_or("").to_string();
         let blocks = c.get("blocks").and_then(|b| b.as_array()).cloned().unwrap_or_default();
@@ -863,8 +905,17 @@ fn reply_media(n: usize, media: &[Value], time: Option<String>, host: EntityId, 
 
 #[cfg(test)]
 mod tests {
-    use super::{head_word, hold_words, menu_rows};
+    use super::{detail_count, head_word, hold_words, menu_rows};
     use crundi_widgets as w;
+
+    #[test]
+    fn a_detail_counts_its_items_or_its_lines_as_the_web() {
+        assert_eq!(detail_count("After it, tomorrow:\n\n- **06:30** Heron\n- **09:10** Heron\n- **14:20** Heron"), "3 items");
+        assert_eq!(detail_count("1. one\r\n2) two"), "2 items");
+        // One item is a line; nothing at all is still one line.
+        assert_eq!(detail_count("- only\nand a note"), "2 lines");
+        assert_eq!(detail_count(""), "1 line");
+    }
 
     #[test]
     fn header_words_as_the_web_says_them() {

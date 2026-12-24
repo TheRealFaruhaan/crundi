@@ -688,6 +688,13 @@ fn test_ui(name: &str, args: &[String]) -> Option<Value> {
         // A step of the turn under way, as the event stream's voice-step brings it; a Workings row opened or folded.
         "cru-step" => { cru::step_event(&serde_json::from_str(&a(0)).unwrap_or_default()); ok() }
         "cru-workings" => { cru::toggle_workings(&a(0)); ok() }
+        // A step of a Workings row opened ("<key>:<i>"); Stop listening; her Details unfolded.
+        "cru-step-open" => { cru::toggle_step(&a(0)); ok() }
+        "cru-sleep" => { cru::stop_listening(); ok() }
+        "cru-details" => { cru::detail_toggle(); ok() }
+        "cru-reset" => { cru::test_reset(); ok() }
+        // The field held still at "level,spin" for a picture (as the web's test page), or let go ("").
+        "cru-freeze" => { let v: Vec<f32> = a(0).split(',').filter_map(|x| x.trim().parse().ok()).collect(); crate::cru_field::freeze((v.len() == 2).then(|| (v[0], v[1]))); cru::render(); ok() }
         "cru-attach" => { cru::attach(); ok() }
         // A reference dropped on Cru (a card, a row…), a chip taken off, and a show_in_crundi move for this window.
         "cru-ref" => { cru::add_ref(&a(0)); ok() }

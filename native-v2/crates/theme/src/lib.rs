@@ -1268,6 +1268,8 @@ impl T {
     pub const CRU_BUBBLE_R: Pixels = px(16.);
     /// A card in a reply (.cv-card): 560px at most, 14px corners.
     pub const CRU_CARD_MAX_W: Pixels = px(560.);
+    /// A card table's measure: about one character of 13px text, for a column as wide as its words.
+    pub const CRU_TABLE_CH: Pixels = px(8.);
     pub const CRU_CARD_R: Pixels = px(14.);
     pub const CRU_BUBBLE_TAIL: Pixels = px(5.);
     pub const CRU_SAY_ROOM: Pixels = px(40.);

@@ -152,6 +152,8 @@ pub struct Cru {
     /// The Workings rows opened (a turn's key) and the steps whose result is shown ("key:i").
     pub open_w: std::collections::HashSet<String>,
     pub open_step: std::collections::HashSet<String>,
+    /// The chat view's Details rows opened (S.openD), by "d<turn key>".
+    pub open_d: std::collections::HashSet<String>,
 }
 
 thread_local! { static C: RefCell<Cru> = RefCell::new(Cru { chat_view: true, phase: "ended".into(), voice_usable: true, ..Default::default() }); }
@@ -531,6 +533,7 @@ fn settle_workings(v: &Value) {
 
 /// A Workings row, or a step's result, opened or folded (the conversation stays where it is).
 pub fn toggle_workings(key: &str) { with(|c| if !c.open_w.remove(key) { c.open_w.insert(key.to_string()); }); render(); }
+pub fn toggle_detail(key: &str) { with(|c| if !c.open_d.remove(key) { c.open_d.insert(key.to_string()); }); render(); }
 pub fn toggle_step(key: &str) { with(|c| if !c.open_step.remove(key) { c.open_step.insert(key.to_string()); }); render(); }
 
 /// The steps of the turn under way: its key and steps, while she thinks.
@@ -1337,6 +1340,16 @@ pub fn test_state(phase: &str) {
 }
 
 /// For the test driver: the conversation as the history would give it.
+/// For the test driver (the picture pairs): what one state left behind gone before the next (the web takes each
+/// on a page of its own): the turn, the question, the reply and its detail, the files, the folds.
+pub fn test_reset() {
+    with(|c| {
+        c.req = None; c.lost = false; c.heard.clear(); c.interim.clear(); c.reply.clear(); c.detail.clear(); c.notice.clear(); c.question.clear();
+        c.att.clear(); c.pending.clear(); c.detail_open = false; c.open_w.clear(); c.open_step.clear(); c.open_d.clear(); c.hold = "";
+    });
+    render();
+}
+
 pub fn test_turns(list: &str) {
     let list = serde_json::from_str::<Vec<Value>>(list).unwrap_or_default();
     with(|c| c.turns = expand_turns(list));

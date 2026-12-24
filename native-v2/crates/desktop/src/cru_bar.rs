@@ -35,7 +35,7 @@ pub struct MicView {
 
 /// What the mic draws from the field.
 fn look_of(f: &FieldView) -> ((Hsla, Hsla), String, String, f32) {
-    let l = if f.inp.phase == "listen" || f.inp.phase == "speak" { f.st.lvl } else { 0. };
+    let l = if f.inp.phase == "listen" || f.inp.phase == "speak" { f.shown().lvl } else { 0. };
     (f.colors_now(), f.inp.phase.clone(), f.inp.st.clone(), l)
 }
 
