@@ -360,6 +360,13 @@ impl T {
     pub const SHL_TOP_PHONE: Pixels = px(48.);
     pub const SHL_RAIL: Pixels = Self::RAIL_W;
     pub const SHL_TABS: Pixels = px(40.);
+    /// The notices' strip (.shl-notices): one line from 720 wide, at most that wide.
+    pub const SHL_NOTICE_W: Pixels = px(720.);
+    /// What's new's dots (whatsnew.css .wn-dot): 6 round, 6 apart, this one 20 wide;
+    /// the setup wizard shows its steps with them.
+    pub const WN_DOT: Pixels = px(6.);
+    pub const WN_DOT_ON: Pixels = px(20.);
+    pub const WN_DOT_GAP: Pixels = px(6.);
     pub const SHL_PH: Pixels = Self::PH_H;
     pub const SHL_STRIP: Pixels = px(44.);
     pub const SHL_NAV: Pixels = px(60.);
@@ -954,7 +961,7 @@ impl T {
     /// extras: the approvals panel (.appr-panel 420, its share of the window,
     /// a detail's box 140), Add project (400), What's new (the copy's least
     /// width and share, the stage 640x400, the frame at most, the title, a key column).
-    pub const EXTRAS_APPR_W: Pixels = px(420.);
+    pub const EXTRAS_APPR_W: Pixels = px(360.);
     pub const EXTRAS_APPR_MAX_SHARE: f32 = 0.7;
     pub const EXTRAS_APPR_DETAIL_H: Pixels = px(140.);
     pub const EXTRAS_ADD_W: Pixels = px(400.);

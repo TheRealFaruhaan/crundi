@@ -35,6 +35,8 @@ pub struct FormField {
     pub desc: SharedString,
     /// The action waits until it has words.
     pub required: bool,
+    /// Its words in mono (a path, an alias: the web's `mono`).
+    pub mono: bool,
 }
 
 impl FormField {
@@ -44,6 +46,7 @@ impl FormField {
     pub fn placeholder(mut self, p: impl Into<SharedString>) -> Self { self.placeholder = p.into(); self }
     pub fn desc(mut self, d: impl Into<SharedString>) -> Self { self.desc = d.into(); self }
     pub fn required(mut self) -> Self { self.required = true; self }
+    pub fn mono(mut self) -> Self { self.mono = true; self }
 }
 
 /// A row of what a question is about: a file or a commit.

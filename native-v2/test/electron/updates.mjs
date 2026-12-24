@@ -81,6 +81,8 @@ export async function run(T, t, ctx) {
   // Dev: the newest release of either kind with the feed file (not the draft, not one without it).
   await T.ops('settings-do', 'upd-set-channel', '1');
   await T.until('updates: Dev asks first', (p) => /the desktop app/.test(p.dialog?.message || ''));
+  // A question's Enter presses the button the keys are on, Cancel at first (CrundiDS.ask): → to the action, then Enter.
+  await T.key('Right');
   await T.key('Enter');
   p = await T.until('updates: Dev offers the newest dev build, 9.1.0-dev.2', (p) => p.dialog?.title === 'Update available' && /^Dev build Crundi 9\.1\.0-dev\.2 is available\./.test(p.dialog.message), 15000);
   const cfg = JSON.parse(readFileSync(join(T.configDir, 'update-config.json'), 'utf8'));

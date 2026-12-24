@@ -88,10 +88,10 @@ pub fn brand_mark_with(size: Pixels, head: bool) -> Div {
         .child(img(b).h(wh).w(wh * WORD_RATIO).flex_none())
 }
 
-// ─── Mini, the whole robot (src/brand.js miniSvg), still ───
-// The sign-in page's logo and the start-up screen's (additive). The web
-// moves it with CSS (.cb-intro, .cb-load); here it is the still logo, as
-// the web draws it with no stylesheet.
+// ─── Mini, the whole robot (src/brand.js miniSvg) ───
+// The sign-in page's logo and the start-up screen's (additive): the still
+// logo, as the web draws it with no stylesheet, and (boot_mark_live) the
+// web's .cb-load loop while it starts.
 
 fn mini_svg(px: f32) -> String {
     format!(concat!(
@@ -146,6 +146,7 @@ pub fn warm_marks(window: &mut Window, cx: &mut App) {
     for (s, r) in [(IN_MINI, true), (IN_WORD, false), (BOOT_MINI, true), (BOOT_WORD, false), (IN_WORD_COMPACT, false)] {
         let _ = big(s, r).get_render_image(window, cx);
     }
+    for l in [Layer::Head, Layer::Body].into_iter().chain((0..=28).map(Layer::Arm)) { let _ = layer(l).get_render_image(window, cx); }
 }
 
 /// The sign-in page's head (.ar-in__mark): Mini 72, the name 24 high, 12
@@ -160,9 +161,107 @@ pub fn sign_in_mark_with(compact: bool) -> Div {
 }
 
 /// The start-up screen's mark (.ar-boot): Mini 88, the name 24 high, 16
-/// apart.
+/// apart. Still.
 pub fn boot_mark() -> Div {
     div().flex().flex_col().items_center().gap(T::S_4).child(robot(BOOT_MINI)).child(word(BOOT_WORD))
+}
+
+/// The same, moving while `moving` (the web's `.cb-load`, src/brand.js
+/// BRAND_CSS: the head nods 1.2 s, the eyes blink 3.2 s, the antenna's tip
+/// and the light pulse 1.2 s, the right arm waves .6 s, each ease-in-out).
+/// The still mark when it stands still or under reduced motion, so no
+/// frames are asked for then. Mini is drawn in layers for it: the head and
+/// the body in the brand gradient, the eyes and the light in `bg0` (the
+/// web's cut-outs, on the start-up page's `bg0`), the tip a circle, the arm
+/// one of 29 pictures, a degree apart.
+pub fn boot_mark_live(moving: bool, cx: &App) -> AnyElement {
+    if !moving || cx.reduce_motion() { return boot_mark().into_any_element(); }
+    div().flex().flex_col().items_center().gap(T::S_4)
+        .child(div().size(BOOT_MINI).flex_none().with_animation("cb-load", Animation::new(std::time::Duration::from_millis(9600)).repeat().with_max_fps(60.), |d, k| d.child(mini_at(k * 9.6))))
+        .child(word(BOOT_WORD))
+        .into_any_element()
+}
+
+/// CSS's ease-in-out, cubic-bezier(.42, 0, .58, 1), at `x` in 0..1.
+fn ease(x: f32) -> f32 {
+    let b = |t: f32, p1: f32, p2: f32| 3. * (1. - t) * (1. - t) * t * p1 + 3. * (1. - t) * t * t * p2 + t * t * t;
+    let (mut lo, mut hi) = (0f32, 1f32);
+    for _ in 0..24 { let m = (lo + hi) / 2.; if b(m, 0.42, 0.58) < x { lo = m } else { hi = m } }
+    b((lo + hi) / 2., 0., 1.)
+}
+
+/// 0 → 1 → 0 over `period` seconds (a keyframe at 50%, eased each way).
+fn there_and_back(t: f32, period: f32) -> f32 {
+    let p = (t % period) / period;
+    if p < 0.5 { ease(p * 2.) } else { 1. - ease((p - 0.5) * 2.) }
+}
+
+/// The eyes' height (cb-blink: 1 until 40%, .1 at 44%, 1 again at 48%).
+fn blink(t: f32) -> f32 {
+    let p = (t % 3.2) / 3.2;
+    if !(0.4..0.48).contains(&p) { 1. } else if p < 0.44 { 1. - 0.9 * ease((p - 0.4) / 0.04) } else { 0.1 + 0.9 * ease((p - 0.44) / 0.04) }
+}
+
+/// Mini `t` seconds into the loop, 88 square.
+fn mini_at(t: f32) -> Div {
+    let u = f32::from(BOOT_MINI) / 96.;
+    let at = |x: f32| px(x * u);
+    let nod = there_and_back(t, 1.2);
+    let (dy, pulse, wave) = (-3. * nod, 1. - 0.3 * nod, there_and_back(t, 0.6));
+    let sy = blink(t);
+    let circle = |cx_: f32, cy: f32, r: f32, c: Hsla| div().absolute().left(at(cx_ - r)).top(at(cy - r)).size(at(2. * r)).rounded_full().bg(c);
+    let eye = |x: f32| { let h = 13. * sy; div().absolute().left(at(x)).top(at(33.5 - h / 2.)).w(at(7.5)).h(at(h)).rounded(at(3.7_f32.min(h / 2.))).bg(T::bg0()) };
+    let amber: Hsla = rgb(0xfbbf24).into();
+    let (head, body, arm) = (layer(Layer::Head), layer(Layer::Body), layer(Layer::Arm((wave * 28.).round() as u8)));
+    div().relative().size(BOOT_MINI)
+        .child(img(body).absolute().top_0().left_0().size(BOOT_MINI))
+        .child(circle(48., 73., 5.5 * pulse, T::bg0()))
+        .child(img(arm).absolute().left(at(ARM_BOX.0)).top(at(ARM_BOX.1)).size(at(ARM_BOX.2)))
+        .child(div().absolute().left_0().top(at(dy)).size(BOOT_MINI)
+            .child(img(head).absolute().top_0().left_0().size(BOOT_MINI))
+            .child(eye(36.5)).child(eye(52.))
+            .child(circle(48., 7.5, 4.5 * pulse, amber)))
+}
+
+/// The right arm's box (x, y, side, in Mini's 96): room for its swing.
+const ARM_BOX: (f32, f32, f32) = (62., 56., 28.);
+
+#[derive(Clone, Copy, PartialEq)]
+enum Layer { Head, Body, Arm(u8) }
+
+/// Mini's layers for the moving mark: the head (the stem and the head, no
+/// eyes, no tip), the body (the body with no light, the left arm), the
+/// right arm turned `a` degrees back about its top.
+fn layer_svg(l: Layer, px: f32) -> String {
+    let defs = format!(concat!("<defs><linearGradient id=\"g\" gradientUnits=\"userSpaceOnUse\" x1=\"14\" y1=\"14\" x2=\"82\" y2=\"82\">",
+        "<stop offset=\"0\" stop-color=\"{g0}\"/><stop offset=\"1\" stop-color=\"{g1}\"/></linearGradient></defs>"), g0 = G0, g1 = G1);
+    let s = px.round();
+    match l {
+        Layer::Head => format!(concat!("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 96 96\" width=\"{s}\" height=\"{s}\">{d}",
+            "<path d=\"M48 16V10\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke=\"{a}\" stroke-width=\"4\"/>",
+            "<rect x=\"23\" y=\"15\" width=\"50\" height=\"38\" rx=\"15\" fill=\"url(#g)\"/></svg>"), s = s, d = defs, a = AMBER),
+        Layer::Body => format!(concat!("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 96 96\" width=\"{s}\" height=\"{s}\">{d}",
+            "<rect x=\"19\" y=\"60\" width=\"7\" height=\"18\" rx=\"3.5\" fill=\"{a}\"/>",
+            "<rect x=\"31\" y=\"58\" width=\"34\" height=\"30\" rx=\"10\" fill=\"url(#g)\"/></svg>"), s = s, d = defs, a = AMBER),
+        Layer::Arm(a) => { let (x, y, side) = ARM_BOX; let s = (px * side / 96.).round(); format!(concat!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"{x} {y} {b} {b}\" width=\"{s}\" height=\"{s}\">",
+            "<rect x=\"70\" y=\"60\" width=\"7\" height=\"18\" rx=\"3.5\" fill=\"{c}\" transform=\"rotate(-{a} 73.5 60)\"/></svg>"), x = x, y = y, b = side, s = s, c = AMBER, a = a) }
+    }
+}
+
+thread_local! {
+    /// The moving mark's layers, made once.
+    static LAYERS: RefCell<Vec<(Layer, Arc<Image>)>> = const { RefCell::new(Vec::new()) };
+}
+
+fn layer(l: Layer) -> Arc<Image> {
+    LAYERS.with(|p| {
+        let mut p = p.borrow_mut();
+        if let Some((_, i)) = p.iter().find(|x| x.0 == l) { return i.clone(); }
+        let i = Arc::new(Image::from_bytes(ImageFormat::Svg, layer_svg(l, f32::from(BOOT_MINI) * OVERSAMPLE).into_bytes()));
+        p.push((l, i.clone()));
+        i
+    })
 }
 
 /// The top bar's name after the mark (.shl-word): "crundi", 13/500 `t1`.

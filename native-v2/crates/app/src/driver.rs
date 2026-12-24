@@ -60,6 +60,7 @@ fn state(stores: &Stores, window: &mut Window, cx: &mut App) -> Map<String, Valu
     m.insert("project".into(), json!(p.open));
     m.insert("tab".into(), json!(stores.nav.read(cx).tab));
     m.insert("dialog".into(), crundi_widgets::ask_props(cx));
+    m.insert("notices".into(), crundi_shell::notices::props(cx));
     m.insert("toast".into(), json!(crundi_widgets::toast_text(cx).to_string()));
     m.insert("renders".into(), crundi_core::driver::renders());
     if let Some(g) = GALLERY.get() { m.insert("gallery".into(), (g.state)(cx)); }
@@ -99,6 +100,8 @@ fn ui(r: &Request, stores: &Stores, window: &mut Window, cx: &mut App) -> Value 
         "dialog-answer" => { let v = r.args().get(1).cloned(); if !crundi_widgets::ask_answer(a(0) == "true", v, window, cx) { crundi_widgets::close_dialog(window, cx) } }
         "menu-pick" => { crundi_widgets::menu_pick(&a(0), window, cx); }
         "toasts-clear" => crundi_widgets::clear_toasts(window, cx),
+        // The updater's state as its status would bring it (the notices strip's pictures).
+        "notice-update" => crundi_shell::notices::set_update(cx, &serde_json::from_str(&a(0)).unwrap_or(Value::Null)),
         // The window's × (or the system's close), as a click on it.
         "window-close" => crundi_shell::close_window(window, cx),
         // Where a control is on screen, by its words or tip (a real click's target).

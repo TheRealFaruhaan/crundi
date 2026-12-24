@@ -469,7 +469,7 @@ impl Render for AskLayer {
                 let err = standing(fld, cx);
                 body = body.child(div().flex().flex_col()
                     .when(!f.label.is_empty(), |d| d.child(div().mb(T::S_2).text_size(T::TX_META).line_height(relative(1.5)).text_color(T::t2()).child(f.label.clone())))
-                    .child(input(st).when(err.is_some(), |i| i.border_color(T::bad())))
+                    .child(input(st).when(f.mono, |i| i.font_family(T::MONO_DS)).when(err.is_some(), |i| i.border_color(T::bad())))
                     .map(|d| match err {
                         Some(e) => d.child(div().mt(T::S_2).text_size(T::TX_META).line_height(relative(1.5)).text_color(T::bad()).child(e.clone())),
                         None if !f.desc.is_empty() => d.child(div().mt(T::S_2).text_size(T::TX_META).line_height(relative(1.45)).text_color(T::t3()).child(f.desc.clone())),

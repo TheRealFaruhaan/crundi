@@ -32,7 +32,7 @@ pub mod cru_att; pub use cru_att::{att_chip, att_tag, kid_pill, AttChip};
 pub mod control; pub use control::{sized, sized_text, icon_of, Ctl};
 pub mod looks;
 pub mod field; pub use field::{search_field, secret_field, secret_state};
-pub mod icon_count; pub use icon_count::icon_count;
+pub mod icon_count; pub use icon_count::{icon_count, icon_count_toned};
 pub mod split_button; pub use split_button::split_button;
 pub mod pill; pub use pill::{count, plan_pill, pill, pill_box, select_pill, status_dot};
 pub mod seg;
@@ -56,7 +56,7 @@ pub mod crop_view; pub use crop_view::{crop_frame, crop_view, CropView};
 pub mod conn_dot; pub use conn_dot::{conn_dot, Conn};
 pub mod reconn_line; pub use reconn_line::{reconn_line, reconn_still, Reconn};
 pub mod shell_bits; pub use shell_bits::{col_split, win_button, win_row};
-pub mod brand_mark; pub use brand_mark::{boot_mark, brand_head, brand_mark, brand_mark_with, brand_word, mark_button, sign_in_mark, sign_in_mark_with, warm_marks};
+pub mod brand_mark; pub use brand_mark::{boot_mark, boot_mark_live, brand_head, brand_mark, brand_mark_with, brand_word, mark_button, sign_in_mark, sign_in_mark_with, warm_marks};
 pub mod scrollbar; pub use scrollbar::scrollbar;
 pub mod ref_drag; pub use ref_drag::{drag_ref, drag_ref_row, edge_scroll, edge_step, EDGE_TICK, ref_target, ref_target_drag, ref_text, RefDrag, Scroller};
 pub mod textarea; pub use textarea::{code_editor, code_state, message_box, textarea, Editor, EditorState, Textarea, TextareaState};
@@ -407,8 +407,8 @@ pub fn field_msg(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Sta
 
 /// A form field's label: small, upper case, muted, wide.
 pub fn field_label(text: impl Into<SharedString>) -> Div {
-    // DS › Form: a field's label is 12/500 `t2`, as written (no capitals).
-    div().text_size(T::TX_META).font_weight(T::W_500).text_color(T::t2()).child(text.into())
+    // DS › Form: a field's label is 12/400 `t2` (ds.css .ds-label), as written (no capitals).
+    div().text_size(T::TX_META).font_weight(T::W_400).text_color(T::t2()).child(text.into())
 }
 
 // ─── Menus ───
