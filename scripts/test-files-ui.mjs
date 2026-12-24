@@ -373,6 +373,8 @@ if (!headless.isSupported()) {
         // Gone, and there again: the hole that was (a file marked gone was never looked at).
         rmSync(file);
         await run(k, `type('kept '); V.show(); await wait(() => /no longer on disk/.test(($('.fl-band') || {}).textContent)); return 1;`);
+        r = await run(k, `$$('.fl-band button').find((b) => b.textContent.trim() === 'Close').click(); const asked = await wait(dlg, 1500).catch(() => null); const t = asked ? asked.textContent : ''; if (dlg()) press('Cancel'); await wait(() => !dlg()); await idle(); return { t, dirty: CrundiFiles.dirty().length };`);
+        ok(/Discard your changes\?/.test(r.t || '') && r.dirty === 1, s + 'closing a file that was deleted on disk asks before its unsaved text is lost', r);
         writeFileSync(file, 'made again\n');
         r = await run(k, `$$('.fl-band button').find((b) => /put it back/.test(b.textContent)).click(); await wait(dlg); const t = dlg() && dlg().textContent; if (dlg()) press('Cancel'); await wait(() => !dlg()); await idle(); return { t, dirty: CrundiFiles.dirty().length };`);
         ok(/Save over a newer/.test(r.t || '') && on() === 'made again\n' && r.dirty === 1, s + 'a file deleted and made again is not written over by "Save to put it back"', r);
