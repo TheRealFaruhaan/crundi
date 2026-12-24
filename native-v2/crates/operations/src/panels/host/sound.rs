@@ -34,8 +34,9 @@ impl Speaker {
         let done: Told = Box::new(move |n| to.store(n, Relaxed));
         let tx = match cx.try_global::<Speakers>() {
             Some(s) => (s.0)(done),
-            // Under the test driver nothing is ever heard.
-            None if crundi_core::driver::port().is_some() => unheard(done),
+            // Under the test driver nothing is heard, unless the speaker itself
+            // is what is tried (CRUNDI_TEST_SOUND=1).
+            None if crundi_core::driver::port().is_some() && std::env::var_os("CRUNDI_TEST_SOUND").is_none() => unheard(done),
             None => voiceio::speaker(done),
         };
         Speaker { tx, n: Cell::new(0), said }
@@ -70,6 +71,16 @@ const SILENT: Duration = Duration::from_millis(150);
 /// A speaker is a little behind the clock: kept this long after the end.
 const TAIL: Duration = Duration::from_millis(400);
 pub const NO_DEVICE: &str = "no sound device was found";
+
+/// A sound the person pressed for and did not hear, in a toast's words.
+fn said(why: &str) -> String {
+    match why {
+        CANNOT => CANNOT.into(),
+        NO_DEVICE => "No sound was played: this PC has no sound device".into(),
+        "" => "The sound could not be fetched".into(),
+        why => format!("The sound could not be played: {why}"),
+    }
+}
 
 // ─── Samples ───
 
@@ -343,10 +354,11 @@ impl Live {
         let told = Rc::new(move |p: Played, cx: &mut App| {
             let Some(live) = live.upgrade() else { return };
             if matches!(p, Played::Ended | Played::Failed(_)) { live.through(|x| matches!(x, Playing::Once(s) if Rc::downgrade(s).ptr_eq(&mine.borrow()))); }
-            // Claude hears why there was no sound; a file the person pressed for says nothing, as on the web.
-            // A button has no row to say it in.
-            if press && matches!(&p, Played::Failed(why) if why == CANNOT) { super::super::toast_error(cx, CANNOT); }
-            if let Played::Failed(why) = p && (own || !press || why == NO_DEVICE) { live.skipped(if why.is_empty() { "the sound could not be fetched".into() } else { why }, cx); }
+            let Played::Failed(why) = p else { return };
+            // A button has no row to say it in: what the person pressed for and
+            // did not hear is said (`said`). Claude hears why there was no sound.
+            if press { super::super::toast_error(cx, said(&why)); }
+            if own || !press || why == NO_DEVICE { live.skipped(if why.is_empty() { "the sound could not be fetched".into() } else { why }, cx); }
         });
         let s = Sound::new(self, false, seconds, told, cx);
         *slot.borrow_mut() = Rc::downgrade(&s);

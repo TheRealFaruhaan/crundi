@@ -541,6 +541,8 @@ fn without_a_sound_device(cx: &mut TestAppContext) {
     act(&live, Do::Sound { name: Some("chime".into()), file: String::new(), seconds: 10. }, cx);
     wait(200, cx);
     assert_eq!(log.posted().last().unwrap()["args"], json!({ "name": "$sound-skipped", "payload": { "reason": "no sound device was found" } }));
+    // The person who pressed for it is told too, not left in silence.
+    assert_eq!(cx.update(|_, cx| crundi_widgets::toast_text(cx)), "No sound was played: this PC has no sound device");
 }
 
 #[gpui::test]
