@@ -69,17 +69,17 @@ A file has one owner in the delivery. What you need in another's file, ask its o
 | Part | Owner | Files | Waits for |
 | --- | --- | --- | --- |
 | **N9** Round 0 | N; what is left: **cloud job R** | `crates/theme/**`, `crates/widgets/**`, the new `core` files of B4 (joining them), `core/src/lib.rs`; `shell/src/{registry,nav}.rs`, the hidden-tab list in `shell/src/tabs.rs`, new `shell/src/{viewer,watch}.rs`; `workbench/src/add_menu.rs`; `operations/src/{lib,compat}.rs`; the empty files of 3.4 | 4a joined |
-| **N10** Notes | cloud job X, later | `planning/src/notes/**`; `test/planning/{notes,notes-code}.mjs` | N9 |
-| **N11** Mindmap | cloud job Y, later | `planning/src/mindmap/**`; `test/planning/{mindmap,mindmap-look,mindmap-press,map-view}.mjs` | N9 |
-| **N12** Schedule | cloud job Z, later | `planning/src/schedule/**`; `test/planning/schedule.mjs` | N9 |
+| **N10** Notes | **cloud job X** | `planning/src/notes/**`; `test/planning/{notes,notes-code}.mjs` | N9 |
+| **N11** Mindmap | **cloud job Y** | `planning/src/mindmap/**`; `test/planning/{mindmap,mindmap-look,mindmap-press,map-view}.mjs` | N9 |
+| **N12** Schedule | **cloud job Z** | `planning/src/schedule/**`; `test/planning/schedule.mjs` | N9 |
 | **P1h** Media | **cloud job V** | `workspace/src/media.rs` → `media/**`; `planning/src/media.rs`; `workspace/src/lib.rs` (the Media lines); filling `shell/src/viewer.rs`; the Media part of `test/workspace.mjs` | N9 |
-| **P1i** Services and Docker | **cloud job W**: Services and the form; Docker: cloud job AE, later | `operations/src/services/**`, `docker/**`, new `forward_form.rs`, `shell_term.rs`; `test/operations/{services,docker}.mjs` | N9 |
-| **P1j** Workers | cloud job AF, later | new `operations/src/workers/**`; `test/operations/workers.mjs` (new) | P1i (`shell_term.rs`) |
+| **P1i** Services and Docker | **cloud job W**: Services and the form; Docker: **cloud job AE** | `operations/src/services/**`, `docker/**`, new `forward_form.rs`, `shell_term.rs`; `test/operations/{services,docker}.mjs` | N9 |
+| **P1j** Workers | **cloud job AF** | new `operations/src/workers/**`; `test/operations/workers.mjs` (new) | P1i (`shell_term.rs`) |
 | **P1k** Browsers and drawer | **Android developer 2** (Director, 24 Dec: he built the GPU frames, so he knows these files; from now, where N9 is not needed) | `desktop/src/{browsers,drawer,ui,rules,marks,downloads,passwords,pwstore,hpdrawer,hosts,lib,ctx}.rs`, new `desktop/src/panels/**`; `test/desktop/{browsers,drawer,passwords}.mjs` | N9; GPU step 2 or its leave |
-| **P2h** Secrets and Inbox | cloud job AH, later | `operations/src/vault*` → `secrets/**`; `desktop/src/{inbox,inbox_ui}.rs` → `inbox/**`; `core/src/sreq.rs`; `test/operations/vault.mjs`, `test/desktop/inbox.mjs` | N9 |
-| **P2i** Settings | cloud job AI, later | `operations/src/settings*` → `settings/**`; `chat/src/settings.rs` (its two rows move, 16.3); `desktop/src/updater.rs`, `desktop/src/local/**` (their parts only); `test/operations/settings.mjs`, `test/electron/{lifecycle,local,updates,voice}.mjs` | N9 |
-| **P2j** Cru, Kid mode, PIN, Skills, Backup | cloud job AJ, later | `operations/src/skills/**`, `ptt.rs`; the state of `desktop/src/{pclock,idle,hotkeys}.rs`; `desktop/src/wake/mod.rs` `settings_part`; `test/operations/skills.mjs`, `test/desktop/wake.mjs`, `test/desktop/pin.mjs` (new) | P2i |
-| **P2k** Homepool and Info | cloud job AG, later | `operations/src/homepool/**`, `info/**`; `desktop/src/homepool.rs`; `test/operations/{homepool,info}.mjs`, `test/desktop/node.mjs` | P2i; P1i's `forward_form.rs` |
+| **P2h** Secrets and Inbox | **cloud job AH** | `operations/src/vault*` → `secrets/**`; `desktop/src/{inbox,inbox_ui}.rs` → `inbox/**`; `core/src/sreq.rs`; `test/operations/vault.mjs`, `test/desktop/inbox.mjs` | N9 |
+| **P2i** Settings | **cloud job AI**: the frame and eleven pages | `operations/src/settings*` → `settings/**`; `chat/src/settings.rs` (its two rows move, 16.3); `desktop/src/updater.rs`, `desktop/src/local/**` (their parts only); `test/operations/settings.mjs`, `test/electron/{lifecycle,local,updates,voice}.mjs` | N9 |
+| **P2j** Cru, Kid mode, PIN, Skills, Backup | **cloud job AJ**, from AI's first commit | `operations/src/skills/**`, `ptt.rs`; the state of `desktop/src/{pclock,idle,hotkeys}.rs`; `desktop/src/wake/mod.rs` `settings_part`; `test/operations/skills.mjs`, `test/desktop/wake.mjs`, `test/desktop/pin.mjs` (new) | P2i |
+| **P2k** Homepool and Info | **cloud job AG** | `operations/src/homepool/**`, `info/**`; `desktop/src/homepool.rs`; `test/operations/{homepool,info}.mjs`, `test/desktop/node.mjs` | P2i; P1i's `forward_form.rs` |
 | **N13** Sweep | N | every crate, names only (5.2); `tools/{check.sh,gen-icons.mjs,icon-map.json}` | everybody joined |
 
 `operations` and `desktop` have two owners by file. Neither edits the other's; `operations/src/lib.rs` is done once, in N9, for all of them. `desktop/src/lib.rs` is P1's: P2 gives him his lines (the inbox's module, `set_node_host`).
