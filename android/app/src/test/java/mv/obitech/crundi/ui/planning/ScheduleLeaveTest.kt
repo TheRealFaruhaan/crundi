@@ -1,12 +1,18 @@
 package mv.obitech.crundi.ui.planning
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import mv.obitech.crundi.screens.PlanningFakes
@@ -65,6 +71,18 @@ class ScheduleLeaveTest {
         compose.onNodeWithText("Schedule").performClick()
         compose.runOnIdle { assertEquals(1, left) }
         assertEquals(0, compose.onAllNodes(hasText(DsLeaveAsk.title)).fetchSemanticsNodes().size)
+    }
+
+    /** Saved from down at the prompt, a new address is shown from the top of its page; another notice moves nothing. */
+    @Test @Config(sdk = [35], qualifiers = "w390dp-h700dp") fun aNewAddressIsShownFromTheTop() {
+        var notice by mutableStateOf<String?>(null)
+        compose.setContent { ScheduleEditScreen(Load.Ready(ScheduleForm(PlanningFakes.hookKey)), projects, PlanningFakes.schedules.services, PlanningFakes.board, notice = notice, hooks = true) }
+        val name = hasText(PlanningFakes.hookKey.name) and hasSetTextAction()
+        fun down() { compose.onAllNodes(hasSetTextAction()).onLast().performScrollTo(); compose.onNode(name).assertIsNotDisplayed() }
+        down()
+        compose.runOnIdle { notice = "Address copied" }; compose.onNode(name).assertIsNotDisplayed()
+        compose.runOnIdle { notice = SAVED_ADDRESS_BELOW }
+        compose.onNodeWithText(SAVED_ADDRESS_BELOW).assertIsDisplayed(); compose.onNode(name).assertIsDisplayed()
     }
 
     /** Another project: the service is picked anew, the conditions stay as they were written. */

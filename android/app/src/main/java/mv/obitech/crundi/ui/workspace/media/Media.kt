@@ -95,9 +95,9 @@ import mv.obitech.crundi.ui.workspace.rememberToast
  * scope and "…", is one card's or idea's media in a dialog (MediaDialog).
  */
 
-/** What is being sent: the [i]th of [n], and where to in words (" to Harbour, the open project"). */
+/** What is being sent: the [i]th of [n], where to in words (" to Harbour, the open project"), and [project] (null: none). */
 @Immutable
-data class MediaUpload(val i: Int, val n: Int, val where: String = "")
+data class MediaUpload(val i: Int, val n: Int, val where: String = "", val project: String? = null)
 
 /** Where the screen stands: the tab, the map's or the board's own media (kinds, no scope), or one card's or idea's. */
 enum class MediaMode { Tab, Some, One }
@@ -364,9 +364,9 @@ internal fun MediaFace(m: MediaItem, icon: Dp, ext: androidx.compose.ui.text.Tex
  */
 internal fun mediaSend(block: suspend () -> Unit) { mv.obitech.crundi.ui.planning.PlanningScope.launch(kotlinx.coroutines.Dispatchers.Main) { block() } }
 
-/** What did not go up to one project ([project], null: unscoped), with why; [where] is how its upload was said. */
+/** What did not go up to one project ([project], null: unscoped), with why. */
 @Immutable
-class MediaUpFail internal constructor(val project: String?, val where: String, internal val files: List<Pair<PickedFile, String>>) {
+class MediaUpFail internal constructor(val project: String?, internal val files: List<Pair<PickedFile, String>>) {
     val text: String get() = mediaFailWords(files.map { it.first.name to it.second })
 }
 
@@ -392,23 +392,23 @@ internal class MediaSender(
 
     suspend fun retry(f: MediaUpFail) {
         fails = fails - f
-        send(f.files.map { it.first }, f.project, f.where)
+        send(f.files.map { it.first }, f.project)
     }
 
-    suspend fun send(files: List<PickedFile>, project: String?, where: String) {
+    suspend fun send(files: List<PickedFile>, project: String?) {
         if (files.isEmpty()) return
         one.withLock {
             val bad = mutableListOf<Pair<PickedFile, String>>()
             var done = 0
             files.forEachIndexed { i, f ->
-                uploading = MediaUpload(i + 1, files.size, where)
+                uploading = MediaUpload(i + 1, files.size, project = project)
                 runCatching { upload(f, project) }.onSuccess { done++ }.onFailure { bad += f to errorText(it) }
             }
             uploading = null
             if (bad.isNotEmpty()) {
                 // One for each place: what failed there before and was not tried again is in it.
                 val before = fails.filter { it.project == project }
-                fails = fails - before.toSet() + MediaUpFail(project, where, before.flatMap { it.files } + bad)
+                fails = fails - before.toSet() + MediaUpFail(project, before.flatMap { it.files } + bad)
                 if (!onScreen) toast(mediaFailWords(bad.map { it.first.name to it.second }))
             }
             if (done > 0) toast("Uploaded " + mediaPlural(done, "file"))
@@ -443,6 +443,9 @@ fun rememberMediaGo(): (MediaItem) -> Unit {
     }
 }
 
+/** The project open when Upload was pressed (null: none). */
+private class MediaPickFor(val project: String?)
+
 /** The Media tab with live data (loaded again when the server says media changed). */
 @Composable
 fun MediaRoute() {
@@ -472,20 +475,22 @@ fun MediaRoute() {
     }
     DisposableEffect(sender) { sender.onScreen = true; onDispose { sender.onScreen = false } }
     // An upload goes to the project open when Upload was pressed, as the web's, though another is open when the files come.
-    var pickFor by remember { mutableStateOf<Pair<String?, String>?>(null) }
+    var pickFor by remember { mutableStateOf<MediaPickFor?>(null) }
     val pick = rememberFilePicker { files ->
-        val to = pickFor ?: (project to mediaDestWords(state.allShown, projectName))
+        val to = pickFor ?: MediaPickFor(project)
         pickFor = null
-        mediaSend { sender.send(files, to.first, to.second) }
+        mediaSend { sender.send(files, to.project) }
     }
     val go = rememberMediaGo()
+    // Said as it stands now: another project may have been opened, or All shown, since the files were picked.
+    val uploading = sender.uploading?.let { u -> u.copy(where = mediaUploadWhere(u.project, project, state.allShown) { to -> shell.projects.firstOrNull { it.alias == to }?.name?.ifBlank { null } ?: to }) }
     MediaScreen(
-        state.copy(projectName = projectName, uploading = sender.uploading, uploadFails = sender.here(project, state.allShown)), search = search,
+        state.copy(projectName = projectName, uploading = uploading, uploadFails = sender.here(project, state.allShown)), search = search,
         cb = MediaCallbacks(
             onType = { state = state.copy(type = it) },
             onShow = { state = state.copy(show = it, items = null) },
             onScope = { state = state.copy(thisProject = it && project != null, items = null) },
-            onUpload = { if (sender.uploading == null) { pickFor = project to mediaDestWords(state.allShown, projectName); pick() } },
+            onUpload = { if (sender.uploading == null) { pickFor = MediaPickFor(project); pick() } },
             onRetryUploadOf = { f -> mediaSend { sender.retry(f) } },
             onOpen = { list, i -> viewing = list to i },
             onDownload = { m -> scope.launch { saveMedia(ctx, m, api, toast) } },

@@ -81,14 +81,27 @@ fun mediaLinkIsOne(link: Map<String, String>): Boolean = listOf("nodeId", "taskI
 /** The server's `kind` for a link: a filter of the map's or the board's media. */
 fun mediaLinkKind(link: Map<String, String>): String? = when (link["type"]) { "node" -> "mindmap"; "task", "todo" -> "kanban"; else -> null }
 
-/** "Uploading 2 of 5 to Harbour, the open project": [where] is " to Harbour, the open project" while All is shown, else empty. */
+/** "Uploading 2 of 5 to Harbour, the open project": [where] is [mediaUploadWhere]. */
 fun mediaUploadWords(i: Int, n: Int, where: String): String = "Uploading $i of $n$where"
 
-/** The words after "Uploading 2 of 5" or "Drop to upload": said only while All is shown, as the web's destWords. */
+/** The words after "Upload" (where it would go): said only while All is shown, as the web's destWords. */
 fun mediaDestWords(allShown: Boolean, projectName: String?): String = when {
     !allShown -> ""
     projectName != null -> " to $projectName, the open project"
     else -> ", in no project"
+}
+
+/**
+ * The words after "Uploading 2 of 5": where those files go ([to], a project by its alias; null: none), now that [open] is
+ * the project open. Said while All is shown, and when another project was opened since they were picked.
+ */
+fun mediaUploadWhere(to: String?, open: String?, allShown: Boolean, name: (String) -> String): String {
+    val here = to.orEmpty() == open.orEmpty()
+    return when {
+        here && !allShown -> ""
+        to.isNullOrEmpty() -> ", in no project"
+        else -> " to " + name(to) + if (here) ", the open project" else ""
+    }
 }
 
 /** "Could not upload x.png: too big", or "Could not upload 3 files: x.png, too big". */

@@ -49,6 +49,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import mv.obitech.crundi.api.ApiException
 import mv.obitech.crundi.api.CrundiClient
+import mv.obitech.crundi.api.ForwardsApi
 import mv.obitech.crundi.api.errorText
 import mv.obitech.crundi.api.model.Forward
 import mv.obitech.crundi.api.model.ForwardOptions
@@ -185,36 +186,77 @@ fun subdomainWhy(o: ForwardOptions?): String? {
 
 private const val NEEDS_DOMAIN = "Needs a domain: set TLS_DOMAIN or FORWARD_DOMAIN."
 
+/** What the owner was asked for; its note stays until it is [there]. */
+sealed interface Awaited {
+    fun there(services: List<Service>, forwards: List<Forward>): Boolean
+
+    /** A public address, as it was asked for: an older one of the same name is not it. */
+    data class Address(val name: String, val mode: String, val port: Int) : Awaited {
+        override fun there(services: List<Service>, forwards: List<Forward>) = forwards.any { it.host == name && it.public && it.mode == mode && it.port == port }
+    }
+    data class Tunnel(val key: String) : Awaited {
+        override fun there(services: List<Service>, forwards: List<Forward>) = services.any { it.key == key && it.tunnelEnabled }
+    }
+    data class Registered(val name: String, val alias: String?) : Awaited {
+        override fun there(services: List<Service>, forwards: List<Forward>) = services.any { it.name == name && (alias.isNullOrEmpty() || it.alias == alias) }
+    }
+}
+
+/** Runs [block]; when it is refused, [words] and why. */
+private suspend fun orWords(words: String, block: suspend () -> Unit): String? = try { block(); null } catch (e: ApiException) { "$words: ${errorText(e)}" }
+
+/** Takes a forward away; one that is gone already is as asked. */
+private suspend fun dropForward(api: CrundiClient, host: String) { try { api.forwards.remove(host) } catch (e: ApiException) { if (e.status != 404) throw e } }
+
+/** "Warn me if it goes down", on an address made in place of one that had it. */
+private suspend fun watchAgain(api: CrundiClient, host: String) = orWords("Crundi does not warn when $host goes down any more") { api.forwards.setWatch(host, true) }
+
+/** The forward that was, made again after a change that did not go through: null when it is as it was, else what is wrong. */
+private suspend fun putBack(api: CrundiClient, f: Forward): String? =
+    orWords("Could not put ${f.host} back") { api.forwards.add(NewForward(port = f.port, name = f.host, mode = f.mode, public = f.public, description = f.description, project = f.project)) }
+        ?: if (f.watch) watchAgain(api, f.host) else null
+
 /**
  * Changes how [s] is reached, one way at a time, and says how it is now. The new way is there before [now], the forward
- * it had, goes: refused, the service keeps the address it has. Only a forward of the same [name] must go first (the
- * server holds one of a name); it is put back when the new one is refused.
+ * it had, goes: refused, or while the owner is asked, the service keeps the address it has. One of the same [name] is
+ * changed by the server in one step ([replaces], the capability forward-replace). An older server holds one of a name:
+ * there the old one goes first, and is put back when the new one is refused or has to wait. A refusal is thrown; what
+ * else went wrong then is told to [say].
  */
-internal suspend fun changeReach(api: CrundiClient, s: Service, now: Forward?, mode: Exposure, name: String = "", public: Boolean = false): String = when (mode) {
+internal suspend fun changeReach(
+    api: CrundiClient, s: Service, now: Forward?, mode: Exposure, name: String = "", public: Boolean = false,
+    replaces: Boolean = true, collaborator: Boolean = false, say: (Actions.Note) -> Unit = {},
+): Actions.Note = when (mode) {
     Exposure.Off -> {
         if (now != null) api.forwards.remove(now.host)
         if (now == null || s.tunnelEnabled) api.services.setTunnel(s.key, false, s.tunnelPort)
-        "No longer reachable from outside"
+        Actions.Note("No longer reachable from outside", false)
     }
     Exposure.Tunnel -> {
         api.services.setTunnel(s.key, true, s.tunnelPort)
         if (now != null) api.forwards.remove(now.host)
-        "Starting a tunnel"
+        Actions.Note("Starting a tunnel", false)
     }
     else -> {
-        val new = NewForward(port = s.tunnelPort, name = name, mode = mode.name.lowercase(), public = public, project = s.key.substringBefore(':'))
-        val same = now?.takeIf { it.host == name }
-        if (same != null) api.forwards.remove(same.host)
+        val same = now?.host == name
+        val new = NewForward(port = s.tunnelPort, name = name, mode = mode.name.lowercase(), public = public, description = now?.description, project = s.key.substringBefore(':'), replace = same && replaces)
+        val first = now?.takeIf { same && !replaces }
+        // A public one can be put back only by the owner, so a collaborator's is not taken down for a question.
+        if (first != null && collaborator && public && first.public) throw ApiException(409, "This server would take $name down until the owner answers. Give the new address another name.")
+        if (first != null) dropForward(api, first.host)
         val f = try { api.forwards.add(new) } catch (e: Exception) {
-            // Waiting for the owner, the name stays free for them to approve; refused, the old address is back as it was.
-            if (same != null && (e as? ApiException)?.pendingApproval != true) withContext(NonCancellable) {
-                runCatching { api.forwards.add(NewForward(port = same.port, name = same.host, mode = same.mode, public = same.public, project = same.project)); if (same.watch) api.forwards.setWatch(same.host, true) }
-            }
-            throw e
+            val wrong = first?.let { withContext(NonCancellable) { putBack(api, it) } }
+            if ((e as? ApiException)?.pendingApproval != true) { if (wrong != null) say(Actions.Note(wrong, true)); throw e }
+            return if (wrong != null) Actions.Note("$SENT_TO_OWNER. $wrong", true)
+            else Actions.Note(if (first == null) SENT_ADDRESS else "$SENT_TO_OWNER. $name stays as it is; if this server then says the name is in use, ask again with another name.", false, waits = Awaited.Address(name, new.mode!!, new.port))
         }
-        if (now != null && same == null) api.forwards.remove(now.host)
-        if (s.tunnelEnabled) api.services.setTunnel(s.key, false, s.tunnelPort)
-        "Reachable at ${f.url}"
+        // It is there: what does not go through now takes nothing away from that.
+        val wrong = listOfNotNull(
+            if (now != null && !same) orWords("${now.host} could not be removed") { dropForward(api, now.host) } else null,
+            if (s.tunnelEnabled) orWords("The tunnel could not be stopped") { api.services.setTunnel(s.key, false, s.tunnelPort) } else null,
+            if (now?.watch == true && !f.watch && !collaborator) watchAgain(api, f.host) else null,
+        )
+        Actions.Note((listOf("Reachable at ${f.url}") + wrong).joinToString(". "), wrong.isNotEmpty())
     }
 }
 
@@ -272,9 +314,9 @@ fun measuredOn(s: Service, st: ServiceStats?): String? = when {
 }
 
 /** Runs [block]; a change that went to the owner says so as a notice instead of failing. */
-internal suspend fun Actions.orSentToOwner(words: String = SENT_TO_OWNER, block: suspend () -> Unit) {
+internal suspend fun Actions.orSentToOwner(words: String = SENT_TO_OWNER, waits: Awaited? = null, block: suspend () -> Unit) {
     try { block() } catch (e: ApiException) {
-        if (e.pendingApproval) note = Actions.Note(words, false) else throw e
+        if (e.pendingApproval) note = Actions.Note(words, false, waits = waits) else throw e
     }
 }
 
@@ -311,6 +353,11 @@ fun ServicesRoute() {
     val opts = options.value.valueOrNull
     val domain = opts?.let { o -> if (o.choices.any { it.id == "subdomain" && it.available }) o.domain.ifEmpty { o.choices.first { it.id == "subdomain" }.suggestedDomain } else "" }
         ?: fwd.value.valueOrNull?.domain.orEmpty()
+    // A note that waits for the owner goes once what he was asked for is there; the forwards are not in the push, so they are read again on one.
+    val awaited = actions.note?.waits
+    val forwards = fwd.value.valueOrNull?.forwards.orEmpty()
+    if (awaited is Awaited.Address) LaunchedEffect(live) { fwd.reload() }
+    if (awaited != null) LaunchedEffect(awaited, services, forwards) { if (awaited.there(services.valueOrNull.orEmpty(), forwards)) actions.clear() }
     fun readLog(key: String) {
         if (logs[key] !is Load.Ready) logs[key] = Load.Loading
         actions.run(key) { logs[key] = try { Load.Ready(api.services.logs(key)) } catch (e: ApiException) { Load.Failed(errorText(e)) } }
@@ -338,7 +385,7 @@ fun ServicesRoute() {
             onAllProjects = { all = it },
             onRegister = { s ->
                 val r = api.services.register(s.copy(alias = shell.currentProject))
-                actions.note = Actions.Note(if (r.pendingApproval) SENT_SERVICE else "Registered ${s.name}", false)
+                actions.note = Actions.Note(if (r.pendingApproval) SENT_SERVICE else "Registered ${s.name}", false, waits = if (r.pendingApproval) Awaited.Registered(s.name, shell.currentProject) else null)
                 reload()
             },
             onStart = { s -> actions.run(s.key, after = reload) { actions.startService(api, s, "Started", api.services::start) } },
@@ -354,10 +401,10 @@ fun ServicesRoute() {
                 reload()
             },
             onAddress = { s, mode, name, public ->
-                actions.orSentToOwner(SENT_ADDRESS) { actions.note = Actions.Note(changeReach(api, s, forwardOf(s), mode, name, public), false) }
-                reload()
+                try { actions.note = changeReach(api, s, forwardOf(s), mode, name, public, ForwardsApi.replaces(shell.capabilities), live?.role == "collaborator") { actions.note = it } }
+                finally { reload() }
             },
-            onExpose = { s, mode -> actions.run(s.key, after = reload) { actions.orSentToOwner(SENT_TUNNEL) { actions.note = Actions.Note(changeReach(api, s, forwardOf(s), mode), false) } } },
+            onExpose = { s, mode -> actions.run(s.key, after = reload) { actions.orSentToOwner(SENT_TUNNEL, Awaited.Tunnel(s.key)) { actions.note = changeReach(api, s, forwardOf(s), mode) } } },
             onRemoveForward = { f -> actions.run(f.host, "Removed ${f.host}", reload) { api.forwards.remove(f.host) } },
             onForwardProject = { f, p ->
                 actions.run(f.host, if (p.isEmpty()) "${f.host} is not linked to a project" else "${f.host} now serves ${shell.projects.names().nameOf(p)}", reload) { api.forwards.setProject(f.host, p) }

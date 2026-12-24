@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
 import mv.obitech.crundi.api.CrundiClient
@@ -108,6 +109,21 @@ class SettingsPagesTest {
         rule.runOnIdle { assertFalse(SettingsOpen.saysBackup); assertTrue(SettingsOpen.saysKid); page = SettingsPage.Pin }
         rule.runOnIdle { assertFalse(SettingsOpen.saysKid); page = null }
         rule.runOnIdle { assertEquals(null, SettingsOpen.shown) }
+    }
+
+    /** A prompt pasted too long is there whole and said so; Save refuses it until it fits. */
+    @Test fun aPromptTooLongIsSaidAndNotCut() {
+        val saved = mutableListOf<Pair<String, String?>>()
+        rule.setContent { PromptScreen(PromptState(Load.Ready(ServerSettings(systemPromptMax = 8000)), "crundi", Load.Ready("")), onSave = { a, m -> saved += a to m }) }
+        val mine = rule.onAllNodes(hasSetTextAction()).onLast()
+        mine.performTextReplacement("x".repeat(8003))
+        rule.onNodeWithText("8003 of 8000, 3 too long").assertExists()
+        rule.onNodeWithText("Save").performClick()
+        rule.runOnIdle { assertEquals("Not saved: a prompt has at most 8000 characters", org.robolectric.shadows.ShadowToast.getTextOfLatestToast()); assertTrue(saved.isEmpty()) }
+        mine.performTextReplacement("x".repeat(8000))
+        rule.onNodeWithText("8000 of 8000").assertExists()
+        rule.onNodeWithText("Save").performClick()
+        rule.runOnIdle { assertEquals(listOf("" to "x".repeat(8000)), saved) }
     }
 
     /** What is typed and not saved is not lost to a press of Back: the page asks first. */
