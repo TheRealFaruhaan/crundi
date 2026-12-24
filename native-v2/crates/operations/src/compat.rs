@@ -92,9 +92,9 @@ pub fn show_tab(cx: &mut App, tab: &str) {
 /// `device-worker`; the others' pages are to come.
 pub const SETTINGS_SLOTS: [&str; 6] = ["chats", "voice-device", "device-app", "device-widgets", "device-worker", "pin-keys"];
 
-/// A slot by its name; "pc-worker" is what Desktop still calls `device-worker`.
+/// A slot by its name; Desktop still calls `device-worker` "pc-worker" and `chats` "new-chats".
 fn slot_named(name: &str) -> Option<&'static str> {
-    let name = if name == "pc-worker" { "device-worker" } else { name };
+    let name = match name { "pc-worker" => "device-worker", "new-chats" => "chats", n => n };
     SETTINGS_SLOTS.iter().find(|s| **s == name).copied()
 }
 
@@ -128,6 +128,7 @@ mod tests {
     fn the_slots_and_the_old_name() {
         for s in SETTINGS_SLOTS { assert_eq!(slot_named(s), Some(s)); }
         assert_eq!(slot_named("pc-worker"), Some("device-worker"));
+        assert_eq!(slot_named("new-chats"), Some("chats"));
         assert_eq!(slot_named("nowhere"), None);
     }
 
