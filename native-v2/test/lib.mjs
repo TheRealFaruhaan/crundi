@@ -208,6 +208,8 @@ export async function begin(name, { proxy: withProxy = false } = {}) {
   const state = async () => (await d.send({ cmd: 'state' })).state || {};
   const T = {
     name, SERVER, api, OUT, configDir, frames, proxy: px, app, d,
+    /** The run's own CEF profile: a client started again in the run (desktop/drawer.mjs relaunch) gets it too. */
+    cef: env.CRUNDI_CEF_CACHE,
     // (The operations suite's settings section signs in again with these.)
     password, secret, projDir,
     get exited() { return exited; },

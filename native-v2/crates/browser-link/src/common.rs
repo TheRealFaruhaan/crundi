@@ -52,13 +52,23 @@ pub fn profile_dir(network: &str) -> String {
 
 /// CEF's root cache folder (a network's profile must be inside it);
 /// CRUNDI_CEF_CACHE gives each client running at once a profile of its own.
+/// Under the test driver without one, the profile is in the run's own config
+/// folder (CRUNDI_CONFIG_DIR/cef, as test/lib.mjs gives it): never the one
+/// the person's own client and every other run on this PC share, which CEF
+/// would not open a second time ("Opening in existing browser session").
 pub fn cef_root() -> std::path::PathBuf {
-    if let Some(c) = std::env::var_os("CRUNDI_CEF_CACHE") { return c.into(); }
+    let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty());
+    if let Some(c) = test_root(var("CRUNDI_CEF_CACHE"), var("CRUNDI_TEST_PORT").is_some(), var("CRUNDI_CONFIG_DIR")) { return c; }
     let cache: std::path::PathBuf = std::env::var_os("XDG_CACHE_HOME").map(Into::into)
         .or_else(|| std::env::var_os("LOCALAPPDATA").map(Into::into))
         .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".cache")))
         .unwrap_or_else(std::env::temp_dir);
     cache.join("crundi-v2")
+}
+
+/// A profile of the run's own: the one asked for, or the test run's.
+fn test_root(asked: Option<std::ffi::OsString>, driver: bool, config: Option<std::ffi::OsString>) -> Option<std::path::PathBuf> {
+    asked.map(Into::into).or_else(|| config.filter(|_| driver).map(|c| std::path::PathBuf::from(c).join("cef")))
 }
 
 /// The proxy preference a network's profile gets (Chrome's "proxy"): every
@@ -141,6 +151,15 @@ pub mod cursor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_test_run_has_a_profile_of_its_own() {
+        let o = |s: &str| Some(std::ffi::OsString::from(s));
+        assert_eq!(test_root(o("/x/cef"), true, o("/run")), Some("/x/cef".into()), "the one asked for");
+        assert_eq!(test_root(None, true, o("/run")), Some(std::path::Path::new("/run").join("cef")), "under the driver: the run's config folder");
+        assert_eq!(test_root(None, false, o("/run")), None, "the person's own: the shared one");
+        assert_eq!(test_root(None, true, None), None);
+    }
 
     #[test]
     fn devtools_messages_split() {
