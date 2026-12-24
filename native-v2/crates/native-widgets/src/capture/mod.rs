@@ -279,7 +279,7 @@ fn row(name: &str, mime: &str, size: Option<f64>, pic: Option<ImageSource>, rm: 
     let kind = match mime.split('/').next() { Some("image") => "image", Some("audio") => "music", Some("video") => "film", _ => "file" };
     div().w_full().min_h(T::H_CTL).py(ROW_PAD).flex().items_center().gap(T::S_2)
         .child(match pic {
-            Some(p) => div().flex_none().size(THUMB).rounded(T::R_ITEM).overflow_hidden().bg(T::bg3()).child(img(p).size_full().rounded(T::R_ITEM).object_fit(ObjectFit::Cover)).into_any_element(),
+            Some(p) => div().flex_none().size(THUMB).rounded(T::R_ITEM).overflow_hidden().bg(T::bg3()).child(img(small(p)).size_full().rounded(T::R_ITEM).object_fit(ObjectFit::Cover)).into_any_element(),
             None => icon(kind, T::IC_ROW, T::t3()),
         })
         .child(body(name.to_string(), T::t1()).flex_1().min_w_0().truncate())
@@ -289,3 +289,58 @@ fn row(name: &str, mime: &str, size: Option<f64>, pic: Option<ImageSource>, rm: 
 
 /// "2.2 KB".
 fn bytes(n: f64) -> String { crundi_core::nw_format::format(&crate::inputs::figure(n), "bytes", 0, &crate::eval::Zone::utc()) }
+
+/// A picture as its row shows it: made small first, since GPUI takes one point
+/// in many of a large one, which breaks the lines of a drawing into dots.
+fn small(from: ImageSource) -> ImageSource {
+    ImageSource::Custom(std::sync::Arc::new(move |window, cx| {
+        let whole = match &from {
+            ImageSource::Render(i) => i.clone(),
+            ImageSource::Resource(r) => match window.use_asset::<ImgResourceLoader>(r, cx)? { Ok(i) => i, no => return Some(no) },
+            ImageSource::Custom(f) => match f(window, cx)? { Ok(i) => i, no => return Some(no) },
+            ImageSource::Image(i) => i.clone().use_render_image(window, cx)?,
+        };
+        let side = (f32::from(THUMB) * window.scale_factor()).ceil() as u32;
+        let size = whole.size(0);
+        // One that moves stays as it is.
+        if whole.frame_count() > 1 || size.width.0.min(size.height.0) as u32 <= side * 2 { return Some(Ok(whole)); }
+        window.use_asset::<Small>(&Whole { whole, side }, cx).map(Ok)
+    }))
+}
+
+struct Small;
+#[derive(Clone)]
+struct Whole { whole: std::sync::Arc<RenderImage>, side: u32 }
+impl std::hash::Hash for Whole { fn hash<H: std::hash::Hasher>(&self, h: &mut H) { (self.whole.id, self.side).hash(h) } }
+impl Asset for Small {
+    type Source = Whole;
+    type Output = std::sync::Arc<RenderImage>;
+    fn load(from: Whole, _: &mut App) -> impl std::future::Future<Output = Self::Output> + Send + 'static {
+        async move { shrink(&from.whole, from.side).map(std::sync::Arc::new).unwrap_or(from.whole) }
+    }
+}
+
+/// Its shorter side `side` long, each point the mean of those it stands for.
+fn shrink(i: &RenderImage, side: u32) -> Option<RenderImage> {
+    let (w, h) = (i.size(0).width.0 as u32, i.size(0).height.0 as u32);
+    let by = side as f32 / w.min(h).max(1) as f32;
+    let to = |x: u32| ((x as f32 * by).round() as u32).max(1);
+    let px = image::RgbaImage::from_raw(w, h, i.as_bytes(0)?.to_vec())?;
+    Some(RenderImage::new(vec![image::Frame::new(image::imageops::thumbnail(&px, to(w), to(h)))]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core::prelude::v1::test;
+
+    /// A line one point wide in a large picture is still a whole line in the small one.
+    #[test]
+    fn a_thin_line_stays_whole_when_small() {
+        let px = image::RgbaImage::from_fn(960, 720, |x, _| image::Rgba(if x == 500 { [255; 4] } else { [0, 0, 0, 255] }));
+        let s = shrink(&RenderImage::new(vec![image::Frame::new(px)]), 28).unwrap();
+        assert_eq!((s.size(0).width.0, s.size(0).height.0), (37, 28));
+        let b = s.as_bytes(0).unwrap();
+        for y in 0..28 { assert!((0..37).any(|x| b[(y * 37 + x) * 4] > 0), "nothing of the line at {y}"); }
+    }
+}
