@@ -181,12 +181,13 @@ fn look_at(it: &Value, leave: Option<w::Act>) -> viewer::Item {
         let it = it.clone();
         (l.go().into(), w::act(move |window, cx| { if let Some(f) = &leave { f(window, cx); } go::go(&it, cx); }))
     }) });
-    let (i2, i3, n2) = (id.clone(), id.clone(), name.clone());
+    let (i2, i3, n2, i4, n3, z) = (id.clone(), id.clone(), name.clone(), id.clone(), name.clone(), size_of(it).unwrap_or(0).max(0) as u64);
     viewer::Item {
         key: format!("media-{id}").into(), kind: viewer::Kind::of(&s(it, "kind")), name: name.into(), ext: ext_of(it).into(), size: size_of(it), linked,
         load: Some(viewer::from_server(raw_path(&id), ext_of(it))),
         url: Some(Rc::new(move |cx| crundi_shell::api(cx).map(|a| format!("{}{}?token={}", a.base().trim_end_matches('/'), raw_path(&i2), crate::enc(&a.access()))).unwrap_or_default())),
-        save: Some(w::act(move |_, cx| save(&i3, &n2, cx))),
+        save: Some(w::act(move |_, cx| save(&i3, &n2, z, cx))),
+        open: Some(w::act(move |_, cx| crundi_shell::downloads::open(&raw_path(&i4), &n3, z, cx))),
     }
 }
 
@@ -194,7 +195,7 @@ fn look_at(it: &Value, leave: Option<w::Act>) -> viewer::Item {
 pub fn look(it: &Value, back: Option<w::Act>, cx: &mut App) { viewer::open(vec![look_at(it, None)], 0, back, cx); }
 
 /// Download: where to save, then the file.
-fn save(id: &str, name: &str, cx: &mut App) { crate::save_url(format!("{}?download=1", raw_path(id)), name.into(), cx); }
+fn save(id: &str, name: &str, size: u64, cx: &mut App) { crundi_shell::downloads::save(&format!("{}?download=1", raw_path(id)), name, size, cx); }
 
 impl MediaView {
     /// The tab's.
@@ -312,7 +313,7 @@ impl MediaView {
         crate::with_window(cx, viewer::close);
     }
 
-    pub fn get(&mut self, id: &str, cx: &mut Context<Self>) { if let Some(it) = self.item(id, cx) { save(id, &name_of(&it), cx); } }
+    pub fn get(&mut self, id: &str, cx: &mut Context<Self>) { if let Some(it) = self.item(id, cx) { save(id, &name_of(&it), size_of(&it).unwrap_or(0).max(0) as u64, cx); } }
 
     pub fn copy(&mut self, id: &str, cx: &mut Context<Self>) {
         let Some(p) = self.item(id, cx).map(|i| s(&i, "path")).filter(|p| !p.is_empty()) else { return };

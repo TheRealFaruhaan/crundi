@@ -114,8 +114,11 @@ fn with<R>(f: impl FnOnce(&mut Client) -> R) -> R { C.with(|c| f(&mut c.borrow_m
 pub fn start(config_dir: PathBuf) -> bool {
     let reaped = crate::proc::reap_stale(&config_dir, &crate::common::cef_root());
     let off = std::env::var_os("CRUNDI_NO_BROWSER").is_some();
-    with(|c| { c.config_dir = config_dir; c.reaped = reaped; c.available = !off; });
-    !off
+    // No host beside the app: no browser this run, known before the first
+    // page (else that page was made, and stayed blank, before its start failed).
+    let there = crate::proc::host_exe().map_err(|e| eprintln!("[browser] no browser this run: {e}")).is_ok();
+    with(|c| { c.config_dir = config_dir; c.reaped = reaped; c.available = !off && there; });
+    !off && there
 }
 
 /// The browser can be used (the host may not be running yet).

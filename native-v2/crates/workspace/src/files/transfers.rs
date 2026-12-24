@@ -252,33 +252,25 @@ impl FilesStore {
 
     // ─── Downloads (F6) ───
 
-    /// Where to: one file by the save dialog, several into one folder. Then one after another.
+    /// Where to: one file by the save dialog, several into one folder; each
+    /// then has its row in the client's one downloads tray (shell's
+    /// downloads: a .part beside it, Cancel, Saved with Show in folder).
     pub fn download(&mut self, project: String, files: Vec<(String, i64)>, cx: &mut Context<Self>) {
         if files.is_empty() { return; }
-        let me = cx.entity().downgrade();
-        crundi_shell::run(cx, move || {
-            let name = |p: &str| { let b = base_name(p); if b.is_empty() { "download".to_string() } else { b } };
-            let pick = crundi_core::driver::take_pick();
-            if files.len() == 1 {
-                let n = name(&files[0].0);
-                let to = pick.or_else(|| rfd::FileDialog::new().set_title(format!("Save {n}")).set_file_name(&n).save_file())?;
-                return Some(vec![(files[0].clone(), n, to)]);
+        let name = |p: &str| { let b = base_name(p); if b.is_empty() { "download".to_string() } else { b } };
+        let url = move |p: &str| format!("/api/files/download?project={}&file={}", crate::enc(&project), crate::enc(p));
+        let size = |z: i64| z.max(0) as u64;
+        if files.len() == 1 { return crundi_shell::downloads::save(&url(&files[0].0), &name(&files[0].0), size(files[0].1), cx); }
+        let n = files.len();
+        crundi_shell::run(cx, move || crundi_core::driver::take_pick().or_else(|| rfd::FileDialog::new().set_title(format!("Save {n} files")).pick_folder()), move |dir, cx| {
+            let Some(dir) = dir else { return };
+            let mut taken: Vec<PathBuf> = vec![];
+            for (p, z) in files {
+                let n = name(&p);
+                let to = free_name(&dir, &n, |q| q.exists() || taken.contains(&q.to_path_buf()));
+                taken.push(to.clone());
+                crundi_shell::downloads::save_to(&url(&p), &n, size(z), to, cx);
             }
-            let dir = pick.or_else(|| rfd::FileDialog::new().set_title(format!("Save {} files", files.len())).pick_folder())?;
-            let mut out: Vec<((String, i64), String, PathBuf)> = vec![];
-            for f in files {
-                let n = name(&f.0);
-                let to = free_name(&dir, &n, |p| p.exists() || out.iter().any(|o| o.2 == p));
-                out.push((f, n, to));
-            }
-            Some(out)
-        }, move |picked, cx| {
-            let Some(picked) = picked else { return };
-            let _ = me.update(cx, |f, cx| {
-                for ((path, size), name, to) in picked { f.n += 1; f.downs.push(Down { id: f.n, project: project.clone(), path, name, size, to, state: State::Wait, way: Way::default() }); }
-                cx.emit(Part::Transfers);
-                f.next_down(vec![], cx);
-            });
         });
     }
 

@@ -45,6 +45,7 @@ pub mod cru_rings;
 pub mod day;
 pub mod days;
 pub mod diff;
+pub mod download;
 pub mod files;
 #[cfg(test)]
 pub mod fixtures;

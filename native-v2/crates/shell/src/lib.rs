@@ -7,6 +7,7 @@
 
 // What the server can do (3.2), read at sign-in and on every reconnect.
 pub mod caps;
+pub mod downloads;
 pub mod conn;
 pub mod lifecycle;
 // The jump list's data (Ctrl K).

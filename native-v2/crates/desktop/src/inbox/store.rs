@@ -713,7 +713,7 @@ pub fn view(f: &File, cx: &mut App) {
     let ext = f.name.rsplit_once('.').map(|(_, e)| e.to_lowercase()).unwrap_or_default();
     let of = f.clone();
     viewer::open(vec![Item { key: f.url.clone().into(), kind: Kind::Picture, name: f.name.clone().into(), ext: ext.clone().into(), size: (f.size > 0).then_some(f.size), linked: None, load: Some(viewer::from_server(f.url.clone(), ext)), url: None,
-        save: Some(w::act(move |_, cx| save(&of, cx))) }], 0, None, cx);
+        save: Some(w::act(move |_, cx| save(&of, cx))), open: None }], 0, None, cx);
 }
 
 /// A name for the disk: its own, no folder in it.
@@ -724,20 +724,9 @@ pub(super) fn on_disk(name: &str) -> String {
 
 /// Into Downloads, never over another file.
 pub fn save(f: &File, cx: &mut App) {
-    let Some(api) = crundi_shell::api(cx) else { return };
-    let (url, name) = (format!("{}{}download=1", f.url, if f.url.contains('?') { '&' } else { '?' }), on_disk(&f.name));
-    crundi_shell::run(cx, move || -> Result<std::path::PathBuf, String> {
-        let bytes = match api.get_bytes(&url) { Ok((200, b)) => b, Ok((code, _)) => return Err(format!("the server answered {code}")), Err(e) => return Err(e.to_string()) };
-        let to = crundi_core::driver::take_pick().unwrap_or_else(|| {
-            let dir = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(|h| std::path::PathBuf::from(h).join("Downloads")).unwrap_or_else(std::env::temp_dir);
-            let _ = std::fs::create_dir_all(&dir);
-            (0..).map(|n| dir.join(if n == 0 { name.clone() } else { format!("{n}-{name}") })).find(|p| !p.exists()).unwrap_or_else(|| dir.join(&name))
-        });
-        std::fs::write(&to, bytes).map(|_| to).map_err(|e| e.to_string())
-    }, |r, cx| match r {
-        Ok(p) => crundi_shell::toast(cx, format!("Saved to {}", p.display()), w::Toast::Success),
-        Err(e) => say(cx, format!("Download failed: {e}")),
-    });
+    // (The one Download: where, in the system's dialog, then the tray's row; never the whole file in memory.)
+    let url = format!("{}{}download=1", f.url, if f.url.contains('?') { '&' } else { '?' });
+    crundi_shell::downloads::save(&url, &on_disk(&f.name), f.size.max(0) as u64, cx);
 }
 
 // ─── The rest of the area's ───
