@@ -871,6 +871,7 @@ mod tests {
     fn his_own_sign_out_asks_first(cx: &mut TestAppContext) {
         let dir = std::env::temp_dir().join(format!("crundi-session-test-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
+        let _one = crate::local::CONFIG_DIR.lock().unwrap_or_else(|e| e.into_inner());
         unsafe { std::env::set_var("CRUNDI_CONFIG_DIR", &dir) };
         let f = open(cx);
         // (No server: the logout call and the methods fail quietly off the UI thread.)

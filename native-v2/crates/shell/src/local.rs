@@ -118,9 +118,13 @@ pub fn write_client_config(mode: &str, server_url: &str) -> bool {
     std::fs::write(&p, serde_json::to_string_pretty(&v).unwrap_or_default()).is_ok()
 }
 
+/// Held by each test that sets CRUNDI_CONFIG_DIR: they run side by side in one process.
+#[cfg(test)]
+pub(crate) static CONFIG_DIR: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[cfg(test)]
 mod tests {
-    use super::{client_config, client_raw, status_label, write_client_config};
+    use super::{client_config, client_raw, status_label, write_client_config, CONFIG_DIR};
 
     #[test]
     fn the_status_words() {
@@ -134,7 +138,8 @@ mod tests {
     fn client_json_as_electron_keeps_it() {
         let d = std::env::temp_dir().join(format!("crundi-local-cfg-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
-        // SAFETY: this test alone sets it in this process's shell tests.
+        let _one = CONFIG_DIR.lock().unwrap_or_else(|e| e.into_inner());
+        // SAFETY: under the lock every test that sets it takes.
         unsafe { std::env::set_var("CRUNDI_CONFIG_DIR", &d); }
         std::fs::write(d.join("client.json"), r#"{"voiceWake":true}"#).unwrap();
         assert_eq!(client_config(true), ("local".into(), "".into()));
