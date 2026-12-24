@@ -196,3 +196,7 @@ mod tests {
         assert_eq!(cols_for(12. + 150. + 12. + 150. + 12.), 2);
     }
 }
+
+#[cfg(test)]
+#[path = "tests.rs"]
+mod server_tests;
