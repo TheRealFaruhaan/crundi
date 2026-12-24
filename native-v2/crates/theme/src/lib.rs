@@ -1286,6 +1286,14 @@ impl T {
     pub const CRV_W_SCR: Pixels = px(580.);
     pub const CRV_H_SCR: Pixels = px(760.);
     pub const CRV_W_FULL: Pixels = px(1000.);
+    /// The kit's text area wraps 10 short of its box (gpui-base's RIGHT_MARGIN); a box that must wrap where the web's
+    /// textarea does gives it back at its right.
+    pub const TEXTAREA_WRAP_ROOM: Pixels = px(10.);
+    /// Docked, a live screen above the conversation (.crv--dock.has-scr .crv-scr: 300 high).
+    pub const CRV_DOCK_SCR_H: Pixels = px(300.);
+    /// The chat's scrollbar (the web's ::-webkit-scrollbar in .crv-chat): 6 wide, 2 in from the edge.
+    pub const CRV_BAR_W: Pixels = px(6.);
+    pub const CRV_BAR_EDGE: Pixels = px(2.);
     /// The header (48; 12 16 0 16): the mark 20, "Cru" 13/500, the state's dot 6 and word 12 `t2`.
     pub const CRV_HEAD_H: Pixels = px(48.);
     pub const CRV_MARK: Pixels = px(20.);
@@ -1330,8 +1338,6 @@ impl T {
     pub const CRU_BUBBLE_R: Pixels = px(16.);
     /// A card in a reply (.cv-card): 560px at most, 14px corners.
     pub const CRU_CARD_MAX_W: Pixels = px(560.);
-    /// A card table's measure: about one character of 13px text, for a column as wide as its words.
-    pub const CRU_TABLE_CH: Pixels = px(8.);
     pub const CRU_CARD_R: Pixels = px(14.);
     pub const CRU_BUBBLE_TAIL: Pixels = px(5.);
     pub const CRU_SAY_ROOM: Pixels = px(40.);

@@ -33,6 +33,20 @@ fn data_image(url: &str) -> Option<Arc<RenderImage>> {
     }).clone())
 }
 
+/// About how wide `t` is, in em of Inter: the narrow letters, the wide ones and the rest (a 500 weight a little
+/// wider). A card's table has no window to measure with (it is drawn for the kid's screen too), and its columns
+/// must line up across rows, so each takes its widest cell by this (the web's auto table layout).
+fn text_em(t: &str, bold: bool) -> f32 {
+    let em: f32 = t.chars().map(|c| match c {
+        'i' | 'j' | 'l' | 'I' | '.' | ',' | ':' | ';' | '\'' | '|' | '!' => 0.27,
+        ' ' | 'f' | 't' | 'r' | '(' | ')' | '-' => 0.36,
+        'm' | 'w' | 'M' | 'W' | '@' | '%' => 0.86,
+        c if c.is_uppercase() || c.is_ascii_digit() => 0.64,
+        _ => 0.54,
+    }).sum();
+    if bold { em * 1.05 } else { em }
+}
+
 pub fn blocks(list: &[Value], kid: bool) -> Div {
     let (fg, sub) = if kid { (T::kid_text(), T::kid_text()) } else { (T::text(), T::text_secondary()) };
     let mut d = div().flex().flex_col().gap(T::SP_8).text_color(fg);
@@ -68,12 +82,15 @@ pub fn blocks(list: &[Value], kid: bool) -> Div {
                 let heads: Vec<String> = b.get("headers").and_then(|x| x.as_array()).map(|h| h.iter().map(cell).collect()).unwrap_or_default();
                 let rows: Vec<Vec<String>> = b.get("rows").and_then(|x| x.as_array()).cloned().unwrap_or_default().iter().map(|r| r.as_array().cloned().unwrap_or_default().iter().map(cell).collect()).collect();
                 let n = rows.iter().map(Vec::len).chain([heads.len()]).max().unwrap_or(0);
-                let chars: Vec<usize> = (0..n).map(|i| rows.iter().filter_map(|r| r.get(i)).chain(heads.get(i)).map(|t| t.chars().count()).max().unwrap_or(1).max(1)).collect();
+                // Each column as wide as its widest words (the header's in 500), in em of the cells' text.
+                // (The kid's screen: larger and bold, so measured so too, never too narrow.)
+                let size = if kid { T::TEXT_16 } else { T::TX };
+                let ems: Vec<f32> = (0..n).map(|i| rows.iter().filter_map(|r| r.get(i)).map(|t| text_em(t, kid)).chain(heads.get(i).map(|t| text_em(t, true))).fold(1., f32::max)).collect();
                 let line = |cells: &[String], head: bool| {
                     let mut r = div().flex().w_full().border_b_1().border_color(T::line()).when(head, |d| d.text_color(T::t2()).font_weight(T::W_500));
-                    for (i, w) in chars.iter().enumerate() {
+                    for (i, em) in ems.iter().enumerate() {
                         let t = cells.get(i).cloned().unwrap_or_default();
-                        r = r.child(div().flex_grow(*w as f32).flex_basis(T::CRU_TABLE_CH * *w as f32 + T::S_2 * 2.).min_w_0().px(T::S_2).py(T::S_1)
+                        r = r.child(div().flex_grow(*em).flex_basis(size * *em + T::S_2 * 2.).min_w_0().px(T::S_2).py(T::S_1)
                             .when(i == 0 && !head, |d| d.text_color(T::t2())).child(t));
                     }
                     r
@@ -110,4 +127,19 @@ pub fn blocks(list: &[Value], kid: bool) -> Div {
         if let Some(e) = el { d = d.child(div().id(("cru-block", n)).child(e)); }
     }
     d
+}
+
+#[cfg(test)]
+mod tests {
+    use super::text_em;
+
+    #[test]
+    fn a_tables_columns_are_as_wide_as_the_webs() {
+        // Measured on the web's card at 13 px: "Leaves" (500) 43, "Pearl Island" 69, "14:20" 33: never narrower
+        // (it would wrap), and within a few px of them.
+        for (t, bold, px) in [("Leaves", true, 43.), ("Pearl Island", false, 69.), ("14:20", false, 33.)] {
+            let w = text_em(t, bold) * 13.;
+            assert!(w >= px && w <= px + 6., "{t}: {w}");
+        }
+    }
 }

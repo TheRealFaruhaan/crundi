@@ -53,9 +53,9 @@ pub use nav::Nav;
 pub use projects::{Project, ProjectPicked, Projects};
 pub use registry::{register, run_action, Area, TABS};
 pub use session::{Session, SessionEvent, Step};
-pub use slots::{register_login_restore, register_tab_badge, register_top_item};
+pub use slots::{cru_column_width, register_login_restore, register_tab_badge, register_top_item, set_cru_column, CruColumn};
 pub use usage::Usage;
-pub use views::{shell, Drawer, Shell};
+pub use views::{cru_room, shell, Drawer, Shell};
 
 /// A toast from code that has no window at hand (a server call's answer).
 pub fn toast(cx: &mut App, text: impl Into<SharedString>, kind: crundi_widgets::Toast) {

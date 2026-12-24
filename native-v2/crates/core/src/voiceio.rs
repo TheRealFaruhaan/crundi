@@ -231,6 +231,121 @@ mod given_tests {
     }
 }
 
+// ─── Who has the microphone ───
+
+/// One microphone for the client (round 10, item 4): Cru, a chat's
+/// recorder and a widget's mic field each take it here before they open it,
+/// and give it back by letting go of their `Hold`. The newest takes it: the
+/// one before is told at once (`tell`, with who took it) and stops keeping
+/// what it hears, ending in a way that loses nothing without saying so:
+/// Cru stops listening with a notice, a chat sends what was heard (a hold
+/// as on its release, voice mode with the words in progress) and says why,
+/// a widget keeps what it recorded and says why. The browser has no such
+/// rule (its getUserMedia lets the web's Cru and a widget's mic record at
+/// once); this is the simplest one in which nobody loses words untold.
+/// While a chat or a widget has it the wake word waits, and it listens
+/// again when it is given back (`on_change`).
+pub mod mic {
+    use std::sync::atomic::{AtomicU8, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    /// Who has it.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum Who { Cru, Chat, Widget }
+
+    impl Who {
+        /// As said in a sentence: "the microphone went to …".
+        pub fn name(self) -> &'static str { match self { Who::Cru => "Cru", Who::Chat => "a chat", Who::Widget => "a widget" } }
+        fn code(self) -> u8 { match self { Who::Cru => 1, Who::Chat => 2, Who::Widget => 3 } }
+        fn of(n: u8) -> Option<Who> { match n { 1 => Some(Who::Cru), 2 => Some(Who::Chat), 3 => Some(Who::Widget), _ => None } }
+    }
+
+    type Tell = Box<dyn Fn(Who) + Send>;
+    struct Now { id: u64, who: Who, lost: Arc<AtomicU8>, tell: Tell }
+    struct State { next: u64, now: Option<Now>, hook: Option<Arc<dyn Fn() + Send + Sync>> }
+    static STATE: Mutex<State> = Mutex::new(State { next: 1, now: None, hook: None });
+    fn state() -> std::sync::MutexGuard<'static, State> { STATE.lock().unwrap_or_else(|p| p.into_inner()) }
+
+    /// The microphone, while kept. Let go, it is given back (unless someone
+    /// took it since).
+    pub struct Hold { id: u64, who: Who, lost: Arc<AtomicU8> }
+
+    impl Hold {
+        /// Who took it from this one, if anyone did.
+        pub fn lost(&self) -> Option<Who> { Who::of(self.lost.load(Ordering::Relaxed)) }
+        pub fn who(&self) -> Who { self.who }
+    }
+
+    impl Drop for Hold {
+        fn drop(&mut self) {
+            let hook = {
+                let mut s = state();
+                if s.now.as_ref().is_none_or(|n| n.id != self.id) { return; }
+                s.now = None;
+                s.hook.clone()
+            };
+            if let Some(h) = hook { h(); }
+        }
+    }
+
+    /// Take it for `who`. Whoever had it is told (`tell` of theirs, called
+    /// here, on this thread: it should only pass the news on) and its
+    /// `Hold::lost` says who took it.
+    pub fn take(who: Who, tell: impl Fn(Who) + Send + 'static) -> Hold {
+        let lost = Arc::new(AtomicU8::new(0));
+        let (id, before, hook) = {
+            let mut s = state();
+            let id = s.next;
+            s.next += 1;
+            let before = s.now.replace(Now { id, who, lost: lost.clone(), tell: Box::new(tell) });
+            (id, before, s.hook.clone())
+        };
+        if let Some(b) = before { b.lost.store(who.code(), Ordering::Relaxed); (b.tell)(who); }
+        if let Some(h) = hook { h(); }
+        Hold { id, who, lost }
+    }
+
+    /// Who has it now.
+    pub fn holder() -> Option<Who> { state().now.as_ref().map(|n| n.who) }
+
+    /// Called (on the thread that took or gave it back) each time it
+    /// changes hands: the wake word looks again.
+    pub fn on_change(f: impl Fn() + Send + Sync + 'static) { state().hook = Some(Arc::new(f)); }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use std::sync::atomic::AtomicUsize;
+
+        #[test]
+        fn the_newest_takes_it_the_one_before_is_told_and_letting_go_gives_it_back() {
+            static CHANGES: AtomicUsize = AtomicUsize::new(0);
+            on_change(|| { CHANGES.fetch_add(1, Ordering::Relaxed); });
+            let told = Arc::new(Mutex::new(vec![]));
+            let t1 = told.clone();
+            let cru = take(Who::Cru, move |by| t1.lock().unwrap().push(("cru", by)));
+            assert_eq!(holder(), Some(Who::Cru));
+            assert_eq!(cru.lost(), None);
+            let t2 = told.clone();
+            let chat = take(Who::Chat, move |by| t2.lock().unwrap().push(("chat", by)));
+            assert_eq!(holder(), Some(Who::Chat), "the newest has it");
+            assert_eq!(cru.lost(), Some(Who::Chat), "Cru knows who took it");
+            assert_eq!(*told.lock().unwrap(), vec![("cru", Who::Chat)], "and was told, once");
+            drop(cru);
+            assert_eq!(holder(), Some(Who::Chat), "the one it was taken from letting go gives nothing back");
+            let widget = take(Who::Widget, |_| {});
+            assert_eq!(chat.lost(), Some(Who::Widget));
+            assert_eq!(told.lock().unwrap().last(), Some(&("chat", Who::Widget)));
+            drop(chat);
+            assert_eq!(holder(), Some(Who::Widget));
+            drop(widget);
+            assert_eq!(holder(), None, "given back");
+            assert_eq!(CHANGES.load(Ordering::Relaxed), 4, "three takes and one giving back: the wake word looks each time");
+            assert_eq!(Who::Chat.name(), "a chat");
+        }
+    }
+}
+
 /// A message kind the client does not know: logged the first time, then dropped.
 fn unknown_once(kind: &str) {
     static SEEN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
@@ -254,37 +369,92 @@ pub enum Out {
     Resume,
     /// Stop the reply being said (and drop the rest).
     Stop,
+    /// A sound is coming (Cru woken): the output opened now, not cold at the
+    /// first tone (redesign-8-3.md 5.4 row 8); closed again if none comes.
+    Warm,
+}
+
+/// The speaker's output while it plays: this PC's (rodio's stream and its
+/// two sinks), opened on the first sound and closed once nothing has played
+/// for `LINGER`, so an idle client holds no audio device (nothing runs
+/// while idle; round 10, the Director's: a desktop suite's client kept an
+/// ALSA stream open with nothing to play).
+struct Opened { _stream: Option<rodio::OutputStream>, tones: rodio::Sink, reply: rodio::Sink }
+
+/// How many speakers hold an output open now.
+static OPEN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+impl Drop for Opened { fn drop(&mut self) { OPEN.fetch_sub(1, Ordering::Relaxed); } }
+/// The speakers that hold an output open (the driver's state and the tests').
+pub fn speakers_open() -> usize { OPEN.load(Ordering::Relaxed) }
+
+/// After the last sound, the output stays open this long (a tone then its
+/// reply do not open it twice).
+const LINGER: Duration = Duration::from_secs(2);
+
+fn open_default() -> Option<Opened> {
+    let (stream, h) = rodio::OutputStream::try_default().ok()?;
+    let (tones, reply) = (rodio::Sink::try_new(&h).ok()?, rodio::Sink::try_new(&h).ok()?);
+    OPEN.fetch_add(1, Ordering::Relaxed);
+    Some(Opened { _stream: Some(stream), tones, reply })
 }
 
 /// The speaker's thread (rodio's output stays on it). `done(id)` is called
-/// when a reply has been said (or could not be: no output device).
-pub fn speaker(done: impl Fn(u64) + Send + 'static) -> mpsc::Sender<Out> {
+/// when a reply has been said (or could not be: no output device). The
+/// output is open only around sounds; while nothing plays the thread
+/// sleeps until it is told something.
+pub fn speaker(done: impl Fn(u64) + Send + 'static) -> mpsc::Sender<Out> { speaker_on(open_default, done) }
+
+fn speaker_on(open: impl Fn() -> Option<Opened> + Send + 'static, done: impl Fn(u64) + Send + 'static) -> mpsc::Sender<Out> {
     let (tx, rx) = mpsc::channel::<Out>();
     thread::spawn(move || {
         use rodio::Source;
-        let out = rodio::OutputStream::try_default().ok();
-        let tones = out.as_ref().and_then(|(_, h)| rodio::Sink::try_new(h).ok());
-        let reply = out.as_ref().and_then(|(_, h)| rodio::Sink::try_new(h).ok());
-        if out.is_none() { eprintln!("[native] voice: no audio output; tones and replies are not played"); }
-        // The reply being said: its id, rate, whether all its samples came.
+        let mut out: Option<Opened> = None;
+        let mut said_none = false;
+        let ensure = |out: &mut Option<Opened>, said_none: &mut bool| {
+            if out.is_none() { *out = open(); }
+            if out.is_none() && !*said_none { *said_none = true; eprintln!("[native] voice: no audio output; tones and replies are not played"); }
+        };
+        // The reply being said: its id, rate, whether all its samples came; whether it is paused.
         let mut cur: Option<(u64, u32, bool)> = None;
+        let mut paused = false;
+        // Since when nothing has played (the output open).
+        let mut quiet: Option<Instant> = None;
         loop {
-            match rx.recv_timeout(Duration::from_millis(50)) {
-                Ok(Out::Tone(sent)) => { if let Some(s) = &tones { s.append(rodio::buffer::SamplesBuffer::new(1, 24_000, voice::tone(sent, 24_000)).amplify(1.0)); } }
+            let sounding = out.as_ref().is_some_and(|o| !o.tones.empty() || (!paused && !o.reply.empty()));
+            let got = if sounding {
+                // Played out: looked at every 50 ms while it plays, and only then.
+                quiet = None;
+                rx.recv_timeout(Duration::from_millis(50))
+            } else if out.is_some() && cur.is_none() {
+                let left = LINGER.saturating_sub(quiet.get_or_insert_with(Instant::now).elapsed());
+                if left.is_zero() { out = None; quiet = None; continue; }
+                rx.recv_timeout(left)
+            } else {
+                // Closed, a reply waiting for its samples, or paused: until told.
+                rx.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected)
+            };
+            match got {
+                Ok(Out::Tone(sent)) => {
+                    ensure(&mut out, &mut said_none);
+                    if let Some(o) = &out { o.tones.append(rodio::buffer::SamplesBuffer::new(1, 24_000, voice::tone(sent, 24_000)).amplify(1.0)); }
+                }
                 Ok(Out::Begin(id, rate)) => {
-                    if let Some(s) = &reply { s.clear(); s.play(); }
-                    cur = Some((id, rate, false));
+                    ensure(&mut out, &mut said_none);
+                    if let Some(o) = &out { o.reply.clear(); o.reply.play(); }
+                    (cur, paused) = (Some((id, rate, false)), false);
                 }
                 Ok(Out::Pcm(id, samples)) => {
-                    if let (Some((cid, rate, _)), Some(s)) = (cur, &reply) {
-                        if cid == id { s.append(rodio::buffer::SamplesBuffer::new(1, rate, samples)); }
+                    if let (Some((cid, rate, _)), Some(o)) = (cur, &out) {
+                        if cid == id { o.reply.append(rodio::buffer::SamplesBuffer::new(1, rate, samples)); }
                     }
                 }
                 Ok(Out::End(id)) => { if let Some(c) = cur.as_mut() { if c.0 == id { c.2 = true; } } }
-                Ok(Out::Pause) => { if let Some(s) = &reply { s.pause(); } }
-                Ok(Out::Resume) => { if let Some(s) = &reply { s.play(); } }
+                Ok(Out::Warm) => ensure(&mut out, &mut said_none),
+                Ok(Out::Pause) => { paused = true; if let Some(o) = &out { o.reply.pause(); } }
+                Ok(Out::Resume) => { paused = false; if let Some(o) = &out { o.reply.play(); } }
                 Ok(Out::Stop) => {
-                    if let Some(s) = &reply { s.clear(); s.play(); }
+                    paused = false;
+                    if let Some(o) = &out { o.reply.clear(); o.reply.play(); }
                     if let Some((id, _, _)) = cur.take() { done(id); }
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
@@ -292,13 +462,62 @@ pub fn speaker(done: impl Fn(u64) + Send + 'static) -> mpsc::Sender<Out> {
             }
             // A reply whose samples all came and have played: done.
             if let Some((id, _, true)) = cur {
-                let empty = reply.as_ref().is_none_or(|s| s.empty());
-                let paused = reply.as_ref().is_some_and(|s| s.is_paused());
-                if empty && !paused { cur = None; done(id); }
+                if !paused && out.as_ref().is_none_or(|o| o.reply.empty()) { cur = None; done(id); }
             }
         }
     });
     tx
+}
+
+#[cfg(test)]
+mod speaker_tests {
+    use super::*;
+
+    /// An output that is no sound card: its sinks are played out (ten times
+    /// faster than heard) by a thread that ends when they are dropped.
+    fn idle_output() -> Option<Opened> {
+        let (tones, a) = rodio::Sink::new_idle();
+        let (reply, b) = rodio::Sink::new_idle();
+        for q in [a, b] {
+            thread::spawn(move || for (i, _) in q.enumerate() { if i % 441 == 0 { thread::sleep(Duration::from_millis(1)); } });
+        }
+        OPEN.fetch_add(1, Ordering::Relaxed);
+        Some(Opened { _stream: None, tones, reply })
+    }
+
+    #[test]
+    fn the_output_is_open_only_around_a_sound() {
+        let (dtx, drx) = mpsc::channel();
+        let sp = speaker_on(idle_output, move |id| { let _ = dtx.send(id); });
+        thread::sleep(Duration::from_millis(200));
+        assert_eq!(speakers_open(), 0, "made, nothing played: no output");
+        sp.send(Out::Tone(true)).unwrap();
+        sp.send(Out::Begin(7, 24_000)).unwrap();
+        sp.send(Out::Pcm(7, vec![0; 24_000 / 4])).unwrap();
+        sp.send(Out::End(7)).unwrap();
+        assert_eq!(drx.recv_timeout(Duration::from_secs(5)), Ok(7), "the reply is said");
+        assert_eq!(speakers_open(), 1, "open while it sounds, and a moment after");
+        let t = Instant::now();
+        while speakers_open() > 0 && t.elapsed() < Duration::from_secs(6) { thread::sleep(Duration::from_millis(50)); }
+        assert_eq!(speakers_open(), 0, "closed after the last sound");
+        assert!(t.elapsed() >= LINGER - Duration::from_millis(300), "not before {LINGER:?}");
+        // Warmed at a trigger, it is open before the first tone, and closes if none comes.
+        sp.send(Out::Warm).unwrap();
+        thread::sleep(Duration::from_millis(100));
+        assert_eq!(speakers_open(), 1, "warm");
+        let t = Instant::now();
+        while speakers_open() > 0 && t.elapsed() < Duration::from_secs(6) { thread::sleep(Duration::from_millis(50)); }
+        assert_eq!(speakers_open(), 0, "nothing came: closed");
+        // The next sound opens it again; a stop says the reply is done.
+        sp.send(Out::Begin(8, 24_000)).unwrap();
+        thread::sleep(Duration::from_millis(100));
+        assert_eq!(speakers_open(), 1);
+        sp.send(Out::Stop).unwrap();
+        assert_eq!(drx.recv_timeout(Duration::from_secs(2)), Ok(8));
+        drop(sp);
+        thread::sleep(Duration::from_millis(200));
+        assert_eq!(speakers_open(), 0, "the speaker gone, its output is closed");
+    }
 }
 
 // ─── The device's own voice (no Deepgram voice, or over its limit) ───

@@ -71,12 +71,16 @@ pub fn take_from_wake(keep: bool) -> Option<voiceio::Given> {
 /// starts again now, not at its next look).
 pub fn give_back() { crate::wake::resume(); }
 
+/// A chat's recorder or a widget's mic field has the microphone: hovering
+/// the mark does not open Cru (which would take it), and the wake word waits.
+pub fn elsewhere() -> bool { voiceio::mic::holder().is_some_and(|w| w != voiceio::mic::Who::Cru) }
+
 /// How Cru listens.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Listen { Mic, Keyboard }
 
-/// The one voice socket; dropped, it closes.
-pub struct VoiceSocket { pub how: Listen, io: voiceio::Listen }
+/// The one voice socket; dropped, it closes (and the microphone is given back).
+pub struct VoiceSocket { pub how: Listen, io: voiceio::Listen, _mic: Option<voiceio::mic::Hold> }
 
 impl VoiceSocket {
     pub fn send(&self, c: voiceio::Ctl) { self.io.send(c) }
@@ -96,17 +100,20 @@ pub fn url(base: &str, token: &str, how: Listen) -> String {
 
 /// Open the socket (`how`): the words and its state to `on`, Cru's own
 /// messages to `events`, both on the socket's thread. `given`: a running
-/// microphone to use (take_from_wake) instead of opening one. None when signed out.
-pub fn listen(how: Listen, given: Option<voiceio::Given>, on: impl Fn(voiceio::Ev) + Send + Sync + 'static, events: impl Fn(voice::Event) + Send + 'static) -> Option<VoiceSocket> {
+/// microphone to use (take_from_wake) instead of opening one. With the
+/// microphone it takes the client's one (voiceio::mic) first: `lost` hears
+/// who took it after. None when signed out.
+pub fn listen(how: Listen, given: Option<voiceio::Given>, on: impl Fn(voiceio::Ev) + Send + Sync + 'static, events: impl Fn(voice::Event) + Send + 'static, lost: impl Fn(voiceio::mic::Who) + Send + 'static) -> Option<VoiceSocket> {
     let c = kit::get();
     let api = c.api?;
+    let mic = (how == Listen::Mic).then(|| voiceio::mic::take(voiceio::mic::Who::Cru, lost));
     let base = c.base;
     let url = move || api.fresh_access().ok().map(|t| url(&base, &t, how));
     let io = match (how, given) {
         (Listen::Mic, Some(g)) => voiceio::Listen::start_given(url, g, on, events),
         (how, _) => voiceio::Listen::start_with(url, how == Listen::Mic, on, events),
     };
-    Some(VoiceSocket { how, io })
+    Some(VoiceSocket { how, io, _mic: mic })
 }
 
 #[cfg(test)]

@@ -100,3 +100,35 @@ pub(crate) fn measured(key: &'static str, content: impl IntoElement) -> Div {
                 }
             }, |_, _, _, _| {}).absolute().inset_0()))
 }
+
+// ─── Cru's docked column ───
+
+/// Cru docked (redesign-8-3.md 3.3; the web's #shl-cru-split and #shl-cru-dock): a column at the window's right edge,
+/// after the browser drawer as the web's, its splitter before it. Desktop fills it (`set_cru_column`); with none, Cru
+/// floats in her top overlay. `kept` hears the width the splitter left (a drag let go, a double-click, a key), to store.
+#[derive(Clone)]
+pub struct CruColumn { pub width: Pixels, pub view: AnyView, pub kept: Rc<dyn Fn(Pixels, &mut App)> }
+
+/// The column the Shell draws, None while Cru is not docked. An entity the Shell observes.
+#[derive(Default)]
+pub struct CruCol(pub Option<CruColumn>);
+
+struct CruColHandle(Entity<CruCol>);
+impl Global for CruColHandle {}
+
+pub(crate) fn cru_col(cx: &mut App) -> Entity<CruCol> {
+    if let Some(h) = cx.try_global::<CruColHandle>() { return h.0.clone(); }
+    let e = cx.new(|_| CruCol::default());
+    cx.set_global(CruColHandle(e.clone()));
+    e
+}
+
+/// Cru docked as `c`, or floating (None). The Shell lays out again only when the column came, went or changed width.
+pub fn set_cru_column(cx: &mut App, c: Option<CruColumn>) {
+    let e = cru_col(cx);
+    let same = match (&e.read(cx).0, &c) { (None, None) => true, (Some(a), Some(b)) => a.width == b.width && a.view.entity_id() == b.view.entity_id(), _ => false };
+    if !same { e.update(cx, |x, cx| { x.0 = c; cx.notify(); }); }
+}
+
+/// The docked column's width now (the splitter's drag included), None while Cru is not docked.
+pub fn cru_column_width(cx: &App) -> Option<Pixels> { cx.try_global::<CruColHandle>().and_then(|h| h.0.read(cx).0.as_ref().map(|c| c.width)) }

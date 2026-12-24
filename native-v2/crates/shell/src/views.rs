@@ -62,6 +62,11 @@ pub struct Shell {
     modal: Entity<w::ModalLayer>,
     ask: AnyView,
     dragging: bool,
+    /// Cru's docked column (slots::CruCol): what it shows, its splitter's drag (from the pointer's x and the width then)
+    /// and its focus (a separator in the tab order: the arrow keys move it).
+    cru_col: Entity<slots::CruCol>,
+    cru_drag: Option<(Pixels, Pixels)>,
+    cru_split_focus: FocusHandle,
     /// Where the split's drag started: the pointer's x and the drawer's width
     /// then. The drag moves the width by the pointer's travel, never from the
     /// window's edge: a window with client-side decorations (GNOME) has an
@@ -91,10 +96,10 @@ pub struct Shell {
 /// The Shell's layout inputs: signed in, the tab, the fold, the drawer, the
 /// top bar's measured leaves (usage badge, right buttons, connection, window buttons).
 #[derive(Clone, PartialEq)]
-struct ShellLayout { signed_in: bool, server_over: bool, tab: String, folded: bool, fold_from: Option<(Pixels, Instant)>, drawer_open: bool, drawer_w: Pixels, tw: [Pixels; 6] }
+struct ShellLayout { signed_in: bool, server_over: bool, tab: String, folded: bool, fold_from: Option<(Pixels, Instant)>, drawer_open: bool, drawer_w: Pixels, tw: [Pixels; 6], cru_w: Option<Pixels> }
 
 impl ShellLayout {
-    fn of(stores: &Stores, widths: &Entity<slots::Widths>, cx: &App) -> Self {
+    fn of(stores: &Stores, widths: &Entity<slots::Widths>, cru: &Entity<slots::CruCol>, cx: &App) -> Self {
         let n = stores.nav.read(cx);
         let wd = &widths.read(cx).0;
         // At least 1: a cached leaf 0 wide lies wholly outside its clip and is
@@ -102,7 +107,7 @@ impl ShellLayout {
         // empty (Telegram, things waiting) would never draw or measure itself.
         let g = |k| wd.get(k).copied().unwrap_or(px(0.)).max(px(1.));
         ShellLayout { signed_in: stores.session.read(cx).signed_in(), server_over: stores.session.read(cx).server_over, tab: n.tab.clone(), folded: n.folded, fold_from: n.fold_from, drawer_open: n.drawer_open, drawer_w: n.drawer_w,
-            tw: [g("meters"), g("right"), g("cru"), g("appr"), g("conn"), g("win")] }
+            tw: [g("meters"), g("right"), g("cru"), g("appr"), g("conn"), g("win")], cru_w: cru.read(cx).0.as_ref().map(|c| c.width) }
     }
 }
 
@@ -127,13 +132,16 @@ impl Shell {
         // The Shell re-renders only when its layout changes: signed in or out
         // (the session's event, not its every notify), the tab, the fold, the
         // drawer, a top bar leaf's width.
-        let relay = |this: &mut Self, cx: &mut Context<Self>| { let l = ShellLayout::of(&this.stores, &this.widths, cx); if l != this.lay { this.lay = l; cx.notify(); } };
+        let cru_col = slots::cru_col(cx);
+        let relay = |this: &mut Self, cx: &mut Context<Self>| { let l = ShellLayout::of(&this.stores, &this.widths, &this.cru_col, cx); if l != this.lay { this.lay = l; cx.notify(); } };
         let mut subs = vec![
             cx.subscribe(&stores.session, move |this, _, _: &crate::SessionEvent, cx| relay(this, cx)),
             cx.observe(&stores.nav, move |this, _, cx| relay(this, cx)),
             cx.observe(&widths, move |this, _, cx| relay(this, cx)),
+            // Cru docked or not, its width; a new column (another view) is drawn too.
+            cx.observe(&cru_col, move |this, _, cx| { relay(this, cx); cx.notify(); }),
         ];
-        let lay = ShellLayout::of(&stores, &widths, cx);
+        let lay = ShellLayout::of(&stores, &widths, &cru_col, cx);
         let modal = w::modal_layer(cx);
         let ask = w::ask_layer(cx);
         // A focused element gone (a closed drawer's field, Cru's screen): the focus goes to its
@@ -148,7 +156,7 @@ impl Shell {
         subs.push(cx.observe_window_activation(window, |_, window, cx| crate::presence::set_focused(window.is_window_active(), cx)));
         crate::presence::set_focused(window.is_window_active(), cx);
         cx.set_global(ShellHandle(cx.entity().downgrade()));
-        Shell { stores, top, side, bar, sign_in, widths, tabs: HashMap::new(), missing: HashMap::new(), drawer: None, modal, ask, dragging: false, drag_from: (px(0.), px(0.)), press: BarPress::default(), overlays: cx.try_global::<crate::Overlays>().map(|o| o.0.clone()).unwrap_or_default(), top_overlays: cx.try_global::<crate::TopOverlays>().map(|o| o.0.clone()).unwrap_or_default(), notices: crate::notices::layer(cx), jump: cx.new(|cx| crate::jump::JumpView::new(stores2.clone(), cx)), root_focus: cx.focus_handle(), ptt_held: false, seen_focus: None, lay, _subs: subs }
+        Shell { stores, top, side, bar, sign_in, widths, tabs: HashMap::new(), missing: HashMap::new(), drawer: None, modal, ask, dragging: false, cru_col, cru_drag: None, cru_split_focus: cx.focus_handle().tab_index(0).tab_stop(true), drag_from: (px(0.), px(0.)), press: BarPress::default(), overlays: cx.try_global::<crate::Overlays>().map(|o| o.0.clone()).unwrap_or_default(), top_overlays: cx.try_global::<crate::TopOverlays>().map(|o| o.0.clone()).unwrap_or_default(), notices: crate::notices::layer(cx), jump: cx.new(|cx| crate::jump::JumpView::new(stores2.clone(), cx)), root_focus: cx.focus_handle(), ptt_held: false, seen_focus: None, lay, _subs: subs }
     }
 
     /// The browser drawer's view (Desktop registers it).
@@ -195,6 +203,29 @@ impl Shell {
             .child(t.conn.clone().cached(s().flex_none().h_full().w(wc)))
             .child(t.win.clone().cached(s().flex_none().h_full().w(ww)))
             .child(t.line.clone().cached(s().absolute().left_0().right_0().bottom_0().h(T::SP_2)))
+    }
+}
+
+/// What the window keeps beside Cru's column, for the form rule (crundi_core::cru_forms): its width, the rail as laid
+/// out (56 under 1024 with the names over the workbench), the browser drawer open and how wide. `dock` and `cru` are the
+/// caller's (the choice and the width stored).
+pub fn cru_room(window: &Window, cx: &App) -> crundi_core::cru_forms::FormIn {
+    let n = crate::stores(cx).nav.read(cx);
+    let width = window.viewport_size().width;
+    let rail = if !n.folded && width < T::RAIL_OVER_BELOW { T::SHL_RAIL } else { crate::nav::sidebar_width(n.folded, n.fold_from).0 };
+    crundi_core::cru_forms::FormIn { width: f32::from(width) as f64, drawer_open: n.drawer_open, rail: f32::from(rail) as f64, browser: Some(f32::from(n.drawer_w) as f64), ..Default::default() }
+}
+
+impl Shell {
+    /// The docked column's width as the splitter moves it (`clamp_width`: 320 to 560, the workbench keeping 420).
+    fn cru_set_w(&mut self, w: Pixels, keep: bool, window: &Window, cx: &mut Context<Self>) {
+        let w = px(crundi_core::cru_forms::clamp_width(f32::from(w).round() as f64, &cru_room(window, cx)) as f32);
+        let kept = self.cru_col.update(cx, |c, cx| {
+            let col = c.0.as_mut()?;
+            if col.width != w { col.width = w; cx.notify(); }
+            Some(col.kept.clone())
+        });
+        if keep && let Some(k) = kept { k(w, cx); }
     }
 }
 
@@ -271,6 +302,32 @@ impl Render for Shell {
                 if e.click_count >= 2 { this.stores.nav.update(cx, |n, cx| { n.drawer_w = T::DRAWER_W; cx.notify(); }); this.dragging = false; } else { this.dragging = true; this.drag_from = (e.position.x, this.stores.nav.read(cx).drawer_w); }
                 cx.notify();
             }));
+        // Cru docked (slots::CruCol): her splitter and column at the window's right edge, after the drawer (the web's
+        // order). The splitter: a drag, a double-click back to 380, and in the tab order Left widens her by 16, Right
+        // narrows, Home resets (redesign-8-3.md 6.1).
+        let cru = l.cru_w.zip(self.cru_col.read(cx).0.as_ref().map(|c| c.view.clone())).map(|(cw, v)| {
+            let on = self.cru_drag.is_some() || self.cru_split_focus.is_focused(window);
+            let split = w::col_split("cru-split", on)
+                .track_focus(&self.cru_split_focus)
+                .tooltip(w::tooltip("Drag to resize; double-click to reset"))
+                .child(w::find::label_mark("Resize Cru"))
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                    if e.click_count >= 2 { this.cru_drag = None; this.cru_set_w(px(crundi_core::cru_forms::DOCK_W as f32), true, window, cx); }
+                    else if let Some(w0) = crate::cru_column_width(cx) { this.cru_drag = Some((e.position.x, w0)); }
+                    cx.notify();
+                }))
+                .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                    let Some(w0) = crate::cru_column_width(cx) else { return };
+                    let step = px(crundi_core::cru_forms::KEY_STEP as f32);
+                    let w = match e.keystroke.key.as_str() { "left" => w0 + step, "right" => w0 - step, "home" => px(crundi_core::cru_forms::DOCK_W as f32), _ => return };
+                    if e.keystroke.modifiers.modified() { return; }
+                    cx.stop_propagation();
+                    this.cru_set_w(w, true, window, cx);
+                }));
+            let col = div().id("cru-dock").flex_none().w(cw).h_full().min_w_0().min_h_0().overflow_hidden().border_l_1().border_color(T::line()).bg(T::bg1())
+                .child(v.cached(StyleRefinement::default().size_full()));
+            (split, col)
+        });
         // The drawer's layout (Desktop's), cached here (F151): a notify of
         // another view under the Shell (a chat's log, the workbench) replays
         // it. Its bars and page are its own cached leaves, kept when a page's
@@ -286,20 +343,33 @@ impl Render for Shell {
             Some(v) => main.child(project).child(split).child(v),
             None => main.child(project),
         };
+        let main = match cru { Some((split, col)) => main.child(split).child(col), None => main };
         let main = if over { main.child(self.side.clone().cached(StyleRefinement::default().absolute().top_0().left_0().bottom_0().w(sw))) } else { main };
         let top = self.top_bar(cx);
         root
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, window, cx| {
+                // Cru's splitter: her column at the right widens as the pointer goes left.
+                if let Some((x0, w0)) = this.cru_drag {
+                    if e.pressed_button != Some(MouseButton::Left) { this.cru_drag = None; this.cru_set_w(w0 + (x0 - e.position.x), true, window, cx); cx.notify(); return; }
+                    this.cru_set_w(w0 + (x0 - e.position.x), false, window, cx);
+                    return;
+                }
                 if !this.dragging { return; }
                 if e.pressed_button != Some(MouseButton::Left) { this.dragging = false; cx.notify(); return; }
                 let total = window.viewport_size().width;
                 let left = this.drawer.as_ref().is_some_and(|d| d.left);
                 let (x0, w0) = this.drag_from;
                 let wd = if left { w0 + (e.position.x - x0) } else { w0 + (x0 - e.position.x) };
-                let wd = wd.clamp(T::DRAWER_MIN, (total - T::DRAWER_RESERVE).max(T::DRAWER_MIN));
+                // The workbench keeps 420 beside the drawer and Cru's docked column with its splitter.
+                let cru = crate::cru_column_width(cx).map(|w| w + T::SHL_SPLIT).unwrap_or(px(0.));
+                let wd = wd.clamp(T::DRAWER_MIN, (total - T::DRAWER_RESERVE - cru).max(T::DRAWER_MIN));
                 this.stores.nav.update(cx, |n, cx| { n.drawer_w = wd; cx.notify(); });
             }))
-            .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, cx| if this.dragging { this.dragging = false; cx.notify(); }))
+            .on_mouse_up(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                if this.dragging { this.dragging = false; cx.notify(); }
+                // Let go: the width is kept (the web's on pointerup).
+                if this.cru_drag.take().is_some() { let w = crate::cru_column_width(cx).unwrap_or(px(crundi_core::cru_forms::DOCK_W as f32)); this.cru_set_w(w, true, window, cx); cx.notify(); }
+            }))
             // Cru's push to talk (the web's default, Ctrl+Space; per device, ptt.rs): held, Cru
             // opens listening (or stops talking); let go, what was heard goes (Desktop's actions).
             // Settings may be waiting for the next key to become the shortcut.
@@ -355,6 +425,8 @@ pub fn driver_state(stores: &Stores, cx: &App) -> Value {
         // The meters' model (8.2): the pair, its sentence and label.
         "meters": meters_props(&u.meters),
         "presence": crate::presence::props(cx),
+        // Cru's docked column: its width, null while she is not docked.
+        "cruColumn": crate::cru_column_width(cx).map(f32::from),
         "jump": crate::jump::props(cx),
         "railNames": !stores.nav.read(cx).folded,
         "railRows": crate::rail::rows_props(),
