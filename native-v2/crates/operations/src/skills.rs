@@ -128,9 +128,3 @@ pub fn props(_window: &mut Window, cx: &mut App) -> Value {
     ent(cx);
     json!({ "due": backup::due_shows(cx), "restore": restore::props(cx) })
 }
-
-// 4a: these go with settings/legacy.rs, which draws them where no page does.
-pub(crate) fn skills_section(_: crate::rows::Want, _: &mut Window, _: &mut App) -> crate::rows::Parts { crate::rows::Parts::one(div()) }
-pub(crate) fn usage_section(w: crate::rows::Want, window: &mut Window, cx: &mut App) -> crate::rows::Parts { skills_section(w, window, cx) }
-pub(crate) fn backup_section(w: crate::rows::Want, window: &mut Window, cx: &mut App) -> crate::rows::Parts { skills_section(w, window, cx) }
-pub(crate) fn open_row_y() -> Option<Pixels> { None }

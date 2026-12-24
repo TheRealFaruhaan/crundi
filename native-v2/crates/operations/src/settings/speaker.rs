@@ -258,11 +258,6 @@ impl Speaker {
     }
 }
 
-// 4a: these three go with legacy.rs's own Cru section, which nothing shows any more.
-pub fn load(_: &mut App) {}
-pub fn part() -> Option<Div> { None }
-pub fn state() -> Value { Value::Null }
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,235 +1,236 @@
-// operations.mjs's "skills" section: Settings → Skills, Backup & restore,
-// Usage, and the sign-in screen's restore. run(T, t) with T from
+// operations.mjs's "skills" section: Settings, Skills and Backup and restore,
+// and the sign-in screen's restore (docs/build/redesign-8-4b.md 16.3,
+// docs/build/redesign-8-cloud.md job AJ). run(T, t) with T from
 // t.begin('ops') (test/lib.mjs).
 //
 // Everything that writes stays inside the test server: skills go into the
 // test projects' own .claude/skills (never "All projects", which is the
-// machine's ~/.claude/skills), no backup or restore runs (no storage is
-// set up), and the window warm-up switch is the test server's setting.
+// machine's ~/.claude/skills), and no backup or restore runs (no storage is
+// set up).
 import { writeFileSync, mkdirSync, rmSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
-const sk = (p) => p.areas.ops.skills;
-
 export async function run(T, t) {
+  const pages = (p) => p.areas.ops.settings.pages || {};
+  const S = (p) => pages(p).skills || {};
+  const B = (p) => pages(p).backup || {};
+  const R = (p) => p.areas.ops.skills.restore;
+  const press = (...a) => T.act('settings-do', ...a);
+  const field = (n, v) => T.act('settings-field', n, v);
+  const now = () => T.props();
+  const has = (p, scope, name) => S(p).rows.some((r) => r.scope === scope && r.name === name);
+  const at = (p, name, scope) => S(p).open?.name === name && (!scope || S(p).open.scope === scope);
+  const still = async (name) => {
+    await T.ui('toasts-clear');
+    await t.sleep(1500);
+    const mine = (s) => Object.fromEntries(Object.entries(s.renders || {}).filter(([k]) => /^settings|^backup/.test(k)));
+    const a = mine(await T.state());
+    await t.sleep(3000);
+    const b = mine(await T.state());
+    const more = Object.keys(b).filter((k) => b[k] !== (a[k] ?? 0));
+    t.check(`skills: ${name}: still for 3 s, nothing of it is drawn`, more.length === 0, more);
+  };
+
   const scratch = join(tmpdir(), 'ops-skills-test');
   mkdirSync(scratch, { recursive: true });
   // What an earlier, interrupted run left in the test projects' own skills (never ~/.claude).
-  for (const dir of [T.projDir, T.projDir + '2']) for (const n of ['native-test', 'native-renamed']) rmSync(join(dir, '.claude', 'skills', n), { recursive: true, force: true });
+  for (const dir of [T.projDir, T.projDir + '2']) for (const n of ['native-test', 'native-renamed', 'native-upload']) rmSync(join(dir, '.claude', 'skills', n), { recursive: true, force: true });
   // A second project, so a skill can be copied and moved between two
   // project folders (both under the test server's /tmp).
   const p2 = await T.api.http('POST', '/api/projects', { alias: 'demo2', name: 'Demo two', path: T.projDir + '2', create: true });
   t.check('skills: a second test project', p2.status < 300, p2.body);
 
-  // ── Open Settings: the three sections load ──
+  // ─── The list ───
   await T.ui('tab', 'settings');
-  for (const k of ['server', 'cc', 'whatsnew', 'sysprompt', 'voice', 'channels', 'notify', 'signin', 'phone', 'session', 'config', 'terminal', 'desktop', 'backup', 'usage']) await T.act('settings-open', k, 'false');
-  await T.act('settings-open', 'skills', 'true');
-  await T.until('skills: the list loads', (p) => sk(p).state === 'data' && sk(p).rows.length > 0);
-  let m = await T.mine();
-  t.check('skills: groups in the web\'s order (All projects first)', m.skills.rows[0].kind === 'group' && m.skills.rows[0].title === 'All projects', m.skills.rows.slice(0, 3));
-  const scopes = m.skills.scopes;
-  t.check('skills: the scopes are every project and each project', scopes[0] === 'global' && scopes.includes('project:demo') && scopes.includes('project:demo2'), scopes);
-  // Never write outside the test projects: an unknown scope would fall back to the first, "All projects".
-  if (!scopes.includes('project:demo') || !scopes.includes('project:demo2')) { t.check('skills: both test projects are there (stopping before any write)', false, scopes); return; }
-  const idx = (id) => String(scopes.indexOf(id));
+  await T.act('settings-open', 'skills');
+  await T.until('skills: the page opens alone and is read', (p) => S(p).state === 'data');
+  await T.act('settings-reload');
+  let p = await T.until('skills: a place for each project', (p) => ['global', 'project:demo', 'project:demo2'].every((s) => S(p).scopes?.includes(s)));
+  // Never write outside the test projects.
+  if (!p) return;
+  t.check('skills: every project comes first', S(p).scopes[0] === 'global', S(p).scopes);
+  await still('the list');
 
-  // ── New: an empty skill in the test project, opened in the editor ──
-  await T.act('skills-act', 'target', idx('project:demo'));
-  await T.act('skills-act', 'new', '');
-  m = await T.mine();
-  t.check('skills: New opens its form', m.skills.form === 'new', m.skills.form);
-  await T.act('skills-field', 'new-name', 'native-test');
-  await T.act('skills-field', 'new-desc', 'A skill the native test made');
-  await T.act('skills-act', 'new-go', '');
-  await T.until('skills: the new skill opens with SKILL.md in the editor', (p) => sk(p).open?.name === 'native-test' && sk(p).editor?.path === 'SKILL.md');
-  m = await T.mine();
-  t.check('skills: it is in the project\'s group', m.skills.rows.some((r) => r.kind === 'skill' && r.name === 'native-test' && r.scope === 'project:demo' && r.open), m.skills.rows);
-  t.check('skills: SKILL.md holds the description', /A skill the native test made/.test(m.skills.editor.text), m.skills.editor);
-  // The open skill sits below the fold, in the project's group: bring it into view for the snapshot (F106).
-  await T.act('settings-reveal-skill');
-  await new Promise((r) => setTimeout(r, 400));
-  await T.snap('skills-open');
+  // ─── New ───
+  await press('add', 'new');
+  await T.until('skills: Add, New asks for its name', (p) => S(p).form?.title === 'New skill');
+  await press('form', 'to', 'project:demo');
+  await press('form', 'name', 'native-test');
+  await press('form', 'description', 'A skill the native test made');
+  await press('form', 'ok');
+  p = await T.until('skills: the new skill opens at its SKILL.md', (p) => at(p, 'native-test', 'project:demo') && S(p).file?.path === 'SKILL.md');
+  if (!p) return;
+  t.check('skills: SKILL.md holds the description', /A skill the native test made/.test(S(p).file.text), S(p).file);
+  t.check('skills: the list knows it', has(p, 'project:demo', 'native-test') && S(p).target === 'project:demo', S(p).rows);
 
-  // ── Edit and save ──
-  await T.act('skills-field', 'editor', m.skills.editor.text + '\nEdited by the native client.\n');
-  m = await T.mine();
-  t.check('skills: an edit makes the file dirty', m.skills.editor.dirty === true, m.skills.editor);
-  await T.act('skills-act', 'save', '');
-  await T.until('skills: Save writes it (no longer dirty)', (p) => sk(p).editor && !sk(p).editor.dirty && !sk(p).busy);
+  // ─── A file: changed, left, saved ───
+  await field('text', S(p).file.text + '\nEdited by the native client.\n');
+  await T.until('skills: an edit is a change', (p) => S(p).file.dirty === true);
+  await T.act('settings-back');
+  await T.until('skills: leaving with a change asks', (p) => /Leave/.test(p.dialog?.title || ''));
+  await T.dialog(false);
+  t.check('skills: Stay keeps the words', /Edited by the native/.test(S(await now()).file?.text || ''));
+  await press('save-file');
+  await T.until('skills: Save writes it', (p) => S(p).file && !S(p).file.dirty && !S(p).saving);
   const f = await T.api.http('GET', '/api/skills/file?scope=project:demo&name=native-test&path=SKILL.md');
   t.check('skills: the server has the saved text', /Edited by the native client/.test(f.body?.text || ''), f.body);
-
-  // ── Leaving a file with changes asks first ──
-  await T.act('skills-field', 'editor', 'unsaved');
-  await T.act('skills-act', 'file-close', '');
-  let pr = await T.props();
-  t.check('skills: closing a changed file asks to discard', /Discard the changes/.test(pr.dialog?.message || ''), pr.dialog);
+  await still('a file');
+  await T.snap('settings-skill-file');
+  await field('text', 'unsaved');
+  await T.act('settings-back');
+  await T.until('skills: it asks again', (p) => !!p.dialog);
   await T.dialog(true);
-  await T.until('skills: discarding closes the editor', (p) => sk(p).editor === null);
+  await T.until('skills: left, it is the skill that shows', (p) => at(p, 'native-test') && S(p).file === null);
+  const f2 = await T.api.http('GET', '/api/skills/file?scope=project:demo&name=native-test&path=SKILL.md');
+  t.check('skills: …and nothing of that was saved', !/unsaved/.test(f2.body?.text || ''));
+  await still('a skill');
 
-  // ── New file, then delete it ──
-  await T.act('skills-act', 'newfile', '');
-  await T.act('skills-field', 'newfile', 'reference/notes.md');
-  await T.act('skills-act', 'newfile-go', '');
-  await T.until('skills: a new file is listed and opened', (p) => sk(p).files.includes('reference/notes.md') && sk(p).editor?.path === 'reference/notes.md');
-  await T.act('skills-act', 'file-delete', 'reference/notes.md');
+  // ─── Its files ───
+  await press('new-file');
+  await press('form', 'path', 'SKILL.md');
+  await T.until('skills: a name that is there is an error', (p) => S(p).form?.errors?.path === 'There is one with this name');
+  await press('form', 'path', 'reference/notes.md');
+  await press('form', 'ok');
+  await T.until('skills: a new file is listed and opened', (p) => S(p).files.includes('reference/notes.md') && S(p).file?.path === 'reference/notes.md');
+  await press('delete-file');
+  await T.until('skills: deleting a file asks', (p) => /reference\/notes\.md/.test(p.dialog?.title || ''));
   await T.dialog(true);
-  await T.until('skills: Delete removes the file', (p) => !sk(p).files.includes('reference/notes.md') && sk(p).editor === null);
-
-  // ── Upload a file into the skill (the picker answered by the driver) ──
+  await T.until('skills: Delete removes the file', (p) => !S(p).files.includes('reference/notes.md') && S(p).file === null);
   const asset = join(scratch, 'example.txt');
   writeFileSync(asset, 'an example file\n');
   await T.ui('pick-next', asset);
-  await T.act('skills-act', 'asset', '');
-  await T.until('skills: Upload file adds it to the skill', (p) => sk(p).files.includes('example.txt'));
+  await press('add-file');
+  await T.until('skills: Upload adds a file of this PC', (p) => S(p).files.includes('example.txt'));
+  await T.snap('settings-skill');
 
-  // ── Rename ──
-  await T.act('skills-act', 'rename', '');
-  await T.act('skills-field', 'rename', 'native-renamed');
-  await T.act('skills-act', 'rename-go', '');
-  if (!await T.until('skills: Rename renames it and keeps it open', (p) => sk(p).open?.name === 'native-renamed' && sk(p).form === '')) {
-    const m2 = await T.props(); console.log('     rename:', JSON.stringify({ open: m2.areas.ops.skills.open, form: m2.areas.ops.skills.form, busy: m2.areas.ops.skills.busy, toast: m2.toast, dialog: m2.dialog }).slice(0, 800));
-  }
+  // ─── Rename, copy, replace ───
+  await press('more', 'rename');
+  await press('form', 'name', 'native-renamed');
+  await press('form', 'ok');
+  await T.until('skills: Rename keeps it open', (p) => at(p, 'native-renamed') && !S(p).form);
+  const copy = async () => { await press('more', 'copy'); await press('form', 'to', 'project:demo2'); await press('form', 'ok'); };
+  await copy();
+  await T.until('skills: Copy opens the copy', (p) => at(p, 'native-renamed', 'project:demo2') && has(p, 'project:demo', 'native-renamed'));
+  await press('skill', 'project:demo\nnative-renamed');
+  await T.until('skills: the first one again', (p) => at(p, 'native-renamed', 'project:demo'));
+  await copy();
+  p = await T.until('skills: a copy onto one that is there asks', (p) => /^Replace native-renamed/.test(p.dialog?.title || ''));
+  await T.dialog(true);
+  await T.until('skills: Replace does it', (p) => at(p, 'native-renamed', 'project:demo2'));
 
-  // ── Copy to the other project, then a second copy hits the conflict ──
-  await T.act('skills-act', 'transfer', '');
-  await T.act('skills-field', 'to', idx('project:demo2'));
-  await T.act('skills-field', 'as', 'native-renamed');
-  await T.act('skills-act', 'copy-go', '');
-  await T.until('skills: Copy puts it in the other project and opens the copy', (p) => sk(p).open?.scope === 'project:demo2' && sk(p).rows.some((r) => r.scope === 'project:demo' && r.name === 'native-renamed'));
-  await T.act('skills-act', 'open', 'project:demo\nnative-renamed');
-  await T.until('skills: the original opens again', (p) => sk(p).open?.scope === 'project:demo' && sk(p).detail === 'data');
-  await T.act('skills-act', 'transfer', '');
-  await T.act('skills-field', 'to', idx('project:demo2'));
-  await T.act('skills-field', 'as', 'native-renamed');
-  await T.act('skills-act', 'copy-go', '');
-  await T.until('skills: a copy onto an existing one asks to replace', (p) => sk(p).pending?.kind === 'replace');
-  await T.act('skills-act', 'pending-replace', '');
-  await T.until('skills: Replace overwrites it', (p) => sk(p).pending === null && sk(p).open?.scope === 'project:demo2');
-
-  // ── Upload an archive-less SKILL.md with no name: it asks for one ──
+  // ─── Upload, install from a link ───
   const md = join(scratch, 'SKILL.md');
   writeFileSync(md, '---\ndescription: uploaded by the native test\n---\nHello.\n');
-  await T.act('skills-act', 'target', idx('project:demo'));
-  await T.ui('pick-next', md);
-  await T.act('skills-act', 'upload', '');
-  await T.until('skills: an upload with no name asks for one', (p) => sk(p).pending?.kind === 'name' || sk(p).open?.name === 'skill');
-  m = await T.mine();
-  if (m.skills.pending?.kind === 'name') {
-    await T.act('skills-field', 'pending-name', 'native-upload');
-    await T.act('skills-act', 'pending-name', '');
-    await T.until('skills: named, it installs and opens', (p) => sk(p).open?.name === 'native-upload' && sk(p).pending === null);
+  const upload = async () => { await T.ui('pick-next', md); await press('add', 'upload'); await press('form', 'to', 'project:demo'); await press('form', 'ok'); };
+  await upload();
+  p = await T.until('skills: an upload with no name asks for one', (p) => S(p).form?.title === 'Name the skill' || at(p, 'skill'));
+  if (p && S(p).form) {
+    await press('form', 'name', 'native-upload');
+    await press('form', 'ok');
+    await T.until('skills: named, it installs and opens', (p) => at(p, 'native-upload', 'project:demo') && !S(p).form);
+    await upload();
+    await T.until('skills: the same again asks its name', (p) => S(p).form?.title === 'Name the skill');
+    await press('form', 'name', 'native-upload');
+    await press('form', 'ok');
+    await T.until('skills: …and before it replaces', (p) => /^Replace native-upload/.test(p.dialog?.title || ''));
+    await T.dialog(false);
   }
-  // Uploading the same again: replace.
-  await T.ui('pick-next', md);
-  await T.act('skills-act', 'upload', '');
-  await T.until('skills: uploading it again asks something (a name or replace)', (p) => sk(p).pending !== null);
-  await T.act('skills-act', 'pending-cancel', '');
-  await T.until('skills: Cancel drops the question', (p) => sk(p).pending === null);
+  t.check('skills: the server installs from links', S(await now()).links === true);
+  await press('add', 'link');
+  await press('form', 'url', 'not a link');
+  await T.ui('toasts-clear');
+  await press('form', 'ok');
+  await T.until('skills: a bad link says the server\'s words', (p) => p.toast && !/Fetching/.test(p.toast.text ?? p.toast));
 
-  // ── Install from a link: a bad link says why; the field is there ──
-  await T.act('skills-field', 'link', 'not a link');
-  await T.act('skills-act', 'link-go', '');
-  await T.until('skills: a bad link shows the server\'s words', (p) => !sk(p).linkBusy && sk(p).error !== '');
-  m = await T.mine();
-  t.check('skills: the server says whether it installs from links', m.skills.linkOk !== null, m.skills.linkOk);
-
-  // ── Synced: Show / Hide toggles the group (when the account has any) ──
-  const synced = m.skills.rows.find((r) => r.toggle);
-  if (synced) {
-    await T.act('skills-act', 'synced-toggle', '');
-    await T.until('skills: Show lists the synced skills', (p) => sk(p).rows.some((r) => r.toggle === 'Hide'));
-    await T.act('skills-act', 'synced-toggle', '');
+  // ─── The account's, folded ───
+  p = await now();
+  if (S(p).rows.some((r) => r.scope === 'synced')) {
+    await press('synced');
+    await T.until('skills: the account\'s unfold', (p) => S(p).synced === true);
+    await press('synced');
   }
 
-  // ── Download (the save dialog answered by the driver) ──
+  // ─── Download, delete ───
   const zip = join(scratch, 'skill.zip');
   rmSync(zip, { force: true });
-  await T.act('skills-act', 'open', 'project:demo\nnative-renamed');
-  await T.until('skills: open for download', (p) => sk(p).open?.name === 'native-renamed' && sk(p).detail === 'data');
+  await press('skill', 'project:demo\nnative-renamed');
+  await T.until('skills: open for download', (p) => at(p, 'native-renamed', 'project:demo'));
   await T.ui('pick-next', zip);
-  await T.act('skills-act', 'download', '');
+  await press('more', 'download');
   const end = Date.now() + 10000;
-  while (!existsSync(zip) && Date.now() < end) await new Promise((r) => setTimeout(r, 200));
+  while (!existsSync(zip) && Date.now() < end) await t.sleep(200);
   t.check('skills: Download saves the zip', existsSync(zip));
-
-  // ── Delete (asks, then it is gone) ──
   for (const [scope, name] of [['project:demo', 'native-renamed'], ['project:demo2', 'native-renamed'], ['project:demo', 'native-upload']]) {
-    // A click on the open skill closes it (the web's toggle): only open it when it isn't.
-    const o = (await T.mine()).skills.open;
-    if (!(o?.scope === scope && o?.name === name)) await T.act('skills-act', 'open', `${scope}\n${name}`);
-    const opened = await T.until(`skills: ${name} in ${scope} opens`, (p) => sk(p).open?.name === name && sk(p).detail === 'data', 8000);
-    if (!opened) continue;
-    await T.act('skills-act', 'delete', '');
-    pr = await T.props();
-    t.check(`skills: Delete asks first (${scope})`, /cannot be undone/.test(pr.dialog?.message || ''), pr.dialog);
+    if (!has(await now(), scope, name)) continue;
+    await press('skill', `${scope}\n${name}`);
+    if (!await T.until(`skills: ${name} in ${scope} opens`, (p) => at(p, name, scope), 8000)) continue;
+    await press('more', 'delete');
+    await T.until(`skills: deleting asks (${scope} ${name})`, (p) => p.dialog?.title === `Delete ${name}?`);
     await T.dialog(true);
-    await T.until(`skills: deleted (${scope} ${name})`, (p) => !sk(p).rows.some((r) => r.scope === scope && r.name === name) && sk(p).open === null);
+    await T.until(`skills: deleted (${scope} ${name})`, (p) => !has(p, scope, name) && S(p).open === null);
   }
-  await T.snap('skills-list');
+  await T.snap('settings-skills');
 
-  // ── Usage: Keep the 5-hour window warm ──
-  await T.act('settings-open', 'skills', 'false');
-  await T.act('settings-open', 'usage', 'true');
-  await T.until('usage: the warm-up switch loads', (p) => sk(p).usage.state === 'data');
-  m = await T.mine();
-  const was = m.skills.usage.on;
-  await T.snap('skills-usage');
-  await T.act('skills-act', 'us-toggle', was ? 'off' : 'on');
-  if (was) { pr = await T.props(); if (pr.dialog) await T.dialog(true); }
-  await new Promise((r) => setTimeout(r, 800));
-  const s1 = await T.api.http('GET', '/api/settings');
-  t.check('usage: the server has it', !!s1.body?.limitWarmup?.enabled === !was, s1.body?.limitWarmup);
-  await T.act('skills-act', 'us-toggle', was ? 'on' : 'off');
-  if (!was) { pr = await T.props(); if (pr.dialog) await T.dialog(true); }
-  await new Promise((r) => setTimeout(r, 800));
-  const s2 = await T.api.http('GET', '/api/settings');
-  t.check('usage: and back', !!s2.body?.limitWarmup?.enabled === !!was, s2.body?.limitWarmup);
+  // ─── Backup and restore: not set up (nothing runs) ───
+  await T.act('settings-open', 'backup');
+  p = await T.until('backup: the page opens alone and is read', (p) => B(p).state === 'data');
+  if (!p) return;
+  t.check('backup: not set up says so', B(p).rows.some((r) => r[0] === 'Next' && /Set up the storage/.test(r[1])) && B(p).rows[0][1] === 'None yet', B(p).rows);
+  t.check('backup: Back up now is off until then', B(p).canRun === false && (await T.ui('ops:settings-do', 'run')).ok === false);
+  await still('Backup and restore');
+  await T.snap('settings-backup');
+  const was = JSON.stringify(B(p).boxes);
+  await field('pass', 'one passphrase');
+  await field('pass2', 'another');
+  await press('save');
+  await T.until('backup: two that differ are refused', (p) => B(p).hold.errors.pass2 === 'The two are not the same');
+  await field('pass', ''); await field('pass2', '');
+  await field('keep', '2000');
+  await press('save');
+  await T.until('backup: a number out of its range is an error', (p) => B(p).hold.errors.keep === 'From 0 to 1000');
+  await T.act('settings-open', 'server');
+  await T.until('backup: leaving with a change asks', (p) => /Leave/.test(p.dialog?.title || ''));
+  await T.dialog(true);
+  await T.until('backup: left', (p) => p.areas.ops.settings.page === 'server');
+  await T.act('settings-open', 'backup');
+  await T.until('backup: what was typed is gone', (p) => B(p).state === 'data' && JSON.stringify(B(p).boxes) === was && !B(p).dirty);
+  // The schedule: saved, and back.
+  const sch = (await T.api.http('GET', '/api/backup')).body;
+  await press('on', 'true');
+  await press('often', 'hours');
+  await field('hours', '12');
+  await press('time', '04:30');
+  await field('keep', '3');
+  await T.snap('settings-backup-hours');
+  await press('save');
+  await T.until('backup: a schedule with nowhere to go is refused, and stays as typed', (p) => /^Not saved: Set up the storage/.test(p.toast || '') && B(p).dirty && B(p).set.often === 'hours');
+  // (A storage that nothing answers at; the words are invented.)
+  for (const [k, v] of [['endpoint', 'https://127.0.0.1:9'], ['bucket', 'none'], ['id', 'EXAMPLE'], ['secret', 'example-secret'], ['pass', 'one passphrase'], ['pass2', 'one passphrase']]) await field(k, v);
+  await press('save');
+  await T.until('backup: Save takes the schedule', (p) => !B(p).dirty && B(p).set.often === 'hours' && !B(p).hold.busy.length);
+  let got = (await T.api.http('GET', '/api/backup')).body;
+  t.check('backup: what is hidden is empty again, and said as set', await T.until('backup: set up now', (p) => !B(p).boxes.pass && !B(p).boxes.secret && B(p).hasPassphrase && B(p).canRun, 5000));
+  t.check('backup: the server keeps it', got.schedule.enabled && got.schedule.frequency === 'hours' && got.schedule.everyHours === 12 && got.schedule.time === '04:30' && got.keep === 3, got.schedule);
+  await T.api.http('POST', '/api/backup/settings', { schedule: sch.schedule, keep: sch.keep, storage: { endpoint: '', bucket: '' } });
+  await T.act('settings-reload');
+  await T.until('backup: another client\'s change is on it', (p) => B(p).boxes.keep === String(sch.keep) && B(p).set.on === !!sch.schedule.enabled && !B(p).dirty);
+  await press('test');
+  await T.until('backup: no storage fails the test, in the server\'s words', (p) => B(p).test && B(p).test !== 'ok', 30000);
+  await press('show');
+  await T.until('backup: Show asks the storage (an error with none set up)', (p) => B(p).items !== null, 30000);
+  await T.act('settings-open', 'server');
 
-  // ── Backup & restore: not set up (nothing runs) ──
-  await T.act('settings-open', 'usage', 'false');
-  await T.act('settings-open', 'backup', 'true');
-  await T.until('backup: the status and form load', (p) => sk(p).backup.state === 'data' && sk(p).backup.lines.length > 0);
-  m = await T.mine();
-  t.check('backup: not set up says so', m.skills.backup.lines.some((l) => l.key === 'Next backup' && /Set up the storage/.test(l.text)), m.skills.backup.lines);
-  t.check('backup: Back up now is there (off until set up)', m.skills.backup.lines.some((l) => l.kind === 'run'), m.skills.backup.lines);
-  await T.snap('skills-backup');
-  // Two passphrases that differ: said under Save, nothing sent.
-  await T.act('skills-field', 'bk-pass', 'one passphrase');
-  await T.act('skills-field', 'bk-pass2', 'another');
-  await T.act('skills-act', 'bk-save', '');
-  m = await T.mine();
-  t.check('backup: differing passphrases are refused', m.skills.backup.saveOut === 'The two passphrases differ', m.skills.backup.saveOut);
-  // Test the connection with nothing filled: the server's words, in red.
-  await T.act('skills-act', 'bk-test', '');
-  await T.until('backup: Test the connection answers', (p) => sk(p).backup.testOut && sk(p).backup.testOut !== 'Checking…', 30000);
-  m = await T.mine();
-  t.check('backup: an empty storage fails the test', m.skills.backup.testTone === 'bad', m.skills.backup);
-  // Schedule: weekly / every few hours change the row.
-  await T.act('skills-field', 'bk-freq', '2');
-  await T.act('skills-field', 'bk-freq', '0');
-  // Show the backups: no storage, so the server's error.
-  await T.act('skills-act', 'bk-list', '');
-  await T.until('backup: Show lists the storage (an error with none set up)', (p) => ['error', 'empty', 'data'].includes(sk(p).backup.items), 30000);
-  m = await T.mine();
-  t.check('backup: the list button becomes Refresh', m.skills.backup.listBtn === 'Refresh', m.skills.backup.listBtn);
-  await T.act('settings-open', 'backup', 'false');
-
-  // ── Restore at sign-in: the form, and an unreachable storage ──
+  // ─── Restore at sign-in: the form, and a storage that is not there ───
   await T.act('skills-lr-open', T.SERVER);
-  m = await T.mine();
-  t.check('restore: opens', m.skills.restore.open === true, m.skills.restore);
+  t.check('restore: opens', R(await now()).open === true);
   await T.act('skills-field', 'lr-endpoint', 'http://127.0.0.1:9');
   await T.act('skills-field', 'lr-bucket', 'none');
   await T.act('skills-act', 'lr-find', '');
-  await T.until('restore: Find backups answers (this server is set up, or the storage is unreachable)', (p) => !sk(p).restore.finding && (sk(p).restore.error !== '' || sk(p).restore.list !== ''), 30000);
-  m = await T.mine();
-  t.check('restore: the answer is shown, not a list', m.skills.restore.error !== '', m.skills.restore);
+  p = await T.until('restore: Find backups answers (this server is set up, or the storage is unreachable)', (p) => !R(p).finding && (R(p).error !== '' || R(p).list !== ''), 30000);
+  t.check('restore: the answer is shown, not a list', p && R(p).error !== '', p && R(p));
   await T.act('skills-act', 'lr-back', '');
-  m = await T.mine();
-  t.check('restore: "Set up a new password instead" closes it', m.skills.restore.open === false, m.skills.restore);
+  t.check('restore: "Set up a new password instead" closes it', R(await now()).open === false);
 
   rmSync(scratch, { recursive: true, force: true });
 }
