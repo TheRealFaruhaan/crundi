@@ -485,6 +485,8 @@ fn refresh(cx: &mut App) {
 
 fn signed_in(s: &Stores, cx: &mut App) {
     let base = s.session.read(cx).server.clone();
+    // The token refreshed ahead, never on the way to a socket (Cru's wake, 5.4).
+    if let Some(api) = s.session.read(cx).api.as_ref() { api.keep_fresh(); }
     let local = base.contains("://localhost") || base.contains("://127.0.0.1") || base.contains("://[::1]");
     web::net::set_local(local);
     // A frame's https or loopback page carries the server's origin as its referrer.
@@ -665,6 +667,7 @@ fn test_ui(name: &str, args: &[String]) -> Option<Value> {
         "cru-keyboard" => { cru::set_keyboard(a(0) != "false"); ok() }
         "cru-send" => { cru::utter(&a(0), true); ok() }
         "cru-utter" => { cru::utter(&a(0), false); ok() }
+        "cru-type" => { cru::utter(&a(0), true); ok() }
         "cru-cancel" => { cru::cancel_words(); ok() }
         "cru-drop" => { cru::drop_live(&a(0)); ok() }
         "cru-menu" => { cru::menu_pick(&a(0)); ok() }
@@ -673,6 +676,8 @@ fn test_ui(name: &str, args: &[String]) -> Option<Value> {
         "cru-hear" => { cru::test_hear(&a(0)); ok() }
         // The owner's "Hey Cru" heard; a message for him, as /ws's voice-report and her socket's report bring it (5.2).
         "wake-heard" => { wake::test_heard(); ok() }
+        // Any message as her voice socket brings it (update, screen, game-command, kid, say, report…).
+        "cru-event" => { cru::test_event(&a(0)); ok() }
         "cru-report" => { cru::report(&serde_json::from_str(&a(0)).unwrap_or_default()); ok() }
         // A state as the microphone and the server would bring it (the blocked notice cleared).
         "cru-state" => { cru::test_state(&a(0)); ok() }
@@ -726,8 +731,6 @@ fn test_ui(name: &str, args: &[String]) -> Option<Value> {
         "power" => Some(json!({ "ok": true, "onBattery": wake::read_power(), "locked": wake::read_locked() })),
         "rdp-status" => Some(rpa::status()),
         "rdp-setup" => Some(rpa::setup()),
-        // Cru's live screen: an event as the voice socket brings it ({type: "screen", screen}).
-        "cru-event" => { if let Ok(v) = serde_json::from_str::<Value>(&a(0)) { cru_screen::event(&v); } ok() }
         "cru-screen-close" => { cru_screen::close_screen(); ok() }
         "cru-screen-full" => { cru_screen::full_view(); ok() }
         "cru-screen-normal" => { cru_screen::normal_view(); ok() }

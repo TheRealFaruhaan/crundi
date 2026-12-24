@@ -26,7 +26,12 @@ pub const NET_TRIES_MS: [u64; 3] = [2000, 5000, 10000];
 /// The turn being waited on, or the last one lost (C13): the same request
 /// again gets the same answer (voice/turns.js), never a second run.
 #[derive(Clone)]
-pub struct Req { pub body: Value, pub typed: bool, pub turn: u64, tries: usize, again: bool, done: bool }
+pub struct Req { pub body: Value, pub typed: bool, pub turn: u64, tries: usize, again: bool, done: bool,
+    /// The `update` lines of this turn already taken (each once), and whether any was put in the conversation.
+    had: Vec<String>, shown: bool }
+
+/// An answer waits for him to finish speaking (or a line of the turn to be said), but never longer than this (the web's HELD_MAX_MS).
+pub const HELD_MAX: Duration = Duration::from_millis(8000);
 /// The projects' services are read again this often while Cru is open (the field's cells).
 const SERVICES_EVERY: Duration = Duration::from_secs(15);
 
@@ -58,6 +63,15 @@ pub struct Cru {
     pub req: Option<Req>,
     /// The last turn got no answer: Resend (the web's S.lost).
     pub lost: bool,
+    /// Lines of the turn waiting to be said while one is (the web's updQ), the one being said, and the turn it belongs to.
+    pub upd_q: Vec<(String, String)>,
+    pub upd_id: String,
+    pub mid_turn: u64,
+    /// The answer held for him (he is speaking, or a line of the turn is being said), and since when.
+    pub held: Option<(Value, bool)>,
+    pub held_at: Option<Instant>,
+    /// The last acks of lines (id, how), for the test driver.
+    pub upd_acks: Vec<(String, &'static str)>,
     /// The wake worker's microphone, taken at "Hey Cru" (cru_mic::take_from_wake), until her socket takes it.
     pub given: Option<voiceio::Given>,
     /// This opening's road, timed (5.4): when it began, how, and each step's time once.
@@ -234,7 +248,13 @@ fn due(c: &Cru) -> Option<Instant> {
     let services = c.open.then(|| c.services_at.map(|t| t + SERVICES_EVERY).unwrap_or_else(Instant::now));
     // A message waiting while he speaks: looked at again when his pause would be over.
     let quiet = (c.news.waiting() > 0).then(|| c.speech_at.map(|t| t + talking_for(c))).flatten();
-    [c.leave_at, c.ptt_send_at, services, c.news.due(), quiet, c.rest_at].into_iter().flatten().min()
+    // An answer held for him: when his pause would be over, or the hold's cap (never while a line is said).
+    let held = (c.held.is_some() && c.phase != "speak").then(|| {
+        let pause = c.speech_at.map(|t| t + talking_for(c));
+        let cap = c.held_at.map(|t| t + HELD_MAX);
+        [pause, cap].into_iter().flatten().min().unwrap_or_else(Instant::now)
+    });
+    [c.leave_at, c.ptt_send_at, services, c.news.due(), quiet, c.rest_at, held].into_iter().flatten().min()
 }
 
 /// The timers above, from the main pump.
@@ -251,6 +271,7 @@ pub fn tick() {
     }
     if with(|c| c.open && c.services_at.is_none_or(|t| t.elapsed() >= SERVICES_EVERY)) { load_services(); }
     if with(|c| c.rest_at.is_some_and(|t| now >= t)) { open_rest(); }
+    when_quiet();
     // Opened only for a message, nobody answered: she closes 8 s after her last word (O5).
     let s = news_now();
     if with(|c| c.news.close_now(now, &s)) { close(); return; }
@@ -316,6 +337,9 @@ fn keep_socket() {
     with(|c| c.listen = s);
 }
 
+/// For the test driver: a message as her socket brings it.
+pub fn test_event(text: &str) { if let Some(e) = voice::parse_event(text) { on_event(e); } }
+
 /// Cru's own messages on her socket (main thread).
 fn on_event(e: voice::Event) {
     match e {
@@ -333,13 +357,109 @@ fn on_event(e: voice::Event) {
 /// conversation, shown, and the server told so (sayUpdate's shown path), so
 /// the turn goes on.
 fn update_line(v: &Value) {
-    let (id, text) = (kit::s(v, "id"), kit::s(v, "speak").trim().to_string());
-    if id.is_empty() { return; }
-    if !text.is_empty() && with(|c| c.phase == "think") {
-        with(|c| c.turns.push(json!({ "speak": text, "at": crundi_webview::engine::now_ms() })));
+    let (id, text, rid) = (kit::s(v, "id"), kit::s(v, "speak").trim().to_string(), kit::s(v, "requestId"));
+    let typed = with(|c| {
+        let turn = c.turn;
+        let r = c.req.as_mut().filter(|r| !id.is_empty() && kit::s(&r.body, "requestId") == rid && r.turn == turn && !r.had.contains(&id))?;
+        r.had.push(id.clone());
+        Some(r.typed)
+    });
+    let Some(typed) = typed else { return };
+    if text.is_empty() { ack_update(&id, "shown"); return; }
+    with(|c| { if let Some(r) = &mut c.req { r.shown = true; } c.turns.push(json!({ "speak": text, "at": crundi_webview::engine::now_ms() })); });
+    let (think, mid) = with(|c| (c.phase == "think", c.phase == "speak" && c.mid_turn == c.turn));
+    if !think && !mid { ack_update(&id, "shown"); render(); return; }
+    // He typed, she is muted, or he is speaking: only shown.
+    if !speaks_reply(typed) || with(talking_now) {
+        if !mid { with(|c| { c.reply = text.clone(); c.detail.clear(); }); }
+        ack_update(&id, "shown");
         render();
+        return;
     }
-    kit::call(move |api| api.post("/api/voice/update/ack", &json!({ "id": id, "how": "shown" })), |_| {});
+    // One being said: the next waits for it.
+    if mid { with(|c| c.upd_q.push((id, text))); return; }
+    say_line(id, text);
+}
+
+/// The server is told a line was said or shown, so Cru's next step lines up with it (ackUpdate).
+fn ack_update(id: &str, how: &'static str) {
+    if id.is_empty() { return; }
+    let id = id.to_string();
+    with(|c| { c.upd_acks.push((id.clone(), how)); if c.upd_acks.len() > 20 { c.upd_acks.remove(0); } });
+    kit::call(move |api| api.post("/api/voice/update/ack", &json!({ "id": id, "how": how })), |_| {});
+}
+
+/// Is a reply said aloud (speaks(…, 'reply', typed)): kid mode always; typed or muted, never.
+fn speaks_reply(typed: bool) -> bool { crate::cru_kid::on() || (!typed && !with(|c| c.voice_off)) }
+
+/// He has begun speaking and not finished (the web's talking): kid mode never.
+fn talking_now(c: &mut Cru) -> bool { !crate::cru_kid::on() && c.speech_at.is_some_and(|t| t.elapsed() < talking_for(c)) }
+
+/// Say a line of the turn (sayLine): she speaks, the turn goes on.
+fn say_line(id: String, text: String) {
+    with(|c| { c.mid_turn = c.turn; c.upd_id = id; c.reply = text.clone(); c.detail.clear(); c.notice.clear(); });
+    say(&text, false);
+}
+
+/// Lines still waiting: only shown now (the answer is here, or he cut in).
+fn drop_upd_q() { for (id, _) in with(|c| std::mem::take(&mut c.upd_q)) { ack_update(&id, "shown"); } }
+
+/// A line of the turn has been said (afterLine): back to thinking, then
+/// the next line, or the answer held for it.
+fn after_line() {
+    let id = with(|c| {
+        c.mid_turn = 0; c.saying.clear(); c.phase = "think".into(); c.heard = c.pending.clone(); c.last_voice = Some(Instant::now());
+        if let Some(l) = &c.listen { l.send(voiceio::Ctl::Said); l.send(voiceio::Ctl::Resume); }
+        std::mem::take(&mut c.upd_id)
+    });
+    ack_update(&id, "said");
+    if with(|c| c.held.is_some()) {
+        with(|c| if c.held_at.is_none() { c.held_at = Some(Instant::now()); });
+        drop_upd_q();
+        when_quiet();
+        render();
+        return;
+    }
+    let next = with(|c| (!c.upd_q.is_empty()).then(|| c.upd_q.remove(0)));
+    if let Some((i, t)) = next {
+        if !with(talking_now) { say_line(i, t); return; }
+        ack_update(&i, "shown");
+        drop_upd_q();
+    }
+    render();
+}
+
+/// The turn's answer came (`turn`): held while a line of it is said or he
+/// speaks (at most HELD_MAX), lines it brings that never came on the socket
+/// join the conversation first, then it is said or shown.
+fn answer_came(v: Value, typed: bool, turn: u64) {
+    if with(|c| c.phase == "speak" && c.mid_turn == turn) { with(|c| c.held = Some((v, typed))); return; }
+    drop_upd_q();
+    if let Some(us) = v.get("updates").and_then(|x| x.as_array()) {
+        with(|c| for u in us {
+            let (id, sp) = (kit::s(u, "id"), kit::s(u, "speak").trim().to_string());
+            let Some(r) = c.req.as_mut() else { break };
+            if id.is_empty() || sp.is_empty() || r.had.contains(&id) { continue; }
+            r.had.push(id); r.shown = true;
+            c.turns.push(json!({ "speak": sp, "at": crundi_webview::engine::now_ms() }));
+        });
+    }
+    if with(talking_now) {
+        with(|c| { c.held = Some((v, typed)); if c.held_at.is_none() { c.held_at = Some(Instant::now()); } });
+        render();
+        return;
+    }
+    answered(&v, typed);
+}
+
+/// He has stopped (or the hold is over HELD_MAX): the answer held for him goes (whenQuiet).
+fn when_quiet() {
+    if with(|c| c.held.is_none() || c.phase == "speak") { return; }
+    let long = with(|c| c.held_at.is_some_and(|t| t.elapsed() >= HELD_MAX));
+    if with(talking_now) && !long { return; }
+    let Some((v, typed)) = with(|c| { c.held_at = None; c.held.take() }) else { return };
+    if with(|c| c.phase != "think") { return; }
+    answered(&v, typed);
 }
 
 /// The voice settings changed (`settings`): asked again, applied as they come.
@@ -460,7 +580,7 @@ pub fn close() {
     // The kid screen is left only with the PIN (cru_kid::exit).
     if crate::cru_kid::on() { return; }
     crate::cru_screen::closed();
-    with(|c| { c.open = false; c.how.clear(); c.ptt = false; c.leave_at = None; c.ptt_send_at = None; c.listen = None; c.phase = "ended".into(); c.heard.clear(); c.interim.clear(); c.menu = false; c.confirm = false; c.saying.clear(); c.pending.clear(); c.epoch += 1; c.news.closed(); c.speech_at = None; c.given = None; c.rest_at = None; c.road = None; });
+    with(|c| { c.open = false; c.how.clear(); c.ptt = false; c.leave_at = None; c.ptt_send_at = None; c.listen = None; c.phase = "ended".into(); c.heard.clear(); c.interim.clear(); c.menu = false; c.confirm = false; c.saying.clear(); c.pending.clear(); c.epoch += 1; c.news.closed(); c.speech_at = None; c.given = None; c.rest_at = None; c.road = None; c.upd_q.clear(); c.upd_id.clear(); c.mid_turn = 0; c.held = None; c.held_at = None; });
     stop_saying();
     // An idle client holds no audio device: the speaker closes (5.4 step 8), the wake worker listens again.
     with(|c| c.speaker = None);
@@ -669,7 +789,7 @@ pub fn ask(text: &str, typed: bool) {
     let wh = where_text(&host, &kit::project(), &kit::get().tab);
     let rid = format!("w{}", crundi_webview::engine::now_ms());
     let turn = with(|c| { c.turn += 1; c.turn });
-    with(|c| { c.heard = asked.clone(); c.interim.clear(); c.phase = "think".into(); c.reply.clear(); c.detail.clear(); c.question.clear(); c.notice.clear(); c.lost = false; c.turns.push(json!({ "said": asked, "at": crundi_webview::engine::now_ms(), "key": rid })); });
+    with(|c| { c.heard = asked.clone(); c.interim.clear(); c.phase = "think".into(); c.reply.clear(); c.detail.clear(); c.question.clear(); c.notice.clear(); c.lost = false; c.upd_q.clear(); c.upd_id.clear(); c.mid_turn = 0; c.held = None; c.held_at = None; c.turns.push(json!({ "said": asked, "at": crundi_webview::engine::now_ms(), "key": rid })); });
     if !typed { tone_out(true); }
     render();
     let ids: Vec<String> = ready.iter().filter(|a| !a.id.is_empty()).map(|a| a.id.clone()).collect();
@@ -677,7 +797,7 @@ pub fn ask(text: &str, typed: bool) {
     let body = json!({ "text": text, "where": wh, "page": "", "locked": crate::pclock::on(), "typed": typed, "attachments": ids, "refs": refs, "requestId": rid, "sayNow": true });
     let mut body = body;
     body["page"] = json!(page_id());
-    with(|c| c.req = Some(Req { body, typed, turn, tries: 0, again: false, done: false }));
+    with(|c| c.req = Some(Req { body, typed, turn, tries: 0, again: false, done: false, had: vec![], shown: false }));
     send_turn(turn);
 }
 
@@ -695,9 +815,9 @@ fn send_turn(turn: u64) {
     kit::call(move |api| api.post("/api/voice/turn", &body), move |r| {
         with(|c| if let Some(r) = c.req.as_mut().filter(|r| r.turn == turn) { r.again = false; });
         // Taken back meanwhile (or a newer question): not this answer's place.
-        if with(|c| c.turn != turn || c.phase != "think" || c.req.as_ref().is_none_or(|r| r.done || r.turn != turn)) { return; }
+        if with(|c| c.turn != turn || !(c.phase == "think" || (c.phase == "speak" && c.mid_turn == turn)) || c.req.as_ref().is_none_or(|r| r.done || r.turn != turn)) { return; }
         let failed = match r {
-            Ok(v) if v.get("ok").and_then(|o| o.as_bool()).unwrap_or(true) && v.get("error").is_none() => { with(|c| if let Some(r) = &mut c.req { r.done = true; }); answered(&v, typed); return; }
+            Ok(v) if v.get("ok").and_then(|o| o.as_bool()).unwrap_or(true) && v.get("error").is_none() => { with(|c| if let Some(r) = &mut c.req { r.done = true; }); answer_came(v, typed, turn); return; }
             Ok(v) => Some(kit::s(&v, "error")).filter(|e| !e.is_empty()).unwrap_or_else(|| "Something went wrong".into()),
             Err(e) => if e.is_empty() { "Something went wrong".into() } else { e },
         };
@@ -753,11 +873,13 @@ fn answered(v: &Value, typed: bool) {
         c.detail = kit::s(v, "show");
         c.question = v.get("pending").and_then(|p| p.as_array()).and_then(|p| p.first()).map(|q| kit::s(q, "question")).unwrap_or_default();
         if v.pointer("/speaker/unrecognised").and_then(|x| x.as_bool()).unwrap_or(false) { c.notice = "Cru could not recognise who was speaking, so nothing was changed.".into(); }
-        if let Some(t) = c.turns.last_mut() { t["speak"] = json!(speak); t["show"] = v["show"].clone(); t["media"] = Value::Array(media_of(v.get("media"))); }
+        // After lines said during the turn, the answer is a message of its own (below them), not under his words.
+        if c.req.as_ref().is_some_and(|r| r.shown) { c.turns.push(json!({ "speak": speak, "show": v["show"].clone(), "media": media_of(v.get("media")), "at": crundi_webview::engine::now_ms() })); }
+        else if let Some(t) = c.turns.last_mut() { t["speak"] = json!(speak); t["show"] = v["show"].clone(); t["media"] = Value::Array(media_of(v.get("media"))); }
     });
     let close_after = kit::truthy(v.get("close").unwrap_or(&Value::Null));
-    // Typed turns are read, not said; "voice off" is never said.
-    if typed || with(|c| c.voice_off) || speak.is_empty() {
+    // Typed turns are read, not said; "voice off" is never said; kid mode always talks.
+    if !speaks_reply(typed) || speak.is_empty() {
         with(|c| c.phase = after_phase(c));
         render();
         if close_after { close(); return; }
@@ -798,6 +920,7 @@ pub fn say(text: &str, close_after: bool) {
 }
 
 fn said(id: u64) {
+    if with(|c| c.say_id == id && c.phase == "speak" && !c.upd_id.is_empty()) { return after_line(); }
     let done = with(|c| {
         if c.say_id != id || c.phase != "speak" { return false; }
         if let Some(l) = &c.listen { l.send(voiceio::Ctl::Said); l.send(voiceio::Ctl::Resume); }
@@ -1143,7 +1266,7 @@ pub fn props() -> Value {
     let leg: Vec<String> = legend(None).into_iter().map(|(_, s)| s).collect();
     with(|c| json!({
         "open": c.open, "phase": c.phase, "heard": c.heard, "interim": c.interim, "reply": c.reply, "notice": c.notice, "keyboard": c.keyboard, "turns": c.turns.len(),
-        "unavailable": c.unavailable, "listening": mic_on(c), "lost": c.lost, "roads": c.roads, "socket": c.listen.as_ref().map(|l| if l.mic() { "mic" } else { "keyboard" }), "newsWaiting": c.news.waiting(), "reportOnly": c.news.report_only(), "chatView": c.chat_view, "menu": c.menu, "confirm": c.confirm, "voiceOff": c.voice_off,
+        "unavailable": c.unavailable, "listening": mic_on(c), "lost": c.lost, "requestId": c.req.as_ref().filter(|r| !r.done).map(|r| kit::s(&r.body, "requestId")), "updAcks": c.upd_acks.iter().map(|(i, h)| json!([i, h])).collect::<Vec<_>>(), "held": c.held.is_some(), "roads": c.roads, "socket": c.listen.as_ref().map(|l| if l.mic() { "mic" } else { "keyboard" }), "newsWaiting": c.news.waiting(), "reportOnly": c.news.report_only(), "chatView": c.chat_view, "menu": c.menu, "confirm": c.confirm, "voiceOff": c.voice_off,
         "how": c.how, "ptt": c.ptt, "tone": tone(&c.phase, un), "word": status_word(&c.phase, un), "legend": leg, "attachments": c.att.len(), "refs": c.att.iter().filter(|a| !a.r#ref.is_empty()).map(|a| a.r#ref.clone()).collect::<Vec<_>>(), "page": page_id(), "ui": c.ui, "lastAck": c.last_ack, "pending": c.pending, "queued": queued(c), "hearing": hearing(c), "canCancel": can_cancel(c),
     }))
 }

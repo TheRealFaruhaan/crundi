@@ -409,6 +409,30 @@ export async function run(T, t) {
     t.check('…an ordinary opening does not close by itself', C(await T.state()).open);
     await T.key('Escape');
     await T.until('Esc closes it', (p) => !C(p).open);
+  }
+  // Lines she says during a turn (say_now: update on her socket), as the web's sayUpdate: a
+  // spoken turn's line is said, the server told, the answer its own message after it; a typed
+  // turn's line only shown. (No voice here, so "said" ends at once.)
+  {
+    await T.act('cru');
+    await T.until('Cru open, listening (keyboard mode)', (p) => C(p).open && C(p).phase === 'listen', 8000);
+    const line = async (typed, id, words) => {
+      const t0 = C(await T.state()).turns;
+      await T.act(typed ? 'cru-type' : 'cru-utter', 'what is running');
+      const q = await T.until(`${typed ? 'a typed' : 'a spoken'} turn runs`, (p) => C(p).phase === 'think' && C(p).requestId, 8000);
+      if (!q) return;
+      await T.act('cru-event', JSON.stringify({ type: 'update', id, requestId: C(q).requestId, speak: words }));
+      await T.act('cru-event', JSON.stringify({ type: 'update', id, requestId: C(q).requestId, speak: words }));
+      const how = typed ? 'shown' : 'said';
+      const r = await T.until(`…its line is ${how}, once, and the server told`, (p) => (C(p).updAcks || []).some(([i, h]) => i === id && h === how), 8000);
+      t.check('…acked once', r && C(r).updAcks.filter(([i]) => i === id).length === 1, r && C(r).updAcks);
+      const a = await T.until('…then the answer, as a message of its own after the line', (p) => C(p).phase === 'listen' && C(p).reply && C(p).reply !== words && !C(p).held, 30000);
+      t.check('…his words, the line, the answer', a && C(a).turns === t0 + 3, a && { before: t0, after: C(a).turns });
+    };
+    await line(false, 'u-said', 'Looking now.');
+    await line(true, 'u-shown', 'One moment.');
+    await T.key('Escape');
+    await T.until('Esc closes it', (p) => !C(p).open);
     await T.api.http('POST', '/api/voice/settings', { brain: 'api' });
   }
 }
