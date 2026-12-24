@@ -310,7 +310,7 @@ pub fn view(this: &mut CruScreen, window: &mut Window, cx: &mut Context<CruScree
     let c = this.copy.clone();
     let Kid { paused, muted, pin, .. } = c.kid.clone().unwrap_or_default();
     let (phase, kb, un) = (c.phase.clone(), c.keyboard, !c.unavailable.is_empty());
-    let screen = this.screen_panel(false, true, false);
+    let screen = this.screen_panel(false, true, false, window, cx);
     let has_screen = screen.is_some();
     let vp = window.viewport_size();
     let vmin = f32::from(vp.width.min(vp.height));

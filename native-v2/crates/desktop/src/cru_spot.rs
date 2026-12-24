@@ -4,7 +4,7 @@
 //! flash (flashEl's .jump-flash, 19142-19147 and 3029-3033).
 //!
 //! The ring follows its target (a control found by its words, a card, an
-//! idea, a chat pane) while it is on screen, pulses (1.6 s), and goes after
+//! idea, a chat pane) while it is on screen, still (no pulse: the web's is still), and goes after
 //! 12 s, on the next press anywhere (from 300 ms on), or when the target
 //! goes. One view over the window (an overlay, cached): it draws nothing
 //! and asks for no frame while nothing is shown.
@@ -163,20 +163,14 @@ impl CruSpot {
         }
         if let Some(r) = &self.ring {
             let a = r.at;
-            // #cru-spot: 2px accent-hover edge 6 px out, 10px corners, a glow that breathes outside
-            // it (cruSpot, 1.6 s). Edges only: the target stays as it is (F211). The web's ring is
+            // #cru-spot: a 2 px accent edge 6 px out, 10 px corners, and 4 px of the accent at 20% outside it
+            // (box-shadow 0 0 0 4px), still. Edges only: the target stays as it is (F211). The web's ring is
             // border-box: its box the target and 6 px, the 2 px edge inside that box, the glow outside.
             let out = a.dilate(T::CRU_SPOT_PAD);
-            root = root.child(div().absolute().size_0()
-                .with_animation(("cru-spot", r.seq as usize), Animation::new(Duration::from_millis(1600)).repeat().with_max_fps(T::ANIM_FPS), move |d, t| {
-                    // 0% and 100%: 3px and 18px 4px; 50%: 7px and 34px 10px (ease-in-out).
-                    let k = 0.5 - 0.5 * (t * std::f32::consts::TAU).cos();
-                    d.child(canvas(|_, _, _| {}, move |_, _, window, _| {
-                        glow(window, out, T::R_CARD, T::accent_dim(), 3. + 4. * k, 0.);
-                        glow(window, out, T::R_CARD, T::accent_dim(), 4. + 6. * k, 18. + 16. * k);
-                        band(window, out.dilate(-T::CRU_SPOT_EDGE), T::R_CARD - T::CRU_SPOT_EDGE, 0., f32::from(T::CRU_SPOT_EDGE), T::accent_hover());
-                    }).absolute().size_0())
-                }));
+            root = root.child(div().absolute().size_0().child(canvas(|_, _, _| {}, move |_, _, window, _| {
+                band(window, out, T::CRU_SPOT_R, 0., f32::from(T::CRU_SPOT_GLOW), T::accent().opacity(T::CRU_SPOT_GLOW_O));
+                band(window, out.dilate(-T::CRU_SPOT_EDGE), T::CRU_SPOT_R - T::CRU_SPOT_EDGE, 0., f32::from(T::CRU_SPOT_EDGE), T::accent());
+            }).absolute().size_0()));
             if !r.note.is_empty() {
                 // #cru-spot-note: under the target (12 px), above it if it would leave the window; its left
                 // edge with the target's, kept 8 px inside the window.
@@ -186,10 +180,12 @@ impl CruSpot {
                 if top + th > vp.height - T::CRU_NOTE_EDGE { top = (a.origin.y - th - T::CRU_NOTE_GAP).max(T::CRU_NOTE_EDGE); }
                 let left = a.origin.x.min(vp.width - tw - T::CRU_NOTE_EDGE).max(T::CRU_NOTE_EDGE);
                 root = root.child(div().absolute().left(left).top(top).max_w(T::CRU_NOTE_MAX_W)
-                    .flex().gap(T::SP_8).items_baseline().px(T::SP_12).py(T::SP_8).rounded(T::R_BUBBLE)
-                    .bg(T::bg_card()).border_1().border_color(T::accent()).text_color(T::text()).text_size(T::TEXT_13).line_height(relative(T::LH_CRU_NOTE))
-                    .shadow(vec![BoxShadow { color: T::cru_note_shadow(), offset: point(px(0.), T::CRU_NOTE_SHADOW_Y), blur_radius: T::CRU_NOTE_SHADOW_BLUR, spread_radius: px(0.), inset: false }])
-                    .child(div().flex_none().font_weight(T::W_SEMIBOLD).text_color(T::accent_hover()).child("Cru"))
+                    // (#cru-spot-note: 8 12 in, bg2, a line-2 edge, 13 at 1.5, the floating shadow; "Cru" in the accent at
+                    // 500 on the first line's baseline, the note wrapping beside it.)
+                    .flex().gap(T::SP_8).items_start().px(T::SP_12).py(T::SP_8).rounded(T::R_BUBBLE)
+                    .bg(T::bg_card()).border_1().border_color(T::line_2()).text_color(T::text()).text_size(T::TEXT_13).line_height(relative(T::LH_CRU_NOTE))
+                    .shadow(T::shadow_float())
+                    .child(div().flex_none().font_weight(T::W_500).text_color(T::accent()).child("Cru"))
                     .child(div().min_w_0().child(r.note.clone())));
             }
             // Gone on the next press anywhere (from 300 ms on); the press still does what it does.
@@ -228,11 +224,11 @@ fn band(window: &mut Window, at: Bounds<Pixels>, r: Pixels, from: f32, to: f32, 
 }
 
 /// The note bubble's size: "Cru", 8 px, the note at 13 px wrapped in 320 px
-/// less its padding; 1.4 lines.
+/// less its padding; 1.5 lines.
 fn note_size(note: &str, window: &mut Window) -> (Pixels, Pixels) {
     let run = |s: &str, bold: bool| {
         let mut f = window.text_style().font();
-        if bold { f.weight = T::W_SEMIBOLD; }
+        if bold { f.weight = T::W_500; }
         TextRun { len: s.len(), font: f, color: T::text(), background_color: None, underline: None, strikethrough: None }
     };
     let w = |s: &str, bold: bool| window.text_system().shape_line(s.to_string().into(), T::TEXT_13, &[run(s, bold)], None).width;

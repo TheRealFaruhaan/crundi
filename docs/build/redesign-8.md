@@ -523,6 +523,13 @@ From `~/.cache/crundi-native-logs/builds.tsv` on the PC (`tools/pc-build.sh` wri
 | 24 Dec 20:47, r9 | cfdde39f | client | 6 | 144 s | 2.4 GB | 6.3 GB | 0 |
 | 24 Dec 20:55, r9 | cfdde39f+ | `test -p crundi-workbench` (the close deferred) | 6 | 48 s | 1.6 GB | 7.6 GB | 0 |
 | 24 Dec 20:58, r9 | cfdde39f+ | client (the close deferred: 2ad67d1b) | 6 | 181 s | 2.4 GB | 6.1 GB | 0 |
+| 24 Dec 21:42, r11 (Android 2) | 789e323a+ | client (rows 11-16, old names out) | 6 | 164 s | 2.3 GB | 7.4 GB | 0 |
+| 24 Dec 21:59, r11 (Android 2) | 789e323a+ | client (the live screen's box, the mic's focus) | 6 | 124 s | 2.4 GB | 6.0 GB | 0 |
+| 24 Dec 22:09, r11 (Android 2) | 789e323a+ | `check -p crundi-desktop` | 6 | 47 s | 0.8 GB | 7.3 GB | 0 |
+| 24 Dec 22:14, r11 (Android 2) | 789e323a+ | client (the box's scrollbar, tabs findable) | 6 | 157 s | 2.4 GB | 5.8 GB | 0 |
+| 24 Dec 22:20, r11 (Android 2) | 789e323a+ | client (the spotlight's note) | 6 | 95 s | 2.2 GB | 6.9 GB | 0 |
+| 24 Dec 22:31, r11 (Android 2) | 789e323a+ | `test -p crundi-desktop -- cru` | 6 | 138 s | 2.4 GB | 6.1 GB | 0 |
+| 24 Dec 22:49, r11 (Android 2) | 789e323a+ | client (the spotlight's ring) | 6 | 145 s | 2.4 GB | 6.2 GB | 0 |
 **Never on the owner's desktop** (Director, round 8): every program a worker starts on the PC, the client above all, runs through `tools/pc-run.sh`, which unsets Wayland and, unless DISPLAY is an Xvfb already, starts an Xvfb of its own; the suites and picture scripts stop unless DISPLAY is an Xvfb (`test/virtual.mjs`). A client started by hand once opened its windows on the owner's screen (P2, round 7: WAYLAND_DISPLAY inherited).
 
 **The client binary is shared too** (N4, 24 Dec): `~/.cache/crundi-native-target/debug/crundi-v2` is whoever built last; a suite or a shots run right after your build can run another builder's tree (N4's first delivery-2 pictures did). Copy it aside as the build ends (`cp … /tmp/<step>/crundi-v2`) and run with `NATIVE_BIN` on the copy.

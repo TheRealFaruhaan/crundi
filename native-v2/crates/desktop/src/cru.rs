@@ -1319,7 +1319,8 @@ pub fn render() { kit::dirty(); }
 pub fn words() -> String {
     with(|c| {
         let h = if c.phase == "listen" { c.interim.clone() } else { c.heard.clone() };
-        if !h.is_empty() { format!("“{h}”") } else if c.phase == "listen" && c.reply.is_empty() { "Ask me anything, Sir.".into() } else { String::new() }
+        // (Offline is the mic's state on the web, its phase still listening: the invitation stays.)
+        if !h.is_empty() { format!("“{h}”") } else if matches!(c.phase.as_str(), "listen" | "offline") && c.reply.is_empty() { "Ask me anything, Sir.".into() } else { String::new() }
     })
 }
 
@@ -1663,6 +1664,16 @@ mod tests {
         assert_eq!(where_text("pc1", "", "inbox"), "web (pc1), inbox tab");
         assert!(where_text(&"x".repeat(300), "", "a").chars().count() <= 200);
         assert_eq!((cap(Some(&json!(50))), cap(Some(&json!(12.5))), cap(Some(&json!(150.5))), cap(Some(&json!(100000)))), (" of $50".into(), " of $12.50".into(), " of $151".into(), ", no limit".into()));
+    }
+
+    /// Offline (her link closed while she listened) keeps the invitation, as the web's (its phase stays listen there).
+    #[test]
+    fn the_invitation_stays_offline() {
+        with(|c| *c = Cru { phase: "offline".into(), ..Default::default() });
+        assert_eq!(super::words(), "Ask me anything, Sir.");
+        with(|c| c.reply = "The last boat leaves at half past six.".into());
+        assert_eq!(super::words(), "");
+        with(|c| *c = Cru::default());
     }
 
     /// C16: her screen closes after his quiet (screenCloseSeconds, a minute by default), never while she thinks or

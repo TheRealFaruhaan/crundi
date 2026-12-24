@@ -47,7 +47,6 @@ mod shimmer; pub use shimmer::shimmer;
 mod markdown; pub use markdown::markdown;
 pub mod tip; pub use tip::{inner, tip, tooltip};
 mod icon; pub use icon::{icon, ico};
-pub mod cru_mark; pub use cru_mark::{cru_mark, cru_mark_kid};
 pub mod pace_meter; pub use pace_meter::{meter_track, no_sample, over_colour, pace_meter, pace_meter_compact, pace_meter_in, pace_meters, Meters};
 pub mod project_pic; pub use project_pic::{letters, project_pic, Pic};
 pub mod rail_item; pub use rail_item::{rail, rail_add, rail_dot, rail_foot, rail_foot_box, rail_item};
@@ -626,11 +625,14 @@ pub fn tab_with(lead: Option<AnyElement>, title: impl Into<SharedString>, on: bo
 /// icon 15 and label 13 8 apart, radius 8, `t2` with a `t3` icon; hover
 /// `bg2` and `t1`; the active one `bg3` and `t1`, its icon `t1`.
 pub fn nav_tab(icon: IconName, label: impl Into<SharedString>, on: bool) -> Div {
-    div().flex().flex_none().items_center().gap(T::S_2).h(T::H_SM).px(T::S_2 + px(2.)).rounded(T::R_CTL)
+    let label = label.into();
+    // (Its words for Cru's highlight, as the web finds a tab's text.)
+    div().relative().flex().flex_none().items_center().gap(T::S_2).h(T::H_SM).px(T::S_2 + px(2.)).rounded(T::R_CTL)
         .text_size(T::TX).line_height(relative(1.)).whitespace_nowrap()
         .map(|d| if on { d.bg(T::bg3()).text_color(T::t1()) } else { d.text_color(T::t2()).hover(|s| s.bg(T::bg2()).text_color(T::t1())) })
         .child(div().flex_none().flex().items_center().text_color(if on { T::t1() } else { T::t3() }).child(crate::icon(icon, T::TAB_IC)))
-        .child(label.into())
+        .child(label.clone())
+        .child(crate::find::mark(label))
 }
 
 // ─── The sidebar ───

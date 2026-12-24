@@ -30,6 +30,9 @@ pub struct MicView {
     win: Option<AnyWindowHandle>,
     /// What the field gave it last (its colours, phase, state and level): a field frame that changes none redraws nothing here.
     look: Option<((Hsla, Hsla), String, String, f32)>,
+    /// The mic takes the keys when Cru opens (the web's focusIn): Enter or Space taps it; its ring shows while the
+    /// last input was a key (.crv-mic:focus-visible).
+    pub(crate) focus: FocusHandle,
     _subs: Vec<Subscription>,
 }
 
@@ -45,7 +48,7 @@ impl MicView {
             let look = Some(look_of(f.read(cx)));
             if look != this.look { this.look = look; cx.notify(); }
         });
-        MicView { field, press: None, n: 0, tap_only: false, win: None, look: None, _subs: vec![sub] }
+        MicView { field, press: None, n: 0, tap_only: false, win: None, look: None, focus: cx.focus_handle().tab_index(0).tab_stop(true), _subs: vec![sub] }
     }
 
     pub fn set_tap_only(&mut self, on: bool) { self.tap_only = on; }
@@ -128,9 +131,15 @@ impl Render for MicView {
             self.win = Some(window.window_handle());
             self._subs.truncate(1);
             self._subs.push(cx.observe_window_activation(window, |this, window, cx| if !window.is_window_active() && this.press.is_some() { this.end(true, cx); }));
+            // (A cached view: its ring follows the focus by these.)
+            self._subs.push(cx.on_focus(&self.focus, window, |_, _, cx| cx.notify()));
+            self._subs.push(cx.on_blur(&self.focus, window, |_, _, cx| cx.notify()));
         }
-        div().id("cru-mic").relative().flex_none().size(T::CRV_MIC).cursor_pointer()
+        let ring_on = self.focus.is_focused(window) && window.last_input_was_keyboard();
+        div().id("cru-mic").relative().flex_none().size(T::CRV_MIC).cursor_pointer().track_focus(&self.focus)
             .when(st == "problem", |d| d.opacity(T::O_OFF))
+            .when(ring_on, |d| d.child(div().absolute().left(-T::CRV_MIC_FOCUS).top(-T::CRV_MIC_FOCUS).size(T::CRV_MIC + T::CRV_MIC_FOCUS * 2.)
+                .rounded_full().border_2().border_color(T::accent())))
             .child(ring(T::CRV_MIC_R2, 0.32, 0.07))
             .child(ring(T::CRV_MIC_R1, 0.18, if held { 0.22 } else { 0.12 }))
             .child(div().absolute().inset_0().rounded_full().bg(face(cols)).flex().items_center().justify_center()
@@ -140,5 +149,9 @@ impl Render for MicView {
             .child(w::find::label_mark(tip))
             .tooltip(w::tooltip(tip))
             .on_mouse_down(MouseButton::Left, cx.listener(|this, e: &MouseDownEvent, window, cx| { cx.stop_propagation(); cru::panel_pressed(); this.down(e.position, window, cx); }))
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| if matches!(e.keystroke.key.as_str(), "enter" | "space") && !e.keystroke.modifiers.modified() && this.press.is_none() {
+                cx.stop_propagation();
+                cru::mic();
+            }))
     }
 }
