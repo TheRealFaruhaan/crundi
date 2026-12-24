@@ -27,6 +27,11 @@ const on = (find, o) => async (p) => {
   await p.until(`(() => { document.querySelectorAll('[data-shot]').forEach((n) => n.removeAttribute('data-shot')); const n = ${find}; if (n) n.setAttribute('data-shot', '1'); return n && n.getClientRects().length; })()`);
   await p.click('[data-shot]', o);
 };
+/** The pointer resting on anything `find` gives. */
+const over = (find) => async (p) => {
+  await p.until(`(() => { document.querySelectorAll('[data-shot]').forEach((n) => n.removeAttribute('data-shot')); const n = ${find}; if (n) n.setAttribute('data-shot', '1'); return n && n.getClientRects().length; })()`);
+  await p.hover('[data-shot]');
+};
 /** The one of `sel` that says `text`, as an expression. */
 const saying = (sel, text) => `[...document.querySelectorAll(${JSON.stringify(sel)})].find((n) => n.getClientRects().length && n.textContent.includes(${JSON.stringify(text)}))`;
 /** What scrolls inside `sel` is put so that `text` is in view. */
@@ -275,6 +280,7 @@ const barMenu = chain(click('.dk-bar [aria-label=More]'), wait(MENU), quiet(300)
 const engines = [
   ['docker', ...docker('containers', null, { small: true })],
   ['docker-menu', ...docker('containers', chain(click('.dk-v[data-v=containers] .dk-row__more'), wait(MENU), quiet(300)))],
+  ['docker-hover', ...docker('containers', chain(over(saying('.dk-v[data-v=containers] .ds-lrow', 'atlas-web-1')), quiet(300)))],
   ['docker-cleans', ...docker('containers', barMenu)],
   ['docker-stop', ...docker('containers', chain(boxed('atlas-web-1'), press('Stop', '.dk-dacts'), wait(DLG), quiet(300)))],
   ['docker-remove', ...docker('containers', chain(boxed('atlas-web-1'), click('.dk-dbar [aria-label=More]'), wait(MENU), press('Remove…', MENU), wait(DLG), quiet(300)))],

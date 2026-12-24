@@ -151,6 +151,13 @@ async function open(B, { url, w, h, seed }) {
       await S('Input.dispatchMouseEvent', { type: 'mouseMoved', x: w - 2, y: h - 2, button: 'none' });
       await sleep(180);
     },
+    /** The pointer left resting in the middle of the first one on screen (a hover, nothing pressed). */
+    async hover(sel) {
+      await page.wait(sel);
+      const at = await ev(`(() => { const n = ${VISIBLE(sel)}; n.scrollIntoView({ block: 'nearest', inline: 'nearest' }); const r = n.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+      await S('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at, button: 'none' });
+      await sleep(200);
+    },
     type: (text) => S('Input.insertText', { text }).then(() => sleep(150)),
     async key(key, { ctrl = false } = {}) {
       const code = key.length === 1 ? 'Key' + key.toUpperCase() : key, vk = { Enter: 13, Tab: 9, Escape: 27 }[key] || key.toUpperCase().charCodeAt(0);
