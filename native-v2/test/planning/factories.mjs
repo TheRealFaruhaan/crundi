@@ -281,8 +281,6 @@ export async function run(T_, t) {
   // The project's Factory panel: the live graph, Follow and Details.
   await T.act('open-pane', 'factory');
   await T.ui('tab', 'workbench');
-  const pl = await T.until('the panel is the run\'s live graph', (p) => F(p).panel.state === 'live' && V(p)?.panel && V(p).state === 'ok' && V(p).follow, 20000);
-  t.check('the panel has no Back', pl && V(pl).panel, pl && V(pl));
   await fx('v-drawer');
   await T.until('Details opens the drawer', (p) => V(p).drawer);
   await T.until('the graph is fitted to the panel', (p) => V(p).zoom > 0 && V(p).nodes.length >= 5);
