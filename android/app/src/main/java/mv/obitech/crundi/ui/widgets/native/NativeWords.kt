@@ -68,6 +68,11 @@ internal object NativeWords {
     const val RETRY = "Retry"
     const val SAVE = "Save"
     const val UNREACHABLE = "the server cannot be reached"
+    /** Why something failed, to stand after "Not saved: " and the like (the web's words()): a call that never got there says so, never an exception's own text. */
+    fun why(e: Throwable, fallback: String = DID_NOT_WORK): String = when {
+        e is mv.obitech.crundi.api.ApiException && e.offline || e is java.net.UnknownHostException || e is java.net.SocketException || e is java.net.SocketTimeoutException -> UNREACHABLE
+        else -> e.message?.trim()?.trimEnd('.')?.ifEmpty { null } ?: fallback
+    }
 
     // ─── Content ───
     const val NOTHING = "Nothing to show"
@@ -93,6 +98,7 @@ internal object NativeWords {
     // ─── Inputs ───
     const val CHOOSE_MENU = "Choose"
     fun chosen(n: Int) = "$n chosen"
+    const val NOT_SET = "Not set"
     const val CHOOSE_A_DATE = "Choose a date"
     const val CHOOSE_A_TIME = "Choose a time"
     const val TIME = "Time"

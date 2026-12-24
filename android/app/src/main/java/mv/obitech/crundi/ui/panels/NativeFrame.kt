@@ -47,6 +47,7 @@ import mv.obitech.crundi.ui.widgets.native.NativeChipFace
 import mv.obitech.crundi.ui.widgets.native.NativeContext
 import mv.obitech.crundi.ui.widgets.native.NativeHost
 import mv.obitech.crundi.ui.widgets.native.NativeResult
+import mv.obitech.crundi.ui.widgets.native.NativeWords
 import mv.obitech.crundi.ui.widgets.native.NativeRuntime
 import mv.obitech.crundi.ui.widgets.native.NativeWidget
 import mv.obitech.crundi.ui.widgets.native.rememberNativeRuntime
@@ -174,7 +175,7 @@ class PanelNativeHost(
             val r = a.widgets.call(project, id, op, args)
             NativeResult(true, value = r["value"] ?: r)
         } catch (e: ApiException) {
-            NativeResult(false, e.message ?: "Failed")
+            NativeResult(false, NativeWords.why(e))
         }
     }
 

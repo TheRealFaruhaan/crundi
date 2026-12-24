@@ -97,6 +97,7 @@ import mv.obitech.crundi.ui.ds.DsListRow
 import mv.obitech.crundi.ui.ds.DsLoading
 import mv.obitech.crundi.ui.ds.DsMenu
 import mv.obitech.crundi.ui.ds.DsMenuItem
+import mv.obitech.crundi.ui.ds.DsFieldError
 import mv.obitech.crundi.ui.ds.DsNote
 import mv.obitech.crundi.ui.ds.DsOption
 import mv.obitech.crundi.ui.ds.DsPill
@@ -1633,13 +1634,16 @@ fun TriggerEditScreen(
     val ready = load.valueOrNull
     // Kept across a new key or secret: the address below reads the saved trigger, the fields keep what is typed.
     var t by remember(ready?.first?.id) { mutableStateOf(ready?.first ?: FactoryTrigger()) }
+    // A factory that is gone (deleted, or no longer this server's) stays chosen in those words, and Save asks for another.
+    val gone = t.factoryId.isNotEmpty() && ready?.second?.none { it.id == t.factoryId } == true
+    var pickAnother by remember(ready?.first?.id) { mutableStateOf(false) }
     val saved = ready?.first
     val isNew = saved == null || saved.id.isEmpty()
     SheetPage(if (isNew) "New trigger" else "Trigger", onBack, foot = if (ready == null) null else ({
         if (!isNew) DsButton("Delete", onDelete, variant = DsButtonVariant.GhostDanger, icon = "trash")
         Spacer(Modifier.weight(1f))
         if (!isNew) DsButton("Run now", { onRun(t) }, icon = "play")
-        DsButton("Save", { onSave(t) }, variant = DsButtonVariant.Primary, icon = "check", enabled = t.factoryId.isNotEmpty())
+        DsButton("Save", { if (gone) pickAnother = true else onSave(t) }, variant = DsButtonVariant.Primary, icon = "check", enabled = t.factoryId.isNotEmpty())
     })) {
         when (load) {
             is Load.Loading -> DsLoading(fill = false)
@@ -1651,9 +1655,10 @@ fun TriggerEditScreen(
                 Field("Name") { DsTextField(t.name, { t = t.copy(name = it) }, Modifier.fillMaxWidth(), placeholder = "Cards to the team") }
                 Field("Factory") {
                     DsSelect(
-                        t.factoryId, factories.filter { it.runnable || it.id == t.factoryId }.map { DsOption(it.id, it.name, icon = if (it.departments.isNullOrEmpty()) "factory" else "crown") },
+                        t.factoryId, (if (gone) listOf(DsOption(t.factoryId, FactoryWords.NO_LONGER_THERE)) else emptyList()) + factories.filter { it.runnable || it.id == t.factoryId }.map { DsOption(it.id, it.name, icon = if (it.departments.isNullOrEmpty()) "factory" else "crown") },
                         { t = t.copy(factoryId = it) }, Modifier.fillMaxWidth(), label = "Factory", icon = "crown", iconTint = DsColors.Warn,
                     )
+                    if (gone && pickAnother) DsFieldError(FactoryWords.PICK_ANOTHER)
                 }
                 if (isNew && projects.size > 1) Field("Project") { DsSelect(t.project, projects.map { DsOption(it, it, icon = "folder") }, { t = t.copy(project = it) }, Modifier.fillMaxWidth(), label = "Project", icon = "folder") }
 

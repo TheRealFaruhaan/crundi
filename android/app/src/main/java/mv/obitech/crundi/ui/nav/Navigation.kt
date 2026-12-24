@@ -55,21 +55,32 @@ object Routes {
  * meters do and the web's usage dialog does.
  */
 class Navigator(private val nav: NavHostController?, private val openUsage: () -> Unit = {}) {
+    /**
+     * Set by a screen that may hold what could not be saved (the factory editor) while it is shown: anything that opens
+     * something else in its place (a notification, the jump list, a card) goes through it, and it says whether and when
+     * to go on.
+     */
+    var gate: ((go: () -> Unit) -> Unit)? = null
+    private fun leaving(go: () -> Unit) { gate?.invoke(go) ?: go() }
+
     /** Go to an area's front page, as tapping its tab does (one entry per area, state kept). */
     fun area(area: Area) {
         if (area == Area.Usage) { openUsage(); return }
         val n = nav ?: return
-        n.navigate(area.key) {
-            popUpTo(n.graph.findStartDestination().id) { saveState = true }
-            launchSingleTop = true
-            restoreState = true
+        leaving {
+            n.navigate(area.key) {
+                popUpTo(n.graph.findStartDestination().id) { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
         }
     }
 
     /** Open a route on top of the current one. */
     fun to(route: String) {
         if (route == Area.Usage.key) { openUsage(); return }
-        nav?.navigate(route) { launchSingleTop = true }
+        val n = nav ?: return
+        leaving { n.navigate(route) { launchSingleTop = true } }
     }
 
     fun chat(chatId: String, card: String? = null) = to(Routes.chat(chatId, card))

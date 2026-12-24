@@ -13,6 +13,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
@@ -45,14 +46,19 @@ class FactoryEditorLeaveTest {
 
     private fun sees(words: String) = compose.onAllNodes(hasText(words, substring = true)).fetchSemanticsNodes().isNotEmpty()
 
+    private var nav: Navigator? = null
+
     private fun open(name: String) {
         val services = FakeServices.default(FakeServices.shellData, transport)
         compose.setContent {
             CrundiTheme {
-                val nav = rememberNavController()
-                CompositionLocalProvider(LocalAppServices provides services, LocalNavigator provides remember(nav) { Navigator(nav) }) {
-                    NavHost(nav, "list") {
-                        composable("list") { androidx.compose.material3.Button({ nav.navigate("edit") }) { androidx.compose.material3.Text("The list") } }
+                val host = rememberNavController()
+                val to = remember(host) { Navigator(host) }
+                nav = to
+                CompositionLocalProvider(LocalAppServices provides services, LocalNavigator provides to) {
+                    NavHost(host, "list") {
+                        composable("run/{id}") { androidx.compose.material3.Text("Run " + it.arguments?.getString("id")) }
+                        composable("list") { androidx.compose.material3.Button({ host.navigate("edit") }) { androidx.compose.material3.Text("The list") } }
                         composable("edit") { FactoryEditRoute("f1") }
                     }
                 }
@@ -62,10 +68,50 @@ class FactoryEditorLeaveTest {
         compose.waitUntil(10_000) { sees(name) }
     }
 
-    @Test fun aRefusedSaveAsksBeforeLeaving() {
-        val name = mv.obitech.crundi.api.CrundiJson.parseToJsonElement(FakeApi.json("factory-finish-onward").toString()).let { (it as kotlinx.serialization.json.JsonObject)["name"]!! as kotlinx.serialization.json.JsonPrimitive }.content
+    private val name = mv.obitech.crundi.api.CrundiJson.parseToJsonElement(FakeApi.json("factory-finish-onward").toString()).let { (it as kotlinx.serialization.json.JsonObject)["name"]!! as kotlinx.serialization.json.JsonPrimitive }.content
+
+    /** The editor with a new name that the server refuses to keep. */
+    private fun openUnsaved() {
         open(name)
         compose.onAllNodes(hasText(name) and hasSetTextAction()).onFirst().performTextReplacement("Renamed")
+    }
+
+    /** A notification, the jump list or a card opens something else over the editor. */
+    @Test fun whatIsOpenedFromElsewhereAsksFirst() {
+        openUnsaved()
+        fun open(id: String) = compose.runOnUiThread { nav!!.to("run/$id") }
+        open("one")
+        compose.waitUntil(10_000) { sees("Leave without saving?") }
+        compose.onNodeWithText("Stay").performClick()
+        compose.waitForIdle()
+        assertEquals("still in the editor", true, sees("Renamed"))
+        assertEquals(false, sees("Run one"))
+        open("two")
+        compose.waitUntil(10_000) { sees("Leave without saving?") }
+        // Another one meanwhile: the last asked for is the one that opens.
+        open("three")
+        compose.onNodeWithText("Leave without saving").performClick()
+        compose.waitUntil(10_000) { sees("Run three") }
+        // Out of the editor, nothing asks any more.
+        open("four")
+        compose.waitUntil(10_000) { sees("Run four") }
+    }
+
+    @Test fun startCopyAndExportSaveFirstAndSayWhyNot() {
+        openUnsaved()
+        compose.onNodeWithText("Start a factory").performClick()
+        compose.waitUntil(10_000) { sees("Not started: your last changes are not saved.") }
+        for ((item, words) in listOf("Duplicate" to "Not copied", "Export" to "Not exported")) {
+            compose.onNodeWithContentDescription("More").performClick()
+            compose.onNodeWithText(item).performClick()
+            compose.waitUntil(10_000) { sees("$words: your last changes are not saved.") }
+        }
+        assertEquals(emptyList<String>(), transport.requests.map { it.path }.filter { it.endsWith("/duplicate") || it.endsWith("/export") })
+        assertEquals("still in the editor", true, sees("Renamed"))
+    }
+
+    @Test fun aRefusedSaveAsksBeforeLeaving() {
+        openUnsaved()
         fun leave() { compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }; compose.waitUntil(10_000) { sees("Leave without saving?") } }
         leave()
         compose.onNodeWithText("Your last changes to “Renamed” are not saved. The disk is full.").assertExists()

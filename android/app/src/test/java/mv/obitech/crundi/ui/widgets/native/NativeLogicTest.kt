@@ -231,6 +231,18 @@ class NativeLogicTest {
         assertEquals("mine", shownText("theirs", "mine", focused = true, dirty = true))
         assertEquals("theirs", shownText("theirs", "mine", focused = true, dirty = false))
         assertEquals("theirs", shownText("theirs", "mine", focused = false, dirty = true))
+        // Only standing in it: another device's value waits until it is left.
+        assertEquals("mine", shownText("theirs", "mine", focused = true, dirty = false, standing = true))
+        assertEquals("theirs", shownText("theirs", "mine", focused = false, dirty = false, standing = true))
+        assertEquals("1,000", shownText("1000", "1,000", focused = false, dirty = false, same = true))
+    }
+
+    @Test fun aCallThatNeverGotThereSaysSoAndNeverAnExceptionsText() {
+        val offline = "the server cannot be reached"
+        assertEquals(offline, NativeWords.why(mv.obitech.crundi.api.ApiException(0, "Failed to connect to /10.0.0.1:443")))
+        assertEquals(offline, NativeWords.why(java.net.UnknownHostException("Unable to resolve host")))
+        assertEquals(offline, NativeWords.why(java.net.SocketTimeoutException("timeout")))
+        assertEquals("The key is too long", NativeWords.why(mv.obitech.crundi.api.ApiException(400, "The key is too long.")))
     }
 
     @Test fun storePathsSplitAndSetInPlace() {
@@ -404,11 +416,11 @@ class NativeLogicTest {
     }
 
     @Test fun dateFieldsSayWhatIsChosenAsTheWebDoes() {
-        assertEquals("Choose a date", dateWords("date", ""))
-        assertEquals("Choose a time", dateWords("time", ""))
-        assertEquals("9 Sep 2026", dateWords("date", "2026-09-09"))
-        assertEquals("14:05", dateWords("time", "14:05"))
-        assertEquals("19 Dec 2026 14:05", dateWords("datetime", "2026-12-19T14:05"))
+        for (kind in listOf("date", "time", "datetime")) assertEquals("Not set", dateWords(kind, "").text)
+        assertEquals("Wed 9 Sep 2026", dateWords("date", "2026-09-09").text)
+        assertEquals("14:05", dateWords("time", "14:05").text)
+        assertEquals("Sat 19 Dec 2026, 14:05", dateWords("datetime", "2026-12-19T14:05").text)
+        assertEquals("next week", dateWords("date", "next week").text)
     }
 
     @Test fun busyButtonsSayTheirVerb() {
