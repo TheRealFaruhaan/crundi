@@ -488,6 +488,8 @@ From `~/.cache/crundi-native-logs/builds.tsv` on the PC (`tools/pc-build.sh` wri
 | 24 Dec 14:40 and 14:50, N5 | 74c7665a+ | `check` of chat, workspace, workbench, planning, twice (A2 to A6) | 6 | 62 s, 62 s | 0.7 GB | 8.2 GB | 0 |
 | 24 Dec 14:56, N5 | 74c7665a+ | `test --lib` of core, chat, workspace, workbench, widgets | 6 | 124 s | 1.6 GB | 7.3 GB | 0 |
 | 24 Dec 15:02 to 16:14, N5 | 74c7665a+ | client, six times (part A; one refused: a second `kind_shown`; the parked head in the driver; the composer's height twice; the chat's ground). One started at 6 GB available, under the 8 GB rule, by mistake | 6 | 84 to 161 s | 2.4 GB | 5.1 to 7.6 GB | 0 (1 × 101) |
+| 24 Dec 16:53, N5 | e12be2b2+ (the run branch merged in) | `test --lib` of planning, shell, widgets (`open`, `jump`). Started at 7 GB available: the wait loop timed out with other builders holding the PC at 7 GB | 6 | 132 s | 1.9 GB | 6.6 GB | 0 |
+| 24 Dec 17:11, N5 | a834009f | client (joined AK and AL: open_run at a card, the jump list's icons), after waiting for 8 GB | 6 | 142 s | 2.4 GB | 6.1 GB | 0 |
 
 **The client binary is shared too** (N4, 24 Dec): `~/.cache/crundi-native-target/debug/crundi-v2` is whoever built last; a suite or a shots run right after your build can run another builder's tree (N4's first delivery-2 pictures did). Copy it aside as the build ends (`cp … /tmp/<step>/crundi-v2`) and run with `NATIVE_BIN` on the copy.
 
