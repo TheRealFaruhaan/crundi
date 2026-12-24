@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { FrameMeter } from '../../tools/frames.mjs';
+import { onXvfb } from '../lib.mjs';
 
 let PAGE = null;
 /** A page server (ephemeral port), started once: a button that counts
@@ -109,7 +110,7 @@ export async function relaunch(T, t, env = {}, signal = 'SIGTERM') {
   // The run's own CEF profile, as the first client had (test/lib.mjs): never the
   // shared one, which another client on this PC may hold (the client's own
   // default under the driver is the same folder, browser-link cef_root).
-  const e = { ...process.env, CRUNDI_TEST_PORT: process.env.CRUNDI_TEST_PORT, CRUNDI_CONFIG_DIR: T.configDir, CRUNDI_OPEN_URL_FILE: join(T.configDir, 'open-url.txt'), ZED_MEASUREMENTS: '1', ...(T.cef ? { CRUNDI_CEF_CACHE: T.cef } : {}), ...env };
+  const e = onXvfb({ ...process.env, CRUNDI_TEST_PORT: process.env.CRUNDI_TEST_PORT, CRUNDI_CONFIG_DIR: T.configDir, CRUNDI_OPEN_URL_FILE: join(T.configDir, 'open-url.txt'), ZED_MEASUREMENTS: '1', ...(T.cef ? { CRUNDI_CEF_CACHE: T.cef } : {}), ...env });
   delete e.WAYLAND_DISPLAY;
   const app = spawn(process.env.NATIVE_BIN, [], { env: e, stdio: ['ignore', 'pipe', 'pipe'] });
   let exited = false;
