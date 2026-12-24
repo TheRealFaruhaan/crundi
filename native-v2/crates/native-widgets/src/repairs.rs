@@ -861,3 +861,18 @@ fn i26_what_does_not_show_in_a_cell_takes_no_room(cx: &mut TestAppContext) {
     }
     assert_eq!(high, [96., 96.], "a head and two rows of one line");
 }
+
+/// A log's own `show` is how many lines it shows, not a condition.
+#[gpui::test]
+fn a_log_with_a_number_in_show_is_drawn(cx: &mut TestAppContext) {
+    let _g = alone();
+    init(cx);
+    let log = |n: u32| json!({ "type": "stack", "children": [{ "type": "log", "lines": "d.lines", "show": n }] });
+    let mut high = vec![];
+    for n in [1, 3] {
+        let host = widget(log(n), json!({ "d": { "lines": ["alpha", "beta", "gamma"] } }), json!({}));
+        let (native, cx) = mount(&host, 560., cx);
+        high.push(f32::from(at(&native, "1", cx).size.height));
+    }
+    assert!(high[0] > 0. && high[1] > high[0], "one line, then three: {high:?}");
+}

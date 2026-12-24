@@ -81,10 +81,12 @@ impl Piece {
 /// come (a player, the captures), are left out, named once in the log.
 pub fn landed(k: Kind) -> bool { !matches!(k, Kind::Unknown | Kind::Audio | Kind::File | Kind::Draw | Kind::Camera | Kind::Mic) }
 
-/// Whether a component is drawn at all now (`show`, `hide`).
+/// Whether a component is drawn at all now (`show`, `hide`). A log's own
+/// `show` is how many lines it shows, not a condition.
 pub fn shown(view: &View, id: NodeId, ev: &Eval) -> bool {
     let p = &view.nodes[id].props;
-    landed(view.nodes[id].kind) && p.get("show").is_none_or(|c| ev.cond(c)) && !p.get("hide").is_some_and(|c| ev.cond(c))
+    let when = p.get("show").filter(|_| view.nodes[id].kind != Kind::Log);
+    landed(view.nodes[id].kind) && when.is_none_or(|c| ev.cond(c)) && !p.get("hide").is_some_and(|c| ev.cond(c))
 }
 
 /// A component's key: its place in the view and the row it is drawn for.

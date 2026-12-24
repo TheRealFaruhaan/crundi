@@ -84,7 +84,8 @@ val NATIVE_COMPONENTS: Set<String> = setOf(
 @Composable
 internal fun NComp(e: JsonElement?, ctx: BindCtx, modifier: Modifier = Modifier) {
     val c = e.comp() ?: return
-    if (c.containsKey("show") && !boundCond(c["show"], ctx)) return
+    // A log's own show is how many lines it shows, not a condition.
+    if (c.containsKey("show") && c.s("type") != "log" && !boundCond(c["show"], ctx)) return
     if (c.containsKey("hide") && boundCond(c["hide"], ctx)) return
     val label = c.s("label")
     val m = if (label != null && c.s("type") in setOf("svg", "image")) modifier.semantics { contentDescription = label } else modifier

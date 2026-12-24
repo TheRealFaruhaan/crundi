@@ -177,6 +177,13 @@ class NativeKeptTest {
         }
     }
 
+    /** A log's own show is how many lines it shows, not a condition. */
+    @Test fun aLogShowsItsLastLines() {
+        show("""{"type":"log","lines":"store.lines","show":2}""", """{"lines":["alpha","beta","gamma"]}""", NoHost)
+        compose.onAllNodesWithText("gamma", substring = true).onFirst().assertExists()
+        compose.onAllNodesWithText("alpha", substring = true).assertCountEquals(0)
+    }
+
     @Test fun pictures() {
         show(
             """{"type":"stack","children":[$tabs,$fold,$calendar,
