@@ -359,6 +359,8 @@ pub fn overlay(window: &mut Window, cx: &mut App) -> Option<AnyElement> {
             .child(div().id("wg-pop").occlude().absolute().top(T::TOPBAR_H + T::SP_8).right(T::SP_12).w(pop_w).h(pop_h)
                 .flex().flex_col().rounded(T::R_CARD).border_1().border_color(T::border()).bg(T::bg()).overflow_hidden()
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                // What is under the scrim is out of sight (the toast keeps off the popover's controls).
+                .child(w::find::cover())
                 .child(div().flex().flex_none().items_center().gap(T::SP_6).pl(T::SP_8).pr(T::SP_6).py(T::SP_2).bg(T::bg_secondary()).border_b_1().border_color(T::border_subtle())
                     .child(div().text_color(T::accent_hover()).child(w::icon(IconName::LayoutDashboard, T::ICON_MD)))
                     .child(div().flex_1().min_w_0().truncate().text_size(T::TEXT_11).font_weight(T::W_BOLD).text_color(T::text_secondary()).child(s(&pw, "title").to_uppercase()))
