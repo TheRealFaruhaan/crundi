@@ -444,6 +444,19 @@ await T.until('let go, the move ends', (s) => !s.drag, 3000);
   s = await T.until('T7: a new pane comes wholly into view in the strip', (s) => { const l = s.leaves.find((x) => x.key && !before.has(x.key)); return l && l.x >= s.grid.x - 1 && l.x + l.w <= s.grid.x + s.grid.w + 1; }, 5000);
   { const st = await T.state(); console.log('  T7 new pane:', JSON.stringify({ grid: st.grid, leaves: st.leaves.map((l) => [l.id, l.key, Math.round(l.x), Math.round(l.w)]) })); }
   await snap('t7-strip-scrollbar');
+  // The drawer opened narrows the strip: its scroll stays where it stands (the
+  // web's #term-grid), the focused pane at the right is not pulled into view,
+  // so the first pane does not slide off to the left.
+  for (let i = 0; i < 40 && (await scrollOf()) > 0.5; i++) await T.mouse('wheel', at[0], at[1], { dx: 200 });
+  const w0 = (await T.state()).grid.w;
+  await T.ui('drawer', 'true');
+  s = await T.until('(the drawer open, the strip narrower)', (s) => s.areas?.desktop?.drawer?.open && s.grid.w < w0 - 100, 8000);
+  await t.sleep(400);
+  s = await T.state();
+  const first = s.leaves.filter((l) => l.key).sort((a, b) => a.x - b.x)[0];
+  t.check('the drawer opened: the strip keeps its scroll, the first pane in place', s.grid.scroll < 0.5 && first && Math.abs(first.x - (s.grid.x + 6)) <= 1.5, { scroll: s.grid.scroll, grid: s.grid, first: first && [first.key, first.x] });
+  await T.ui('drawer', 'false');
+  await T.until('(the drawer closed)', (s) => !s.areas?.desktop?.drawer?.open && s.grid.w >= w0 - 1, 8000);
 }
 // ─── Kinetic scrolling: a touchpad's scroll glides on, a wheel's does not ───
 // (vendor/gpui patch (f): the one scroll path every list and pane uses.)

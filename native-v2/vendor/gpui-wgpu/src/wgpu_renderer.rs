@@ -2620,10 +2620,14 @@ impl RenderingParameters {
             .clamp(1.0, 2.2);
         let gamma_ratios = get_gamma_correction_ratios(gamma);
 
+        // crundi patch (l): 0.5 as the subpixel text's (was 1.0). Text in an
+        // opaque window is drawn subpixel (0.5), so what takes this value is
+        // the icons (`paint_svg`'s mono sprites): at 1.0 a light icon on a
+        // dark ground came out a third heavier than the same text's stroke.
         let grayscale_enhanced_contrast = env::var("ZED_FONTS_GRAYSCALE_ENHANCED_CONTRAST")
             .ok()
             .and_then(|v| v.parse().ok())
-            .unwrap_or(1.0_f32)
+            .unwrap_or(0.5_f32)
             .max(0.0);
 
         let subpixel_enhanced_contrast = env::var("ZED_FONTS_SUBPIXEL_ENHANCED_CONTRAST")

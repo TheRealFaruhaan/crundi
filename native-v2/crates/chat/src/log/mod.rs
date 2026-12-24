@@ -435,7 +435,9 @@ impl LogView {
             (a < b).then_some(a..b.min(text.len()))
         });
         let hot = self.hot.as_ref().filter(|h| h.0 == row && h.1 == part).map(|h| h.2.clone());
-        HitText { st: StyledText::new(text).with_runs(runs_hot(inl, look, sel, hot)), row, part, hits: self.hits.clone() }.into_any_element()
+        let runs = runs_hot(inl, look, sel, hot);
+        let dots = path_spans(inl, &runs);
+        HitText { st: StyledText::new(text).with_runs(runs), row, part, hits: self.hits.clone(), dots }.into_any_element()
     }
 
     /// A block of Claude's text: one div (its text style, and the row's

@@ -74,7 +74,9 @@ pub(crate) type Slot = Rc<RefCell<Option<Laid>>>;
 #[derive(Clone)]
 /// `code`: each hard line's code spans (byte ranges in it), drawn on their
 /// own padded box (`.cc-assistant code`: 1 × 4 in, radius 4, `bg3`).
-pub(crate) struct Lines { pub(crate) lines: Rc<Vec<WrappedLine>>, pub(crate) deco: Rc<Vec<Vec<Deco>>>, pub(crate) line_height: Pixels, pub(crate) h: Pixels, pub(crate) code: Rc<Vec<Vec<(usize, usize)>>>, pub(crate) font_size: Pixels }
+/// `dots`: each hard line's paths (byte ranges in it, their colour), drawn
+/// with a dotted underline (`paint_dots`).
+pub(crate) struct Lines { pub(crate) lines: Rc<Vec<WrappedLine>>, pub(crate) deco: Rc<Vec<Vec<Deco>>>, pub(crate) line_height: Pixels, pub(crate) h: Pixels, pub(crate) code: Rc<Vec<Vec<(usize, usize)>>>, pub(crate) dots: Rc<Vec<Vec<(usize, usize, Hsla)>>>, pub(crate) font_size: Pixels }
 
 /// A line's decoration run (GPUI's DecorationRun, built the same way).
 #[derive(Clone, PartialEq)]
@@ -87,12 +89,13 @@ impl Lines {
         let code = Rc::new(code_spans(text, &mut runs));
         let lines: Vec<WrappedLine> = window.text_system().shape_text(text.clone(), font_size, &runs, Some(width), None).map(|l| l.into_iter().collect()).unwrap_or_default();
         let deco = Rc::new(decorations(text, &runs));
+        let dots = Rc::new(by_line(text, &path_spans(inl, &runs)));
         // A measured text's height, rounded up to device pixels as GPUI's layout does.
         let h = lines.iter().map(|l| l.size(line_height).height).fold(px(0.), |a, b| a + b);
         let sf = window.scale_factor();
-        Lines { lines: Rc::new(lines), deco, line_height, h: px((f32::from(h) * sf).ceil() / sf), code, font_size }
+        Lines { lines: Rc::new(lines), deco, line_height, h: px((f32::from(h) * sf).ceil() / sf), code, dots, font_size }
     }
-    pub(crate) fn none() -> Lines { Lines { lines: Rc::new(vec![]), deco: Rc::new(vec![]), line_height: px(0.), h: px(0.), code: Rc::new(vec![]), font_size: px(0.) } }
+    pub(crate) fn none() -> Lines { Lines { lines: Rc::new(vec![]), deco: Rc::new(vec![]), line_height: px(0.), h: px(0.), code: Rc::new(vec![]), dots: Rc::new(vec![]), font_size: px(0.) } }
     /// A line's code spans, each on its box: 4 either side of its glyphs, as
     /// high as 12 at 1.25 and 1 above and below, centred on the row; one box
     /// a row where a span wraps.
@@ -130,6 +133,7 @@ impl Lines {
             } else {
                 paint_glyphs(line, deco, o, self.line_height, window, cx);
             }
+            if let Some(d) = self.dots.get(i) { paint_dots(line, d, o, self.line_height, window); }
             o.y += line.size(self.line_height).height;
         }
     }
@@ -147,14 +151,61 @@ fn code_spans(text: &str, runs: &mut [TextRun]) -> Vec<Vec<(usize, usize)>> {
         }
         at += r.len;
     }
+    by_line(text, &abs.into_iter().map(|(a, b)| (a, b, ())).collect::<Vec<_>>()).into_iter().map(|l| l.into_iter().map(|(a, b, _)| (a, b)).collect()).collect()
+}
+
+/// Byte ranges of a text (and what goes with each), cut by hard line: each
+/// line's pieces, in its own bytes.
+fn by_line<V: Copy>(text: &str, abs: &[(usize, usize, V)]) -> Vec<Vec<(usize, usize, V)>> {
     let mut out = vec![];
     let mut start = 0;
     for line in text.split('\n') {
         let end = start + line.len();
-        out.push(abs.iter().filter_map(|&(a, b)| { let (a, b) = (a.max(start), b.min(end)); (a < b).then(|| (a - start, b - start)) }).collect());
+        out.push(abs.iter().filter_map(|&(a, b, v)| { let (a, b) = (a.max(start), b.min(end)); (a < b).then(|| (a - start, b - start, v)) }).collect());
         start = end + 1;
     }
     out
+}
+
+/// The paths of a text (byte ranges), each in the colour its run has (the
+/// hover's on the one under the pointer): their underline is dotted
+/// (`paint_dots`), not GPUI's solid one.
+pub(crate) fn path_spans(inl: &Inline, runs: &[TextRun]) -> Vec<(usize, usize, Hsla)> {
+    inl.spans.iter().filter(|s| matches!(s.link, Some(Link::Path(_)))).map(|s| {
+        let mut at = 0;
+        let color = runs.iter().find(|r| { let hit = s.range.start < at + r.len; at += r.len; hit }).map_or(T::text(), |r| r.color);
+        (s.range.start, s.range.end, color)
+    }).collect()
+}
+
+/// A path's dotted underline (the web's `.cc-path`: `underline dotted`,
+/// `text-underline-offset: 3px`): dots one CSS pixel square, one apart, three
+/// under the baseline, on each row the range wraps onto. Only the dots in the
+/// clip are drawn (a long log replays only what is in view).
+pub(crate) fn paint_dots(line: &WrappedLineLayout, ranges: &[(usize, usize, Hsla)], o: Point<Pixels>, lh: Pixels, window: &mut Window) {
+    if ranges.is_empty() { return; }
+    let lay = &line.unwrapped_layout;
+    let sf = window.scale_factor();
+    let d = px(sf.round().max(1.) / sf);
+    let base = (lh - lay.ascent - lay.descent) / 2. + lay.ascent + px(3.);
+    let clip = window.content_mask().bounds;
+    let ends: Vec<usize> = line.wrap_boundaries.iter().map(|b| lay.runs[b.run_ix].glyphs[b.glyph_ix].index).chain([line.len()]).collect();
+    for &(a, b, color) in ranges {
+        let mut rs = 0;
+        for (r, &re) in ends.iter().enumerate() {
+            let (sa, sb) = (a.max(rs), b.min(re));
+            if sa < sb {
+                let x0 = snap(o.x + lay.x_for_index(sa) - lay.x_for_index(rs), sf);
+                let x1 = o.x + lay.x_for_index(sb) - lay.x_for_index(rs);
+                let y = px((f32::from(o.y + lh * r as f32 + base) * sf).floor() / sf);
+                if (Bounds { origin: point(x0, y), size: size(x1 - x0, d) }).intersects(&clip) {
+                    let mut x = x0;
+                    while x + d <= x1 + px(0.01) { window.paint_quad(fill(Bounds::new(point(x, y), size(d, d)), color)); x += d * 2.; }
+                }
+            }
+            rs = re;
+        }
+    }
 }
 
 /// Each hard line's decoration runs, as GPUI's `shape_text` makes them (a
@@ -265,7 +316,8 @@ pub(crate) fn snap(v: Pixels, sf: f32) -> Pixels {
 
 /// A selectable text: a StyledText that, once laid out, reports where it is
 /// (the pointer is mapped onto it; Zed's markdown does the same).
-pub(crate) struct HitText { pub(crate) st: StyledText, pub(crate) row: usize, pub(crate) part: usize, pub(crate) hits: Rc<RefCell<Vec<Hit>>> }
+/// `dots`: its paths, underlined with dots after the text (`paint_dots`).
+pub(crate) struct HitText { pub(crate) st: StyledText, pub(crate) row: usize, pub(crate) part: usize, pub(crate) hits: Rc<RefCell<Vec<Hit>>>, pub(crate) dots: Vec<(usize, usize, Hsla)> }
 
 impl IntoElement for HitText {
     type Element = Self;
@@ -285,7 +337,14 @@ impl Element for HitText {
         self.hits.borrow_mut().push(Hit { row: self.row, part: self.part, layout: HitLayout::Text(self.st.layout().clone()) });
     }
     fn paint(&mut self, id: Option<&GlobalElementId>, iid: Option<&InspectorElementId>, bounds: Bounds<Pixels>, rl: &mut (), pp: &mut (), window: &mut Window, cx: &mut App) {
-        self.st.paint(id, iid, bounds, rl, pp, window, cx)
+        self.st.paint(id, iid, bounds, rl, pp, window, cx);
+        // Each path on its hard line's layout, from that line's top left.
+        let l = self.st.layout();
+        let text = l.text();
+        for &(a, b, c) in &self.dots {
+            let ls = text[..a.min(text.len())].rfind('\n').map_or(0, |i| i + 1);
+            if let (Some(line), Some(o)) = (l.line_layout_for_index(a), l.position_for_index(ls)) { paint_dots(&line, &[(a - ls, b - ls, c)], o, l.line_height(), window); }
+        }
     }
 }
 
@@ -607,7 +666,8 @@ pub(crate) fn runs_hot(inl: &Inline, look: Look, sel: Option<std::ops::Range<usi
             if let Some(l) = &s.link {
                 if let (Link::Url(_), Some(c)) = (l, look.link) { color = c; }
                 if matches!(l, Link::Path(_)) && hot.as_ref().is_some_and(|h| h.start <= a && h.end >= b) { color = T::accent_hover(); }
-                underline = Some(UnderlineStyle { thickness: px(1.), color: Some(color), wavy: false });
+                // (A path's underline is dotted, painted apart: `paint_dots`.)
+                if matches!(l, Link::Url(_)) { underline = Some(UnderlineStyle { thickness: px(1.), color: Some(color), wavy: false }); }
             }
         }
         if sel.as_ref().is_some_and(|r| r.start <= a && r.end >= b) { bg = Some(T::selection()); }

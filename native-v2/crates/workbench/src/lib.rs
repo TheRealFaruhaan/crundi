@@ -278,8 +278,9 @@ pub struct Workbench {
     /// The window's scale (as last drawn): the edge ramp moves the grid by
     /// whole device pixels.
     sf: f32,
-    /// T7: the pane last scrolled into view, and the area it was then.
-    revealed: Option<(u32, (f32, f32))>,
+    /// T7: the pane last scrolled into view. A narrower area alone (the
+    /// drawer opened) scrolls nothing, as the web keeps its scroll there.
+    revealed: Option<u32>,
     /// The window it is drawn in (what it says goes there).
     window: Option<AnyWindowHandle>,
     /// Each project's place (session.json's `wb_place`, read once): written when it changes.
@@ -355,7 +356,7 @@ impl Workbench {
         if let Some(l) = focused { self.focused = l; }
         self.full = full;
         self.scroll.set_offset(point(px(-at.left), px(-at.top)));
-        self.revealed = Some((self.focused, self.area));
+        self.revealed = Some(self.focused);
         cx.notify();
     }
 
@@ -507,7 +508,7 @@ impl Workbench {
 
     fn focus_pane(&mut self, leaf: u32, cx: &mut Context<Self>) {
         // (A press focuses what it is on where it is: the strip doesn't jump under the pointer.)
-        if self.focused != leaf { self.focused = leaf; self.revealed = Some((leaf, self.area)); self.note_focus(); cx.notify(); }
+        if self.focused != leaf { self.focused = leaf; self.revealed = Some(leaf); self.note_focus(); cx.notify(); }
     }
 
     pub fn split(&mut self, leaf: u32, down: bool, cx: &mut Context<Self>) {
@@ -985,12 +986,14 @@ impl Render for Workbench {
             }
             self.full = None;
         }
-        // T7: a new or focused pane (and the focused one when the area
-        // narrows, the drawer opened) comes wholly into view in the strip.
+        // T7: a new or focused pane comes wholly into view in the strip. A
+        // narrower area (the drawer opened) keeps the scroll as it stands,
+        // the panes at their floor running on past the right edge (the web's
+        // #term-grid), so none slides off to the left.
         let aw = self.area.0;
-        if aw > 0. && self.drag.is_none() && self.revealed != Some((self.focused, self.area)) {
+        if aw > 0. && self.drag.is_none() && self.revealed != Some(self.focused) {
             if let Some(l) = leaves.iter().find(|l| l.id == self.focused) {
-                self.revealed = Some((self.focused, self.area));
+                self.revealed = Some(self.focused);
                 let off = -f32::from(self.scroll.offset().x);
                 let to = if l.x < off { l.x } else if l.x + l.w > off + aw { (l.x + l.w - aw).min(l.x) } else { off };
                 let to = to.clamp(0., (gw - aw).max(0.));

@@ -83,6 +83,10 @@ async function control(title, name) {
   await at(at0.x + at0.w / 2, at0.y + at0.h / 2, 'move');
   const now = await box();
   await at(now.x + now.w / 2, now.y + now.h / 2);
+  // Then the pointer leaves, as web-shots.mjs's press does: the card is not
+  // hovered, and its "…" shows its open look (bg3 under it), not the hover's.
+  const w = (await state()).window;
+  await at((w?.w || 1440) - 2, (w?.h || 900) - 2, 'move');
 }
 const pick = async (id) => { await ui('menu-pick', id); await sleep(300); };
 const act = (...a) => ui('kanban-act', ...a);

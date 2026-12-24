@@ -2,8 +2,9 @@
 
 This is the published `gpui-pre-windows` 0.3.12 (crates.io; Zed's
 `gpui_windows` at d2a4fb6, the Windows window and renderer of `gpui-pre`)
-with two changes: one marked `crundi patch (w)`, in `src/vsync.rs`, and
-the page texture, marked `crundi patch (h)`, in `src/directx_atlas.rs`. Card
+with three changes: one marked `crundi patch (w)`, in `src/vsync.rs`,
+the page texture, marked `crundi patch (h)`, in `src/directx_atlas.rs`, and
+the dashes, marked `crundi patch (k)`, in `src/shaders.hlsl`. Card
 69a19e4d ("PC client on Windows: spinners don't turn").
 
 It is wired in by `[patch.crates-io]` in `native-v2/Cargo.toml`. To go back
@@ -74,3 +75,7 @@ makes a shared texture and duplicates its handle into the parent; the parent
 imports it, copies it whole and in part, and checks what it reads back. It
 needs WARP and fails without it, so it is never skipped on Windows; CI runs
 it in the step "Renderer tests".
+
+## (k) Dashes as the web's
+
+Marked `crundi patch (k)`, in `src/shaders.hlsl`: a dashed border's dash is 3 times its width and its gap 2 (was 2 and 1), as Chrome draws `border: 1px dashed` (3 on, 2 off). At 1 px the old pattern read as a fine dotted line beside the web's dashes: the rail's "+", an empty pane, the drop outlines. Nothing else in the shader moves.
