@@ -22,9 +22,16 @@ pub struct Page {
 
 impl Page {
     pub fn new(store: Entity<Store>, cx: &mut Context<Self>) -> Self {
-        let sub = cx.observe(&store, |p: &mut Page, _, cx| { p.fill(cx); cx.notify() });
+        let sub = cx.observe(&store, |p: &mut Page, _, cx| {
+            // No time shown any more (Back, or it stopped): the leaf's
+            // minute passes without a frame.
+            let timed = { let s = p.store.read(cx); s.open().is_some_and(|x| s.since.contains_key(&x.key)) };
+            if !timed { p.up.read(cx).seen.set(false); }
+            p.fill(cx);
+            cx.notify()
+        });
         let at = ScrollAnchor::for_handle(store.read(cx).page_scroll.clone());
-        let up = cx.new(|_| Up { since: 0, seen: Rc::new(Cell::new(false)), armed: Rc::new(Cell::new(false)) });
+        let up = cx.new(|_| Up { key: String::new(), since: 0, seen: Rc::new(Cell::new(false)), armed: Rc::new(Cell::new(false)) });
         let mut p = Page { log: cx.new(|cx| w::LogView::output("Log", cx)), logged: None, ways: std::array::from_fn(|_| cx.focus_handle()), log_at: at, up, _sub: sub, store };
         p.fill(cx);
         p
@@ -102,7 +109,7 @@ fn who(s: &Store, x: &Svc) -> String {
 /// How long it has been up, in the web's words ("2h 3m"): drawn again once a
 /// minute after it started, and only while it is on screen (a tick finds it
 /// painted since the last one, or stops; painting it starts it again).
-pub struct Up { since: i64, seen: Rc<Cell<bool>>, armed: Rc<Cell<bool>> }
+pub struct Up { key: String, since: i64, seen: Rc<Cell<bool>>, armed: Rc<Cell<bool>> }
 
 impl Render for Up {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -161,8 +168,17 @@ impl Render for Page {
         let store = self.store.clone();
         let me = cx.weak_entity();
         let told = crundi_shell::caps::has(cx, "service-created-by") != Some(false);
-        let since = { let s = store.read(cx); s.open().and_then(|x| s.since.get(&x.key).copied()) };
-        if let Some(t) = since.filter(|t| *t != self.up.read(cx).since) { self.up.update(cx, |u, cx| { u.since = t; cx.notify(); }); }
+        let since = { let s = store.read(cx); s.open().and_then(|x| s.since.get(&x.key).map(|t| (x.key.clone(), *t))) };
+        // Another service, or a new start: drawn now. A start read a little
+        // nearer the truth (the words are whole seconds or minutes) is drawn
+        // at the leaf's next minute, as everything else of it.
+        if let Some((k, t)) = since.filter(|(k, t)| { let u = self.up.read(cx); *k != u.key || *t != u.since }) {
+            self.up.update(cx, |u, cx| {
+                let anew = k != u.key || t > u.since + 2000 || u.since - t >= 60_000;
+                u.key = k; u.since = t;
+                if anew { cx.notify(); }
+            });
+        }
         let up = self.up.clone();
         store.update(cx, |s, cx| {
             let Some(x) = s.open().cloned() else { return div().into_any_element() };

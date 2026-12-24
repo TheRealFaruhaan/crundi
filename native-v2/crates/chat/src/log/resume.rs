@@ -264,8 +264,9 @@ fn row_icon(r: Option<&Value>, fallback: IconName) -> AnyElement {
 
 /// A chooser row (`.shl-cr__row`, a two-line row that grows with a long title).
 fn row(id: SharedString, focused: bool, icon: AnyElement, name: String, second: AnyElement, right: Option<AnyElement>, on: impl Fn(&mut Picker, &mut Window, &mut Context<Picker>) + 'static, cx: &mut Context<Picker>) -> AnyElement {
-    div().id(id).flex().flex_none().items_center().gap(T::S_2).w_full().min_h(T::H_ROW).px(T::S_2).py(T::GAP_6).rounded(T::R_ITEM).cursor_pointer()
-        .border_2().border_color(if focused { T::accent() } else { gpui::transparent_black() })
+    // (Its ring drawn over it, inside: no room taken from the row's 48.)
+    div().id(id).relative().flex().flex_none().items_center().gap(T::S_2).w_full().min_h(T::H_ROW).px(T::S_2).py(T::GAP_6).rounded(T::R_ITEM).cursor_pointer()
+        .when(focused, |d| d.child(div().absolute().inset_0().rounded(T::R_ITEM).border_2().border_color(T::accent())))
         .hover(|d| d.bg(T::bg3())).active(|d| d.bg(T::bg3()))
         .child(icon)
         .child(div().flex_1().min_w_0().flex().flex_col()
@@ -286,7 +287,8 @@ impl Render for Picker {
             // The long step: the same choices as the parked card, in the card's words.
             Some(r) => {
                 let g = GaugeIn { tokens: n(&r, "tokens"), window: n(&r, "window"), compact_at: n(&r, "compactAt"), model_name: s(&r, "modelName") };
-                let ring = |i: usize, b: AnyElement| div().rounded(T::R_CTL).border_2().border_color(if focus == i { T::accent() } else { gpui::transparent_black() }).child(b);
+                // (The DS ring, round the button and outside it: nothing moves when it shows.)
+                let ring = |i: usize, b: AnyElement| div().relative().child(b).when(focus == i, |d| d.child(w::looks::ring_box(T::R_CTL)));
                 let copy = r.get("inUse").and_then(|x| x.as_bool()).unwrap_or(false);
                 div().flex().flex_col().px(T::S_3).pb(T::S_1)
                     .child(div().flex().child(ring(0, w::small_button("cr-back", "Back to the list", Some(IconName::ArrowLeft), w::Kind::Ghost).tooltip("Back to the list")
@@ -336,9 +338,9 @@ impl Render for Picker {
         div().track_focus(&self.focus).key_context("ResumePicker").capture_key_down(cx.listener(|p, ev, w, cx| p.key(ev, w, cx)))
             .on_action(cx.listener(|p, _: &PickerTab, _, cx| p.step(1, cx)))
             .on_action(cx.listener(|p, _: &PickerBacktab, _, cx| p.step(-1, cx)))
-            .relative().flex().flex_col().w_full().pb(T::S_3)
-            .child(div().pl(T::S_3).pr(T::S_8 + T::S_2).pt(T::S_1).pb(T::S_2).text_size(T::TX).line_height(relative(T::LH)).font_weight(T::W_500).text_color(T::t1()).child(heading(term)))
-            .child(div().absolute().top(T::S_2).right(T::S_2).child(x))
+            .relative().flex().flex_col().w_full()
+            .child(div().pl(T::S_3).pr(T::S_8 + T::S_2).pt(T::S_05).pb(T::S_1).text_size(T::TX).line_height(relative(T::LH)).font_weight(T::W_500).text_color(T::t1()).child(heading(term)))
+            .child(div().absolute().top(-T::S_1).right_0().child(x)) // (8 from the dialog's edges, as the web's .shl-cr__x: in the card's 12 and 8.)
             .child(body)
             .into_any_element()
     }

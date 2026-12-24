@@ -48,6 +48,8 @@ async function until(what, test, ms = 15000) {
 }
 async function picture(file) {
   await ui('toasts-clear');
+  // (The pointer off the window's rows: nothing hovered in the picture.)
+  await d.send({ cmd: 'mouse', kind: 'move', x: 2, y: 2 });
   await sleep(400);
   const w = (await state()).window;
   execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'x11grab', '-draw_mouse', '0', '-video_size', `${w.w}x${w.h}`, '-i', `${process.env.DISPLAY}+${w.x},${w.y}`, '-frames:v', '1', join(DIR, `${file}.png`)]);

@@ -343,6 +343,26 @@ fn an_unchanged_poll_draws_nothing(cx: &mut TestAppContext) {
     assert_eq!(all.get(), 0, "the same list");
 }
 
+/// Its start read again a little nearer the truth (the words are whole
+/// seconds) draws nothing; a new start does (the uptime leaf's once a minute).
+#[gpui::test]
+fn a_nearer_start_draws_nothing(cx: &mut TestAppContext) {
+    let s = Srv::new(vec![]);
+    let cx = testkit::window(cx, &s.fake);
+    ui("services-load", &[], cx);
+    push("running", 7, "40s", true, cx);
+    let told = Rc::new(Cell::new(0));
+    let _sub = cx.update(|_, cx| { let (n, e) = (told.clone(), store::ent(cx)); cx.observe(&e, move |_, _| n.set(n.get() + 1)) });
+    let since = |cx: &mut VisualTestContext| cx.update(|_, cx| store::ent(cx).read(cx).since["demo:web"]);
+    let first = since(cx);
+    push("running", 7, "43s", true, cx);
+    assert_eq!(told.get(), 0, "three seconds nearer: nothing drawn");
+    assert!(since(cx) < first, "the start held is the earliest read");
+    push("running", 7, "2s", true, cx);
+    assert_eq!(told.get(), 1, "started again: drawn");
+    assert!(since(cx) > first + 30_000);
+}
+
 /// An outside collaborator: another's service they start and stop, no more;
 /// the forwards no service shows are the owner's.
 #[gpui::test]

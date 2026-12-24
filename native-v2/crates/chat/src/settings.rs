@@ -302,10 +302,12 @@ impl NewChats {
                 card.into_any_element()
             }
         };
-        div().flex().flex_col().gap(T::S_2)
-            .child(w::sect("nc-ac-sect", "Auto-compact"))
+        // `.st-part` (Settings' kit::part): the head right over the card
+        // (its own 8 under it taken back), the words 8 under.
+        div().flex().flex_col().min_w_0()
+            .child(div().mb(-T::S_2).child(w::sect("nc-ac-sect", "Auto-compact")))
             .child(body)
-            .child(div().text_size(T::TX_META).line_height(relative(T::LH)).text_color(T::t2()).child("How full the context gets before Claude Code compacts it. Kept in Claude Code\u{2019}s own settings: every chat and terminal of that model uses it, and a running chat can change it at once in its model menu."))
+            .child(div().mt(T::S_2).text_size(T::TX_META).line_height(relative(T::LH)).text_color(T::t2()).child("How full the context gets before Claude Code compacts it. Kept in Claude Code\u{2019}s own settings: every chat and terminal of that model uses it, and a running chat can change it at once in its model menu."))
             .into_any_element()
     }
 
@@ -337,7 +339,8 @@ impl Render for NewChats {
         };
         let card = self.defaults_card(own, cx);
         let models = if own { Some(self.models_part(cx)) } else { None };
-        div().id("new-chats").flex().flex_col().gap(T::S_3)
+        // (Two parts of the page, as far apart as the page's sections: view_page's 24.)
+        div().id("new-chats").flex().flex_col().gap(T::S_6)
             .children(lost)
             .children(card)
             .children(models)

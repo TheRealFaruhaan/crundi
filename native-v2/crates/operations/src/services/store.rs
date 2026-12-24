@@ -357,7 +357,10 @@ pub fn set_list(raw: Vec<Value>, cx: &mut App) {
         }
         let gone = s.busy.len();
         s.busy.retain(|k, _| list.iter().any(|x| x.key == *k));
-        told |= s.busy.len() != gone || s.since != since || s.list.as_ref() != Some(&list);
+        // (A start read a little earlier, nearer the truth, changes nothing
+        // drawn: told only for one that came, went or started again.)
+        let started = since.iter().any(|(k, t)| s.since.get(k).is_none_or(|o| *t > *o + 2000 || *o - *t >= 60_000)) || s.since.keys().any(|k| !since.contains_key(k));
+        told |= s.busy.len() != gone || started || s.list.as_ref() != Some(&list);
         s.since = since;
         s.logs.retain(|k, _| list.iter().any(|x| x.key == *k));
         s.rows.retain(|k, _| list.iter().any(|x| x.key == *k));
