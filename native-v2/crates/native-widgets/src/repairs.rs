@@ -728,3 +728,41 @@ fn i19_the_first_bad_field_is_the_first_one_seen(cx: &mut TestAppContext) {
     let has: Vec<usize> = cx.update(|window, cx| { let n = native.read(cx); (0..12).filter(|i| n.leaf(&format!("2@i:{i}")).unwrap().read(cx).held(window, cx)).collect() });
     assert_eq!(has, [2]);
 }
+
+#[gpui::test]
+fn i20_a_section_opens_in_its_time_once(cx: &mut TestAppContext) {
+    let _g = alone();
+    init(cx);
+    let body = json!([{ "type": "text", "text": "One" }, { "type": "text", "text": "Two" }, { "type": "text", "text": "Three" }]);
+    let views = [
+        json!({ "type": "section", "title": "More", "collapsible": true, "collapsed": true, "children": body }),
+        json!({ "type": "accordion", "items": [{ "title": "More", "view": { "type": "stack", "children": body } }] }),
+    ];
+    for (still, view) in [false, true].into_iter().flat_map(|s| views.iter().map(move |v| (s, v))) {
+        cx.update(|cx| cx.set_reduce_motion(still));
+        let host = widget(view.clone(), json!({ "n": 1 }), json!({}));
+        let (native, cx) = mount(&host, 360., cx);
+        let high = |cx: &mut VisualTestContext| native.update(cx, |n, _| n.high.get());
+        let frame = |ms: u64, cx: &mut VisualTestContext| { cx.executor().advance_clock(std::time::Duration::from_millis(ms)); let n = cx.update(|window, cx| window.simulate_next_frame(cx)); cx.run_until_parked(); n };
+        let shut = high(cx);
+        click(20., 14., cx);
+        if still {
+            assert!(high(cx) > shut + 60., "at once: {view}");
+            assert_eq!(frame(20, cx), 0, "{view}");
+            continue;
+        }
+        assert!(high(cx) < shut + 5., "{view}");
+        frame(40, cx);
+        let mid = high(cx);
+        assert!(mid > shut + 5., "{mid}: {view}");
+        frame(90, cx);
+        let open = high(cx);
+        assert!(open > mid && open > shut + 60., "{open}: {view}");
+        frame(20, cx);
+        assert_eq!((frame(20, cx), high(cx)), (0, open), "and then it is still: {view}");
+        // Something else changes: it does not open again.
+        cx.update(|_, cx| native.update(cx, |_, cx| cx.notify()));
+        cx.run_until_parked();
+        assert_eq!((high(cx), frame(20, cx)), (open, 0));
+    }
+}

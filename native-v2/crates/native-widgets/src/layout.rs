@@ -215,7 +215,11 @@ impl Native {
         let mut held = false;
         self.walk(items, &mut |i| match i {
             Item::Leaf { key, .. } => if let Some(l) = self.leaf(key) { let l = l.read(cx); s.parts.push(l.rev); held |= l.held(window, cx); },
-            Item::Box(b) => s.said.extend(self.acts.borrow().said(&b.key)),
+            Item::Box(b) => {
+                s.said.extend(self.acts.borrow().said(&b.key));
+                let come = self.least_come(&b.key, cx);
+                if come < 1. { s.parts.push((come * 1e6) as u64); }
+            }
         });
         (s, held)
     }
@@ -357,7 +361,13 @@ impl Native {
         let top = div().w_full().flex().items_center().gap(T::S_2).min_h(ROW_28).child(title).children(acts);
         let col = div().id(SharedString::from(format!("s{}", b.key))).w_full().flex().flex_col().child(top);
         if open == Some(false) { return col.into_any_element(); }
-        col.child(self.stack(&b.slots[1], wide, gap_of(p, wide, 12), "stretch", window, cx).mt(T::S_2)).into_any_element()
+        let body = div().w_full().pt(T::S_2).child(self.stack(&b.slots[1], wide, gap_of(p, wide, 12), "stretch", window, cx));
+        col.child(self.opening(b, 0, body, wide, cx)).into_any_element()
+    }
+    /// What just opened, as far as it has come; else as it is.
+    fn opening(&self, b: &BoxItem, i: usize, body: Div, wide: f32, cx: &App) -> AnyElement {
+        let come = self.come(&b.key, i, cx);
+        if come < 1. { rows::Unfold { inner: body.into_any_element(), wide, come }.into_any_element() } else { body.into_any_element() }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -397,8 +407,8 @@ impl Native {
                 .on_click(cx.listener(move |me, _, _, cx| me.unfold(id, &key, i, cx)))
                 .child(div().flex_1().min_w_0().flex().flex_col().child(body(f.title.clone(), T::t1()).font_weight(T::W_500)).when(!f.sub.is_empty(), |d| d.child(small(f.sub.clone(), T::t2()))))
                 .child(icon(if f.open { "chevron-up" } else { "chevron-down" }, T::IC_ROW, T::t3()));
-            col = col.child(div().w_full().flex().flex_col().when(k > 0, |d| d.border_t_1().border_color(T::line())).child(head)
-                .when(f.open, |d| d.child(self.stack(&b.slots[k], wide, 12., "stretch", window, cx).pb(T::S_3))));
+            let body = f.open.then(|| { let body = self.stack(&b.slots[k], wide, 12., "stretch", window, cx).pb(T::S_3); self.opening(b, f.i, body, wide, cx) });
+            col = col.child(div().w_full().flex().flex_col().when(k > 0, |d| d.border_t_1().border_color(T::line())).child(head).children(body));
         }
         col.into_any_element()
     }

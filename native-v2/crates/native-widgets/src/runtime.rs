@@ -11,6 +11,7 @@ use crate::keys::Group;
 use crate::layout::Heights;
 use crate::leaf::{Acts, Failure, Hand, Leaf, Press, Shared, Subs};
 use crate::model::{self, is_box, key_of, Env, Model};
+use crate::rows;
 use crundi_core::driver::rendered;
 use crundi_core::nw_bind;
 use crundi_core::nw_format::{to_number, to_text};
@@ -20,6 +21,7 @@ use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
+use std::time::Instant;
 
 /// What a view is laid out from: its layouts with their own words, and the
 /// parts in them. Two that are equal are drawn the same.
@@ -64,9 +66,10 @@ pub(crate) enum Stand { Drawn, Folded, Hidden }
 struct Rec { leaf: Entity<Leaf>, node: NodeId, row: Option<Row>, env: Env, next: Option<i64>, stale: bool, stand: Stand, order: usize, walked: bool }
 /// What the person did to a layout with no key of its own, and what of it
 /// shows now: whether it is shut, which tab is on, the row it is in, and
-/// its own rows, which can be pressed.
+/// its own rows, which can be pressed. `was`: what of it stood open when it
+/// was last gone through, `opened`: what opened since, and when.
 #[derive(Default)]
-struct BoxUi { shut: Option<bool>, tab: usize, open: Option<BTreeSet<usize>>, folded: bool, on: usize, walked: bool, keys: Group, heights: Heights, row: Option<Row>, rows: Vec<Row> }
+struct BoxUi { shut: Option<bool>, tab: usize, open: Option<BTreeSet<usize>>, folded: bool, on: usize, walked: bool, keys: Group, heights: Heights, row: Option<Row>, rows: Vec<Row>, was: Option<BTreeSet<usize>>, opened: HashMap<usize, Instant> }
 
 pub struct Native {
     pub(crate) host: Rc<dyn Host>,
@@ -440,6 +443,7 @@ impl Native {
                 let acts = kids!("actions", Env { quiet: true, ..plain });
                 let shut = open == Some(false);
                 if let Some(b) = self.boxes.get_mut(key) { b.folded = shut; }
+                self.opens(key, if shut { BTreeSet::new() } else { BTreeSet::from([0]) }, cx);
                 let body = kids!("children", plain, if shut { Stand::Folded } else { Stand::Drawn });
                 (Face::Section { head, open }, vec![acts, body])
             }
@@ -465,6 +469,7 @@ impl Native {
                     let all = items.iter().enumerate().filter(|(_, t)| yes(t, "open")).map(|(i, _)| i);
                     all.collect()
                 }).clone();
+                self.opens(key, open.clone(), cx);
                 let mut folds = vec![];
                 let mut slots = vec![];
                 for (i, t) in items.iter().enumerate() {
@@ -519,6 +524,22 @@ impl Native {
     fn rec_of(&self, id: &str, at: &str) -> Option<&Rec> { let node = *self.ids.get(id)?; rows_out(at).find_map(|p| self.recs.get(&key_of(node, p))) }
     /// The focus handles of a layout's tabs.
     pub(crate) fn keys_of(&self, key: &str) -> Group { self.boxes.get(key).map(|b| b.keys.clone()).unwrap_or_default() }
+    /// What of a layout stands open now: what was shut before opens in its
+    /// time, once. What is there at first stands open at once.
+    fn opens(&mut self, key: &str, open: BTreeSet<usize>, cx: &App) {
+        let drawn = self.stand == Stand::Drawn;
+        let Some(b) = self.boxes.get_mut(key) else { return };
+        b.opened.retain(|i, at| open.contains(i) && rows::come(Some(*at), cx) < 1.);
+        if drawn && !cx.reduce_motion() && let Some(was) = &b.was {
+            let now = cx.background_executor().now();
+            for i in open.difference(was) { b.opened.insert(*i, now); }
+        }
+        b.was = Some(open);
+    }
+    /// How far a part of a layout that opened has come, 0 to 1.
+    pub(crate) fn come(&self, key: &str, i: usize, cx: &App) -> f32 { rows::come(self.boxes.get(key).and_then(|b| b.opened.get(&i).copied()), cx) }
+    /// The same of the one that has come least: 1 when nothing of it moves.
+    pub(crate) fn least_come(&self, key: &str, cx: &App) -> f32 { self.boxes.get(key).map_or(1., |b| b.opened.values().map(|at| rows::come(Some(*at), cx)).fold(1., f32::min)) }
     /// The heights of a layout's rows.
     pub(crate) fn heights_of(&self, key: &str) -> Heights { self.boxes.get(key).map(|b| b.heights.clone()).unwrap_or_default() }
     /// The key a layout is kept under for a row: its own, or one of a row round it.
