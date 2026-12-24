@@ -226,11 +226,12 @@ pub fn ensure(id: &str) -> Option<usize> {
         tab_mut(id, |x| x.panel = None);
     } else if let Some(i) = t.panel { wake(id); return Some(i); }
     let url = if t.url.is_empty() { "about:blank".to_string() } else { t.url.clone() };
-    let i = browser::open_panel(&url, &t.network);
-    browser::with(|st| { let p = &mut st.panels[i]; p.tab = Some(id.to_string()); p.device = t.device.unwrap_or(0); p.custom = if t.device.is_none() { t.custom } else { None }; p.title = t.title.clone(); });
+    // Its device and size before its page is made (the page's first frame at
+    // its size; a phone's user agent once the host has the view).
+    let (tid, dev, custom, title) = (id.to_string(), t.device.unwrap_or(0), if t.device.is_none() { t.custom } else { None }, t.title.clone());
+    let i = browser::open_panel_with(&url, &t.network, move |p| { p.tab = Some(tid); p.device = dev; p.custom = custom; p.title = title; });
     tab_mut(id, |x| { x.panel = Some(i); x.diag.clear(); x.used = now(); x.sleeping = false; x.unloaded = false; });
     crate::passwords::attach(i);
-    if t.device != Some(0) { let i2 = i; later(Duration::from_millis(300), move || browser::apply_device(i2)); }
     Some(i)
 }
 
