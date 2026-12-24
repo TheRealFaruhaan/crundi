@@ -31,7 +31,7 @@ const ALLOW: &[(&str, &[&str])] = &[
     ("shell/src/session.rs", &["the browser panel is being served"]),
     ("shell/src/signin.rs", &["the browser panel opens here"]),
     ("shell/src/top.rs", &["Jump to a panel, card or chat"]),
-    ("webview/src/engine.rs", &["] panel {", "] key panel {", "no browser in this panel yet"]),
+    ("webview/src/engine.rs", &["] panel {", "its panel {i} now shows", "] key panel {", "no browser in this panel yet"]),
     ("workbench/src/lib.rs", &["New panel", "Drop a panel here"]),
     ("workspace/src/git/menus.rs", &["'panel'"]),
 ];
