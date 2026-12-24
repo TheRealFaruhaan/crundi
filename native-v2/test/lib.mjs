@@ -236,6 +236,10 @@ export async function begin(name, { proxy: withProxy = false } = {}) {
       return false;
     },
     ui: (n, ...args) => d.send({ cmd: 'ui', name: n, args }),
+    /** Every window of ours, the main one first (windows spec 3.10): { id, main, project, panel, title, bounds, active, visible, draws }. */
+    windows: async () => (await state()).windows || [],
+    /** A command for one window (its `id` from `windows`; without one, every command goes to the main window). */
+    in: (window, cmd) => d.send({ ...cmd, window }),
     /** A key to the focused element (text or a named key; mods: ctrl, shift…). */
     // 'Enter' is the Enter key ('Return' to the driver; F234), never the letters E-n-t-e-r.
     key: (text, mods = []) => d.send({ cmd: 'key', text: text === 'Enter' ? 'Return' : text, mods }),

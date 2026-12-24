@@ -14,6 +14,11 @@
 //!
 //! Drawn by `ask_layer(cx)`, a view a host renders once (anywhere: it draws
 //! over the whole window). The operations tab renders it until the shell does.
+//!
+//! One ask layer for each window (win.rs): a call with a window goes to
+//! that window's, one with only `cx` to the window being updated now (a
+//! menu to the window of the press); a form's reply finds its form wherever
+//! it is.
 
 use crate::{button, input, primary, InputState};
 use crate::form::FieldKind;
@@ -149,18 +154,36 @@ fn closed_top(l: &Entity<AskLayer>, window: &mut Window, cx: &mut App) {
     if let Some(k) = k { k.focus(window, cx); }
 }
 
-struct Handle(Entity<AskLayer>);
-impl Global for Handle {}
+/// The ask layer of the window being updated now (made the first time).
+fn layer(cx: &mut App) -> Entity<AskLayer> { layer_in(crate::win::slot_now(cx), cx) }
 
-fn layer(cx: &mut App) -> Entity<AskLayer> {
-    if let Some(h) = cx.try_global::<Handle>() { return h.0.clone(); }
+/// `window`'s ask layer (made the first time).
+fn layer_w(window: &Window, cx: &mut App) -> Entity<AskLayer> { layer_in(crate::win::slot(window, cx), cx) }
+
+/// The ask layer of the window being updated now, if made.
+fn here(cx: &App) -> Option<Entity<AskLayer>> { crate::win::get(crate::win::slot_now(cx), cx) }
+
+/// The layer that holds form `n` (on top or under), wherever it is; else
+/// the one of the window being updated now.
+fn form_layer(n: u64, cx: &mut App) -> Entity<AskLayer> {
+    for s in crate::win::slots::<AskLayer>(cx) {
+        let Some(l) = crate::win::get::<AskLayer>(s, cx) else { continue };
+        if l.read(cx).pending.iter().chain(l.read(cx).under.iter()).any(|p| p.x.n == n) { return l; }
+    }
+    layer(cx)
+}
+
+/// `slot`'s ask layer (made the first time).
+pub(crate) fn layer_in(slot: crate::win::Slot, cx: &mut App) -> Entity<AskLayer> { crate::win::get_or(slot, cx, make) }
+
+fn make(slot: crate::win::Slot, cx: &mut App) -> Entity<AskLayer> {
     let e = cx.new(|_| AskLayer { pending: None, menu: None, shut: None, under: Vec::new() });
-    cx.set_global(Handle(e.clone()));
     // An open menu takes its keys first, wherever the focus is (menu.rs), so
     // the focus stays on what opened it; Esc closes the menu alone (one layer
     // a press: F236, DS › Keyboard).
     let weak = e.downgrade();
     cx.intercept_keystrokes(move |ev, window, cx| {
+        if crate::win::slot(window, cx) != slot { return; } // its own window's keys only
         let k = &ev.keystroke;
         if k.modifiers.control || k.modifiers.alt || k.modifiers.platform { return; }
         let Some(l) = weak.upgrade() else { return };
@@ -195,11 +218,19 @@ fn layer(cx: &mut App) -> Entity<AskLayer> {
     e
 }
 
+/// `l`'s window closed (win.rs): its menu closes, its questions and forms
+/// hear Cancel, in `window` (the main one).
+pub(crate) fn cancel(l: &Entity<AskLayer>, window: &mut Window, cx: &mut App) {
+    let (menu, all) = l.update(cx, |l, _| { let mut all: Vec<Pending> = l.under.drain(..).collect(); all.extend(l.pending.take()); (l.menu.take(), all) });
+    if let Some(c) = menu.and_then(|m| m.opts.closed) { c(window, cx); }
+    for p in all.into_iter().rev() { (p.then)(None, window, cx); }
+}
+
 /// The view that draws what is open (render it once, in any host view).
 pub fn ask_layer(cx: &mut App) -> AnyView { layer(cx).into() }
 
 /// A question or a form is open (it has the keys).
-pub(crate) fn asking(cx: &App) -> bool { cx.try_global::<Handle>().is_some_and(|h| h.0.read(cx).pending.is_some()) }
+pub(crate) fn asking(cx: &App) -> bool { here(cx).is_some_and(|h| h.read(cx).pending.is_some()) }
 
 /// Ask: `then(None)` on Cancel or Esc; `then(Some(""))` on OK for a confirm,
 /// `then(Some(text))` for a prompt (OK or Enter).
@@ -224,7 +255,7 @@ pub fn ask_buttons(window: &mut Window, cx: &mut App, title: &str, message: &str
 /// The driver's press on a message box's button, by its label (false: no
 /// such box or button).
 pub fn ask_pick(label: &str, window: &mut Window, cx: &mut App) -> bool {
-    let l = layer(cx);
+    let l = layer_w(window, cx);
     let i = l.read(cx).pending.as_ref().and_then(|p| p.buttons.as_ref()).and_then(|b| b.labels.iter().position(|x| x.as_ref() == label));
     let Some(i) = i else { return false };
     let Some(p) = l.update(cx, |l, cx| { cx.notify(); l.pop() }) else { return false };
@@ -239,7 +270,7 @@ fn open(window: &mut Window, cx: &mut App, a: Ask, buttons: Option<Buttons>, the
 
 fn open_with(window: &mut Window, cx: &mut App, a: Ask, buttons: Option<Buttons>, then: Then, mut x: Extra) {
     if a.shared && x.width.is_none() { x.width = Some(T::FORM_W); }
-    let l = layer(cx);
+    let l = layer_w(window, cx);
     // Over a form it stacks (the keys there kept); anything else it replaces.
     let keys = window.focused(cx);
     let old = l.update(cx, |l, _| match l.pending.take() {
@@ -328,7 +359,7 @@ fn field_keys(f: &Field, cx: &App) -> FocusHandle {
 
 /// A check's or a radio group's value set (the top form's field `i`).
 fn set_field(i: usize, v: String, window: &mut Window, cx: &mut App) {
-    let l = layer(cx);
+    let l = layer_w(window, cx);
     let Some((st, keys, opts)) = l.read(cx).pending.as_ref().and_then(|p| p.x.fields.get(i)).map(|f| (f.1.clone(), f.3.clone(), match &f.0.kind { FieldKind::Radio(o) => Some(o.clone()), _ => None })) else { return };
     st.update(cx, |s, cx| s.set_value(v.clone(), window, cx));
     // A radio group: Tab reaches the chosen tile alone.
@@ -350,7 +381,7 @@ fn blocked(fields: &[Field], cx: &App) -> bool {
 pub(crate) fn form_done(n: u64, window: &mut Window, cx: &mut App) { form_gone(n, Some(String::new()), window, cx) }
 
 fn form_gone(n: u64, r: Option<String>, window: &mut Window, cx: &mut App) {
-    let l = layer(cx);
+    let l = form_layer(n, cx);
     let (p, top) = l.update(cx, |l, cx| {
         if l.pending.as_ref().is_some_and(|p| p.x.n == n) { cx.notify(); return (l.pop(), true); }
         let i = l.under.iter().position(|p| p.x.n == n);
@@ -362,7 +393,7 @@ fn form_gone(n: u64, r: Option<String>, window: &mut Window, cx: &mut App) {
 }
 
 pub(crate) fn form_refused(n: u64, reason: SharedString, field: Option<String>, cx: &mut App) {
-    layer(cx).update(cx, |l, cx| {
+    form_layer(n, cx).update(cx, |l, cx| {
         let Some(p) = l.by_n(n) else { return };
         p.x.busy = false;
         match field.and_then(|f| p.x.fields.iter_mut().find(|x| x.0.name == f)) {
@@ -374,7 +405,7 @@ pub(crate) fn form_refused(n: u64, reason: SharedString, field: Option<String>, 
 }
 
 pub(crate) fn form_stale(n: u64, title: SharedString, intro: SharedString, cx: &mut App) {
-    layer(cx).update(cx, |l, cx| {
+    form_layer(n, cx).update(cx, |l, cx| {
         let Some(p) = l.by_n(n) else { return };
         p.x.busy = false;
         if !title.is_empty() { p.a.title = title; }
@@ -386,7 +417,7 @@ pub(crate) fn form_stale(n: u64, title: SharedString, intro: SharedString, cx: &
 
 /// The lock's start: the open dialog lets go of the keys (F228).
 pub fn ask_release_focus(window: &mut Window, cx: &mut App) {
-    let Some(h) = cx.try_global::<Handle>().map(|h| h.0.clone()) else { return };
+    let Some(h) = crate::win::get::<AskLayer>(crate::win::slot(window, cx), cx) else { return };
     let held = {
         let l = h.read(cx);
         let Some(p) = l.pending.as_ref() else { return };
@@ -397,7 +428,7 @@ pub fn ask_release_focus(window: &mut Window, cx: &mut App) {
 
 /// The lock's end: the open dialog takes the keys again.
 pub fn ask_refocus(window: &mut Window, cx: &mut App) {
-    let Some(h) = cx.try_global::<Handle>().map(|h| h.0.clone()) else { return };
+    let Some(h) = crate::win::get::<AskLayer>(crate::win::slot(window, cx), cx) else { return };
     let Some(k) = h.read(cx).pending.as_ref().map(|p| p.first_keys(cx)) else { return };
     k.focus(window, cx);
 }
@@ -412,7 +443,7 @@ pub fn ask_confirm(window: &mut Window, cx: &mut App, a: Ask, then: impl Fn(bool
 /// (`defer`). A form's action makes it busy and asks its `submit`; while
 /// busy nothing closes it.
 pub fn ask_answer(ok: bool, value: Option<String>, window: &mut Window, cx: &mut App) -> bool {
-    let l = layer(cx);
+    let l = layer_w(window, cx);
     let (open, busy, submit) = match l.read(cx).pending.as_ref() { Some(p) => (true, p.x.busy, p.x.submit.clone()), None => (false, false, None) };
     if !open { return false; }
     if busy { return true; }
@@ -453,15 +484,15 @@ pub fn ask_answer(ok: bool, value: Option<String>, window: &mut Window, cx: &mut
 
 /// For the driver: the open dialog (the Slint client's names), or Null.
 pub fn ask_props(cx: &App) -> Value {
-    let Some(h) = cx.try_global::<Handle>() else { return Value::Null };
-    let Some(p) = h.0.read(cx).pending.as_ref() else { return Value::Null };
+    let Some(h) = here(cx) else { return Value::Null };
+    let Some(p) = h.read(cx).pending.as_ref() else { return Value::Null };
     let a = &p.a;
     let mut v = json!({ "title": a.title.to_string(), "message": a.message.to_string(), "ok": if a.ok.is_empty() { "OK".to_string() } else { a.ok.to_string() }, "okIcon": a.ok_icon.is_some(),
         "danger": a.danger, "prompt": a.prompt.is_some(), "value": p.input.as_ref().map(|i| i.read(cx).value().to_string()).unwrap_or_default(),
         "cancel": if p.x.cancel.is_empty() { "Cancel".to_string() } else { p.x.cancel.to_string() },
         "focus": if p.foc == 0 { "cancel" } else { "ok" }, "busy": p.x.busy, "alert": p.x.alert.as_ref().map(|s| s.to_string()),
         "intro": p.x.intro.to_string(), "form": p.x.submit.is_some(),
-        "under": h.0.read(cx).under.iter().map(|u| u.a.title.to_string()).collect::<Vec<_>>(),
+        "under": h.read(cx).under.iter().map(|u| u.a.title.to_string()).collect::<Vec<_>>(),
         "fields": p.x.fields.iter().map(|f| json!({ "name": f.0.name, "value": val(f, cx).to_string(), "error": standing(f, cx).map(|s| s.to_string()),
             "kind": match &f.0.kind { FieldKind::Text => "text", FieldKind::Secret => "secret", FieldKind::Pin => "pin", FieldKind::Check => "check", FieldKind::Radio(_) => "radio", FieldKind::Select(_) => "select", FieldKind::Area(_) => "area" },
             "options": match &f.0.kind { FieldKind::Radio(o) => o.iter().map(|x| x.0.clone()).collect::<Vec<_>>(), FieldKind::Select(o) => o.iter().map(|x| x.0.clone()).collect::<Vec<_>>(), _ => vec![] } })).collect::<Vec<_>>(),
@@ -480,7 +511,7 @@ pub fn ask_props(cx: &App) -> Value {
 /// message box its default. (Cancel and the action answer on the key's
 /// press, before the button's own on its release: the dialog is gone by then.)
 fn foot_key(key: &str, window: &mut Window, cx: &mut App) -> Option<bool> {
-    let l = layer(cx);
+    let l = layer_w(window, cx);
     let (texty, buttons, no, yes, card, in_text) = match l.read(cx).pending.as_ref() {
         Some(p) => (p.input.is_some() || !p.x.fields.is_empty(), p.buttons.is_some(), p.no.clone(), p.yes.clone(), p.focus.is_focused(window),
             p.input.iter().chain(p.x.fields.iter().map(|f| &f.1)).any(|i| i.read(cx).focus_handle(cx).contains_focused(window, cx))
@@ -525,17 +556,18 @@ pub fn open_menu(cx: &mut App, place: crate::menu::Placement, rows: Vec<crate::m
     // A menu with a model draws its rows from it.
     let rows = match opts.model.clone() { Some(f) => f(cx), None => rows };
     let old = l.update(cx, |l, cx| { cx.notify(); l.menu.replace(crate::menu::Open::new(rows, place, opts, Rc::new(then))) });
-    if let Some(c) = old.and_then(|o| o.opts.closed) { cx.defer(move |cx| { if let Some(w) = cx.active_window() { let _ = w.update(cx, |_, w, cx| c(w, cx)); } }); }
+    let w = crate::win::window_of(crate::win::slot_now(cx), cx);
+    if let Some(c) = old.and_then(|o| o.opts.closed) { cx.defer(move |cx| { if let Some(w) = w { let _ = w.update(cx, |_, w, cx| c(w, cx)); } }); }
 }
 
 /// The open menu's opener (it draws itself open while its menu shows).
 pub fn menu_opener(cx: &App) -> Option<SharedString> {
-    cx.try_global::<Handle>().and_then(|h| h.0.read(cx).menu.as_ref().and_then(|m| m.opts.opener.clone()))
+    here(cx).and_then(|h| h.read(cx).menu.as_ref().and_then(|m| m.opts.opener.clone()))
 }
 
 /// Close the open menu, nothing picked.
 pub fn menu_close(window: &mut Window, cx: &mut App) {
-    let l = layer(cx);
+    let l = layer_w(window, cx);
     let Some(m) = l.update(cx, |l, cx| { let m = l.menu.take(); if let Some(m) = &m { cx.notify(); l.shut = m.opts.opener.clone().map(|o| (o, std::time::Instant::now())); } m }) else { return };
     if let Some(c) = m.opts.closed { window.defer(cx, move |w, cx| c(w, cx)); }
 }
@@ -564,7 +596,7 @@ pub fn menu_refresh(cx: &mut App) {
 /// rows opens them in place; the back row goes back; a row that keeps the
 /// menu open (a switch) is told and the menu stays, drawn again.
 pub fn menu_pick(id: &str, window: &mut Window, cx: &mut App) -> bool {
-    let l = layer(cx);
+    let l = layer_w(window, cx);
     // A submenu's row first (its ids are its own), then the menu's.
     let find = |rows: &[crate::menu::MenuRow]| rows.iter().find(|r| r.id == id && r.kind == crate::menu::RowKind::Item).map(|r| (r.off, r.keep, !r.kids.is_empty(), r.beside));
     let found = l.read(cx).menu.as_ref().and_then(|m| m.side.as_ref().and_then(|s| find(&s.rows)).or_else(|| find(&m.rows)));
@@ -600,8 +632,8 @@ pub fn menu_pick(id: &str, window: &mut Window, cx: &mut App) -> bool {
 
 /// For the driver: the open menu, or Null.
 pub fn menu_props(cx: &App) -> Value {
-    let Some(h) = cx.try_global::<Handle>() else { return Value::Null };
-    let Some(m) = h.0.read(cx).menu.as_ref() else { return Value::Null };
+    let Some(h) = here(cx) else { return Value::Null };
+    let Some(m) = h.read(cx).menu.as_ref() else { return Value::Null };
     let at = m.place.origin();
     let items: Vec<Value> = m.rows.iter().filter(|r| r.kind == crate::menu::RowKind::Item)
         .map(|i| json!({ "id": i.id, "label": i.label.to_string(), "desc": i.desc.to_string(), "value": i.value.to_string(), "danger": i.danger, "enabled": !i.off, "on": i.on,

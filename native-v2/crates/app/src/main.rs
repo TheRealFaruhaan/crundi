@@ -114,11 +114,13 @@ fn serve_driver(stores: &crundi_shell::Stores, cx: &mut App) {
         cx.spawn(async move |cx: &mut AsyncApp| {
             while let Some(r) = rx.next().await {
                 let s = s.clone();
-                // The window there is now (another after Wayland's hide opened it
-                // again); none while hidden that way: the driver answers for the tray.
-                match cx.update(|cx| cx.windows().into_iter().next()) {
-                    Some(w) => { let _ = cx.update_window(w, move |_, window, cx| driver::handle(r, &s, window, cx)); }
-                    None => driver::windowless(r),
+                // The window named (`"window"`), else the main one there is now
+                // (another after Wayland's hide opened it again); none while hidden
+                // that way: the driver answers for the tray.
+                match cx.update(|cx| driver::window_for(&r, cx)) {
+                    Ok(Some(w)) => { let _ = cx.update_window(w, move |_, window, cx| driver::handle(r, &s, window, cx)); }
+                    Ok(None) => driver::windowless(r),
+                    Err(e) => r.answer(serde_json::json!({ "ok": false, "error": e })),
                 }
             }
         }).detach();
@@ -150,6 +152,9 @@ fn open_main(stores: &crundi_shell::Stores, bounds: Bounds<Pixels>, cx: &mut App
     };
     let s = stores.clone();
     cx.open_window(opts, move |window, cx| {
+        // The main window (windows spec 3.10): its layers are `Slot::Main`'s,
+        // and `crundi_shell::main_window` finds it; named before anything in it is made.
+        crundi_widgets::set_main_window(window.window_handle().window_id(), cx);
         // The system's close goes the ×'s way (crundi_shell::close_window).
         window.on_window_should_close(cx, |window, cx| { crundi_shell::close_window(window, cx); false });
         let shell = cx.new(|cx| crundi_shell::Shell::new(s.clone(), window, cx));

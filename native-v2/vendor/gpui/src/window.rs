@@ -308,7 +308,9 @@ impl WindowInvalidator {
     }
 }
 
-type AnyObserver = Box<dyn FnMut(&mut Window, &mut App) -> bool + 'static>;
+pub(crate) type AnyObserver = Box<dyn FnMut(&mut Window, &mut App) -> bool + 'static>;
+/// crundi patch (j): a visibility observer.
+pub(crate) type AnyVisibilityObserver = Box<dyn FnMut(WindowVisibility, &mut Window, &mut App) -> bool + 'static>;
 
 pub(crate) type AnyWindowFocusListener =
     Box<dyn FnMut(&WindowFocusEvent, &mut Window, &mut App) -> bool + 'static>;
@@ -2262,6 +2264,10 @@ impl Window {
                             .activation_observers
                             .clone()
                             .retain(|callback| callback(window, cx));
+                        // (crundi patch (j): the views this window draws.)
+                        cx.crundi_activation_observers
+                            .clone()
+                            .retain(|callback| callback(window, cx));
 
                         window.bounds_changed(cx);
                         window.refresh();
@@ -2582,6 +2588,10 @@ impl Window {
             self.visibility_observers
                 .clone()
                 .retain(|callback| callback(visibility, self, cx));
+            // (crundi patch (j): the views this window draws.)
+            cx.crundi_visibility_observers
+                .clone()
+                .retain(|callback| callback(visibility, self, cx));
         }
         #[cfg(feature = "profiler")]
         if self.invalidator.is_dirty() || self.needs_present.get() {
@@ -2593,6 +2603,12 @@ impl Window {
     /// [`WindowVisibility`]).
     pub fn visibility(&self) -> WindowVisibility {
         self.visibility
+    }
+
+    /// crundi patch (j): how many frames this window has drawn (the test
+    /// driver's `draws`: a still window's stands still).
+    pub fn crundi_frames(&self) -> u64 {
+        self.frame_seq
     }
 
     /// Whether frames drawn for this window will be shown.
@@ -3091,6 +3107,10 @@ impl Window {
         self.refresh();
 
         self.bounds_observers
+            .clone()
+            .retain(|callback| callback(self, cx));
+        // (crundi patch (j): the views this window draws.)
+        cx.crundi_bounds_observers
             .clone()
             .retain(|callback| callback(self, cx));
     }
@@ -3839,6 +3859,9 @@ impl Window {
         let current_focus_path = self.rendered_frame.focus_path();
         let current_window_active = self.rendered_frame.window_active;
         let mut focus_before_listeners = self.focus;
+        // (crundi patch (j): the views this frame drew hear this window from
+        // now on, this frame's focus and blur included.)
+        cx.crundi_note_drawn(self.handle.window_id(), &self.rendered_frame.dispatch_tree);
 
         if previous_focus_path != current_focus_path
             || previous_window_active != current_window_active
@@ -3869,6 +3892,11 @@ impl Window {
                 },
             };
             self.focus_listeners
+                .clone()
+                .retain(|listener| listener(&event, self, cx));
+            // (crundi patch (j): the views this window draws, by this frame,
+            // noted above.)
+            cx.crundi_focus_listeners
                 .clone()
                 .retain(|listener| listener(&event, self, cx));
         }

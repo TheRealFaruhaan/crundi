@@ -585,6 +585,11 @@ impl DispatchTree {
         focus_path
     }
 
+    /// crundi patch (j): whether this frame drew `view` as a view.
+    pub(crate) fn crundi_draws_view(&self, view: EntityId) -> bool {
+        self.view_node_ids.contains_key(&view)
+    }
+
     pub fn view_path_reversed(&self, view_id: EntityId) -> impl Iterator<Item = EntityId> {
         let current_node_id = self.view_node_ids.get(&view_id).copied();
 

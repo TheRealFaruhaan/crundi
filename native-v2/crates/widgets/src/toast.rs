@@ -35,20 +35,24 @@ struct On { text: SharedString, kind: Toast, n: u64, leaving: bool }
 #[derive(Default)]
 pub struct ToastLayer { on: Option<On>, n: u64, at: Rc<Cell<Option<Point<Pixels>>>> }
 
-struct Host(Entity<ToastLayer>);
-impl Global for Host {}
-
-/// The window's toast layer (made the first time).
+/// The toast layer of the window being drawn or updated now (made the
+/// first time; one for each window, win.rs).
 pub fn toast_layer(cx: &mut App) -> Entity<ToastLayer> {
-    if let Some(h) = cx.try_global::<Host>() { return h.0.clone(); }
-    let e = cx.new(|_| ToastLayer::default());
-    cx.set_global(Host(e.clone()));
-    e
+    crate::win::get_or(crate::win::slot_now(cx), cx, |_, cx| cx.new(|_| ToastLayer::default()))
 }
 
-/// Show `text` (replacing the toast on show).
-pub fn show(cx: &mut App, text: SharedString, kind: Toast) {
-    let l = toast_layer(cx);
+/// A toast shows in the window being updated now.
+pub fn showing(cx: &App) -> bool {
+    crate::win::get::<ToastLayer>(crate::win::slot_now(cx), cx).is_some_and(|l| l.read(cx).on.is_some())
+}
+
+/// Show `text` (replacing the toast on show), in the window being updated
+/// now; outside any window (an answer from the server), in the main one.
+pub fn show(cx: &mut App, text: SharedString, kind: Toast) { show_in(crate::win::slot_now(cx), cx, text, kind) }
+
+/// Show `text` over `slot`'s window.
+pub fn show_in(slot: crate::win::Slot, cx: &mut App, text: SharedString, kind: Toast) {
+    let l = crate::win::get_or(slot, cx, |_, cx| cx.new(|_| ToastLayer::default()));
     l.update(cx, |l, cx| {
         l.n += 1;
         let n = l.n;
@@ -65,9 +69,12 @@ pub fn show(cx: &mut App, text: SharedString, kind: Toast) {
     });
 }
 
-/// Take it down at once.
-pub fn clear(cx: &mut App) {
-    if let Some(h) = cx.try_global::<Host>().map(|h| h.0.clone()) { h.update(cx, |l, cx| if l.on.take().is_some() { cx.notify(); }); }
+/// Take it down at once (the window being updated now).
+pub fn clear(cx: &mut App) { clear_in(crate::win::slot_now(cx), cx) }
+
+/// Take `slot`'s down at once.
+pub fn clear_in(slot: crate::win::Slot, cx: &mut App) {
+    if let Some(h) = crate::win::get::<ToastLayer>(slot, cx) { h.update(cx, |l, cx| if l.on.take().is_some() { cx.notify(); }); }
 }
 
 impl Render for ToastLayer {
@@ -161,7 +168,7 @@ impl Element for Placed {
         let b = window.layout_bounds(*child);
         let vp = window.viewport_size();
         let (w, h, bw, bh) = (f32::from(vp.width), f32::from(vp.height), f32::from(b.size.width), f32::from(b.size.height));
-        let list = keeps(&crate::find::controls(vp));
+        let list = keeps(&crate::find::controls(window));
         let p = match self.at.get() {
             Some(p) if stays((f32::from(p.x), f32::from(p.y)), w, h, bw, bh, &list) => p,
             _ => { let (x, y) = place(w, h, bw, bh, &list); point(px(x), px(y)) }

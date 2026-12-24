@@ -516,3 +516,56 @@ Test: `a_list_laid_out_again_puts_each_row_in_the_a11y_tree_once` in
 below; without the rollback it panics on the duplicate id (debug) and keeps
 the first try's rows in the tree (release). Kanban's workaround
 (`with_reveal`, `holds_input` in crates/planning/src/kanban/view.rs) is gone.
+
+## (j) A view's window listeners follow the window that draws it
+
+Build spec `docs/build/redesign-8-windows.md` 3.1 calls this "patch (i)";
+(i) was taken by then, so it is (j) here. A panel's view can be drawn by
+another window: what upstream looks up by entity (`subscribe_in`,
+`observe_in`, `defer_in`, `with_window`) and `notify` follow it already.
+These did not, being kept in the window they were made in:
+`Context::on_focus`, `on_focus_in`, `on_blur`, `on_focus_out`,
+`observe_window_activation`, `observe_window_bounds` and
+`observe_window_visibility`. A text box made in one window and drawn in
+another had no caret, no Focus and no Blur (spec 4.1 item 3, measured).
+
+Now those seven keep their listener in one set for the app (`App`'s
+`crundi_focus_listeners`, `crundi_activation_observers`,
+`crundi_bounds_observers`, `crundi_visibility_observers`), and every
+window calls the set where it called its own (`draw` for focus,
+`on_active_status_change`, `bounds_changed`, `refresh_visibility`). Each
+listener first asks `App::crundi_hears(view, window)`: whether `window` is
+the one that draws its view now. `App::crundi_drawn_in` holds that window
+for each view that has such a listener: the window it was made in
+(`crundi_listen`), until a frame draws it as a view
+(`DispatchTree::crundi_draws_view`, a node with its `view_id`, reused
+subtrees included); then the last window whose frame did
+(`crundi_note_drawn`, called in `draw` just before the focus listeners, so
+the first frame in a new window hears its own focus). Only drawing moves
+it: a view read in another window's render stays where it is drawn. A
+window that closes leaves its views pointing at it, so they hear nothing
+until a window draws them; a view released drops its entry. With one window
+nothing changes: every view is drawn there and was made there.
+
+One more, for the client's layers by window (spec 3.2):
+`App::crundi_window_now()`, the window being updated now (upstream's
+`window_update_stack`, made readable), so a menu or a toast opened in an
+event's handler goes to that event's window without its caller passing it. And
+`Window::crundi_frames()`, the frames a window has drawn (patch (b)'s
+`frame_seq`), for the test driver's `draws`.
+
+The window-level `Window::on_focus_in`, `on_focus_out`,
+`observe_window_visibility` and the window's own `*_observers` are as
+upstream. Lines marked `crundi patch (j)` in `src/app.rs` (the fields,
+`crundi_listen`, `crundi_hears`, `crundi_note_drawn`, `crundi_window_now`, one line in the
+release of an entity), `src/app/context.rs` (the seven methods),
+`src/key_dispatch.rs` (`crundi_draws_view`) and `src/window.rs` (the four
+dispatch points, `crundi_frames`; `AnyObserver` made `pub(crate)`,
+`AnyVisibilityObserver`).
+Platform-independent.
+
+Tests in `crates/shell/tests/gpui_patch.rs`: a view made in window 1 and
+then drawn only in window 2 gets focus and blur once and from 2 only,
+activation and visibility from 2 only; a view never drawn hears the
+window it was made in; with window 1 closed the moved view still hears 2;
+a view only read by window 2's render stays with window 1.
