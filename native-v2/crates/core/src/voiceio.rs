@@ -231,6 +231,121 @@ mod given_tests {
     }
 }
 
+// ─── Who has the microphone ───
+
+/// One microphone for the client (round 10, item 4): Cru, a chat's
+/// recorder and a widget's mic field each take it here before they open it,
+/// and give it back by letting go of their `Hold`. The newest takes it: the
+/// one before is told at once (`tell`, with who took it) and stops keeping
+/// what it hears, ending in a way that loses nothing without saying so:
+/// Cru stops listening with a notice, a chat sends what was heard (a hold
+/// as on its release, voice mode with the words in progress) and says why,
+/// a widget keeps what it recorded and says why. The browser has no such
+/// rule (its getUserMedia lets the web's Cru and a widget's mic record at
+/// once); this is the simplest one in which nobody loses words untold.
+/// While a chat or a widget has it the wake word waits, and it listens
+/// again when it is given back (`on_change`).
+pub mod mic {
+    use std::sync::atomic::{AtomicU8, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    /// Who has it.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum Who { Cru, Chat, Widget }
+
+    impl Who {
+        /// As said in a sentence: "the microphone went to …".
+        pub fn name(self) -> &'static str { match self { Who::Cru => "Cru", Who::Chat => "a chat", Who::Widget => "a widget" } }
+        fn code(self) -> u8 { match self { Who::Cru => 1, Who::Chat => 2, Who::Widget => 3 } }
+        fn of(n: u8) -> Option<Who> { match n { 1 => Some(Who::Cru), 2 => Some(Who::Chat), 3 => Some(Who::Widget), _ => None } }
+    }
+
+    type Tell = Box<dyn Fn(Who) + Send>;
+    struct Now { id: u64, who: Who, lost: Arc<AtomicU8>, tell: Tell }
+    struct State { next: u64, now: Option<Now>, hook: Option<Arc<dyn Fn() + Send + Sync>> }
+    static STATE: Mutex<State> = Mutex::new(State { next: 1, now: None, hook: None });
+    fn state() -> std::sync::MutexGuard<'static, State> { STATE.lock().unwrap_or_else(|p| p.into_inner()) }
+
+    /// The microphone, while kept. Let go, it is given back (unless someone
+    /// took it since).
+    pub struct Hold { id: u64, who: Who, lost: Arc<AtomicU8> }
+
+    impl Hold {
+        /// Who took it from this one, if anyone did.
+        pub fn lost(&self) -> Option<Who> { Who::of(self.lost.load(Ordering::Relaxed)) }
+        pub fn who(&self) -> Who { self.who }
+    }
+
+    impl Drop for Hold {
+        fn drop(&mut self) {
+            let hook = {
+                let mut s = state();
+                if s.now.as_ref().is_none_or(|n| n.id != self.id) { return; }
+                s.now = None;
+                s.hook.clone()
+            };
+            if let Some(h) = hook { h(); }
+        }
+    }
+
+    /// Take it for `who`. Whoever had it is told (`tell` of theirs, called
+    /// here, on this thread: it should only pass the news on) and its
+    /// `Hold::lost` says who took it.
+    pub fn take(who: Who, tell: impl Fn(Who) + Send + 'static) -> Hold {
+        let lost = Arc::new(AtomicU8::new(0));
+        let (id, before, hook) = {
+            let mut s = state();
+            let id = s.next;
+            s.next += 1;
+            let before = s.now.replace(Now { id, who, lost: lost.clone(), tell: Box::new(tell) });
+            (id, before, s.hook.clone())
+        };
+        if let Some(b) = before { b.lost.store(who.code(), Ordering::Relaxed); (b.tell)(who); }
+        if let Some(h) = hook { h(); }
+        Hold { id, who, lost }
+    }
+
+    /// Who has it now.
+    pub fn holder() -> Option<Who> { state().now.as_ref().map(|n| n.who) }
+
+    /// Called (on the thread that took or gave it back) each time it
+    /// changes hands: the wake word looks again.
+    pub fn on_change(f: impl Fn() + Send + Sync + 'static) { state().hook = Some(Arc::new(f)); }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use std::sync::atomic::AtomicUsize;
+
+        #[test]
+        fn the_newest_takes_it_the_one_before_is_told_and_letting_go_gives_it_back() {
+            static CHANGES: AtomicUsize = AtomicUsize::new(0);
+            on_change(|| { CHANGES.fetch_add(1, Ordering::Relaxed); });
+            let told = Arc::new(Mutex::new(vec![]));
+            let t1 = told.clone();
+            let cru = take(Who::Cru, move |by| t1.lock().unwrap().push(("cru", by)));
+            assert_eq!(holder(), Some(Who::Cru));
+            assert_eq!(cru.lost(), None);
+            let t2 = told.clone();
+            let chat = take(Who::Chat, move |by| t2.lock().unwrap().push(("chat", by)));
+            assert_eq!(holder(), Some(Who::Chat), "the newest has it");
+            assert_eq!(cru.lost(), Some(Who::Chat), "Cru knows who took it");
+            assert_eq!(*told.lock().unwrap(), vec![("cru", Who::Chat)], "and was told, once");
+            drop(cru);
+            assert_eq!(holder(), Some(Who::Chat), "the one it was taken from letting go gives nothing back");
+            let widget = take(Who::Widget, |_| {});
+            assert_eq!(chat.lost(), Some(Who::Widget));
+            assert_eq!(told.lock().unwrap().last(), Some(&("chat", Who::Widget)));
+            drop(chat);
+            assert_eq!(holder(), Some(Who::Widget));
+            drop(widget);
+            assert_eq!(holder(), None, "given back");
+            assert_eq!(CHANGES.load(Ordering::Relaxed), 4, "three takes and one giving back: the wake word looks each time");
+            assert_eq!(Who::Chat.name(), "a chat");
+        }
+    }
+}
+
 /// A message kind the client does not know: logged the first time, then dropped.
 fn unknown_once(kind: &str) {
     static SEEN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());

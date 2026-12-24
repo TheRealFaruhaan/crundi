@@ -611,4 +611,22 @@ export async function run(T, t) {
     t.check('docked never opens by a hover', !C(await T.state()).open);
     writeFileSync(join(T.configDir, 'cru.json'), JSON.stringify({ keyboard: false, voiceOff: false, chatView: false }));
   }
+  // The client's one microphone (voiceio::mic, round 10): while a chat's recorder or a widget has it, resting on the
+  // mark does not open Cru (she would take it); given back, it does again.
+  {
+    // (Floating: the prefs above no longer dock her.)
+    for (const who of ['chat', 'widget']) {
+      await T.act('mic-take', who);
+      await T.until(`${who === 'chat' ? 'a chat' : 'a widget'} has the microphone`, (p) => C(p).micHolder === who, 4000);
+      await T.act('cru-hover');
+      await t.sleep(800);
+      t.check('…resting on the mark does not open Cru', !C(await T.state()).open);
+    }
+    await T.act('mic-take', '');
+    await T.until('…given back: nobody has it', (p) => C(p).micHolder == null, 4000);
+    await T.act('cru-hover');
+    await T.until('…and resting on the mark opens her again', (p) => C(p).open, 4000);
+    await T.act('cru');
+    await T.until('closed', (p) => !C(p).open, 4000);
+  }
 }

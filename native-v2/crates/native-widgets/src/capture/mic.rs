@@ -5,8 +5,10 @@
 //! end of the recording and never else: a widget that is hidden or goes
 //! drops what it was recording.
 //!
-//! Cru, the wake word and the chat's recorder each open the microphone for
-//! themselves too and none waits for another (the system shares it).
+//! It takes the client's one microphone (crundi_core::voiceio::mic) from
+//! the press and gives it back at the end: Cru or a chat's recorder taking
+//! it then ends this recording as Done does, what was recorded kept, with a
+//! line saying why; the wake word waits while it records.
 
 use super::kept_of;
 use crate::host::{Play, Played, Player, Track};
@@ -15,6 +17,7 @@ use crate::leaf::Leaf;
 use crate::look;
 use crundi_core::capture::{self, Recorder};
 use crundi_core::nw_bind::Tone;
+use crundi_core::voiceio::mic as one_mic;
 use crundi_theme::{Ico, IconName, T};
 use crundi_widgets::{self as w, elapsed::now_ms, Ctl, Kind};
 use gpui::{prelude::FluentBuilder as _, *};
@@ -77,6 +80,8 @@ pub struct Mic {
     turn: u64,
     /// Why there is no recording: a refusal (a warning) or a failure.
     why: Option<SharedString>,
+    /// The client's microphone, from the press to the end (None: given back).
+    hold: Option<one_mic::Hold>,
     /// The recordings that were played, by their refs.
     clips: HashMap<String, Clip>,
 }
@@ -100,6 +105,13 @@ fn refusal(e: &str) -> SharedString {
     if has(&["denied", "permission", "not allowed", "80070005"]) { return "Microphone access is blocked. Allow it in the system's settings, then try again.".into(); }
     if has(&["no microphone", "no longer available"]) { return "No microphone was found.".into(); }
     format!("The microphone could not start: {}", match e { "The microphone did not start" => "it did not answer", "" => "it gave no reason", e => e }).into()
+}
+
+/// The microphone went to Cru or a chat: before it recorded, or with what it
+/// recorded kept.
+fn went(by: one_mic::Who, kept: bool) -> SharedString {
+    if kept { format!("Recording stopped: the microphone went to {}. What was recorded is kept.", by.name()).into() }
+    else { format!("Not recording: the microphone went to {}.", by.name()).into() }
 }
 
 /// The five bars at a level (0 to 1), as the chat's recorder has them; in
@@ -164,6 +176,8 @@ impl Leaf {
         let Some(mic) = self.mic() else { return };
         mic.turn += 1;
         (mic.now, mic.why) = (Now::Opening, None);
+        // Polled where the level is (looked): nothing is told to it.
+        mic.hold = Some(one_mic::take(one_mic::Who::Widget, |_| {}));
         let turn = mic.turn;
         self.changed(cx);
         cx.spawn(async move |me, cx| {
@@ -172,11 +186,14 @@ impl Leaf {
             let on = me.update(cx, |me, cx| {
                 let seen = me.seen;
                 let Some(mic) = me.mic().filter(|mic| mic.turn == turn) else { return false };
+                let lost = mic.hold.as_ref().and_then(one_mic::Hold::lost);
                 let on = match got {
+                    Ok(_) if lost.is_some() => { (mic.now, mic.why) = (Now::Still, lost.map(|by| went(by, false))); false }
                     Ok(take) if seen => { mic.now = Now::On { take, since: now_ms(), level: 0. }; true }
                     Ok(_) => { mic.now = Now::Still; false }
                     Err(e) => { (mic.now, mic.why) = (Now::Still, Some(refusal(&e))); false }
                 };
+                if !on { mic.hold = None; }
                 me.changed(cx);
                 on
             });
@@ -194,6 +211,13 @@ impl Leaf {
         let Some(mic) = self.mic().filter(|mic| mic.turn == turn) else { return false };
         let Now::On { take, since, level } = &mut mic.now else { return false };
         if !seen { self.cancel(cx); return false; }
+        // Cru or a chat took the microphone: ended as Done ends it, and said.
+        if let Some(by) = mic.hold.as_ref().and_then(one_mic::Hold::lost) {
+            self.record_done(cx);
+            if let Some(mic) = self.mic() { mic.why = Some(went(by, true)); }
+            self.changed(cx);
+            return false;
+        }
         // By the clock too, a little later: a device may stop giving anything.
         if take.seconds() >= most || (now_ms() - *since) as f64 >= (most + 1.) * 1000. { self.record_done(cx); return false; }
         let now = step(take.level());
@@ -206,6 +230,7 @@ impl Leaf {
         let Some(mic) = self.mic().filter(|mic| matches!(mic.now, Now::On { .. })) else { return };
         mic.turn += 1;
         mic.now = Now::Still;
+        mic.hold = None;
         self.changed(cx);
     }
 
@@ -213,6 +238,7 @@ impl Leaf {
     fn record_done(&mut self, cx: &mut Context<Self>) {
         let Some(m) = self.meta() else { return };
         let Some(mic) = self.mic() else { return };
+        mic.hold = None;
         let Now::On { take, .. } = std::mem::replace(&mut mic.now, Now::Making) else { mic.now = Now::Still; return };
         mic.turn += 1;
         // What is wrong with the one before goes with this one.
@@ -430,6 +456,30 @@ mod tests {
         assert_eq!(host.stored("memo").unwrap()["seconds"], json!(1));
         let files = host.files.borrow();
         assert_eq!(crundi_core::voice::wav(&files["files/1-recording.wav"].1).unwrap().1.len(), 16_000, "no more than its second");
+    }
+
+    #[gpui::test]
+    fn cru_taking_the_microphone_ends_it_as_done_with_what_it_recorded_kept(cx: &mut TestAppContext) {
+        let _g = alone();
+        let _f = File::new("taken", 2);
+        init(cx);
+        let host = one(60);
+        let (n, cx) = mount(&host, 360., cx);
+        press_record(&n, cx);
+        assert_eq!((says(&n, cx).0, one_mic::holder()), ("on", Some(one_mic::Who::Widget)), "it has the client's microphone");
+        hear(300, &n, cx);
+        let cru = one_mic::take(one_mic::Who::Cru, |_| {});
+        wait(300, cx);
+        assert_eq!(says(&n, cx), ("still", Some("Recording stopped: the microphone went to Cru. What was recorded is kept.".into()), None));
+        wait(400, cx);
+        assert_eq!(host.stored("memo").unwrap()["ref"], json!("files/1-recording.wav"), "what it heard is a file");
+        assert_eq!(one_mic::holder(), Some(one_mic::Who::Cru), "and Cru keeps it");
+        drop(cru);
+        // Pressed again, it takes it back: the line goes.
+        press_record(&n, cx);
+        assert_eq!((says(&n, cx).0, says(&n, cx).1, one_mic::holder()), ("on", None, Some(one_mic::Who::Widget)));
+        press_cancel(&n, cx);
+        assert_eq!(one_mic::holder(), None, "given back");
     }
 
     #[gpui::test]

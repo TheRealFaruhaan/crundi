@@ -443,7 +443,7 @@ fn mic_on(c: &Cru) -> bool { c.listen.as_ref().is_some_and(|l| l.mic()) }
 fn keep_socket() {
     if !with(|c| c.open && !c.listen.as_ref().is_some_and(|l| !l.mic())) { return; }
     let epoch = with(|c| { c.epoch += 1; c.epoch });
-    let s = cru_mic::listen(cru_mic::Listen::Keyboard, None, move |ev| kit::main_thread(move || on_listen(epoch, ev)), |e| kit::main_thread(move || on_event(e)));
+    let s = cru_mic::listen(cru_mic::Listen::Keyboard, None, move |ev| kit::main_thread(move || on_listen(epoch, ev)), |e| kit::main_thread(move || on_event(e)), |_| {});
     with(|c| c.listen = s);
 }
 
@@ -752,10 +752,24 @@ pub fn listen() {
     if kit::get().api.is_none() { return; }
     let epoch = with(|c| { c.epoch += 1; c.phase = "waking".into(); c.last_voice = Some(Instant::now()); c.epoch });
     let given = with(|c| c.given.take());
-    let l = cru_mic::listen(cru_mic::Listen::Mic, given, move |ev| kit::main_thread(move || on_listen(epoch, ev)), |e| kit::main_thread(move || on_event(e)));
+    let l = cru_mic::listen(cru_mic::Listen::Mic, given, move |ev| kit::main_thread(move || on_listen(epoch, ev)), |e| kit::main_thread(move || on_event(e)), move |by| kit::main_thread(move || mic_lost(epoch, by)));
     with(|c| c.listen = l);
     render();
     silence_tick(epoch);
+}
+
+/// A chat's recorder or a widget's mic field took the microphone: she stops
+/// listening, as asleep (the socket stays, without it), and says so; words
+/// still being heard are not sent, and she says that too.
+fn mic_lost(epoch: u64, by: voiceio::mic::Who) {
+    if with(|c| c.epoch != epoch || !c.open || !mic_on(c)) { return; }
+    with(|c| {
+        let cut = !c.interim.trim().is_empty() || (c.ptt && !c.heard.is_empty());
+        c.listen = None; c.phase = "ended".into(); c.interim.clear(); c.heard.clear(); c.ptt = false;
+        c.notice = format!("The microphone went to {}, so Cru stopped listening{}. Tap the mic to talk again.", by.name(), if cut { "; what you were saying was not sent" } else { "" });
+    });
+    keep_socket();
+    render();
 }
 
 fn silence_tick(epoch: u64) {
@@ -1416,7 +1430,7 @@ pub fn props() -> Value {
     let spend = spend_line();
     with(|c| json!({
         "open": c.open, "phase": c.phase, "heard": c.heard, "interim": c.interim, "reply": c.reply, "notice": c.notice, "keyboard": c.keyboard, "turns": c.turns.len(),
-        "unavailable": c.unavailable, "listening": mic_on(c), "lost": c.lost, "requestId": c.req.as_ref().filter(|r| !r.done).map(|r| kit::s(&r.body, "requestId")), "updAcks": c.upd_acks.iter().map(|(i, h)| json!([i, h])).collect::<Vec<_>>(), "held": c.held.is_some(), "roads": c.roads, "socket": c.listen.as_ref().map(|l| if l.mic() { "mic" } else { "keyboard" }), "newsWaiting": c.news.waiting(), "reportOnly": c.news.report_only(), "chatView": c.chat_view, "menu": c.menu, "confirm": c.confirm, "voiceOff": c.voice_off,
+        "unavailable": c.unavailable, "listening": mic_on(c), "micHolder": voiceio::mic::holder().map(|w| format!("{w:?}").to_lowercase()), "lost": c.lost, "requestId": c.req.as_ref().filter(|r| !r.done).map(|r| kit::s(&r.body, "requestId")), "updAcks": c.upd_acks.iter().map(|(i, h)| json!([i, h])).collect::<Vec<_>>(), "held": c.held.is_some(), "roads": c.roads, "socket": c.listen.as_ref().map(|l| if l.mic() { "mic" } else { "keyboard" }), "newsWaiting": c.news.waiting(), "reportOnly": c.news.report_only(), "chatView": c.chat_view, "menu": c.menu, "confirm": c.confirm, "voiceOff": c.voice_off,
         "how": c.how, "ptt": c.ptt, "tone": tone(&c.phase, un), "word": status_word(&c.phase, un), "spend": spend, "attachments": c.att.len(), "refs": c.att.iter().filter(|a| !a.r#ref.is_empty()).map(|a| a.r#ref.clone()).collect::<Vec<_>>(), "page": page_id(), "ui": c.ui, "lastAck": c.last_ack, "pending": c.pending, "queued": queued(c), "hearing": hearing(c), "canCancel": can_cancel(c),
     }))
 }

@@ -7,7 +7,10 @@
 //! dropped). One recording in the whole client: a hold in another chat
 //! pauses voice mode, voice mode in another chat moves it. While recording
 //! the recorder is in the field's place (DS › Recorder: the time, five bars,
-//! the words heard, Cancel and Done; the draft waits under it). Done leaves
+//! the words heard, Cancel and Done; the draft waits under it). The client's
+//! one microphone (voiceio::mic) is taken at the start and given back at the
+//! end: Cru or a widget taking it ends this one as a hold's release does,
+//! what was heard sent, the line saying why. Done leaves
 //! the words in the field to edit. The voice line above the box
 //! says notes, errors and "Speaking…". Claude's replies (voice-say) are said
 //! in voice mode or within 10 minutes of a hold, each once, queued. The
@@ -50,10 +53,12 @@ struct Rec {
     sent_now: Option<(String, Instant)>,
     last_heard: Option<Instant>,
     rgen: u64,
+    /// The client's microphone while this records (given back when it goes).
+    _mic: io::mic::Hold,
 }
 
 /// What the audio threads tell the UI thread.
-enum In { Ev(u64, Ev), Done(u64), DevDone(u64, bool) }
+enum In { Ev(u64, Ev), Done(u64), DevDone(u64, bool), Lost(u64, io::mic::Who) }
 
 /// A change for one chat's composer (None: every one).
 pub struct Changed(pub Option<String>);
@@ -113,6 +118,7 @@ fn entity(cx: &mut App) -> Entity<Voice> {
                     In::Ev(g, e) => on_ev(cx, g, e),
                     In::Done(id) => reply_done(cx, id),
                     In::DevDone(id, voiced) => { with(cx, |v| v.device_voiced = Some(voiced)); reply_done(cx, id) }
+                    In::Lost(g, by) => lost(cx, g, by),
                 }
             });
         }
@@ -268,11 +274,12 @@ fn rec_start(cx: &mut App, chat: &str, hold: bool) {
     let Some(api) = crundi_shell::api(cx) else { return };
     let (rgen, tx) = with(cx, |v| { v.rgen += 1; (v.rgen, v.tx.clone()) });
     let base = api.base().to_string();
+    let mic = { let tx = tx.clone(); io::mic::take(io::mic::Who::Chat, move |by| { let _ = tx.unbounded_send(In::Lost(rgen, by)); }) };
     let listen = io::Listen::start(move || api.fresh_access().ok().map(|t| rules::listen_url(&base, &t)), move |ev| { let _ = tx.unbounded_send(In::Ev(rgen, ev)); });
     with(cx, |v| {
         v.lines.remove(chat);
         v.rec = Some(Rec { chat: chat.into(), hold, listen: Some(listen), interim: String::new(), heard: vec![], started: Instant::now(),
-            since: w::elapsed::now_ms(), level: 0.0, lv: 0.0, sending: false, cancelling: false, sent_now: None, last_heard: None, rgen });
+            since: w::elapsed::now_ms(), level: 0.0, lv: 0.0, sending: false, cancelling: false, sent_now: None, last_heard: None, rgen, _mic: mic });
     });
     if hold { reply_hold(cx); }
     changed(cx, Some(chat));
@@ -375,6 +382,21 @@ fn hold_finish(cx: &mut App, rgen: u64) {
     }) else { return };
     rec_end(cx);
     if !words.is_empty() { send(cx, &chat, &words); }
+}
+
+/// Cru or a widget took the microphone: what was heard goes, as at a hold's
+/// release (in voice mode the words in progress), and the line says why;
+/// voice mode a hold paused in another chat ends, said there too.
+fn lost(cx: &mut App, rgen: u64, by: io::mic::Who) {
+    let Some((chat, away)) = with(cx, |v| {
+        let r = v.rec.as_mut().filter(|r| r.rgen == rgen && !r.sending)?;
+        r.hold = true;
+        let chat = r.chat.clone();
+        Some((chat, v.away.take()))
+    }) else { return };
+    hold_release(cx);
+    line(cx, &chat, "note", &format!("Stopped listening: the microphone went to {}. What was heard is sent.", by.name()), Some(rules::LINE_MS));
+    if let Some(k) = away { line(cx, &k, "note", &format!("Voice mode ended: the microphone went to {}.", by.name()), Some(rules::LINE_MS)); }
 }
 
 fn hold_cancel(cx: &mut App) {

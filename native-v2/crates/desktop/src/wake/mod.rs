@@ -24,6 +24,7 @@ use std::{cell::RefCell, sync::{atomic::{AtomicBool, Ordering}, mpsc, Arc}, time
 
 const LABELS: &[(&str, &str)] = &[
     ("installing", "Downloading the wake word model…"), ("on-battery", "Paused: on battery"), ("voice-open", "Paused: voice screen open"),
+    ("chat-voice", "Paused: a chat is listening"), ("widget-mic", "Paused: a widget is recording"),
     ("paused", "Paused: screen locked"), ("training", "Paused while training"), ("starting", "Starting…"), ("listening", "Listening"),
 ];
 /// A training recording ends at 3 s, or 0.6 s after the voice stops.
@@ -139,17 +140,21 @@ fn voice_open() -> bool { crate::cru::with(|c| c.open) }
 
 fn wanted() -> bool {
     let open = voice_open();
-    with(|s| s.enabled && s.profile.is_some() && !s.training.active && !s.on_battery && !s.locked && !open && !s.installing && s.install_error.is_empty() && engine::installed())
+    // A chat's recorder or a widget's mic field has the microphone (voiceio::mic): it waits, and looks again when it is given back.
+    let taken = crate::cru_mic::elsewhere();
+    with(|s| s.enabled && s.profile.is_some() && !s.training.active && !s.on_battery && !s.locked && !open && !taken && !s.installing && s.install_error.is_empty() && engine::installed())
 }
 
 /// The status (controller.js status()): its state, its words.
 pub fn status() -> Value {
     let open = voice_open();
+    let taken = crundi_core::voiceio::mic::holder();
     let installed = engine::installed();
     with(|s| {
         let listening = s.enabled && s.profile.is_some();
         let state = if !listening { "off" } else if s.training.active { "training" } else if s.installing { "installing" } else if !s.install_error.is_empty() { "error" }
-            else if s.on_battery { "on-battery" } else if s.locked { "paused" } else if open { "voice-open" } else if !s.mic_error.is_empty() { "error" }
+            else if s.on_battery { "on-battery" } else if s.locked { "paused" } else if open { "voice-open" }
+            else if taken == Some(crundi_core::voiceio::mic::Who::Chat) { "chat-voice" } else if taken == Some(crundi_core::voiceio::mic::Who::Widget) { "widget-mic" } else if !s.mic_error.is_empty() { "error" }
             else if s.worker.is_some() && s.ready { "listening" } else { "starting" };
         let error = if !s.install_error.is_empty() { s.install_error.clone() } else { s.mic_error.clone() };
         let label = if state == "error" { format!("Not listening: {}", error.chars().take(80).collect::<String>()) } else { LABELS.iter().find(|(k, _)| *k == state).map(|x| x.1.to_string()).unwrap_or_default() };
