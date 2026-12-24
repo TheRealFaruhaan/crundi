@@ -14,7 +14,7 @@ export async function run(T, t) {
   const still = async (name) => {
     await T.ui('toasts-clear');
     await t.sleep(1500);
-    const mine = (s) => Object.fromEntries(Object.entries(s.renders || {}).filter(([k]) => /^settings|^pc-lock/.test(k)));
+    const mine = (s) => Object.fromEntries(Object.entries(s.renders || {}).filter(([k]) => /^settings|^pc-lock|^pin-pad/.test(k)));
     const a = mine(await T.state());
     await t.sleep(3000);
     const b = mine(await T.state());
@@ -69,12 +69,22 @@ export async function run(T, t) {
   await T.until('pin: the old PIN is refused', (p) => /not the PIN/.test(L(p).error) && L(p).on);
   // Five wrong tries lock it: the server's words.
   for (let i = 0; i < 5 && !/Too many tries/.test(L(await T.state()).error || ''); i++) {
-    const was = L(await T.state()).shakes;
+    const was = L(await T.state()).tries;
     for (const k of ['1', '1', '1', '1', 'OK']) await T.act('lock-key', k);
-    for (let j = 0; j < 40 && L(await T.state()).shakes === was; j++) await t.sleep(100);
+    for (let j = 0; j < 40 && L(await T.state()).tries === was; j++) await t.sleep(100);
   }
   p = await T.state();
   t.check('pin: after five wrong tries: "Too many tries…"', /^Too many tries\. Try again in \d+ seconds?/.test(L(p).error), L(p).error);
+  // The pad is dead until then, by its keys and by the keyboard, and counts nothing off on the screen.
+  t.check('pin: …the pad is dead', L(p).dead === true && L(p).pinLen === 0, L(p));
+  const tries = L(p).tries;
+  for (const k of ['2', '4', '6']) await T.act('lock-key', k);
+  await T.key('80');
+  await T.key('Enter');
+  await t.sleep(400);
+  p = await T.state();
+  t.check('pin: …no key goes in, and nothing is asked of the server', L(p).pinLen === 0 && L(p).tries === tries && L(p).on, L(p));
+  await still('the lock, its pad dead');
   await T.api.http('POST', '/api/lock/end', {});
   await T.until('pin: ended from the phone, the page hears of it', (p) => !L(p).on && P(p).lock === 'Unlocked');
 

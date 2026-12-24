@@ -1340,16 +1340,17 @@ pub fn head_info(stores: &crundi_shell::Stores, id: &str, cx: &App) -> crundi_wo
 /// openSessionChooser.
 pub fn launch(l: &crundi_workbench::launcher::Launch, cx: &mut App) {
     use crundi_workbench::launcher::LaunchKind;
-    let project = crundi_shell::project(cx);
+    // (The launcher's pane's project, not the one open now.)
+    let project = l.id.project.clone();
     if project.is_empty() { return crate::toast(cx, "Select a project first".into(), w::Toast::Error); }
-    let (key, place) = (l.key.clone(), l.place.clone().unwrap_or_default());
-    if l.kind == LaunchKind::Shell { return create(&key, true, "", "", &place, cx); }
+    let (key, place) = (l.id.key.clone(), l.place.clone().unwrap_or_default());
+    if l.kind == LaunchKind::Shell { return create(&project, &key, true, "", "", &place, cx); }
     if let Some(choose) = crundi_workbench::launcher::chooser(cx) {
-        let (k, p) = (key.clone(), place.clone());
-        let go: Rc<dyn Fn(&'static str, String, &mut App)> = Rc::new(move |m, id, cx| create(&k, false, m, &id, &p, cx));
+        let (k, p, pr) = (key.clone(), place.clone(), project.clone());
+        let go: Rc<dyn Fn(&'static str, String, &mut App)> = Rc::new(move |m, id, cx| create(&pr, &k, false, m, &id, &p, cx));
         return choose(&project, false, true, cx, go);
     }
-    create(&key, false, "new", "", &place, cx);
+    create(&project, &key, false, "new", "", &place, cx);
 }
 
 /// POST /api/terminals/create's body (the web's launchTerminal): the
@@ -1364,9 +1365,8 @@ pub fn create_body(project: &str, shell: bool, mode: &str, resume_id: &str, plac
 
 /// POST /api/terminals/create; the terminal takes the launcher's place;
 /// refused or failed, a toast.
-fn create(key: &str, shell: bool, mode: &str, resume_id: &str, place: &str, cx: &mut App) {
-    let project = crundi_shell::project(cx);
-    let body = create_body(&project, shell, mode, resume_id, place);
+fn create(project: &str, key: &str, shell: bool, mode: &str, resume_id: &str, place: &str, cx: &mut App) {
+    let body = create_body(project, shell, mode, resume_id, place);
     let key = key.to_string();
     // The pressed button is busy until the server answers. (Deferred: a
     // click on it runs this inside the launcher's own update.)

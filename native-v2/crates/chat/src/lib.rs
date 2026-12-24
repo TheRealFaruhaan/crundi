@@ -199,7 +199,7 @@ pub fn init(cx: &mut App) {
     wb::register_kind(cx, PaneKind {
         prefix: "live:",
         chat: true,
-        make: Rc::new(|key, stores, window, cx| {
+        make: Rc::new(|pid, stores, window, cx| { let key = pid.key.as_str();
             let id = key.trim_start_matches("live:").to_string();
             let view = pane_view(cx, &id, window);
             let s = store(cx, &id);

@@ -125,7 +125,7 @@ impl WinLayer {
                 self.keep_soon(cx);
                 // Its folder shows its new size; Git may have it as changed now.
                 cx.defer(move |cx| {
-                    if let Some(st) = crate::files::store::store(cx) { st.update(cx, |f, cx| f.touched(&project, crundi_core::files::parent_of(&file), cx)); }
+                    for st in crate::files::store::stores_of(&project, cx) { st.update(cx, |f, cx| f.touched(&project, crundi_core::files::parent_of(&file), cx)); }
                     ask_git(id, cx);
                 });
                 // Closing: what was typed while it saved is saved too.

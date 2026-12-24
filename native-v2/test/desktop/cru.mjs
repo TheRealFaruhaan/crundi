@@ -2,7 +2,7 @@
 // Ported from native-gpui/test/desktop.mjs ("Cru: the PC client's screen…"),
 // with v2's checks: Cru closed, an idle window draws nothing; open, its
 // animation is capped; a change of Cru's re-renders Cru's view alone.
-import { writeFileSync, rmSync } from 'node:fs';
+import { readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { diffPixels } from '../png.mjs';
 
@@ -345,6 +345,28 @@ export async function run(T, t) {
     await T.snap('desktop', 'cru-reply-card');
     await T.act('cru-turns', '[]');
   }
+  // The chat as a list that keeps its place (C11, trial.mjs T17): at its end it follows; up the list (a real wheel)
+  // "Go to the newest message" shows, a new reply lights its dot and does not pull the list down; the jump goes back.
+  {
+    const J = (p) => U(p).jump || {};
+    const long = (i) => `Answer ${i}: ` + Array.from({ length: 6 }, (_, k) => `line ${k + 1} of a longer reply`).join('. ');
+    const turns = Array.from({ length: 15 }, (_, i) => ({ at: Date.now() - (30 - i) * 60000, said: `question ${i}`, speak: long(i) }));
+    await T.act('cru-turns', JSON.stringify(turns));
+    let p = await T.until('a long conversation: shown at its end, no jump', (p) => U(p).bubbles === 30 && J(p).dist < 60 && J(p).shown === false, 8000);
+    const at = { x: U(p).left + U(p).w / 2, y: U(p).top + U(p).h * 0.45 };
+    for (let i = 0; i < 30; i++) { await T.mouse('wheel', at.x, at.y, { dy: 60 }); await t.sleep(12); }
+    p = await T.until('…scrolled up: "Go to the newest message" shows', (p) => J(p).shown && !J(p).new, 5000);
+    const up = J(p).dist;
+    await T.act('cru-turns', JSON.stringify([...turns, { at: Date.now(), said: '', speak: 'One more thing.' }]));
+    p = await T.until('…a new reply while up: the dot, the place kept', (p) => U(p).bubbles === 31 && J(p).new && J(p).dist >= up, 5000);
+    const b = await T.ui('find', 'Go to the newest message');
+    t.check('…the jump is on screen', b.ok, b);
+    if (b.ok) {
+      await T.mouse('click', b.x + b.w / 2, b.y + b.h / 2);
+      await T.until('…clicked: at the newest, the button gone', (p) => J(p).dist < 60 && !J(p).shown && !J(p).new, 5000);
+    }
+    await T.act('cru-turns', '[]');
+  }
   // show_in_crundi (the cru-ui event for this window): the tab, the project, then back.
   t.check('this window has its page id (sent with each turn)', /^pg[0-9a-z]+$/.test(C(await T.state()).page || ''));
   await T.act('cru-ui-go', JSON.stringify({ id: 'nav1', tab: 'kanban' }));
@@ -509,5 +531,104 @@ export async function run(T, t) {
     await T.key('Escape');
     await T.until('Esc closes it', (p) => !C(p).open);
     await T.api.http('POST', '/api/voice/settings', { brain: 'api' });
+  }
+
+  // ─── Docked (C1, C2, C4, C20; redesign-8-3.md 3.3, 6.1): her column at the window's right edge after the drawer,
+  // as the web's #shl-cru-dock; the choice and width this device's (crundi_cru_dock, crundi_cru_w in cru.json) ───
+  {
+    const prefs = () => { try { return JSON.parse(readFileSync(join(T.configDir, 'cru.json'), 'utf8')); } catch { return {}; } };
+    await T.d.send({ cmd: 'resize', w: 1440, h: 900 });
+    await t.sleep(800);
+    if (dr(await T.state()).open) { await T.act('drawer', 'false'); await T.until('the drawer closed', (p) => !dr(p).open); }
+    writeFileSync(join(T.configDir, 'cru.json'), JSON.stringify({ keyboard: false, voiceOff: false, chatView: false, crundi_cru_dock: '1' }));
+    await T.act('cru');
+    let p = await T.until('docking chosen: she opens as a column of 380', (p) => C(p).open && U(p).form === 'dock' && p.cruColumn === 380, 8000);
+    t.check('C4: docked, the tab band\'s 40 is her header; always the chat, no field', p && U(p).headH === 40 && U(p).view === 'chat' && !U(p).field, p && U(p));
+    t.check('…at the window\'s right edge, under the top bar', p && Math.abs(U(p).left + U(p).w - U(p).viewportW) < 1 && U(p).top === 44, p && { left: U(p).left, w: U(p).w, vw: U(p).viewportW, top: U(p).top });
+    t.check('…no chat toggle in the bar; the header says "Float"', p && !(U(p).bar || []).includes('chat') && U(p).dockTitle === 'Float', p && { bar: U(p).bar, dock: U(p).dockTitle });
+    await T.act('cru-menu-open', 'true');
+    p = await T.until('…the menu', (p) => (U(p).menuItems || []).length > 0, 4000);
+    t.check('…its menu has no "Chat view"', p && !U(p).menuItems.some((m) => /Chat view/.test(m)), p && U(p).menuItems);
+    await T.act('cru-menu-open', 'false');
+    await t.sleep(9000);
+    t.check('C16: docked never closes by itself', C(await T.state()).open);
+    {
+      await t.sleep(1000);
+      const m = T.frames.mark();
+      await t.sleep(2500);
+      t.check('…and an idle docked Cru draws nothing', T.frames.since(m).frames === 0, T.frames.since(m));
+    }
+    // The splitter: a drag (the column widens as it goes left), its keys once pressed, a double-click back to 380.
+    const vw = U(p).viewportW, sx = vw - 380 - 3;
+    await T.d.send({ cmd: 'mouse', kind: 'move', x: sx, y: 400 });
+    await T.d.send({ cmd: 'mouse', kind: 'down', x: sx, y: 400 });
+    await T.d.send({ cmd: 'mouse', kind: 'move', x: sx - 30, y: 400, buttons: ['left'] });
+    await T.d.send({ cmd: 'mouse', kind: 'move', x: sx - 60, y: 400, buttons: ['left'] });
+    await T.d.send({ cmd: 'mouse', kind: 'up', x: sx - 60, y: 400 });
+    p = await T.until('C1: the splitter dragged 60 to the left: 440', (p) => p.cruColumn === 440, 4000);
+    t.check('…and kept as the web keeps it', prefs().crundi_cru_w === '440', prefs());
+    await T.key('Left');
+    p = await T.until('…Left widens her by 16 (the splitter has the keys after the press)', (p) => p.cruColumn === 456, 3000);
+    await T.key('Right'); await T.key('Right');
+    p = await T.until('…Right narrows her by 16', (p) => p.cruColumn === 424, 3000);
+    await T.key('Home');
+    p = await T.until('…Home back to 380, and nothing stored', (p) => p.cruColumn === 380 && prefs().crundi_cru_w === undefined, 3000);
+    for (let i = 0; i < 20; i++) await T.key('Left');
+    p = await T.until('…never wider than 560', (p) => p.cruColumn === 560, 3000);
+    await T.d.send({ cmd: 'mouse', kind: 'dblclick', x: vw - 560 - 3, y: 400 });
+    p = await T.until('…a double-click back to 380', (p) => p.cruColumn === 380, 3000);
+    // C20: Esc while docked gives the keys back; she stays.
+    await T.act('cru-focus');
+    await T.key('Escape');
+    await t.sleep(400);
+    t.check('C20: Esc while docked leaves her open', C(await T.state()).open && U(await T.state()).form === 'dock');
+    // No room: she floats, the choice kept, and docks again when there is room (D3).
+    // (840: 840 - 56 - 6 - 380 leaves the workbench 398, under 420; at 1000 she still docks, as the web's rule.)
+    await T.d.send({ cmd: 'resize', w: 840, h: 700 });
+    p = await T.until('too narrow: she floats, "Too narrow to dock"', (p) => U(p).form === 'float' && U(p).formWhy === 'narrow' && p.cruColumn == null, 5000);
+    t.check('…the button says why', p && U(p).dockTitle === 'Too narrow to dock' && prefs().crundi_cru_dock === '1', p && { t: U(p).dockTitle, prefs: prefs() });
+    await T.d.send({ cmd: 'resize', w: 1440, h: 900 });
+    p = await T.until('…room again: docked again', (p) => U(p).form === 'dock' && p.cruColumn === 380, 5000);
+    // The drawer under 1280: she floats beside the browser (D2).
+    await T.d.send({ cmd: 'resize', w: 1200, h: 900 });
+    await t.sleep(500);
+    await T.act('drawer', 'true');
+    p = await T.until('the drawer open at 1200: she floats, "beside the browser"', (p) => dr(p).open && U(p).form === 'float' && U(p).formWhy === 'browser', 8000);
+    t.check('…"Too narrow to dock beside the browser"', p && U(p).dockTitle === 'Too narrow to dock beside the browser', p && U(p).dockTitle);
+    await T.act('drawer', 'false');
+    await T.d.send({ cmd: 'resize', w: 1440, h: 900 });
+    p = await T.until('…closed, room again: docked', (p) => !dr(p).open && U(p).form === 'dock', 8000);
+    // Float, from the header: kept.
+    await T.act('cru-dock');
+    p = await T.until('Float: she floats under the mark', (p) => U(p).form === 'float' && p.cruColumn == null, 4000);
+    t.check('…and the choice is kept', prefs().crundi_cru_dock === '0', prefs());
+    await T.act('cru-dock');
+    p = await T.until('Dock as a side panel: docked again', (p) => U(p).form === 'dock' && p.cruColumn === 380, 4000);
+    await T.act('cru');
+    await T.until('the mark hides the column', (p) => !C(p).open && p.cruColumn == null, 4000);
+    await T.act('cru-hover');
+    await t.sleep(800);
+    t.check('docked never opens by a hover', !C(await T.state()).open);
+    writeFileSync(join(T.configDir, 'cru.json'), JSON.stringify({ keyboard: false, voiceOff: false, chatView: false }));
+  }
+  // The client's one microphone (voiceio::mic, round 10): while a chat's recorder or a widget has it, resting on the
+  // mark does not open Cru (she would take it); given back, it does again.
+  {
+    // (Floating: the prefs above no longer dock her.)
+    for (const who of ['chat', 'widget']) {
+      await T.act('mic-take', who);
+      await T.until(`${who === 'chat' ? 'a chat' : 'a widget'} has the microphone`, (p) => C(p).micHolder === who, 4000);
+      await T.act('cru-hover');
+      await t.sleep(800);
+      t.check('…resting on the mark does not open Cru', !C(await T.state()).open);
+    }
+    await T.act('mic-take', '');
+    await T.until('…given back: nobody has it', (p) => C(p).micHolder == null, 4000);
+    await T.act('cru-hover');
+    await T.until('…and resting on the mark opens her again', (p) => C(p).open, 4000);
+    await T.act('cru');
+    await T.until('closed', (p) => !C(p).open, 4000);
+    // An idle client holds no audio output (voiceio::speaker opens it around a sound only).
+    await T.until('…a few seconds on, no audio output is held open', (p) => C(p).speakersOpen === 0, 5000);
   }
 }

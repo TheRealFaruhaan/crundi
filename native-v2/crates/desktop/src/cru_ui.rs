@@ -68,6 +68,9 @@ pub(crate) struct Copy {
     pub open_w: Vec<String>,
     pub open_step: Vec<String>,
     pub open_d: Vec<String>,
+    /// Docked at the moment, and why she floats when docking was asked (the dock button's words).
+    pub dock: bool,
+    pub why: crundi_core::cru_forms::Why,
 }
 
 impl Copy {
@@ -88,6 +91,7 @@ impl Copy {
             queued: cru::queued(c), hearing: cru::hearing(c), can_cancel: cru::can_cancel(c), cancellable: !c.no_cancel,
             screen, target, full: false, folded, detail_open: c.detail_open, hold: c.hold,
             running: cru::running_steps(c), open_w: { let mut v: Vec<String> = c.open_w.iter().cloned().collect(); v.sort(); v }, open_step: { let mut v: Vec<String> = c.open_step.iter().cloned().collect(); v.sort(); v }, open_d: { let mut v: Vec<String> = c.open_d.iter().cloned().collect(); v.sort(); v },
+            dock: c.form == crundi_core::cru_forms::Form::Dock && !cru_kid::on(), why: c.why,
             ..Default::default()
         });
         c.full = cru_screen::full();
@@ -121,9 +125,9 @@ pub struct CruScreen {
     micv: Entity<MicView>,
     pub(crate) focus: FocusHandle,
     shown: bool,
-    scroll: ScrollHandle,
-    /// What the chat view last drew (its turns, the last one's length, what is live): a change scrolls to the end while following.
-    turns: usize,
+    /// The chat view's virtualised list (C11) and what each of its rows last showed (a change is measured again).
+    list: ListState,
+    row_sigs: Vec<u64>,
     /// How many turns it last drew, and the jump button's dot (a new one came while up the list).
     count: usize,
     jump_new: bool,
@@ -146,6 +150,14 @@ pub struct CruScreen {
 }
 
 impl CruScreen {
+    /// The chat's list: its end followed; the top reached asks for older ones (once at a time).
+    fn chat_list() -> ListState {
+        let l = ListState::new(0, ListAlignment::Top, T::LOG_OVERDRAW);
+        l.set_follow_mode(FollowMode::Tail);
+        l.set_scroll_handler(|e: &ListScrollEvent, _, _| if e.is_scrolled && e.visible_range.start == 0 { cru::older_on_top(); });
+        l
+    }
+
     /// Made at the area's init (no window yet): the overlay is registered before the Shell is made.
     pub fn new(cx: &mut Context<Self>) -> Self {
         let frame = cx.new(CruFrame::new);
@@ -160,7 +172,7 @@ impl CruScreen {
             this.rings = r;
             if this.copy.open { this.feed(cx); }
         });
-        CruScreen { input: None, pin_in: None, frame, fieldv, micv, focus: cx.focus_handle(), shown: false, scroll: ScrollHandle::new(), turns: 0, count: 0, jump_new: false,
+        CruScreen { input: None, pin_in: None, frame, fieldv, micv, focus: cx.focus_handle(), shown: false, list: Self::chat_list(), row_sigs: vec![], count: 0, jump_new: false,
             liquid: Default::default(), start: Instant::now(), prev: None, copy: Copy::default(), rings, level: 0., frame_due: false, win: None, kb: false, _subs: vec![sub] }
     }
 
@@ -172,6 +184,11 @@ impl CruScreen {
         // (The first is the usage watch, made with the view; the rest heard the old window.)
         self._subs.truncate(1);
         self.prev = None;
+        // What may move her (cruRefit): the window resized, the drawer opened, closed or resized, the rail folded.
+        // (Deferred: the refit updates this view.)
+        self._subs.push(cx.observe_window_bounds(window, |_, window, cx| if cru::with(|c| c.open) { window.defer(cx, crate::cru_dock::refit); }));
+        let nav = crundi_shell::stores(cx).nav;
+        self._subs.push(cx.observe_in(&nav, window, |_, _, window, cx| if cru::with(|c| c.open) { window.defer(cx, crate::cru_dock::refit); }));
         let input = cx.new(|cx| w::TextareaState::new(window, cx).auto_grow(1, 4).placeholder("Type to Cru"));
         self._subs.push(cx.subscribe_in(&input, window, |_, st, ev: &w::InputEvent, window, cx| match ev {
             w::InputEvent::PressEnter { shift: false, .. } => {
@@ -209,7 +226,7 @@ impl CruScreen {
         let c = &self.copy;
         let un = !c.unavailable.is_empty();
         let full = c.full && c.screen.is_some();
-        let chat = c.open && c.chat_view && !full && c.kid.is_none();
+        let chat = c.open && (c.chat_view || c.dock) && !full && c.kid.is_none();
         let inp = if !c.open || c.kid.is_some() { FieldIn::default() } else {
             FieldIn {
                 st: cru::tone(&c.phase, un).into(), phase: if un { "ended".into() } else { c.phase.clone() },
@@ -235,12 +252,13 @@ impl CruScreen {
             self.shown = open;
             if open {
                 self.prev = window.focused(cx).filter(|f| f != &self.focus);
-                self.turns = usize::MAX;
+                self.row_sigs.clear();
                 // The draft back in the box (draftGet), not on the kid screen.
                 if self.copy.kid.is_none() && let Some(i) = self.input.clone() && i.read(cx).value().is_empty() && let Some(t) = crundi_chat::composer::drafts::kept(cx, DRAFT) {
                     i.update(cx, |s, cx| s.set_value(t, window, cx));
                 }
-                if kb && self.copy.kid.is_none() { self.focus_box(window, cx); } else { window.focus(&self.focus, cx); }
+                // Docked she is a column beside the page: the keys stay where they are (focusIn).
+                if self.copy.dock {} else if kb && self.copy.kid.is_none() { self.focus_box(window, cx); } else { window.focus(&self.focus, cx); }
             } else if let Some(f) = self.prev.take() {
                 // Back to what had the keys (a chat's composer, as the web). Gone meanwhile, the shell's focus-lost
                 // rule gives them to the window's root.
@@ -263,6 +281,14 @@ impl CruScreen {
         }
     }
 
+    /// Her form changed (cru_dock::refit): the live session moves as it is (setForm); docked, her chat is loaded if it
+    /// was not, and it starts at its end.
+    pub(crate) fn form_changed(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        if crate::cru_dock::docked() && cru::with(|c| c.turns.is_empty()) { cru::load_chat(); }
+        self.row_sigs.clear();
+        cx.notify();
+    }
+
     /// The kid screen's next frame, at most T::ANIM_FPS: asked only by a kid screen that moves (cru_field::moving).
     pub(crate) fn next_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.frame_due { return; }
@@ -279,6 +305,12 @@ impl CruScreen {
 
     /// Keyboard mode's box takes the keys (the web focuses it as it opens).
     pub(crate) fn focus_box(&self, window: &mut Window, cx: &mut Context<Self>) { if let Some(i) = &self.input { i.update(cx, |s, cx| s.focus(window, cx)); } }
+
+    /// Docked, Esc gives the keys back to the workbench (cruFocusWorkbench, C20): to what had them before she took
+    /// them, else they leave her (the shell's root has them, and the window's own keys work).
+    fn focus_workbench(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.prev.clone() { Some(f) => window.focus(&f, cx), None => window.blur(cx) }
+    }
 
     /// The mic is held (Esc lets it go, cancelled).
     fn held(&self, cx: &App) -> bool { self.micv.read(cx).held() }
@@ -344,7 +376,10 @@ impl CruScreen {
     /// The header (.crv-head, 48; 12 16 0 16).
     fn head(&self, c: &Copy, word: &'static str, dot: Hsla, full: bool, chat: bool) -> Stateful<Div> {
         let news = c.unread && !chat;
-        div().id("cru-head").relative().flex().flex_none().items_center().gap(T::S_2).h(T::CRV_HEAD_H).pt(T::S_3).px(T::S_4)
+        // Docked, the 40 of the tab band is her header (.shl-cru-dock .crv-head).
+        let form = if c.dock { crundi_core::cru_forms::Form::Dock } else { crundi_core::cru_forms::Form::Float };
+        let (dock_ico, dock_tip, dock_ok) = crate::cru_dock::button(form, c.why);
+        div().id("cru-head").relative().flex().flex_none().items_center().gap(T::S_2).map(|d| if c.dock { d.h(T::SHL_TABS) } else { d.h(T::CRV_HEAD_H).pt(T::S_3) }).px(T::S_4)
             // The chat view's glow: the state's colour at 22% fading out from the header's top middle.
             .when(chat, |d| d.child(canvas(|_, _, _| {}, move |b, _, window, _| {
                 let c0 = point(b.center().x, b.origin.y);
@@ -365,6 +400,9 @@ impl CruScreen {
                 .tooltip(w::tooltip("Cru's voice is off: she answers in writing. Turn it on in the menu"))))
             .when(full, |d| d.child(w::small_button("cru-normal", "Normal view", None, w::Kind::Default).tooltip("Back to the normal view")
                 .on_click(|_, _, _| cru_screen::normal_view())))
+            // Dock or Float (dockButton): unavailable, with its reason, while there is no room.
+            .child(w::ico_button("cru-dockb", dock_ico, dock_tip).when(!dock_ok, |b| b.opacity(T::O_OFF))
+                .on_click(|_, window, cx| crate::cru_dock::toggle(window, cx)))
             .child(div().relative().flex_none().child(w::icon_button("cru-more", IconName::Ellipsis, "More")
                 .on_click(|_, _, _| cru::menu_toggle()))
                 .when(news, |d| d.child(div().absolute().top(T::S_1).right(T::S_1).p(T::S_05).rounded_full().bg(T::bg0()).child(div().size(T::DOT_DS).rounded_full().bg(T::cru_listen()))))
@@ -372,121 +410,172 @@ impl CruScreen {
             .child(w::icon_button("cru-x", IconName::X, "Close (Esc)").on_click(|_, _, _| cru::close()))
     }
 
-    /// The chat view's conversation (renderChat): a marker before each day, his on the right, hers across the column.
+    /// The chat view's conversation (renderChat, C11): a virtualised list like the chat log's, one row a turn (a day's
+    /// marker before its first), then a row for what is live (thinking, queued, being heard, Yes and No, a note).
+    /// Following the end it keeps it in view; up the list it keeps its place, a new turn lights the jump's dot, and the
+    /// top reached asks for older ones, put above with the place kept.
     fn chat(&mut self, phase: &str, interim: &str, more: bool, saying: &str, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
-        let host = cx.entity().entity_id();
-        let turns = self.copy.turns.clone();
-        // T17: the chat log's tail rule (crates/chat log/prose.rs): following the end (within 60 px of it), what
-        // comes keeps it in view; up the list, a new turn lights the jump's dot.
-        let sig = {
-            use std::hash::{Hash, Hasher};
-            let mut h = std::collections::hash_map::DefaultHasher::new();
-            turns.len().hash(&mut h);
-            if let Some(t) = turns.last() { t.text.len().hash(&mut h); t.show.len().hash(&mut h); t.media.len().hash(&mut h); }
-            (phase == "think", interim.len(), self.copy.pending_len, self.copy.queued.len(), self.copy.hearing.len()).hash(&mut h);
-            (h.finish() as usize).max(1).min(usize::MAX - 1)
-        };
-        let dist = (f32::from(self.scroll.max_offset().y) + f32::from(self.scroll.offset().y)).max(0.);
-        if sig != self.turns {
-            let first = self.turns == usize::MAX;
-            let more = turns.len() > self.count;
-            let mine = more && turns.last().is_some_and(|t| t.mine);
-            self.turns = sig;
-            self.count = turns.len();
-            if first || mine || dist <= 60. { self.scroll.scroll_to_bottom(); self.jump_new = false; } else if more { self.jump_new = true; }
-        }
+        // A picture that loaded takes its own height: its row is measured again (media.rs notifies this view).
+        let pics = crundi_chat::log::media::state(CRU_MEDIA, cx)["pics"].to_string();
+        self.sync_rows(phase, interim, more, saying, &pics);
+        let dist = self.chat_dist();
         if dist < 60. { self.jump_new = false; }
-        let mut list = div().flex().flex_col().gap(T::S_2).w_full();
-        if more {
-            list = list.child(div().flex().justify_center().child(w::small_button("cru-older", "Earlier messages", None, w::Kind::Ghost).on_click(|_, _, _| cru::older())));
-        }
-        let time = |t: String| div().mt(T::S_05).font_family(T::MONO).text_size(T::TX_SMALL).line_height(relative(1.4)).text_color(T::t3()).child(t);
-        let me = |id: (&'static str, usize), text: String, when: Option<String>, live: bool| {
-            div().id(id).max_w(relative(0.88)).px(T::S_3).py(T::S_2).rounded(T::R_CARD).bg(T::bg3()).text_color(T::t1()).text_size(T::TX).line_height(relative(1.5))
-                .when(live, |d| d.opacity(0.6))
-                .children(said(&text))
-                .when_some(when, |d, t| d.child(time(t)))
-        };
-        let now = (crundi_core::time::now_secs() * 1000.) as i64;
-        let tz = chrono::Local;
-        let mut last_day = String::new();
-        let mut any = false;
-        for (n, Turn { mine, text, show, at, media, lost, key, workings }) in turns.into_iter().enumerate() {
-            any = true;
-            let day = crundi_core::days::label(&tz, at as i64, now);
-            if day != last_day { last_day = day.clone(); if !day.is_empty() { list = list.child(div().id(("cru-day", n)).flex().justify_center().py(T::S_1).font_family(T::MONO).text_size(T::TX_SMALL).font_weight(T::W_500).text_color(T::t3()).child(day)); } }
-            let when = cru::when(at);
-            if mine {
-                list = list.child(div().flex().justify_end().w_full().child(me(("cru-me", n), text, Some(when), false)));
-                // His turn's workings, right under his words: live while it runs, else finished (C10).
-                match &self.copy.running {
-                    Some((k, steps)) if *k == key => { if let Some(wk) = workings_row(n, &key, steps, None, true, &self.copy) { list = list.child(wk); } }
-                    _ => if let Some(wk) = workings_row(n, &key, &workings, Some(at), false, &self.copy) { list = list.child(wk); },
-                }
-                // It never got an answer: said so in its place, and sent again from here (.crv-again).
-                if lost { list = list.child(div().flex().w_full().child(resend_row(("cru-again", n)))); }
-                continue;
-            }
-            let on = phase == "speak" && !text.is_empty() && text.trim() == saying.trim();
-            let t2 = text.clone();
-            let has_words = !text.is_empty() || !show.is_empty();
-            if has_words {
-                let say = (!t2.is_empty()).then(|| w::row_icon_button(("cru-say", n), IconName::Speech, if on { "Cru is saying this: tap to stop" } else { "Say it aloud" })
-                    .when(on, |b| b.text_color(T::cru_speak()))
-                    .on_click(move |_, _, _| if cru::with(|c| c.phase == "speak" && c.saying.trim() == t2.trim()) { cru::mic(); } else if cru::with(|c| c.phase == "listen" && c.interim.is_empty()) { cru::say(&t2, false); }));
-                // What she showed, folded under her words as a Details row (detailRow), opened by turn; alone, open.
-                let dk = format!("d{key}");
-                let d_open = text.is_empty() || self.copy.open_d.iter().any(|k| *k == dk);
-                let dk2 = dk.clone();
-                let d_row = (!show.is_empty() && !text.is_empty()).then(|| fold_head(("cru-dt-c", n), "Details", detail_count(&show), d_open, false).mt(T::S_05).ml(-T::S_1)
-                    .on_click(move |_, _, _| cru::toggle_detail(&dk2)));
-                list = list.child(div().id(("cru-reply", n)).w_full().text_size(px(15.)).line_height(relative(1.5)).text_color(T::t1())
-                    .when(!text.is_empty(), |d| d.child(text.clone()))
-                    .children(d_row)
-                    .when(!show.is_empty() && d_open, |d| d.child(div().id(("cru-d", n)).mt(px(6.)).text_size(T::TX).text_color(T::t1()).child(detail_md(("cru-d-md", n), show.clone()))))
-                    .child(div().flex().items_center().gap(T::S_2).min_h(T::H_PILL).mt(T::S_05).child(time(when.clone()).mt_0()).child(div().flex_1()).children(say)));
-            }
-            // What the reply showed, under its words (.crv-mm): Cru's cards drawn with the live screen's blocks; the
-            // rest with the chat's media drawing (crundi_chat's reply_media, its session's).
-            if !media.is_empty() { list = list.child(reply_media(n, &media, (!has_words).then_some(when), host, window, cx)); }
-        }
-        if phase == "think" {
-            any = true;
-            // Still dots, as the web's (.crv-typing): she is thinking.
-            let dot = || div().size(T::DOT_DS).rounded_full().bg(T::t3());
-            list = list.child(div().id("cru-typing").flex().gap(T::S_1).py(T::S_2).child(dot()).child(dot()).child(dot())
-                .child(w::find::label_mark("Cru is thinking")));
-        }
-        // What is queued for next, then the words being heard: faded, each with its × (dropLive).
-        let (queued, hearing, cancellable) = (self.copy.queued.clone(), self.copy.hearing.clone(), self.copy.cancellable);
-        let drop_x = |which: &'static str| w::row_icon_button(("cru-drop", which.len()), IconName::X, "Cancel this: it is not sent").on_click(move |_, _, _| cru::drop_live(which));
-        if !queued.is_empty() {
-            any = true;
-            list = list.child(div().id("cru-queued").flex().w_full().justify_end().items_center().gap(px(6.)).child(drop_x("queued"))
-                .child(me(("cru-queued-m", 0), queued, Some("Queued: Cru answers it next".into()), true)));
-        }
-        if !hearing.is_empty() {
-            any = true;
-            list = list.child(div().id("cru-hearing").flex().w_full().justify_end().items_center().gap(px(6.)).when(cancellable, |d| d.child(drop_x("hearing")))
-                .child(me(("cru-hearing-m", 0), hearing, None, true)));
-        }
-        // A question's Yes and No, and a note, as under the voice view's reply.
-        if self.copy.question && phase != "think" { list = list.child(yes_no(self.copy.keyboard)); }
-        if !self.copy.notice.is_empty() && !self.copy.resend { list = list.child(div().id("cru-chat-note").text_size(px(12.5)).text_color(T::t2()).child(self.copy.notice.clone())); }
-        if !any { list = list.child(div().id("cru-empty").w_full().py(T::S_4).text_center().text_size(px(12.5)).text_color(T::t3()).child("No messages yet.")); }
         // "Go to the newest message" (the chat log's own button and rule: beyond max(240, a third of the height)).
-        let view_h = f32::from(self.scroll.bounds().size.height);
+        let view_h = f32::from(self.list.viewport_bounds().size.height);
         let jump = crundi_chat::log::prose::shown(dist, view_h).then(|| div().absolute().bottom(T::S_3).left_0().right_0().flex().justify_center()
             .child(w::log_jump("cru-jump", self.jump_new).child(w::find::label_mark("Go to the newest message")).tooltip(w::tooltip("Go to the newest message"))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(cx.listener(|this, _, _, cx| { this.jump_new = false; this.scroll.scroll_to_bottom(); cx.notify(); }))));
+                .on_click(cx.listener(|this, _, _, cx| { this.jump_new = false; this.list.set_follow_mode(FollowMode::Tail); cx.notify(); }))));
         cru::with(|c| c.jump = serde_json::json!({ "shown": jump.is_some(), "new": self.jump_new, "dist": dist }));
+        let lst = list(self.list.clone(), cx.processor(|this, ix: usize, window, cx| this.chat_row(ix, window, cx))).size_full().pt(T::S_3).px(T::S_4).pb(T::S_2);
+        // Its scrollbar, as the web's chat has (the shared one, shown only when the conversation is longer than the view).
+        let (vh, max, off) = (self.list.viewport_bounds().size.height, self.list.max_offset_for_scrollbar().y.max(px(0.)), -self.list.scroll_px_offset_for_scrollbar().y);
+        let (l, me) = (self.list.clone(), cx.entity_id());
+        let bar = w::scrollbar("cru-chat-bar", true, vh.into(), (vh + max).into(), off.into(), px(0.), window, cx, move |to, _, cx| { l.set_offset_from_scrollbar(point(px(0.), px(-to))); cx.notify(me); })
+            .map(|bar| div().absolute().top_0().bottom_0().right(T::CRV_BAR_EDGE).w(T::CRV_BAR_W).child(bar));
         div().id("cru-chat-box").relative().flex().flex_col().flex_1().min_h_0().w_full()
-            .child(div().id("cru-chat").flex_1().min_h_0().w_full().overflow_y_scroll().track_scroll(&self.scroll).pt(T::S_3).px(T::S_4).pb(T::S_4)
-                // The jump comes and goes with the scroll.
-                .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
-                .child(list))
+            .child(div().id("cru-chat").relative().flex_1().min_h_0().w_full().child(lst).children(bar))
             .children(jump)
+    }
+
+    /// How far the list is from its end, in pixels.
+    fn chat_dist(&self) -> f32 {
+        let max = f32::from(self.list.max_offset_for_scrollbar().y);
+        let off = -f32::from(self.list.scroll_px_offset_for_scrollbar().y);
+        (max - off).max(0.)
+    }
+
+    /// The rows the list holds, told to it: a turn that changed is measured again, older ones put above keep the
+    /// place, a new one at the end is followed while following (or lights the dot), his own always.
+    fn sync_rows(&mut self, phase: &str, interim: &str, more: bool, saying: &str, pics: &str) {
+        use std::hash::{Hash, Hasher};
+        let hash = |f: &dyn Fn(&mut std::collections::hash_map::DefaultHasher)| { let mut h = std::collections::hash_map::DefaultHasher::new(); f(&mut h); h.finish() };
+        let now = (crundi_core::time::now_secs() * 1000.) as i64;
+        let tz = chrono::Local;
+        let c = &self.copy;
+        let mut last_day = String::new();
+        let mut sigs: Vec<u64> = Vec::with_capacity(c.turns.len() + 2);
+        sigs.push(hash(&|h| more.hash(h)));
+        for t in &c.turns {
+            let day = crundi_core::days::label(&tz, t.at as i64, now);
+            let marker = day != last_day;
+            last_day = day.clone();
+            let on = !t.mine && phase == "speak" && !t.text.is_empty() && t.text.trim() == saying.trim();
+            let dk = format!("d{}", t.key);
+            let running = c.running.as_ref().filter(|(k, _)| *k == t.key).map(|(_, s)| serde_json::Value::Array(s.clone()).to_string());
+            sigs.push(hash(&|h| {
+                (t.mine, &t.text, &t.show, t.at.to_bits(), t.lost, &t.key, marker.then_some(&day), on).hash(h);
+                serde_json::Value::Array(t.media.clone()).to_string().hash(h);
+                if t.media.iter().any(|m| m["kind"] != "card") { pics.hash(h); }
+                serde_json::Value::Array(t.workings.clone()).to_string().hash(h);
+                (c.open_w.contains(&t.key), c.open_step.iter().filter(|s| s.starts_with(&format!("{}:", t.key))).collect::<Vec<_>>(), c.open_d.contains(&dk), &running).hash(h);
+            }));
+        }
+        sigs.push(hash(&|h| (phase == "think", interim, &c.queued, &c.hearing, c.cancellable, c.question, c.keyboard, &c.notice, c.resend, c.turns.is_empty()).hash(h)));
+        let old = std::mem::take(&mut self.row_sigs);
+        if old == sigs { self.row_sigs = old; return; }
+        let first = old.is_empty();
+        // What stayed at each end; the middle is told again.
+        let pre = old.iter().zip(&sigs).take_while(|(a, b)| a == b).count();
+        let suf = old.iter().rev().zip(sigs.iter().rev()).take_while(|(a, b)| a == b).count().min(old.len().min(sigs.len()) - pre);
+        let (a, b) = (pre..old.len() - suf, sigs.len() - suf - pre);
+        // The same rows changed (words streaming, a picture loaded): measured again in place, the place kept.
+        if first { self.list.reset(sigs.len()); self.list.set_follow_mode(FollowMode::Tail); } else if a.len() == b { self.list.remeasure_items(a); } else { self.list.splice(a, b); }
+        // A new turn at the end: his own takes the list to it; hers lights the dot while he reads up the list.
+        let grew = c.turns.len() > self.count && !first && pre >= old.len().saturating_sub(1);
+        if grew && c.turns.last().is_some_and(|t| t.mine) { self.list.set_follow_mode(FollowMode::Tail); self.jump_new = false; }
+        else if grew && !self.list.is_following_tail() && self.chat_dist() > 60. { self.jump_new = true; }
+        self.count = c.turns.len();
+        self.row_sigs = sigs;
+    }
+
+    /// One row of the list: "Earlier messages" (0), a turn, or what is live (the last).
+    fn chat_row(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let n_turns = self.copy.turns.len();
+        if ix == 0 {
+            if !self.copy.more { return div().into_any_element(); }
+            return div().flex().justify_center().pb(T::S_2).child(w::small_button("cru-older", "Earlier messages", None, w::Kind::Ghost).on_click(|_, _, _| cru::older())).into_any_element();
+        }
+        if ix > n_turns { return self.chat_tail().into_any_element(); }
+        let n = ix - 1;
+        let host = cx.entity().entity_id();
+        let (phase, saying) = (self.copy.phase.clone(), self.copy.saying.clone());
+        let Turn { mine, text, show, at, media, lost, key, workings } = self.copy.turns[n].clone();
+        let now = (crundi_core::time::now_secs() * 1000.) as i64;
+        let tz = chrono::Local;
+        let day = crundi_core::days::label(&tz, at as i64, now);
+        let prev_day = n.checked_sub(1).map(|p| crundi_core::days::label(&tz, self.copy.turns[p].at as i64, now));
+        let mut row = div().flex().flex_col().gap(T::S_2).w_full().pb(T::S_2);
+        if prev_day.as_ref() != Some(&day) && !day.is_empty() {
+            row = row.child(div().id(("cru-day", n)).flex().justify_center().py(T::S_1).font_family(T::MONO).text_size(T::TX_SMALL).font_weight(T::W_500).text_color(T::t3()).child(day));
+        }
+        let when = cru::when(at);
+        if mine {
+            row = row.child(div().flex().justify_end().w_full().child(me_bubble(("cru-me", n), text, Some(when), false)));
+            // His turn's workings, right under his words: live while it runs, else finished (C10).
+            match &self.copy.running {
+                Some((k, steps)) if *k == key => { if let Some(wk) = workings_row(n, &key, steps, None, true, &self.copy) { row = row.child(wk); } }
+                _ => if let Some(wk) = workings_row(n, &key, &workings, Some(at), false, &self.copy) { row = row.child(wk); },
+            }
+            // It never got an answer: said so in its place, and sent again from here (.crv-again).
+            if lost { row = row.child(div().flex().w_full().child(resend_row(("cru-again", n)))); }
+            return row.into_any_element();
+        }
+        let on = phase == "speak" && !text.is_empty() && text.trim() == saying.trim();
+        let t2 = text.clone();
+        let has_words = !text.is_empty() || !show.is_empty();
+        if has_words {
+            let say = (!t2.is_empty()).then(|| w::row_icon_button(("cru-say", n), IconName::Speech, if on { "Cru is saying this: tap to stop" } else { "Say it aloud" })
+                .when(on, |b| b.text_color(T::cru_speak()))
+                .on_click(move |_, _, _| if cru::with(|c| c.phase == "speak" && c.saying.trim() == t2.trim()) { cru::mic(); } else if cru::with(|c| c.phase == "listen" && c.interim.is_empty()) { cru::say(&t2, false); }));
+            // What she showed, folded under her words as a Details row (detailRow), opened by turn; alone, open.
+            let dk = format!("d{key}");
+            let d_open = text.is_empty() || self.copy.open_d.iter().any(|k| *k == dk);
+            let dk2 = dk.clone();
+            let d_row = (!show.is_empty() && !text.is_empty()).then(|| fold_head(("cru-dt-c", n), "Details", detail_count(&show), d_open, false).mt(T::S_05).ml(-T::S_1)
+                .on_click(move |_, _, _| cru::toggle_detail(&dk2)));
+            row = row.child(div().id(("cru-reply", n)).w_full().text_size(px(15.)).line_height(relative(1.5)).text_color(T::t1())
+                .when(!text.is_empty(), |d| d.child(text.clone()))
+                .children(d_row)
+                .when(!show.is_empty() && d_open, |d| d.child(div().id(("cru-d", n)).mt(px(6.)).text_size(T::TX).text_color(T::t1()).child(detail_md(("cru-d-md", n), show.clone()))))
+                .child(div().flex().items_center().gap(T::S_2).min_h(T::H_PILL).mt(T::S_05).child(chat_time(when.clone()).mt_0()).child(div().flex_1()).children(say)));
+        }
+        // What the reply showed, under its words (.crv-mm): Cru's cards drawn with the live screen's blocks; the
+        // rest with the chat's media drawing (crundi_chat's reply_media, its session's).
+        if !media.is_empty() { row = row.child(reply_media(n, &media, (!has_words).then_some(when), host, window, cx)); }
+        row.into_any_element()
+    }
+
+    /// The list's last row: she thinks, what is queued, what is being heard, Yes and No, a note; none at all yet.
+    fn chat_tail(&self) -> Div {
+        let c = &self.copy;
+        let mut tail = div().flex().flex_col().gap(T::S_2).w_full();
+        let mut any = !c.turns.is_empty();
+        if c.phase == "think" {
+            any = true;
+            // Still dots, as the web's (.crv-typing): she is thinking.
+            let dot = || div().size(T::DOT_DS).rounded_full().bg(T::t3());
+            tail = tail.child(div().id("cru-typing").flex().gap(T::S_1).py(T::S_2).child(dot()).child(dot()).child(dot())
+                .child(w::find::label_mark("Cru is thinking")));
+        }
+        // What is queued for next, then the words being heard: faded, each with its × (dropLive).
+        let (queued, hearing, cancellable) = (c.queued.clone(), c.hearing.clone(), c.cancellable);
+        let drop_x = |which: &'static str| w::row_icon_button(("cru-drop", which.len()), IconName::X, "Cancel this: it is not sent").on_click(move |_, _, _| cru::drop_live(which));
+        if !queued.is_empty() {
+            any = true;
+            tail = tail.child(div().id("cru-queued").flex().w_full().justify_end().items_center().gap(px(6.)).child(drop_x("queued"))
+                .child(me_bubble(("cru-queued-m", 0), queued, Some("Queued: Cru answers it next".into()), true)));
+        }
+        if !hearing.is_empty() {
+            any = true;
+            tail = tail.child(div().id("cru-hearing").flex().w_full().justify_end().items_center().gap(px(6.)).when(cancellable, |d| d.child(drop_x("hearing")))
+                .child(me_bubble(("cru-hearing-m", 0), hearing, None, true)));
+        }
+        // A question's Yes and No, and a note, as under the voice view's reply.
+        if c.question && c.phase != "think" { tail = tail.child(yes_no(c.keyboard)); }
+        if !c.notice.is_empty() && !c.resend { tail = tail.child(div().id("cru-chat-note").text_size(px(12.5)).text_color(T::t2()).child(c.notice.clone())); }
+        if !any { tail = tail.child(div().id("cru-empty").w_full().py(T::S_4).text_center().text_size(px(12.5)).text_color(T::t3()).child("No messages yet.")); }
+        tail
     }
 
     /// Cru's latest words under its full view (.crv.full .crv-words): one short line, read, not said.
@@ -631,8 +720,10 @@ fn queued_line(c: &Copy) -> String {
 
 impl Render for CruScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // Above every dialog (F212): the web's z-order, the deferred layer over overlay.rs (1) and ask.rs (2).
+        // Floating, above every dialog (F212): the web's z-order, the deferred layer over overlay.rs (1) and ask.rs (2).
+        // Docked, she fills the shell's column (cru_dock.rs).
         let body = self.body(window, cx);
+        if self.copy.dock && self.copy.open { return body; }
         crate::top_layer(window, body)
     }
 }
@@ -650,7 +741,9 @@ impl CruScreen {
         let vp = window.viewport_size();
         let full = c.full && c.screen.is_some() && vp.width >= T::CRU_FULL_MIN_W;
         let (phase, keyboard) = (c.phase.clone(), c.keyboard);
-        let chat_view = c.chat_view && !full;
+        // Docked is always the chat (chatOn): no field, no words, no chat toggle, no "Chat view" in the menu.
+        let dock = c.dock;
+        let chat_view = (c.chat_view || dock) && !full;
         let un = !c.unavailable.is_empty();
         let tone = cru::tone(&phase, un);
         let word = head_word(&phase, un, keyboard);
@@ -665,6 +758,11 @@ impl CruScreen {
         let (pw, ph) = if full { (T::CRV_W_FULL.min(vp.width - T::CRV_ROOM_X), room_h) }
             else if has_scr { (T::CRV_W_SCR.min(vp.width - T::CRV_ROOM_X), T::CRV_H_SCR.min(room_h)) } else { (T::CRV_W, T::CRV_H.min(room_h)) };
         let (left, top) = (T::CRV_FLOAT_X, T::CRV_FLOAT_Y);
+        // Docked: the shell's column under the top bar, at the window's right edge.
+        let (pw, ph, left, top) = match crundi_shell::cru_column_width(cx).filter(|_| dock) {
+            Some(cw) => (cw, vp.height - T::SHL_TOP, vp.width - cw, T::SHL_TOP),
+            None => (pw, ph, left, top),
+        };
 
         let mut col = div().flex().flex_col().size_full().child(w::layer(self.head(&c, word, dot, full, chat_view)));
         if c.confirm {
@@ -677,7 +775,7 @@ impl CruScreen {
         let mut panel = panel;
         if chat_view {
             // The chat view: the live screen above the messages.
-            if let Some(p) = panel.take() { col = col.child(div().flex_none().w_full().max_h(vp.height * 0.42).px(T::S_4).pt(T::S_2).child(p)); }
+            if let Some(p) = panel.take() { col = col.child(div().flex_none().w_full().map(|d| if dock { d.h(T::CRV_DOCK_SCR_H) } else { d.max_h(vp.height * 0.42) }).px(T::S_4).pt(T::S_2).child(p)); }
             let chat = self.chat(&phase, &c.interim, c.more, &c.saying, window, cx);
             col = col.child(w::layer(chat));
             // A picture opened from a reply, the files being saved (the chat's own).
@@ -694,7 +792,8 @@ impl CruScreen {
         }
         // The hint (voice view, not keyboard mode): how to talk; while held, what letting go does.
         let hold = hold_words(c.hold);
-        let hint_shown = !keyboard && !chat_view && !full;
+        // Docked it stays above the bar (no mic to hold while unavailable or offline); in the chat view, while held.
+        let hint_shown = !keyboard && !full && (!chat_view || (dock && !matches!(tone, "problem" | "offline")) || !hold.is_empty());
         if hint_shown {
             let keys: Vec<AnyElement> = c.ptt.split('+').map(|k| w::kbd(k.to_string()).mx(T::S_05).into_any_element()).collect();
             let hint = div().id("cru-hint").flex().flex_none().flex_wrap().items_center().justify_center().pt(px(10.)).px(T::S_4).pb(T::S_2).text_size(T::TX_META).text_color(T::t3())
@@ -737,7 +836,8 @@ impl CruScreen {
                 let fh = i.read(cx).focus_handle(cx);
                 let mbox = w::message_box(i, 1.).appearance(false).bg(gpui::transparent_black()).border_0().rounded_none().p_0().on_paste(paste_files);
                 let (fx, fy) = (gpui_component::Size::Medium.input_px(), gpui_component::Size::Medium.input_py());
-                div().flex_1().min_w_0().mx(-fx).my(-fy).child(w::text_box(&fh, mbox, window, cx))
+                // (At the right also the 10 the kit's text keeps clear of its edge, so it wraps where the web's does.)
+                div().flex_1().min_w_0().ml(-fx).mr(-fx - T::TEXTAREA_WRAP_ROOM).my(-fy).child(w::text_box(&fh, mbox, window, cx))
             });
             div().id("cru-bar").flex().flex_none().w_full().items_center().gap(T::S_2).pt(T::S_2).px(T::S_3).pb(T::S_4)
                 .child(w::layer(div().flex().flex_none().items_center().gap(T::S_1).child(voice).child(att_btn)))
@@ -759,13 +859,13 @@ impl CruScreen {
             div().id("cru-bar").flex().flex_none().w_full().items_center().gap(T::S_2).pt(T::S_2).px(T::S_3).pb(T::S_4)
                 .child(w::layer(div().flex().flex_1().min_w_0().items_center().gap(T::S_1).child(att_btn).child(kb_btn)))
                 .child(self.micv.clone().cached(StyleRefinement::default().flex_none().size(T::CRV_MIC)))
-                .child(w::layer(div().flex().flex_1().min_w_0().items_center().justify_end().gap(T::S_1).when(!full, |d| d.child(chat_b)).child(sleep_b)))
+                .child(w::layer(div().flex().flex_1().min_w_0().items_center().justify_end().gap(T::S_1).when(!full && !dock, |d| d.child(chat_b)).child(sleep_b)))
                 .into_any_element()
         };
         col = col.child(bottom);
         // The menu over the screen, in her layer (the ask layer's would open under her).
         if c.menu {
-            let rows = menu_rows(&c.spend, chat_view, c.voice_off, c.unread, full);
+            let rows = menu_rows(&c.spend, chat_view, c.voice_off, c.unread, full || dock);
             col = col.child(div().absolute().top(T::CRV_HEAD_H + T::S_1).right(T::S_4)
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(w::menu_card("cru-menu", &rows, |id, _, _| match id {
@@ -778,10 +878,10 @@ impl CruScreen {
         }
         let n_bubbles = if chat_view { c.turns.len() } else { 0 };
         let ui = serde_json::json!({
-            "form": "float", "left": f32::from(left), "top": f32::from(top), "w": f32::from(pw), "h": f32::from(ph), "viewportW": f32::from(vp.width),
+            "form": if dock { "dock" } else { "float" }, "left": f32::from(left), "top": f32::from(top), "w": f32::from(pw), "h": f32::from(ph), "viewportW": f32::from(vp.width),
             "view": if chat_view { "chat" } else { "voice" }, "full": full, "folded": c.folded && chat_view, "mark": true, "name": "Cru", "word": word, "tone": tone,
             "more": true, "close": true, "admin": c.admin, "voiceOffMark": c.voice_off,
-            "menuItems": if !c.menu { serde_json::json!([]) } else { serde_json::json!(menu_rows(&c.spend, chat_view, c.voice_off, c.unread, full).iter().filter(|r| r.kind == w::RowKind::Item).map(|r| r.label.to_string()).collect::<Vec<_>>()) },
+            "menuItems": if !c.menu { serde_json::json!([]) } else { serde_json::json!(menu_rows(&c.spend, chat_view, c.voice_off, c.unread, full || dock).iter().filter(|r| r.kind == w::RowKind::Item).map(|r| r.label.to_string()).collect::<Vec<_>>()) },
             "spend": c.spend,
             "replyCards": c.turns.iter().map(|t| t.media.iter().filter(|m| m["kind"] == "card").count()).sum::<usize>(),
             "attNames": c.att.iter().map(|a| a.name.clone()).collect::<Vec<_>>(),
@@ -793,7 +893,7 @@ impl CruScreen {
             "queuedBubble": chat_view && !c.queued.is_empty(), "hearingBubble": chat_view && !c.hearing.is_empty(),
             "jump": if chat_view { cru::with(|c| c.jump.clone()) } else { serde_json::Value::Null },
             "typingBox": keyboard, "mic": !keyboard, "micBox": f32::from(T::CRV_MIC),
-            "bar": if keyboard { serde_json::json!(["voice", "attach", "type", if phase == "think" && c.can_cancel { "stop" } else { "send" }]) } else if full { serde_json::json!(["attach", "keyboard", "mic", "sleep"]) } else { serde_json::json!(["attach", "keyboard", "mic", "chat", "sleep"]) },
+            "bar": if keyboard { serde_json::json!(["voice", "attach", "type", if phase == "think" && c.can_cancel { "stop" } else { "send" }]) } else if full || dock { serde_json::json!(["attach", "keyboard", "mic", "sleep"]) } else { serde_json::json!(["attach", "keyboard", "mic", "chat", "sleep"]) },
             "animating": cru_field::running(), "fieldFrames": self.fieldv.read(cx).frames,
         });
         // Where the mic is (its centre), what the typing box holds, and the Workings rows in the conversation.
@@ -802,24 +902,32 @@ impl CruScreen {
             "typed": self.input.as_ref().map(|i| i.read(cx).value().to_string()).unwrap_or_default(),
             "workings": if chat_view { c.turns.iter().filter(|t| t.mine && (!t.workings.is_empty() || c.running.as_ref().is_some_and(|(k, s)| *k == t.key && s.iter().any(|x| x.is_object())))).count() } else { 0 },
             "workingsKeys": if chat_view { c.turns.iter().filter(|t| t.mine && !t.workings.is_empty()).map(|t| t.key.clone()).collect::<Vec<_>>() } else { vec![] },
+            "formWhy": c.why.key(), "dockTitle": crate::cru_dock::button(if dock { crundi_core::cru_forms::Form::Dock } else { crundi_core::cru_forms::Form::Float }, c.why).1,
+            "headH": f32::from(if dock { T::SHL_TABS } else { T::CRV_HEAD_H }),
             "workingsOpen": c.open_w.len(), "running": c.running.as_ref().map(|(_, s)| s.iter().filter(|x| x["running"] == serde_json::json!(true)).count()).unwrap_or(0),
         });
         let mut ui = ui;
         if let (Some(o), serde_json::Value::Object(m)) = (ui.as_object_mut(), more) { o.extend(m); }
         cru::with(|c| c.ui = ui);
         let still = cx.reduce_motion();
-        let root = div().id("cru-panel").occlude().absolute().top(top).left(left).w(pw).h(ph).rounded(T::R_SHEET).border_1().border_color(T::line_2()).shadow(T::shadow_cru());
+        // Floating: her own frame under the mark. Docked: the column's (its edge and bg1 are the shell's).
+        let root = if dock { div().id("cru-panel").relative().size_full() }
+            else { div().id("cru-panel").occlude().absolute().top(top).left(left).w(pw).h(ph).rounded(T::R_SHEET).border_1().border_color(T::line_2()).shadow(T::shadow_cru()).bg(T::bg0()) };
         let root = root
             .track_focus(&self.focus)
-            .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| if e.keystroke.key == "escape" {
-                // Held: Esc lets the mic go, cancelled; the menu closes first; else she closes.
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| if e.keystroke.key == "escape" {
+                // Held: Esc lets the mic go, cancelled; the menu closes first; else she closes, or docked the keys go
+                // back to the workbench (where they were before she took them; else they leave her).
+                // (Taken here, as the web's stopPropagation: the window's Esc anywhere would close her after.)
+                cx.stop_propagation();
                 if this.held(cx) { this.micv.update(cx, |m, cx| m.end(true, cx)); }
                 else if cru::with(|c| c.menu) { cru::with(|c| c.menu = false); cru::render(); }
+                else if this.copy.dock { this.focus_workbench(window, cx); }
                 else { cru::close(); }
             }))
             .on_mouse_down(MouseButton::Left, |_, _, cx| { cru::panel_pressed(); if cru::with(|c| c.menu) { cru::with(|c| c.menu = false); cru::render(); } cx.stop_propagation(); })
             .on_hover(|on, _, _| cru::panel_hover(*on))
-            .bg(T::bg0()).text_color(T::t1()).text_size(T::TX).overflow_hidden()
+            .text_color(T::t1()).text_size(T::TX).overflow_hidden()
             // Files dropped anywhere on Cru, and Crundi's own items (a card, a row, an idea) as references; the dashed
             // outline while over it.
             .drag_over::<ExternalPaths>(|s, _, _, _| s.border_2().border_dashed().border_color(T::accent()))
@@ -827,10 +935,21 @@ impl CruScreen {
             .drag_over::<w::RefDrag>(|s, _, _, _| s.border_2().border_dashed().border_color(T::accent()))
             .on_drop(|d: &w::RefDrag, _, cx| { cru::add_ref(&d.text); cx.stop_propagation(); })
             .child(col);
-        // Opened: the 180 ms fade and 4 px drop, once (none under reduced motion).
-        if still { return root.into_any_element(); }
+        // Opened: the 180 ms fade and 4 px drop, once (none under reduced motion, none docked).
+        if still || dock { return root.into_any_element(); }
         root.with_animation("cru-in", Animation::new(Duration::from_millis(180)), move |d, p| d.opacity(p).top(top - px(4. * (1. - p)))).into_any_element()
     }
+}
+
+/// A time under a message (mono 11, t3).
+fn chat_time(t: String) -> Div { div().mt(T::S_05).font_family(T::MONO).text_size(T::TX_SMALL).line_height(relative(1.4)).text_color(T::t3()).child(t) }
+
+/// His message (.crv-m.me): at the right, bg3, its files as chips; faded while it is live (queued, being heard).
+fn me_bubble(id: (&'static str, usize), text: String, when: Option<String>, live: bool) -> Stateful<Div> {
+    div().id(id).max_w(relative(0.88)).px(T::S_3).py(T::S_2).rounded(T::R_CARD).bg(T::bg3()).text_color(T::t1()).text_size(T::TX).line_height(relative(1.5))
+        .when(live, |d| d.opacity(0.6))
+        .children(said(&text))
+        .when_some(when, |d, t| d.child(chat_time(t)))
 }
 
 /// A message of mine (saidHtml): each attached file ("[The owner attached: "name" (kind)…") and dropped item ("[The
@@ -884,8 +1003,10 @@ const CRU_MEDIA: &str = "cru-voice";
 
 /// A reply's media (replyMediaHtml): its cards, a line for the rest, and the time when the reply had no words.
 fn reply_media(n: usize, media: &[Value], time: Option<String>, host: EntityId, window: &mut Window, cx: &mut App) -> Stateful<Div> {
-    // (.crv-mm: at the left, as wide as what it holds.)
-    let mut d = div().id(("cru-mm", n)).self_start().flex().flex_col().gap(T::S_2).max_w_full().min_w_0();
+    // (.crv-mm: at the left, each part as wide as what it holds. The column's width is given down, so a picture's box
+    // takes its height from the width it is drawn at, not from its own 640: it was laid out 360 high, the picture
+    // above an empty box.)
+    let mut d = div().id(("cru-mm", n)).w_full().flex().flex_col().items_start().gap(T::S_2).min_w_0();
     for c in media.iter().filter(|x| x["kind"] == "card") {
         let title = c.get("title").and_then(|t| t.as_str()).unwrap_or("").to_string();
         let blocks = c.get("blocks").and_then(|b| b.as_array()).cloned().unwrap_or_default();
@@ -896,7 +1017,7 @@ fn reply_media(n: usize, media: &[Value], time: Option<String>, host: EntityId, 
     }
     if media.iter().any(|x| x["kind"] != "card") {
         d = match crundi_chat::log::media::reply_media(CRU_MEDIA, &format!("cru-mm-{n}"), media, host, window, cx) {
-            Some(el) => d.child(div().max_w_full().min_w_0().child(el)),
+            Some(el) => d.child(div().w_full().min_w_0().child(el)),
             None => d.child(div().max_w_full().min_w_0().text_size(px(12.5)).text_color(T::t3()).child("This needs a newer page to show.")),
         };
     }

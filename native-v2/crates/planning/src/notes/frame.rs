@@ -13,7 +13,7 @@ use gpui::*;
 /// The tab's view, over its cached list, bar and page.
 pub(crate) fn tab_view(window: &mut Window, cx: &mut App) -> Entity<TabView> {
     let st = store(cx);
-    let place = super::place_view::place_view("", window, cx);
+    let place = super::place_view::place_view("", "", window, cx);
     let side = match st.read(cx).side.clone() { Some(s) => s, None => { let s = cx.new(|cx| SideView::new(st.clone(), window, cx)); st.update(cx, |x, _| x.side = Some(s.clone())); s } };
     let bar = match st.read(cx).bar.clone() { Some(b) => b, None => { let b = cx.new(|_| PageBar { store: st.clone() }); st.update(cx, |x, _| x.bar = Some(b.clone())); b } };
     let (project, open) = { let s = st.read(cx); (s.tab_project, s.tab.page_open) };

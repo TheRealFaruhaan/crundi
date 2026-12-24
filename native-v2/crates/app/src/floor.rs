@@ -145,7 +145,7 @@ fn main() {
             crundi_workbench::register_kind(cx, crundi_workbench::PaneKind {
                 prefix: "floor:",
                 chat: false,
-                make: std::rc::Rc::new(|key, _, _, cx| {
+                make: std::rc::Rc::new(|pid, _, _, cx| { let key = pid.key.as_str();
                     let v = cx.new(|_| Rows::new(false));
                     let title: SharedString = key.to_string().into();
                     crundi_workbench::PaneParts {

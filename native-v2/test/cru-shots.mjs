@@ -1,5 +1,5 @@
-// The native half of Cru's floating picture pairs (docs/build/redesign-8-3.md
-// 11.2, rows 1 to 7): the client signed in to the shots front (test/tools/
+// The native half of Cru's picture pairs (docs/build/redesign-8-3.md 11.2,
+// rows 1 to 10: floating, then docked): the client signed in to the shots front (test/tools/
 // shots-server.mjs), each state brought about in the scene of the web's half
 // (test/tools/shots-states-3.mjs), the field held at the web's FIELD levels
 // (the driver's cru-freeze, as the web's test page freezes its frame), a
@@ -11,7 +11,8 @@
 //     tools/pc-run.sh dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1000x24" node test/cru-shots.mjs http://127.0.0.1:4845 [name …]
 //   tools/pc-run.sh node test/tools/shots-server.mjs down 4844
 //
-// SMALL=1 takes those the web takes at 1024x700 too (<name>-1024-native.png).
+// SMALL=1 takes those the web takes at 1024x700 too (<name>-1024-native.png),
+// and row 10, the docked one beside the drawer at 1200x900 (-1200).
 // SCREENS_DIR puts the pictures elsewhere (a scratch folder to compare first).
 // Nothing reaches a microphone or a voice: what she hears is the driver's.
 import { spawn } from 'node:child_process';
@@ -71,14 +72,16 @@ async function picture(name) {
 // The web's FIELD (shots-states-3.mjs): level and turn.
 const FIELD = { quiet: [0, 0], voice: [0.55, 0], think: [0.12, 0.6], speak: [0.6, 0] };
 const freeze = (k) => act('cru-freeze', FIELD[k].join(','));
-const VOICE = { chatView: false }, CHAT = { chatView: true };
+const VOICE = { chatView: false }, CHAT = { chatView: true }, DOCKED = { chatView: true, crundi_cru_dock: '1' };
 /** Cru closed, her preferences as the web's store has them, the scene, then opened by the mark. */
-async function open(sc, prefs = VOICE) {
+async function open(sc, prefs = VOICE, drawerOn = false) {
   if (cru(await state()).open) { await act('cru'); await until('Cru closed', (s) => !cru(s).open, 5000); }
   // (Each of the web's is a page of its own: nothing of the state before stays, and the pointer is away.)
   await act('cru-reset');
   await mouse('move', 1300, 860);
   await act('cru-freeze', '');
+  await act('drawer', String(!!drawerOn));
+  if (drawerOn) await until('the drawer open', (s) => s.areas?.desktop?.drawer?.open, 8000);
   writeFileSync(join(configDir, 'cru.json'), JSON.stringify({ keyboard: false, voiceOff: false, chatView: false, ...prefs }));
   await scene(sc);
   await sleep(300);
@@ -135,6 +138,9 @@ const STATES = [
   // 7
   ['cru-chat', async () => { await open('cru-talk', CHAT); await act('cru-state', 'listen'); await until('two days of talk', (s) => U(s).bubbles >= 7, 8000); await sleep(1500); await freeze('quiet'); }, true],
   ['cru-lost', async () => { await open('cru-lost', CHAT); await ask('And the first one tomorrow?'); await until('lost, Resend', (s) => cru(s).lost && cru(s).phase !== 'think', 40000); await act('cru-state', 'listen'); await freeze('quiet'); }, true],
+  // 8, 9; 10 is the second of them at 1200 wide (she floats there)
+  ['cru-docked', async () => { await open('cru-talk', DOCKED); await act('cru-state', 'listen'); await until('docked, two days of talk', (s) => U(s).form === 'dock' && U(s).bubbles >= 7, 8000); await sleep(1500); await freeze('quiet'); }],
+  ['cru-docked-drawer', async () => { await open('cru-talk', DOCKED, true); await act('cru-state', 'listen'); await until('the talk', (s) => U(s).bubbles >= 7 || U(s).field !== undefined, 8000); await sleep(1500); await freeze('quiet'); }, ['-1024', '-1200'], () => act('drawer', 'false')],
 ];
 
 async function signIn() {
@@ -152,12 +158,13 @@ async function signIn() {
 
 await d.send({ cmd: 'resize', w: 1440, h: 900 });
 await signIn();
-const sizes = [[1440, 900, '']].concat(process.env.SMALL ? [[1024, 700, '-1024']] : []);
+const sizes = [[1440, 900, '']].concat(process.env.SMALL ? [[1024, 700, '-1024'], [1200, 900, '-1200']] : []);
 for (const [w, h, tag] of sizes) {
   await d.send({ cmd: 'resize', w, h });
   await sleep(800);
   for (const [name, how, small, undo] of STATES) {
-    if (tag && !small) continue;
+    // (true: the 1024 one too; a list: the sizes named.)
+    if (tag && !(small === true ? tag === '-1024' : Array.isArray(small) && small.includes(tag))) continue;
     if (only.length && !only.some((o) => (o.endsWith('*') ? name.startsWith(o.slice(0, -1)) : o === name))) continue;
     await how();
     await sleep(700);

@@ -277,7 +277,7 @@ pub fn init(cx: &mut App) {
     crate::register_kind(cx, PaneKind {
         prefix: "park:",
         chat: false,
-        make: Rc::new(|key, stores, window, cx| {
+        make: Rc::new(|pid, stores, window, cx| { let key = pid.key.as_str();
             let v = pane(key, stores, window, cx);
             let (v2, v3, projects) = (v.clone(), v.clone(), stores.projects.clone());
             PaneParts {

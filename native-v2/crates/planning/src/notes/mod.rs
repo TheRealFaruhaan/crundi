@@ -75,9 +75,9 @@ pub fn init(cx: &mut App) {
     crundi_workbench::register_kind(cx, crundi_workbench::PaneKind {
         prefix: "panel:notes",
         chat: false,
-        make: Rc::new(|key, _, window, cx| {
+        make: Rc::new(|pid, _, window, cx| { let key = pid.key.as_str();
             watch_workbench(cx);
-            let v = place_view::place_view(key, window, cx);
+            let v = place_view::place_view(key, &pid.project, window, cx);
             let (v2, v3) = (v.clone(), v.clone());
             let k = key.to_string();
             let st = store(cx);
@@ -97,7 +97,7 @@ pub fn init(cx: &mut App) {
             let open = rd(cx, |s| idx(s, key).is_some_and(|i| s.places[i].page.is_some()));
             crundi_workbench::HeadExtra { buttons: if open { vec![crundi_workbench::HeadButton::icon("notes-pages", IconName::Files, "Pages: open another page here")] } else { vec![] }, ..Default::default() }
         })
-        .on_action(|key, what, _, cx| if what == "notes-pages" { switch_to_picker(key, cx); })
+        .on_action(|pid, what, _, cx| if what == "notes-pages" { switch_to_picker(&pid.key, cx); })
         .size(|_, cx| Some(crundi_workbench::TextSize { now: rd(cx, |s| s.font), base: FONT_BASE, lo: FONT_LO, hi: FONT_HI })));
     // The editor's keys come before the text box's own.
     cx.intercept_keystrokes(|e, window, cx| {
@@ -182,16 +182,18 @@ fn on_notes(v: &Value, cx: &mut App) {
 }
 
 pub fn on_project(_: &Stores, alias: &str, cx: &mut App) {
-    let changed = with(cx, |s| { let c = s.project != alias; s.project = alias.to_string(); c });
-    if !changed { return; }
+    let old = rd(cx, |s| s.project.clone());
+    if old == alias { return; }
+    with(cx, |s| s.project = alias.to_string());
     // Save what waits (for the project it was typed in), then every place
-    // starts again for the new project.
-    let keys: Vec<String> = rd(cx, |s| s.places.iter().map(|p| p.key.clone()).collect());
+    // of the project left starts again for the new project; a pane of
+    // another project (in a window of its own) stays as it is.
+    let keys: Vec<String> = rd(cx, |s| s.places.iter().filter(|p| p.key.is_empty() || p.project.is_empty() || p.project == old).map(|p| p.key.clone()).collect());
     for k in &keys { flush(k, cx); }
     close_float(cx);
     close_tab(cx);
     for k in &keys { drop_ed(k, cx); }
-    with(cx, |s| for p in s.places.iter_mut() { let key = p.key.clone(); *p = place_new(&key, alias); });
+    with(cx, |s| for p in s.places.iter_mut().filter(|p| keys.contains(&p.key)) { let key = p.key.clone(); *p = place_new(&key, alias); });
     for k in keys.iter().filter(|k| !k.is_empty()) {
         if let Some((id, title)) = saved_pane(k, cx) {
             with(cx, |s| if let Some(i) = idx(s, k) { s.places[i].page = Some(id.clone()); s.places[i].title = title; });

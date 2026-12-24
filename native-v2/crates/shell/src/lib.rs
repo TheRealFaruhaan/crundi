@@ -53,9 +53,9 @@ pub use nav::Nav;
 pub use projects::{Project, ProjectPicked, Projects};
 pub use registry::{register, run_action, Area, TABS};
 pub use session::{Session, SessionEvent, Step};
-pub use slots::{register_login_restore, register_tab_badge, register_top_item};
+pub use slots::{cru_column_width, register_login_restore, register_tab_badge, register_top_item, set_cru_column, CruColumn};
 pub use usage::Usage;
-pub use views::{shell, Drawer, Shell};
+pub use views::{cru_room, shell, Drawer, Shell};
 
 /// A toast from code that has no window at hand (a server call's answer).
 pub fn toast(cx: &mut App, text: impl Into<SharedString>, kind: crundi_widgets::Toast) {
@@ -89,6 +89,15 @@ impl Global for StoresHandle {}
 /// opens it in the file viewer, as the web's openPathFromChat).
 pub struct OpenPath(pub String);
 impl Global for OpenPath {}
+/// The chat that path was clicked in: it opens in that chat's project, not
+/// the one open now (W-C).
+pub struct OpenPathChat(pub String);
+impl Global for OpenPathChat {}
+/// The project of a chat (the event stream's list), if it is there.
+pub fn project_of_chat(chat: &str, cx: &App) -> Option<String> {
+    stores(cx).projects.read(cx).terminals.iter().find(|t| t.get("id").and_then(|i| i.as_str()) == Some(chat))
+        .and_then(|t| t.get("project").and_then(|p| p.as_str()).map(String::from))
+}
 
 /// Layers an area draws over the whole window (the Files area's file
 /// windows), registered at init, before the window opens. Each is a cached

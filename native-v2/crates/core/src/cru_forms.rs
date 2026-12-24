@@ -29,9 +29,10 @@ pub const BROWSER_FROM: f64 = 1280.0;
 pub const KEY_STEP: f64 = 16.0;
 
 /// Cru's three forms (design system, Cru's three forms).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Form {
     Phone,
+    #[default]
     Float,
     Dock,
 }
@@ -48,9 +49,10 @@ impl Form {
 }
 
 /// Why she floats when she was asked to dock.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Why {
     /// As asked.
+    #[default]
     None,
     /// The workbench would keep under 420 with the drawer closed.
     Narrow,

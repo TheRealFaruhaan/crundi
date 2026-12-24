@@ -370,7 +370,7 @@ impl LogView {
             // browser's selection does.
             // A click (not a drag) on a link opens it.
             if unit == Unit::Char && e.click_count <= 1 && self.hit(e.position, true).is_some_and(|at| at == from) {
-                if let Some(l) = link_at(&self.store.read(cx).rows, from) { open_link(&l, cx); }
+                if let Some(l) = link_at(&self.store.read(cx).rows, from) { cx.set_global(crundi_shell::OpenPathChat(self.store.read(cx).id.clone())); open_link(&l, cx); }
             }
         }
         cx.notify();

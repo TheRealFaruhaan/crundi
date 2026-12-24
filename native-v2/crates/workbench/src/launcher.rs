@@ -45,7 +45,7 @@ use std::rc::Rc;
 /// there, on which PC (None: this server; else its `where`, "worker:<id>"),
 /// and which conversation (the chooser decides it after).
 #[derive(Clone, Debug, PartialEq)]
-pub struct Launch { pub key: String, pub kind: LaunchKind, pub place: Option<String>, pub session: LaunchSession }
+pub struct Launch { pub id: crate::PanelId, pub kind: LaunchKind, pub place: Option<String>, pub session: LaunchSession }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LaunchKind { Chat, Terminal, Shell }
@@ -224,6 +224,8 @@ fn ask_starts(cx: &mut App) {
 
 pub struct Launcher {
     key: String,
+    /// The project it launches in (its panel's; redesign-8-windows 6.1).
+    project: String,
     /// The pressed button while its launch is under way: 1 Chat, 3 Empty
     /// shell, 4 Terminal.
     busy: u8,
@@ -258,15 +260,16 @@ pub fn remember_mode(project: &str, mode: &str) {
 }
 
 impl Launcher {
-    pub fn new(key: &str, _window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(id: &crate::PanelId, _window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let (key, project) = (id.key.as_str(), id.project.clone());
         let me = cx.entity().downgrade();
         let launchers = cx.default_global::<Launchers>();
         launchers.0.retain(|_, w| w.upgrade().is_some());
         launchers.0.insert(key.to_string(), me);
-        let last = match last_mode(&crundi_shell::project(cx)).as_str() { "chat" | "chat-skip" => "chat", "normal" | "skip" => "normal", _ => "" }.to_string();
+        let last = match last_mode(&project).as_str() { "chat" | "chat-skip" => "chat", "normal" | "skip" => "normal", _ => "" }.to_string();
         ask_starts(cx);
         ask_places(false, cx);
-        Launcher { key: key.to_string(), busy: 0, last, place: String::new() }
+        Launcher { key: key.to_string(), project, busy: 0, last, place: String::new() }
     }
 
     /// Runs on's choice, while that PC is still offered.
@@ -283,12 +286,12 @@ impl Launcher {
 
     /// What a press on `kind` launches here.
     pub fn launch_of(&self, kind: LaunchKind, cx: &App) -> Launch {
-        Launch { key: self.key.clone(), kind, place: self.place_now(cx), session: LaunchSession::New }
+        Launch { id: crate::PanelId { project: self.project.clone(), key: self.key.clone() }, kind, place: self.place_now(cx), session: LaunchSession::New }
     }
 
     pub fn chat(&mut self, cx: &mut Context<Self>) {
         if self.busy != 0 { return; }
-        let project = crundi_shell::project(cx);
+        let project = self.project.clone();
         if project.is_empty() { return; }
         let me = cx.entity().downgrade();
         let go: Rc<dyn Fn(&'static str, String, &mut App)> = Rc::new(move |mode, id, cx| { let _ = me.update(cx, |l, cx| l.create(mode, &id, cx)); });
@@ -300,7 +303,7 @@ impl Launcher {
 
     /// POST /api/ui-sessions/create; the chat takes this pane's place.
     fn create(&mut self, mode: &str, resume_id: &str, cx: &mut Context<Self>) {
-        let project = crundi_shell::project(cx);
+        let project = self.project.clone();
         remember_mode(&project, "chat");
         self.busy = 1;
         cx.notify();
@@ -328,7 +331,7 @@ impl Launcher {
     pub fn terminal(&mut self, kind: LaunchKind, window: &mut Window, cx: &mut Context<Self>) {
         if self.busy != 0 { return; }
         let Some(f) = cx.try_global::<TermLauncher>().map(|t| t.0.clone()) else { log::info!("launcher: {kind:?}: no terminal area yet"); return };
-        if kind == LaunchKind::Terminal { remember_mode(&crundi_shell::project(cx), "normal"); }
+        if kind == LaunchKind::Terminal { remember_mode(&self.project, "normal"); }
         let l = self.launch_of(kind, cx);
         f(&l, window, cx);
     }

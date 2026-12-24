@@ -29,6 +29,7 @@ mod ctx;
 mod cru;
 mod cru_blocks;
 mod cru_bar;
+mod cru_dock;
 mod cru_field;
 mod cru_frame;
 mod cru_kid;
@@ -108,6 +109,11 @@ fn views(cx: &App) -> Option<Views> { cx.try_global::<ViewsHandle>().map(|v| v.0
 /// The pump's channel's sending half (`crundi_webview::wake` sends on it).
 static WAKE: std::sync::OnceLock<futures::channel::mpsc::UnboundedSender<()>> = std::sync::OnceLock::new();
 
+thread_local! {
+    /// The microphone a test took (mic-take): kept until it gives it back.
+    static TEST_MIC: std::cell::RefCell<Option<crundi_core::voiceio::mic::Hold>> = const { std::cell::RefCell::new(None) };
+}
+
 /// Register the area (before the window opens): its tabs, the shell's
 /// actions, the live events it hears, the driver's actions and state.
 pub fn init(cx: &mut App) {
@@ -153,6 +159,8 @@ pub fn init(cx: &mut App) {
     homepool::init();
     crundi_operations::homepool::set_node_host(cx, std::rc::Rc::new(homepool::Host));
     wake::init();
+    // The client's one microphone changed hands (Cru, a chat, a widget): the wake word looks again.
+    crundi_core::voiceio::mic::on_change(|| ctx::main_thread(wake::resume));
     // Settings › Voice assistant › On this device: "Hey Cru" on this PC (F129).
     crundi_operations::register_settings_part(cx, "voice-device", wake::settings_part);
     crundi_operations::register_settings_busy(cx, "voice-device", |_| wake::training());
@@ -173,8 +181,12 @@ pub fn init(cx: &mut App) {
     // The PC lock's screen under Cru's ("Hey Cru" works while locked).
     let lock_view = cx.new(pclock::PcLockScreen::new);
     crundi_shell::register_top_overlay(cx, lock_view.clone().into());
+    // Floating she is this layer; docked the shell's column draws the same screen (cru_dock.rs).
     let cru_view = cx.new(cru_ui::CruScreen::new);
-    crundi_shell::register_top_overlay(cx, cru_view.clone().into());
+    let cru_layer = { let v = cru_view.clone(); cx.new(|_| cru_dock::CruLayer(v)) };
+    crundi_shell::register_top_overlay(cx, cru_layer.clone().into());
+    cru_dock::set_layer(cx, cru_layer);
+    cru::load_dock_prefs();
     cx.set_global(CruView(cru_view, lock_view));
     // Cru's ring and the chat's flash (show_in_crundi), over everything.
     cru_spot::init(cx);
@@ -202,7 +214,8 @@ pub fn init(cx: &mut App) {
         })
         // The top bar's Cru mark: rested on (a moment), left; push to talk held and let go.
         // (A chat's voice holding the mic would keep a hover from opening Cru: v2's chats have none yet.)
-        .action("cru-hover", |_, _, _| cru::hover(false))
+        // Docked never opens by a hover (6.1): only where she would float.
+        .action("cru-hover", |_, window, cx| { cru::load_dock_prefs(); if cru_dock::form_now(window, cx).form != crundi_core::cru_forms::Form::Dock { cru::hover(cru_mic::elsewhere()) } })
         .action("cru-leave", |_, _, _| cru::leave())
         .action("cru-ptt", |_, _, _| cru::ptt_down())
         .action("cru-ptt-up", |_, _, _| cru::ptt_up())
@@ -450,6 +463,8 @@ pub fn pump(window: &mut Window, cx: &mut App) {
     if s.nav.read(cx).drawer_open != open { s.nav.update(cx, |n, cx| n.set_drawer(open, cx)); }
     let running = !open && drawer::with(|d| d.projects.get(&d.project.to_lowercase()).is_some_and(|p| !p.tabs.is_empty()));
     if s.nav.read(cx).drawer_running != running { s.nav.update(cx, |n, cx| n.set_drawer_running(running, cx)); }
+    // Cru's form of the moment (opened, closed, the lock): her column or her layer.
+    cru_dock::refit(window, cx);
     if let Some(v) = views(cx) {
         let dirty = ctx::take_dirty();
         v.drawer.update(cx, |d, cx| d.pump(dirty, window, cx));
@@ -696,6 +711,11 @@ fn test_ui(name: &str, args: &[String]) -> Option<Value> {
         "cru-sleep" => { cru::stop_listening(); ok() }
         "cru-details" => { cru::detail_toggle(); ok() }
         "cru-reset" => { cru::test_reset(); ok() }
+        // The header's Dock or Float, as a press on it (cru_dock::toggle); "hover" rests on the mark (docked never opens so).
+        // Cru's screen takes the keys (as a press on it).
+        "cru-focus" => { ctx::on_app(|window, cx| if let Some(v) = views(cx) { v.cru.update(cx, |s, cx| window.focus(&s.focus, cx)); }); ok() }
+        "cru-dock" => { ctx::on_app(|window, cx| cru_dock::toggle(window, cx)); ok() }
+        "cru-hover" => { ctx::on_app(|window, cx| { cru::load_dock_prefs(); if cru_dock::form_now(window, cx).form != crundi_core::cru_forms::Form::Dock { cru::hover(cru_mic::elsewhere()) } }); ok() }
         // The field held still at "level,spin" for a picture (as the web's test page), or let go ("").
         "cru-freeze" => { let v: Vec<f32> = a(0).split(',').filter_map(|x| x.trim().parse().ok()).collect(); crate::cru_field::freeze((v.len() == 2).then(|| (v[0], v[1]))); cru::render(); ok() }
         "cru-attach" => { cru::attach(); ok() }
@@ -707,6 +727,13 @@ fn test_ui(name: &str, args: &[String]) -> Option<Value> {
         // A paste of copied files into Cru's typing box; the conversation as the history gives it.
         "cru-paste" => { let took = cru_ui::test_paste(args.iter().map(std::path::PathBuf::from).collect()); Some(json!({ "ok": took })) }
         "cru-turns" => { cru::test_turns(&a(0)); ok() }
+        // The client's one microphone taken as a chat's recorder or a widget would ("chat", "widget"), or given back ("").
+        "mic-take" => {
+            use crundi_core::voiceio::mic::{take, Who};
+            let who = match a(0).as_str() { "chat" => Some(Who::Chat), "widget" => Some(Who::Widget), "cru" => Some(Who::Cru), _ => None };
+            TEST_MIC.with(|m| { let mut m = m.borrow_mut(); *m = None; *m = who.map(|w| take(w, |_| {})); });
+            ok()
+        }
         // The drawer's homepool panel: a network's check, the fallback, the key on, Save / Make, Remove.
         "hp-net" => { hpdrawer::toggle_net(&a(0)); ok() }
         "hp-fallback" => { hpdrawer::toggle_fallback(); ok() }
