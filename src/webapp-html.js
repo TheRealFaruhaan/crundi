@@ -2240,6 +2240,8 @@ ${TABS_CSS}
     function spendDay(iso) {
       return CrundiDS.dateText(String(iso || '').slice(0, 10) + 'T12:00', { clock: false, year: false }) || String(iso || '');
     }
+    // The most the server takes for a limit is what Settings saves for none.
+    function spendOf(used, limit) { return limit >= 100000 ? fmtUsd(used) + ', no limit' : fmtUsd(used) + ' of ' + fmtUsd(limit); }
     async function loadApiSpend() {
       const box = $('#uc-api');
       if (!box) return;
@@ -2256,7 +2258,7 @@ ${TABS_CSS}
         const climit = Number(d.monthlyLimitUsd) || 0, cused = Number(sp.claudeUsd) || 0;
         const dlimit = Number(d.deepgramLimitUsd) || 0, dused = Number(sp.deepgramUsd) || 0;
         const turns = Number(sp.turns) || 0;
-        $('#uc-api-amount').textContent = fmtUsd(cused) + ' of ' + fmtUsd(climit);
+        $('#uc-api-amount').textContent = spendOf(cused, climit);
         bar('#uc-api-fill', cused, climit);
         const meta = $('#uc-api-meta');
         meta.textContent = turns + (turns === 1 ? ' request' : ' requests') + (d.nextReset ? ' · restarts ' + day(d.nextReset) : '');
@@ -2265,7 +2267,7 @@ ${TABS_CSS}
         warn('#uc-api-warn', !!d.limitReached, 'Limit reached: voice stops until it restarts');
         const dg = $('#uc-dg');
         if (dg) {
-          $('#uc-dg-amount').textContent = fmtUsd(dused) + ' of ' + fmtUsd(dlimit);
+          $('#uc-dg-amount').textContent = spendOf(dused, dlimit);
           bar('#uc-dg-fill', dused, dlimit);
           $('#uc-dg-meta').textContent = 'Listening and speaking' + (d.deepgramNextReset ? ' · restarts ' + day(d.deepgramNextReset) : '');
           warn('#uc-dg-warn', !!d.deepgramLimitReached, 'Limit reached: the phone\\'s own voice and recogniser take over');
