@@ -213,9 +213,8 @@ pub(crate) fn tab_state(cx: &App) -> &'static str {
     })
 }
 
-/// The Panels tab (.wg-tab): the list on the left, the selected panel's bar
-/// and stage on the right; this screen's overlays (a chip's popover, the
-/// driver's inline card) over it.
+/// The Widgets tab (.wf-tab): the list on the left, the selected widget's
+/// bar and stage on the right.
 pub(crate) fn tab(window: &mut Window, cx: &mut App) -> AnyElement {
     let body: AnyElement = match tab_state(cx) {
         "loading" => w::loading("Loading widgets…").size_full().into_any_element(),
@@ -224,7 +223,7 @@ pub(crate) fn tab(window: &mut Window, cx: &mut App) -> AnyElement {
         "empty" => msg("No widgets yet", true, "Claude builds these when something is better seen than read: progress on a long task, a table from a database, a build board. Ask for one, or let it decide.").into_any_element(),
         _ => tab_list(window, cx),
     };
-    div().size_full().flex().flex_col().min_h_0().bg(T::bg()).child(body).children(overlay(window, cx)).into_any_element()
+    div().size_full().flex().flex_col().min_h_0().bg(T::bg()).child(body).into_any_element()
 }
 
 pub(crate) fn tab_list(window: &mut Window, cx: &mut App) -> AnyElement {

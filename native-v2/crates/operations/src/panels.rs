@@ -47,7 +47,7 @@ use chip::*;
 use frame::*;
 use tab::*;
 use view::*;
-pub use chip::{chips, overlay};
+pub use chip::chips;
 pub use frame::{dock, inline_card};
 pub use tab::{view, Screen};
 
@@ -187,10 +187,10 @@ pub(crate) struct St {
     checks_seq: u64,
     /// A chooser pane's panel: its key -> (the panel, when picked).
     picked: HashMap<String, (String, Instant)>,
-    chip_values: HashMap<String, String>,
-    /// A chip's tone (the web's chipTones): ok, warn, bad, info, default, muted or "".
-    chip_tones: HashMap<String, String>,
+    /// The chip whose widget the popover shows ("" none).
     pop: String,
+    /// The popover shows the list of the top bar's widgets.
+    pop_list: bool,
     views: HashMap<String, PageCopy>,
     cells_sig: String,
     opened: String,
@@ -220,7 +220,7 @@ fn with<R>(cx: &mut App, f: impl FnOnce(&mut St) -> R) -> R { state(cx).update(c
 /// Read the state.
 fn rd<R>(cx: &App, f: impl FnOnce(&St) -> R) -> R { f(cx.global::<StH>().0.read(cx)) }
 
-fn bump(cx: &mut App) { state(cx).update(cx, |_, cx| cx.notify()); }
+fn bump(cx: &mut App) { state(cx).update(cx, |_, cx| cx.notify()); chip::sync_sig(cx); }
 
 fn by_id(st: &St, id: &str) -> Option<Value> { st.widgets.iter().find(|w| s(w, "id") == id).cloned() }
 
@@ -435,7 +435,9 @@ pub fn init(cx: &mut App) {
     prefs::init(cx);
     // Settings › Desktop App: how long and how many widget pages, the warm browser.
     crate::compat::register_settings_part(cx, "device-widgets", prefs::part);
-    crundi_shell::register_top_item(cx, "chips", &st, chips);
+    chip::init(cx);
+    let sig = chip::sig(cx);
+    crundi_shell::register_top_item(cx, "chips", &sig, chips);
     crundi_workbench::register_kind(cx, crundi_workbench::PaneKind {
         prefix: "panel:widget",
         chat: false,
@@ -507,15 +509,14 @@ pub fn on_project(alias: &str, cx: &mut App) {
         st.project = alias.to_string();
         // Global panels belong to every project: they stay while the list loads.
         st.widgets.retain(|w| flag(w, "global"));
-        st.chip_values.clear();
-        st.chip_tones.clear();
         st.pop.clear();
+        st.pop_list = false;
         st.selected.clear();
         st.pane.clear();
         st.cells_sig = String::from("\u{0}");
         true
     });
-    if changed { with(cx, |st| st.live.clear()); sync_live(cx); bump(cx); refresh(cx); }
+    if changed { chip::clear_values(cx); with(cx, |st| st.live.clear()); sync_live(cx); bump(cx); refresh(cx); }
 }
 
 pub fn on_signed_in(cx: &mut App) {
@@ -529,6 +530,7 @@ pub fn on_signed_out(cx: &mut App) {
     let keys: Vec<String> = with(cx, |st| st.views.keys().cloned().collect());
     for k in &keys { release(k, cx); }
     with(cx, |st| { let ticking = st.ticking; *st = St { ticking, ..Default::default() }; });
+    chip::clear_values(cx);
     bump(cx);
 }
 
@@ -559,6 +561,19 @@ pub fn test_ui(name: &str, args: &[String], window: &mut Window, cx: &mut App) -
         "panels-open-tab" => { open_tab(&a(0), cx); ok }
         "panels-chip" => { open_pop(&a(0), cx); ok }
         "panels-pop-close" => { close_pop(cx); ok }
+        "panels-pop-list" => { open_list(cx); ok }
+        // A frame's "…" row: the widget, its place ("tab", "cell", "pop", "dock:<chat>", "inline:<chat>"), the row.
+        "panels-more" => {
+            let at = match a(1).split_once(':') { Some(("dock", c)) => At::Dock(c.into()), Some(("inline", c)) => At::Inline(c.into()), _ => match a(1).as_str() { "tab" => At::Tab, "pop" => At::Pop, _ => At::Cell } };
+            pick_more(&a(0), &at, &a(2), window, cx);
+            ok
+        }
+        "panels-more-rows" => {
+            let Some(wv) = rd(cx, |st| by_id(st, &a(0))) else { return Some(json!({ "ok": false })) };
+            let p = rd(cx, |st| st.project.clone());
+            let rows = more_rows(&wv, &a(1), prefs::muted(&p, &a(0), cx));
+            json!({ "ok": true, "rows": rows.iter().map(|r| json!({ "id": r.id, "label": r.label.to_string(), "switch": r.switch, "kids": r.kids.iter().map(|k| json!({ "id": k.id, "label": k.label.to_string(), "on": k.on })).collect::<Vec<_>>() })).collect::<Vec<_>>() })
+        }
         "panels-collapse" => { collapse(&a(0), a(1) == "true", cx); ok }
         "panels-slot-menu" => { slot_menu(&a(0), point(crundi_theme::T::DIALOG_W, crundi_theme::T::SP_48 * 4.), cx); ok }
         // The driver's look at an inline card (project, id, chat; no id: hide).
@@ -578,6 +593,7 @@ pub fn test_ui(name: &str, args: &[String], window: &mut Window, cx: &mut App) -
 /// The driver's view of this screen (the Slint client's names).
 pub fn props(_window: &mut Window, cx: &mut App) -> Value {
     let live = live_chats(&rd(cx, |st| st.project.clone()), cx);
+    let (chip_values, chip_tones) = chip::values(cx);
     rd(cx, |st| {
         let views: serde_json::Map<String, Value> = st.views.iter().map(|(k, v)| {
             let (lv, pt) = panel_live(v.panel, cx);
@@ -595,7 +611,7 @@ pub fn props(_window: &mut Window, cx: &mut App) -> Value {
             "versions": st.versions.iter().map(|v| s(v, "version")).collect::<Vec<_>>(), "versionsState": st.versions_state,
             "shots": st.shots.iter().map(|x| json!({ "caption": x.0, "ready": x.1.is_some() })).collect::<Vec<_>>(), "checksState": st.checks_state,
             "picked": st.picked.iter().map(|(k, v)| (k.clone(), Value::from(v.0.clone()))).collect::<serde_json::Map<_, _>>(),
-            "chipValues": st.chip_values, "chipTones": st.chip_tones, "pop": st.pop,
+            "chipValues": chip_values, "chipTones": chip_tones, "pop": st.pop, "popList": st.pop_list,
             "views": views, "opened": st.opened, "lastCall": st.last_call, "prefs": prefs::props(cx),
             "live": st.views.values().filter(|v| v.panel.is_some()).count(),
         })

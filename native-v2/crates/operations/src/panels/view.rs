@@ -444,10 +444,12 @@ pub(crate) fn on_screen(key: &str, cx: &mut App) -> Option<bool> {
     // Only the copy its place draws now: the widget's key in this project
     // (a copy left under its other scope, global or not, is not on screen).
     let project = rd(cx, |st| st.project.clone());
-    if matches!(frame.as_str(), "tab" | "pop" | "cell") && key != key_of(&frame, &project, &id, cx) { return Some(false); }
+    if matches!(frame.as_str(), "tab" | "pop" | "cell" | "chip") && key != key_of(&frame, &project, &id, cx) { return Some(false); }
     Some(match frame.as_str() {
         "tab" => tab == "panels" && with(cx, |st| st.selected == id && st.pane.is_empty()),
         "pop" => with(cx, |st| st.pop == id),
+        // A chip's face: while its chip is in the bar, not folded.
+        "chip" => !crundi_shell::top_fold(cx).chips && super::chip::chip_list(cx).iter().any(|w| s(w, "id") == id),
         "cell" => tab == "workbench" && crundi_workbench::workbench(cx).is_some_and(|wb| {
             let keys = wb.update(cx, |w, _| w.keys());
             keys.iter().any(|k| k.starts_with("panel:widget:") && picked_of(k, cx) == id)
