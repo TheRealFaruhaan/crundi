@@ -204,7 +204,8 @@ impl Render for Card {
         }).absolute().inset_0();
         let dot = || div().flex_none().size(DOT).rounded_full().bg(if paused { T::t3() } else { T::warn() });
         let go = |name: &'static str| move |_: &ClickEvent, window: &mut Window, cx: &mut App| window.defer(cx, move |window, cx| { press(name, window, cx); });
-        let place = div().relative().w_full().max_w(notices::max_w(cx)).mx_auto().flex().justify_center().child(seen);
+        // (Its figures all as wide: "12 min" does not move the words beside it.)
+        let place = div().font_features(FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)]))).relative().w_full().max_w(notices::max_w(cx)).mx_auto().flex().justify_center().child(seen);
 
         if self.folded {
             return place.child(div().id("kid-pill").track_focus(&self.pill_keys).tab_index(0).role(Role::Button).aria_label("Show the kid mode card").aria_expanded(false)
@@ -222,7 +223,8 @@ impl Render for Card {
         let words = |text: SharedString| div().min_w_0().text_size(T::TX_DESC).line_height(relative(T::LH)).child(text);
         let name = div().min_w_0().text_size(T::TX).line_height(relative(T::LH)).font_weight(T::W_500).text_color(T::t1()).child("Kid mode is on");
         let line = words(line(&self.k, now).into()).text_color(T::t2());
-        let fold = w::row_icon_button("kid-card-fold", IconName::ChevronUp, "Fold").track_focus(&self.fold_keys).on_click(go("fold"));
+        // (`.ds-ib[aria-expanded="true"]`: it is open, so it is lit.)
+        let fold = w::row_icon_button("kid-card-fold", IconName::ChevronUp, "Fold").bg(T::bg3()).text_color(T::t1()).track_focus(&self.fold_keys).on_click(go("fold"));
         let acts = div().flex().flex_wrap().gap(T::S_2)
             .child(button("pause", if paused { "Resume" } else { "Pause" }, w::Kind::Default))
             .child(button("time", "Add 15 min", w::Kind::Default))

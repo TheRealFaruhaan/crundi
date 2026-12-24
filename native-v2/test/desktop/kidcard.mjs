@@ -18,6 +18,7 @@ import net from 'node:net';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
 const MIN = 60_000;
@@ -273,6 +274,8 @@ const SHOTS = {
   'kid-card-pill': { kid: {}, fold: true },
   'backup-due': { backup: true },
   both: { kid: {}, backup: true },
+  // (The client's alone: a web page has no version of its own to update.)
+  'new-version': { kid: {}, backup: true, update: true },
 };
 const SIZES = [['', 1440, 900], ['-1024', 1024, 700], ['-narrow', 760, 700]];
 
@@ -298,14 +301,15 @@ async function shots(server, out, web) {
   // ─── The web's ───
   if (web) {
     mkdirSync(web, { recursive: true });
-    const { chromium } = await import('playwright');
+    // (Playwright of the machine's own, NODE_PATH: the repository has none.)
+    const { chromium } = createRequire(import.meta.url)('playwright');
     const b = await chromium.launch(), p = await b.newPage({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
     await p.addInitScript(`localStorage.setItem('crundi_token', ${JSON.stringify(seed.token)}); localStorage.setItem('crundi_last_project', 'harbour'); localStorage.setItem('crundi_rail_names', '0');`);
     await p.goto(F.url);
     await p.waitForSelector('#shl-notices', { state: 'attached' });
     await sleep(3000);
     await p.click('.shl-tabs [data-tab="kanban"], [data-tab="kanban"]');
-    for (const [name, x, [, w, h]] of files) {
+    for (const [name, x, [, w, h]] of files.filter(([, x]) => !x.update)) {
       await p.setViewportSize({ width: w, height: h });
       await scene(x);
       const on = await p.$('.kid-pill:not([hidden])');
@@ -341,6 +345,7 @@ async function shots(server, out, web) {
     await d.send({ cmd: 'resize', w, h });
     await scene(x);
     if (x.kid) await ui('kid-card:kid-card', x.fold ? 'fold' : 'show');
+    await ui('notice-update', JSON.stringify(x.update ? { available: true, version: '9.0.0', channel: 'production' } : {}));
     await ui('toasts-clear');
     await d.send({ cmd: 'mouse', kind: 'move', x: 3, y: h - 3 });
     await sleep(900);
