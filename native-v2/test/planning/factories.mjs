@@ -42,7 +42,18 @@ export async function run(T_, t) {
   await fx('use-template', 'tpl_pair');
   await T.until('the template is copied and opens', (p) => F(p)?.sub === 'editor' && E(p)?.state === 'ok' && E(p).nodes.length >= 5, 30000);
   await fx('e-back');
-  const two = await T.until('…and it is in the library', (p) => F(p).sub === '' && F(p).library.factories.length === 1);
+  await T.until('…and it is in the library', (p) => F(p).sub === '' && F(p).library.factories.length === 1);
+  // A second one, made new: Export's and Duplicate's refusals at the end use it.
+  await fx('new');
+  await T.until('New factory asks for a name', (p) => DLG(p)?.fields?.[0]?.value === 'New factory');
+  await answer(true, 'Two step');
+  await T.until('the skeleton opens', (p) => E(p)?.state === 'ok' && E(p).name === 'Two step' && E(p).nodes.length === 3);
+  await fx('e-add', 'employee:');
+  await T.until('adding someone new opens the Team', (p) => E(p).nodes.length === 4 && E(p).tab === 'team');
+  await fx('e-add-person', 'fullstack');
+  await T.until('the new person is on the step', (p) => E(p).nodes.some((n) => n.kind === 'employee' && n.title === 'Developer'));
+  await fx('e-back');
+  const two = await T.until('Back saves it: both are in the library', (p) => F(p).sub === '' && F(p).library.factories.length === 2);
   await sleep(300); await T.snap('planning', 'factories-library');
 
   // Runs: none yet.
@@ -52,7 +63,7 @@ export async function run(T_, t) {
   // ── Start a factory: the change request ──
   writeFileSync(`${projDir}/not-committed.txt`, 'x');
   try { execSync('git init -q -b main && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init', { cwd: projDir }); } catch { /* already a repo */ }
-  const pair = F(two).library.factories[0];
+  const pair = F(two).library.factories.find((f) => f.name !== 'Two step');
   await fx('view', 'library');
   await fx('start-one', pair.id);
   const st = await T.until('the start form: project, factory, the change request, the precheck', (p) => D(p)?.start?.open && !D(p).start.loading && D(p).start.sections.length >= 3
@@ -76,28 +87,28 @@ export async function run(T_, t) {
   // "/health" in the text reads as a skill the project does not have: said, with Start anyway.
   await T.until('a missing skill is named, with Start anyway', (p) => D(p).start.info.some((x) => /names skill the project does not have: \/health/.test(x.text)) && D(p).start.info.some((x) => x.kind === 'anyway'), 20000);
   await fx('st-go', 'anyway');
-  const started = await T.until('the run starts and its live graph opens', (p) => !D(p).start.open && F(p).sub === 'viewer' && V(p)?.state === 'ok' && V(p).nodes.length >= 5, 40000);
+  const started = await T.until('the run starts and its live graph opens', (p) => !D(p).start.open && F(p).sub === 'viewer' && V(p)?.came && V(p).nodes?.length >= 5, 40000);
   if (!started) { const p = await T.props(); console.log('start form:', JSON.stringify(D(p)?.start), 'sub:', F(p)?.sub, 'viewer:', JSON.stringify(V(p))?.slice(0, 400), 'toast:', JSON.stringify(p.toast)); t.check('(the run could not start: is the server started with tools/stub-server.sh?)', false); return; }
   // The graph, a step's pane, the timeline, the replay slider and the transcripts: factory-run.mjs and factory-panel.mjs.
-  const rid = V(started).runId;
+  const rid = V(started).id;
 
   // The list while the run goes on: the project's form says so and opens it.
-  await fx('v-back');
+  await fx('sub-back');
   const on = await T.until('one at a time: the form names the run that is going, with Open it', (p) => F(p).sub === '' && D(p).column.goEnabled === false && D(p).column.info.some((x) => /already running here/.test(x.text)) && D(p).column.info.some((x) => x.kind === 'open' && x.id === rid), 20000);
   t.check('…and Recent runs has it, by its own line', F(on)?.runs.items.length === 1 && F(on).runs.items[0].line.length > 0 && /^Today \d\d:\d\d/.test(F(on).runs.items[0].meta), F(on)?.runs);
   await sleep(300); await T.snap('planning', 'factories-list-live');
   await T.settle(500, 6000);
   await heldStill(t, 'the list, while a run goes on');
   await fx('st-open-active', rid);
-  await T.until('Open it shows the run', (p) => F(p).sub === 'viewer' && V(p)?.runId === rid);
+  await T.until('Open it shows the run', (p) => F(p).sub === 'viewer' && V(p)?.id === rid);
 
   // Stop it: asked first (the project's Factory panel is factory-panel.mjs').
-  await fx('v-stop');
-  await T.until('Stop asks first', (p) => /Stop this factory/.test(DLG(p)?.message || ''));
+  await T.ui('planning:factories-run', 'stop');
+  await T.until('Stop asks first', (p) => /Stop this factory/.test(`${DLG(p)?.title || ''} ${DLG(p)?.message || ''}`));
   await answer(true);
 
   // A trigger, from the tab: when a card enters To do.
-  await fx('v-back');
+  await fx('sub-back');
   await T.until('the library', (p) => F(p).sub === '');
   await fx('trigger', '');
   const tr = await T.until('New trigger: kanban, To do, the card\'s title as the CR\'s', (p) => D(p).trigger.open && !D(p).trigger.loading && D(p).trigger.title === 'New trigger' && D(p).trigger.crTitle === '{{card.title}}'
@@ -229,7 +240,7 @@ async function theTriggers(t, pair) {
   await T.until('exported', (p) => existsSync(out) && /Saved /.test(JSON.stringify(p.toast || '')), 15000);
   t.check('what was typed last is in the file', existsSync(out) && readFileSync(out, 'utf8').includes('Words not saved yet'));
   // Import brings it in as another one, whose trigger loses it when it is deleted.
-  await fx('v-back'); await fx('e-back');
+  await fx('e-back');
   await T.until('the list again', (p) => F(p).sub === '');
   const had = F(await T.props()).library.factories.map((f) => f.id);
   await T.ui('pick-next', out);

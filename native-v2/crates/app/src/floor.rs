@@ -174,6 +174,9 @@ fn main() {
                 "list" => cx.new(|_| Rows::new(false)).into(),
                 "uniform" => cx.new(|_| Rows::new(true)).into(),
                 _ => {
+                    // A project open (with none the Workbench draws its empty
+                    // "Select a project", N2): the floor's own, never a server's.
+                    s.projects.update(cx, |p, _| p.open = "floor".into());
                     let wb = cx.new(|cx| crundi_workbench::Workbench::new(s.clone(), cx));
                     let keys: Vec<String> = match m.as_str() {
                         "workbench" => (1..=5).map(|i| format!("floor:{i}")).collect(),
