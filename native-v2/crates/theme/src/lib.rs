@@ -681,6 +681,8 @@ impl T {
     pub const TITLE_CAP: Pixels = px(160.);
     pub const COMPOSER_STACK: Pixels = px(520.);
     pub const COMPOSER_MAX: Pixels = px(180.);
+    /// The composer's field at its least (`.cc-input`, min-height 36: one line of 13/1.5 and room).
+    pub const COMPOSER_TEXT_MIN: Pixels = px(36.);
     pub const DRAWER_W: Pixels = px(560.);
     pub const DRAWER_MIN: Pixels = px(320.);
     pub const DRAWER_RESERVE: Pixels = px(420.);
@@ -861,10 +863,10 @@ impl T {
     pub const WS_BRD_DOT_GAP: Pixels = px(1.);
     // ── end workspace ──
     // ── planning ──
-    /// secrets (2.12): the dialog's pick list stops here and scrolls.
+    /// secrets (9.5): the popover's pick list stops here and scrolls.
     pub const SEC_PICK_MAX_H: Pixels = px(240.);
-    /// secrets (2.12): a ticked secret's PIN or passphrase field.
-    pub const SEC_LOCK_FIELD_W: Pixels = px(150.);
+    /// secrets (9.5): the popover's width (`.cc-sec-pop`, min(340px, 100vw - 16px)).
+    pub const SEC_POP_W: Pixels = px(340.);
     /// secrets (2.12b): a request card's command box stops here and scrolls.
     pub const SREQ_CMD_MAX_H: Pixels = px(140.);
     /// media (2.7, 2.24): the faded look (attach while uploading; the Slint o-soft).

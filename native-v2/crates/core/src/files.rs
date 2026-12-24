@@ -256,15 +256,21 @@ pub const WIN_ZONE: f32 = 36.0;
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Rect { pub x: f32, pub y: f32, pub w: f32, pub h: f32 }
 
-/// A new window's place (feBuildWindow): min(900, 80%) by min(72%, 820),
-/// each next one 28 down and right, six then round again.
+/// A new window's place: 900 or 80% wide, 820 or 72% high, each next one 28 down and right, six then round again, and
+/// never past the screen.
 pub fn new_rect(n: u32, vw: f32, vh: f32) -> Rect {
     let step = 28.0 * (n % 6) as f32;
-    Rect { x: (vw * 0.18).max(40.0) + step, y: 54.0 + step, w: (vw * 0.8).min(900.0).max(WIN_MIN_W), h: (vh * 0.72).min(820.0).max(WIN_MIN_H) }
+    let (w, h) = ((vw * 0.8).round().min(900.0).max(WIN_MIN_W), (vh * 0.72).round().min(820.0).max(WIN_MIN_H));
+    Rect { x: ((vw * 0.18).round().max(40.0) + step).min((vw - w - 8.0).max(4.0)), y: (54.0 + step).min((vh - h - 8.0).max(WIN_TOP)), w, h }
 }
 
-/// An expanded window (.fe-window.maximized): 48 down, 6 in, to the edges.
-pub fn max_rect(vw: f32, vh: f32) -> Rect { Rect { x: 6.0, y: WIN_TOP, w: vw - 12.0, h: vh - WIN_TOP - 6.0 } }
+/// A window that fills the screen: 48 down, 4 in, to the edges.
+pub fn max_rect(vw: f32, vh: f32) -> Rect { Rect { x: 4.0, y: WIN_TOP, w: vw - 8.0, h: vh - WIN_TOP - 4.0 } }
+
+/// A window dragged so that its corner is at (x, y): 80 of its head stay on the screen, and it never goes over the top bar.
+pub fn dragged(r: Rect, x: f32, y: f32, vw: f32, vh: f32) -> Rect {
+    Rect { x: x.min(vw - 80.0).max(80.0 - r.w), y: y.min(vh - 40.0).max(WIN_TOP), ..r }
+}
 
 /// The snap zone at a pointer (feZoneAt).
 pub fn zone_at(x: f32, y: f32, vw: f32, vh: f32) -> Option<&'static str> {
@@ -314,13 +320,76 @@ pub fn arrange_rects(mode: &str, n: usize, vw: f32, vh: f32) -> Vec<Rect> {
     }
 }
 
-/// A resize by a handle (feWireResize): 'e' the right edge, 's' the bottom,
-/// 'c' the corner; from where it started, by the pointer's travel.
-pub fn resized(r: Rect, dir: char, dx: f32, dy: f32) -> Rect {
+/// A window's eight edges: its four sides and its four corners, by the compass.
+pub const EDGES: [&str; 8] = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
+
+/// A resize by one of the eight, from where it started and by the pointer's travel: the other side stays where it is,
+/// and the top never goes over the top bar.
+pub fn resized(r: Rect, edge: &str, dx: f32, dy: f32) -> Rect {
     let mut n = r;
-    if dir == 'e' || dir == 'c' { n.w = (r.w + dx).max(WIN_MIN_W); }
-    if dir == 's' || dir == 'c' { n.h = (r.h + dy).max(WIN_MIN_H); }
+    if edge.contains('e') { n.w = (r.w + dx).max(WIN_MIN_W); }
+    if edge.contains('s') { n.h = (r.h + dy).max(WIN_MIN_H); }
+    if edge.contains('w') { n.w = (r.w - dx).max(WIN_MIN_W); n.x = r.x + r.w - n.w; }
+    if edge.contains('n') { n.h = (r.h - dy).max(WIN_MIN_H).min((r.y + r.h - WIN_TOP).max(WIN_MIN_H)); n.y = r.y + r.h - n.h; }
     n
+}
+
+// ─── Find and replace in a text ───
+
+/// How a text is looked for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FindBy { pub case: bool, pub word: bool, pub regex: bool }
+
+fn pattern(what: &str, by: FindBy) -> syntect::parsing::Regex {
+    let mut p = String::from(if by.case { "(?m)" } else { "(?mi)" });
+    if by.regex { p.push_str(what); } else { for c in what.chars() { if !c.is_alphanumeric() && c.is_ascii() && !c.is_ascii_whitespace() && !c.is_ascii_control() { p.push('\\'); } p.push(c); } }
+    syntect::parsing::Regex::new(p)
+}
+
+/// Whether both ends of a match stand at a word's edge.
+fn whole(text: &str, at: &std::ops::Range<usize>) -> bool {
+    let w = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+    let edge = |i: usize| !(w(text[..i].chars().next_back()) && w(text[i..].chars().next()));
+    edge(at.start) && edge(at.end)
+}
+
+/// Every place `what` stands at, `most` at most, by bytes. None: a pattern that is not valid.
+pub fn find_all(text: &str, what: &str, by: FindBy, most: usize) -> Option<Vec<std::ops::Range<usize>>> {
+    if what.is_empty() { return Some(vec![]); }
+    if by.regex && syntect::parsing::Regex::try_compile(&format!("(?m){what}")).is_some() { return None; }
+    let (re, mut out, mut at) = (pattern(what, by), vec![], 0);
+    let mut reg = syntect::parsing::Region::new();
+    while at < text.len() && out.len() < most && re.search(text, at, text.len(), Some(&mut reg)) {
+        let Some((a, b)) = reg.pos(0) else { break };
+        // A match of nothing ("x*"): on by one letter.
+        if a == b { at = b + text[b..].chars().next().map_or(1, char::len_utf8); continue; }
+        if !by.word || whole(text, &(a..b)) { out.push(a..b); }
+        at = b;
+    }
+    Some(out)
+}
+
+/// What takes a match's place: the words as they are, or in a pattern with its groups ("$1", "$&", "$$").
+pub fn put_for(text: &str, hit: &std::ops::Range<usize>, what: &str, by: FindBy, with: &str) -> String {
+    if !by.regex || !with.contains('$') { return with.to_string(); }
+    let mut reg = syntect::parsing::Region::new();
+    if !pattern(what, by).search(text, hit.start, text.len(), Some(&mut reg)) { return with.to_string(); }
+    let (mut out, mut it) = (String::new(), with.chars().peekable());
+    while let Some(c) = it.next() {
+        if c != '$' { out.push(c); continue; }
+        match it.peek().copied() {
+            Some('$') => { it.next(); out.push('$'); }
+            Some('&') => { it.next(); out.push_str(&text[hit.clone()]); }
+            Some(d) if d.is_ascii_digit() => { it.next(); if let Some((a, b)) = reg.pos(d as usize - '0' as usize) { out.push_str(&text[a..b]); } }
+            _ => out.push('$'),
+        }
+    }
+    out
+}
+
+/// "3 of 18", "2 of 2000+", "None", "Not valid", or nothing with nothing to look for. `at`: from 0.
+pub fn found_words(what: &str, hits: Option<usize>, at: usize, most: usize) -> String {
+    match hits { _ if what.is_empty() => String::new(), None => "Not valid".into(), Some(0) => "None".into(), Some(n) => format!("{} of {n}{}", at + 1, if n >= most { "+" } else { "" }) }
 }
 
 #[cfg(test)]
@@ -442,10 +511,53 @@ mod tests {
     }
 
     #[test]
-    fn resizing() {
+    fn resizing_by_eight_edges() {
         let r = Rect { x: 10., y: 60., w: 500., h: 400. };
-        assert_eq!(resized(r, 'e', 40., 90.), Rect { w: 540., ..r });
-        assert_eq!(resized(r, 's', 40., 90.), Rect { h: 490., ..r });
-        assert_eq!(resized(r, 'c', -400., -400.), Rect { w: 360., h: 200., ..r });
+        assert_eq!(resized(r, "e", 40., 90.), Rect { w: 540., ..r });
+        assert_eq!(resized(r, "s", 40., 90.), Rect { h: 490., ..r });
+        assert_eq!(resized(r, "se", -400., -400.), Rect { w: 360., h: 200., ..r });
+        // The side across stays where it is, also at the least size.
+        assert_eq!(resized(r, "w", 40., 0.), Rect { x: 50., w: 460., ..r });
+        assert_eq!(resized(r, "w", 400., 0.), Rect { x: 150., w: 360., ..r });
+        assert_eq!(resized(r, "nw", 40., 40.), Rect { x: 50., y: 100., w: 460., h: 360. });
+        assert_eq!(resized(r, "ne", 40., 300.), Rect { x: 10., y: 260., w: 540., h: 200. });
+        assert_eq!(resized(r, "n", 0., -100.), Rect { y: 48., h: 412., ..r }, "not over the top bar");
+        for e in EDGES { assert_eq!(resized(r, e, 0., 0.), r); }
+    }
+
+    #[test]
+    fn new_and_dragged_windows_stay_on_the_screen() {
+        assert_eq!(new_rect(0, 1440., 900.), Rect { x: 259., y: 54., w: 900., h: 648. });
+        let r = new_rect(5, 1024., 700.);
+        assert!(r.x + r.w <= 1024. - 7. && r.y + r.h <= 700. - 7., "{r:?}");
+        assert_eq!(max_rect(1440., 900.), snap_rect("max", 1440., 900.).unwrap());
+        let r = Rect { x: 0., y: 60., w: 500., h: 400. };
+        assert_eq!(dragged(r, -900., 0., 1000., 700.), Rect { x: -420., y: 48., ..r });
+        assert_eq!(dragged(r, 990., 690., 1000., 700.), Rect { x: 920., y: 660., ..r });
+    }
+
+    #[test]
+    fn a_text_is_found_as_it_is_asked_for() {
+        let t = "Set the set.\nreset = set_a; é set\n";
+        let at = |what: &str, case, word, regex| find_all(t, what, FindBy { case, word, regex }, 100).map(|v| v.into_iter().map(|r| t[r].to_string()).collect::<Vec<_>>());
+        assert_eq!(at("set", false, false, false).unwrap().len(), 5);
+        assert_eq!(at("set", true, false, false).unwrap().len(), 4);
+        assert_eq!(at("set", false, true, false).unwrap(), ["Set", "set", "set"], "a word, not reset or set_a");
+        assert_eq!(at("set.", false, false, false).unwrap(), ["set."], "a point is a point");
+        assert_eq!(at("^\\w+", false, false, true).unwrap(), ["Set", "reset"], "by lines");
+        assert_eq!(at("x*", false, false, true).unwrap().len(), 0);
+        assert_eq!(at("(", false, false, true), None);
+        assert_eq!(at("(", false, false, false).unwrap().len(), 0);
+        assert_eq!(find_all(t, "set", FindBy::default(), 2).unwrap().len(), 2);
+        assert_eq!([found_words("", Some(0), 0, 9), found_words("(", None, 0, 9), found_words("a", Some(0), 0, 9), found_words("a", Some(3), 1, 9), found_words("a", Some(9), 0, 9)], ["", "Not valid", "None", "2 of 3", "1 of 9+"]);
+    }
+
+    #[test]
+    fn a_pattern_puts_its_groups_back() {
+        let t = "let ab = cd;";
+        let by = FindBy { regex: true, ..Default::default() };
+        let hit = find_all(t, "(\\w+) = (\\w+)", by, 9).unwrap()[0].clone();
+        assert_eq!(put_for(t, &hit, "(\\w+) = (\\w+)", by, "$2 = $1 $$ $& $x"), "cd = ab $ ab = cd $x");
+        assert_eq!(put_for(t, &hit, "ab", FindBy::default(), "$1"), "$1", "words as they are");
     }
 }

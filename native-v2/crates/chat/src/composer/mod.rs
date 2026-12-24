@@ -1,33 +1,34 @@
-//! The chat's composer (2.5-2.11, 2.24; the web's claude-chat.js mount():
-//! .cc-composer; native-gpui/crates/chat-composer and its specs): the
-//! message box, attach, Stop, the mic, Send / Queue, and the meta row (the
-//! state, the permission mode, the Enter switch, the schedule clock, the
-//! session id, the model, the cost). One module per feature: enter (the
-//! Enter switch), mode (2.6), attach (2.7), drafts (2.8), queue (2.9), sched
-//! (2.10), slash (2.11), voice (2.24).
+//! The chat's composer (redesign-8-2.md 9.1; the web's claude-chat.js
+//! `mount`, `paintSend`, `doStop`, chat-composer.css; DS › Composer bar).
 //!
-//! A cached leaf (ARCHITECTURE.md rule 3): it observes only the chat's
-//! `ChatMeta` (state, model, cost, mode, the handed-over slots, the slash
-//! commands: never the streamed text), the projects store for "exited"
-//! (notifying itself only when that flips), the Enter setting and the voice
-//! state (only what concerns this chat), so a streaming log never redraws
-//! it. Its buttons and rows paint in layers; the box only while unfocused.
+//! Above the box, in this order: the queue drawers, this chat's scheduled
+//! rows, the voice line, the uploads and the alert line; the slash list
+//! floats over the field. The box (`ds-composer`: `bg2`, a `line_2` edge,
+//! radius 12, the focus ring on the box) holds the field (it grows to 40%
+//! of the panel) over its bar: Attach · mode pill · model pill · context
+//! meter · space · send key · Voice · Stop (while it works) · Send with its
+//! chevron (Send later). The old status row went: the state is in the
+//! header, the session id and cost in the header's "…", the rest in the pills.
 //!
-//! 2.5's rules: Send trims trailing whitespace and a blank box does
-//! nothing; idle, the chat shows working at once (optimistic); working, the
-//! message is handed over (2.9); needing input, held (2.9). A refused send
-//! puts the server's words in the log as an error row, gives the text back
-//! and the chat back to its real state. Stop shows only while working: one
-//! click arms it ("Sure?") for 3 s, a second interrupts. Exited: the box
-//! disabled and dimmed, "Session ended.". Under composer-stack of its own
-//! width the composer stacks (narrow).
+//! A cached leaf (ARCHITECTURE.md rule 3): it observes the chat's
+//! `ComposerMeta` (never the streamed text, nor a title), the projects
+//! store for "exited", the Enter setting, the voice state for this chat,
+//! the shared model lists and Send later's pings, so a streaming log never
+//! redraws it.
+//!
+//! Send trims trailing whitespace and a blank field does nothing; idle, the
+//! chat shows working at once; working, the message is handed over; needing
+//! input, held. A refused send puts the server's words in the alert line
+//! with Retry and gives the text back. Stop shows only while working: one
+//! click arms it ("Sure?") for 3 s, a second interrupts. Ended: the box
+//! disabled, "Session ended".
 
 pub mod attach;
 pub mod drafts;
 pub mod enter;
-pub mod mode;
+pub mod later;
+pub mod menus;
 pub mod queue;
-pub mod sched;
 pub mod secrets;
 pub mod slash;
 pub mod voice;
@@ -36,47 +37,65 @@ pub mod voice;
 /// dialog, the lock's count, and the entity to observe for its redraws.
 pub use secrets::{open_secrets, secrets_count, secrets_entity, secrets_tip, Secrets};
 
-use crate::store::{scale, ChatMeta, ChatStore, Meta};
+use crate::store::{scale, ChatComposer, ChatStore, ComposerMeta, Retry};
 use crundi_core::{chat as cchat, head};
 use crundi_shell::Stores;
-use crundi_theme::T;
+use crundi_theme::{IconName, T};
 use crundi_widgets as w;
 use gpui::{prelude::FluentBuilder as _, *};
 use gpui_component::input::{Enter, Escape, IndentInline, InputEvent, MoveDown, MoveUp};
+use crundi_core::models::Win;
 use serde_json::{json, Value};
 use std::time::Duration;
 
 pub struct Composer {
     pub(crate) store: Entity<ChatStore>,
     pub(crate) id: String,
-    /// The chat's meta, as last observed (what this view draws).
-    pub(crate) meta: Meta,
+    /// The chat's composer half of its meta, as last observed (what this view draws).
+    pub(crate) meta: ComposerMeta,
     pub(crate) input: Entity<w::TextareaState>,
     stores: Stores,
     /// The event stream lists the chat as ended.
     pub(crate) exited: bool,
     /// The Enter setting (enter.rs), as last observed.
     ctrl: bool,
-    /// Where the Enter switch was last drawn (the driver's state: the
-    /// test hovers it).
-    enter_at: std::rc::Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
-    /// The pointer is over the Enter switch (its hover look, F249).
+    /// The pointer is over the send-key hint (its hover look).
     enter_hover: Entity<bool>,
     pub(crate) stop_armed: bool,
     stop_gen: u64,
-    /// Its content's size, as last laid out: the height is its cached box's
-    /// (the pane's body reads it), the width decides narrow.
+    /// Its content's size and place, as last laid out: the height is its
+    /// cached box's (the pane's body reads it), the width decides the folds.
     pub height: Pixels,
     pub width: Pixels,
+    origin: Point<Pixels>,
+    /// The panel's height (the field grows to 40% of it).
+    pub panel_h: Pixels,
     last_text: String,
-    /// What the box was last set to: submit on Enter, placeholder, disabled.
+    /// The pane is parked: its draft is its own (9.1, `draftParked`).
+    parked: bool,
+    /// What the field was last set to: submit on Enter, placeholder, disabled.
     shown: (Option<bool>, String, Option<bool>),
     pub(crate) slash: slash::State,
     pub(crate) queue: queue::State,
     pub(crate) attach: attach::State,
-    /// The schedule panel while open (2.10): a view of its own, drawn by
-    /// the pane's body over the chat's foot (the web's .cc-schedpanel).
-    pub(crate) sched: Option<(Entity<sched::SchedPanel>, Pixels)>,
+    pub(crate) later: later::State,
+    /// The pill whose menu is open ("mode" | "model").
+    pub(crate) menu: Option<String>,
+    /// Its rows as they are now (the menu's model reads them; `menus::follow`).
+    pub(crate) menu_rows: std::rc::Rc<std::cell::RefCell<Vec<w::MenuRow>>>,
+    /// The pill menu's generation (as later.rs's): a late `closed` of a menu
+    /// already replaced leaves the new one alone.
+    pub(crate) menu_gen: u64,
+    /// Where the pills and Send are drawn (their own measurers): a menu the
+    /// driver opens stands where a click puts it.
+    pub(crate) anchors: [w::Anchor; 3],
+    /// A typed /autocompact the server holds for the turn's end (F73): its
+    /// drawer, until its context comes or the chat ends.
+    pub(crate) held_cmd: Option<String>,
+    /// An Auto-compact size held for the turn's end.
+    pub(crate) ac_pending: Option<Win>,
+    /// This chat's secrets popover was drawn (the next close redraws).
+    sec_shown: bool,
     _subs: Vec<Subscription>,
 }
 
@@ -86,13 +105,27 @@ impl Composer {
         let stores = crundi_shell::stores(cx);
         let em = enter::mode(cx);
         let ctrl = em.read(cx).ctrl;
-        let input = cx.new(|cx| w::TextareaState::new(window, cx).auto_grow(1, 9).placeholder(enter::placeholder(ctrl, false, false)));
-        let meta_e = store.read(cx).meta.clone();
+        let input = cx.new(|cx| w::TextareaState::new(window, cx).auto_grow(1, 12).placeholder(enter::placeholder(false, false, false)));
+        let meta_e = store.read(cx).composer.clone();
+        let sh = menus::shared(cx);
+        let pings = later::pings(cx);
+        let pop = secrets::pop_host(cx);
         let mut subs = vec![
-            cx.observe(&meta_e, |this: &mut Self, m: Entity<ChatMeta>, cx| { let n = m.read(cx).0.clone(); this.meta_changed(n, cx); }),
+            cx.observe_in(&meta_e, window, |this: &mut Self, m: Entity<ChatComposer>, window, cx| { let n = m.read(cx).0.clone(); this.meta_changed(n, window, cx); }),
+            // The lists or the defaults came: an open menu shows them (its rows were made when it opened).
+            cx.observe(&sh, |this: &mut Self, _, cx| { menus::follow(this, cx); cx.notify(); }),
+            // The secrets popover opened or closed: drawn by its chat's composer (9.5).
+            cx.observe(&pop, |this: &mut Self, _, cx| {
+                let mine = secrets::pop_chat(cx).as_deref() == Some(this.id.as_str());
+                crundi_workbench::secrets_open(cx, &format!("live:{}", this.id), mine);
+                if mine || this.sec_shown { cx.notify(); }
+            }),
+            cx.observe(&pings, |this: &mut Self, p, cx| { let p = p.read(cx); let (chats, projects, seq) = (p.chats.clone(), p.projects.clone(), p.seq); let _ = seq; later::pinged(this, &later::Pings { seq, chats, projects }, cx); }),
             cx.observe_in(&stores.projects, window, |this: &mut Self, _, window, cx| {
                 let ex = exited_in(&this.stores, &this.id, cx);
                 if ex != this.exited { this.exited = ex; this.state_moved(cx); this.sync_box(window, cx); cx.notify(); }
+                let pk = crate::log::parked::item(cx, &this.id).is_some();
+                if pk != this.parked { this.parked = pk; drafts::set_parked(this, pk, window, cx); }
             }),
             cx.observe_in(&em, window, |this: &mut Self, e, window, cx| {
                 let c = e.read(cx).ctrl;
@@ -100,11 +133,11 @@ impl Composer {
             }),
             cx.subscribe_in(&input, window, |this, _, ev: &InputEvent, window, cx| match ev {
                 InputEvent::PressEnter { shift: false, secondary } => if *secondary == this.ctrl { this.send(window, cx); },
-                InputEvent::Change => this.text_changed(cx),
+                InputEvent::Change => { this.text_changed(cx); let t = this.last_text.clone(); later::text_changed(this, &t, window, cx); }
                 _ => {}
             }),
         ];
-        // The Enter switch's hover: an enter or a leave redraws the composer.
+        // The send-key hint's hover: an enter or a leave redraws the composer.
         let enter_hover = cx.new(|_| false);
         subs.push(cx.observe(&enter_hover, |_, _, cx| cx.notify()));
         subs.extend(w::watch_focus(&input.focus_handle(cx), window, cx));
@@ -113,14 +146,19 @@ impl Composer {
         let chat = id.clone();
         cx.on_release(move |_, cx| drafts::release(cx, &chat)).detach();
         let exited = exited_in(&stores, &id, cx);
+        let parked = crate::log::parked::item(cx, &id).is_some();
         let meta = meta_e.read(cx).0.clone();
         let mut c = Composer {
-            store, id, meta, input, stores, exited, ctrl, enter_at: Default::default(), enter_hover, stop_armed: false, stop_gen: 0, height: px(96.), width: px(0.), last_text: String::new(),
-            shown: (None, String::new(), None), slash: Default::default(), queue: Default::default(), attach: Default::default(),
-            sched: None, _subs: subs,
+            store, id, meta, input, stores, exited, ctrl, enter_hover, stop_armed: false, stop_gen: 0, height: px(96.), width: px(0.), origin: Point::default(), panel_h: px(0.),
+            last_text: String::new(), parked, shown: (None, String::new(), None), slash: Default::default(), queue: Default::default(), attach: attach::State::new(),
+            later: Default::default(), menu: None, menu_rows: Default::default(), menu_gen: 0, anchors: Default::default(), held_cmd: None, ac_pending: None, sec_shown: false, _subs: subs,
         };
+        if parked { drafts::set_parked(&mut c, true, window, cx); }
         drafts::restore(&mut c, window, cx);
         c.sync_box(window, cx);
+        // The server's lists, once a chat runs; this chat's scheduled rows.
+        if c.meta.running { menus::load(cx, false); }
+        later::load_rows(&mut c, cx);
         c
     }
 
@@ -138,12 +176,24 @@ impl Composer {
         if self.exited { "exited".into() } else { head::composer_state(&self.meta.state, self.meta.sending) }
     }
 
-    fn meta_changed(&mut self, n: Meta, cx: &mut Context<Self>) {
-        // (The title is the head's: a new one draws nothing here.)
-        let same = Meta { title: n.title.clone(), ..self.meta.clone() } == n;
+    fn meta_changed(&mut self, n: ComposerMeta, window: &mut Window, cx: &mut Context<Self>) {
+        if n == self.meta { return; }
+        let was = self.state_now();
+        let ran = self.meta.running;
+        // A size held for the turn's end has gone to Claude Code once its context comes again.
+        if (self.ac_pending.is_some() || self.held_cmd.is_some()) && (n.context != self.meta.context || !n.running) { self.ac_pending = None; self.held_cmd = None; }
         self.meta = n;
-        if same { return; }
+        if self.meta.running && !ran { menus::load(cx, false); }
+        // An open menu shows what has changed (a `meta` that arrived, a choice taken back).
+        menus::follow(self, cx);
+        // Retry's bytes are kept only while their line shows.
+        let up = match self.meta.alert.as_ref().and_then(|a| a.retry.as_ref()) { Some(Retry::Upload(id)) => Some(id.clone()), _ => None };
+        self.attach.line_shows(up.as_deref());
         self.state_moved(cx);
+        let now = self.state_now();
+        // A message scheduled for the turn's end has just gone: the rows follow.
+        if was != now && (now == "idle" || !self.later.items.is_empty()) { later::load_rows(self, cx); }
+        self.sync_box(window, cx);
         cx.notify();
     }
 
@@ -153,7 +203,7 @@ impl Composer {
         let now = self.state_now();
         if self.stop_armed && now != "working" { self.stop_armed = false; }
         queue::on_state(self, &now, cx);
-        if now == "exited" { voice::chat_ended(cx, &self.id); }
+        if now == "exited" { voice::chat_ended(cx, &self.id); self.held_cmd = None; self.ac_pending = None; }
     }
 
     fn text_changed(&mut self, cx: &mut Context<Self>) {
@@ -180,6 +230,9 @@ impl Composer {
         self.text_changed(cx);
     }
 
+    /// The field grows to 40% of the panel (9.1), then scrolls.
+    fn field_max(&self) -> Pixels { if self.panel_h > px(0.) { (self.panel_h * 0.4).max(px(96.)) } else { px(240.) } }
+
     pub fn focus_box(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.input.update(cx, |st, cx| st.focus(window, cx));
     }
@@ -191,6 +244,8 @@ impl Composer {
         // `/btw <question>` is asked on the side (2.21: the log's aside).
         if crate::log::aside::ask_from_box(cx, &self.id.clone(), &text) { self.set_text("", window, cx); return; }
         self.set_text("", window, cx);
+        // A scheduled message being edited and sent now: its old copy is cancelled (never sent twice).
+        if self.later.editing.is_some() { later::end_edit(self, crundi_core::sched::EditEnd::Sent, window, cx); }
         // The log goes to the end and follows it again.
         self.store.read(cx).list.set_follow_mode(FollowMode::Tail);
         self.send_text(text, cx);
@@ -205,9 +260,8 @@ impl Composer {
             "needs-input" => queue::hold(self, text, cx),
             "working" => self.post(text, true, cx),
             _ => {
-                let mut m = self.meta.clone();
+                let mut m = self.store.read(cx).meta(cx);
                 m.sending = true;
-                m.error.clear();
                 self.store.update(cx, |s, cx| s.set_meta(m, cx));
                 self.post(text, false, cx);
             }
@@ -225,13 +279,33 @@ impl Composer {
         let me = cx.entity().downgrade();
         crundi_shell::call(cx, move |api| match stub { Some(v) => Ok(v), None => api.post(&path, &json!({ "text": body })) }, move |r, cx| {
             let _ = me.update(cx, |this, cx| match r {
+                // A typed /autocompact held for the turn's end: its drawer, and the
+                // model menu's Auto-compact row shows the size "From the end of this turn".
+                Ok(v) if v.get("ok").and_then(|o| o.as_bool()) != Some(false) && v.get("command").and_then(|c| c.as_str()) == Some("autocompact") && v.get("from").and_then(|f| f.as_str()) == Some("turn-end") => {
+                    this.held_cmd = Some(v.get("text").and_then(|t| t.as_str()).filter(|t| !t.is_empty()).unwrap_or(&text).to_string());
+                    match v.get("autocompact") {
+                        Some(Value::String(a)) if a == "auto" => this.ac_pending = Some(crundi_core::models::Win::Auto),
+                        Some(x) => if let Some(n) = x.as_u64().or_else(|| x.as_str().and_then(|t| t.parse().ok())) { this.ac_pending = Some(crundi_core::models::Win::Size(n)); },
+                        None => {}
+                    }
+                    let mut m = this.store.read(cx).meta(cx);
+                    m.sending = false;
+                    this.store.update(cx, |s, cx| { s.set_meta(m, cx); s.edit_conv(|c| c.drop_slot(&text), cx); s.clear_alert(cx); });
+                    cx.notify();
+                }
                 Ok(v) if v.get("ok").and_then(|o| o.as_bool()) != Some(false) => {
                     let injected = v.get("injected").and_then(|x| x.as_bool()).unwrap_or(false);
                     let uuid = v.get("uuid").and_then(|x| x.as_str()).unwrap_or("").to_string();
-                    this.store.update(cx, |s, cx| s.edit_conv(|c| c.sent(&text, injected, &uuid), cx));
+                    this.store.update(cx, |s, cx| { s.edit_conv(|c| c.sent(&text, injected, &uuid), cx); s.clear_alert(cx); });
                 }
-                Ok(v) => { let e = v.get("error").and_then(|e| e.as_str()).filter(|e| !e.is_empty()).unwrap_or("Failed to send").to_string(); this.refused(text, e, cx) }
-                Err(e) => this.refused(text, e, cx),
+                // A refused command in the server's own words; a message as the web says it.
+                Ok(v) => {
+                    let said = v.get("error").and_then(|e| e.as_str()).filter(|e| !e.is_empty());
+                    let e = if v.get("command").is_some_and(|c| !c.is_null()) { said.unwrap_or("The server refused it.").to_string() }
+                        else { format!("The message did not go: {}", menus::plain(said.unwrap_or("the server refused it"))) };
+                    this.refused(text, e, cx)
+                }
+                Err(e) => this.refused(text, format!("The message did not go: {}", menus::plain(&e)), cx),
             });
         });
     }
@@ -239,9 +313,23 @@ impl Composer {
     fn refused(&mut self, text: String, error: String, cx: &mut Context<Self>) {
         let mut m = self.store.read(cx).meta(cx);
         m.sending = false;
-        self.store.update(cx, |s, cx| { s.set_meta(m, cx); s.edit_conv(|c| c.drop_slot(&text), cx); });
-        self.push_error(&error, cx);
+        let t = text.clone();
+        self.store.update(cx, |s, cx| { s.set_meta(m, cx); s.edit_conv(|c| c.drop_slot(&text), cx); s.alert(error, Some(Retry::Send(t)), cx); });
         self.give_back(&text, cx);
+    }
+
+    /// The alert line's Retry: a refused message sent again (out of the
+    /// field, where it was given back), or a failed file uploaded again.
+    fn retry(&mut self, r: Retry, window: &mut Window, cx: &mut Context<Self>) {
+        match r {
+            Retry::Send(t) => {
+                self.store.update(cx, |s, cx| s.clear_alert(cx));
+                let field = self.text(cx);
+                if field.trim_end() == t.trim_end() { self.set_text("", window, cx); }
+                self.send_text(t, cx);
+            }
+            Retry::Upload(id) => attach::retry(self, &id, cx),
+        }
     }
 
     /// Text back in front of what the box holds (a refused send, an exit's
@@ -275,29 +363,32 @@ impl Composer {
         self.stop_armed = false;
         cx.notify();
         let path = format!("/api/ui-sessions/{}/interrupt", self.id);
-        crundi_shell::call(cx, move |api| api.post(&path, &json!({})), |_, _| {});
+        let st = self.store.downgrade();
+        crundi_shell::call(cx, move |api| api.post(&path, &json!({})), move |r, cx| if let Err(e) = r {
+            let e = format!("Could not stop it: {}", e.trim_end_matches('.'));
+            let _ = st.update(cx, |s, cx| s.alert(e, None, cx));
+        });
     }
 
     /// The placeholder, the Enter key's behaviour and the disabled look
-    /// follow the state, the width and the setting.
+    /// follow the state and the setting.
     fn sync_box(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (ctrl, exited) = (self.ctrl, self.exited);
-        let ph = enter::placeholder(ctrl, self.narrow(), exited);
+        let busy = matches!(self.state_now().as_str(), "working" | "needs-input");
+        let director = self.store.read(cx).conv.info.factory_role.as_deref() == Some("manager");
+        let ph = enter::placeholder(busy, director, exited);
         if self.shown.0 != Some(ctrl) { self.shown.0 = Some(ctrl); self.input.update(cx, |st, cx| st.set_submit_on_enter(!ctrl, cx)); }
         if self.shown.1 != ph { self.shown.1 = ph.to_string(); self.input.update(cx, |st, cx| st.set_placeholder(ph, window, cx)); }
         if self.shown.2 != Some(exited) { self.shown.2 = Some(exited); self.input.update(cx, |st, cx| st.set_disabled(exited, cx)); }
     }
 
-    /// Its size as laid out (after the frame): a new height notifies (the
-    /// pane's body places it at that height), a new width may make it narrow.
-    fn measured(&mut self, size: Size<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+    /// Its size and place as laid out (after the frame): a new height
+    /// notifies (the pane's body places it at that height), a new width may fold the bar.
+    fn measured(&mut self, b: Bounds<Pixels>, _window: &mut Window, cx: &mut Context<Self>) {
         let mut changed = false;
-        if (self.height - size.height).abs() > px(0.5) { self.height = size.height; changed = true; }
-        if (self.width - size.width).abs() > px(0.5) {
-            let was = self.narrow();
-            self.width = size.width;
-            if was != self.narrow() { self.sync_box(window, cx); changed = true; }
-        }
+        if (self.height - b.size.height).abs() > px(0.5) { self.height = b.size.height; changed = true; }
+        if (self.width - b.size.width).abs() > px(0.5) { self.width = b.size.width; changed = true; }
+        self.origin = b.origin;
         if changed { cx.notify(); }
     }
 
@@ -323,6 +414,8 @@ impl Composer {
             "composer-stop" => self.stop(cx),
             "composer-sid" => self.copy_sid(window, cx),
             "chat-enter" => { enter::set(cx, a(0) == "newline"); }
+            "alert-retry" => { if let Some(r) = self.meta.alert.as_ref().and_then(|x| x.retry.clone()) { self.retry(r, window, cx); } }
+            "alert-dismiss" => self.store.update(cx, |s, cx| s.clear_alert(cx)),
             // A reference dragged from another panel, dropped on this chat.
             "composer-ref-drop" => { let (me, t) = (cx.entity(), a(0)); cx.defer(move |cx| ref_drop(&me, &t, cx)); }
             // An event played into the chat as the server would send it.
@@ -331,11 +424,11 @@ impl Composer {
                 let id = self.id.clone();
                 self.store.update(cx, |s, cx| s.apply_batch(&[json!({ "type": "ui-event", "id": id, "event": ev })], cx));
             }
-            _ => return mode::test_ui(self, name, args, window, cx)
+            _ => return menus::test_ui(self, name, args, window, cx)
                 .or_else(|| slash::test_ui(self, name, args, window, cx))
                 .or_else(|| queue::test_ui(self, name, args, window, cx))
                 .or_else(|| attach::test_ui(self, name, args, window, cx))
-                .or_else(|| sched::test_ui(self, name, args, window, cx))
+                .or_else(|| later::test_ui(self, name, args, window, cx))
                 .or_else(|| voice::test_ui(self, name, args, window, cx)),
         }
         Some(json!({ "ok": true }))
@@ -344,22 +437,35 @@ impl Composer {
     /// What the driver's state shows of this composer.
     pub fn state(&self, cx: &App) -> Value {
         let m = &self.meta;
-        let sid = m.session_id.clone();
+        let st = self.state_now();
         let mut o = json!({
-            "text": self.text(cx), "state": self.state_now(), "placeholder": self.shown.1, "disabled": self.exited,
-            "send": if matches!(self.state_now().as_str(), "working" | "needs-input") { "Queue" } else { "Send" },
-            "stop": self.state_now() == "working", "stopArmed": self.stop_armed,
-            "session": if self.narrow() { String::new() } else { sid.chars().take(8).collect::<String>() }, "sessionFull": sid,
-            "model": m.model, "cost": if m.cost > 0.0 { format!("${:.4}", m.cost) } else { String::new() },
-            "narrow": self.narrow(), "width": f32::from(self.width), "height": f32::from(self.height),
+            "text": self.text(cx), "state": st, "placeholder": self.shown.1, "disabled": self.exited,
+            "send": if matches!(st.as_str(), "working" | "needs-input") { "Queue" } else { "Send" },
+            "stop": st == "working", "stopArmed": self.stop_armed,
+            "sessionFull": m.session_id, "model": m.model, "cost": if m.cost > 0.0 { format!("${:.4}", m.cost) } else { String::new() },
+            "width": f32::from(self.width), "height": f32::from(self.height), "bar": f32::from(self.bar_w()),
+            "folds": { "keys": !self.shows_keys(), "meter": !self.shows_meter() },
             "enter": if self.ctrl { "newline" } else { "enter" },
             "enterHover": *self.enter_hover.read(cx),
-            "enterAt": self.enter_at.get().map(|b| json!({ "x": f32::from(b.origin.x), "y": f32::from(b.origin.y), "w": f32::from(b.size.width), "h": f32::from(b.size.height) })),
+            "alert": m.alert.as_ref().map(|a| json!({ "text": a.text, "retry": a.retry.as_ref().map(|r| match r { Retry::Send(_) => "send", Retry::Upload(_) => "upload" }) })),
         });
-        for v in [mode::state(self, cx), slash::state(self, cx), queue::state(self, cx), attach::state(self, cx), sched::state(self, cx), voice::state(self, cx), drafts::state(self, cx)] {
+        for v in [menus::state(self, cx), slash::state(self, cx), queue::state(self, cx), attach::state(self, cx), later::state(self, cx), voice::state(self, cx), drafts::state(self, cx)] {
             if let (Value::Object(o), Value::Object(x)) = (&mut o, v) { o.extend(x); }
         }
         o
+    }
+
+    /// The bar's content width (the web's container query on `cc-bar`: the
+    /// box's 1 + 1 border and 12 + 6 padding off the composer's content).
+    fn bar_w(&self) -> Pixels { (self.width - T::S_2 * 2. - px(20.)).max(px(0.)) }
+    /// The send-key hint folds under 569 of the bar, the meter under 483.
+    fn shows_keys(&self) -> bool { self.width == px(0.) || self.bar_w() > px(569.) }
+    fn shows_meter(&self) -> bool { self.width == px(0.) || self.bar_w() > px(483.) }
+
+    /// The context meter's values (no tokens: not drawn).
+    fn ctx(&self) -> w::Ctx {
+        let c = self.meta.context.as_ref();
+        w::Ctx { tokens: c.map(|c| c.tokens as f64), window: c.map_or(0., |c| c.window as f64), compact_at: c.map_or(0., |c| c.compact_at as f64), raised_from: c.and_then(|c| c.raised_from).map_or(0., |r| r as f64) }
     }
 }
 
@@ -384,6 +490,7 @@ pub(crate) fn in_window_ret<R>(cx: &mut App, f: impl FnOnce(&mut Window, &mut Ap
 pub fn init(cx: &mut App) {
     voice::init(cx);
     secrets::init(cx);
+    later::init(cx);
 }
 
 /// Later, on the UI thread.
@@ -400,35 +507,32 @@ pub(crate) fn toast(cx: &mut App, text: &str, error: bool) {
     in_window(cx, move |window, cx| w::toast(window, cx, t, if error { w::Toast::Error } else { w::Toast::Info }));
 }
 
-/// The state label: words and colour (a waiting chat reads idle).
-fn state_label(st: &str) -> (&'static str, Hsla) {
-    match st {
-        "working" => ("working…", T::accent_hover()),
-        "needs-input" => ("needs your input", T::accent_hover()),
-        "exited" => ("exited", T::text_muted()),
-        _ => ("idle", T::text_muted()),
-    }
-}
-
 impl Render for Composer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered("composer");
         let st = self.state_now();
         let exited = st == "exited";
-        let (narrow, fs) = (self.narrow(), self.fs());
+        let fs = self.fs();
         let recording = voice::recording(self, cx);
         let busy = matches!(st.as_str(), "working" | "needs-input");
 
-        // The box (or, recording, the words heard in its place), with its
-        // keys: the slash menu's (↑ ↓ Enter Tab Esc) and ↑'s take-back come
-        // before the box's own.
+        // The field (or, recording, the words heard in its place), with its
+        // keys: the slash list's (↑ ↓ Enter Tab Esc) and ↑'s take-back come
+        // before the field's own.
         let focus = self.input.focus_handle(cx);
-        let the_box = if recording { voice::rec_box(self, cx) } else {
-            let mbox = w::message_box(&self.input, fs).on_paste(attach::paste_handler(cx));
-            div().flex_1().min_w_0().when(exited, |d| d.opacity(T::MEDIA_O_SOFT))
+        let focused = focus.is_focused(window);
+        let field = if recording { voice::rec_box(self, cx) } else {
+            // The field has no box of its own: the composer's card is its box (DS › Composer bar).
+            // (`.cc-input`: 13/1.5, at least 36 high.)
+            let mbox = w::message_box(&self.input, fs).appearance(false).bg(gpui::transparent_black()).border_0().rounded_none().p_0()
+                .line_height(relative(T::LH)).min_h(T::COMPOSER_TEXT_MIN).max_h(self.field_max()).on_paste(attach::paste_handler(cx));
+            // The text box pads itself (gpui-component's medium size): taken back,
+            // so the text stands where the card's padding puts it, as on the web.
+            let (fx, fy) = (gpui_component::Size::Medium.input_px(), gpui_component::Size::Medium.input_py());
+            div().flex_1().min_w_0().mx(-fx).my(-fy)
                 .capture_action(cx.listener(|this, a: &Enter, window, cx| {
                     if slash::enter(this, window, cx) { cx.stop_propagation(); return; }
-                    // The Enter that would send, in a blank box: nothing (no send, no newline).
+                    // The Enter that would send, in a blank field: nothing (no send, no newline).
                     if !a.shift && a.secondary == this.ctrl && this.text(cx).trim().is_empty() { cx.stop_propagation(); }
                 }))
                 .capture_action(cx.listener(|this, _: &IndentInline, window, cx| if slash::enter(this, window, cx) { cx.stop_propagation(); }))
@@ -437,73 +541,107 @@ impl Render for Composer {
                 .capture_action(cx.listener(|this, _: &Escape, _, cx| if slash::escape(this, cx) { cx.stop_propagation(); }))
                 .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| if attach::shift_insert(this, e, window, cx) { cx.stop_propagation(); }))
                 .child(w::text_box(&focus, mbox, window, cx))
-                .relative()
                 .into_any_element()
         };
-        let stop = (st == "working").then(|| w::layer(w::stop_button("stop", self.stop_armed, fs).on_click(cx.listener(|this, _, _, cx| this.stop(cx)))).into_any_element());
-        let send = if recording {
-            div().flex().items_center().gap(T::SP_8).when(narrow, |d| d.flex_1()).child(voice::strip(self, cx)).child(voice::cancel_x(self, cx)).into_any_element()
-        } else {
-            // Wide, Send sits beside the box at its own width; narrow, it
-            // fills the rest of the row under the box.
-            let b = w::send_button("send", if busy { "Queue" } else { "Send" }, fs).on_click(cx.listener(|this, _, window, cx| this.send(window, cx)));
-            w::layer(if narrow { div().flex_1().flex().relative().child(b.w_full()).into_any_element() } else { div().relative().flex_none().child(b).into_any_element() }).into_any_element()
-        };
-        let mic = voice::mic(self, cx).map(|m| w::layer(m).into_any_element());
-        let attach_btn = w::layer(attach::button(self, cx));
-        let row = if narrow {
-            div().relative().flex().flex_col().gap(T::SP_8)
-                .child(div().flex().child(the_box))
-                .child(div().flex().items_center().gap(T::SP_8).child(attach_btn).child(w::layer(sched::clock_button(self, true, cx))).children(stop).children(mic).child(send))
-        } else {
-            div().relative().flex().items_end().gap(T::SP_8).child(the_box).child(attach_btn).children(stop).children(mic).child(send)
-        };
 
-        // The meta row: one row; a narrow pane drops the session id and the
-        // mode's name, and the clock moves to the buttons' row.
-        let (label, label_c) = state_label(&st);
-        let meta_text = if narrow { T::TEXT_10 } else { T::TEXT_11 } * fs;
-        let m = &self.meta;
+        // The bar: Attach · mode · model · meter · space · send key · Voice · Stop · Send.
         let input = self.input.clone();
-        let at = self.enter_at.clone();
-        let switch = div().relative().child(enter::switch(self.ctrl, move |window, cx| input.update(cx, |st, cx| st.focus(window, cx)), self.enter_hover.clone(), cx))
-            .child(canvas(move |b, _, _| at.set(Some(b)), |_, _, _, _| {}).absolute().top_0().left_0().size_full());
-        let sid = (!narrow && !m.session_id.is_empty()).then(|| {
-            w::tip(w::id_link("sid", m.session_id.chars().take(8).collect::<String>()),
-                format!("Claude session {}  — click to copy (use it to resume this conversation)", m.session_id))
-                .on_click(cx.listener(|this, _, window, cx| this.copy_sid(window, cx)))
+        let keys = self.shows_keys().then(|| enter::switch(self.ctrl, move |window, cx| input.update(cx, |st, cx| st.focus(window, cx)), self.enter_hover.clone(), cx));
+        let stop = (st == "working").then(|| {
+            let b = if self.stop_armed {
+                div().id("stop").flex().flex_none().items_center().h(T::H_SM).px(T::S_2).rounded(T::R_CTL).bg(T::bad_dim()).text_color(T::bad())
+                    .text_size(T::TX_META).font_weight(T::W_500).cursor_pointer().child("Sure?").into_any_element()
+            } else { w::icon_button("stop", IconName::Square, "Stop this turn (press twice)").into_any_element() };
+            w::tip(div().id("stop-w").child(b).on_click(cx.listener(|this, _, _, cx| this.stop(cx))), if self.stop_armed { "Press again to stop this turn" } else { "Stop this turn (press twice)" }).into_any_element()
         });
-        let meta = div().flex().flex_wrap().items_center().min_w_0().gap(if narrow { T::SP_6 } else { T::SP_8 }).text_size(meta_text).text_color(T::text_muted())
-            .child(div().text_color(label_c).child(label))
-            .child(mode::button(self, narrow, fs, cx))
-            .child(switch)
-            .when(!narrow, |d| d.child(sched::clock_button(self, false, cx)))
-            .child(div().flex_1())
-            .children(sid)
-            .when(!m.model.is_empty(), |d| d.child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(m.model.clone())))
-            .when(m.cost > 0.0, |d| d.child(format!("${:.4}", m.cost)));
+        let send = {
+            let me = cx.entity().downgrade();
+            let me2 = me.clone();
+            let off = exited;
+            let tip = if busy { "Queue: it goes in after this step" } else { "Send" };
+            let send_a = w::Anchor::of("cc-send-a", window, cx);
+            self.anchors[2] = send_a.clone();
+            div().relative().flex_none().child(w::split("cc-send", if busy { IconName::Layers } else { IconName::ArrowUp }, tip).open(self.later.menu_open).off(off)
+                .on_main(move |_, window, cx| { let _ = me.update(cx, |c, cx| c.send(window, cx)); })
+                .on_more(move |b, _, window, cx| { let _ = me2.update(cx, |c, cx| { c.later.at = b; later::open_menu(c, window, cx); }); }))
+                .child(send_a.measure()).into_any_element()
+        };
+        // (`.cc-bar`: 4 apart, 4 under the field.)
+        let bar = div().flex().items_center().gap(T::S_1).min_w_0().mt(T::S_1)
+            .child(attach::button(self, cx))
+            .child(menus::mode_pill(self, window, cx))
+            .child(menus::model_pill(self, window, cx))
+            // DS › Context meter: hidden while unknown and where the bar has no room.
+            .when(self.shows_meter(), |d| d.child(w::ctx_meter("cc-ctx", self.ctx(), false)))
+            .child(div().flex_1().min_w_0())
+            .children(keys)
+            .children(voice::mic(self, cx))
+            .children(stop)
+            .child(send);
 
-        // Its size, after layout (a notify while drawing would not draw again).
+        // (The web's `.cc-inrow`: 8 in all round over the DS's 10 6 6 12;
+        // recording, the recorder stands 4 under the box's top: `.is-rec`.)
+        let the_box = div().relative().flex().flex_col().min_w_0().p(T::S_2).when(recording, |d| d.pt(T::S_1))
+            .border_1().border_color(T::line_2()).rounded(T::R_CARD).bg(T::bg2())
+            .when(exited, |d| d.opacity(T::O_OFF))
+            .when(focused, |d| d.child(w::looks::ring_box(T::R_CARD)))
+            .child(div().relative().flex().min_w_0().max_h(self.field_max()).child(field)
+                // (`.cc-slash`: over the box, its edges the box's, 4 above it: out past the 8 padding and the 1 edge.)
+                .children(slash::render(self, cx).map(|l| { let out = T::S_2 + px(1.); div().absolute().bottom_full().left(-out).right(-out).mb(out + T::S_1).child(l) })))
+            .child(w::layer(bar));
+
+        // The alert line (9.4): the words, Retry where it can, Dismiss.
+        let alert = self.meta.alert.clone().map(|a| {
+            let retry = a.retry.clone();
+            let (me, me2) = (cx.entity().downgrade(), cx.entity().downgrade());
+            w::alert("cc-alert", a.text.clone())
+                .when_some(retry, |d, r| d.act("Retry", move |window, cx| { let _ = me.update(cx, |this, cx| this.retry(r.clone(), window, cx)); }))
+                .dismiss(move |_, cx| { let _ = me2.update(cx, |this, cx| this.store.update(cx, |s, cx| s.clear_alert(cx))); })
+                .into_any_element()
+        });
+
+        // Its size and place, after layout (a notify while drawing would not draw again).
         let me = cx.entity().downgrade();
         let (h0, w0) = (self.height, self.width);
         let measure = canvas(move |b, window, cx| {
-            let s = b.size;
-            if (h0 - s.height).abs() > px(0.5) || (w0 - s.width).abs() > px(0.5) {
+            if (h0 - b.size.height).abs() > px(0.5) || (w0 - b.size.width).abs() > px(0.5) {
                 let me = me.clone();
-                window.defer(cx, move |window, cx| { let _ = me.update(cx, |c, cx| c.measured(s, window, cx)); });
+                window.defer(cx, move |window, cx| { let _ = me.update(cx, |c, cx| c.measured(b, window, cx)); });
             }
         }, |_, _, _, _| {}).absolute().size_full();
 
-        div().relative().flex().flex_col().w_full().gap(T::SP_6).p(T::SP_8).border_t_1().border_color(T::border()).bg(T::bg_secondary())
-            .child(div().relative().flex().flex_col().gap(T::SP_6)
-                .children(voice::vline(self, cx))
-                .children(queue::render(self, cx))
-                .child(row)
-                .children(attach::strip(self))
-                .children(slash::render(self, cx)))
-            .child(w::layer(meta))
-            .child(measure)
-            
+        // The project's scheduled messages, over the composer's foot (its own card).
+        // Over "and N more", its end at the link's (the composer's corner when the link is not drawn).
+        let more = self.later.more_at.bounds();
+        let at = if more.size.width > px(0.) && self.later.items.len() > 3 { point(more.right(), more.top() - T::S_1) } else { point(self.origin.x + self.width - T::S_2, self.origin.y) };
+        let list = later::list(self, cx).map(|l| deferred(anchored().anchor(gpui::Anchor::BottomRight)
+            .position(at).snap_to_window_with_margin(T::S_2)
+            // (As wide as its rows, up to the popover's widest: long messages are cut there.)
+            .child(div().when(matches!(&self.later.list, Some(Ok(_))), |d| d.w(T::POP_MAX_W)).child(l))).with_priority(1));
+
+        // The secrets popover (9.5), under the pane's header at its right end, as the header's menus.
+        let sec = secrets::pop_for(&self.id, cx);
+        self.sec_shown = sec.is_some();
+        // Under the key (its right edge at the key's, 4 below), or, the key in
+        // "…", under the header's end; no header known: under the body's top.
+        let at = match crundi_workbench::secrets_spot(cx, &format!("live:{}", self.id)) {
+            Some((_, Some(k))) if k.size.width > px(0.) => point(k.right(), k.bottom() + T::S_1),
+            Some((h, _)) if h.size.width > px(0.) => point(h.right() - T::S_1, h.bottom() + T::S_1),
+            _ => point(self.origin.x + self.width - T::S_1, self.origin.y + self.height - self.panel_h.max(self.height) + T::S_1),
+        };
+        let sec = sec.map(|v| deferred(anchored().anchor(gpui::Anchor::TopRight).position(at).snap_to_window_with_margin(T::S_2).child(v)).with_priority(1));
+
+        let col = div().relative().flex().flex_col().w_full().max_w(T::FULL_CHAT_W + T::S_2 * 2.).mx_auto().px(T::S_2).pb(T::S_2).gap(T::S_1)
+            .children(voice::vline(self, cx))
+            .children(queue::render(self, cx))
+            .children(later::rows(self, window, cx))
+            .children(attach::rows(self))
+            .children(alert)
+            .child(the_box)
+            .child(measure);
+        div().w_full().bg(T::bg())
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| if e.keystroke.key == "escape" && this.later.list_open { later::close_list(this, cx); cx.stop_propagation(); }))
+            .child(col).children(list).children(sec)
     }
 }
 
