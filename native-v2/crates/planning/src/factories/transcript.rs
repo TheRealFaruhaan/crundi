@@ -20,7 +20,7 @@ use std::{cell::Cell, rc::Rc};
 
 /// Whose chat, and how it stands there.
 #[derive(Clone, Default, PartialEq, Debug)]
-pub(super) struct Who {
+pub(crate) struct Who {
     pub chat: String,
     pub project: String,
     pub name: String,
@@ -31,7 +31,7 @@ pub(super) struct Who {
     pub director: bool,
 }
 
-pub(super) enum TalkEvent {
+pub(crate) enum TalkEvent {
     /// Back to what it lies over; a docked one: closed.
     Close,
     /// The width of the docked one held, or free.
@@ -54,7 +54,7 @@ pub(super) fn heard(batch: &[Event], cx: &mut App) {
     }
 }
 
-pub(super) struct Talk {
+pub(crate) struct Talk {
     pub(super) who: Who,
     store: Entity<ChatStore>,
     pub(super) pane: ChatPane,

@@ -20,6 +20,13 @@ fn on<'a>(v: Value, events: &[Value], cx: &'a mut TestAppContext) -> (&'a mut Vi
     give(&page, v, events, cx);
     (cx, page)
 }
+/// The run waiting on two answers, with a history of five lines.
+fn past() -> Value {
+    let mut v = of("r7-running");
+    let line = |i: i64, node: &str, by: &str, what: &str| json!({ "seq": i, "at": format!("2026-12-20T10:{i:02}:00.000Z"), "type": "handoff", "nodeId": node, "by": by, "summary": what, "cost": f64::from(i as i32) });
+    v["history"] = json!([line(1, "m", "manager", "Go"), line(2, "w", "e1", "Built"), line(3, "m", "manager", "Again"), line(4, "w", "e1", "Built twice"), line(5, "m", "manager", "Once more")]);
+    v
+}
 fn give(page: &Entity<Page>, v: Value, events: &[Value], cx: &mut VisualTestContext) {
     cx.update(|_, cx| { let r = page.read(cx).run.clone(); by_hand::give(&r, v, events, cx); });
     cx.run_until_parked();
@@ -148,7 +155,7 @@ fn a_run_opens_at_the_card_asked_for(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_past_moment_has_no_clock_and_no_actions(cx: &mut TestAppContext) {
-    let (cx, page) = on(of("r7-running"), &[], cx);
+    let (cx, page) = on(past(), &[], cx);
     let total = cx.update(|_, cx| page.read(cx).total(cx));
     assert!(total > 2, "{total}");
     let st = state(cx);
@@ -159,7 +166,7 @@ fn a_past_moment_has_no_clock_and_no_actions(cx: &mut TestAppContext) {
     // Its time stands still while the run goes on.
     let time = |cx: &mut VisualTestContext| cx.update(|_, cx| page.read(cx).parts.top.read(cx).get().time.elapsed_ms);
     let was = time(cx);
-    let mut v = of("r7-running");
+    let mut v = past();
     v["usage"]["costUsd"] = json!(99.0);
     give(&page, v, &[], cx);
     assert_eq!(time(cx), was);
@@ -174,7 +181,7 @@ fn a_past_moment_has_no_clock_and_no_actions(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_step_shows_its_card_and_esc_closes_one_layer_at_a_time(cx: &mut TestAppContext) {
-    let (cx, page) = on(of("r7-running"), &[], cx);
+    let (cx, page) = on(past(), &[], cx);
     let step = cx.update(|_, cx| { let v = page.read(cx).value(cx); arr(&v["snapshot"], "nodes").iter().find(|n| s(n, "type") == "employee").map(|n| s(n, "id")) }).unwrap();
     act(&page, cx, |p, cx| { p.go(1, cx); p.choose(Some(step.clone()), cx); });
     assert_eq!(state(cx)["step"]["id"], json!(step));
@@ -238,7 +245,7 @@ fn a_runs_limits_show_what_apply_sends(cx: &mut TestAppContext) {
     // Something else of the run is news: it is drawn again, what is typed stays.
     v["usage"] = json!({ "turns": 9, "costUsd": 1.5, "chats": 1 });
     give(&page, v, &[], cx);
-    assert_eq!((shows(cx), sends(cx)), ("75".into(), json!(75)));
+    assert_eq!((shows(cx), sends(cx).as_f64()), ("75".into(), Some(75.)));
     // Held to what the server takes (50 to 100), as the web's fields are.
     for (t, is) in [("80", 80), ("7.5", 50), ("abc", 50), ("800", 100)] { typed(t, cx); assert_eq!(sends(cx).as_f64(), Some(f64::from(is)), "{t}"); }
     // Apply sends it; Done puts the boxes away.
@@ -287,27 +294,51 @@ fn discarding_and_undoing_are_asked_first(cx: &mut TestAppContext) {
     assert_eq!(sent.iter().map(|b| (s(b, "action"), s(b, "choice"), s(b, "note"))).collect::<Vec<_>>(), [("finish".into(), "changes".into(), "A darker header".into())]);
 }
 
-/// Every answer of the server's we have draws, in Live, in Detail and at a past moment.
+/// A run at work has a clock; one that ended or stands still, and a past moment, have none.
+#[gpui::test]
+fn its_clock_counts_only_while_it_works(cx: &mut TestAppContext) {
+    let mut v = past();
+    v["view"]["figures"]["since"] = json!(crate::factories::answers::now_ms() as i64 - 65_000);
+    let (cx, page) = on(v.clone(), &[], cx);
+    let ticking = |cx: &mut VisualTestContext| { for _ in 0..3 { cx.executor().advance_clock(std::time::Duration::from_millis(1100)); cx.run_until_parked(); } cx.update(|_, cx| w::elapsed::ticking(cx)) };
+    // (Its chat and its people's rows have none of their own here.)
+    act(&page, cx, |p, cx| p.hide_chat(true, cx));
+    assert!(ticking(cx));
+    act(&page, cx, |p, cx| p.go(2, cx));
+    assert!(!ticking(cx), "a past moment");
+    act(&page, cx, |p, cx| p.back_to_live(cx));
+    assert!(ticking(cx));
+    let mut done = of("r7-paused");
+    done["view"]["figures"]["since"] = Value::Null;
+    give(&page, done, &[], cx);
+    assert!(!ticking(cx), "paused");
+}
+
+/// Every answer of the server's we have draws, and so do the engine's own runs
+/// (every kind of step and line): Live, Detail, each past moment, narrow and wide.
 #[gpui::test]
 fn every_kind_of_run_draws(cx: &mut TestAppContext) {
     let (cx, _) = on(of("r7-running"), &[], cx);
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../scripts/fixtures/factory-view");
-    let mut names: Vec<String> = std::fs::read_dir(dir).unwrap().filter_map(|e| e.ok()?.path().file_stem()?.to_str().map(String::from)).collect();
-    names.sort();
-    let mut n = 0;
-    for name in names {
-        let mut v = of(&name);
-        if !v["snapshot"].is_object() { continue; }
-        n += 1;
-        v["id"] = json!(format!("x-{name}"));
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let mut all: Vec<Value> = ["branched-finished", "department-escalated", "r7-paused", "waiting-kinds", "waiting-on"].iter().map(|n| of(n)).filter(|v| v["view"].is_object()).collect();
+    let engine: Value = serde_json::from_str(&std::fs::read_to_string(root.join("android/app/src/test/resources/api/factory-replay.json")).unwrap()).unwrap();
+    for c in arr(&engine, "cases") {
+        let r = arr(c, "runs").iter().max_by_key(|r| arr(r, "history").len()).unwrap();
+        let mut v = of("r7-running");
+        (v["snapshot"], v["history"], v["view"]) = (c["factory"].clone(), r["history"].clone(), json!({ "tree": [], "figures": {} }));
+        all.push(v);
+    }
+    assert!(all.len() > 10, "{}", all.len());
+    for (i, mut v) in all.into_iter().enumerate() {
+        v["id"] = json!(format!("x{i}"));
         cx.update(|_, cx| open_run_in_tab(&s(&v, "id"), cx));
         cx.run_until_parked();
         let page = cx.update(|_, cx| run::page(cx)).unwrap();
         give(&page, v, &[], cx);
-        assert_eq!(state(cx)["first"], Value::Null, "{name}");
+        assert_eq!(state(cx)["first"], Value::Null, "{i}");
         act(&page, cx, |p, cx| p.show(View::Detail, cx));
-        act(&page, cx, |p, cx| p.jump(1, cx));
+        let total = cx.update(|_, cx| page.read(cx).total(cx));
+        for n in 1..=total.min(12) { act(&page, cx, |p, cx| p.jump(n, cx)); }
         for width in [1000., 700., 1400.] { cx.simulate_resize(size(px(width), px(800.))); cx.run_until_parked(); }
     }
-    assert!(n >= 5, "{n}");
 }

@@ -87,7 +87,7 @@ pub struct Source {
 
 /// The factory changed by the person: what they did on the canvas (None: a panel's field, an undo, a redo).
 #[derive(Clone, Debug)]
-pub struct Edited { pub edit: Option<Edit>, pub factory: Arc<Value> }
+pub struct Edited { pub edit: Option<Edit> }
 impl EventEmitter<Edited> for Source {}
 
 impl Default for Source {
@@ -96,6 +96,7 @@ impl Default for Source {
 
 impl Source {
     /// A factory to edit.
+    #[cfg(test)]
     pub fn of_factory(f: Value) -> Self { Source { factory: Some(Arc::new(f)), ..Default::default() } }
     /// A run: its snapshot is the factory.
     pub fn of_run(run: Value, live: bool) -> Self { let mut s = Source { live, ..Default::default() }; s.take_run(run); s }
@@ -147,7 +148,7 @@ impl Source {
     fn put(&mut self, f: Value, typing: Option<&str>, edit: Option<Edit>, cx: &mut Context<Self>) {
         let f = Arc::new(f);
         if let Some(was) = self.factory.replace(f.clone()) { self.history.push(was, typing, chrono::Utc::now().timestamp_millis()); }
-        cx.emit(Edited { edit, factory: f });
+        cx.emit(Edited { edit });
         cx.notify();
     }
     pub fn undo(&mut self, cx: &mut Context<Self>) -> bool { let Some(now) = self.factory.clone() else { return false }; let back = self.history.undo(now); self.stand(back, cx) }
@@ -155,7 +156,7 @@ impl Source {
     fn stand(&mut self, f: Option<Arc<Value>>, cx: &mut Context<Self>) -> bool {
         let Some(f) = f else { return false };
         self.factory = Some(f.clone());
-        cx.emit(Edited { edit: None, factory: f });
+        cx.emit(Edited { edit: None });
         cx.notify();
         true
     }

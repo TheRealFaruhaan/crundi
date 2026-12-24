@@ -23,8 +23,6 @@ pub fn day_time(at: i64, now: i64) -> String {
 pub fn alive(run: &Value) -> bool { live::active(&s(run, "status")) }
 /// It takes answers now.
 pub fn answerable(run: &Value) -> bool { matches!(s(run, "status").as_str(), "running" | "waiting" | "paused") }
-/// Its clocks run and its dots breathe.
-pub fn going(run: &Value) -> bool { matches!(s(run, "status").as_str(), "starting" | "running" | "waiting") && !truthy(&run["paused"]) }
 
 fn how(run: &Value) -> String { s(&run["outcome"], "how") }
 /// How a run that is over ended ("" while it is not, or when nobody decided).

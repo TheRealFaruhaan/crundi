@@ -63,7 +63,7 @@ use store::Part;
 
 pub(crate) use list::{close_sub, open_run_in_tab, open_sub};
 pub(crate) use panel::panel_load;
-pub(crate) use seen::{in_front, panel_visible, tab_visible};
+pub(crate) use seen::{panel_visible, tab_visible};
 pub(crate) use store::with;
 
 // ─── What is drawn ───

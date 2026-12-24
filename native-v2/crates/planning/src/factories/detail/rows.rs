@@ -11,7 +11,7 @@
 //! list and leads nowhere (`replay` 0).
 
 use crate::factories::answers::{arr, b, first, n, s, truthy};
-use crundi_core::flow::{replay, team, tree};
+use crundi_core::flow::{replay, tree};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
@@ -90,8 +90,6 @@ impl<'a> Names<'a> {
         if n.is_none() || tree::is_director_node(n) { return "Director".into(); }
         Some(self.who(&tree::roster_of_node(n))).filter(|x| !x.is_empty()).unwrap_or_else(|| "someone".into())
     }
-    /// A step as the canvas names it.
-    pub fn step(&self, node: &str) -> String { team::step_name(self.f, tree::node(self.f, node)) }
     fn label(&self, node: &str, else_: &str) -> String { Some(tree::shown_label(tree::node(self.f, node))).filter(|x| !x.is_empty()).unwrap_or_else(|| else_.into()) }
 }
 

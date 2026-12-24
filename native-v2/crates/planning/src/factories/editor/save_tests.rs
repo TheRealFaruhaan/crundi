@@ -155,7 +155,8 @@ impl T<'_> {
     fn gets(&mut self) -> Vec<String> { std::mem::take(&mut self.srv.lock().unwrap().asked).iter().map(|p| p.trim_start_matches("/api/").split('?').next().unwrap().to_string()).collect() }
     fn event(&mut self, name: &str, d: Value) { let st = self.stores.clone(); let e = Event::Server(name.into(), d); self.cx.update(|_, cx| { on_batch(&st, std::slice::from_ref(&e), cx); fac::panel::heard(&[e], cx); }); }
     fn shows(&mut self) -> Value { let st = self.stores.clone(); self.cx.update(|window, cx| fac::state(&st, window, cx))["factories"].take() }
-    fn runs(&self, status: &[&str]) { self.srv.lock().unwrap().runs = status.iter().enumerate().map(|(i, st)| { let mut r = fac::testing::a_run(); r["id"] = json!(format!("r{}", i + 1)); r["status"] = json!(st); r }).collect(); }
+    /// (Nobody works in them and no clock counts: both go by the real time, and a test's long waits would draw them all along.)
+    fn runs(&self, status: &[&str]) { self.srv.lock().unwrap().runs = status.iter().enumerate().map(|(i, st)| { let mut r = fac::testing::a_run(); r["id"] = json!(format!("r{}", i + 1)); r["status"] = json!(st); r["view"]["figures"]["since"] = Value::Null; r["tokens"] = json!([]); r }).collect(); }
     fn triggers(&self, n: usize) { self.srv.lock().unwrap().triggers = (0..n).map(|i| json!({ "id": format!("t{i}"), "name": format!("Trigger {i}"), "enabled": true, "kind": "time" })).collect(); }
 }
 
@@ -468,50 +469,47 @@ impl T<'_> {
 }
 
 #[gpui::test]
-fn it_ticks_and_is_read_only_while_on_show_and_live(cx: &mut TestAppContext) {
+fn it_is_read_only_while_on_show_and_live(cx: &mut TestAppContext) {
     let mut t = on_a_run(cx, &["running"]);
-    let ticking = |t: &mut T| t.cx.update(|_, cx| w::elapsed::ticking(cx));
-    assert!(ticking(&mut t));
     t.wait(50_000);
     assert_eq!(t.reads(), 0, "no read every few seconds");
     t.wait(12_000);
     assert_eq!(t.reads(), 1);
-    // Another tab: it is not drawn, so nothing ticks. Back: read at once.
+    // Another tab: it is not drawn. Back: read at once.
     let desk = t.desk.clone();
     let was = t.cx.update(|_, cx| { let v = desk.update(cx, |d, cx| { cx.notify(); d.0.take() }); on_tab("kanban", cx); v });
     t.wait(200_000);
-    assert_eq!((ticking(&mut t), t.reads()), (false, 0));
+    assert_eq!(t.reads(), 0);
     t.cx.update(|_, cx| { on_tab("factories", cx); desk.update(cx, |d, cx| { d.0 = was; cx.notify(); }); });
     t.wait(1000);
-    assert_eq!((ticking(&mut t), t.reads()), (true, 1));
+    assert_eq!(t.reads(), 1);
     // The run ended: one read says so, and no more.
     t.runs(&["merged"]);
     t.event("factoryRun", json!({ "id": "r1", "project": "demo", "status": "merged" }));
     t.wait(1000);
-    t.reads();
+    assert_eq!(t.reads(), 1);
     t.wait(200_000);
-    assert_eq!((ticking(&mut t), t.reads()), (false, 0));
+    assert_eq!(t.reads(), 0);
 }
 
+/// (Its clocks are the shared one's: they stop with the window's drawing, `widgets/src/elapsed.rs`.)
 #[gpui::test]
-fn nothing_ticks_in_a_window_out_of_sight(cx: &mut TestAppContext) {
+fn nothing_is_read_in_a_window_out_of_sight(cx: &mut TestAppContext) {
     let mut t = on_a_run(cx, &["running"]);
-    let ticking = |t: &mut T| t.cx.update(|_, cx| w::elapsed::ticking(cx));
-    assert!(ticking(&mut t));
     for hide in [true, false] {
         t.reads();
         // Hidden or minimised; then: behind another window.
         if hide { t.cx.simulate_visibility_change(gpui::WindowVisibility::Hidden); } else { t.cx.deactivate_window(); }
         t.run();
-        t.wait(200_000);
-        assert_eq!((t.reads(), ticking(&mut t)), (0, false), "hidden: {hide}");
+        for _ in 0..4 { t.wait(50_000); }
+        assert_eq!(t.reads(), 0, "hidden: {hide}");
         // Events meanwhile wait for it, where it is not seen at all.
         if hide { t.event("factoryRun", json!({ "id": "r1", "project": "demo" })); t.event("factoryRun", json!({ "id": "r1", "project": "demo" })); t.wait(1000); assert_eq!(t.reads(), 0); }
-        // Back: one read, and it ticks again.
+        // Back: one read.
         if hide { t.cx.simulate_visibility_change(gpui::WindowVisibility::Visible); } else { t.cx.update(|window, _| window.activate_window()); }
         t.run();
         t.wait(1000);
-        assert_eq!((t.reads(), ticking(&mut t)), (1, true), "back: {hide}");
+        assert_eq!(t.reads(), 1, "back: {hide}");
     }
 }
 

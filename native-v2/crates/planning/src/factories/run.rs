@@ -22,6 +22,7 @@ use serde_json::{json, Value};
 /// Open a run in the Factories tab, wherever the person is; `at`: with the
 /// Director's chat at that card. A factory in the editor with unsaved changes
 /// is asked about first (`editor::leave`).
+#[allow(dead_code)] // (Nobody outside asks for a card yet: the Inbox and the notifications name only the run.)
 pub(crate) fn open(id: &str, at: Option<Card>, cx: &mut App) { list::open_run_at(id, at, cx); }
 
 /// The run on show in the tab.

@@ -17,7 +17,7 @@ pub(super) use boxes::{area, area_box, line, Boxes, Typed};
 pub(super) use form::{Form, MERGE};
 pub(super) use look::MERGE_WORDS;
 pub(super) use frame::{field, frame, hint, pair, put_up, words, Sheet};
-use super::{cleanup, answers::s, secrets, store, triggers, with as fwith};
+use super::{cleanup, answers::s, secrets, store, triggers};
 use crundi_theme::T;
 use crundi_widgets as w;
 use gpui::*;

@@ -202,12 +202,13 @@ impl Render for RunView {
             let back = div().flex_none().w_full().h(T::H_ROW).child(w::page_bar().bg(T::bg1()).child(w::crumbs("run-crumbs", Some(Ico::Factory), vec![w::crumb("Factories", |_, cx| cx.defer(super::close_sub)), w::crumb_here("Run")])));
             let say = if why.is_empty() { div().text_size(T::TX).text_color(T::t3()).child("Loading the run\u{2026}").into_any_element() }
                 else { div().max_w(z::STEP_W).child(w::failed("run-failed", format!("Could not load the run: {why}"), Some(w::act(move |_, cx| { let run = page.read(cx).run.clone(); cx.defer(move |cx| run_store::read(&run, false, cx)); })))).into_any_element() };
-            return root.child(back).child(div().flex_1().w_full().flex().items_center().justify_center().px(T::S_4).child(say));
+            // (Asked for as it opens: the minute's read counts from here, and tries again after a failure.)
+            return root.child(back).child(div().flex_1().w_full().flex().items_center().justify_center().px(T::S_4).child(say)).child(self.safety.mark());
         }
         let page = self.page.downgrade();
-        let was = self.page.read(cx).narrow;
+        let (was, wide) = { let p = self.page.read(cx); (p.narrow, p.wide) };
         // (The bar's width is known once it is laid out; its words change only at a step.)
-        let probe = canvas(move |b, _, cx| { let n = bar::narrow(b.size.width); if n != was { let page = page.clone(); cx.defer(move |cx| { let _ = page.update(cx, |p, cx| p.set_narrow(n, cx)); }); } }, |_, _, _, _| {}).absolute().top_0().left_0().size_full();
+        let probe = canvas(move |b, _, cx| { let n = bar::narrow(b.size.width); if n != was || b.size.width != wide { let page = page.clone(); cx.defer(move |cx| { let _ = page.update(cx, |p, cx| { p.wide = b.size.width; p.set_narrow(n, cx); }); }); } }, |_, _, _, _| {}).absolute().top_0().left_0().size_full();
         root.child(div().relative().w_full().h(T::H_ROW).flex_none().child(Leaf::full(&self.top)).child(probe))
             .when(f.lines, |d| d.child(Leaf::fit(&self.lines, cx)))
             .when(f.strip, |d| d.child(Leaf::fit(&self.strip, cx)))

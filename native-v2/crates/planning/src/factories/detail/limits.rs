@@ -51,7 +51,7 @@ impl LimitsView {
         if what == "usage" {
             if e.usage.is_empty() { return None; }
             let fields: Vec<(&str, f64)> = e.usage.iter().filter(|f| e.pace || !PACE.iter().any(|p| p.0 == f.key)).map(|f| (f.key.as_str(), Self::typed(f, e.was.usage[&f.key].as_f64().unwrap_or(-1.), cx))).collect();
-            return Some(("ctl:limits", json!({ "action": "limits", "limits": say::usage_body(&e.was.usage, &fields, e.pace) })));
+            return Some(("ctl:limits", say::usage_body(&e.was.usage, &fields, e.pace)));
         }
         let n = e.own.len().checked_sub(2)?;
         let of = |i: usize, was: i64| Self::typed(&e.own[i], was as f64, cx) as i64;

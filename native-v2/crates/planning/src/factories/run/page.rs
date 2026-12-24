@@ -6,7 +6,7 @@
 //! show.
 
 use super::{say, sizes as z};
-use crate::factories::{answers::{self, arr, s}, cards::Card, detail, panel, run_store::{self, Control, Run, Said}, seen, store::{prefs, with, Part, Shared}, transcript::Who};
+use crate::factories::{answers::{self, arr, s}, cards::Card, detail, run_store::{self, Control, Run, Said}, seen, store::{prefs, with, Part, Shared}, transcript::Who};
 use crundi_core::flow::{live::{self, Figures}, replay, tree};
 use crundi_widgets as w;
 use gpui::*;
@@ -89,6 +89,8 @@ pub struct Page {
     /// The card of the band that takes the keys as it comes ("" the first).
     pub card: Option<String>,
     pub narrow: u8,
+    /// The screen's width, once it is laid out.
+    pub wide: Pixels,
     /// Where the control pressed last stands: its popover opens under it.
     pub spot: Bounds<Pixels>,
     pub parts: Parts,
@@ -122,7 +124,7 @@ impl Page {
         let (said, news) = { let p = &run.read(cx).parts; (p.said.clone(), p.news.clone()) };
         let dock = Dock { hidden: prefs::get(HIDDEN) == "true", width: prefs::get(WIDTH).parse::<f32>().ok().filter(|w| *w >= f32::from(z::CHAT_MIN)).map_or(z::CHAT_W, px), pinned: prefs::get(PINNED) == "true" };
         let p = cx.new(|cx| Page { _subs: [cx.observe(&news, |p: &mut Page, _, cx| p.work(cx)), cx.observe(&said, |p: &mut Page, _, cx| p.work(cx))],
-            id: id.into(), run, at: None, view: View::Live, pick: None, talk: None, dock, refused: String::new(), card: card.map(|c| c.0), narrow: 0, spot: Bounds::default(), parts, detail, diff: None, told: String::new(), stood: None, seen: None });
+            id: id.into(), run, at: None, view: View::Live, pick: None, talk: None, dock, refused: String::new(), card: card.map(|c| c.0), narrow: 0, wide: px(0.), spot: Bounds::default(), parts, detail, diff: None, told: String::new(), stood: None, seen: None });
         p.update(cx, |p, cx| { if p.card.is_some() { p.dock.hidden = false; } p.work(cx); });
         p
     }
@@ -228,7 +230,10 @@ impl Page {
         self.work(cx);
     }
     pub fn hide_chat(&mut self, hide: bool, cx: &mut Context<Self>) { if self.dock.hidden != hide { self.dock.hidden = hide; prefs::set(HIDDEN, if hide { "true" } else { "false" }); self.work(cx); } }
-    pub fn chat_width(&mut self, width: Pixels, cx: &mut Context<Self>) { if !self.dock.pinned && self.dock.width != width { self.dock.width = width; prefs::set(WIDTH, &f32::from(width).round().to_string()); self.work(cx); } }
+    pub fn chat_width(&mut self, width: Pixels, cx: &mut Context<Self>) {
+        let width = if self.wide > px(0.) { width.min(self.wide * z::CHAT_MOST).max(z::CHAT_MIN) } else { width };
+        if !self.dock.pinned && self.dock.width != width { self.dock.width = width; prefs::set(WIDTH, &f32::from(width).round().to_string()); self.work(cx); }
+    }
     pub fn pin_chat(&mut self, on: bool, cx: &mut Context<Self>) { if self.dock.pinned != on { self.dock.pinned = on; prefs::set(PINNED, if on { "true" } else { "false" }); self.work(cx); } }
     pub fn set_narrow(&mut self, n: u8, cx: &mut Context<Self>) { if self.narrow != n { self.narrow = n; self.work(cx); } }
 
@@ -308,7 +313,6 @@ fn on_show(cx: &mut App) -> bool { seen::front(cx).0 && seen::tab_visible(cx) &&
 pub fn left(page: &Entity<Page>, cx: &mut App) { let run = page.read(cx).run.clone(); run.update(cx, |r, _| r.left(PLACE)); }
 
 /// The workbench's own pane of a chat of the run.
-pub fn open_outside(chat: &str, cx: &mut App) { panel::open_chat(chat, cx); }
 
 /// The words of the time, its limit, the handoffs and the cost (the canvas's figures).
 pub fn time_words(t: &Figures) -> live::FigureWords { live::figures(t, w::elapsed::now_ms()) }

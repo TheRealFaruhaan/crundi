@@ -40,5 +40,5 @@ pub(super) fn a_run() -> Value {
         "history": [{ "type": "handoff", "nodeId": "m", "by": "manager", "summary": "Go" }],
         "tokens": [{ "id": "t1", "nodeId": "w", "status": "work", "employeeId": "e1", "employee": "Ada" }],
         "employees": { "e1": { "chatId": "c1", "activity": { "text": "Reading", "state": "working" } } },
-        "usage": { "turns": 2, "costUsd": 0.5, "chats": 1 }, "view": { "tree": [{ "id": "m" }], "figures": { "elapsedMs": 1000 } } })
+        "usage": { "turns": 2, "costUsd": 0.5, "chats": 1 }, "view": { "tree": [{ "id": "m" }], "figures": { "elapsedMs": 65_000, "since": answers::now_ms() as i64 - 65_000 } } })
 }
