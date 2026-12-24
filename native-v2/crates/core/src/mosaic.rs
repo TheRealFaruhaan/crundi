@@ -1049,7 +1049,7 @@ mod tests {
                 _ => {}
             }
         }
-        let raw = include_str!("../tests/data/session-2026-12-24.json");
+        let raw = include_str!("../tests/fixtures/session-2026-12-24.json");
         let saved: crate::store::Saved = serde_json::from_str(raw).expect("today's session.json");
         assert!(saved.layouts.len() >= 12, "{}", saved.layouts.len());
         let known: std::collections::BTreeSet<String> = ["root", "next_id", "t", "_id", "dir", "sizes", "kids", "key", "pin", "w", "h"].iter().map(|s| s.to_string()).collect();

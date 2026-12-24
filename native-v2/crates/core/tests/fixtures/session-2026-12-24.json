@@ -1,0 +1,225 @@
+{
+ "server": "",
+ "refresh_token": "",
+ "username": "",
+ "who": "",
+ "project": "project-8",
+ "chat": "",
+ "layouts": {
+  "project-1": {
+   "root": {
+    "t": "split",
+    "_id": 60,
+    "dir": "row",
+    "sizes": [
+     50.0,
+     50.0
+    ],
+    "kids": [
+     {
+      "t": "leaf",
+      "_id": 1,
+      "key": "live:71cea7a8a8d7bd4d"
+     },
+     {
+      "t": "leaf",
+      "_id": 59,
+      "key": "live:678de2d208882925"
+     }
+    ]
+   },
+   "next_id": 60
+  },
+  "project-2": {
+   "root": {
+    "t": "leaf",
+    "_id": 1,
+    "key": "live:9650f20c195058c1"
+   },
+   "next_id": 6
+  },
+  "project-3": {
+   "root": {
+    "t": "split",
+    "_id": 4,
+    "dir": "row",
+    "sizes": [
+     50.0,
+     50.0
+    ],
+    "kids": [
+     {
+      "t": "leaf",
+      "_id": 1,
+      "key": "live:0162240f7ccea0b0"
+     },
+     {
+      "t": "leaf",
+      "_id": 3,
+      "key": "panel:widget:@board"
+     }
+    ]
+   },
+   "next_id": 4
+  },
+  "project-4": {
+   "root": {
+    "t": "leaf",
+    "_id": 1,
+    "key": "live:27f2f69fb17b7aec"
+   },
+   "next_id": 2
+  },
+  "project-5": {
+   "root": {
+    "t": "leaf",
+    "_id": 9,
+    "key": "live:50456b367a0f899b"
+   },
+   "next_id": 10
+  },
+  "project-6": {
+   "root": {
+    "t": "leaf",
+    "_id": 3,
+    "key": null
+   },
+   "next_id": 6
+  },
+  "project-7": {
+   "root": {
+    "t": "leaf",
+    "_id": 6,
+    "key": null
+   },
+   "next_id": 9
+  },
+  "project-8": {
+   "root": {
+    "t": "split",
+    "_id": 101,
+    "dir": "row",
+    "sizes": [
+     33.33333206176758,
+     33.33333206176758,
+     33.33333206176758
+    ],
+    "kids": [
+     {
+      "t": "leaf",
+      "_id": 45,
+      "key": "panel:factory"
+     },
+     {
+      "t": "leaf",
+      "_id": 102,
+      "key": "live:d51704318204846e"
+     },
+     {
+      "t": "leaf",
+      "_id": 108,
+      "key": "live:a4eed113e9e80579"
+     }
+    ]
+   },
+   "next_id": 110
+  },
+  "project-9": {
+   "root": {
+    "t": "leaf",
+    "_id": 1,
+    "key": "live:aeca828af3388572"
+   },
+   "next_id": 2
+  },
+  "project-10": {
+   "root": {
+    "t": "leaf",
+    "_id": 1,
+    "key": "live:9a536a739eaf1812"
+   },
+   "next_id": 2
+  },
+  "project-11": {
+   "root": {
+    "t": "leaf",
+    "_id": 46,
+    "key": "live:ac09a23669c40bfa"
+   },
+   "next_id": 55
+  },
+  "project-12": {
+   "root": {
+    "t": "leaf",
+    "_id": 1,
+    "key": "live:ec79a0c3ce3c2703"
+   },
+   "next_id": 2
+  },
+  "project-pinned": {
+   "root": {
+    "t": "split",
+    "_id": 7,
+    "dir": "row",
+    "sizes": [
+     62.5,
+     37.5
+    ],
+    "kids": [
+     {
+      "t": "leaf",
+      "_id": 1,
+      "key": "live:fa48d8c5e149ed97"
+     },
+     {
+      "t": "split",
+      "_id": 6,
+      "dir": "col",
+      "sizes": [
+       50.0,
+       50.0
+      ],
+      "kids": [
+       {
+        "t": "leaf",
+        "_id": 3,
+        "key": "term:d7347dfa46d3f6ed",
+        "pin": {
+         "w": 420.0,
+         "h": 610.0
+        }
+       },
+       {
+        "t": "leaf",
+        "_id": 5,
+        "key": null
+       }
+      ]
+     }
+    ]
+   },
+   "next_id": 8
+  }
+ },
+ "font": {
+  "7ae7665bd079d466": 13,
+  "27f2f69fb17b7aec": 13,
+  "8b04142980caa18d": 13,
+  "9a536a739eaf1812": 13,
+  "3d6966b04f44a475": 13,
+  "d8e14007bd41ce4a": 13,
+  "2760122d1ba99fc6": 13,
+  "0162240f7ccea0b0": 13,
+  "cdabe09aed1d7f80": 13,
+  "d1c806609b6d014b": 13,
+  "ed8507b0233958f3": 13,
+  "45b72aa2ecc628b3": 13,
+  "a92cc45f95b3509c": 13,
+  "e3f6daa49ccca9be": 13
+ },
+ "font_default_chat": null,
+ "chat_enter": "",
+ "term_newline": "",
+ "drafts": {},
+ "jump_recent": []
+}
