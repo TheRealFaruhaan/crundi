@@ -71,7 +71,8 @@ impl Pin {
     }
     /// The auto lock with one thing of it changed: the server takes it whole.
     fn save_auto(me: &Entity<Self>, row: &'static str, shown: Value, cx: &mut App) {
-        let (mut on, mut minutes, mut mode) = { let (a, b, c) = me.read(cx).auto(); (a, b, c.to_string()) };
+        // With what the other two show: one of them may still be on its way.
+        let (mut on, mut minutes, mut mode) = { let p = me.read(cx); let (a, b, c) = p.auto(); (p.hold.on("auto", a), p.hold.text("after", &kit::num(b)).parse().unwrap_or(b), p.hold.text("as", c)) };
         match row {
             "auto" => on = shown == true,
             "after" => minutes = shown.as_str().and_then(|v| v.parse().ok()).unwrap_or(minutes),

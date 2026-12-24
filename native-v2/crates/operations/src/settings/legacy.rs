@@ -174,6 +174,7 @@ fn get<R>(cx: &mut App, f: impl FnOnce(&St) -> R) -> R { let e = ent(cx); f(e.re
 
 /// Another area's part (compat::settings_part_changed) changed: redraw, if the page exists.
 pub(crate) fn parts_changed(cx: &mut App) {
+    super::voice::heard(cx);
     if let Some(e) = cx.try_global::<StH>().map(|h| h.0.clone()) { e.update(cx, |_, cx| cx.notify()); }
 }
 

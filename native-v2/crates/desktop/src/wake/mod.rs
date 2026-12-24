@@ -380,7 +380,7 @@ pub fn set(on: bool) {
 /// Train: five recordings, from the start.
 pub fn train_start() {
     if with(|s| s.training.active) { return; }
-    with(|s| s.training = Train { active: true, recs: vec![None; enroll::SAMPLES_NEEDED], raws: vec![None; enroll::SAMPLES_NEEDED], todo: (0..enroll::SAMPLES_NEEDED).collect(), msg: "Click Record, then say “Hey Cru” the way you normally would.".into(), ..Default::default() });
+    with(|s| s.training = Train { active: true, recs: vec![None; enroll::SAMPLES_NEEDED], raws: vec![None; enroll::SAMPLES_NEEDED], todo: (0..enroll::SAMPLES_NEEDED).collect(), msg: "Press Record, then say it the way you always would.".into(), ..Default::default() });
     log("training started".into());
     reconcile();
     if !engine::installed() && !with(|s| s.installing) { install(); }
@@ -432,7 +432,7 @@ fn feed(c: &[f32]) {
         if rms > 0.02f64.max(*floor * 4.0) { *spoke = true; *quiet = 0; } else if *spoke { *quiet += c.len(); }
         (*spoke && *quiet >= REC_TAIL) || all.len() >= REC_MAX
     });
-    if done { finish(); } else { redraw(); }
+    if done { finish(); } else { moved(with(|s| s.training.level)); }
 }
 
 fn finish() {
@@ -451,7 +451,7 @@ fn take_both(all: Vec<f32>, raw: Option<Vec<f32>>) {
         Err(why) => with(|s| { s.training.msg = format!("{why} Record it again."); s.training.bad = true; }),
         Ok(_) => {
             let raw = raw.filter(|r| r.len() == all.len());
-            let more = with(|s| { s.training.raws[i] = raw; s.training.recs[i] = Some(all); s.training.pos += 1; s.training.bad = false; let more = s.training.pos < s.training.todo.len(); if more { s.training.msg = "Got it.".into(); } more });
+            let more = with(|s| { s.training.raws[i] = raw; s.training.recs[i] = Some(all); s.training.pos += 1; s.training.bad = false; let more = s.training.pos < s.training.todo.len(); if more { s.training.msg = "Got it".into(); } more });
             if !more { return train(); }
         }
     }
@@ -481,8 +481,8 @@ fn trained(r: Result<(Value, String), (String, Vec<usize>)>) {
             if let Some((tx, _)) = with(|s| s.worker.clone()) { let _ = tx.send(Ctl::Profile(p.clone())); }
             with(|s| {
                 s.profile = Some(p);
-                s.training.msg = if voice { "Done. Only your voice wakes Cru. With listening on, say “Hey Cru” while the computer is plugged in.".into() }
-                    else if !note.is_empty() { format!("Done. {note}") } else { "Done. With listening on, say “Hey Cru” while the computer is plugged in.".into() };
+                s.training.msg = if voice { "Done. Only your voice wakes Cru.".into() }
+                    else if !note.is_empty() { format!("Done. {note}") } else { "Done".into() };
                 s.training.bad = !note.is_empty() && !voice;
                 s.training.active = false;
             });
@@ -501,7 +501,7 @@ fn trained(r: Result<(Value, String), (String, Vec<usize>)>) {
 }
 
 pub fn forget() {
-    kit::confirm("Forget your “Hey Cru” training? Listening turns off until you train it again.", "Forget", true, |ok| {
+    kit::confirm("Forget the “Hey Cru” training? Listening stops until it is trained again.", "Forget it", true, |ok| {
         if !ok { return; }
         let _ = std::fs::remove_file(profile_file());
         with(|s| { s.profile = None; s.training.msg.clear(); });
@@ -525,46 +525,59 @@ pub fn test_conditions(battery: Option<bool>, locked: Option<bool>) {
 
 // ─── Settings › Voice assistant › On this device ───
 
-pub fn settings_part(_window: &mut Window, _cx: &mut App) -> AnyElement {
+/// This part is on show.
+struct Here;
+
+/// How loud it is while a take is recorded: a leaf of its own, since it moves
+/// with every piece from the microphone and nothing else here does.
+struct Level(f32);
+impl Render for Level {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement { crundi_core::driver::rendered("voice-device-level"); crundi_widgets::meter_line(self.0, None, "") }
+}
+thread_local! { static LEVEL: RefCell<Option<Entity<Level>>> = const { RefCell::new(None) }; }
+
+/// The level moved: its leaf alone draws.
+fn moved(v: f32) {
+    kit::on_app(move |_, cx| if let Some(l) = LEVEL.with(|l| l.borrow().clone()) { l.update(cx, |l, cx| if (l.0 - v).abs() > 0.005 { l.0 = v; cx.notify(); }) });
+}
+
+/// "Hey Cru" on this PC, as the web's `hey()` (crundi-settings-cru.js): the
+/// switch, the training, and while it is trained the word to say.
+pub fn settings_part(window: &mut Window, cx: &mut App) -> AnyElement {
     crundi_core::driver::rendered("voice-device");
+    // No longer drawn (another page of Settings, or none): training ends with it.
+    window.use_keyed_state("voice-device-here", cx, |_, cx| { cx.on_release(|_: &mut Here, _| left_settings()).detach(); Here });
+    const PLUGGED: &str = "While this PC is plugged in.";
     let st = status();
-    let (trained, training, busy, recording, msg, bad, level) = with(|s| (s.profile.is_some(), s.training.active, s.training.busy, s.training.rec.is_some(), s.training.msg.clone(), s.training.bad, s.training.level));
-    let enabled = st["enabled"].as_bool().unwrap_or(false);
-    let line = if training { String::new() } else if enabled { st["label"].as_str().unwrap_or("").to_string() } else { st["error"].as_str().unwrap_or("").to_string() };
-    let say = |t: String, bad: bool| div().text_size(T::TEXT_12).text_color(if bad { T::red() } else { T::text_muted() }).child(t);
-    let mut d = div().flex().flex_col().gap(T::SP_8).pt(T::SP_8)
-        .child(div().flex().items_center().gap(T::SP_8).flex_wrap()
-            .child(w::check("voice-wake-on", "Listen for “Hey Cru” while plugged in", enabled, |on, _, _| set(*on)).disabled(!trained || training))
-            .child(div().text_size(T::TEXT_12).text_color(T::text_muted()).child(line)));
-    if !trained { d = d.child(say("Train Hey Cru first: say it five times so it knows your voice.".into(), false)); }
-    if !training {
-        if trained {
-            let when = st["trainedAt"].as_str().and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok()).map(|t| format!(" on {}", t.with_timezone(&chrono::Local).format("%-d %b %Y"))).unwrap_or_default();
-            d = d.child(div().flex().items_center().gap(T::SP_8).flex_wrap()
-                .child(div().flex().items_center().gap(T::SP_6).text_size(T::TEXT_12).text_color(T::text_secondary()).child(IconName::Check).child(format!("Trained{when}")))
-                .when(st["voiceCheck"] == "on", |d| d.child(div().text_size(T::TEXT_12).text_color(T::text_secondary()).child("Only your voice wakes Cru")))
-                .child(w::button("voice-wake-train", "Train again").on_click(|_, _, _| train_start()))
-                .child(w::button("voice-wake-forget", "Forget").on_click(|_, _, _| forget())));
-            if st["voiceCheck"] == "off" && msg.is_empty() { d = d.child(say("Train again so that only your voice wakes Cru: the voice check is not set up for this training.".into(), false)); }
-        } else {
-            d = d.child(div().child(w::primary("voice-wake-train", "Train Hey Cru").on_click(|_, _, _| train_start())));
-        }
-        if !msg.is_empty() { d = d.child(say(msg, bad)); }
-        return d.into_any_element();
-    }
-    if busy {
-        return d.child(div().text_size(T::TEXT_13).text_color(T::text_secondary()).child("Setting up…"))
-            .child(say(if st["installing"] == true || !engine::installed() { "Downloading the wake word model first, then a few seconds more.".into() } else { "This takes a few seconds.".into() }, false))
-            .into_any_element();
-    }
+    let (trained, training, busy, recording, msg, bad) = with(|s| (s.profile.is_some(), s.training.active, s.training.busy, s.training.rec.is_some(), s.training.msg.clone(), s.training.bad));
+    let on = st["enabled"] == true;
+    let word = |k: &str| st[k].as_str().unwrap_or("").to_string();
+    let or = |t: String, d: &str| if t.is_empty() { d.to_string() } else { t };
+    let listens = if training { PLUGGED.into() } else if on { or(word("label"), PLUGGED) } else { or(word("error"), if trained { PLUGGED } else { "Train it first: say it five times so it knows your voice." }) };
+    let day = chrono::DateTime::parse_from_rfc3339(&word("trainedAt")).map(|t| t.with_timezone(&chrono::Local).format(" %-d %b %Y").to_string()).unwrap_or_default();
+    let trains = if !trained { "Not trained".to_string() } else { format!("Trained{day}{}", match st["voiceCheck"].as_str() { Some("on") => ". Only your voice wakes Cru.", Some("off") => ". Train again so that only your voice wakes Cru.", _ => "" }) };
+    let off = !trained || training;
+    let card = w::list_card()
+        .row(w::set_row("row-wake", "Listen for \u{201c}Hey Cru\u{201d}").desc(listens).off(off).press(move |_, _| set(!on)).control(w::switch("voice-wake-on", on, |on, _, _| set(*on)).disabled(off)))
+        .row(w::set_row("row-wake-train", "Training").desc(trains).control(div().flex().items_center().gap(T::S_2)
+            .child(w::disabled(w::small_button("voice-wake-train", if trained { "Train again" } else { "Train" }, None, w::Kind::Default), training).when(!training, |b| b.on_click(|_, _, _| train_start())))
+            .when(trained, |d| d.child(w::row_icon_button("voice-wake-forget", IconName::Trash, "Forget the training").disabled(training).on_click(|_, _, _| forget())))));
+    let words = |t: String, bad: bool| div().w_full().text_size(T::TX_DESC).line_height(relative(T::LH)).text_color(if bad { T::bad() } else { T::t2() }).child(t);
+    let small = |t: String| div().text_size(T::TX_META).line_height(relative(T::LH)).text_color(T::t3()).child(t);
+    let all = div().w_full().flex().flex_col().gap(T::S_2).child(card);
+    if !training { return all.children((!msg.is_empty()).then(|| words(msg, bad))).into_any_element(); }
+    let bx = div().flex().flex_col().gap(T::S_3).p(T::S_4).rounded(T::R_CARD).border_1().border_color(T::line()).bg(T::bg2());
+    if busy { return all.child(bx.child(small(if st["installing"] == true || !engine::installed() { "Downloading the wake word model first, then a few seconds more" } else { "Setting it up, a few seconds" }.into()))).into_any_element(); }
     let i = with(|s| s.training.todo.get(s.training.pos).copied().unwrap_or(0));
-    d.child(div().text_size(T::TEXT_14).text_color(T::text()).child(format!("Say “Hey Cru” — {} of {}", i + 1, enroll::SAMPLES_NEEDED)))
-        .child(div().flex().items_center().gap(T::SP_8).flex_wrap()
-            .child(if recording { w::primary("voice-wake-rec", "Stop").icon(IconName::Square) } else { w::primary("voice-wake-rec", "Record") }.on_click(|_, _, _| record()))
-            .child(div().w(T::WAKE_METER_W).child(w::meter(if recording { level } else { 0.0 }, T::accent(), T::SP_6)))
+    let level = recording.then(|| LEVEL.with(|l| l.borrow_mut().get_or_insert_with(|| cx.new(|_| Level(0.))).clone()));
+    if !recording { LEVEL.with(|l| l.borrow_mut().take()); }
+    all.child(bx.child(small(format!("{} of {}", i + 1, enroll::SAMPLES_NEEDED)))
+        .child(div().text_size(T::TEXT_18).line_height(relative(1.45)).font_weight(T::W_500).text_color(T::t1()).child("Hey Cru"))
+        .child(div().flex().flex_wrap().items_center().gap(T::S_2)
+            .child(if recording { w::primary_icon("voice-wake-rec", IconName::Square, "Stop") } else { w::primary_icon("voice-wake-rec", IconName::Mic, "Record") }.on_click(|_, _, _| record()))
+            .child(div().w_full().child(match level { Some(l) => l.into_any_element(), None => w::meter_line(0., None, "").into_any_element() }))
             .child(w::button("voice-wake-cancel", "Cancel").on_click(|_, _, _| train_stop())))
-        .child(say(if recording { "Listening…".into() } else { msg }, !recording && bad))
-        .into_any_element()
+        .children(if recording { Some(words("Listening".into(), false)) } else { (!msg.is_empty()).then(|| words(msg, bad)) })).into_any_element()
 }
 
 #[cfg(test)]
