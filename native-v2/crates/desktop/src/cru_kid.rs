@@ -67,8 +67,8 @@ pub fn start(by: &str) {
     let body = json!({ "by": by });
     kit::call(move |api| api.post("/api/voice/kid/start", &body), |r| match r {
         Ok(v) if kit::truthy(&v["ok"]) => { mark_device(true); state(&v); }
-        Ok(v) => kit::toast_error(&Some(kit::s(&v, "error")).filter(|e| !e.is_empty()).unwrap_or_else(|| "Kid mode needs a PIN: set one in Settings, Voice assistant, Kid mode".into())),
-        Err(_) => kit::toast_error("Kid mode needs a PIN: set one in Settings, Voice assistant, Kid mode"),
+        Ok(v) => kit::toast_error(&Some(kit::s(&v, "error")).filter(|e| !e.is_empty()).unwrap_or_else(|| "Kid mode needs a PIN: set one in Settings, PIN and PC lock".into())),
+        Err(_) => kit::toast_error("Kid mode needs a PIN: set one in Settings, PIN and PC lock"),
     });
 }
 
