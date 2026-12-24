@@ -191,6 +191,10 @@ pub(crate) struct St {
     shots: Vec<(String, Option<(Arc<Image>, f32, f32)>)>,
     /// Each picture's address (the media viewer reads it large).
     shot_paths: Vec<String>,
+    /// What scrolls each native widget's copy where its frame draws it (told to the host once).
+    native_scrolls: HashMap<String, gpui::ScrollHandle>,
+    /// A native widget's data, by id, for the meta beside its title (its page is the host's, which keeps its own).
+    native_data: HashMap<String, Value>,
     checks_state: String,
     checks_seq: u64,
     /// A chooser pane's panel: its key -> (the panel, when picked).
@@ -306,6 +310,22 @@ fn refresh(cx: &mut App) {
     });
 }
 
+/// A native widget whose meta reads its data (`{{day.total}} today`).
+fn has_meta_template(w: &Value) -> bool { is_native(w) && w.get("meta").and_then(|m| m.as_str()).is_some_and(|m| m.contains("{{")) }
+
+/// Read a native widget's data for its meta; drawn again only when it changed.
+fn load_native_meta(wv: &Value, cx: &mut App) {
+    let id = s(wv, "id");
+    let alias = if flag(wv, "global") { GLOBAL.to_string() } else { with(cx, |st| st.project.clone()) };
+    if alias.is_empty() { return; }
+    let q = format!("/api/widgets/data?project={}&id={}", enc(&alias), enc(&id));
+    crundi_shell::call(cx, move |api| api.get(&q), move |r, cx| {
+        let Some(d) = r.ok().filter(|d| ok_of(d)).and_then(|d| d.get("data").cloned()).filter(|d| d.is_object()) else { return };
+        let changed = with(cx, |st| st.native_data.get(&id) != Some(&d) && { st.native_data.insert(id.clone(), d); true });
+        if changed { bump(cx); }
+    });
+}
+
 /// The list changed: the selection, the choosers' picks, chips, panes.
 fn after_list(cx: &mut App) {
     let (p, list) = with(cx, |st| (st.project.clone(), st.widgets.clone()));
@@ -322,6 +342,8 @@ fn after_list(cx: &mut App) {
         if !st.pop.is_empty() && by_id(st, &st.pop).is_none() { st.pop.clear(); }
     });
     for wv in list.iter().filter(|w| place_of(w, &live) == "chip") { load_chip_value(wv, cx); }
+    let unread: Vec<Value> = with(cx, |st| list.iter().filter(|w| has_meta_template(w) && !st.native_data.contains_key(&s(w, "id"))).cloned().collect());
+    for wv in &unread { load_native_meta(wv, cx); }
     sync_cells(cx);
     bump(cx);
 }
@@ -416,6 +438,7 @@ fn on_widget_event(d: &Value, cx: &mut App) {
             if kind == "data" {
                 let source = s(d, "source");
                 let wv = with(cx, |st| by_id(st, &id));
+                if let Some(wv) = wv.as_ref().filter(|w| has_meta_template(w)) { load_native_meta(wv, cx); }
                 let live = live_chats(&with(cx, |st| st.project.clone()), cx);
                 if let Some(wv) = wv.filter(|w| place_of(w, &live) == "chip") {
                     let cs = wv.get("chip").map(|c| s(c, "source")).unwrap_or_default();
@@ -424,7 +447,9 @@ fn on_widget_event(d: &Value, cx: &mut App) {
             }
         }
         "doc" => {
-            for k in matching(cx) { load(&k, cx); }
+            // (A native's light copy too: its approval line follows the doc.)
+            let lights: Vec<String> = rd(cx, |st| st.views.iter().filter(|(_, v)| v.light && v.id == id && (g || pkey(&v.alias) == project)).map(|(k, _)| k.clone()).collect());
+            for k in matching(cx).into_iter().chain(lights) { load(&k, cx); }
             refresh(cx);
         }
         "render" => { if with(cx, |st| st.pane == "checks" && st.selected == id) { load_shots(cx); } }
@@ -523,6 +548,7 @@ pub fn on_project(alias: &str, cx: &mut App) {
         st.selected.clear();
         st.pane.clear();
         st.cells_sig = String::from("\u{0}");
+        st.native_data.clear();
         true
     });
     if changed { chip::clear_values(cx); with(cx, |st| st.live.clear()); sync_live(cx); bump(cx); refresh(cx); }

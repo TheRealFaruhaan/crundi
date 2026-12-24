@@ -170,7 +170,7 @@ pub(crate) fn delete(id: &str, window: &mut Window, cx: &mut App) {
     let Some(wv) = with(cx, |st| by_id(st, id)) else { return };
     let (p, id) = (with(cx, |st| st.project.clone()), id.to_string());
     let title = format!("Delete \u{201c}{}\u{201d}?", Some(s(&wv, "title")).filter(|t| !t.is_empty()).unwrap_or_else(|| id.clone()));
-    w::ask_confirm(window, cx, w::Ask { title: title.into(), message: "Its source files go too. This cannot be undone.".into(), ok: "Delete".into(), danger: true, ..Default::default() }, move |ok, _, cx| {
+    w::ask_confirm(window, cx, w::Ask { title: title.into(), message: "Its source files go too. This cannot be undone.".into(), ok: "Delete".into(), ok_icon: Some(IconName::Trash), danger: true, ..Default::default() }, move |ok, _, cx| {
         if !ok { return; }
         let body = json!({ "project": p, "id": id });
         crundi_shell::call(cx, move |api| api.post("/api/widgets/delete", &body), |r, cx| match r {
@@ -247,10 +247,11 @@ pub(crate) fn tab_state(cx: &App) -> &'static str {
 /// Nothing to show (`.wf-empty`): its title and words, centred.
 pub(crate) fn empty(title: &'static str, desc: &'static str) -> w::EmptyState { w::empty_state(title).body(desc) }
 
-/// The list could not be read and there is none to show.
+/// The list could not be read and there is none to show: centred, as the
+/// web's (`.wf-empty` round its alert).
 pub(crate) fn not_loaded(cx: &App) -> AnyElement {
     let err = rd(cx, |st| st.error.clone());
-    div().size_full().p(T::S_4).child(w::not_loaded("wg-retry", "the widgets", &w::LoadError::Said(err.into()), Some(w::act(|_, cx| retry(cx)))).name("widgets").icon(crundi_theme::Ico::Grid))
+    div().size_full().flex().items_center().justify_center().p(T::S_4).child(w::not_loaded("wg-retry", "the widgets", &w::LoadError::Said(err.into()), Some(w::act(|_, cx| retry(cx)))).name("widgets").icon(crundi_theme::Ico::Grid))
         .into_any_element()
 }
 
@@ -445,7 +446,7 @@ fn measured(sig: String, avail: f32, title: f32, widths: Vec<f32>, more: f32, cx
 
 fn act_button(a: &Act, id: &str, at: Rc<std::cell::Cell<Bounds<Pixels>>>) -> AnyElement {
     if a.note { return w::tip(div().id(a.id).flex_none().child(badge(a.label.clone(), "")), a.tip.clone()).into_any_element(); }
-    let kind = if a.danger { w::Kind::Danger } else if a.pressed == Some(true) { w::Kind::Open } else { w::Kind::Ghost };
+    let kind = if a.danger { w::Kind::GhostDanger } else if a.pressed == Some(true) { w::Kind::Open } else { w::Kind::Ghost };
     let (act, wid) = (a.id, id.to_string());
     let at2 = at.clone();
     div().relative().flex_none()

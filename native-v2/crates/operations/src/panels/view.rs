@@ -138,6 +138,8 @@ pub(crate) struct PageCopy {
     pub(crate) approved: bool,
     /// A native widget: the host draws it; no page is handed.
     pub(crate) native: bool,
+    /// A native widget's copy: no page and no browser, only its doc's grant and data (the host draws it).
+    pub(crate) light: bool,
     /// The data the page was given, by source ({ value, error }), for the meta.
     pub(crate) data: Value,
     /// The widget's own meta (crundi.meta), until it loads again.
@@ -164,6 +166,19 @@ pub(crate) fn ensure_view(key: &str, cx: &mut App) -> Option<PageView> {
     if first { let k = key.to_string(); cx.defer(move |cx| load(&k, cx)); }
     ticker(cx);
     page
+}
+
+/// A native widget's copy where a frame draws it: no page and no browser,
+/// only its doc's approval line and data (the host draws the widget). Seen
+/// each time it is drawn, so it is kept while on screen.
+pub(crate) fn ensure_light(key: &str, cx: &mut App) {
+    let Some((frame, alias, id)) = parse_key(key) else { return };
+    let first = with(cx, |st| {
+        let v = st.views.entry(key.to_string()).or_insert_with(|| PageCopy { frame, alias, id, native: true, light: true, ..Default::default() });
+        v.seen = Some(Instant::now());
+        v.state.is_empty()
+    });
+    if first { let k = key.to_string(); cx.defer(move |cx| load(&k, cx)); ticker(cx); }
 }
 
 /// A copy's box was laid out: it is on screen (and this big). One that gave
@@ -242,7 +257,7 @@ pub(crate) fn loaded(key: &str, nonce: u64, r: Result<Value, String>, cx: &mut A
                     v.stalled = false;
                     v.approved = false;
                     v.own_meta.clear();
-                    v.native = s(&doc, "kind") == "native";
+                    v.native = v.light || s(&doc, "kind") == "native";
                     let g = doc.get("grant").cloned().unwrap_or(Value::Null);
                     v.grant = (flag(&g, "needed") && !flag(&g, "granted")).then(|| Grant {
                         hash: s(&g, "hash"),

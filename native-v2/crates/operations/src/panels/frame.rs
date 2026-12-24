@@ -235,9 +235,49 @@ pub(crate) fn meta_of(w: &Value, key: &str, cx: &App) -> String {
     rd(cx, |st| {
         // This frame's data, or another copy's of the same widget.
         let data = st.views.get(key).map(|v| &v.data).filter(|d| d.is_object())
-            .or_else(|| st.views.values().find(|v| v.id == id && v.data.is_object()).map(|v| &v.data));
+            .or_else(|| st.views.values().find(|v| v.id == id && v.data.is_object()).map(|v| &v.data))
+            .or_else(|| st.native_data.get(&id));
         data.map(|d| meta_from(w, d, chrono::Utc::now().timestamp_millis())).unwrap_or_default()
     })
+}
+
+/// What a place puts round a widget's own content, as the web's .wv-root:
+/// the tab's stage --s-4, a cell --s-3, a card 0 --s-3 --s-3 under its head.
+fn padded(at: &At, el: AnyElement) -> AnyElement {
+    div().flex().flex_col().w_full().min_w_0().map(|d| match at {
+        At::Tab => d.p(T::S_4),
+        At::Cell => d.p(T::S_3),
+        At::Dock(_) | At::Inline(_) | At::Pop => d.px(T::S_3).pb(T::S_3),
+    }).child(el).into_any_element()
+}
+
+/// "This widget could not be loaded" with the server's words and Retry
+/// (which reads it again; a native's host reads it again too).
+fn failed_alert(key: &str, tag: &str, error: &str) -> AnyElement {
+    let why = error.trim_end_matches('.').to_string();
+    let words = if why.is_empty() { "This widget could not be loaded".to_string() } else { format!("This widget could not be loaded: {why}") };
+    let k = key.to_string();
+    alert(SharedString::from(format!("wg-{tag}-failed")), false, words, vec![],
+        vec![w::small_button(SharedString::from(format!("wg-{tag}-retry")), "Retry", Some(IconName::RefreshCw), w::Kind::Default).on_click(move |_, _, cx| retry_copy(&k, cx)).into_any_element()]).into_any_element()
+}
+
+/// Retry: the copy reads its doc again, and a native's host its widget.
+fn retry_copy(key: &str, cx: &mut App) {
+    load(key, cx);
+    if let Some((_, alias, id)) = parse_key(key) { if rd(cx, |st| st.views.get(key).is_some_and(|v| v.light)) { host::reload(&alias, &id, cx); } }
+}
+
+/// The approval line over a widget (a page's or a native's): what it asks
+/// for with Approve and Not now, or "Approved" until it loads again.
+fn grant_line(key: &str, tag: &str, f: &FrameInfo) -> Option<AnyElement> {
+    if f.approved { return Some(alert(SharedString::from(format!("wg-{tag}-grant")), true, "Approved", vec![], vec![]).into_any_element()); }
+    let items = f.grant.clone()?;
+    let (k1, k2) = (key.to_string(), key.to_string());
+    let yes = w::small_button(SharedString::from(format!("wg-{tag}-approve")), "Approve", Some(IconName::Shield), w::Kind::Primary).on_click(move |_, _, cx| approve(&k1, cx));
+    let yes = w::disabled(yes, f.approving);
+    let no = w::small_button(SharedString::from(format!("wg-{tag}-not-now")), "Not now", None, w::Kind::Ghost).on_click(move |_, _, cx| not_now(&k2, cx));
+    Some(alert(SharedString::from(format!("wg-{tag}-grant")), true,
+        "This widget is asking for more than it gets by default. It keeps doing these after the chat that built it is gone.", items, vec![yes.into_any_element(), no.into_any_element()]).into_any_element())
 }
 
 /// The body of a frame: a native widget (the host's), the widget's page, or
@@ -246,36 +286,35 @@ pub(crate) fn body(project: &str, id: &str, at: &At, max_h: Pixels, window: &mut
     let key = key_of(&at.frame(), project, id, cx);
     let native = rd(cx, |st| by_id(st, id).is_some_and(|w| is_native(&w)) || st.views.get(&key).is_some_and(|v| v.native));
     if native {
-        let el = host::body(&alias_of(project, id, cx), id, at.place(), window, cx);
-        return div().flex().flex_col().w_full().min_w_0().map(|d| if at.auto() { d.flex_none().max_h(max_h) } else { d.flex_1().min_h_0() }).child(el).into_any_element();
+        let alias = alias_of(project, id, cx);
+        // Its scroller, made once and told to the host (a form sent with a wrong field scrolls to it).
+        let (sh, new) = with(cx, |st| match st.native_scrolls.get(&key) { Some(h) => (h.clone(), false), None => { let h = gpui::ScrollHandle::new(); st.native_scrolls.insert(key.clone(), h.clone()); (h, true) } });
+        if new { host::scrolls(&alias, id, at.place(), &sh, cx); }
+        // Its light copy: the doc's approval line and data, no page.
+        view::ensure_light(&key, cx);
+        let f = frame_info(&key, cx);
+        if f.state == "error" { return padded(at, failed_alert(&key, &at.tag(), &f.error)); }
+        let grant = grant_line(&key, &at.tag(), &f).map(|g| div().w_full().map(|d| match at { At::Tab => d.p(T::S_4).pb_0(), _ => d.px(T::S_3).pb(T::S_2) }).child(g));
+        let el = host::body(&alias, id, at.place(), window, cx);
+        // Padded by place as the web's .wv-root: the tab's stage --s-4, a cell
+        // --s-3, a card (dock, inline, popover) 0 --s-3 --s-3 under its head.
+        let inner = padded(at, el);
+        return div().id(SharedString::from(format!("wg-scroll-{key}"))).flex().flex_col().w_full().min_w_0()
+            .map(|d| if at.auto() { d.flex_none().max_h(max_h) } else { d.flex_1().min_h_0() })
+            .overflow_y_scroll().track_scroll(&sh).children(grant).child(inner).into_any_element();
     }
     let page = ensure_view(&key, cx);
     let f = frame_info(&key, cx);
     let tag = at.tag();
     let retry = { let k = key.clone(); move |_: &mut Window, cx: &mut App| load(&k, cx) };
     let mut col = div().flex().flex_col().w_full().min_w_0().map(|d| if at.auto() { d.flex_none() } else { d.flex_1().size_full().min_h_0() });
-    if f.state == "error" {
-        let why = f.error.trim_end_matches('.').to_string();
-        let words = if why.is_empty() { "This widget could not be loaded".to_string() } else { format!("This widget could not be loaded: {why}") };
-        let r = retry.clone();
-        return col.child(alert(SharedString::from(format!("wg-{tag}-failed")), false, words, vec![],
-            vec![w::small_button(SharedString::from(format!("wg-{tag}-retry")), "Retry", Some(IconName::RefreshCw), w::Kind::Default).on_click(move |_, w, cx| r(w, cx)).into_any_element()])).into_any_element();
-    }
+    if f.state == "error" { return padded(at, failed_alert(&key, &tag, &f.error)); }
     if f.stalled {
         let r = retry.clone();
         col = col.child(alert(SharedString::from(format!("wg-{tag}-stall")), false, "This widget did not start", vec![],
             vec![w::small_button(SharedString::from(format!("wg-{tag}-retry")), "Retry", Some(IconName::RefreshCw), w::Kind::Default).on_click(move |_, w, cx| r(w, cx)).into_any_element()]));
     }
-    if f.approved {
-        col = col.child(alert(SharedString::from(format!("wg-{tag}-grant")), true, "Approved", vec![], vec![]));
-    } else if let Some(items) = f.grant.clone() {
-        let (k1, k2) = (key.clone(), key.clone());
-        let yes = w::small_button(SharedString::from(format!("wg-{tag}-approve")), "Approve", Some(IconName::Shield), w::Kind::Primary).on_click(move |_, _, cx| approve(&k1, cx));
-        let yes = w::disabled(yes, f.approving);
-        let no = w::small_button(SharedString::from(format!("wg-{tag}-not-now")), "Not now", None, w::Kind::Ghost).on_click(move |_, _, cx| not_now(&k2, cx));
-        col = col.child(alert(SharedString::from(format!("wg-{tag}-grant")), true,
-            "This widget is asking for more than it gets by default. It keeps doing these after the chat that built it is gone.", items, vec![yes.into_any_element(), no.into_any_element()]));
-    }
+    if let Some(g) = grant_line(&key, &tag, &f) { col = col.child(g); }
     // Loading draws nothing: the body keeps its last height (a row scrolled
     // away and back keeps its place).
     let body_h = f.height.map(px).unwrap_or(T::PANELS_FRAME_START).min(max_h).max(T::PANELS_FRAME_MIN);
