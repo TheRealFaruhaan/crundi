@@ -1,6 +1,6 @@
 //! Secret requests (2.12b, specs/secret-requests.md): Claude's `secret_get`
 //! and `secret_run` waiting on the owner. The server's list as plain rows,
-//! which card holds the field, the local checks before Approve, what is
+//! which card holds the field, the local checks before Allow, what is
 //! sent, and what a refusal says.
 
 use serde_json::{json, Value};
@@ -21,7 +21,7 @@ pub struct Req {
     /// The chat that asked ("" when none did).
     pub session: String,
     /// The secret's id, and whether its lock is an old one (after an
-    /// Approve, a passphrase is offered: crundi-secret-lock.js upgrade).
+    /// Allow, a passphrase is offered: crundi-secret-lock.js upgrade).
     pub secret: String,
     pub upgrade: bool,
 }
@@ -70,7 +70,7 @@ pub fn can_allow(r: &Req, cap: bool, collaborator: bool) -> bool {
     cap && r.run && !r.session.is_empty() && !collaborator
 }
 
-/// What Approve sends.
+/// What Allow sends.
 pub fn approve_body(req: &Req, pin: &str, allow: Option<&str>) -> Value {
     let pin = if req.lock == "pin" { pin.trim() } else { pin };
     let mut b = json!({ "action": "approve", "reqId": req.id, "pin": pin });
@@ -82,13 +82,13 @@ pub fn approve_body(req: &Req, pin: &str, allow: Option<&str>) -> Value {
 /// key sent, the words shown.
 pub const ALLOW_FOR: [(&str, &str); 4] = [("15m", "15 minutes"), ("1h", "1 hour"), ("8h", "8 hours"), ("chat", "Until this chat ends")];
 
-/// The server's answer to Approve: Ok(the toast) or Err(the error line).
+/// The server's answer to Allow: Ok(the toast) or Err(the error line).
 pub fn answer(r: Result<(u16, Value), String>, allow_sent: bool) -> Result<&'static str, String> {
     match r {
         Err(e) => Err(e),
         Ok((_, v)) if v.get("ok").and_then(|o| o.as_bool()) == Some(true) => {
             let pre = v.get("preauthorised").and_then(|p| p.as_bool()).unwrap_or(false);
-            Ok(if allow_sent && pre { "Approved, and allowed for this chat" } else { "Approved" })
+            Ok(if allow_sent && pre { "Allowed, and for this chat from now on" } else { "Allowed" })
         }
         Ok((_, v)) => Err(v.get("error").and_then(|e| e.as_str()).filter(|e| !e.is_empty()).unwrap_or("Wrong PIN").to_string()),
     }
@@ -152,9 +152,9 @@ mod tests {
         let l = parse(&list());
         assert_eq!(approve_body(&l[0], " pass ", None), json!({ "action": "approve", "reqId": "a", "pin": " pass " }));
         assert_eq!(approve_body(&l[1], " 123456", Some("8h")), json!({ "action": "approve", "reqId": "b", "pin": "123456", "allowForChat": { "duration": "8h" } }));
-        assert_eq!(answer(Ok((200, json!({ "ok": true }))), false), Ok("Approved"));
-        assert_eq!(answer(Ok((200, json!({ "ok": true, "preauthorised": true }))), true), Ok("Approved, and allowed for this chat"));
-        assert_eq!(answer(Ok((200, json!({ "ok": true, "preauthorised": false }))), true), Ok("Approved"));
+        assert_eq!(answer(Ok((200, json!({ "ok": true }))), false), Ok("Allowed"));
+        assert_eq!(answer(Ok((200, json!({ "ok": true, "preauthorised": true }))), true), Ok("Allowed, and for this chat from now on"));
+        assert_eq!(answer(Ok((200, json!({ "ok": true, "preauthorised": false }))), true), Ok("Allowed"));
         assert_eq!(answer(Ok((200, json!({ "ok": false, "error": "Incorrect passphrase" }))), false), Err("Incorrect passphrase".into()));
         assert_eq!(answer(Ok((200, json!({ "ok": false }))), false), Err("Wrong PIN".into()));
         assert_eq!(answer(Err("Network error".into()), false), Err("Network error".into()));
