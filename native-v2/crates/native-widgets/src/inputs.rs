@@ -30,7 +30,7 @@ use std::time::{Duration, Instant};
 // ─── What it is ───
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum What { Text, Number, Email, Url, Lines, Choice, Switch, Slider, Stepper, Rating, Color, Date, Time, DateTime, File, Draw, Mic }
+pub enum What { Text, Number, Email, Url, Lines, Choice, Switch, Slider, Stepper, Rating, Color, Date, Time, DateTime, File, Draw, Mic, Camera }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Opt { value: Value, label: SharedString, icon: Option<Ico> }
@@ -77,6 +77,7 @@ impl FieldM {
             (Kind::File, _) => What::File,
             (Kind::Draw, _) => What::Draw,
             (Kind::Mic, _) => What::Mic,
+            (Kind::Camera, _) => What::Camera,
             _ => What::Color,
         };
         let id = s(p, "id");
@@ -167,7 +168,7 @@ pub fn check(m: &FieldM, v: &Value) -> Option<String> {
     let blank = v.is_null() || v == "" || v == &Value::Bool(false) || v.as_array().is_some_and(Vec::is_empty) || (m.what == What::Rating && to_number(v).unwrap_or(0.) == 0.);
     if blank {
         if !yes(p, "required") { return None; }
-        return own(match m.what { What::Choice | What::Rating | What::Color | What::Date | What::Time | What::DateTime | What::Switch => "Choose one first", What::File | What::Draw | What::Mic => "Add one first", _ => "Fill this in first" }.into());
+        return own(match m.what { What::Choice | What::Rating | What::Color | What::Date | What::Time | What::DateTime | What::Switch => "Choose one first", What::File | What::Draw | What::Mic | What::Camera => "Add one first", _ => "Fill this in first" }.into());
     }
     match m.what {
         What::Number | What::Stepper | What::Slider => {
@@ -241,7 +242,7 @@ impl Field {
     pub fn new(m: &FieldM, cx: &mut App) -> Field {
         Field {
             value: m.value.clone(), sent: Some(m.value.clone()), dirty: false, editing: false, error: None, retry: false, status: "", seq: 0, later: None, going: None, clock: None, text: None, given: String::new(), push: true, hint: SharedString::default(), caret: None, hex: None,
-            subs: vec![], focus: cx.focus_handle().tab_stop(true), keys: Group::default(), want: false, drag: Rc::default(), anchor: Rc::default(), cap: matches!(m.what, What::File | What::Draw | What::Mic).then(Box::default),
+            subs: vec![], focus: cx.focus_handle().tab_stop(true), keys: Group::default(), want: false, drag: Rc::default(), anchor: Rc::default(), cap: matches!(m.what, What::File | What::Draw | What::Mic | What::Camera).then(Box::default),
         }
     }
     pub(crate) fn has_keys(&self, window: &Window) -> bool { self.focus.is_focused(window) || self.keys.focused(window).is_some() }
@@ -669,7 +670,7 @@ impl Leaf {
                 })))));
                 div().w_full().flex().flex_col().gap(T::S_2).child(row).children(hex.map(|h| w::input(&h).min_h(T::H_CTL).w(FIELD_W).font_family(T::MONO_DS).bg(fill).border_color(edge))).into_any_element()
             }
-            What::File | What::Draw | What::Mic => self.capture(m, wide, bad, window, cx),
+            What::File | What::Draw | What::Mic | What::Camera => self.capture(m, wide, bad, window, cx),
             What::Date | What::Time | What::DateTime => {
                 let me = cx.weak_entity();
                 let kind = match m.what { What::Time => WhenKind::Time, What::DateTime => WhenKind::DateTime, _ => WhenKind::Date };
@@ -843,8 +844,8 @@ fn colours(p: &Value) -> Vec<String> {
     if own.is_empty() { COLOURS.iter().map(|c| c.to_string()).collect() } else { own }
 }
 
-/// Every input kind this crate draws (the camera and the microphone are another's).
-pub fn is_field(k: Kind) -> bool { matches!(k, Kind::Input | Kind::Choice | Kind::Switch | Kind::Slider | Kind::Stepper | Kind::Rating | Kind::Color | Kind::Date | Kind::File | Kind::Draw | Kind::Mic) }
+/// Every input kind this crate draws.
+pub fn is_field(k: Kind) -> bool { matches!(k, Kind::Input | Kind::Choice | Kind::Switch | Kind::Slider | Kind::Stepper | Kind::Rating | Kind::Color | Kind::Date | Kind::File | Kind::Draw | Kind::Mic | Kind::Camera) }
 
 #[cfg(test)]
 mod tests {

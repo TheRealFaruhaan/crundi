@@ -78,9 +78,9 @@ impl Piece {
     pub fn walk(&self, f: &mut impl FnMut(&Piece)) { f(self); for k in &self.kids { k.walk(f); } }
 }
 
-/// Whether this client draws it. One it does not know, and the ones still to
-/// come (the camera), are left out, named once in the log.
-pub fn landed(k: Kind) -> bool { !matches!(k, Kind::Unknown | Kind::Camera) }
+/// Whether this client draws it. One it does not know is left out, named
+/// once in the log.
+pub fn landed(k: Kind) -> bool { !matches!(k, Kind::Unknown) }
 
 /// Whether a component is drawn at all now (`show`, `hide`). A log's own
 /// `show` is how many lines it shows, not a condition.

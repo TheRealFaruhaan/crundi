@@ -171,8 +171,8 @@ impl Store {
             let u = usage(self.listed(&k), self.stats.as_ref().and_then(|m| m.get(&k)));
             let lines = self.lines;
             let mut f = self.figs.remove(&k).unwrap_or_else(|| Figs { cpu: cx.new(|_| w::Figure::new(lines)), mem: cx.new(|_| w::Figure::new(lines)), cpu_line: cx.new(|_| Meter::default()), mem_line: cx.new(|_| Meter::default()), ctrs: vec![] });
-            let cpu = w::Fig::new(pct(u.cpu), u.cpu_h.clone()).floor(100.).limit(u.cpu.unwrap_or(0.) as f32, HOT);
-            let mem = w::Fig::new(bytes(u.mem), u.mem_h.clone());
+            let cpu = w::Fig::new(pct(u.cpu), as_drawn(&u.cpu_h)).floor(100.).limit(u.cpu.unwrap_or(0.) as f32, HOT);
+            let mem = w::Fig::new(bytes(u.mem), as_drawn(&u.mem_h));
             // (A row without its lines is not told of them: they move at each poll.)
             let row = |f: &w::Fig| if lines { f.clone() } else { w::Fig { line: vec![], ..f.clone() } };
             let (c, m) = (row(&cpu), row(&mem));
@@ -396,6 +396,14 @@ impl Busy {
             _ => (format!("{name} has ended. Its log says more."), w::Toast::Info),
         })
     }
+}
+
+/// A line as it is drawn: spread across its box, a level one is the same
+/// line however many points it has. So one that only grows longer, as the
+/// server's history fills (a `sleep` at 0%, the same memory), is the same
+/// figure, and its leaf, the row and the list round it are not drawn again.
+pub fn as_drawn(line: &[f32]) -> Vec<f32> {
+    match line { [a, rest @ ..] if !rest.is_empty() && rest.iter().all(|x| x == a) => vec![*a, *a], l => l.to_vec() }
 }
 
 /// /api/stats, asked by the watch: only what changed is drawn.

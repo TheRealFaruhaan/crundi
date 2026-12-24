@@ -363,6 +363,34 @@ fn a_nearer_start_draws_nothing(cx: &mut TestAppContext) {
     assert!(since(cx) > first + 30_000);
 }
 
+/// A level line that only grows longer as the server's history fills is the
+/// same line, spread across its box: its figure, the row and the list are
+/// not drawn again (a `sleep` at 0%). A new number is.
+#[gpui::test]
+fn a_line_that_only_grows_draws_nothing(cx: &mut TestAppContext) {
+    let s = Srv::new(vec![]);
+    let cx = testkit::window(cx, &s.fake);
+    ui("services-load", &[], cx);
+    push("running", 7, "40s", true, cx);
+    let stats = |n: usize, cpu: f64| json!({ "demo:web": { "pid": "7", "cpuPct": cpu, "cpuHistory": vec![0.; n], "memory": 4096, "memHistory": vec![4096; n] } });
+    cx.update(|_, cx| store::set_stats(stats(2, 0.), cx));
+    let told = Rc::new(Cell::new(0));
+    let _subs = cx.update(|_, cx| {
+        let f = store::ent(cx).read(cx).figs["demo:web"].clone();
+        let (a, b, c) = (told.clone(), told.clone(), told.clone());
+        let e = store::ent(cx);
+        [cx.observe(&f.cpu, move |_, _| a.set(a.get() + 1)), cx.observe(&f.mem_line, move |_, _| b.set(b.get() + 1)), cx.observe(&e, move |_, _| c.set(c.get() + 1))]
+    });
+    for n in 3..12 { cx.update(|_, cx| store::set_stats(stats(n, 0.), cx)); }
+    cx.run_until_parked();
+    assert_eq!(told.get(), 0, "the same line, longer: nothing drawn");
+    cx.update(|_, cx| store::set_stats(stats(12, 3.), cx));
+    cx.run_until_parked();
+    assert!(told.get() >= 1, "a new number: its figure");
+    assert_eq!(store::as_drawn(&[1., 2., 2.]), [1., 2., 2.]);
+    assert_eq!(store::as_drawn(&[2.]), [2.]);
+}
+
 /// An outside collaborator: another's service they start and stop, no more;
 /// the forwards no service shows are the owner's.
 #[gpui::test]

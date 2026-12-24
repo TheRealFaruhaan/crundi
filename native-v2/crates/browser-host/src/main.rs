@@ -73,6 +73,22 @@ mod cef_app {
                 // (FINDINGS-ELECTRON 2); nor is the person's keyring read.
                 if std::env::var_os("CRUNDI_TEST_PORT").is_some() {
                     cl.append_switch_with_value(Some(&CefString::from("password-store")), Some(&CefString::from("basic")));
+                    // A suite runs on its own X server (xvfb-run): never on the
+                    // person's Wayland desktop, which Chromium otherwise finds
+                    // by XDG_SESSION_TYPE and the default socket even with
+                    // WAYLAND_DISPLAY unset (round 10). The GPU mode adds it above.
+                    if cfg!(target_os = "linux") && !gpu {
+                        cl.append_switch_with_value(Some(&CefString::from("ozone-platform")), Some(&CefString::from("x11")));
+                    }
+                    // Never the PC's own camera or microphone under the test
+                    // driver: Chromium's fake ones (a moving test picture and
+                    // a beep), or a video file's frames (CRUNDI_TEST_CAMERA_FILE,
+                    // a .y4m or .mjpeg); CRUNDI_TEST_CAMERA=none: no camera at all.
+                    match std::env::var("CRUNDI_TEST_CAMERA").as_deref() {
+                        Ok("none") => {}
+                        _ => cl.append_switch(Some(&CefString::from("use-fake-device-for-media-stream"))),
+                    }
+                    if let Ok(f) = std::env::var("CRUNDI_TEST_CAMERA_FILE") { cl.append_switch_with_value(Some(&CefString::from("use-file-for-fake-video-capture")), Some(&CefString::from(f.as_str()))); }
                 }
             }
         }

@@ -72,9 +72,7 @@ fn every_sample_draws_at_every_width(cx: &mut TestAppContext) {
             let h = native.update(cx, |n, _| n.wide.get());
             assert_eq!(h, wide, "{name}");
             let high = native.update(cx, |n, _| n.high.get());
-            // What is still to come is left out (`model::landed`).
-            let to_come = name.ends_with("/camera");
-            assert!(high > 0. || to_come, "{name} at {wide} drew nothing");
+            assert!(high > 0., "{name} at {wide} drew nothing");
         }
     }
 }

@@ -2,9 +2,9 @@
 //! host kept in memory, for the gallery and the tests: it saves nothing and
 //! asks no server.
 
-use crate::host::{Action, Do, Doc, Done, FileRef, Host, Pick, Place, Play, Played, Player, Track, Upload, UploadId};
+use crate::host::{Action, Cam, CameraAsk, Camera, Do, Doc, Done, FileRef, Host, Pick, Place, Play, Played, Player, Track, Upload, UploadId};
 use crate::runtime::Native;
-use gpui::{App, BackgroundExecutor, Entity, Image, ImageFormat, ImageSource, Task, WeakEntity};
+use gpui::{App, AppContext as _, BackgroundExecutor, Entity, Image, ImageFormat, ImageSource, Task, WeakEntity};
 use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -53,6 +53,8 @@ pub struct Memory {
     pub offered: RefCell<Option<(bool, Vec<String>)>>,
     /// How long a save takes to be answered, in ms.
     pub delay: Cell<u64>,
+    /// The cameras asked for: what each was told to do, and how to tell the field.
+    pub cams: RefCell<Vec<Rc<FakeCam>>>,
     /// The sources' revisions: none until `counts` is set.
     pub counts: Cell<bool>,
     revs: RefCell<HashMap<String, u64>>,
@@ -65,7 +67,7 @@ pub struct Memory {
 
 impl Memory {
     pub fn new(doc: Doc, data: Value, store: Value) -> Rc<Memory> {
-        Rc::new(Memory { doc: Rc::new(doc), data: RefCell::new(data), store: RefCell::new(store), copies: RefCell::default(), asked: RefCell::default(), fail: RefCell::default(), keeps_failing: Cell::new(false), uploads: Cell::new(0), files: RefCell::default(), going: Rc::default(), stuck: Cell::new(None), picks: RefCell::default(), offered: RefCell::default(), delay: Cell::new(0), counts: Cell::new(false), revs: RefCell::default(), loaded: Cell::new(true), played: RefCell::default(), playing: Slot::default() })
+        Rc::new(Memory { doc: Rc::new(doc), data: RefCell::new(data), store: RefCell::new(store), copies: RefCell::default(), asked: RefCell::default(), fail: RefCell::default(), keeps_failing: Cell::new(false), uploads: Cell::new(0), files: RefCell::default(), going: Rc::default(), stuck: Cell::new(None), picks: RefCell::default(), offered: RefCell::default(), delay: Cell::new(0), counts: Cell::new(false), revs: RefCell::default(), loaded: Cell::new(true), played: RefCell::default(), playing: Slot::default(), cams: RefCell::default() })
     }
     /// A sample's, at its own time in UTC.
     pub fn sample(name: &str, sample: &Value) -> Rc<Memory> {
@@ -168,6 +170,11 @@ impl Host for Memory {
         if all.is_empty() { all.extend(crundi_core::driver::take_pick()); }
         (p.done)(all, cx)
     }
+    fn camera(&self, ask: CameraAsk, cx: &mut App) -> Option<Rc<dyn Camera>> {
+        let c = Rc::new(FakeCam { view: cx.new(|_| Blank).into(), shutters: Cell::new(0), told: ask.told, video: ask.video });
+        self.cams.borrow_mut().push(c.clone());
+        Some(c)
+    }
     fn play(&self, p: Play, cx: &mut App) -> Rc<dyn Player> {
         self.played.borrow_mut().push(p.track);
         hush(&self.playing, cx);
@@ -186,6 +193,26 @@ impl Host for Memory {
 pub fn hold_mic(n: &Entity<Native>, id: &str, refused: bool, cx: &mut App) {
     let l = n.read(cx).leaf_of(id, "");
     if let Some(l) = l { l.update(cx, |l, cx| l.hold_mic(refused, cx)); }
+}
+
+/// A camera with no page: what it was told, and what it tells the field.
+pub struct FakeCam { view: gpui::AnyView, pub shutters: Cell<u32>, pub told: Rc<dyn Fn(Cam, &mut App)>, pub video: bool }
+impl Camera for FakeCam {
+    fn view(&self) -> gpui::AnyView { self.view.clone() }
+    fn shutter(&self, _: &mut App) { self.shutters.set(self.shutters.get() + 1); }
+}
+impl FakeCam {
+    /// Its page is let go: the field holds it no more, only the host's list
+    /// and `others` handles of the test.
+    pub fn gone(self: &Rc<Self>, others: usize) -> bool { Rc::strong_count(self) == 1 + others }
+}
+struct Blank;
+impl gpui::Render for Blank { fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl gpui::IntoElement { gpui::div() } }
+
+/// The `camera` field `id` as it looks once no camera was found. None is asked.
+pub fn hold_camera(n: &Entity<Native>, id: &str, cx: &mut App) {
+    let l = n.read(cx).leaf_of(id, "");
+    if let Some(l) = l { l.update(cx, |l, cx| l.hold_camera(cx)); }
 }
 
 /// A file goes in so many steps of so long.

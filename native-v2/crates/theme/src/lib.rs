@@ -515,6 +515,9 @@ impl T {
     pub const CHIP_MAX: Pixels = px(260.);
     pub const CHIP_PX: Pixels = px(10.);
     pub const CHIP_DOT: Pixels = px(6.);
+    /// A chip's face (.wv-chip, a page's data-chip): 24 high, at most 238 wide.
+    pub const CHIP_FACE_H: Pixels = px(24.);
+    pub const CHIP_FACE_MAX: Pixels = px(238.);
     pub const MARK_UNREAD_IN: Pixels = px(4.);
 
     // ═══ The names of before: aliases of the system's values so every
@@ -1086,6 +1089,26 @@ impl T {
     pub const PANELS_CHIP_MAX: Pixels = px(220.);
     pub const PANELS_SHOT_H: Pixels = px(150.);
     pub const PANELS_O_SOFT: f32 = 0.6;
+    /// panels' frames (widgets.css): a card's head (.wf-head 36), a badge
+    /// (.wf-badge 20 high, 6 in); a chat's dock beside the messages from a
+    /// body 900 wide, 400 wide and at most 42% of it, above them at most
+    /// 44% and at least 120 for its frame; the Widgets tab's bar (.wf-tab__bar
+    /// 40) and its Checks and History at most 920 (.wf-tab__side); a native
+    /// face at least 16 wide; a download's line at least 200, a value in the
+    /// chips' list at most 200.
+    pub const PANELS_HEAD_H: Pixels = px(36.);
+    pub const PANELS_BADGE_H: Pixels = px(20.);
+    pub const PANELS_BADGE_PX: Pixels = px(6.);
+    pub const PANELS_DOCK_SIDE_AT: Pixels = px(900.);
+    pub const PANELS_DOCK_SIDE_W: Pixels = px(400.);
+    pub const PANELS_DOCK_SIDE_SHARE: f32 = 0.42;
+    pub const PANELS_DOCK_SHARE: f32 = 0.44;
+    pub const PANELS_DOCK_MIN: Pixels = px(120.);
+    pub const PANELS_BAR_H: Pixels = px(40.);
+    pub const PANELS_SIDE_MAX: Pixels = px(920.);
+    pub const PANELS_FACE_MIN: Pixels = px(16.);
+    pub const PANELS_DOWN_MIN: Pixels = px(200.);
+    pub const PANELS_VALUE_MAX: Pixels = px(200.);
     /// extras: the approvals panel (.appr-panel 420, its share of the window,
     /// a detail's box 140), Add project (400), What's new (the copy's least
     /// width and share, the stage 640x400, the frame at most, the title, a key column).

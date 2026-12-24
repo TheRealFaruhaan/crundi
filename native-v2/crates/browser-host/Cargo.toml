@@ -13,6 +13,8 @@ path = "src/main.rs"
 [dependencies]
 cef.workspace = true
 serde_json.workspace = true
+# The camera's page, handed as a data: URL, served at its own address (views.rs).
+base64.workspace = true
 crundi-browser-link.workspace = true
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

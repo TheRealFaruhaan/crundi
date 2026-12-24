@@ -197,6 +197,43 @@ pub trait Player {
     fn at(&self) -> f64;
 }
 
+/// The camera a `camera` field asks for (docs/build/redesign-8-3.md D13,
+/// 9.9): a page of the host's own in the browser host, in the field's box,
+/// opened by a press only. `told` hears how it goes, from any moment after
+/// `camera` is called.
+pub struct CameraAsk {
+    /// A clip with its sound, else a photo.
+    pub video: bool,
+    /// The camera that faces the person (`facing: "front"`).
+    pub front: bool,
+    /// The longest clip, in seconds (1 to 60).
+    pub most: u32,
+    pub told: Rc<dyn Fn(Cam, &mut App)>,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub enum Cam {
+    /// It shows what the camera sees.
+    Live,
+    /// The clip is being recorded.
+    Recording,
+    /// The photo, a JPEG; the camera is off again.
+    Still(Rc<Vec<u8>>),
+    /// The clip, with what it is and how long; the camera is off again, and
+    /// the page plays the clip.
+    Clip { bytes: Rc<Vec<u8>>, mime: String, seconds: u64 },
+    /// No camera, or it was refused: the page's error name ("NotFoundError",
+    /// "NotAllowedError" …) and its words. The camera is off.
+    Refused { name: String, message: String },
+}
+/// The camera's page while it is open. Let go, the page goes, and with it
+/// the camera and its light.
+pub trait Camera {
+    /// The page in its box (as wide as its parent, the height given it).
+    fn view(&self) -> gpui::AnyView;
+    /// The shutter: a photo, or a clip begun or ended.
+    fn shutter(&self, cx: &mut App);
+}
+
 /// A widget, as Operations hands it over: one per widget, not per copy.
 pub trait Host: 'static {
     fn doc(&self) -> Rc<Doc>;
@@ -226,4 +263,7 @@ pub trait Host: 'static {
     /// Play this at once. One sound a widget at a time: it pauses the one
     /// before (which is told), as a `Do::Sound` does.
     fn play(&self, p: Play, cx: &mut App) -> Rc<dyn Player>;
+    /// The camera's page, open; None where there is no browser to show it
+    /// in. It is closed when the widget ends.
+    fn camera(&self, _ask: CameraAsk, _cx: &mut App) -> Option<Rc<dyn Camera>> { None }
 }

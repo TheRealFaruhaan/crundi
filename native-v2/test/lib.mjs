@@ -152,6 +152,16 @@ export function proxy(target) {
 }
 
 /** Set up the server, start the app, sign in, open the project. */
+/** A client's environment on the suite's own X server (xvfb-run sets DISPLAY):
+ *  without the person's Wayland desktop, which the client and its browser host
+ *  would otherwise find (Chromium by XDG_SESSION_TYPE and the default socket). */
+export function onXvfb(env) {
+  if (process.platform !== 'linux' || !env.DISPLAY) return env;
+  const e = { ...env, XDG_SESSION_TYPE: 'x11' };
+  delete e.WAYLAND_DISPLAY;
+  return e;
+}
+
 export async function begin(name, { proxy: withProxy = false } = {}) {
   const SERVER = process.env.CRUNDI_TEST_SERVER;
   const PORT = Number(process.env.CRUNDI_TEST_PORT || 0);
@@ -191,7 +201,7 @@ export async function begin(name, { proxy: withProxy = false } = {}) {
   // behind it (the window is on Xvfb). Without it, as on the Crundi server
   // (test/desktop/tray.mjs then skips its bus check); under
   // dbus-run-session the private bus stays.
-  const env = { ...process.env, CRUNDI_TEST_PORT: String(PORT), CRUNDI_CONFIG_DIR: configDir, CRUNDI_OPEN_URL_FILE: join(configDir, 'open-url.txt'), ZED_MEASUREMENTS: '1' };
+  const env = onXvfb({ ...process.env, CRUNDI_TEST_PORT: String(PORT), CRUNDI_CONFIG_DIR: configDir, CRUNDI_OPEN_URL_FILE: join(configDir, 'open-url.txt'), ZED_MEASUREMENTS: '1' });
   delete env.WAYLAND_DISPLAY;
   // A CEF profile of the suite's own (gone with the config folder): never
   // the person's, nor one another suite's host holds at the same time.
@@ -210,6 +220,8 @@ export async function begin(name, { proxy: withProxy = false } = {}) {
   const state = async () => (await d.send({ cmd: 'state' })).state || {};
   const T = {
     name, SERVER, api, OUT, configDir, frames, proxy: px, app, d,
+    /** The run's own CEF profile: a client started again in the run (desktop/drawer.mjs relaunch) gets it too. */
+    cef: env.CRUNDI_CEF_CACHE,
     // (The operations suite's settings section signs in again with these.)
     password, secret, projDir,
     get exited() { return exited; },

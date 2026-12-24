@@ -24,27 +24,6 @@ use super::*;
 use crundi_theme::{IconName, T};
 use gpui::prelude::FluentBuilder as _;
 
-// ─── widgets.css sizes the theme has no name for yet (N moves them into the
-// theme with the PANELS_* ones, redesign-8-3.md 12, turn 9) ───
-
-/// `.wf-head`: the card's head.
-pub(crate) const HEAD_H: Pixels = px(36.);
-/// `.wf-badge`: 20 high, 6 in, radius 6.
-pub(crate) const BADGE_H: Pixels = px(20.);
-pub(crate) const BADGE_PX: Pixels = px(6.);
-/// A chat body this wide or wider has its dock beside the messages.
-pub(crate) const DOCK_SIDE_AT: Pixels = px(900.);
-/// Beside the messages: 400 wide, at most 42% of the body.
-pub(crate) const DOCK_SIDE_W: Pixels = px(400.);
-pub(crate) const DOCK_SIDE_SHARE: f32 = 0.42;
-/// Above the messages: at most 44% of the body (`.wf-dock`).
-pub(crate) const DOCK_SHARE: f32 = 0.44;
-/// The least a dock's frame is given (the web's maxHeight floor).
-pub(crate) const DOCK_MIN: Pixels = px(120.);
-/// `.wf-tab__bar`: the Widgets tab's bar.
-pub(crate) const BAR_H: Pixels = px(40.);
-/// `.wf-tab__side`: Checks and History, at most this wide.
-pub(crate) const SIDE_MAX: Pixels = px(920.);
 /// A web page that has not said ready in this long did not start.
 pub const STALL: Duration = Duration::from_secs(8);
 
@@ -147,16 +126,16 @@ pub fn meta_from(w: &Value, data: &Value, now: i64) -> String {
 }
 
 /// The dock's place in a chat body this wide: beside the messages from 900.
-pub fn dock_beside(body_w: Pixels) -> bool { body_w >= DOCK_SIDE_AT }
+pub fn dock_beside(body_w: Pixels) -> bool { body_w >= T::PANELS_DOCK_SIDE_AT }
 
 /// The dock's width beside the messages: 400, at most 42% of the body.
-pub fn dock_side_width(body_w: Pixels) -> Pixels { DOCK_SIDE_W.min(body_w * DOCK_SIDE_SHARE) }
+pub fn dock_side_width(body_w: Pixels) -> Pixels { T::PANELS_DOCK_SIDE_W.min(body_w * T::PANELS_DOCK_SIDE_SHARE) }
 
 /// A docked frame's most: above the messages 44% of the body, beside them
 /// the column (less its card head and insets), never under 120.
 pub fn dock_max(body_h: Pixels, beside: bool) -> Pixels {
-    let h = if beside { body_h } else { body_h * DOCK_SHARE };
-    (h - HEAD_H - T::S_2 * 2.).max(DOCK_MIN)
+    let h = if beside { body_h } else { body_h * T::PANELS_DOCK_SHARE };
+    (h - T::PANELS_HEAD_H - T::S_2 * 2.).max(T::PANELS_DOCK_MIN)
 }
 
 // ─── The parts ───
@@ -164,7 +143,7 @@ pub fn dock_max(body_h: Pixels, beside: bool) -> Pixels {
 /// `.wf-badge`: "approve" (warn), "error" (bad), "global".
 pub(crate) fn badge(text: impl Into<SharedString>, tone: &str) -> Div {
     let (bg, fg) = match tone { "warn" => (T::warn_dim(), T::warn()), "bad" => (T::bad_dim(), T::bad()), _ => (T::bg3(), T::t2()) };
-    div().flex().flex_none().items_center().h(BADGE_H).px(BADGE_PX).rounded(T::R_ITEM).bg(bg).text_color(fg)
+    div().flex().flex_none().items_center().h(T::PANELS_BADGE_H).px(T::PANELS_BADGE_PX).rounded(T::R_ITEM).bg(bg).text_color(fg)
         .text_size(T::TX_META).line_height(relative(1.)).whitespace_nowrap().child(text.into())
 }
 
@@ -200,7 +179,7 @@ pub(crate) fn head(base: &str, title: &str, grant: bool, meta: &str, fold: Optio
     let t = match fold.clone() { Some(f) => t.cursor_pointer().rounded(T::R_KEY).on_click(move |_, w, cx| f(w, cx)).into_any_element(), None => t.into_any_element() };
     // "approve" brings the approval line into view: a folded card opens first.
     let unfold = fold.clone();
-    div().flex().flex_none().items_center().gap(T::S_2).h(HEAD_H).min_w_0().pl(T::S_3).pr(T::S_1).text_color(T::t1())
+    div().flex().flex_none().items_center().gap(T::S_2).h(T::PANELS_HEAD_H).min_w_0().pl(T::S_3).pr(T::S_1).text_color(T::t1())
         .child(div().flex_none().text_color(T::t3()).child(w::icon(IconName::LayoutGrid, T::ICON_MD)))
         .child(t)
         .when(grant, |d| d.child(w::tip(div().id(SharedString::from(format!("{base}-grant"))).cursor_pointer().child(badge("approve", "warn"))
@@ -446,7 +425,7 @@ pub fn dock(chat: &str, area: Size<Pixels>, window: &mut Window, cx: &mut App) -
     let max_h = dock_max(area.height, beside);
     let mut col = div().id(SharedString::from(format!("wg-dock-{chat}"))).flex().flex_col().gap(T::S_2).p(T::S_2).min_h_0().overflow_y_scroll();
     col = if beside { col.flex_none().w(dock_side_width(area.width)).h_full().pl(px(0.)).border_l_1().border_color(T::line()) }
-        else { col.flex_none().w_full().max_h(area.height * DOCK_SHARE).border_b_1().border_color(T::line()) };
+        else { col.flex_none().w_full().max_h(area.height * T::PANELS_DOCK_SHARE).border_b_1().border_color(T::line()) };
     for wv in list.iter() {
         let id = s(wv, "id");
         let at = At::Dock(chat.to_string());
@@ -461,7 +440,7 @@ pub fn dock(chat: &str, area: Size<Pixels>, window: &mut Window, cx: &mut App) -
         let mut c = card().flex_none().child(head(&base, &h.title, h.grant, &h.meta, Some(fold), tools));
         if lone { c = c.flex_1(); }
         if !folded {
-            let b = body(&project, &id, &at, if lone { area.height - HEAD_H - T::S_2 * 2. } else { max_h }, window, cx);
+            let b = body(&project, &id, &at, if lone { area.height - T::PANELS_HEAD_H - T::S_2 * 2. } else { max_h }, window, cx);
             c = c.child(div().flex().flex_col().min_h_0().when(lone, |d| d.flex_1()).child(b));
         }
         col = col.child(c);
@@ -620,8 +599,8 @@ mod tests {
         assert_eq!(dock_side_width(px(1200.)), px(400.));
         assert_eq!(dock_side_width(px(900.)), px(378.));
         // Above: 44% of the body less its head and insets; never under 120.
-        assert_eq!(dock_max(px(1000.), false), px(440.) - HEAD_H - px(16.));
-        assert_eq!(dock_max(px(200.), false), DOCK_MIN);
-        assert_eq!(dock_max(px(800.), true), px(800.) - HEAD_H - px(16.));
+        assert_eq!(dock_max(px(1000.), false), px(440.) - T::PANELS_HEAD_H - px(16.));
+        assert_eq!(dock_max(px(200.), false), T::PANELS_DOCK_MIN);
+        assert_eq!(dock_max(px(800.), true), px(800.) - T::PANELS_HEAD_H - px(16.));
     }
 }

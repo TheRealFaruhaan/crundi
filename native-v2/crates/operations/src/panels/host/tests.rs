@@ -3,7 +3,7 @@
 
 use super::*;
 use crundi_core::voiceio::Out;
-use crundi_native_widgets::{Action, Do, Export, Host as _, Native, Pick, Play, Played, Player, Track, Upload};
+use crundi_native_widgets::{Action, Do, Export, Native, Pick, Play, Played, Player, Track, Upload};
 use crundi_testkit::{show, window, Fake};
 use std::{cell::{Cell, RefCell}, io::{BufRead, BufReader, Read, Write}, net::TcpListener, rc::Rc, sync::{mpsc, Arc, Mutex}};
 use super::widget::State;
@@ -541,6 +541,8 @@ fn without_a_sound_device(cx: &mut TestAppContext) {
     act(&live, Do::Sound { name: Some("chime".into()), file: String::new(), seconds: 10. }, cx);
     wait(200, cx);
     assert_eq!(log.posted().last().unwrap()["args"], json!({ "name": "$sound-skipped", "payload": { "reason": "no sound device was found" } }));
+    // The person who pressed for it is told too, not left in silence.
+    assert_eq!(cx.update(|_, cx| crundi_widgets::toast_text(cx)), "No sound was played: this PC has no sound device");
 }
 
 #[gpui::test]

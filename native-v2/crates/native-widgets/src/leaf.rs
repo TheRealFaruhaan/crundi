@@ -184,12 +184,12 @@ pub struct Leaf {
 fn counted(k: Kind) -> &'static str {
     macro_rules! names { ($($k:ident $n:literal),*) => { match k { $(Kind::$k => concat!("nw:", $n),)* _ => "nw:other" } } }
     names!(Text "text", Heading "heading", Icon "icon", Badge "badge", Alert "alert", Empty "empty", Metric "metric", Kv "kv", Progress "progress", Countdown "countdown", Log "log", Code "code",
-        Image "image", List "list", Checklist "checklist", Timeline "timeline", Table "table", Calendar "calendar", Heatmap "heatmap", Chart "chart", Button "button", Divider "divider", Input "input", Choice "choice", Date "date", Slider "slider", Switch "switch", Stepper "stepper", Rating "rating", Color "color", Graph "graph", Svg "svg", Download "download", Audio "audio", File "file", Draw "draw", Mic "mic")
+        Image "image", List "list", Checklist "checklist", Timeline "timeline", Table "table", Calendar "calendar", Heatmap "heatmap", Chart "chart", Button "button", Divider "divider", Input "input", Choice "choice", Date "date", Slider "slider", Switch "switch", Stepper "stepper", Rating "rating", Color "color", Graph "graph", Svg "svg", Download "download", Audio "audio", File "file", Draw "draw", Mic "mic", Camera "camera")
 }
 
 impl Leaf {
     pub fn new(host: Rc<dyn Host>, kind: Kind, model: Model, env: Env, hand: Hand, seen: bool, cx: &mut Context<Self>) -> Leaf {
-        let files = matches!(kind, Kind::File | Kind::Draw | Kind::Mic);
+        let files = matches!(kind, Kind::File | Kind::Draw | Kind::Mic | Kind::Camera);
         if files { cx.on_release(|me: &mut Leaf, cx| me.drop_cap(cx)).detach(); }
         let (at, plot_at) = (Rc::<Cell<Bounds<Pixels>>>::default(), Rc::<Cell<Bounds<Pixels>>>::default());
         let mut field = match &model { Model::Field(m) => Some(Box::new(Field::new(m, cx))), _ => None };
@@ -396,6 +396,8 @@ impl Leaf {
         if matches!(self.model, Model::Countdown(_)) { self.tick = None; cx.notify(); }
         // A player's place is asked again once it is drawn (`in_view`).
         if on && self.sound.is_some() { cx.notify(); }
+        // The camera runs only while it is seen.
+        if !on && self.kind == Kind::Camera { self.camera_hidden(cx); }
     }
 
     /// A countdown's own second (or minute), while it runs and is seen.

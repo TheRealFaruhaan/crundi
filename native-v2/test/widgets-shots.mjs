@@ -11,7 +11,8 @@
 //
 // No native twin yet, so not taken here: the docks and inline cards (a chat draws no widget slot on this client).
 // The tab's bar folded beside a docked Cru is taken 1024 wide instead (widgets-tab-more), and the chips also
-// 1600 wide (<name>-1600-native.png): at 1440 this client's top bar folds them where the web shortens its search.
+// 1600 and 1024 wide (<name>-1600-native.png, -1024): at 1440 this client folds them where the web still has room,
+// its window buttons (about 80 px: step 0 needs 1518) being the difference; CHIPS_WIDTHS=1530 adds other widths.
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, createWriteStream } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -33,6 +34,7 @@ process.on('exit', () => { try { rmSync(configDir, { recursive: true, force: tru
 const log = createWriteStream(join(tmpdir(), 'crundi-v2-widgets-shots.log'));
 const env = { ...process.env, CRUNDI_TEST_PORT: String(PORT), CRUNDI_CONFIG_DIR: configDir, CRUNDI_OPEN_URL_FILE: join(configDir, 'open-url.txt') };
 delete env.WAYLAND_DISPLAY;
+if (env.DISPLAY) env.XDG_SESSION_TYPE = 'x11';
 let exited = false;
 const app = spawn(BIN, [], { env, stdio: ['ignore', 'pipe', 'pipe'] });
 app.stdout.pipe(log); app.stderr.pipe(log);
@@ -129,8 +131,11 @@ try {
   await until('Pier', (s) => s.project === 'pier');
   for (const [name, sc, beside, small, how] of STATES) {
     if (only.length && !only.some((o) => (o.endsWith('*') ? name.startsWith(o.slice(0, -1)) : o === name))) continue;
-    // The chips again 1600 wide: at 1440 this client folds them where the web shortens its search (the shell's top bar).
-    const wide = /^widget-(chips|pop|approval|example-chip)/.test(name) ? [[1600, 900, '-1600']] : [];
+    // The chips again 1600 wide: at 1440 this client folds them where the web shortens its search and keeps them (its window buttons).
+    // And the chips 1024 wide, where the top bar folds them on both.
+    // CHIPS_WIDTHS=1530,… takes them at those widths too (<name>-<w>-native.png).
+    const more = (process.env.CHIPS_WIDTHS || '').split(',').filter(Boolean).map((w) => [Number(w), 900, `-${w}`]);
+    const wide = /^widget-(chips|pop|approval|example-chip)/.test(name) ? [[1600, 900, '-1600'], ...(/^widget-chips(-face)?$/.test(name) && !small ? [[1024, 700, '-1024'], ...more] : [])] : [];
     for (const [w, h, tag] of small === 'only' ? [[1024, 700, '']] : [[1440, 900, ''], ...(small ? [[1024, 700, '-1024']] : []), ...wide]) {
       await reset();
       await d.send({ cmd: 'resize', w, h });
@@ -145,6 +150,8 @@ try {
       await how();
       await d.send({ cmd: 'mouse', kind: 'move', x: 5, y: h - 10 });
       await picture(name + tag);
+      // The top bar's fold by fit at this width (shell/src/top.rs TopFit): step, need, room, what each step gives back.
+      if (/^widget-chips/.test(name)) console.log(`  ${name + tag}: topFit ${JSON.stringify((await state()).topFit ?? null)}`);
       n++;
       if (exited) throw new Error('The client ended by itself.');
     }

@@ -20,6 +20,8 @@ use std::{cell::{Cell, RefCell}, collections::HashMap, sync::Mutex};
 
 struct HView {
     browser: Option<Browser>,
+    /// The address it was opened at (the camera's page: its page, `Cmd::Camera`).
+    url: String,
     frame: bool,
     /// Its network ("" for a frame).
     network: String,
@@ -56,6 +58,9 @@ struct Stats { sent: u64, unchanged: u64, hidden: u64, copied: u64, gpu: u64, sl
 
 thread_local! {
     static VIEWS: RefCell<HashMap<u64, HView>> = RefCell::new(HashMap::new());
+    /// The camera's pages (`Cmd::Camera`): the only views that may have the
+    /// camera and the microphone, for as long as they are open.
+    static CAMERAS: RefCell<std::collections::HashSet<u64>> = RefCell::new(std::collections::HashSet::new());
     /// One profile per network (the drawer's partitions): "client" is CEF's
     /// own; "server", each homepool network and each hidden browser ("mem:")
     /// their own.
@@ -149,7 +154,8 @@ pub fn handle(c: Cmd) -> bool {
         }
         Cmd::Quit => return false,
         Cmd::Open { id, url, frame, network, proxy, origin, w, h, dpr } => open(id, &url, frame, &network, proxy, &origin, w, h, dpr),
-        Cmd::Close { id } => { WAITING.with(|p| for v in p.borrow_mut().values_mut() { v.retain(|o| o.id != id); }); close(id) }
+        Cmd::Close { id } => { WAITING.with(|p| for v in p.borrow_mut().values_mut() { v.retain(|o| o.id != id); }); CAMERAS.with(|c| c.borrow_mut().remove(&id)); cam_pages().remove(&id); close(id) }
+        Cmd::Camera { id } => { CAMERAS.with(|c| c.borrow_mut().insert(id)); camera_address(id); }
         Cmd::Size { id, w, h, dpr, screen } => {
             let known = with(|v| v.get_mut(&id).map(|x| { x.w = w.max(1); x.h = h.max(1); x.dpr = dpr.max(0.5); }).is_some());
             if known { with(|v| if let Some(x) = v.get_mut(&id) { behind_all(x); }); if let Some(hh) = host_of(id) { if screen { hh.notify_screen_info_changed(); } hh.was_resized(); } }
@@ -243,7 +249,7 @@ fn open(id: u64, url: &str, frame: bool, network: &str, proxy: Option<Proxy>, or
         seg: None, seg_epoch: 0, halves: Halves::new(0, 0), epochs: 0,
         #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
         slots: Default::default(),
-        sent_gpu: false, hidden: false, hide_gen: 0, origin: origin.to_string(), _obs: None,
+        sent_gpu: false, hidden: false, hide_gen: 0, origin: origin.to_string(), _obs: None, url: url.to_string(),
     }));
     make_browser(id, url);
 }
@@ -256,7 +262,7 @@ fn make_browser(id: u64, url: &str) {
     let mut client = ViewClient::new(
         ViewRender::new(id), ViewLife::new(id), ViewLoad::new(id), ViewDisplay::new(id),
         ViewDialogs::new(frame), ViewMenu::new(id, frame), ViewRequests::new(id, frame, ViewResource::new(url.to_string(), referrer)),
-        ViewDownloads::new(id),
+        ViewDownloads::new(id), ViewPermissions::new(id),
     );
     let mut window_info = WindowInfo::default().set_as_windowless(Default::default());
     // The GPU path (gpu.rs, slots/mod.rs): frames as shared textures.
@@ -945,7 +951,15 @@ wrap_request_handler! {
         resource: ResourceRequestHandler,
     }
     impl RequestHandler {
-        fn resource_request_handler(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, _request: Option<&mut Request>, _is_navigation: ::std::os::raw::c_int, _is_download: ::std::os::raw::c_int, _request_initiator: Option<&CefString>, _disable_default_handling: Option<&mut ::std::os::raw::c_int>) -> Option<ResourceRequestHandler> {
+        fn resource_request_handler(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, request: Option<&mut Request>, _is_navigation: ::std::os::raw::c_int, _is_download: ::std::os::raw::c_int, _request_initiator: Option<&CefString>, _disable_default_handling: Option<&mut ::std::os::raw::c_int>) -> Option<ResourceRequestHandler> {
+            // The camera's page, served here (its own address, this view's only).
+            if self.frame {
+                let url = request.map(|r| CefString::from(&r.url()).to_string()).unwrap_or_default();
+                if url.starts_with(CAM_ORIGIN) {
+                    let page = (url == cam_url(self.id)).then(|| cam_pages().get(&self.id).cloned()).flatten();
+                    return Some(CamRequest::new(page.unwrap_or_default()));
+                }
+            }
             if self.frame { Some(self.resource.clone()) } else { None }
         }
         // The drawer's network proxies ask for their sign-in (net.rs).
@@ -1005,6 +1019,105 @@ wrap_download_handler! {
     }
 }
 
+/// The camera's page at an address of its own (D13). The app hands it as a
+/// data: URL, whose opaque origin is no secure context: Chromium gives such a
+/// page no `navigator.mediaDevices` at all. Served here at an https address
+/// nobody can own (.invalid), it is one, and it never touches the network.
+const CAM_ORIGIN: &str = "https://camera.crundi.invalid/";
+fn cam_url(id: u64) -> String { format!("{CAM_ORIGIN}{id}") }
+
+/// The camera pages' HTML by view (read on CEF's IO thread, hence a lock).
+static CAM_PAGES: std::sync::LazyLock<Mutex<HashMap<u64, std::sync::Arc<Vec<u8>>>>> = std::sync::LazyLock::new(Default::default);
+fn cam_pages() -> std::sync::MutexGuard<'static, HashMap<u64, std::sync::Arc<Vec<u8>>>> { CAM_PAGES.lock().unwrap_or_else(|e| e.into_inner()) }
+
+/// The HTML of a `data:text/html[;charset=…];base64,…` address (None: another kind).
+fn data_page(url: &str) -> Option<Vec<u8>> {
+    use base64::Engine as _;
+    let rest = url.strip_prefix("data:text/html")?;
+    let (meta, body) = rest.split_once(',')?;
+    if !meta.split(';').any(|m| m == "base64") { return None; }
+    base64::engine::general_purpose::STANDARD.decode(body).ok()
+}
+
+/// View `id` became the camera's page (right after its open, before its page
+/// could run): the same page again, at its own secure address.
+fn camera_address(id: u64) {
+    let Some(page) = with(|v| v.get(&id).map(|x| x.url.clone())).as_deref().and_then(data_page) else { return };
+    cam_pages().insert(id, std::sync::Arc::new(page));
+    if let Some(f) = browser_of(id).and_then(|b| b.main_frame()) { f.load_url(Some(&CefString::from(cam_url(id).as_str()))); }
+}
+
+wrap_resource_request_handler! {
+    pub struct CamRequest {
+        page: std::sync::Arc<Vec<u8>>,
+    }
+    impl ResourceRequestHandler {
+        // cef-rs's default here is RV_CANCEL: the page would never load.
+        fn on_before_resource_load(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, _request: Option<&mut Request>, _callback: Option<&mut Callback>) -> ReturnValue { ReturnValue::CONTINUE }
+        fn resource_handler(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, _request: Option<&mut Request>) -> Option<ResourceHandler> {
+            Some(CamPage::new(self.page.clone(), std::sync::Arc::new(Mutex::new(0))))
+        }
+    }
+}
+
+wrap_resource_handler! {
+    pub struct CamPage {
+        page: std::sync::Arc<Vec<u8>>,
+        at: std::sync::Arc<Mutex<usize>>,
+    }
+    impl ResourceHandler {
+        fn open(&self, _request: Option<&mut Request>, handle_request: Option<&mut ::std::os::raw::c_int>, _callback: Option<&mut Callback>) -> ::std::os::raw::c_int {
+            if let Some(h) = handle_request { *h = 1; }
+            1
+        }
+        fn response_headers(&self, response: Option<&mut Response>, response_length: Option<&mut i64>, _redirect_url: Option<&mut CefString>) {
+            if let Some(r) = response {
+                r.set_status(200);
+                r.set_status_text(Some(&CefString::from("OK")));
+                r.set_mime_type(Some(&CefString::from("text/html")));
+                r.set_charset(Some(&CefString::from("utf-8")));
+            }
+            if let Some(n) = response_length { *n = self.page.len() as i64; }
+        }
+        fn read(&self, data_out: *mut u8, bytes_to_read: ::std::os::raw::c_int, bytes_read: Option<&mut ::std::os::raw::c_int>, _callback: Option<&mut ResourceReadCallback>) -> ::std::os::raw::c_int {
+            let mut at = self.at.lock().unwrap_or_else(|e| e.into_inner());
+            let n = (self.page.len() - *at).min(bytes_to_read.max(0) as usize);
+            if n > 0 && !data_out.is_null() { unsafe { std::ptr::copy_nonoverlapping(self.page[*at..].as_ptr(), data_out, n); } }
+            *at += n;
+            if let Some(b) = bytes_read { *b = n as ::std::os::raw::c_int; }
+            (n > 0) as ::std::os::raw::c_int
+        }
+    }
+}
+
+/// The camera's page may have what it asks of the camera and the
+/// microphone (getUserMedia: all of it or none); every other view is answered
+/// as before (CEF's own answer, which a windowless view never shows: no).
+fn camera_page(id: u64) -> bool { CAMERAS.with(|c| c.borrow().contains(&id)) }
+
+wrap_permission_handler! {
+    pub struct ViewPermissions {
+        id: u64,
+    }
+    impl PermissionHandler {
+        fn on_request_media_access_permission(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, _requesting_origin: Option<&CefString>, requested_permissions: u32, callback: Option<&mut MediaAccessCallback>) -> ::std::os::raw::c_int {
+            let media = sys::cef_media_access_permission_types_t::CEF_MEDIA_PERMISSION_DEVICE_AUDIO_CAPTURE as u32 | sys::cef_media_access_permission_types_t::CEF_MEDIA_PERMISSION_DEVICE_VIDEO_CAPTURE as u32;
+            if !camera_page(self.id) { return 0; }
+            let Some(cb) = callback else { return 0 };
+            if requested_permissions != 0 && requested_permissions & !media == 0 { cb.cont(requested_permissions); } else { cb.cancel(); }
+            1
+        }
+        fn on_show_permission_prompt(&self, _browser: Option<&mut Browser>, _prompt_id: u64, _requesting_origin: Option<&CefString>, requested_permissions: u32, callback: Option<&mut PermissionPromptCallback>) -> ::std::os::raw::c_int {
+            let media = sys::cef_permission_request_types_t::CEF_PERMISSION_TYPE_CAMERA_STREAM as u32 | sys::cef_permission_request_types_t::CEF_PERMISSION_TYPE_MIC_STREAM as u32;
+            if !camera_page(self.id) { return 0; }
+            let Some(cb) = callback else { return 0 };
+            let ok = requested_permissions != 0 && requested_permissions & !media == 0;
+            cb.cont(PermissionRequestResult::from(if ok { sys::cef_permission_request_result_t::CEF_PERMISSION_RESULT_ACCEPT } else { sys::cef_permission_request_result_t::CEF_PERMISSION_RESULT_DENY }));
+            1
+        }
+    }
+}
+
 wrap_client! {
     pub struct ViewClient {
         render: RenderHandler,
@@ -1015,6 +1128,7 @@ wrap_client! {
         menu: ContextMenuHandler,
         requests: RequestHandler,
         downloads: DownloadHandler,
+        permissions: PermissionHandler,
     }
     impl Client {
         fn render_handler(&self) -> Option<RenderHandler> { Some(self.render.clone()) }
@@ -1025,5 +1139,25 @@ wrap_client! {
         fn context_menu_handler(&self) -> Option<ContextMenuHandler> { Some(self.menu.clone()) }
         fn request_handler(&self) -> Option<RequestHandler> { Some(self.requests.clone()) }
         fn download_handler(&self) -> Option<DownloadHandler> { Some(self.downloads.clone()) }
+        fn permission_handler(&self) -> Option<PermissionHandler> { Some(self.permissions.clone()) }
+    }
+}
+
+#[cfg(test)]
+mod cam_tests {
+    use super::{cam_url, data_page, CAM_ORIGIN};
+
+    #[test]
+    fn the_camera_page_comes_out_of_its_data_address() {
+        // As the app makes it (operations panels/host/camera.rs page_url).
+        assert_eq!(data_page("data:text/html;base64,PGI+aGk8L2I+").as_deref(), Some(&b"<b>hi</b>"[..]));
+        assert_eq!(data_page("data:text/html;charset=utf-8;base64,PGI+aGk8L2I+").as_deref(), Some(&b"<b>hi</b>"[..]));
+        // Not base64, not HTML, not data: none.
+        assert_eq!(data_page("data:text/html,<b>hi</b>"), None);
+        assert_eq!(data_page("data:image/png;base64,AAAA"), None);
+        assert_eq!(data_page("https://example.com/"), None);
+        // An address nobody can own, secure, one per view.
+        assert!(CAM_ORIGIN.starts_with("https://") && CAM_ORIGIN.contains(".invalid/"));
+        assert_ne!(cam_url(1), cam_url(2));
     }
 }
