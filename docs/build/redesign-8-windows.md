@@ -212,6 +212,8 @@ If 1 fails: out only by the row on Wayland. If 2 fails: back by dragging only on
 4. **Not tried:** it needs the tray and Wayland (the owner's session).
 5. **Not tried:** it needs a playing web page in CEF in a panel window, which is W-B's.
 
+**Ruling (Director, 24 Dec):** "back by dragging" (3.4) takes the place from A's own release point on every system, and a move in B only where it comes. W-C's stores by project are built before W-A and W-B (PC builder 2, round 8), tested with two projects' panels in the one window; `test/windows.mjs` shows them in two once W-B is in.
+
 So 1 holds on X11 and 2 does not as a move: it needs the release point. 3 confirms that patch (i) is needed for caret, Focus and Blur.
 
 ## 5. Tests
