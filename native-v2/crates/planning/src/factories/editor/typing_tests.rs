@@ -2,7 +2,7 @@
 //! window: what stands in the box, what the model has. No server.
 
 // (No glob: gpui's own `test` would come with it.)
-use super::{act, edit, model::s, parts, view, with, Screen};
+use crate::factories::{act, editor as edit, model::s, parts, redraw_tests, view, with, Screen, TabRoot};
 use gpui::{TestAppContext, VisualTestContext};
 use serde_json::{json, Value};
 
@@ -12,13 +12,13 @@ fn editing(cx: &mut TestAppContext) -> &mut VisualTestContext {
     let cx = tab(cx);
     cx.update(|_, cx| {
         with(cx, |f| { f.cur_tab = "factories".into(); f.tab.sub = "editor".into(); });
-        edit::test::open(super::redraw_tests::factory(), cx);
+        edit::test::open(redraw_tests::factory(), cx);
     });
     cx.run_until_parked();
     cx
 }
 fn tab(cx: &mut TestAppContext) -> &mut VisualTestContext {
-    let (_, cx) = cx.add_window_view(|window, cx| super::TabRoot(Screen::new(false, window, cx)));
+    let (_, cx) = cx.add_window_view(|window, cx| TabRoot(Screen::new(false, window, cx)));
     cx.simulate_resize(gpui::size(gpui::px(1400.), gpui::px(1600.)));
     cx
 }
@@ -132,9 +132,9 @@ fn a_runs_limits_show_what_apply_sends(cx: &mut TestAppContext) {
     cx.update(|_, cx| {
         with(cx, |f| { f.cur_tab = "factories".into(); f.tab.sub = "viewer".into(); f.tab.sub_id = "r1".into(); });
         view::open("r1", false, cx);
-        let mut run = super::redraw_tests::a_run();
+        let mut run = redraw_tests::a_run();
         run["limits"] = json!({ "pauseAt5h": 90, "pauseAtWeek": 90, "maxParallel": 0, "oneAtATimeAbove": 0 });
-        view::test::answer(super::redraw_tests::answer(run, &[], 0), cx);
+        view::test::answer(redraw_tests::answer(run, &[], 0), cx);
         act("v-limits-open", "", "", cx);
     });
     cx.run_until_parked();
@@ -142,7 +142,7 @@ fn a_runs_limits_show_what_apply_sends(cx: &mut TestAppContext) {
     assert_eq!(b.shows(), "90");
     b.keys("75");
     // Something else on the pane is news: it is drawn again.
-    b.cx.update(|_, cx| { let mut run = view::test::run(cx); run["usage"] = json!({ "turns": 9, "costUsd": 1.5, "chats": 1 }); view::test::read(cx); view::test::answer(super::redraw_tests::answer(run, &[], 0), cx); });
+    b.cx.update(|_, cx| { let mut run = view::test::run(cx); run["usage"] = json!({ "turns": 9, "costUsd": 1.5, "chats": 1 }); view::test::read(cx); view::test::answer(redraw_tests::answer(run, &[], 0), cx); });
     b.cx.run_until_parked();
     assert_eq!((b.shows(), b.cx.update(|_, cx| view::test::limits(cx))["pauseAt5h"].clone()), ("75".into(), json!(75)));
     for (typed, is) in [("80%", 80), ("7.5", 8), ("abc", 0)] {

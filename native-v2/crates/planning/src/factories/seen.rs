@@ -46,7 +46,7 @@ pub(crate) fn tab_visible(cx: &mut App) -> bool { with(cx, |s| s.cur_tab == "fac
 pub(crate) fn panel_visible(cx: &mut App) -> bool {
     if with(cx, |s| s.cur_tab != "workbench") { return false; }
     #[cfg(test)]
-    if super::save_tests::PLACED.get() { return true; }
+    if super::editor::save_tests::PLACED.get() { return true; }
     crundi_workbench::workbench(cx).map(|wb| wb.update(cx, |w, _| w.mosaic().keys().iter().any(|k| k == "panel:factory"))).unwrap_or(false)
 }
 

@@ -3,7 +3,7 @@
 //! no server: the answers are given by hand.
 
 use super::store::{self, Part};
-use super::{edit, model, parts, view, with};
+use super::{editor as edit, model, parts, view, with};
 use gpui::{Entity, TestAppContext};
 use serde_json::{json, Value};
 use std::{cell::RefCell, collections::BTreeMap, rc::Rc, time::Duration};
