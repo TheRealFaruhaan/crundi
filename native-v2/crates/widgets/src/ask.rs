@@ -118,7 +118,7 @@ struct Extra {
 /// A message box's own buttons (Electron's dialog.showMessageBox): their
 /// labels in the given order, the one Enter presses, the one Esc presses.
 #[derive(Clone)]
-struct Buttons { labels: Vec<SharedString>, default_id: usize, cancel_id: usize }
+struct Buttons { labels: Vec<SharedString>, default_id: usize, cancel_id: usize, danger_id: Option<usize> }
 pub struct AskLayer {
     pending: Option<Pending>,
     menu: Option<crate::menu::Open>,
@@ -214,7 +214,13 @@ pub fn ask(window: &mut Window, cx: &mut App, a: Ask, then: impl Fn(Option<Strin
 /// to left, so the default (first) button is the rightmost. Added by
 /// Desktop (the updater's prompts).
 pub fn ask_buttons(window: &mut Window, cx: &mut App, title: &str, message: &str, labels: &[&str], default_id: usize, cancel_id: usize, then: impl Fn(usize, &mut Window, &mut App) + 'static) {
-    let b = Buttons { labels: labels.iter().map(|l| SharedString::from(l.to_string())).collect(), default_id, cancel_id };
+    ask_buttons_danger(window, cx, title, message, labels, default_id, cancel_id, None, then);
+}
+
+/// `ask_buttons` with one of them in red (the web's `{ danger: true }` button: Discard).
+#[allow(clippy::too_many_arguments)]
+pub fn ask_buttons_danger(window: &mut Window, cx: &mut App, title: &str, message: &str, labels: &[&str], default_id: usize, cancel_id: usize, danger_id: Option<usize>, then: impl Fn(usize, &mut Window, &mut App) + 'static) {
+    let b = Buttons { labels: labels.iter().map(|l| SharedString::from(l.to_string())).collect(), default_id, cancel_id, danger_id };
     let a = Ask { title: title.to_string().into(), message: message.to_string().into(), ..Default::default() };
     open(window, cx, a, Some(b), Rc::new(move |r: Option<String>, w: &mut Window, cx: &mut App| {
         let i = match r { None => cancel_id, Some(s) if s.is_empty() => default_id, Some(s) => s.parse().unwrap_or(cancel_id) };
@@ -471,6 +477,7 @@ pub fn ask_props(cx: &App) -> Value {
         v["buttons"] = json!(b.labels.iter().map(|l| l.to_string()).collect::<Vec<_>>());
         v["ok"] = json!(b.labels.get(b.default_id).map(|l| l.to_string()).unwrap_or_default());
         v["cancel"] = json!(b.labels.get(b.cancel_id).map(|l| l.to_string()).unwrap_or_default());
+        v["red"] = json!(b.danger_id.and_then(|i| b.labels.get(i)).map(|l| l.to_string()));
     }
     v
 }
@@ -713,7 +720,7 @@ fn draw(p: &Pending, top: bool, window: &Window, cx: &App) -> AnyElement {
         Some(b) => div().flex().flex_wrap().justify_end().items_center().gap(T::S_2).pt(T::S_3).px(T::S_3)
             .children(b.labels.iter().enumerate().rev().map(|(i, label)| {
                 let l = label.to_string();
-                let el = if i == b.default_id { primary(("ask-btn", i), label.clone()) } else { button(("ask-btn", i), label.clone()) };
+                let el = if i == b.default_id { primary(("ask-btn", i), label.clone()) } else if b.danger_id == Some(i) { crate::danger(("ask-btn", i), label.clone()) } else { button(("ask-btn", i), label.clone()) };
                 el.on_click(move |_, w, cx| { ask_pick(&l, w, cx); })
             }))
             .into_any_element(),

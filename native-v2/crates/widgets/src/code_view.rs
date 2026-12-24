@@ -25,6 +25,8 @@ pub(crate) fn code_ready(cx: &mut App) {
     t.cursor_blink = CursorBlink::steady();
     let mut look = (*t.highlight_theme).clone();
     look.style.editor_gutter_background = Some(T::bg0());
+    // The caret's line while the text has the keys (the web's `.cm-activeLine`, bg2 at 60 %).
+    look.style.editor_active_line = Some(T::bg2().opacity(0.6));
     t.highlight_theme = std::sync::Arc::new(look);
     // The caret reads the base layer's policy: without this it kept blinking.
     gpui_component::Theme::sync_base(cx);
@@ -78,6 +80,38 @@ impl RenderOnce for CodeView {
             }).absolute().inset_0()))
             .child(Editor::new(&state).small().appearance(false).bordered(false).readonly(readonly).h(relative(1.)).text_size(T::TX_META).line_height(CODE_ROW).font_family(T::MONO_DS)
                 .when_some(label, |e, l| e.aria_label(l)))
+            // The fold arrows stand in the gutter on every line that folds (the
+            // web's fold gutter), not only under the pointer or the caret.
+            .child(canvas(|_, _, _| (), move |b, _, window, cx| fold_marks(&state, b, window, cx)).absolute().inset_0())
+    }
+}
+
+/// The fold arrow's size, and its box (the kit's: 18 wide, then 6 to the text).
+const FOLD_MARK: Pixels = px(10.);
+const FOLD_BOX: Pixels = px(18.);
+const FOLD_GAP: Pixels = px(6.);
+
+/// Where the open fold arrows go in `b`: the lines on the screen that begin a
+/// fold and are not folded (a folded one the kit marks itself), at the first
+/// row of each. `gutter` is the numbers' and arrows' width, `scroll` the text's offset.
+fn fold_rows(b: Bounds<Pixels>, gutter: Pixels, scroll: Pixels, rows: usize, line_of: impl Fn(usize) -> usize, first_row_of: impl Fn(usize) -> usize, folds: impl Fn(usize) -> bool) -> Vec<Bounds<Pixels>> {
+    let top = b.top() + PAD_TOP + scroll;
+    let from = ((b.top() - top) / CODE_ROW).floor().max(0.) as usize;
+    let to = (((b.bottom() - top) / CODE_ROW).ceil().max(0.) as usize).min(rows);
+    let x = b.left() + gutter - FOLD_GAP - FOLD_BOX + (FOLD_BOX - FOLD_MARK) / 2.;
+    (from..to).filter(|&r| { let l = line_of(r); first_row_of(l) == r && folds(l) })
+        .map(|r| Bounds::new(point(x, top + CODE_ROW * r as f32 + (CODE_ROW - FOLD_MARK) / 2.), size(FOLD_MARK, FOLD_MARK)))
+        .filter(|m| m.top() >= b.top() && m.bottom() <= b.bottom()).collect()
+}
+
+fn fold_marks(state: &Entity<EditorState>, b: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+    let st = state.read(cx);
+    let Some(gutter) = st.text_origin_offset() else { return };
+    let y = st.prepaint_caret_geometry().map_or(st.scroll_offset().y, |g| g.scroll_offset().y);
+    let map = st.display_map();
+    let icon = SharedString::from(format!("{}{}.svg", crundi_theme::ICO_DIR, crundi_theme::Ico::ChevronDown.name()));
+    for m in fold_rows(b, gutter, y, map.display_row_count(), |r| map.display_row_to_buffer_line(r), |l| map.buffer_line_to_display_row(l), |l| map.is_fold_candidate(l) && !map.is_folded_at(l)) {
+        let _ = window.paint_svg(m, icon.clone(), None, TransformationMatrix::unit(), T::t3(), cx);
     }
 }
 
@@ -85,6 +119,20 @@ impl RenderOnce for CodeView {
 mod tests {
     use super::*;
     use core::prelude::v1::test;
+
+    #[test]
+    fn a_fold_arrow_stands_beside_its_number_on_lines_that_fold() {
+        let b = Bounds::new(point(px(0.), px(0.)), size(px(400.), px(100.)));
+        // Lines 1 and 3 fold; line 3 has two rows; scrolled by half a row.
+        let lines = [0usize, 1, 2, 3, 3, 4, 5, 6];
+        let first = |l: usize| lines.iter().position(|&x| x == l).unwrap();
+        let m = fold_rows(b, px(48.), px(-10.), lines.len(), |r| lines[r], first, |l| l == 1 || l == 3);
+        assert_eq!(m.len(), 2);
+        assert_eq!((m[0].left(), m[0].top()), (px(48. - 6. - 18. + 4.), px(2. - 10. + 20. + 5.)));
+        assert_eq!(m[1].top(), px(2. - 10. + 60. + 5.));
+        // Scrolled so far that line 1 is above the box: only line 3's.
+        assert_eq!(fold_rows(b, px(48.), px(-30.), lines.len(), |r| lines[r], first, |l| l == 1 || l == 3).len(), 1);
+    }
 
     #[test]
     fn a_tint_covers_whole_rows_and_only_what_shows() {

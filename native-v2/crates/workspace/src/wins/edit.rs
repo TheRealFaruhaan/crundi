@@ -166,7 +166,7 @@ impl WinLayer {
         let Some(wn) = self.find(id) else { return };
         if !wn.dirty() { return self.close(id, cx); }
         let body = format!("{} has changes that are not saved.", wn.name());
-        crate::with_window(cx, move |window, cx| w::ask_buttons(window, cx, "Discard your changes?", &body, &["Save and close", "Discard", "Cancel"], 0, 2, move |i, _, cx| answer(cx, move |l, cx| match i {
+        crate::with_window(cx, move |window, cx| w::ask_buttons_danger(window, cx, "Discard your changes?", &body, &["Save and close", "Discard", "Cancel"], 0, 2, Some(1), move |i, _, cx| answer(cx, move |l, cx| match i {
             0 => {
                 let Some(wn) = l.find(id) else { return };
                 if !wn.dirty() { return l.close(id, cx); }
@@ -184,7 +184,7 @@ impl WinLayer {
         let Some(wn) = self.find(id) else { return };
         if !wn.dirty() { return cx.defer(move |cx| as_source(id, false, cx)); }
         let body = format!("{} has changes that are not saved.", wn.name());
-        crate::with_window(cx, move |window, cx| w::ask_buttons(window, cx, "Discard your changes?", &body, &["Save", "Discard", "Cancel"], 0, 2, move |i, _, cx| answer(cx, move |l, cx| match i {
+        crate::with_window(cx, move |window, cx| w::ask_buttons_danger(window, cx, "Discard your changes?", &body, &["Save", "Discard", "Cancel"], 0, 2, Some(1), move |i, _, cx| answer(cx, move |l, cx| match i {
             0 => { if let Some(wn) = l.find(id) { wn.picture_after = true; } l.save(id, cx); }
             1 => { if let Some(d) = l.find(id).and_then(|w| w.doc.as_mut()) { d.dirty = false; } l.keep_soon(cx); cx.defer(move |cx| as_source(id, false, cx)); }
             _ => {}

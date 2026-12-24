@@ -1118,7 +1118,6 @@ impl T {
     pub const PANELS_BAR_H: Pixels = px(40.);
     pub const PANELS_SIDE_MAX: Pixels = px(920.);
     pub const PANELS_FACE_MIN: Pixels = px(16.);
-    pub const PANELS_DOWN_MIN: Pixels = px(200.);
     pub const PANELS_VALUE_MAX: Pixels = px(200.);
     /// extras: the approvals panel (.appr-panel 420, its share of the window,
     /// a detail's box 140), Add project (400), What's new (the copy's least
@@ -1840,19 +1839,21 @@ pub fn code_look() -> std::sync::Arc<gpui_component::highlighter::HighlightTheme
     let hex = |c: Hsla| { let r = gpui::Rgba::from(c); format!("#{:02x}{:02x}{:02x}", (r.r * 255.).round() as u8, (r.g * 255.).round() as u8, (r.b * 255.).round() as u8) };
     let s = |i: usize| hex(T::series(i));
     let (t1, t3, bad) = (hex(T::t1()), hex(T::t3()), hex(T::bad()));
-    let look: [(&str, String); 26] = [
+    let look: [(&str, String); 28] = [
         ("keyword", s(4)), ("boolean", s(4)), ("string", s(6)), ("string.regex", s(6)), ("string.special", s(6)), ("string.escape", s(1)),
         ("number", s(1)), ("constant", s(1)), ("function", s(0)), ("label", s(0)), ("type", s(2)), ("enum", s(2)), ("constructor", s(2)),
-        ("tag", s(7)), ("title", s(7)), ("attribute", s(5)), ("property", t1.clone()), ("variable", t1.clone()), ("variable.special", t1.clone()),
+        ("tag", s(7)), ("title", t1.clone()), ("attribute", s(5)), ("property", t1.clone()), ("variable", t1.clone()), ("variable.special", t1.clone()),
         ("operator", t1.clone()), ("punctuation", t1.clone()), ("punctuation.bracket", t1.clone()), ("punctuation.delimiter", t1),
-        ("comment", t3.clone()), ("comment.doc", t3), ("link_uri", s(0)),
+        ("comment", t3.clone()), ("comment.doc", t3.clone()), ("link_uri", s(0)),
+        // A Markdown heading's "#" and a list's mark, as the web's processing marks.
+        ("punctuation.special", t3.clone()), ("punctuation.list_marker", t3),
     ];
     let syn = &mut v["style"]["syntax"];
     if !syn.is_object() { *syn = serde_json::json!({}); }
     for (k, c) in look { syn[k] = serde_json::json!({ "color": c }); }
     syn["link_text"] = serde_json::json!({ "color": s(0) });
-    // (The web's `{ tag: t.heading, fontWeight: '500' }`: a Markdown heading is medium too.)
-    syn["title"]["font_weight"] = serde_json::json!(T::W_500.0 as u16);
+    // A Markdown heading as the web's Files shows it: its words white and bold.
+    syn["title"]["font_weight"] = serde_json::json!(T::W_BOLD.0 as u16);
     let _ = bad;
     serde_json::from_value::<HighlightTheme>(v).map(std::sync::Arc::new).unwrap_or(base)
 }
