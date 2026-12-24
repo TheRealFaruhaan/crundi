@@ -14,6 +14,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
+// Uploads at a quarter of a megabyte a second, so one can be cancelled in the middle.
+process.env.CRUNDI_TEST_UPLOAD_KBPS = process.env.CRUNDI_TEST_UPLOAD_KBPS || '256';
 const png = join(here, '..', '..', 'crates', 'app', 'assets', 'icon-256.png');
 
 export async function run(T, t) {
@@ -188,6 +190,14 @@ export async function run(T, t) {
   rmSync(p('docs/wall'), { recursive: true, force: true });
   await act('files-forget');
   await T.until('dismissed', (s) => !F(s).ups.length);
+  // Cancel in the middle lets the request go there: the server never has the file (the band's Cancel).
+  writeFileSync(join(scratch, 'big.bin'), Buffer.alloc(600 * 1024, 7));
+  await act('files-put', join(scratch, 'big.bin'));
+  s = await T.until('a large one goes up a share at a time', (s) => F(s).ups.some((u) => u.name === 'big.bin' && u.state === 'run' && u.share > 0.05 && u.share < 0.9));
+  await act('files-uploads-off');
+  await T.until('Cancel takes its band away', (s) => !F(s).ups.length);
+  await t.sleep(3000);
+  t.check('and the server never had it', !existsSync(p('docs/big.bin')) && !row(await T.state(), p('docs/big.bin')));
   rmSync(join(scratch, 'saved.txt'), { force: true });
   await act('pick-next', join(scratch, 'saved.txt'));
   await act('files-download', p('docs/fresh.txt'));
