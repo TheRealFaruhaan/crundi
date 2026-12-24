@@ -13,9 +13,12 @@
 //! The screen is one entity in a Global (`Hp`); every click and driver
 //! action is a free function here, which updates it through `with`.
 
+pub mod node;
 mod rules;
 #[cfg(test)]
 pub(crate) mod testkit;
+
+pub use node::{node_host, set_node_host, NodeHost};
 
 use crate::compat::{session, AreaEvent};
 use crundi_theme::{IconName, T};

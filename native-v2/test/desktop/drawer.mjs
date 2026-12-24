@@ -236,7 +236,12 @@ export async function run(T, t) {
   await T.act('test-menu', '40', '400');
   await T.until('a context menu open', (p) => !!T.D(p).menu, 5000);
   await openPop(T, t, 'device', 'dev');
-  t.check('…one click closed the menu and opened the popover (the press went through)', !T.D(await T.state()).menu, T.D(await T.state()).menu);
+  {
+    // (The device popover is itself drawn by the shared menu since delivery 1:
+    // the test menu is gone when the open menu is the popover's own.)
+    const m = T.D(await T.state()).menu;
+    t.check('…one click closed the menu and opened the popover (the press went through)', !(m?.items || []).some((x) => x.id === 'left-open') && (m?.items || []).some((x) => x.label === 'Responsive'), m);
+  }
   await T.snap('desktop', 'drawer-devices');
   await closePop(T, t, 'dev');
   await T.act('pop', 'dev');

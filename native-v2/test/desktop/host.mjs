@@ -49,7 +49,16 @@ export async function run(T, t) {
   t.check('browser_screenshot', r.ok && (r.data || '').length > 1000, r.error);
   await T.act('activate', tab);
   await T.until('the tab shown', (p) => T.D(p).drawerActive === panelOf(T, p, tab));
-  await t.sleep(500);
+  // Settled first: showing the tab redraws its bars (the address follows it;
+  // on the CPU path the page's first frame after it was hidden can come past
+  // 500 ms). The check below is about the pin alone.
+  for (let i = 0, a = await T.state(); i < 25; i++) {
+    await t.sleep(400);
+    const b = await T.state();
+    const d = rendersSince(a, b);
+    a = b;
+    if (['drawer-tabs', 'drawer-address', 'drawer-pw', 'drawer-body'].every((k) => !d[k])) break;
+  }
   {
     // A chat's pin: drawn on the page alone (the bars keep their caches).
     const a = await T.state();
