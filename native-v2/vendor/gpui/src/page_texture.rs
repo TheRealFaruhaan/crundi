@@ -68,12 +68,64 @@ pub struct PageSlotDesc {
     pub modifier: u64,
 }
 
-/// What a slot's memory comes as: a dma-buf's fd on Linux (the atlas keeps it).
-#[cfg(unix)]
+/// What a slot's memory comes as: a dma-buf's fd on Linux.
+#[cfg(all(unix, not(target_os = "macos")))]
 pub type PageSlotHandle = std::os::fd::OwnedFd;
-/// What a slot's memory comes as: a handle the renderer of that system knows (steps 5 and 6).
-#[cfg(not(unix))]
+/// What a slot's memory comes as: an NT handle of a shared Direct3D 11 texture on Windows.
+#[cfg(windows)]
+pub type PageSlotHandle = std::os::windows::io::OwnedHandle;
+/// What a slot's memory comes as: an IOSurface on macOS.
+#[cfg(target_os = "macos")]
+pub type PageSlotHandle = PageSurface;
+/// What a slot's memory comes as elsewhere: nothing can be imported.
+#[cfg(not(any(unix, windows)))]
 pub type PageSlotHandle = u64;
+
+/// An IOSurface (`IOSurfaceRef`) held by one retain: macOS's slot handle. `try_clone` retains
+/// it again, as `OwnedFd::try_clone` and `OwnedHandle::try_clone` duplicate theirs.
+#[cfg(target_os = "macos")]
+#[derive(Debug)]
+pub struct PageSurface(std::ptr::NonNull<std::ffi::c_void>);
+
+#[cfg(target_os = "macos")]
+#[link(name = "CoreFoundation", kind = "framework")]
+unsafe extern "C" {
+    fn CFRetain(cf: *const std::ffi::c_void) -> *const std::ffi::c_void;
+    fn CFRelease(cf: *const std::ffi::c_void);
+}
+
+// An IOSurface may be used from any thread.
+#[cfg(target_os = "macos")]
+unsafe impl Send for PageSurface {}
+#[cfg(target_os = "macos")]
+unsafe impl Sync for PageSurface {}
+
+#[cfg(target_os = "macos")]
+impl PageSurface {
+    /// Takes over one retain of `surface` (an `IOSurfaceRef`); None for null.
+    ///
+    /// # Safety
+    /// `surface` is an IOSurfaceRef whose one retain the caller gives up.
+    pub unsafe fn from_retained(surface: *mut std::ffi::c_void) -> Option<PageSurface> {
+        std::ptr::NonNull::new(surface).map(PageSurface)
+    }
+    /// The `IOSurfaceRef`, still held by this.
+    pub fn as_ptr(&self) -> *mut std::ffi::c_void {
+        self.0.as_ptr()
+    }
+    /// Another hold on the same surface.
+    pub fn try_clone(&self) -> std::io::Result<PageSurface> {
+        unsafe { CFRetain(self.0.as_ptr()) };
+        Ok(PageSurface(self.0))
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for PageSurface {
+    fn drop(&mut self) {
+        unsafe { CFRelease(self.0.as_ptr()) };
+    }
+}
 
 /// An atlas's handle on an imported slot. Never reused, so a slot let go with a lost device
 /// is never taken for a new one (`Window::page_slot_live`).

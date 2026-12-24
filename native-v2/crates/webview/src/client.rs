@@ -18,8 +18,10 @@
 //! Threads: the reader maps each view's frame segment (two halves), checks
 //! each `Paint` and hands it to page.rs, whose UI-thread part writes the
 //! changed rectangles straight from the segment into the view's page
-//! texture and gives the half back (`Release`); on the GPU path (Linux) it
-//! keeps each view's slots' fds (`Slot`), checks each `Frame` against its
+//! texture and gives the half back (`Release`); on the GPU path it keeps
+//! each view's slots (`Slot`: an fd on Linux, an NT handle the host
+//! duplicated into this process on Windows, an IOSurface that came by the
+//! mach port on macOS, `slot_handle`), checks each `Frame` against its
 //! slot and hands it to page.rs too, which copies it on the GPU. Every
 //! other event is queued, and the app's pump (main thread) hands them to
 //! their views.
@@ -209,13 +211,12 @@ pub(crate) fn send_link(link: u32, cmd: Cmd) { if with(|c| c.epoch == link) { se
 
 /// What `Hello` says of the GPU (3.5, 3.6): the window's, or none and why.
 fn hello_gpu() -> (Option<crate::gpu::GpuIdentity>, String) {
-    if !cfg!(target_os = "linux") { return (None, String::new()); }
     if !crate::gpu::wanted() {
         return (None, if crate::gpu::asked() == Some(false) { "CRUNDI_BROWSER_GPU=0".into() } else { "the GPU path is off by default (CRUNDI_BROWSER_GPU=1 turns it on)".into() });
     }
     if let Some(why) = with(|c| c.gpu_off.clone()) { return (None, why); }
     match crate::page::gpu() {
-        None => (None, "no window's renderer can take the host's slots (Vulkan with dma-buf import)".into()),
+        None => (None, (if cfg!(windows) { "no window's renderer can take the host's slots (Direct3D 11)" } else if cfg!(target_os = "macos") { "no window's renderer can take the host's slots (Metal)" } else { "no window's renderer can take the host's slots (Vulkan with dma-buf import)" }).into()),
         Some(g) => (Some(crate::gpu::GpuIdentity { render_node: g.render_node, driver: g.driver, modifiers: g.modifiers, adapter: g.adapter }), String::new()),
     }
 }
@@ -251,15 +252,37 @@ pub(crate) fn gpu_give_up(why: &str) {
     send_running(Cmd::Frames { shared: false, why: why.into() });
 }
 
-/// A slot's buffer's real size (a dma-buf's end).
+/// A slot's (or the check's) handle, as it crosses on each system: Linux
+/// its dma-buf's fd beside the message on the link; Windows an NT handle the
+/// host duplicated into this process, its value in the message; macOS an
+/// IOSurface that came by the mach port (mach.rs), for (view, set, slot).
+#[allow(unused_variables)]
+fn slot_handle(desc: &crate::gpu::SlotDesc, fds: &mut VecDeque<Fd>, key: (u64, u32, u32)) -> Result<gpui::PageSlotHandle, String> {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    { fds.pop_front().ok_or_else(|| "no fd came with it".to_string()) }
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::FromRawHandle;
+        if desc.handle == 0 { return Err("no handle came with it".into()); }
+        // (The host made this handle ours: it is closed when the slot goes.)
+        Ok(unsafe { std::os::windows::io::OwnedHandle::from_raw_handle(desc.handle as usize as *mut std::ffi::c_void) })
+    }
+    #[cfg(target_os = "macos")]
+    { crate::mach::surface(key) }
+    #[cfg(not(any(unix, windows)))]
+    { Err("no shared slots on this system".into()) }
+}
+
+/// A slot's buffer's real size (a dma-buf's end; elsewhere the system
+/// checks sizes itself when the slot is opened).
 pub(crate) fn buffer_size(h: &gpui::PageSlotHandle) -> u64 {
-    #[cfg(unix)]
+    #[cfg(all(unix, not(target_os = "macos")))]
     {
         use std::os::fd::AsRawFd;
         let n = unsafe { libc::lseek(h.as_raw_fd(), 0, libc::SEEK_END) };
         if n < 0 { 0 } else { n as u64 }
     }
-    #[cfg(not(unix))]
+    #[cfg(not(all(unix, not(target_os = "macos"))))]
     { let _ = h; u64::MAX }
 }
 
@@ -318,6 +341,9 @@ fn spawn() -> bool {
         }
         let push = |m: In| { INBOX.lock().unwrap().push(m); crate::wake(); };
         let sp = match crate::proc::spawn_host() { Ok(s) => s, Err(e) => return push(In::NotStarted(epoch, e.to_string())) };
+        // (macOS: the slots' ports are taken from this process only, known before Hello goes.)
+        #[cfg(target_os = "macos")]
+        crate::mach::set_host(sp.child.id());
         let mut recv = sp.recv;
         let mut sender = sp.send;
         push(In::Started(epoch, sp.child));
@@ -336,7 +362,7 @@ fn spawn() -> bool {
     });
     let (gpu, why) = hello_gpu();
     with(|c| c.hello = if gpu.is_some() { "gpu".into() } else { why.clone() });
-    send(Cmd::Hello { gpu, port: String::new(), why });
+    send(Cmd::Hello { gpu, port: crate::page::slot_port(), why, pid: std::process::id() });
     true
 }
 
@@ -386,33 +412,24 @@ fn reader(epoch: u32, recv: &mut ipc::RecvFn, out: mpsc::Sender<Vec<u8>>) {
                         (None, Ok(())) => {}
                     }
                 }
-                // The GPU path (Linux): the check's slot and each view's slots
-                // come with their fd; each is checked before it is used.
-                #[allow(unused_variables)]
+                // The GPU path: the check's slot and each view's slots come
+                // with their handle (slot_handle); each is checked before it is used.
                 Ev::Probe { slot, cef } => {
-                    #[cfg(unix)]
-                    match fds.pop_front() {
-                        Some(fd) => crate::page::probe(crate::page::Probe { link: epoch, desc: slot, fd, cef }),
-                        None => { let _ = out.send(ipc::encode(&Cmd::Frames { shared: false, why: "the check's slot came without its fd".into() })); }
+                    match slot_handle(&slot, &mut fds, crate::gpu::PROBE_KEY) {
+                        Ok(fd) => crate::page::probe(crate::page::Probe { link: epoch, desc: slot, fd, cef }),
+                        Err(why) => { let _ = out.send(ipc::encode(&Cmd::Frames { shared: false, why: format!("the check's slot: {why}") })); }
                     }
                 }
-                #[allow(unused_variables)]
                 Ev::Slot { id, epoch: set, slot, desc } => {
-                    #[cfg(unix)]
-                    {
-                        let fd = fds.pop_front();
-                        let mods = crate::page::gpu().map(|g| g.modifiers).unwrap_or_default();
-                        let checked = match &fd {
-                            Some(fd) => crate::gpu::check_slot(&desc, buffer_size(fd), &mods).map(|_| ()),
-                            None => Err("no fd came with it".to_string()),
-                        };
-                        match (fd, checked) {
-                            (Some(fd), Ok(())) if slot < 3 => crate::page::slot(id, set, slot, crate::page::SlotFd { desc, fd }),
-                            (_, r) => {
-                                let why = r.err().unwrap_or_else(|| format!("slot {slot}"));
-                                eprintln!("[browser] view {id}: a slot that does not fit: {why}");
-                                let _ = out.send(ipc::encode(&Cmd::SlotFailed { id, epoch: set, slot, why }));
-                            }
+                    let fd = slot_handle(&desc, &mut fds, (id, set, slot));
+                    let mods = crate::page::gpu().map(|g| g.modifiers).unwrap_or_default();
+                    let checked = fd.and_then(|fd| crate::gpu::check_slot(&desc, buffer_size(&fd), &mods).map(|_| fd));
+                    match checked {
+                        Ok(fd) if slot < 3 => crate::page::slot(id, set, slot, crate::page::SlotFd { desc, fd }),
+                        r => {
+                            let why = r.err().unwrap_or_else(|| format!("slot {slot}"));
+                            eprintln!("[browser] view {id}: a slot that does not fit: {why}");
+                            let _ = out.send(ipc::encode(&Cmd::SlotFailed { id, epoch: set, slot, why }));
                         }
                     }
                 }
@@ -477,7 +494,7 @@ pub fn pump() {
             In::Ev(_, Ev::Mode { mode, why }) => {
                 eprintln!("[browser] pages: {mode} ({why})");
                 // A host that fell back to the readback: the next one starts on the CPU path (3.6).
-                if mode == "readback" && cfg!(target_os = "linux") { with(|c| c.gpu_off = Some(format!("a host fell back to the readback earlier this run ({why})"))); }
+                if mode == "readback" { with(|c| c.gpu_off = Some(format!("a host fell back to the readback earlier this run ({why})"))); }
                 with(|c| { c.mode = mode; c.why = why; });
             }
             In::Ev(_, Ev::Ready { pid }) => { with(|c| { if c.state == State::Starting { c.state = State::Up; } c.failures = 0; }); eprintln!("[browser] browser host {pid} is up"); }

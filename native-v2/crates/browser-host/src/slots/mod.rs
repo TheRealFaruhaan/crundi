@@ -1,7 +1,10 @@
 //! The GPU path in the host (docs/build/redesign-8-gpu.md section 3): the mode this host
-//! runs in and why, and on Linux each view's three slots.
+//! runs in and why, and each view's three slots. What differs per system is in `linux.rs`
+//! (Vulkan, dma-bufs), `win.rs` (Direct3D 11, NT handles) and `mac.rs` (Metal, IOSurfaces
+//! and a mach port), each as `sys` here with the same names: `Gpu`, `Slot`, `Imported`,
+//! `CefFrame`, `Fault`, `open`, `parse` and `send`.
 //!
-//! A frame of CEF's (`on_accelerated_paint`) is waited for (its fence), and copied on the
+//! A frame of CEF's (`on_accelerated_paint`) is waited for (Linux: its fence), and copied on the
 //! GPU into a slot the app has given back, only the part that slot is behind by; the copy is
 //! waited for (CEF takes its texture back when the callback returns), then `Ev::Frame` names
 //! the slot. Slots are made three at a time, at multiples of 64 px, each set with an epoch of
@@ -18,6 +21,16 @@
 
 #[cfg(target_os = "linux")]
 pub mod linux;
+#[cfg(target_os = "linux")]
+pub use linux as sys;
+#[cfg(windows)]
+pub mod win;
+#[cfg(windows)]
+pub use win as sys;
+#[cfg(target_os = "macos")]
+pub mod mac;
+#[cfg(target_os = "macos")]
+pub use mac as sys;
 
 use crate::gpu::{self, Mode};
 use crate::host::emit;
@@ -30,9 +43,13 @@ pub struct State {
     pub why: String,
     /// The app's GPU (`Hello`).
     pub app: Option<gpu::GpuIdentity>,
+    /// The app's process (`Hello`): Windows duplicates the slots' handles into it.
+    pub app_pid: u32,
+    /// The app's mach service for the slots' surfaces (`Hello`'s `port`: macOS).
+    pub port: String,
     /// The host's device on it.
-    #[cfg(target_os = "linux")]
-    pub gpu: Option<std::rc::Rc<linux::Gpu>>,
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
+    pub gpu: Option<std::rc::Rc<sys::Gpu>>,
     /// Browsers are made without shared textures from now on (3.6: a view's first frame
     /// could not be opened).
     pub no_shared: bool,
@@ -44,8 +61,8 @@ pub struct State {
 
 thread_local! {
     static STATE: RefCell<State> = RefCell::new(State {
-        mode: Mode::Cpu, why: String::new(), app: None,
-        #[cfg(target_os = "linux")]
+        mode: Mode::Cpu, why: String::new(), app: None, app_pid: 0, port: String::new(),
+        #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
         gpu: None,
         no_shared: false, renewed: false, frames: 0,
     });
@@ -89,15 +106,70 @@ pub fn cef_version() -> String {
     String::from_utf8_lossy(cef::sys::CEF_VERSION).trim_end_matches('\0').to_string()
 }
 
-#[cfg(target_os = "linux")]
+/// The part of CEF's `AcceleratedPaintInfo` every system has (`extra`, `format`): the
+/// buffer's and the picture's sizes, where the page is in it, what changed, the byte order.
+/// (Linux's `CefFrame` reads the same with its planes, linux.rs `parse`.)
+#[cfg(any(windows, target_os = "macos"))]
+#[derive(Clone, Debug, Default)]
+pub struct Picture {
+    pub bgra: bool,
+    /// The buffer's size.
+    pub coded: (u32, u32),
+    /// The picture's place in it.
+    pub visible: (i32, i32, i32, i32),
+    /// Where the capturer put the page inside the frame (letterboxed while sizes change).
+    pub content: (i32, i32, i32, i32),
+    /// The size the page was captured at before the capturer scaled it, when CEF says.
+    pub source: Option<(i32, i32)>,
+    /// What changed (`capture_update_rect`), in the picture's px.
+    pub damage: Option<(u32, u32, u32, u32)>,
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+impl Picture {
+    /// The picture's size.
+    pub fn size(&self) -> (u32, u32) { (self.visible.2.max(0) as u32, self.visible.3.max(0) as u32) }
+    /// Where the picture starts in the buffer.
+    pub fn at(&self) -> (u32, u32) { (self.visible.0.max(0) as u32, self.visible.1.max(0) as u32) }
+    /// At a resize Chromium's capturer sends one frame at the old size with the new page
+    /// scaled into it (5.1 finding 2): not a picture of the page as it is, so not shown.
+    pub fn scaled(&self) -> bool {
+        self.content != self.visible || self.source.is_some_and(|s| s != (self.visible.2, self.visible.3))
+    }
+}
+
+/// The `Picture` of a CEF frame; Err: neither BGRA nor RGBA.
+#[cfg(any(windows, target_os = "macos"))]
+pub fn picture(i: &cef::AcceleratedPaintInfo) -> Result<Picture, String> {
+    let e = &i.extra;
+    let damage = (e.has_capture_update_rect != 0).then(|| { let r = &e.capture_update_rect; (r.x.max(0) as u32, r.y.max(0) as u32, r.width.max(0) as u32, r.height.max(0) as u32) });
+    let format = *i.format.as_ref();
+    let bgra = format == cef::sys::cef_color_type_t::CEF_COLOR_TYPE_BGRA_8888;
+    if !bgra && format != cef::sys::cef_color_type_t::CEF_COLOR_TYPE_RGBA_8888 { return Err("a frame in neither BGRA nor RGBA".into()); }
+    let mut p = Picture {
+        bgra,
+        coded: (e.coded_size.width.max(0) as u32, e.coded_size.height.max(0) as u32),
+        visible: (e.visible_rect.x, e.visible_rect.y, e.visible_rect.width, e.visible_rect.height),
+        content: (e.content_rect.x, e.content_rect.y, e.content_rect.width, e.content_rect.height),
+        source: (e.has_source_size != 0).then_some((e.source_size.width, e.source_size.height)),
+        damage,
+    };
+    // (A CEF that sends no sizes: the picture is the whole buffer, as `coded` says once the
+    // system's part has read the texture's own size.)
+    if p.visible.2 <= 0 || p.visible.3 <= 0 { p.visible = (0, 0, 0, 0); p.content = p.visible; }
+    Ok(p)
+}
+
+#[cfg(any(target_os = "linux", windows, target_os = "macos"))]
 pub use view::*;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows, target_os = "macos"))]
 mod view {
     use super::*;
     use crate::halves::{Halves, R};
-    use crate::host::emit_fd;
-    use linux::{CefFrame, Gpu, Imported, Slot, Staging};
+    use sys::{CefFrame, Gpu, Imported, Slot};
+    #[cfg(target_os = "linux")]
+    use sys::Staging;
     use std::collections::HashMap;
     use std::rc::Rc;
 
@@ -109,19 +181,25 @@ mod view {
         slots: Vec<Slot>,
         /// Which the app holds, what each is behind by (sized to the frame).
         pub halves: Halves,
-        /// CEF's buffers imported, by (device, inode, size, modifier).
+        /// CEF's buffers imported, by `CefFrame::key` (none kept where CEF's handle is only
+        /// good for one callback: Windows).
         imports: HashMap<(u64, u64, u32, u32, u64), Imported>,
         /// Older sets' slots the app still holds, by (epoch, slot): freed when they come back.
         retired: Vec<(u32, u32, Slot)>,
         /// New slots were made once after a failure: another means readback.
         pub renewed: bool,
         /// The readback's buffer.
+        #[cfg(target_os = "linux")]
         staging: Option<Staging>,
     }
 
     impl Default for ViewSlots {
         fn default() -> Self {
-            ViewSlots { epoch: 0, alloc: (0, 0, true), slots: Vec::new(), halves: Halves::of(3, 0, 0), imports: HashMap::new(), retired: Vec::new(), renewed: false, staging: None }
+            ViewSlots {
+                epoch: 0, alloc: (0, 0, true), slots: Vec::new(), halves: Halves::of(3, 0, 0), imports: HashMap::new(), retired: Vec::new(), renewed: false,
+                #[cfg(target_os = "linux")]
+                staging: None,
+            }
         }
     }
 
@@ -157,26 +235,27 @@ mod view {
                 if self.halves.taken(i) { self.retired.push((self.epoch, i as u32, s)); }
             }
             self.imports.clear();
-            self.staging = None;
+            #[cfg(target_os = "linux")]
+            { self.staging = None; }
             self.alloc = (0, 0, true);
             had
         }
 
-        /// A new set for frames of `w` x `h`: three slots, each sent with its fd.
-        fn new_set(&mut self, id: u64, next_epoch: &mut u32, gpu: &Rc<Gpu>, w: u32, h: u32, bgra: bool) -> Result<(), linux::Fault> {
+        /// A new set for frames of `w` x `h`: three slots, each sent with its handle.
+        fn new_set(&mut self, id: u64, next_epoch: &mut u32, gpu: &Rc<Gpu>, w: u32, h: u32, bgra: bool) -> Result<(), sys::Fault> {
             self.free();
             *next_epoch += 1;
             self.epoch = *next_epoch;
             let (sw, sh) = gpu::slot_size(w, h);
             let app = with(|s| s.app.as_ref().map(|a| a.modifiers.clone()).unwrap_or_default());
-            let layout = gpu.pick_layout(&app, bgra).ok_or_else(|| linux::Fault { why: "no slot layout both sides can use".into(), lost: false })?;
+            let layout = gpu.pick_layout(&app, bgra).ok_or_else(|| sys::Fault { why: "no slot layout both sides can use".into(), lost: false })?;
             let mut made = Vec::new();
             for i in 0..3u32 {
-                let (slot, fd) = gpu.slot(sw, sh, bgra, layout)?;
-                made.push((slot, fd, i));
+                let (slot, handle) = gpu.slot(sw, sh, bgra, layout)?;
+                made.push((slot, handle, i));
             }
-            for (slot, fd, i) in made {
-                emit_fd(&Ev::Slot { id, epoch: self.epoch, slot: i, desc: slot.desc.clone() }, Some(fd));
+            for (slot, handle, i) in made {
+                sys::send(&Ev::Slot { id, epoch: self.epoch, slot: i, desc: slot.desc.clone() }, handle);
                 self.slots.push(slot);
             }
             self.alloc = (sw, sh, bgra);
@@ -202,13 +281,13 @@ mod view {
             let dmg = f.damage.map(|(x, y, dw, dh)| R { x0: x, y0: y, x1: x.saturating_add(dw), y1: y.saturating_add(dh) }).and_then(|r| r.clip(w, h)).unwrap_or(R::whole(w, h));
             self.halves.changed(&[dmg]);
             let Some(t) = self.halves.pick() else { self.halves.want = true; return Outcome::Noted };
-            // CEF's buffer on our device (once per buffer).
-            let key = (f.key.0, f.key.1, f.coded.0, f.coded.1, f.modifier);
+            // CEF's buffer on our device (once per buffer where it lasts).
+            let key = f.key();
             if !self.imports.contains_key(&key) {
-                let opened = if first && test_fail() == "open" { Err(linux::Fault { why: "refused for the test (CRUNDI_TEST_GPU_FAIL=open)".into(), lost: false }) } else { gpu.import(f) };
+                let opened = if first && test_fail() == "open" { Err(sys::Fault { why: "refused for the test (CRUNDI_TEST_GPU_FAIL=open)".into(), lost: false }) } else { gpu.import(f) };
                 match opened {
                     Ok(x) => {
-                        if self.imports.len() >= 8 { self.imports.clear(); }
+                        if self.imports.len() >= 8 || !f.lasting() { self.imports.clear(); }
                         self.imports.insert(key, x);
                     }
                     Err(e) if first => return Outcome::OpenFailed(e.why),
@@ -218,8 +297,10 @@ mod view {
             let src = &self.imports[&key];
             let r = R::around(&self.halves.write(t)).unwrap_or(R::whole(w, h));
             let late = test_fail() == "late" && with(|s| s.frames) == 10 && !self.renewed;
-            let copied = if late { Err(linux::Fault { why: "refused for the test (CRUNDI_TEST_GPU_FAIL=late)".into(), lost: false }) }
+            let copied = if late { Err(sys::Fault { why: "refused for the test (CRUNDI_TEST_GPU_FAIL=late)".into(), lost: false }) }
                 else { gpu.copy(src, f.at(), &mut self.slots[t], (r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0)) };
+            // (CEF's handle is only good for this callback where it does not last.)
+            if !f.lasting() { self.imports.clear(); }
             if let Err(e) = copied {
                 // The slot's content is not known now: behind by everything, and not the app's.
                 self.halves.all();
@@ -234,13 +315,13 @@ mod view {
 
         /// A slot could not be made or copied into: new slots once, then readback. A lost
         /// device: a new one once, then readback.
-        fn failed(&mut self, e: linux::Fault) -> Outcome {
+        fn failed(&mut self, e: sys::Fault) -> Outcome {
             if e.lost {
                 let again = with(|s| std::mem::replace(&mut s.renewed, true));
                 self.free();
                 if again { set_mode(Mode::Readback, &format!("the host's GPU device was lost twice: {}", e.why)); return Outcome::Failed(e.why); }
-                let node = with(|s| s.app.as_ref().map(|a| a.render_node.clone()).unwrap_or_default());
-                match linux::open(&node) {
+                let app = with(|s| s.app.clone().unwrap_or_default());
+                match sys::open(&app) {
                     Ok(g) => { eprintln!("[browser host] the GPU device was lost; a new one on {}", g.words); with(|s| s.gpu = Some(g)); }
                     Err(why) => set_mode(Mode::Readback, &format!("the host's GPU device was lost and not made again: {why}")),
                 }
@@ -262,9 +343,11 @@ mod view {
         }
 
         /// The readback fallback: CEF's frame copied whole into `out` (the segment's half).
+        /// (Windows and macOS read back with gpu.rs's `Reader`, as before the slots.)
+        #[cfg(target_os = "linux")]
         pub fn read_back(&mut self, f: &CefFrame, out: &mut [u8]) -> Result<(), String> {
             let gpu = device().ok_or("no host device")?;
-            let key = (f.key.0, f.key.1, f.coded.0, f.coded.1, f.modifier);
+            let key = f.key();
             if !self.imports.contains_key(&key) {
                 let x = gpu.import(f).map_err(|e| e.why)?;
                 if self.imports.len() >= 8 { self.imports.clear(); }

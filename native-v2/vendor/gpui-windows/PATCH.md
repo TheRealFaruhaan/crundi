@@ -57,3 +57,20 @@ page methods (`UpdateSubresource` for a rectangle; a staging texture for a
 readback), `DirectXAtlasTextures::push_page_texture` and `page`, and the
 fields `page_generations` and `next_page_generation` (cleared when the
 device is lost). What it is: `vendor/gpui/PATCH.md` (h).
+
+The slots of the GPU path (`docs/build/redesign-8-gpu.md` 3.3), also
+`crundi patch (h)` in `src/directx_atlas.rs`: `page_gpu` (the adapter's
+LUID and a driver line from `IDXGIAdapter::GetDesc`), `import_page_slot`
+(`ID3D11Device1::OpenSharedResource1` on the NT handle the host duplicated
+into this process; the format and size are checked against the slot's
+description), `copy_page_slot` (`CopySubresourceRegion` into the page
+texture, then an event query waited on for 100 ms at most before `done`
+is called), `drop_page_slot`, `page_slot_live`, and the fields `slots`,
+`next_slot` and `gpu` (cleared when the device is lost). A page texture can
+now also be RGBA (`push_page_texture` takes the format); a readback swaps it
+to BGRA. The test `a_slot_made_in_another_process_is_imported_and_copied`
+starts this test binary again as a child (`page_slot_child`, on WARP), which
+makes a shared texture and duplicates its handle into the parent; the parent
+imports it, copies it whole and in part, and checks what it reads back. It
+needs WARP and fails without it, so it is never skipped on Windows; CI runs
+it in the step "Renderer tests".

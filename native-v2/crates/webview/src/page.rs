@@ -82,11 +82,22 @@ pub(crate) struct SlotFd { pub desc: SlotDesc, pub fd: PageSlotHandle }
 pub(crate) struct Probe { pub link: u32, pub desc: SlotDesc, pub fd: PageSlotHandle, pub cef: String }
 
 /// A copy of a slot's handle for the renderer (which keeps what it is given).
+/// (An fd duplicated on Linux, an NT handle on Windows, the IOSurface retained once more on
+/// macOS: each `try_clone`.)
 fn dup(h: &PageSlotHandle) -> Result<PageSlotHandle, String> {
-    #[cfg(unix)]
-    { h.try_clone().map_err(|e| format!("the slot's fd: {e}")) }
-    #[cfg(not(unix))]
+    #[cfg(any(unix, windows))]
+    { h.try_clone().map_err(|e| format!("the slot's handle: {e}")) }
+    #[cfg(not(any(unix, windows)))]
     { Ok(*h) }
+}
+
+/// What `Hello` names as the port the slots' surfaces come by (macOS's mach service, 3.4);
+/// empty elsewhere, where they come with their messages.
+pub(crate) fn slot_port() -> String {
+    #[cfg(target_os = "macos")]
+    { crate::mach::service() }
+    #[cfg(not(target_os = "macos"))]
+    { String::new() }
 }
 
 static WAITING: Mutex<Vec<Arrived>> = Mutex::new(Vec::new());
@@ -280,7 +291,8 @@ fn kept(id: u64, sz: gpui::Size<DevicePixels>, window: &Window) -> Option<PageTe
 /// rectangles are written.
 fn apply(id: u64, f: &Frame, window: &mut Window) -> bool {
     let sz = size(DevicePixels(f.w as i32), DevicePixels(f.h as i32));
-    let keep = kept(id, sz, window);
+    // (A texture made in an RGBA slot's order is not one the CPU path's BGRA writes fit.)
+    let keep = kept(id, sz, window).filter(|t| t.format() != Some(PageFormat::Rgba));
     let fresh = keep.is_none();
     let Some(t) = keep.or_else(|| window.new_page_texture(sz)) else { return false };
     let stride = f.w as usize * 4;
