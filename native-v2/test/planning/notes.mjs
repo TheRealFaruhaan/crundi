@@ -173,6 +173,11 @@ export async function run(T, t) {
   await T.act('notes-select', '', '2', '4');
   await T.until('three blocks selected, the bar says so', (p) => tabPage(p).selCount === 3 && blocks(p).filter((x) => x.sel).length === 3);
   await snap('notes-selection');
+  // At the smallest window the list folds and the page stands alone (over 520): the bar keeps its words (under 520: icons).
+  await T.d.send({ cmd: 'resize', w: 800, h: 900 });
+  await snap('notes-selection-800');
+  await T.d.send({ cmd: 'resize', w: 1440, h: 900 });
+  await t.sleep(400);
   await T.act('notes-sel-act', '', 'copy');
   await T.until('Copy puts them on the clipboard as Markdown', (p) => (p.clipboard ?? N(p).clipboard) === '- [x] Done already\n- [ ] Still to do\n- A point');
   await T.act('notes-sel-key', '', 'escape');

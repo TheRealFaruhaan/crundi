@@ -151,7 +151,6 @@ export function proxy(target) {
   })));
 }
 
-/** Set up the server, start the app, sign in, open the project. */
 /** A client's environment on the suite's own X server (xvfb-run sets DISPLAY):
  *  without the person's Wayland desktop, which the client and its browser host
  *  would otherwise find (Chromium by XDG_SESSION_TYPE and the default socket). */
@@ -162,7 +161,8 @@ export function onXvfb(env) {
   return e;
 }
 
-export async function begin(name, { proxy: withProxy = false } = {}) {
+/** Set up the server, start the app, sign in, open the project. `via`: the address the client signs in at, in front of the server (test/states.mjs's front that answers 404 or 500 for some routes). */
+export async function begin(name, { proxy: withProxy = false, via: front = '' } = {}) {
   const SERVER = process.env.CRUNDI_TEST_SERVER;
   const PORT = Number(process.env.CRUNDI_TEST_PORT || 0);
   const BIN = process.env.NATIVE_BIN;
@@ -186,7 +186,7 @@ export async function begin(name, { proxy: withProxy = false } = {}) {
   check('a project to work in', p.status < 300, p.body);
 
   const px = withProxy ? await proxy(SERVER) : null;
-  const via = px ? px.url : SERVER;
+  const via = front || (px ? px.url : SERVER);
   const configDir = mkdtempSync(join(tmpdir(), `crundi-v2-config-${name}-`));
   const log = createWriteStream(join(OUT, `native-${name}.log`), { flags: 'a' });
   let exited = false;
