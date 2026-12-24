@@ -59,6 +59,11 @@ tools/rustc-peak.sh "$PEAKS" & PK=$!
 trap 'kill $PK 2>/dev/null; rm -f "$PEAKS" "$PEAKS.tmp"' EXIT
 S=$(date +%s)
 cargo "$CMD" -j"$JOBS" "$@"
+# The client's browser host with it, from the same sources: the shared folder's
+# may be another worktree's, and a host and a client of two trees do not speak
+# the same messages (pages crashed: 24 Dec). A few seconds when it is current.
+WHOLE=1; HOSTARGS=(); for a in "$@"; do case "$a" in -p*|--package*|--workspace|--all) WHOLE=0;; --release|-r) HOSTARGS=(--release);; esac; done
+if [ "$CMD" = build ] && [ "$WHOLE" = 1 ]; then cargo build -j"$JOBS" -p crundi-browser-host "${HOSTARGS[@]}"; fi
 # (Stamped again once it succeeded: the marker is newer than this build's
 # own outputs, so the next build from here touches nothing.)
 echo "$HERE" > "$LAST"
