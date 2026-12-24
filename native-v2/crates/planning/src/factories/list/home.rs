@@ -6,7 +6,7 @@
 //! only places their leaves. So a list that is open while a run goes on draws
 //! that run's row, and nothing else.
 
-use super::super::{act, cleanup, model::{self, s}, sizes as z, start, store::{self, with, Leaf, Part, Rows}};
+use super::super::{act, cleanup, answers::{self, s}, sizes as z, start, store::{self, with, Leaf, Part, Rows}};
 use super::{new_menu, rows::{self, End, RunLine, Saved, Template, Trigger}};
 use crundi_theme::{Ico, IconName, T};
 use crundi_widgets as w;
@@ -118,7 +118,7 @@ pub(super) fn publish(cx: &mut App) {
     let all = known.unwrap_or(&[]);
     // On arrival the first factory is chosen; closed by the person, it stays so.
     with(cx, |f| { let t = &mut f.tab; if !t.sel_init && !list.is_empty() { t.sel_init = true; if t.sel.is_empty() { t.sel = rows::sorted(&list, all, &t.filter, t.by_name).first().map(|f| s(f, "id")).unwrap_or_default(); } } });
-    let now = model::now_ms();
+    let now = answers::now_ms();
     let f = h.place.read(cx);
     let t = &f.tab;
     let count = |n: usize, why: &str, fold: bool| if !t.loaded || !why.is_empty() || fold { String::new() } else { n.to_string() };

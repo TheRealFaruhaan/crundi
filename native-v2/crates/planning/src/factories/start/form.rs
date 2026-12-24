@@ -3,7 +3,7 @@
 //! sections with its draft kept per factory, the files that go with it,
 //! what the project says before a start, and the start itself.
 
-use super::super::{list, model::{self, arr, b, s}, secrets::{self, Lock}, store::{self, Said, Shared}, words::plural};
+use super::super::{list, answers::{self, arr, b, s}, secrets::{self, Lock}, store::{self, Said, Shared}, words::plural};
 use super::{boxes::{Boxes, Typed}, frame::Sheet, Then};
 use super::super::store::prefs;
 use crate::util::enc;
@@ -130,7 +130,7 @@ pub fn of_refusal(why: &str, r: &Value) -> Result<Vec<Say>, String> {
     let field = s(r, "field");
     if field == "secrets" { return Ok(vec![Say::Bad(format!("{} Press Start to type it again.", if why.is_empty() { "A secret could not be unlocked." } else { why }))]); }
     if !field.is_empty() && field != "attachments" { return Err(field); }
-    if r.get("missingSkills").is_some_and(|x| x.is_array()) { return Ok(vec![Say::Anyway(model::missing_skills_text(&arr(r, "missingSkills").iter().filter_map(|x| x.as_str().map(String::from)).collect::<Vec<_>>()))]); }
+    if r.get("missingSkills").is_some_and(|x| x.is_array()) { return Ok(vec![Say::Anyway(answers::missing_skills_text(&arr(r, "missingSkills").iter().filter_map(|x| x.as_str().map(String::from)).collect::<Vec<_>>()))]); }
     let mut out = vec![Say::Bad(if why.is_empty() { "It could not start".into() } else { why.to_string() })];
     out.extend(arr(r, "errors").iter().take(5).map(|e| Say::More(s(e, "message"))));
     Ok(out)
@@ -363,7 +363,7 @@ impl Form {
                 ClipboardEntry::Image(img) => {
                     let dir = std::env::temp_dir().join("crundi-factory-paste");
                     let ext = match img.format { ImageFormat::Png => "png".to_string(), f => format!("{f:?}").to_lowercase() };
-                    let f = dir.join(format!("pasted-{}-{i}.{ext}", model::now_ms() as u64));
+                    let f = dir.join(format!("pasted-{}-{i}.{ext}", answers::now_ms() as u64));
                     if std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&f, &img.bytes)).is_ok() { paths.push(f); }
                 }
                 _ => {}

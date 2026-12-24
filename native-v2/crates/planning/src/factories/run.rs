@@ -1,7 +1,7 @@
 //! A run's screen, in the tab and in the panel (section 9). Forwards to
 //! today's graph (view.rs) until the new screen takes its place.
 
-use super::{act, cards::Card, list, model::s, view};
+use super::{act, cards::Card, list, answers::s, view};
 use crundi_core::flow::live;
 use gpui::*;
 use serde_json::{json, Value};

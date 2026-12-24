@@ -4,7 +4,7 @@
 //! draws that part and the rest is replayed.
 
 use super::{fit, foot::{self, Foot}, head, idle::IdleView, load, open_chat, open_person, over::Over, pops::RunPop, run_of, sizes as z, Bench, Do, Show};
-use super::super::{canvas::{CanvasEvent, CanvasView, Mode, Source}, cards::Cards, list, model::{arr, s}, run_store::{self, Control, Run}, run_tree::{Extra, RunTree, Tiles, WaitingCard}, seen, start, store, transcript, Shape};
+use super::super::{canvas::{CanvasEvent, CanvasView, Mode, Source}, cards::Cards, list, answers::{arr, s}, run_store::{self, Control, Run}, run_tree::{Extra, RunTree, Tiles, WaitingCard}, seen, start, store, transcript, Shape};
 use crundi_core::flow::live::MonoText;
 use crundi_shell::Stores;
 use crundi_theme::T;

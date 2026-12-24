@@ -35,7 +35,7 @@ mod tests;
 pub use idle::{Idle, PanelLeaf};
 pub(super) use pops::ask_move;
 
-use super::{list::{list_in, part}, model::{self, arr, b, s}, publish, run::going, run_store::{self, Run}, seen, start, store::{self, with, Part, Shared}, words, Body};
+use super::{list::{list_in, part}, answers::{self, arr, b, s}, publish, run::going, run_store::{self, Run}, seen, start, store::{self, with, Part, Shared}, words, Body};
 use crate::util::{enc, show_tab};
 use crundi_core::{flow::live, live::Event};
 use gpui::*;
@@ -428,7 +428,7 @@ pub(super) fn state(out: &mut Value, cx: &mut App) {
         "project": x.project, "state": x.show.word(), "view": if x.canvas { "canvas" } else { "tree" }, "over": x.over.as_ref().map(|o| json!({ "chat": o.0, "name": o.1, "back": o.2 })),
         "failed": match &x.show { Show::Failed(e) => e.clone(), _ => String::new() },
         "earlier": rest.runs.iter().take(idle::EARLIER).map(|r| json!({ "id": s(r, "id"), "name": s(r, "factoryName"), "task": s(r, "task"), "chip": words::status_word(r), "line": words::run_line(r).0 })).collect::<Vec<_>>(), "earlierOpen": rest.runs_open,
-        "triggers": rest.triggers.iter().map(|t| json!({ "id": s(t, "id"), "name": s(t, "name"), "task": model::trigger_when(t), "off": !b_on(t), "waiting": arr(t, "queue").len() })).collect::<Vec<_>>(), "triggersOpen": rest.triggers_open, "triggersFailed": rest.triggers_failed,
+        "triggers": rest.triggers.iter().map(|t| json!({ "id": s(t, "id"), "name": s(t, "name"), "task": answers::trigger_when(t), "off": !b_on(t), "waiting": arr(t, "queue").len() })).collect::<Vec<_>>(), "triggersOpen": rest.triggers_open, "triggersFailed": rest.triggers_failed,
     });
     if let Show::Live(r) = &x.show {
         let r = r.read(cx);

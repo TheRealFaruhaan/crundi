@@ -3,7 +3,7 @@
 //! a sign-out; and the lists, when a read fails. Each as it went wrong.
 
 // (No glob: gpui's own `test` would come with it.)
-use crate::factories::{self as fac, act, editor as edit, edit_field, model::s, on_batch, on_project, on_signed_in, on_signed_out, on_tab, open_run_in_tab, open_sub, save_unsaved, unsaved, unsaved_all, view, with, Screen};
+use crate::factories::{self as fac, act, editor as edit, edit_field, answers::s, on_batch, on_project, on_signed_in, on_signed_out, on_tab, open_run_in_tab, open_sub, save_unsaved, unsaved, unsaved_all, view, with, Screen};
 use crundi_core::{api::{Api, Tokens}, live::Event};
 use crundi_shell::Stores;
 use crundi_widgets as w;
@@ -79,7 +79,7 @@ struct T<'a> { cx: &'a mut VisualTestContext, desk: gpui::Entity<Desk>, srv: Arc
 
 /// Signed in, the Factories tab on show, "Pair" (f1, version 3) in its editor.
 fn start(cx: &mut TestAppContext) -> T<'_> {
-    let named = |id: &str, name: &str| { let mut f = fac::redraw_tests::factory(); f["id"] = json!(id); f["name"] = json!(name); (id.to_string(), f) };
+    let named = |id: &str, name: &str| { let mut f = fac::testing::factory(); f["id"] = json!(id); f["name"] = json!(name); (id.to_string(), f) };
     let srv = Arc::new(Mutex::new(Srv { factories: [named("f1", "Pair"), named("f2", "Other")].into(), runs: vec![], triggers: vec![], mode: Mode::Up, saves: vec![], asked: vec![] }));
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
     let base = format!("http://{}", l.local_addr().unwrap());
@@ -155,7 +155,7 @@ impl T<'_> {
     fn gets(&mut self) -> Vec<String> { std::mem::take(&mut self.srv.lock().unwrap().asked).iter().map(|p| p.trim_start_matches("/api/").split('?').next().unwrap().to_string()).collect() }
     fn event(&mut self, name: &str, d: Value) { let st = self.stores.clone(); let e = Event::Server(name.into(), d); self.cx.update(|_, cx| { on_batch(&st, std::slice::from_ref(&e), cx); fac::panel::heard(&[e], cx); }); }
     fn shows(&mut self) -> Value { let st = self.stores.clone(); self.cx.update(|window, cx| fac::state(&st, window, cx))["factories"].take() }
-    fn runs(&self, status: &[&str]) { self.srv.lock().unwrap().runs = status.iter().enumerate().map(|(i, st)| { let mut r = fac::redraw_tests::a_run(); r["id"] = json!(format!("r{}", i + 1)); r["status"] = json!(st); r }).collect(); }
+    fn runs(&self, status: &[&str]) { self.srv.lock().unwrap().runs = status.iter().enumerate().map(|(i, st)| { let mut r = fac::testing::a_run(); r["id"] = json!(format!("r{}", i + 1)); r["status"] = json!(st); r }).collect(); }
     fn triggers(&self, n: usize) { self.srv.lock().unwrap().triggers = (0..n).map(|i| json!({ "id": format!("t{i}"), "name": format!("Trigger {i}"), "enabled": true, "kind": "time" })).collect(); }
 }
 
@@ -456,7 +456,7 @@ fn on_a_run<'a>(cx: &'a mut TestAppContext, named: &[&str]) -> T<'a> {
         let screen = Screen::new(false, window, cx);
         cx.set_global(Held(screen));
         open_sub("viewer", "r1", cx);
-        view::test::answer(fac::redraw_tests::answer(fac::redraw_tests::a_run(), &[], 0), cx);
+        view::test::answer(fac::redraw_tests::answer(fac::testing::a_run(), &[], 0), cx);
     });
     t.run();
     t.cx.update(|_, cx| view::test::forget_reads(cx));

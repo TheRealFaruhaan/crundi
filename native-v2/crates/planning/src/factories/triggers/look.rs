@@ -2,7 +2,7 @@
 //! (`.fac-grp`), with Delete, Run now and Save at the dialog's foot.
 
 use super::{did_what, placeholders, Form, Preview, DOTS, KINDS};
-use super::super::{act, list::when, model::{arr, now_ms, s, COLUMNS, DAYS}, sizes as z};
+use super::super::{act, list::when, answers::{arr, now_ms, s, COLUMNS, DAYS}, sizes as z};
 use super::super::start::{area, area_box, field, frame, hint, line, pair, words, MERGE_WORDS};
 use crundi_theme::{IconName, T};
 use crundi_widgets as w;

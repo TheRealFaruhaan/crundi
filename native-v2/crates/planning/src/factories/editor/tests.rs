@@ -3,7 +3,7 @@
 
 // (No glob: gpui's own `test` would come with it.)
 use super::{connect_ids, dry, dry_props, flow_view, props, select, test as hand, with, InSide, Sel};
-use crate::factories::{act, edit_field, publish, redraw_tests::{factory, Told}, store, with as tab, Screen, TabRoot};
+use crate::factories::{act, edit_field, publish, testing::{factory, Told}, store, with as tab, Screen, TabRoot};
 use gpui::{px, size, TestAppContext, VisualTestContext};
 use serde_json::{json, Value};
 

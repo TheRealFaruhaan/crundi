@@ -32,7 +32,8 @@
 //! (parts.rs `parsed`). A run is read again on the server's events and once
 //! a minute while it is on show and live (view.rs `Tick`).
 
-pub mod model;
+mod answers;
+mod model;
 mod words;
 mod store;
 mod sizes;
@@ -62,6 +63,8 @@ mod run_tree;
 mod canvas;
 #[cfg(test)]
 mod redraw_tests;
+#[cfg(test)]
+mod testing;
 
 use crundi_core::live::Event;
 use crundi_shell::Stores;
@@ -288,7 +291,7 @@ pub fn on_batch(_: &Stores, batch: &[Event], cx: &mut App) {
         match e {
             Event::State(v) => {
                 if let Some(list) = v.get("factoryRuns").and_then(|x| x.as_array()) {
-                    let badge = model::badge(list);
+                    let badge = answers::badge(list);
                     let changed = with(cx, |s| { s.state_runs = list.clone(); let c = s.badge != badge; s.badge = badge; c });
                     if changed { publish(cx); }
                 }

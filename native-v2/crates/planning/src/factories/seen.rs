@@ -2,7 +2,7 @@
 //! and the panel in view, and the events of the last moments gathered into one
 //! read (redesign-8-4a.md 5).
 
-use super::{list::show_tab_view, model::s, panel::panel_load, parts, run, store::with};
+use super::{list::show_tab_view, answers::s, panel::panel_load, parts, run, store::with};
 use gpui::*;
 use serde_json::Value;
 

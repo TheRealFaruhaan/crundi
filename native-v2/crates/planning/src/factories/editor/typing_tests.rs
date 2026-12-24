@@ -2,7 +2,7 @@
 //! window: what stands in the box, what the model has. No server.
 
 // (No glob: gpui's own `test` would come with it.)
-use crate::factories::{act, editor as edit, model::s, parts, redraw_tests, view, with, Screen, TabRoot};
+use crate::factories::{act, editor as edit, answers::s, parts, redraw_tests, testing, view, with, Screen, TabRoot};
 use gpui::{TestAppContext, VisualTestContext};
 use serde_json::{json, Value};
 
@@ -12,7 +12,7 @@ fn editing(cx: &mut TestAppContext) -> &mut VisualTestContext {
     let cx = tab(cx);
     cx.update(|_, cx| {
         with(cx, |f| { f.cur_tab = "factories".into(); f.tab.sub = "editor".into(); });
-        edit::test::open(redraw_tests::factory(), cx);
+        edit::test::open(testing::factory(), cx);
         for k in ["limits", "usage", "rules"] { act("e-sect", k, "", cx); }
     });
     cx.run_until_parked();
@@ -132,7 +132,7 @@ fn a_runs_limits_show_what_apply_sends(cx: &mut TestAppContext) {
     cx.update(|_, cx| {
         with(cx, |f| { f.cur_tab = "factories".into(); f.tab.sub = "viewer".into(); f.tab.sub_id = "r1".into(); });
         view::open("r1", false, cx);
-        let mut run = redraw_tests::a_run();
+        let mut run = testing::a_run();
         run["limits"] = json!({ "pauseAt5h": 90, "pauseAtWeek": 90, "maxParallel": 0, "oneAtATimeAbove": 0 });
         view::test::answer(redraw_tests::answer(run, &[], 0), cx);
         act("v-limits-open", "", "", cx);

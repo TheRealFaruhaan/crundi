@@ -19,7 +19,7 @@
 //! What the person answered is here too (`said`, by the waiting item's key),
 //! so a row, a card and the Director's chat's band show the same echo.
 
-use super::{model::{self, arr, b, n, s, truthy}, store::{Part, Shared}, words};
+use super::{answers::{self, arr, b, n, s, truthy}, store::{Part, Shared}, words};
 use crate::util::{enc, toast};
 use crundi_core::flow::{live::{self, Dot, Figures, MonoText, Row, WaitItem}, replay};
 use crundi_widgets as w;
@@ -301,7 +301,7 @@ fn put(run: &Entity<Run>, cx: &mut App) {
     let r = run.read(cx);
     let (v, parts, said) = (r.value(), r.parts.clone(), r.said.clone());
     let base = crundi_shell::api(cx).map(|a| a.base().to_string()).unwrap_or_default();
-    let now = model::now_ms();
+    let now = answers::now_ms();
     let graph = { let old = parts.graph.read(cx).get(); graph_of(&v, r.journal(), &old) };
     let view = live::View::of_run(&v).unwrap_or_default();
     let items = live::open_waiting(&v);
@@ -331,7 +331,7 @@ fn bar_of(run: &Value, waiting: &[WaitItem]) -> Bar {
     let st = s(run, "status");
     let has = run["view"].is_object();
     let paused = truthy(&run["paused"]);
-    let since = if has { run["view"]["figures"]["since"].as_i64().filter(|x| *x != 0) } else { (matches!(st.as_str(), "running" | "waiting" | "starting") && !paused).then(|| model::iso_ms(&s(run, "createdAt")).unwrap_or(0.0) as i64) };
+    let since = if has { run["view"]["figures"]["since"].as_i64().filter(|x| *x != 0) } else { (matches!(st.as_str(), "running" | "waiting" | "starting") && !paused).then(|| answers::iso_ms(&s(run, "createdAt")).unwrap_or(0.0) as i64) };
     let on = since.is_some();
     let (dot, tip) = if st == "crashed" { (("warn", false), "Crashed") }
         else if paused && !on { (("parked", false), "Paused") }
@@ -519,7 +519,7 @@ pub(super) mod tests {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../scripts/fixtures/factory-view").join(format!("{file}.json"));
         let x: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         let paused = if file == "r7-paused" { json!({ "by": "user" }) } else { Value::Null };
-        json!({ "id": "r7", "short": "r7", "project": "demo", "status": x["status"], "factoryName": "Crundi redesign", "factoryId": "f1", "task": "Phase 2", "createdAt": "2026-12-20T10:00:00.000Z", "managerChatId": "c-dir", "paused": paused, "view": x["view"], "snapshot": super::super::redraw_tests::factory(), "tokens": [], "employees": {} })
+        json!({ "id": "r7", "short": "r7", "project": "demo", "status": x["status"], "factoryName": "Crundi redesign", "factoryId": "f1", "task": "Phase 2", "createdAt": "2026-12-20T10:00:00.000Z", "managerChatId": "c-dir", "paused": paused, "view": x["view"], "snapshot": super::super::testing::factory(), "tokens": [], "employees": {} })
     }
 
     /// What each part told since the last look.

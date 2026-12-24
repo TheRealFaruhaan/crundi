@@ -138,7 +138,6 @@ pub fn prompt(cx: &mut App, title: &str, message: &str, value: &str, ok: &str, t
 }
 
 /// Small saved settings of the area (the web's localStorage).
-pub use crate::util::prefs;
 
 // ─── Text fields, one per key ───
 

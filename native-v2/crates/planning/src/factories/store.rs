@@ -20,7 +20,7 @@
 //! The views are the layout views in mod.rs, list.rs, panel.rs, view.rs and edit.rs, which place
 //! leaves, and the leaves: `Leaf`, one per part.
 
-use super::{editor, list, model, panel, parts, run, seen::Due, start, transcript, Shape};
+use super::{answers, editor, list, panel, parts, run, seen::Due, start, transcript, Shape};
 use crundi_widgets as w;
 use gpui::*;
 use serde_json::{Map, Value};
@@ -177,9 +177,9 @@ impl Said {
     pub fn of(r: Result<Value, String>) -> Said {
         match r {
             Err(e) => Said::No(e, Value::Null),
-            Ok(v) if model::b(&v, "pendingApproval") => Said::Sent,
-            Ok(v) if model::b(&v, "ok") => Said::Ok(v),
-            Ok(v) => Said::No(model::s(&v, "error"), v),
+            Ok(v) if answers::b(&v, "pendingApproval") => Said::Sent,
+            Ok(v) if answers::b(&v, "ok") => Said::Ok(v),
+            Ok(v) => Said::No(answers::s(&v, "error"), v),
         }
     }
 }
@@ -328,8 +328,8 @@ impl Lists {
         let (a, b) = (p.runs.put(runs), triggers.is_some_and(|t| p.triggers.put(t)));
         a || b
     }
-    pub fn factory(&self, id: &str) -> Option<&Value> { self.factories.as_ref()?.iter().find(|f| model::s(f, "id") == id) }
-    pub fn template(&self, id: &str) -> Option<&Value> { self.templates.iter().find(|f| model::s(f, "id") == id) }
+    pub fn factory(&self, id: &str) -> Option<&Value> { self.factories.as_ref()?.iter().find(|f| answers::s(f, "id") == id) }
+    pub fn template(&self, id: &str) -> Option<&Value> { self.templates.iter().find(|f| answers::s(f, "id") == id) }
 }
 
 /// The run on show: what is known of it and where its reader is (`v`), and
@@ -363,14 +363,14 @@ impl Folds {
 
     /// The departments closed in a factory.
     pub fn closed(&mut self, factory: &str) -> &[String] {
-        self.closed.entry(factory.to_string()).or_insert_with(|| read_closed(&parts::prefs::get(&Self::closed_key(factory))))
+        self.closed.entry(factory.to_string()).or_insert_with(|| read_closed(&prefs::get(&Self::closed_key(factory))))
     }
     /// Close or open a department. True: it was the other way.
     pub fn set_closed(&mut self, factory: &str, node: &str, on: bool, cx: &mut Context<Self>) -> bool {
         self.closed(factory);
         let l = self.closed.entry(factory.to_string()).or_default();
         if !flip(l, node, on) { return false; }
-        parts::prefs::set(&Self::closed_key(factory), &write_closed(l));
+        prefs::set(&Self::closed_key(factory), &write_closed(l));
         cx.notify();
         true
     }
@@ -382,12 +382,12 @@ impl Folds {
         if rows.get(key) == Some(&Value::Bool(open)) { return false; }
         rows.insert(key.to_string(), Value::Bool(open));
         let text = Value::Object(rows.clone()).to_string();
-        parts::prefs::set(&Self::rows_key(run), &text);
+        prefs::set(&Self::rows_key(run), &text);
         cx.notify();
         true
     }
     fn rows_of(&mut self, run: &str) -> &mut Map<String, Value> {
-        self.rows.entry(run.to_string()).or_insert_with(|| read_rows(&parts::prefs::get(&Self::rows_key(run))))
+        self.rows.entry(run.to_string()).or_insert_with(|| read_rows(&prefs::get(&Self::rows_key(run))))
     }
 }
 

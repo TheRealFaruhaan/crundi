@@ -17,7 +17,7 @@ pub(super) use boxes::{area, area_box, line, Boxes, Typed};
 pub(super) use form::{Form, MERGE};
 pub(super) use look::MERGE_WORDS;
 pub(super) use frame::{field, frame, hint, pair, put_up, words, Sheet};
-use super::{cleanup, model::s, secrets, store, triggers, with as fwith};
+use super::{cleanup, answers::s, secrets, store, triggers, with as fwith};
 use crundi_theme::T;
 use crundi_widgets as w;
 use gpui::*;
@@ -147,4 +147,4 @@ pub(super) fn publish_dialogs(_: &mut App) -> bool { false }
 pub(super) fn dialogs(cx: &mut App) -> AnyView { struct Nothing; impl Render for Nothing { fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement { div() } } cx.new(|_| Nothing).into() }
 
 /// A name and its words, for a list of choices: with none to choose from, `none`.
-pub(super) fn draft_words(f: &Value) -> String { let n = f.get("errorCount").and_then(|x| x.as_f64()).unwrap_or(0.) as i64; format!("{}{}", s(f, "name"), if super::model::b(f, "runnable") { String::new() } else { format!(" (draft: {n} to fix)") }) }
+pub(super) fn draft_words(f: &Value) -> String { let n = f.get("errorCount").and_then(|x| x.as_f64()).unwrap_or(0.) as i64; format!("{}{}", s(f, "name"), if super::answers::b(f, "runnable") { String::new() } else { format!(" (draft: {n} to fix)") }) }
