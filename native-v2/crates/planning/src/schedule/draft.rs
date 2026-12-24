@@ -310,9 +310,6 @@ impl Draft {
         for v in [&mut self.v, &mut self.base] { v["action"]["sessionId"] = json!(session); }
         self.fresh = false;
     }
-
-    /// The owner was sent it as it is: nothing waits here to be saved.
-    pub fn handed_over(&mut self, sent: Value) { self.base = sent; }
 }
 
 #[cfg(test)]

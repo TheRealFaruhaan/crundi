@@ -5,16 +5,12 @@ use crundi_widgets as w;
 use gpui::App;
 use serde_json::Value;
 
-pub const TO_OWNER: &str = "Sent to the owner to approve";
-
-/// The owner is asked first (202): neither done nor refused.
-pub fn waits(v: &Value) -> bool { v["pendingApproval"] == true }
-
 /// `ok: false` is a refusal whatever its status (the schedules' answers
-/// carry it with a 200), unless it waits for the owner.
+/// carry it with a 200). (A collaborator is refused the schedules on every
+/// path, so nothing here waits for the owner.)
 fn meant(r: ApiResult) -> ApiResult {
     match r {
-        Ok(v) if !waits(&v) && v["ok"] != true => Err(ApiError::Status(400, v["error"].as_str().unwrap_or("").into())),
+        Ok(v) if v["ok"] != true => Err(ApiError::Status(400, v["error"].as_str().unwrap_or("").into())),
         r => r,
     }
 }
@@ -74,8 +70,6 @@ mod tests {
         assert_eq!(of(json!({ "ok": true })), Ok(json!({ "ok": true })));
         assert_eq!(of(json!({ "ok": false, "error": "Schedule not found" })), Err("Schedule not found".into()));
         assert_eq!(of(json!({ "ok": false })), Err("No answer".into()));
-        let asked = json!({ "ok": false, "pendingApproval": true });
-        assert_eq!(of(asked.clone()), Ok(asked));
         assert_eq!(load_error(&ApiError::Status(404, "Not found".into())), LoadError::Missing);
         assert_eq!(load_error(&ApiError::Status(400, String::new())), LoadError::Said("The server said no".into()));
     }

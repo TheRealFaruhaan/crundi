@@ -280,20 +280,6 @@ fn a_refusal_keeps_what_was_typed(cx: &mut TestAppContext) {
     assert!(page(cx).is_null());
 }
 
-// A 202: the owner is asked, neither done nor refused.
-#[gpui::test]
-fn the_owner_may_have_to_approve(cx: &mut TestAppContext) {
-    let f = server(|p, b| (p == "/api/schedules" && !b.is_null()).then(|| json!({ "ok": false, "pendingApproval": true })));
-    let cx = tab(cx, &f);
-    hook(cx);
-    act(cx, "save", &[]);
-    let d = page(cx);
-    assert_eq!((d["notice"].as_str(), d["refused"].is_null(), d["dirty"].as_bool()), (Some("Sent to the owner to approve"), true, Some(false)), "{d}");
-    act(cx, "close", &[]);
-    act(cx, "act", &["enable", "s1"]);
-    assert_eq!((toast(cx).as_str(), &all(cx)["items"][0]["enabled"]), ("Sent to the owner to approve", &json!(true)));
-}
-
 // SC12: "Start a new one" is made at Save.
 #[gpui::test]
 fn a_new_conversation_starts_at_save(cx: &mut TestAppContext) {
