@@ -4,13 +4,12 @@
 // animation is capped; a change of Cru's re-renders Cru's view alone.
 import { writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { diffPixels } from '../png.mjs';
 
-/** Pixels of a crop WxH+X+Y that differ by more than `fuzz` between two PNGs. */
+/** Pixels of a crop WxH+X+Y that differ by more than `fuzz` (0 to 1) between two PNGs; -1: one could not be read.
+ *  (Node alone, as T.diff: the PC and Windows have no ImageMagick.) */
 function differ(a, b, crop, fuzz) {
-  const cut = (f, s) => { const o = `${f}.${s}.fuzz.png`; execFileSync('convert', [f, '-crop', crop, '+repage', o]); return o; };
-  try { execFileSync('compare', ['-metric', 'AE', '-fuzz', fuzz, cut(a, 'a'), cut(b, 'b'), 'null:'], { stdio: ['ignore', 'ignore', 'pipe'] }); return 0; }
-  catch (e) { return Number(String(e.stderr).trim().split(/\s/)[0]) || -1; }
+  try { return diffPixels(a, b, crop, fuzz); } catch (e) { console.log(`(differ: ${e.message})`); return -1; }
 }
 
 /** Renders of each counted view since `r0`. */
@@ -321,7 +320,7 @@ export async function run(T, t) {
         const crop = `${Math.floor(a.w) - 2}x${Math.floor(a.h) - 2}+${Math.ceil(a.x) + 1}+${Math.ceil(a.y) + 1}`;
         // (The note's soft shadow below, 0 10px 30px, darkens it by a few percent, as on the web;
         // a fill, the old accent-dim, moves it far more.)
-        const inside = differ(bare, rung, crop, '8%');
+        const inside = differ(bare, rung, crop, 0.08);
         // ~6 px out: the 2 px edge; past it, the glow.
         const edge = T.diff(bare, rung, `${Math.floor(a.w) + 16}x4+${Math.floor(a.x) - 8}+${Math.floor(a.y) - 7}`);
         t.check('…the ring is drawn around its target, nothing over it (F211)', inside === 0 && edge > 20, { inside, edge, at: a });
