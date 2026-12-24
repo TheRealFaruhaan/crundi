@@ -11,9 +11,17 @@ use std::hash::{Hash as _, Hasher as _};
 
 /// A box for words of a size and a colour (1.5), its words put in by hand.
 pub fn face(size: Pixels, color: Hsla) -> Div { div().text_size(size).line_height(relative(T::LH)).text_color(color) }
+/// The most characters drawn of one part's words: data may hold any number.
+pub const MOST_WORDS: usize = 20_000;
+/// These words, "…" after the most there may be.
+pub fn cut(t: impl Into<SharedString>) -> SharedString {
+    let t = t.into();
+    if t.len() <= MOST_WORDS { return t; }
+    match t.char_indices().nth(MOST_WORDS) { Some((i, _)) => format!("{}…", &t[..i]).into(), None => t }
+}
 /// Words of a size, a line height and a colour.
 pub fn words(text: impl Into<SharedString>, size: Pixels, lh: f32, color: Hsla) -> Div {
-    div().text_size(size).line_height(relative(lh)).text_color(color).child(text.into())
+    div().text_size(size).line_height(relative(lh)).text_color(color).child(cut(text))
 }
 /// 12 / 1.5, the small words.
 pub fn small(text: impl Into<SharedString>, color: Hsla) -> Div { words(text, T::TX_META, T::LH, color) }

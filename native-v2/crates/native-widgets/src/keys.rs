@@ -17,7 +17,6 @@ impl Group {
     pub fn stop(&self, on: usize, window: &Window) -> usize { self.0.borrow().iter().position(|h| h.is_focused(window)).unwrap_or(on) }
     /// The handle of the one chosen, to give it the keys.
     pub fn at(&self, on: usize, cx: &mut App) -> FocusHandle { self.grown(on + 1, cx); self.0.borrow()[on].clone() }
-    #[cfg(test)]
     pub fn focused(&self, window: &Window) -> Option<usize> { self.0.borrow().iter().position(|h| h.is_focused(window)) }
 
     /// One of `n`; `stop`: which of them Tab reaches (none of a group that is off).

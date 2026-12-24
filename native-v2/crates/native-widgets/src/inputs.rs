@@ -234,8 +234,12 @@ impl Field {
             subs: vec![], focus: cx.focus_handle().tab_stop(true), keys: Group::default(), want: false, drag: Rc::default(), anchor: Rc::default(),
         }
     }
-    #[cfg(test)]
     pub(crate) fn has_keys(&self, window: &Window) -> bool { self.focus.is_focused(window) || self.keys.focused(window).is_some() }
+    /// It has the keys, in its box too, or is about to.
+    fn wants_keys(&self, window: &Window, cx: &App) -> bool {
+        let boxed = match &self.text { Some(TextBox::One(st)) => st.focus_handle(cx).is_focused(window), Some(TextBox::Many(st)) => st.focus_handle(cx).is_focused(window), None => false };
+        self.want || boxed || self.has_keys(window) || self.hex.as_ref().is_some_and(|st| st.focus_handle(cx).is_focused(window))
+    }
     /// A value from the store or from us, not from the person's keys.
     fn put(&mut self, v: Value) { self.sent = Some(v.clone()); self.value = v; self.push = true; }
 }
@@ -397,6 +401,9 @@ impl Leaf {
     pub(crate) fn shown_words(&self, cx: &App) -> String { match self.field.as_ref().and_then(|f| f.text.as_ref()) { Some(TextBox::One(st)) => st.read(cx).value().to_string(), Some(TextBox::Many(st)) => st.read(cx).value().to_string(), None => String::new() } }
     #[cfg(test)]
     pub(crate) fn put_in(&mut self, v: Value, cx: &mut Context<Self>) { if let Some(f) = self.field.as_mut() { f.push = true; } self.changes(v, How::Now, cx) }
+    /// It is to stay built where it is not seen: it has the keys, or is to
+    /// be brought into view.
+    pub(crate) fn held(&self, window: &Window, cx: &App) -> bool { self.bring || self.days.is_focused(window) || self.field.as_ref().is_some_and(|f| f.wants_keys(window, cx)) }
     /// Take the keys in the next frame, and be brought into view.
     pub(crate) fn go_to(&mut self, cx: &mut Context<Self>) { self.bring = true; self.take_focus(cx); }
     /// Take the keys in the next frame.

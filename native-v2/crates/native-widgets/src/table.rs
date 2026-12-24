@@ -8,6 +8,7 @@ use crate::leaf::Hand;
 use crate::list::{cull, cull_of, li, limit, plain};
 use crate::look::{self, body, icon, small};
 use crate::model::{piece, Env, Piece};
+use crate::rows;
 use crate::sizes::*;
 use crundi_core::nw_bind::Tone;
 use crundi_core::nw_format::{to_number, to_text};
@@ -37,6 +38,18 @@ pub struct Table {
 /// set, all rows shown.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Ui { sort: Option<(String, bool)>, q: Option<String>, pub all: bool }
+
+/// What a row with components was measured with. Two are the same when its
+/// height is.
+#[derive(Clone)]
+pub struct Stood { table: Rc<Table>, i: usize, widths: Rc<Vec<f32>>, base: f32, parts: Vec<u64>, said: Vec<SharedString> }
+impl PartialEq for Stood {
+    fn eq(&self, o: &Stood) -> bool {
+        self.widths == o.widths && self.base == o.base && self.parts == o.parts && self.said == o.said
+            && (Rc::ptr_eq(&self.table, &o.table) && self.i == o.i || self.table.rows[self.i].cells == o.table.rows[o.i].cells)
+    }
+}
+pub type Heights = rows::Heights<Stood>;
 
 impl Table {
     pub fn read(view: &View, id: NodeId, ev: &Eval, env: Env, path: &str) -> Table {
@@ -125,7 +138,7 @@ impl Table {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn draw(self: &Rc<Self>, ui: &Ui, wide: f32, compact: bool, hand: &Hand, failed: Option<SharedString>, sort: impl Fn(&str, &mut Window, &mut App) + 'static, all: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static, window: &mut Window, cx: &mut App) -> Div {
+    pub fn draw(self: &Rc<Self>, ui: &Ui, wide: f32, compact: bool, hand: &Hand, heights: &Heights, failed: Option<SharedString>, sort: impl Fn(&str, &mut Window, &mut App) + 'static, all: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static, window: &mut Window, cx: &mut App) -> Div {
         let order = self.order(ui);
         let total = order.len();
         let cap = if ui.all { DRAWN } else { self.limit };
@@ -133,7 +146,7 @@ impl Table {
         let col = div().w_full().flex().flex_col().gap(T::S_1);
         if total == 0 { return col.child(look::none(self.empty.clone())); }
         let (cols, list) = self.shape(hand.base);
-        let grid = if list { self.as_list(order.clone(), cols, wide, compact, hand) } else { self.as_grid(ui, order.clone(), cols, wide, hand, sort, window, cx) };
+        let grid = if list { self.as_list(order.clone(), cols, wide, compact, hand) } else { self.as_grid(ui, order.clone(), cols, wide, hand, heights, sort, window, cx) };
         col.child(grid).children(failed.map(|f| look::alert(Tone::Bad, f, None).mt(T::S_1)))
             .when(total > order.len(), |d| d.child(div().flex().child(look::own(w::small_button("all", format!("Show all {total}"), None, w::Kind::Ghost)).on_click(all))))
     }
@@ -146,7 +159,7 @@ impl Table {
             let r = &me.rows[order[i]];
             let cell = |c: usize, d: Div| match &r.cells[c].piece {
                 Some(p) => d.child(hand.piece(p, &r.row, wide)),
-                None => d.when(r.cells[c].mono, |d| d.font_family(T::MONO_DS)).child(r.cells[c].text.clone()),
+                None => d.when(r.cells[c].mono, |d| d.font_family(T::MONO_DS)).child(look::cut(r.cells[c].text.clone())),
             };
             let (first, last) = (cols[0], cols[cols.len() - 1]);
             let mut sub = look::face(T::TX_META, T::t2()).flex().items_center().min_w_0().overflow_hidden().whitespace_nowrap();
@@ -161,8 +174,8 @@ impl Table {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn as_grid(self: &Rc<Self>, ui: &Ui, order: Rc<Vec<usize>>, cols: Vec<usize>, wide: f32, hand: &Hand, sort: impl Fn(&str, &mut Window, &mut App) + 'static, window: &mut Window, cx: &mut App) -> AnyElement {
-        let (natural, row_h) = self.measure(&order, &cols, hand, window, cx);
+    fn as_grid(self: &Rc<Self>, ui: &Ui, order: Rc<Vec<usize>>, cols: Vec<usize>, wide: f32, hand: &Hand, heights: &Heights, sort: impl Fn(&str, &mut Window, &mut App) + 'static, window: &mut Window, cx: &mut App) -> AnyElement {
+        let natural = self.measure(&order, &cols, hand, window, cx);
         let fixed: Vec<Option<f32>> = cols.iter().map(|c| self.cols[*c].width).collect();
         let widths = share(&natural, &fixed, wide);
         let whole: f32 = widths.iter().sum();
@@ -180,34 +193,58 @@ impl Table {
                 .on_click(move |_, window, cx| sort(&key, window, cx)).child(words)
                 .child(match on { Some(desc) => icon(if desc { "chevron-down" } else { "chevron-up" }, T::IC_CHEV, T::t3()), None => div().size(T::IC_CHEV).into_any_element() }))
         }));
-        let (me, hand, last) = (self.clone(), hand.clone(), order.len() - 1);
-        let rows = cull(order.len(), px(row_h), move |i| {
-            let r = &me.rows[order[i]];
-            div().id(("row", i)).size_full().flex().when(i < last, |d| d.border_b_1().border_color(T::line())).when(r.on, |d| d.bg(T::bg3()))
+        let widths = Rc::new(widths);
+        // Rows of words are 32 high; one with components is as high as they are.
+        let tall = cols.iter().any(|c| self.rows[order[0]].cells[*c].piece.is_some());
+        let stood = (tall, cols.clone(), widths.clone());
+        let (me, own, last, places) = (self.clone(), hand.clone(), order.len() - 1, order.clone());
+        let row = move |i: usize| {
+            let (r, hand) = (&me.rows[places[i]], &own);
+            div().id(("row", i)).w_full().min_h(TROW).flex().when(i < last, |d| d.border_b_1().border_color(T::line())).when(r.on, |d| d.bg(T::bg3()))
                 .when(me.act, |d| hand.press_whole(d, Some(r.row.clone())).hover(|s| s.bg(T::bg3())))
-                .children(cols.iter().zip(&widths).enumerate().map(|(k, (c, wd))| {
+                .children(cols.iter().zip(widths.iter()).enumerate().map(|(k, (c, wd))| {
                     let x = &r.cells[*c];
-                    let at = put(div().flex_none().w(px(*wd)).h_full().px(T::S_2).flex().items_center(), me.cols[*c].align);
+                    let at = put(div().flex_none().w(px(*wd)).px(T::S_2).flex().items_center(), me.cols[*c].align);
                     match &x.piece {
                         Some(p) => at.child(hand.piece(p, &r.row, *wd - 16.)),
                         None => at.child(body(x.text.clone(), if k == 0 { T::t1() } else { T::t2() }).min_w_0().truncate().when(x.mono, |d| d.font_family(T::MONO_DS))),
                     }
                 }))
                 .into_any_element()
-        });
+        };
+        let rows = if stood.0 { self.tall(&order, &stood.1, stood.2, whole, hand, heights, row, window, cx) } else { cull(order.len(), TROW, row).into_any_element() };
         div().id("table").w_full().overflow_x_scroll().restrict_scroll_to_axis().child(div().w(px(whole)).flex().flex_col().child(head).child(rows)).into_any_element()
     }
 
+    /// Rows with components in them, each as high as its own.
+    #[allow(clippy::too_many_arguments)]
+    fn tall(self: &Rc<Self>, order: &[usize], cols: &[usize], widths: Rc<Vec<f32>>, whole: f32, hand: &Hand, known: &Heights, row: impl Fn(usize) -> AnyElement + 'static, window: &Window, cx: &App) -> AnyElement {
+        rows::keep(known, order.len(), order.iter().map(|i| self.rows[*i].row.key.as_ref()));
+        let (subs, acts) = (hand.subs.borrow(), hand.acts.borrow());
+        let mut held = vec![];
+        let all = order.iter().enumerate().map(|(k, i)| {
+            let r = &self.rows[*i];
+            let (mut parts, mut said, mut holds) = (vec![], vec![], false);
+            for c in cols { if let Some(p) = &r.cells[*c].piece { p.walk(&mut |p| {
+                if let Some(l) = subs.get(&p.key) { let l = l.read(cx); parts.push(l.rev); holds |= l.held(window, cx); }
+                if let Some(w) = acts.failed.get(&p.key) { said.push(w.clone()); }
+            }) } }
+            if holds { held.push(k); }
+            (r.row.key.clone(), Stood { table: self.clone(), i: *i, widths: widths.clone(), base: hand.base, parts, said })
+        }).collect();
+        let (native, key) = (hand.native.clone(), hand.key.clone());
+        rows::rows(whole, 0., all, held, known.clone(), move |i, _, _| row(i), move |cx| { native.update(cx, |n, cx| if let Some(l) = n.leaf(&key).cloned() { l.update(cx, |l, cx| l.changed(cx)) }).ok(); }).into_any_element()
+    }
+
     /// Each column's width by its words (the longest few shaped), padding
-    /// and the head's arrow in it; and the rows' height.
-    fn measure(&self, order: &[usize], cols: &[usize], hand: &Hand, window: &mut Window, cx: &mut App) -> (Vec<f32>, f32) {
-        let mut row_h = f32::from(TROW);
+    /// and the head's arrow in it.
+    fn measure(&self, order: &[usize], cols: &[usize], hand: &Hand, window: &mut Window, cx: &mut App) -> Vec<f32> {
         let wide = |t: &SharedString, size: Pixels, mono: bool, window: &mut Window| {
             let font = Font { family: if mono { T::MONO_DS } else { T::SANS }.into(), ..crundi_theme::ui_font() };
             let run = TextRun { len: t.len(), font, color: T::t1(), background_color: None, underline: None, strikethrough: None };
             f32::from(window.text_system().shape_line(t.clone(), size, &[run], None).width).ceil()
         };
-        let out = cols.iter().map(|c| {
+        cols.iter().map(|c| {
             let col = &self.cols[*c];
             let head = wide(&one_line(&col.label), T::TX_META, false, window) + if self.sortable { f32::from(T::S_1 + T::IC_CHEV) } else { 0. };
             let mut by: Vec<(usize, usize)> = order.iter().map(|i| (self.rows[*i].cells[*c].text.chars().count(), *i)).collect();
@@ -217,16 +254,13 @@ impl Table {
                 let r = &self.rows[*i];
                 match &r.cells[*c].piece {
                     Some(p) => {
-                        let s = hand.piece(p, &r.row, 160.).layout_as_root(size(AvailableSpace::MaxContent, AvailableSpace::MinContent), window, cx);
-                        row_h = row_h.max(f32::from(s.height).ceil() + 1.);
-                        f32::from(s.width).ceil()
+                        f32::from(hand.piece(p, &r.row, 160.).layout_as_root(size(AvailableSpace::MaxContent, AvailableSpace::MinContent), window, cx).width).ceil()
                     }
                     None => wide(&one_line(&r.cells[*c].text), T::TX, r.cells[*c].mono, window),
                 }
             }).fold(0f32, f32::max);
             head.max(cells) + f32::from(T::S_4)
-        }).collect();
-        (out, row_h)
+        }).collect()
     }
 }
 

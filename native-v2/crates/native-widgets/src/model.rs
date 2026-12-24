@@ -72,6 +72,11 @@ pub struct Piece {
     pub kids: Vec<Piece>,
 }
 
+impl Piece {
+    /// It and all in it.
+    pub fn walk(&self, f: &mut impl FnMut(&Piece)) { f(self); for k in &self.kids { k.walk(f); } }
+}
+
 /// Whether this client draws it. One it does not know, and the ones still to
 /// come (a player, the captures), are left out, named once in the log.
 pub fn landed(k: Kind) -> bool { !matches!(k, Kind::Unknown | Kind::Audio | Kind::File | Kind::Draw | Kind::Camera | Kind::Mic) }

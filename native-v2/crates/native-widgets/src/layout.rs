@@ -8,6 +8,7 @@ use crate::eval::{n, s, yes, Row};
 use crate::leaf::{Fit, Hand, Seat};
 use crate::look::{self, body, icon, mono, small};
 use crate::model::Model;
+use crate::rows;
 use crate::runtime::{word_of, BoxItem, Face, Fold, Head, Item, Native, Tab};
 use crate::sizes::*;
 use crundi_core::nw_bind::Tone;
@@ -102,6 +103,13 @@ pub fn row_lines(kids: &[(Want, f32)], wide: f32, gap: f32, wrap: bool) -> Vec<V
 fn shares(k: Kind) -> bool {
     crate::model::is_box(k) || k.is_input() || matches!(k, Kind::Chart | Kind::Table | Kind::List | Kind::Checklist | Kind::Timeline | Kind::Heatmap | Kind::Log | Kind::Code)
 }
+
+/// What a row, or a line of a grid, was measured with.
+#[derive(Clone, PartialEq)]
+pub struct Stood { items: Vec<Item>, wide: f32, base: f32, parts: Vec<u64>, said: Vec<SharedString> }
+pub type Heights = rows::Heights<Stood>;
+/// A grid's children: how many columns and rows each takes, and where it stands.
+type Cells = Vec<(Item, (usize, usize), (usize, usize))>;
 
 impl Native {
     fn node(&self, i: &Item) -> &Node { &self.view.nodes[match i { Item::Leaf { node, .. } => *node, Item::Box(b) => b.node }] }
@@ -201,7 +209,34 @@ impl Native {
         col
     }
 
-    fn grid(&mut self, items: &[Item], p: &Value, wide: f32, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    /// What a row's height is measured with, and whether it is to stay built.
+    fn stood(&self, items: &[Item], wide: f32, said: Option<SharedString>, window: &Window, cx: &App) -> (Stood, bool) {
+        let mut s = Stood { items: items.to_vec(), wide, base: self.base, parts: vec![], said: said.into_iter().collect() };
+        let mut held = false;
+        self.walk(items, &mut |i| match i {
+            Item::Leaf { key, .. } => if let Some(l) = self.leaf(key) { let l = l.read(cx); s.parts.push(l.rev); held |= l.held(window, cx); },
+            Item::Box(b) => s.said.extend(self.acts.borrow().failed.get(&b.key).cloned()),
+        });
+        (s, held)
+    }
+    fn walk(&self, items: &[Item], f: &mut impl FnMut(&Item)) {
+        for i in items { f(i); if let Item::Box(b) = i { for s in &b.slots { self.walk(s, f); } } }
+    }
+    /// Rows of components, `each` one's own: only those that show are built.
+    #[allow(clippy::too_many_arguments)]
+    fn only_seen(&self, key: &SharedString, wide: f32, gap: f32, all: Vec<(SharedString, Stood)>, held: Vec<usize>, each: impl Fn(&mut Self, usize, &mut Window, &mut Context<Self>) -> AnyElement + 'static, cx: &mut Context<Self>) -> AnyElement {
+        let known = self.heights_of(key);
+        rows::keep(&known, all.len(), all.iter().map(|r| r.0.as_ref()));
+        let (me, me2, base) = (cx.weak_entity(), cx.weak_entity(), self.base);
+        rows::rows(wide, gap, all, held, known, move |i, window, cx| {
+            // What is laid out at another moment stands in the same width.
+            me.update(cx, |me, cx| { let was = std::mem::replace(&mut me.base, base); let e = each(me, i, window, cx); me.base = was; e }).unwrap_or_else(|_| div().into_any_element())
+        }, move |cx| { me2.update(cx, |_, cx| cx.notify()).ok(); }).into_any_element()
+    }
+
+    /// `rows`: the key of a grid whose cells are rows of data, one the same
+    /// as another: of many, only the lines that show are built.
+    fn grid(&mut self, items: &[Item], p: &Value, rows: Option<&SharedString>, wide: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         self.base = wide;
         let c = cls(wide);
         let gap = gap_of(p, wide, 8);
@@ -209,12 +244,31 @@ impl Native {
         let cols = nw_layout::grid_columns(wide as f64, p.get("columns"), min, Some(&Value::from(gap as f64)), Some(items.len())).max(1);
         let cells: Vec<(usize, usize)> = items.iter().map(|i| { let p = &self.node(i).props; (nw_layout::grid_span(p.get("span"), c, cols), nw_layout::row_span(p.get("rowSpan"), c)) }).collect();
         let (places, _) = nw_layout::grid_place(cols, &cells);
-        let one = (wide - gap * (cols - 1) as f32) / cols as f32;
         let align = word_of(p, "align", c, "stretch");
+        if let Some(key) = rows && cells.iter().all(|c| c.1 == 1) && !items.is_empty() {
+            let mut lines: Vec<Vec<usize>> = vec![];
+            for (k, (r, _)) in places.iter().enumerate() { while lines.len() <= *r { lines.push(vec![]); } lines[*r].push(k); }
+            lines.retain(|l| !l.is_empty());
+            let (mut all, mut held) = (vec![], vec![]);
+            for (n, l) in lines.iter().enumerate() {
+                let of: Vec<Item> = l.iter().map(|k| items[*k].clone()).collect();
+                let (s, h) = self.stood(&of, wide, None, window, cx);
+                if h { held.push(n); }
+                all.push((match &of[0] { Item::Leaf { key, .. } => key.clone(), Item::Box(b) => b.key.clone() }, s));
+            }
+            let at: Vec<Cells> = lines.iter().map(|l| l.iter().map(|k| (items[*k].clone(), cells[*k], (0, places[*k].1))).collect()).collect();
+            return self.only_seen(key, wide, gap, all, held, move |me, n, window, cx| me.cells(&at[n], cols, wide, gap, &align, window, cx).into_any_element(), cx);
+        }
+        let all: Cells = items.iter().cloned().zip(cells).zip(places).map(|((i, c), p)| (i, c, p)).collect();
+        self.cells(&all, cols, wide, gap, &align, window, cx).into_any_element()
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn cells(&mut self, all: &Cells, cols: usize, wide: f32, gap: f32, align: &str, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let one = (wide - gap * (cols - 1) as f32) / cols as f32;
         let mut g = div().w_full().grid().grid_cols(cols as u16).gap(px(gap));
-        g = match align.as_str() { "start" => g.items_start(), "center" => g.items_center(), "end" => g.items_end(), _ => g };
-        for (k, i) in items.iter().enumerate() {
-            let ((span, rows), (r, col)) = (cells[k], places[k]);
+        g = match align { "start" => g.items_start(), "center" => g.items_center(), "end" => g.items_end(), _ => g };
+        for (i, (span, rows), (r, col)) in all {
+            let (span, rows, r, col) = (*span, *rows, *r, *col);
             let wd = one * span as f32 + gap * (span - 1) as f32;
             let hug = self.hugs(i, cx).is_some();
             let e = self.put(i, wd, !hug || align == "stretch", window, cx);
@@ -239,8 +293,9 @@ impl Native {
             Face::Row => self.row(kids(0), p, wide, window, cx).into_any_element(),
             Face::Grid { more, empty } => {
                 if let Some(e) = empty { return look::none(e.clone()).into_any_element(); }
-                let g = self.grid(kids(0), p, wide, window, cx);
-                if *more == 0 { g.into_any_element() } else { div().w_full().flex().flex_col().child(g).child(crate::list::more(*more)).into_any_element() }
+                let each = p.get("items").is_some().then_some(&b.key);
+                let g = self.grid(kids(0), p, each, wide, window, cx);
+                if *more == 0 { g } else { div().w_full().flex().flex_col().child(g).child(crate::list::more(*more)).into_any_element() }
             }
             Face::Split => self.split(b, p, wide, window, cx),
             Face::Section { head, open } => self.section(b, head, *open, p, wide, window, cx),
@@ -394,23 +449,36 @@ impl Native {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn rows(&mut self, b: &BoxItem, rows: &[(Row, bool)], more: usize, empty: &SharedString, p: &Value, wide: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn rows(&mut self, b: &Rc<BoxItem>, rows: &[(Row, bool)], more: usize, empty: &SharedString, p: &Value, wide: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         if rows.is_empty() { return look::none(empty.clone()).into_any_element(); }
-        let (act, hand) = (p.get("action").is_some(), self.hand(b, cx));
+        let act = p.get("action").is_some();
         let low = yes(p, "dense") || b.env.compact;
-        let mut col = div().id(SharedString::from(format!("l{}", b.key))).w_full().flex().flex_col();
-        for (k, (r, on)) in rows.iter().enumerate() {
-            let inner = self.pile(&b.slots[k], (wide - 16.).max(1.), 0., "stretch", window, cx);
-            let row = div().id(("li", k)).relative().w_full().min_h(if low { T::H_SM } else { T::H_CTL }).py(T::S_1).px(T::S_2).flex().flex_col().justify_center().rounded(T::R_CTL)
-                .when(k > 0, |d| d.child(div().absolute().top_0().left(T::S_2).right(T::S_2).h(px(1.)).bg(T::line())))
-                .when(*on, |d| d.bg(T::bg3()))
-                .when(act, |d| hand.press_whole(d, Some(r.clone())).hover(|s| s.bg(T::bg3())))
-                .child(inner);
-            col = col.child(row);
-            let bad = self.acts.borrow().failed.get(&SharedString::from(format!("{}/{}", b.key, r.key))).cloned();
-            col = col.children(bad.map(|w| look::alert(Tone::Bad, w, None).my(T::S_2)));
+        let (mut all, mut held) = (vec![], vec![]);
+        for (k, (r, _)) in rows.iter().enumerate() {
+            let (s, h) = self.stood(&b.slots[k], wide, self.row_failed(&b.key, r), window, cx);
+            if h { held.push(k); }
+            all.push((r.key.clone(), s));
         }
+        let it = b.clone();
+        let list = self.only_seen(&b.key, wide, 0., all, held, move |me, k, window, cx| me.li(&it, k, act, low, wide, window, cx), cx);
+        let col = div().id(SharedString::from(format!("l{}", b.key))).w_full().flex().flex_col().child(list);
         col.when(more > 0, |d| d.child(crate::list::more(more))).into_any_element()
+    }
+    fn row_failed(&self, key: &str, r: &Row) -> Option<SharedString> { self.acts.borrow().failed.get(&SharedString::from(format!("{key}/{}", r.key))).cloned() }
+    /// One row of such a list, and under it what failed of its press.
+    #[allow(clippy::too_many_arguments)]
+    fn li(&mut self, b: &Rc<BoxItem>, k: usize, act: bool, low: bool, wide: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let Face::Rows { rows, .. } = &b.face else { return div().into_any_element() };
+        let (r, on) = &rows[k];
+        let hand = self.hand(b, cx);
+        let inner = self.pile(&b.slots[k], (wide - 16.).max(1.), 0., "stretch", window, cx);
+        let row = div().id(("li", k)).relative().w_full().min_h(if low { T::H_SM } else { T::H_CTL }).py(T::S_1).px(T::S_2).flex().flex_col().justify_center().rounded(T::R_CTL)
+            .when(k > 0, |d| d.child(div().absolute().top_0().left(T::S_2).right(T::S_2).h(px(1.)).bg(T::line())))
+            .when(*on, |d| d.bg(T::bg3()))
+            .when(act, |d| hand.press_whole(d, Some(r.clone())).hover(|s| s.bg(T::bg3())))
+            .child(inner);
+        let bad = self.row_failed(&b.key, r).map(|w| look::alert(Tone::Bad, w, None).my(T::S_2));
+        div().w_full().flex().flex_col().child(row).children(bad).into_any_element()
     }
 }
 

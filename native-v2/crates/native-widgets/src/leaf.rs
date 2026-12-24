@@ -132,6 +132,10 @@ pub struct Leaf {
     /// The width it is drawn for, and the sizes it measured.
     room: f32,
     memo: Vec<(Fit, f32, Size<Pixels>)>,
+    /// How often it changed: what holds its height measures it again then.
+    pub rev: u64,
+    /// The heights of a table's rows that hold components.
+    heights: table::Heights,
     /// What the person did to it.
     pub table: table::Ui,
     /// An input's draft and its saving.
@@ -173,7 +177,7 @@ impl Leaf {
         let field = match &model { Model::Field(m) => Some(Box::new(Field::new(m, cx))), _ => None };
         let (at, plot_at) = (Rc::<Cell<Bounds<Pixels>>>::default(), Rc::<Cell<Bounds<Pixels>>>::default());
         let tip = (kind == Kind::Chart).then(|| cx.new(|_| chart::tip::Tip::new(at.clone(), plot_at.clone())));
-        Leaf { field, at, bring: false, native: hand.native.clone(), host, kind, model, env, hand, room: 0., memo: vec![], table: Default::default(), open: false, shift: 0, day: None, days: cx.focus_handle().tab_stop(true), heat: Rc::default(), plot: None, svg: None, over: None, plot_at, tip, tick: None, saved: None, seen }
+        Leaf { field, at, bring: false, native: hand.native.clone(), host, kind, model, env, hand, room: 0., memo: vec![], rev: 0, heights: Default::default(), table: Default::default(), open: false, shift: 0, day: None, days: cx.focus_handle().tab_stop(true), heat: Rc::default(), plot: None, svg: None, over: None, plot_at, tip, tick: None, saved: None, seen }
     }
 
     /// What it shows now; the same again draws nothing.
@@ -190,7 +194,7 @@ impl Leaf {
         self.changed(cx);
     }
     /// Its size may be another now.
-    pub fn changed(&mut self, cx: &mut Context<Self>) { self.memo.clear(); self.plot = None; self.svg = None; cx.notify(); }
+    pub fn changed(&mut self, cx: &mut Context<Self>) { self.memo.clear(); self.rev += 1; self.plot = None; self.svg = None; cx.notify(); }
 
     /// Its size in a place, and the width it is drawn for from then on.
     pub fn size_for(&mut self, fit: Fit, base: f32, window: &mut Window, cx: &mut Context<Self>) -> Size<Pixels> {
@@ -244,7 +248,7 @@ impl Leaf {
                 let me = cx.weak_entity();
                 let sort = move |by: &str, _: &mut Window, cx: &mut App| { me.update(cx, |me, cx| me.sort(by, "toggle", cx)).ok(); };
                 let all = cx.listener(|me, _: &ClickEvent, _, cx| { me.table.all = true; me.changed(cx); });
-                t.draw(&self.table.clone(), room, compact, &hand, failed, sort, all, window, cx).into_any_element()
+                t.draw(&self.table.clone(), room, compact, &hand, &self.heights, failed, sort, all, window, cx).into_any_element()
             }
             Model::Calendar(c) => {
                 let me = cx.weak_entity();

@@ -38,7 +38,7 @@ pub fn cull_of(heights: impl IntoIterator<Item = f32>, make: impl Fn(usize) -> A
 }
 
 /// How far outside the clip rows are built, so a small scroll shows them at once.
-const EDGE: f32 = 120.;
+pub const EDGE: f32 = 120.;
 
 /// The rows between `top` and `bottom`.
 pub fn between(tops: &[f32], top: f32, bottom: f32) -> std::ops::Range<usize> {

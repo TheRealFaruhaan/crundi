@@ -8,6 +8,7 @@ use crate::actions::{self, set_in, End, Run};
 use crate::eval::{s, truthy_at, yes, Eval, Row, World, Zone};
 use crate::host::{Doc, Done, Host, Place};
 use crate::keys::Group;
+use crate::layout::Heights;
 use crate::leaf::{Acts, Hand, Leaf, Press, Shared, Subs};
 use crate::model::{self, is_box, key_of, Env, Model};
 use crundi_core::driver::rendered;
@@ -64,7 +65,7 @@ struct Rec { leaf: Entity<Leaf>, node: NodeId, row: Option<Row>, env: Env, next:
 /// What the person did to a layout with no key of its own, and what of it
 /// shows now: whether it is shut, which tab is on.
 #[derive(Default)]
-struct BoxUi { shut: Option<bool>, tab: usize, open: Option<BTreeSet<usize>>, folded: bool, on: usize, walked: bool, keys: Group }
+struct BoxUi { shut: Option<bool>, tab: usize, open: Option<BTreeSet<usize>>, folded: bool, on: usize, walked: bool, keys: Group, heights: Heights }
 
 pub struct Native {
     pub(crate) host: Rc<dyn Host>,
@@ -467,6 +468,8 @@ impl Native {
     fn rec_of(&self, id: &str, at: &str) -> Option<&Rec> { let node = *self.ids.get(id)?; rows_out(at).find_map(|p| self.recs.get(&key_of(node, p))) }
     /// The focus handles of a layout's tabs.
     pub(crate) fn keys_of(&self, key: &str) -> Group { self.boxes.get(key).map(|b| b.keys.clone()).unwrap_or_default() }
+    /// The heights of a layout's rows.
+    pub(crate) fn heights_of(&self, key: &str) -> Heights { self.boxes.get(key).map(|b| b.heights.clone()).unwrap_or_default() }
     /// The key a layout is kept under for a row: its own, or one of a row round it.
     fn box_key(&self, id: NodeId, path: &str) -> Option<SharedString> { rows_out(path).map(|p| key_of(id, p)).find(|k| self.boxes.contains_key(k)) }
     pub(crate) fn leaf(&self, key: &str) -> Option<&Entity<Leaf>> { self.recs.get(key).map(|r| &r.leaf) }

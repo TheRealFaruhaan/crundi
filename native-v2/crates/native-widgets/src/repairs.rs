@@ -550,3 +550,95 @@ fn i15_the_pointer_draws_no_chart_again(cx: &mut TestAppContext) {
     push(&host, "run", json!({ "rows": [] }), cx);
     assert_eq!(says(cx), None);
 }
+
+/// Which of these parts stand somewhere: laid out and put in their place.
+fn stand(native: &Entity<Native>, keys: impl Iterator<Item = String>, cx: &mut VisualTestContext) -> Vec<String> {
+    native.update(cx, |n, cx| keys.filter(|k| n.leaf(k).is_some_and(|l| l.read(cx).at.get() != Bounds::default())).collect())
+}
+fn place(native: &Entity<Native>, key: &str, cx: &mut VisualTestContext) -> Bounds<Pixels> { native.update(cx, |n, cx| n.leaf(key).unwrap().read(cx).at.get()) }
+
+#[gpui::test]
+fn i16_only_the_rows_that_show_are_built(cx: &mut TestAppContext) {
+    let _g = alone();
+    init(cx);
+    let rows = |mark: &str| json!({ "rows": (0..300).map(|i| json!({ "id": i, "t": if i == 3 { mark.to_string() } else { format!("Row {i}") } })).collect::<Vec<_>>() });
+    let one = json!([{ "type": "text", "text": "{{row.t}}" }]);
+    for view in [json!({ "type": "list", "items": "d.rows", "key": "id", "item": one }), json!({ "type": "grid", "items": "d.rows", "key": "id", "columns": 2, "item": one })] {
+        let host = widget(view.clone(), json!({ "d": rows("Row 3") }), json!({}));
+        let (native, cx) = mount(&host, 360., cx);
+        let many = stand(&native, (0..300).map(|i| format!("1@k:{i}")), cx).len();
+        assert!((10..240).contains(&many), "{many} of 300: {view}");
+        // As high as all of them, and a taller row moves those under it.
+        let high = native.update(cx, |n, _| n.high.get());
+        assert!(high > 300. / 2. * 19., "{high}");
+        let under = place(&native, "1@k:8", cx).top();
+        assert_eq!(drawn(cx, |cx| cx.update(|_, cx| host.push("d", rows(&"many words ".repeat(20)), cx))), [("nw:text".to_string(), 1)]);
+        assert!(place(&native, "1@k:8", cx).top() > under);
+        assert!(native.update(cx, |n, _| n.high.get()) > high);
+    }
+}
+
+#[gpui::test]
+fn i16_a_field_far_down_still_gets_the_keys(cx: &mut TestAppContext) {
+    let _g = alone();
+    init(cx);
+    let rows: Vec<Value> = (0..200).map(|i| json!({ "id": i })).collect();
+    let view = json!({ "type": "stack", "children": [
+        { "type": "button", "label": "Go", "action": { "kind": "run", "name": "x" }, "check": "note" },
+        { "type": "form", "id": "f", "submit": { "label": "Send", "action": { "kind": "run", "name": "x" } }, "children": [{ "type": "list", "items": "d.rows", "key": "id", "item": [{ "type": "input", "id": "note", "label": "Note", "required": "row.id == 150" }] }] },
+    ] });
+    let host = widget(view, json!({ "d": { "rows": rows } }), json!({}));
+    let (native, cx) = mount(&host, 360., cx);
+    let key = "4@k:150";
+    assert!(stand(&native, [key.to_string()].into_iter(), cx).is_empty());
+    cx.update(|_, cx| native.update(cx, |n, cx| n.leaf(key).unwrap().clone().update(cx, |l, cx| l.go_to(cx))));
+    cx.run_until_parked();
+    assert_eq!(stand(&native, (148..153).map(|i| format!("4@k:{i}")), cx), ["4@k:149", "4@k:150", "4@k:151"], "it and its neighbours, which Tab goes to");
+    assert!(cx.update(|window, cx| native.read(cx).leaf(key).unwrap().read(cx).held(window, cx)));
+    assert!(host.asked.borrow().iter().any(|a| matches!(a, Do::Focus { at } if at.top() > px(3000.))), "it is brought into view");
+    cx.simulate_input("hello");
+    assert_eq!(native.update(cx, |n, cx| n.leaf(key).unwrap().read(cx).field.as_ref().unwrap().value.clone()), json!("hello"));
+}
+
+#[gpui::test]
+fn i16_words_from_data_have_an_end(cx: &mut TestAppContext) {
+    let _g = alone();
+    init(cx);
+    let many = "word ".repeat(100_000);
+    for view in [json!({ "type": "text", "text": "{{d.t}}" }), json!({ "type": "code", "text": "{{d.t}}", "wrap": true }), json!({ "type": "log", "lines": "d.l", "wrap": true, "max": 500 })] {
+        let host = widget(view.clone(), json!({ "d": { "t": many, "l": [many, "the newest"] } }), json!({}));
+        let (native, cx) = mount(&host, 360., cx);
+        let high = f32::from(place(&native, "0", cx).size.height);
+        assert!(high < 12_000., "{high}: {view}");
+    }
+    let long: String = "x".repeat(20_001);
+    assert_eq!(crate::look::cut(long.clone()).chars().count(), 20_001);
+    assert!(crate::look::cut(long).ends_with("x…"));
+    assert_eq!(crate::look::cut("é".repeat(20_000)).chars().count(), 20_000);
+}
+
+#[gpui::test]
+fn i16_code_builds_the_lines_that_show(cx: &mut TestAppContext) {
+    let _g = alone();
+    init(cx);
+    let text = (0..100_000).map(|i| format!("line {i}")).collect::<Vec<_>>().join("\n");
+    let host = widget(json!({ "type": "code", "text": "{{d.t}}" }), json!({ "d": { "t": text } }), json!({}));
+    let began = std::time::Instant::now();
+    let (native, cx) = mount(&host, 360., cx);
+    assert!(began.elapsed().as_secs() < 4, "{:?}", began.elapsed());
+    assert!(f32::from(place(&native, "0", cx).size.height) >= 100_000. * 18.);
+}
+
+#[gpui::test]
+fn i26_a_tables_row_is_as_high_as_its_own_cells(cx: &mut TestAppContext) {
+    let _g = alone();
+    init(cx);
+    let rows: Vec<Value> = (0..24).map(|i| json!({ "id": i, "n": if i == 20 { "" } else { "some words" }, "tags": vec!["tag"; if i == 20 { 4 } else { 1 }] })).collect();
+    let view = json!({ "type": "table", "items": "d.rows", "key": "id", "columns": [{ "key": "id" }, { "key": "n", "cell": { "type": "list", "items": "row.tags" } }] });
+    let host = widget(view, json!({ "d": { "rows": rows } }), json!({}));
+    let (native, cx) = mount(&host, 560., cx);
+    let (tall, next, first, second) = (place(&native, "1@k:20", cx), place(&native, "1@k:21", cx), place(&native, "1@k:0", cx), place(&native, "1@k:1", cx));
+    assert!(tall.size.height >= px(4. * 32.), "{tall:?}");
+    assert!(next.top() >= tall.bottom(), "{next:?} is under {tall:?}");
+    assert!(second.top() - first.top() < px(40.), "and the others no higher than theirs");
+}
