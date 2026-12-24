@@ -70,12 +70,12 @@ fn serve(s: &Mutex<Srv>, mut c: TcpStream) -> Option<()> {
 }
 
 /// A window for the questions and the toasts.
-struct Desk;
+struct Desk(Option<gpui::Entity<edit::EditView>>);
 impl gpui::Render for Desk {
-    fn render(&mut self, _: &mut gpui::Window, cx: &mut gpui::Context<Self>) -> impl gpui::IntoElement { gpui::div().size_full().child(w::ask_layer(cx)).into_any_element() }
+    fn render(&mut self, _: &mut gpui::Window, cx: &mut gpui::Context<Self>) -> impl gpui::IntoElement { gpui::div().size_full().children(self.0.clone()).child(w::ask_layer(cx)).into_any_element() }
 }
 
-struct T<'a> { cx: &'a mut VisualTestContext, srv: Arc<Mutex<Srv>>, stores: Stores, api: Api }
+struct T<'a> { cx: &'a mut VisualTestContext, desk: gpui::Entity<Desk>, srv: Arc<Mutex<Srv>>, stores: Stores, api: Api }
 
 /// Signed in, the Factories tab on show, "Pair" (f1, version 3) in its editor.
 fn start(cx: &mut TestAppContext) -> T<'_> {
@@ -88,8 +88,8 @@ fn start(cx: &mut TestAppContext) -> T<'_> {
     let api = Api::new(&base, Tokens { access: "a".into(), refresh: "r".into(), expires_at: Instant::now() + Duration::from_secs(9999) }, |_| {});
     let stores = cx.update(crundi_shell::init);
     cx.update(gpui_component::init);
-    let (_, cx) = cx.add_window_view(|_, _| Desk);
-    let mut t = T { cx, srv, stores, api };
+    let (desk, cx) = cx.add_window_view(|_, _| Desk(None));
+    let mut t = T { cx, desk, srv, stores, api };
     t.sign_in("ada");
     t.cx.update(|_, cx| { with(cx, |f| f.cur_tab = "factories".into()); open_sub("editor", "f1", cx); });
     t.run();
@@ -654,12 +654,22 @@ fn a_reload_puts_down_what_is_dragged(cx: &mut TestAppContext) {
     let mut t = start(cx);
     let at = |t: &mut T| { let e = t.ed(); let w = e["nodes"].as_array().unwrap().iter().find(|x| x["id"] == "w").unwrap().clone(); (w["x"].as_f64().unwrap(), w["y"].as_f64().unwrap()) };
     let was = at(&mut t);
-    let z = t.cx.update(|_, cx| edit::zoom(cx));
-    t.cx.update(|_, cx| { edit::node_down(cx, "w"); edit::node_drag(cx, "w", 160.0 * z, 0.0); act("e-reload", "", "", cx); });
+    let view = t.cx.update(|_, cx| { let h = fac::store::handles(cx); edit::EditView::new(&h.edit, cx) });
+    let desk = t.desk.clone();
+    t.cx.update(|_, cx| desk.update(cx, |d, cx| { d.0 = Some(view); cx.notify(); }));
+    t.wait(600);
+    let from = t.cx.update(|_, cx| edit::flow_view(cx).unwrap().read(cx).place_of("w", "", cx)).expect("drawn");
+    let (left, off) = (gpui::MouseButton::Left, gpui::Modifiers::default());
+    let to = |t: &mut T, by: f32| { t.cx.simulate_mouse_move(from + gpui::point(gpui::px(by), gpui::px(0.)), left, off); };
+    t.cx.simulate_mouse_move(from, None, off);
+    t.cx.simulate_mouse_down(from, left, off);
+    to(&mut t, 40.0); to(&mut t, 80.0);
+    t.act("e-reload");
     // Still held while the answer is on its way.
-    t.cx.update(|_, cx| { edit::node_down(cx, "w"); edit::node_drag(cx, "w", 320.0 * z, 0.0); });
+    to(&mut t, 160.0);
     t.run();
-    t.cx.update(|_, cx| { edit::node_drag(cx, "w", 480.0 * z, 0.0); edit::node_up("w", true, cx); });
+    to(&mut t, 240.0);
+    t.cx.simulate_mouse_up(from + gpui::point(gpui::px(240.), gpui::px(0.)), left, off);
     t.wait(5000);
     let e = t.ed();
     assert_eq!((at(&mut t), t.save(), e["canUndo"].clone(), t.has("f1")), (was, "Saved".into(), json!(false), is("Pair", 3)));

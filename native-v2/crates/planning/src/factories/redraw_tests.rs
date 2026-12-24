@@ -1,23 +1,23 @@
 //! What a change draws, and what is asked of the server when: the parts a
-//! change notifies, the timers, the reads (store.rs, view.rs, edit.rs). With
+//! change notifies, the timers, the reads (store.rs, view.rs; the editor's own: editor/tests.rs). With
 //! no server: the answers are given by hand.
 
 use super::store::{self, Part};
-use super::{editor as edit, model, parts, view, with};
+use super::{model, parts, view, with};
 use gpui::{Entity, TestAppContext};
 use serde_json::{json, Value};
 use std::{cell::RefCell, collections::BTreeMap, rc::Rc, time::Duration};
 
 /// How often each part told its view.
 #[derive(Clone, Default)]
-struct Told(Rc<RefCell<BTreeMap<&'static str, usize>>>);
+pub(super) struct Told(Rc<RefCell<BTreeMap<&'static str, usize>>>);
 impl Told {
-    fn watch<T: 'static>(&self, name: &'static str, part: &Entity<Part<T>>, cx: &mut TestAppContext) {
+    pub(super) fn watch<T: 'static>(&self, name: &'static str, part: &Entity<Part<T>>, cx: &mut TestAppContext) {
         let to = self.0.clone();
         cx.update(|cx| cx.observe(part, move |_, _| *to.borrow_mut().entry(name).or_default() += 1).detach());
     }
     /// The parts that told since the last look, by name.
-    fn take(&self, cx: &mut TestAppContext) -> Vec<&'static str> { cx.run_until_parked(); std::mem::take(&mut *self.0.borrow_mut()).into_keys().collect() }
+    pub(super) fn take(&self, cx: &mut TestAppContext) -> Vec<&'static str> { cx.run_until_parked(); std::mem::take(&mut *self.0.borrow_mut()).into_keys().collect() }
 }
 
 pub(super) fn factory() -> Value {
@@ -196,40 +196,6 @@ fn a_waits_countdown_is_the_waits_alone(cx: &mut TestAppContext) {
     std::thread::sleep(Duration::from_millis(1100));
     cx.executor().advance_clock(Duration::from_millis(1000));
     assert_eq!(told.take(cx), ["waiting"]);
-}
-
-/// The editor on a factory, and what its parts tell.
-fn editing(cx: &mut TestAppContext) -> Told {
-    cx.update(|cx| {
-        with(cx, |f| { f.cur_tab = "factories".into(); f.tab.sub = "editor".into(); });
-        edit::test::open(factory(), cx);
-    });
-    let h = cx.update(store::handles);
-    let p = cx.update(|cx| h.edit.read(cx).parts.clone());
-    let told = Told::default();
-    told.watch("frame", &p.frame, cx); told.watch("top", &p.top, cx); told.watch("palette", &p.palette, cx); told.watch("doc", &p.doc, cx);
-    told.watch("sel", &p.sel, cx); told.watch("foot", &p.foot, cx); told.watch("page", &h.shown.page, cx); told.watch("dialogs", &h.shown.dialogs, cx); told.watch("tab", &h.shown.tab, cx);
-    told
-}
-
-#[gpui::test]
-fn the_editor_draws_what_an_edit_changed(cx: &mut TestAppContext) {
-    let told = editing(cx);
-    cx.update(|cx| { edit::pan(cx, 5.0, 5.0); super::publish(cx); });
-    assert_eq!(told.take(cx), ["doc"]);
-    // The same value again: nothing at all.
-    cx.update(|cx| super::edit_field("ed", "name", "Pair", cx));
-    assert!(told.take(cx).is_empty());
-    // The setup command is on the pane, and makes it unsaved; no step shows it.
-    cx.update(|cx| super::edit_field("ed", "setup", "npm ci", cx));
-    assert_eq!(told.take(cx), ["sel", "top"]);
-    // A person's name is on their step, in the palette, on the pane.
-    cx.update(|cx| super::act("e-person", "e1", "", cx));
-    told.take(cx);
-    cx.update(|cx| super::edit_field("ed", "p-name", "Grace", cx));
-    let t = told.take(cx);
-    assert!(t.contains(&"doc") && t.contains(&"palette") && t.contains(&"sel"), "{t:?}");
-    assert!(!t.contains(&"page") && !t.contains(&"dialogs") && !t.contains(&"tab"), "{t:?}");
 }
 
 #[gpui::test]

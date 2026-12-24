@@ -1,65 +1,127 @@
-//! Factories (4.7): the factory editor (tools/factory-flow/src/Editor.jsx,
-//! Palette, Inspector, Roster, CrTemplate). The factory stays the source of
-//! truth: every change edits its JSON (undo and redo keep copies, typing
-//! in one field coalesces), the canvas is drawn from it, and it is saved
-//! 1.2 s after the last change (Ctrl+S at once; Saved / Unsaved / Saving… /
-//! Changed elsewhere with Reload / Not saved with Retry).
+//! The factory editor (docs/build/redesign-8-4a.md 7 and 8; the web's tools/factory-flow/src/Editor.jsx). The factory
+//! stays the source of truth, as JSON: every change edits one field in it, so what this client does not know is kept.
 //!
-//! As the web, the factory is checked here as it changes (valid.rs, the
-//! server's validateFactory), so its issues show at once; the Dry run walks
-//! the flow with the server's engine (engine.rs) without Claude; typing "/"
-//! in a question, a prompt, the description or a persona offers the skills.
-//! What is drawn (factories/store.rs): `EditView` places the bar, the palette, the
-//! canvas and the pane, each a view of its own: moving the canvas or a step
-//! draws the canvas, a name typed draws the pane, the bar and that step.
+//! `EditStore` owns the factory open, its version, what the server said of it, the save and a conflict. The canvas
+//! (factories/canvas) and the panels change it through one `Source`, which holds the 100 steps to undo; every change is
+//! saved 1.2 s after the last one (Ctrl+S at once). What it cannot run for is the server's word at its last save.
 //!
-//! Narrow (the web's phone): no palette; Add, Edit, Team, Issues and Dry run
-//! are a bar at the bottom, each opening its pane as a sheet over the canvas.
+//! What is drawn: `EditView` places the bar, the left column, the canvas and the side panel, each a cached view of its
+//! own part: a step moved draws the canvas alone, a name typed draws the panel, the bar, the team and that step.
 //!
 //! | module | what |
 //! |---|---|
-//! | store | the factory open, its changes, undo and redo, what the views show |
+//! | store | the factory open, its changes, what is chosen, what the views show |
 //! | save | saving, leaving, a sign-in that ends |
-//! | bar, left | the bar on top; the people and the steps to add |
+//! | view | where the parts are placed; the keys |
+//! | bar, left | the bar on top; what can be added, and the team |
+//! | side | the side panel: which one, its head, the pieces they are made of |
 //! | side_factory, side_person, side_node, side_edge | what the side edits |
 //! | issues, dry | the issues; the Dry run |
-//! | data | the persona templates and the change request form of a new factory |
+//! | fields | the text boxes and the "/" menu |
+//! | data | the persona templates, the presets and the change request form of a new factory |
 
 mod bar;
 mod data;
 mod dry;
+mod fields;
 mod issues;
 mod left;
 mod save;
 #[cfg(test)]
 pub(super) mod save_tests;
+mod side;
 mod side_edge;
 mod side_factory;
 mod side_node;
 mod side_person;
+mod sizes;
 mod store;
 #[cfg(test)]
+mod tests;
+#[cfg(test)]
 mod typing_tests;
+mod view;
 
-use super::model::{self, arr, b, n, s, Rect};
-use super::parts::{self, btn, field, note, sub, Check, CrSec, Edge, Issue, Node, Opt, Out, Person};
-use super::store::{self as area, Leaf, Part, Shared};
+use super::canvas::{CanvasEvent, CanvasView, Edited, Mode, Source};
+use super::store::{self as area, Part, Shared};
 use super::{act as fact, edit_field};
-use crundi_core::{api::{Api, ApiError}, flow::{edit::{self as rules, Edit, Pick}, live}};
-use crundi_theme::{IconName, T};
+use crate::util::{enc, s};
+use crundi_core::{api::{Api, ApiError}, flow::{edit::{self as rules, Edit, Pick}, live, team, tree}};
+use crundi_shell::caps;
+use crundi_theme::{Ico, IconName, T};
 use crundi_widgets as w;
 use gpui::{prelude::FluentBuilder as _, *};
 use serde_json::{json, Value};
-use std::{collections::{HashMap, HashSet}, rc::Rc};
-use {bar::*, dry::*, issues::*, left::*, save::*, side_edge::*, side_factory::*, side_node::*, side_person::*, store::*};
+use std::{collections::{BTreeSet, HashSet}, rc::Rc, sync::Arc, time::Duration};
+use {bar::*, dry::*, fields::*, issues::*, left::*, save::*, side::*, side_edge::*, side_factory::*, side_node::*, side_person::*, sizes as z, store::*};
 
 pub use save::Unsaved;
 pub(super) use save::{leave, left_words, on_signed_in, on_signed_out, save, unsaved, unsaved_all};
 pub(super) use store::{blank, open, publish, reset_quiet, EditStore};
+pub(super) use view::EditView;
+
+// ─── Small helpers ───
+
+pub(super) fn b(v: &Value, k: &str) -> bool { v.get(k).and_then(Value::as_bool).unwrap_or(false) }
+pub(super) fn arr<'a>(v: &'a Value, k: &str) -> &'a [Value] { v.get(k).and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]) }
+/// A whole number under `k`; 0 when there is none.
+pub(super) fn int(v: &Value, k: &str) -> i64 { v.get(k).and_then(|x| x.as_i64().or_else(|| x.as_f64().map(|f| f as i64))).unwrap_or(0) }
+pub(super) fn str_list(v: &Value) -> Vec<String> { v.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default() }
+/// Why an answer is a refusal.
+pub(super) fn said(r: &Value, fallback: &str) -> String { let e = s(r, "error"); if e.is_empty() { fallback.into() } else { e } }
+/// In a list or out of it; what else is in the list, of whatever kind, stays where it is.
+pub(super) fn toggle(l: &mut Value, x: &str, on: bool) {
+    if !l.is_array() { *l = json!([]); }
+    let Some(l) = l.as_array_mut() else { return };
+    let has = l.iter().any(|y| y.as_str() == Some(x));
+    if on && !has { l.push(json!(x)); } else if !on { l.retain(|y| y.as_str() != Some(x)); }
+}
+
+/// A GET; `done` gets the answer, or { ok: false, error } when it failed, and what it changed is shown after.
+pub(super) fn get(cx: &mut App, path: String, done: impl FnOnce(Value, &mut App) + 'static) {
+    crundi_shell::call(cx, move |api| api.get(&path), move |r, cx| { done(r.unwrap_or_else(|e| json!({ "ok": false, "error": e })), cx); crate::factories::publish(cx); });
+}
+/// A POST; the same.
+pub(super) fn post(cx: &mut App, path: &'static str, body: Value, done: impl FnOnce(Value, &mut App) + 'static) {
+    crundi_shell::call(cx, move |api| api.post(path, &body), move |r, cx| { done(r.unwrap_or_else(|e| json!({ "ok": false, "error": e })), cx); crate::factories::publish(cx); });
+}
+/// After `ms`, on the UI thread.
+pub(super) fn after(cx: &mut App, ms: u64, f: impl FnOnce(&mut App) + 'static) {
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        cx.background_executor().timer(Duration::from_millis(ms)).await;
+        let _ = cx.update(|cx| { f(cx); crate::factories::publish(cx); });
+    }).detach();
+}
+/// With the window, once whoever is in its update is out of it.
+pub(super) fn with_window(cx: &mut App, f: impl FnOnce(&mut Window, &mut App) + 'static) { cx.defer(move |cx| { crate::util::in_window(cx, f); crate::factories::publish(cx); }); }
+
+/// A question; `yes` when it is answered so.
+pub(super) fn confirm(title: String, message: &str, ok: &'static str, danger: bool, cx: &mut App, yes: impl FnOnce(&mut App) + 'static) {
+    let a = w::Ask { title: title.into(), message: message.to_string().into(), ok: ok.into(), danger, prompt: None, placeholder: "".into() };
+    let yes = std::cell::RefCell::new(Some(yes));
+    with_window(cx, move |window, cx| w::ask_confirm(window, cx, a, move |ok, _, cx| { if ok && let Some(f) = yes.borrow_mut().take() { f(cx); } crate::factories::publish(cx); }));
+}
+
+/// What a press does, for a control's callback.
+pub(super) fn a(what: &'static str, x: impl Into<String>) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static { let x = x.into(); move |_, _, cx| fact(what, &x, "", cx) }
+/// A field's key and its value.
+pub(super) fn set(k: &str, v: &str, cx: &mut App) { edit_field("ed", k, v, cx); }
+
+/// What this server can do. None: not known, which is not "no".
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+pub struct Can { pub branches: Option<bool>, pub onward: Option<bool>, pub compact: Option<bool>, pub dry: Option<bool> }
+impl Can {
+    pub fn now(cx: &App) -> Can { let h = |k: &str| caps::has(cx, k); Can { branches: h("factory-branches"), onward: h("factory-finish-onward"), compact: h("factory-autocompact"), dry: h("factory-dry-run") } }
+    /// Managers and their branches: only a server known to be without them takes them away.
+    pub fn branch(&self) -> bool { self.branches != Some(false) }
+}
+pub(super) const UNSUPPORTED: &str = "Not supported by this server";
+
+// ─── The hooks ───
 
 pub(super) fn on_act(a: &str, x: &str, y: &str, cx: &mut App) -> bool {
     match a {
-        "cv-zoom-in" | "cv-zoom-out" | "cv-fit" if x != "v" => control(cx, a.trim_start_matches("cv-")),
+        "cv-zoom-in" | "cv-zoom-out" | "cv-fit" if x != "v" => { on_canvas(cx, |c, cx| match a { "cv-zoom-in" => c.zoom_by(z::ZOOM_BY, cx), "cv-zoom-out" => c.zoom_by(1.0 / z::ZOOM_BY, cx), _ => c.fit(true, cx) }); }
         _ if a.starts_with("e-") => e_act(a, x, y, cx),
         _ => return false,
     }
@@ -76,16 +138,22 @@ pub(super) fn on_edit(form: &str, k: &str, v: &str, cx: &mut App) -> bool {
 pub(super) fn test_ui(name: &str, args: &[String], window: &mut Window, cx: &mut App) -> Option<Value> {
     let a = |i: usize| args.get(i).cloned().unwrap_or_default();
     let ok = match name {
-        "node-click" if a(0) != "v" => { node_down(cx, &a(1)); node_up(&a(1), false, cx); true }
-        "node-move" => { node_down(cx, &a(0)); let z = zoom(cx); node_drag(cx, &a(0), a(1).parse::<f32>().unwrap_or(0.0) * z, a(2).parse::<f32>().unwrap_or(0.0) * z); node_up(&a(0), true, cx); true }
+        "node-click" if a(0) != "v" => { select(Some(Sel::Node(a(1))), cx); true }
+        "node-move" => {
+            let at = with(cx, |e| tree::node(&e.f, &a(0)).map(tree::position));
+            let by = |i: usize| a(i).parse::<f64>().unwrap_or(0.0);
+            at.is_some_and(|(x, y)| edit(Edit::Move { id: a(0), x: rules::snap(x + by(1)), y: rules::snap(y + by(2)) }, cx))
+        }
         "connect" => connect_ids(&a(0), &a(1), &a(2), cx),
-        "edge-click" => { edge_click(cx, &a(0)); true }
+        "edge-click" => { select(Some(Sel::Edge(a(0))), cx); true }
         "key" => { key(&a(0), cx); true }
-        "pane" if a(0) != "v" => { pane_click(cx); true }
-        // The '/' skills menu: type into a skill field (question, prompt,
-        // description, persona), then pick one of what it offers (by name, or the one the keys are on).
-        "slash" => parts::slash_type(&format!("ed|{}", a(0)), &a(1), window, cx),
-        "slash-pick" => { let k = parts::pwith(cx, |p| p.slash.as_ref().map(|m| m.key.clone())).unwrap_or_default(); let nm = a(0); parts::slash_pick(&k, (!nm.is_empty()).then_some(nm.as_str()), window, cx) }
+        "pane" if a(0) != "v" => { select(None, cx); true }
+        // The "/" menu: type into a box that has it (question, prompt, description, persona), then pick one of what it
+        // offers (by name, or the one the keys are on).
+        "slash" => slash_type(&a(0), &a(1), window, cx),
+        "slash-pick" => { let k = of(cx, |p| p.slash.as_ref().map(|m| m.key.clone())).unwrap_or_default(); let nm = a(0); slash_pick(&k, (!nm.is_empty()).then_some(nm.as_str()), window, cx) }
+        // Where a step or its port is in the window, for the pointer.
+        "node-at" => { let p = flow_view(cx).and_then(|c| c.read(cx).place_of(&a(0), &a(1), cx)); return Some(json!({ "ok": p.is_some(), "x": p.map(|p| f32::from(p.x)), "y": p.map(|p| f32::from(p.y)) })); }
         _ => return None,
     };
     Some(json!({ "ok": ok }))
@@ -94,182 +162,103 @@ pub(super) fn test_ui(name: &str, args: &[String], window: &mut Window, cx: &mut
 /// The editor's part of the area's state.
 pub(super) fn state(out: &mut Value, cx: &mut App) { out["editor"] = props(cx); }
 
-pub fn zoom(cx: &mut App) -> f32 { with(cx, |e| e.z) }
+// ─── What the canvas does for the bar, the left column and the keys ───
 
-pub fn size(cx: &mut App, w: f32, h: f32) {
-    let first = with(cx, |e| { let f = !e.fitted; e.cw = w; e.ch = h; f && e.state == "ok" });
-    if first { render_model(cx); }
-}
+/// A change by the canvas's rules, with its words and its choice. False: it was not done (and said why).
+pub(super) fn edit(what: Edit, cx: &mut App) -> bool { let ok = on_canvas(cx, |c, cx| c.edit(what, cx)).unwrap_or(false); changed(cx); ok }
 
-pub fn pan(cx: &mut App, dx: f32, dy: f32) { with(cx, |e| { e.px += dx; e.py += dy; }); push_ed(cx); }
+/// A valid connection is added; one that closes a loop gets a limit.
+pub fn connect_ids(src: &str, h: &str, tgt: &str, cx: &mut App) -> bool { edit(Edit::Connect { source: src.into(), handle: h.into(), target: tgt.into() }, cx) }
 
-pub fn zoom_at(cx: &mut App, d: f32, mx: f32, my: f32) {
-    with(cx, |e| { let z2 = (e.z * (d * 0.0025).exp()).clamp(0.15, 2.0); e.px = mx - (mx - e.px) * z2 / e.z; e.py = my - (my - e.py) * z2 / e.z; e.z = z2; });
-    push_ed(cx);
-}
-
-pub fn control(cx: &mut App, k: &str) {
-    with(cx, |e| {
-        let (cx, cy) = (e.cw / 2.0, e.ch / 2.0);
-        if k == "fit" {
-            if let Some(bx) = model::union(&e.rects.values().copied().collect::<Vec<_>>()) { let (z, px, py) = model::fit(bx, e.cw, e.ch, 0.15, 0.15, 1.0); e.z = z; e.px = px; e.py = py; }
-        } else {
-            let z2 = if k == "zoom-in" { (e.z * 1.2).min(2.0) } else { (e.z / 1.2).max(0.15) };
-            e.px = cx - (cx - e.px) * z2 / e.z; e.py = cy - (cy - e.py) * z2 / e.z; e.z = z2;
-        }
-    });
-    push_ed(cx);
-}
-
-pub fn mini(cx: &mut App, fx: f32, fy: f32) { with(cx, |e| { e.px = e.cw / 2.0 - fx * e.z; e.py = e.ch / 2.0 - fy * e.z; }); push_ed(cx); }
-
-pub(super) fn select(cx: &mut App, kind: &str, id: &str) {
-    with(cx, |e| { e.sel = Some((kind.to_string(), id.to_string())); e.tab = "edit".into(); });
-    render_model(cx);
-}
-
-pub fn node_down(cx: &mut App, id: &str) {
-    let pos = with(cx, |e| arr(&e.f, "nodes").iter().find(|x| s(x, "id") == id).map(|x| (n(&x["position"], "x"), n(&x["position"], "y"))));
-    let Some((x, y)) = pos else { return };
-    with(cx, |e| { e.drag = Some((id.to_string(), x, y, e.f.clone(), false)); });
-    select(cx, "node", id);
-}
-
-pub fn node_drag(cx: &mut App, id: &str, dx: f32, dy: f32) {
-    let ok = with(cx, |e| {
-        let z = e.z as f64;
-        let Some((did, x0, y0, _, _)) = e.drag.clone() else { return false };
-        if did != id { return false; }
-        let (nx, ny) = (((x0 + dx as f64 / z) / 16.0).round() * 16.0, ((y0 + dy as f64 / z) / 16.0).round() * 16.0);
-        if let Some(nodes) = e.f["nodes"].as_array_mut() { if let Some(nd) = nodes.iter_mut().find(|x| s(x, "id") == id) { rules::put_at(nd, nx, ny); } }
-        if let Some(d) = e.drag.as_mut() { d.4 = true; }
-        true
-    });
-    if ok { render_model(cx); }
-}
-
-pub fn node_up(_id: &str, moved: bool, cx: &mut App) {
-    let changed = with(cx, |e| {
-        let Some((_, _, _, snap, did)) = e.drag.take() else { return false };
-        if !(moved && did) || snap == e.f { return false; }
-        e.past.push(snap); if e.past.len() > 100 { e.past.remove(0); } e.future.clear(); e.touched(); e.last_key.clear();
-        true
-    });
-    if changed { schedule_save(cx); render_model(cx); }
-}
-
-pub(super) fn flow_of(cx: &mut App, x: f32, y: f32) -> (f32, f32) { with(cx, |e| ((x - e.px) / e.z, (y - e.py) / e.z)) }
-
-pub fn handle_drag(cx: &mut App, node: &str, h: &str, x: f32, y: f32) {
-    let (tx, ty) = flow_of(cx, x, y);
-    let path = with(cx, |e| {
-        let r = e.rects.get(node)?;
-        let (sx, sy) = model::out_point(r, e.outs.get(node).map(|v| v.as_slice()).unwrap_or(&[]), h);
-        Some(model::bezier(sx, sy, tx, ty, h == "note").0)
-    });
-    if let Some(p) = path { with(cx, |e| e.conn = Some(p)); push_ed(cx); }
-}
-
-pub fn handle_up(node: &str, h: &str, x: f32, y: f32, cx: &mut App) {
-    let (fx, fy) = flow_of(cx, x, y);
-    let target = with(cx, |e| {
-        e.conn = None;
-        let pad = 30.0 / e.z;
-        e.rects.iter().filter(|(id, _)| id.as_str() != node).find(|(_, r)| fx >= r.x - pad && fx <= r.x + r.w + pad && fy >= r.y - pad && fy <= r.y + r.h + pad).map(|(id, _)| id.clone())
-    });
-    push_ed(cx);
-    if let Some(t) = target { connect_ids(node, h, &t, cx); }
-}
-
-/// onConnect(): a valid connection is added; one that closes a loop gets a limit.
-pub fn connect_ids(src: &str, h: &str, tgt: &str, cx: &mut App) -> bool {
-    change(Edit::Connect { source: src.into(), handle: h.into(), target: tgt.into() }, cx).is_some()
-}
-
-/// A change by the canvas's rules (core's `flow::edit`): one step to undo, and its words. None: it was not done (and
-/// said why); else what it made.
-pub(super) fn change(what: Edit, cx: &mut App) -> Option<Option<Pick>> {
-    // (Whether this server runs a Finish on into its parent's branch is not known here: as one that does not.)
-    match with(cx, |e| (e.open && e.state == "ok" && e.run.is_none()).then(|| rules::apply(&e.f, &what, false)))? {
-        Err(why) => { if !why.is_empty() { flash(&why, cx); } None }
-        Ok(done) => {
-            mutate("", cx, move |f| *f = done.factory);
-            if let Some(t) = done.say { flash(t, cx); }
-            Some(done.select)
-        }
-    }
-}
-
-pub fn edge_click(cx: &mut App, id: &str) { select(cx, "edge", id); }
-
-pub fn pane_click(cx: &mut App) {
-    // The phone's sheet closes too.
-    if with(cx, |e| { let was = e.sel.is_some() || (e.phone && !e.tab.is_empty()); e.sel = None; if e.phone { e.tab.clear(); } was }) { render_model(cx); }
+/// A step of a kind at a place of the window (dropped there), or in the middle of the view.
+pub(super) fn add(kind: &str, at: Option<Point<Pixels>>, cx: &mut App) {
+    if !on_canvas(cx, |c, cx| c.add(kind, at, cx)).unwrap_or(false) { return; }
+    changed(cx);
+    added(kind, cx);
 }
 
 pub fn key(k: &str, cx: &mut App) {
-    if k != "delete" || with(cx, |e| e.run.is_some()) { return; }
-    let sel = with(cx, |e| e.sel.clone());
-    let Some((kind, id)) = sel else { return };
-    if change(if kind == "node" { Edit::DeleteNode(id) } else { Edit::DeleteEdge(id) }, cx).is_some() { with(cx, |e| e.sel = None); render_model(cx); }
+    match k {
+        "delete" => if let Some(p) = flow_view(cx).and_then(|c| c.read(cx).selected(cx)) { on_canvas(cx, |c, cx| c.delete(p, cx)); changed(cx); },
+        "escape" => { esc(cx); }
+        _ => {}
+    }
 }
 
-/// addAt(): a new step at a point of the canvas (the middle of the view when none).
-pub(super) fn add_at(kind: &str, at: Option<(f32, f32)>, cx: &mut App) {
-    let (fx, fy) = match at { Some((x, y)) => flow_of(cx, x, y), None => { let (cw, ch) = with(cx, |e| (e.cw, e.ch)); flow_of(cx, cw / 2.0, ch / 2.0) } };
-    let Some(Some(Pick::Node(id))) = change(Edit::Add { kind: kind.into(), x: fx.into(), y: fy.into() }, cx) else { return };
-    with(cx, |e| {
-        e.sel = Some(("node".into(), id.clone()));
-        if kind == "employee:" { e.roster_add_to = Some(id.clone()); e.roster_sel = None; e.tab = "team".into(); } else { e.tab = if e.phone { String::new() } else { "edit".into() }; }
-    });
-    render_model(cx);
+/// Esc closes one thing: what stands in the side, then the choice. False: neither was there.
+pub(super) fn esc(cx: &mut App) -> bool {
+    let (side, sel) = with(cx, |e| (e.side, e.sel.is_some()));
+    if side != InSide::None { with(cx, |e| { e.side = InSide::None; e.add_to = None; }); } else if sel { select(None, cx); } else { return false; }
+    true
 }
 
-pub(super) fn tidy(cx: &mut App) {
-    change(Edit::Tidy, cx);
-    control(cx, "fit");
-}
-
-pub fn e_act(a: &str, x: &str, y: &str, cx: &mut App) {
+fn e_act(a: &str, x: &str, y: &str, cx: &mut App) {
     match a {
         "e-back" => leave(cx, crate::factories::close_sub),
+        // Its runs are a page of the tab.
+        "e-runs" => leave(cx, |cx| { crate::factories::close_sub(cx); crate::factories::list::set_view("runs", cx); }),
         // Retry sends it whatever changed; Ctrl+S ("key") only what did.
         "e-save" => { if x != "key" { with(cx, |e| if e.state == "ok" { e.dirty = true; }); } save_now(cx, |_, _| {}); }
         "e-reload" => reload(cx),
         "e-undo" => undo(cx),
         "e-redo" => redo(cx),
-        "e-tidy" => if with(cx, |e| e.run.is_none()) { tidy(cx) },
+        "e-tidy" => { on_canvas(cx, |c, cx| c.tidy(cx)); changed(cx); }
+        "e-fold-all" => { on_canvas(cx, |c, cx| c.fold_all(x == "close", cx)); }
+        "e-start" => start(cx),
+        "e-export" => export(cx),
+        "e-copy" => duplicate(cx),
+        "e-delete-factory" => delete_factory(cx),
+        "e-refused-x" => with(cx, |e| e.refused.clear()),
         "e-dry-start" => dry_start(cx),
-        "e-dry-end" => { with(cx, |e| { e.run = None; e.dry_log.clear(); e.dry_err.clear(); e.dry_answers.clear(); e.dry_notes.clear(); }); render_model(cx); }
+        "e-dry-end" => dry_end(cx),
         "e-dry-handoff" => dry_send(x, y, cx),
         "e-dry-answer" => dry_answer(x, y, cx),
+        "e-dry-branch" => dry_branch(x, y, cx),
         "e-dry-reply" => dry_reply(x, y, cx),
         "e-dry-wait" => dry_wait(x, y, cx),
-        "e-dry-same" => { with(cx, |e| e.dry_same = !e.dry_same); render_model(cx); }
-        "e-settings" => { with(cx, |e| { e.sel = None; e.tab = "edit".into(); }); render_model(cx); }
-        "e-tab" => { with(cx, |e| e.tab = x.to_string()); render_model(cx); }
-        "e-add" => add_at(x, None, cx),
+        "e-dry-same" => with(cx, |e| if let Some(d) = &mut e.dry { d.same = !d.same; }),
+        "e-settings" => view(InSide::Settings, false, cx),
+        "e-close" => select(None, cx),
+        // "issues" and "dry" stand in for what is chosen; "edit" is that again.
+        "e-tab" => match x { "team" => with(cx, |e| e.side = InSide::Team), "issues" => view(InSide::Issues, y == "toggle", cx), "dry" => view(InSide::Dry, false, cx), _ => with(cx, |e| { e.side = InSide::None; e.add_to = None; }) },
+        "e-add" => add(x, None, cx),
+        // At a place of the canvas, from its corner.
         "e-add-at" => {
-            let p: Vec<f32> = y.split(',').map(|v| v.trim().parse::<f32>().unwrap_or(-1.0)).collect();
-            let (px, py) = (p.first().copied().unwrap_or(-1.0), p.get(1).copied().unwrap_or(-1.0));
-            let (cw, ch) = with(cx, |e| (e.cw, e.ch));
-            if px >= 0.0 && py >= 0.0 && px <= cw && py <= ch { add_at(x, Some((px, py)), cx); }
+            let mut p = y.split(',').map(|v| v.trim().parse::<f64>().unwrap_or(-1.0));
+            let (px_, py_) = (p.next().unwrap_or(-1.0), p.next().unwrap_or(-1.0));
+            let Some(c) = flow_view(cx).map(|c| c.read(cx).state(cx)) else { return };
+            let of = |k: &str| c[k].as_f64().unwrap_or(0.0);
+            if px_ >= 0.0 && py_ >= 0.0 && px_ <= of("w") && py_ <= of("h") { add(x, Some(point(px((of("left") + px_) as f32), px((of("top") + py_) as f32))), cx); }
         }
         "e-delete" => key("delete", cx),
         "e-person" => {
-            let id = if x.is_empty() { with(cx, |e| e.sel.clone().and_then(|(k, id)| if k == "node" { arr(&e.f, "nodes").iter().find(|n2| s(n2, "id") == id).map(|n2| s(n2, "employeeId")) } else { None })).unwrap_or_default() } else { x.to_string() };
-            with(cx, |e| { e.roster_sel = Some(id); e.tab = "team".into(); });
-            render_model(cx);
+            let id = if x.is_empty() { with(cx, |e| e.node().and_then(|n| tree::node(&e.f, n)).map(|n| tree::roster_of_node(Some(n)))).unwrap_or_default() } else { x.to_string() };
+            if with(cx, |e| tree::person(&e.f, &id).is_some()) { person_sel(&id, cx); }
         }
-        "e-team" => { with(cx, |e| { e.roster_sel = None; e.roster_add_to = None; }); render_model(cx); }
+        "e-team" => with(cx, |e| { e.side = InSide::Team; e.add_to = None; }),
         "e-add-person" => add_person(x, cx),
-        "e-remove-person" => remove_person(cx),
+        "e-seat" => seat(x, cx),
+        "e-remove-person" => remove_person(x, cx),
+        "e-role" => role(x == "manager", cx),
+        "e-make-manager" => make_manager(x, cx),
+        "e-reports" => reports(cx),
+        "e-branch-add" => branch_add(cx),
+        "e-branch-remove" => { let (at, id) = (with(cx, |e| e.node().map(String::from)).unwrap_or_default(), x.to_string()); mutate("", cx, move |f| team::remove_branch(f, &at, &id)); }
+        "e-branch-rename" => { with(cx, |e| e.renaming = x.to_string()); of(cx, |p| p.want(&format!("branch-name:{x}"))); }
+        "e-branch-pick" => if !x.is_empty() { select(Some(Sel::Edge(x.into())), cx) },
+        "e-finish-to" => finish(x, cx),
+        "e-note" => if let Some(n) = with(cx, |e| e.node().map(String::from)) { connect_ids(&n, "note", x, cx); },
         "e-issue" => pick_issue(cx, x),
-        "e-cr-open" => with(cx, |e| e.cr_open = !e.cr_open),
-        "e-more" => with(cx, |e| e.more_open = !e.more_open),
+        "e-copy-json" => copy_json(cx),
+        "e-cr-open" => flip_sect("cr", cx),
+        "e-more" => flip_sect("more", cx),
+        "e-sect" => flip_sect(x, cx),
+        "e-shut" => with(cx, |e| { let mut l = (*e.shut).clone(); if !l.remove(x) { l.insert(x.into()); } e.shut.put(l); }),
         _ => {}
     }
 }
+
+fn flip_sect(k: &str, cx: &mut App) { with(cx, |e| { let mut l = (*e.sects).clone(); if !l.remove(k) { l.insert(k.into()); } e.sects.put(l); }); }
 
 /// The number typed, whole ("7.5": 8, "80%": 80); None: empty, or no number.
 pub(in crate::factories) fn typed(v: &str) -> Option<i64> { v.trim().trim_end_matches('%').trim_end().parse::<f64>().ok().filter(|x| x.is_finite()).map(|x| x.round() as i64) }
@@ -279,7 +268,7 @@ pub(super) fn number(k: &str, v: &str) -> Option<i64> {
     let (lo, hi, none) = match k {
         "minutes" => (1, 10080, 1), "every" => (15, 3600, 60), "timeout" => (1, 10080, 60), "rounds" => (0, 100, 0),
         "max-handoffs" => (1, 10000, 1), "max-minutes" => (1, 10080, 1), "l5h" | "lweek" => (50, 100, 100), "lpar" => (0, 20, 0), "lone" => (0, 100, 0),
-        "tick" => (0, 1440, 0),
+        "tick" => (0, 1440, 0), "pc-away" => (0, 1440, 0), "pace-ceiling" => (50, 100, 100), "pace-behind" => (0, 50, 0),
         _ => return None,
     };
     let x = typed(v).map_or(none, |x| x.clamp(lo, hi));
@@ -307,283 +296,69 @@ pub(super) fn tidied(k: &str) -> Option<impl Fn(&str) -> String + 'static> {
 
 pub(super) fn set_in(f: &mut Value, path: &[&str], v: Value) { let mut cur = f; for p in &path[..path.len() - 1] { if !cur[*p].is_object() { cur[*p] = json!({}); } cur = &mut cur[*p]; } cur[path[path.len() - 1]] = v; }
 
-/// A field of the pane changed (Inspector.jsx's set()).
-pub fn e_edit(k: &str, v: &str, cx: &mut App) {
+/// A field of the side changed.
+fn e_edit(k: &str, v: &str, cx: &mut App) {
     // The Dry run's notes (not the factory).
-    if let Some(nk) = k.strip_prefix("dry-note:") { with(cx, |e| { e.dry_notes.insert(nk.to_string(), json!(v)); }); return; }
-    let (sel, roster_sel, tab) = with(cx, |e| (e.sel.clone(), e.roster_sel.clone(), e.tab.clone()));
-    let v2 = v.to_string();
-    if tab == "team" {
-        let Some(pid) = roster_sel else { return };
-        let key = format!("{k}:{pid}");
-        let pid2 = pid.clone();
-        let k2 = k.to_string();
-        mutate(if ["p-name", "persona", "pinned", "allow", "deny"].contains(&k) { key.as_str() } else { "" }, cx, move |f| {
-            set_person(f, &pid2, &k2, &v2);
-        });
+    if let Some(nk) = k.strip_prefix("dry-note:") { with(cx, |e| if let Some(d) = &mut e.dry { d.notes.insert(nk.to_string(), v.to_string()); }); return; }
+    let (person, node, edge) = with(cx, |e| (e.person(), e.node().map(String::from), match &e.sel { Some(Sel::Edge(i)) => Some(i.clone()), _ => None }));
+    let (k2, v2) = (k.to_string(), v.to_string());
+    if let Some(id) = person && person_key(k) { mutate(&if person_typed(k) { format!("{k}:{id}") } else { String::new() }, cx, move |f| set_person(f, &id, &k2, &v2)); return; }
+    if let Some(id) = node {
+        if k == "who" && v.parse::<usize>().ok() == Some(with(cx, |e| employees(&e.f).len()) + 1) || k == "who-id" && v == NEW { with(cx, |e| { e.add_to = Some(id); e.side = InSide::Team; }); return; }
+        mutate(&if node_typed(k) { format!("{k}:{id}") } else { String::new() }, cx, move |f| set_node(f, &id, &k2, &v2));
         return;
     }
-    match sel {
-        Some((kind, id)) if kind == "node" => {
-            let id2 = id.clone();
-            if k == "who" {
-                let i: usize = v.parse().unwrap_or(0);
-                let emps: Vec<String> = with(cx, |e| arr(&e.f, "roster").iter().filter(|r| s(r, "id") != "manager").map(|r| s(r, "id")).collect());
-                if i == emps.len() + 1 { with(cx, |e| { e.roster_add_to = Some(id.clone()); e.roster_sel = None; e.tab = "team".into(); }); render_model(cx); return; }
-                let eid = if i == 0 { String::new() } else { emps.get(i - 1).cloned().unwrap_or_default() };
-                mutate("", cx, move |f| { if let Some(nd) = node_mut(f, &id2) { nd["employeeId"] = json!(eid); } });
-                return;
-            }
-            let text = ["label", "question", "prompt", "minutes", "wat", "command", "every", "what", "timeout"].contains(&k) || k.ends_with("-label") || k.contains("-label:");
-            let key = format!("{k}:{id}");
-            let k2 = k.to_string();
-            mutate(if text { key.as_str() } else { "" }, cx, move |f| {
-                set_node(f, &id2, &k2, &v2);
-            });
-        }
-        Some((_, id)) => {
-            let id2 = id.clone();
-            let key = format!("{k}:{id}");
-            let k2 = k.to_string();
-            mutate(if k == "require-note" { "" } else { key.as_str() }, cx, move |f| {
-                set_edge(f, &id2, &k2, &v2);
-            });
-        }
-        None => edit_settings(k, v, cx),
-    }
+    if let Some(id) = edge { mutate(&if k == "require-note" { String::new() } else { format!("{k}:{id}") }, cx, move |f| set_edge(f, &id, &k2, &v2)); return; }
+    mutate(if setting_typed(k) { k } else { "" }, cx, move |f| set_setting(f, &k2, &v2));
 }
 
-pub(super) fn node_mut<'a>(f: &'a mut Value, id: &str) -> Option<&'a mut Value> { f["nodes"].as_array_mut().and_then(|a| a.iter_mut().find(|x| s(x, "id") == id)) }
+pub(super) fn node_mut<'a>(f: &'a mut Value, id: &str) -> Option<&'a mut Value> { f.get_mut("nodes").and_then(Value::as_array_mut).and_then(|a| a.iter_mut().find(|x| tree::node_id(x) == id)) }
+/// Everyone but the Director.
+pub(super) fn employees(f: &Value) -> Vec<&Value> { tree::roster(f).into_iter().filter(|r| tree::node_id(r) != DIRECTOR).collect() }
+pub(super) const DIRECTOR: &str = "manager";
 
+/// What the driver reads of the editor.
 pub fn props(cx: &mut App) -> Value {
-    let fx_slash = parts::pwith(cx, |p| p.slash.as_ref().map(|m| json!({ "field": m.key.trim_start_matches("ed|"), "items": m.items.iter().map(|x| x.0.clone()).collect::<Vec<_>>(), "at": m.at })).unwrap_or(Value::Null));
+    let slash = of(cx, |p| p.slash.as_ref().map(|m| json!({ "field": m.key, "items": m.items.iter().map(|x| x.0.clone()).collect::<Vec<_>>(), "at": m.at }))).unwrap_or(Value::Null);
     let toast = w::toast_text(cx).to_string();
+    let (top, side, cv) = { let h = area::handles(cx); let x = h.edit.read(cx); (x.parts.top.read(cx).get(), x.parts.side.read(cx).get(), x.canvas.as_ref().map(|c| c.read(cx).state(cx)).unwrap_or(Value::Null)) };
     let mut out = with(cx, |e| {
-        let ed = &e.ed;
+        let ring = cv["selected"].as_str().unwrap_or("").to_string();
+        let says = super::canvas::scene::says(&e.f, &e.validation);
+        let at = |v: &Value, id: &str| issues_of(v, |i| of_node(i, id));
+        let nodes: Vec<Value> = if e.state != "ok" { vec![] } else { tree::nodes(&e.f).into_iter().map(|n| {
+            let id = tree::node_id(n);
+            let say = says.get(id);
+            let (x, y) = tree::position(n);
+            let l = at(&e.validation, id);
+            let errs = l.iter().filter(|i| i.error).count();
+            json!({ "id": id, "kind": tree::node_type(n), "title": say.map(|x| x.title.clone()).unwrap_or_default(), "body": say.map(|x| x.sub.clone()).unwrap_or_default(), "x": x, "y": y, "sel": ring == id, "badge": if errs > 0 { errs } else { l.len() },
+                "outs": tree::outputs_of(n).iter().map(|h| json!({ "id": h, "label": tree::handle_label(n, h) })).collect::<Vec<_>>() })
+        }).collect() };
+        let edges: Vec<Value> = if e.state != "ok" { vec![] } else { tree::edges(&e.f).into_iter().map(|x| {
+            let (note, rounds) = (tree::edge_kind(x) == "note", tree::max_rounds(x));
+            json!({ "id": tree::node_id(x), "kind": tree::edge_kind(x), "source": tree::source(x), "handle": tree::source_handle(x), "target": tree::target(x), "tone": if note { "note" } else if rounds > 0 { "loop" } else { "flow" }, "label": if note { tree::note_label(x).to_string() } else if rounds > 0 { format!("max {rounds}") } else { String::new() }, "sel": ring == tree::node_id(x) })
+        }).collect() };
         json!({
-            "state": ed.state, "error": ed.error, "name": ed.name, "save": ed.save, "saveLabel": ed.save_label, "draft": ed.draft,
-            "canUndo": ed.can_undo, "canRedo": ed.can_redo, "tab": ed.tab, "issuesLabel": ed.issues_label, "zoom": e.z, "conn": ed.conn,
-            "slash": fx_slash.clone(),
-            "id": e.id, "sel": e.sel.clone().map(|x| format!("{}:{}", x.0, x.1)).unwrap_or_default(),
-            "nodes": e.nodes.iter().map(|n2| json!({ "id": n2.id, "kind": n2.kind, "title": n2.title, "body": n2.body, "x": n2.x, "y": n2.y, "sel": n2.sel, "badge": n2.badge, "outs": n2.outs.iter().map(|o| json!({ "id": o.id, "label": o.label })).collect::<Vec<_>>() })).collect::<Vec<_>>(),
-            "edges": e.edges.iter().map(|x| json!({ "id": x.id, "tone": x.tone, "label": x.label, "sel": x.sel })).collect::<Vec<_>>(),
-            "people": e.people.iter().map(|p| p.label.clone()).collect::<Vec<_>>(),
-            "pane": e.insp.as_ref().map(|d| json!({ "mode": d.mode, "kindLabel": d.kind_label, "label": d.label, "name": d.name, "issues": d.issues.iter().map(|i| i.message.clone()).collect::<Vec<_>>(),
-                "people": d.people.iter().map(|p| p.name.clone()).collect::<Vec<_>>(), "dkind": d.dkind_i, "options": d.options.iter().map(|o| o.label.clone()).collect::<Vec<_>>(), "rounds": d.rounds,
-                "issuesTitle": d.issues_title, "persona": d.persona, "edgeDesc": d.edge_desc })).unwrap_or(Value::Null),
+            "state": e.state, "error": e.error, "name": tree::label(&json!({ "label": s(&e.f, "name") })), "save": e.save, "saveLabel": top.words(), "savedAt": e.saved_at, "draft": e.draft(),
+            "canUndo": top.can_undo, "canRedo": top.can_redo, "issuesLabel": if e.draft() { format!("Fix {}", top.bad) } else { "Issues".into() }, "bad": top.bad, "warn": top.warn, "runs": e.runs,
+            "tab": match e.side { InSide::Issues => "issues", InSide::Dry => "dry", InSide::Team => "team", _ if matches!(e.sel, Some(Sel::Person { .. })) => "team", _ => "edit" },
+            "zoom": cv["zoom"], "conn": cv["connecting"], "canvas": cv, "slash": slash, "refused": e.refused, "why": e.why,
+            "id": e.id, "sel": match &e.sel { Some(Sel::Node(i)) => format!("node:{i}"), Some(Sel::Edge(i)) => format!("edge:{i}"), Some(Sel::Person { id, .. }) => format!("person:{id}"), None => String::new() },
+            "nodes": nodes, "edges": edges, "people": employees(&e.f).iter().map(|p| team::name_of(Some(p))).collect::<Vec<_>>(),
+            "team": team::team_groups(&e.f).iter().map(|g| json!({ "name": g.name, "people": g.people.iter().map(|p| p.name.clone()).collect::<Vec<_>>() })).collect::<Vec<_>>(),
         })
     });
+    out["pane"] = side.props();
     // The editor's word (a loop's limit): the shared toast's, while it shows.
     out["toast"] = json!(toast);
     out["dry"] = dry_props(cx);
     out
 }
 
-pub(super) fn calls() -> Rc<parts::CanvasCalls> {
-    Rc::new(parts::CanvasCalls {
-        size: Box::new(|w, h, cx| size(cx, w, h)),
-        pan: Box::new(|dx, dy, cx| pan(cx, dx, dy)),
-        zoom: Box::new(|d, x, y, cx| zoom_at(cx, d, x, y)),
-        control: Box::new(|k, cx| control(cx, k)),
-        mini: Box::new(|x, y, cx| mini(cx, x, y)),
-        pane: Box::new(|cx| pane_click(cx)),
-        node_down: Box::new(|id, cx| node_down(cx, id)),
-        node_drag: Box::new(|id, dx, dy, cx| node_drag(cx, id, dx, dy)),
-        node_up: Box::new(|id, moved, cx| node_up(id, moved, cx)),
-        handle_drag: Box::new(|nd, h, x, y, cx| handle_drag(cx, nd, h, x, y)),
-        handle_up: Box::new(|nd, h, x, y, cx| handle_up(nd, h, x, y, cx)),
-        edge: Box::new(|id, cx| edge_click(cx, id)),
-        key: Box::new(|k, cx| key(k, cx)),
-    })
-}
-
-pub(super) fn a(what: &'static str, x: String) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static { move |_, _, cx| fact(what, &x, "", cx) }
-
-pub(super) fn a0(what: &'static str) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static { a(what, String::new()) }
-
-/// An edit of the pane: the field's key and value.
-pub(super) fn set(k: &str, v: &str, cx: &mut App) { edit_field("ed", k, v, cx); }
-
-pub(super) fn tick(id: impl Into<ElementId>, label: &str, on: bool, enabled: bool, k: String) -> impl IntoElement {
-    let c = w::check(id, label.to_string(), on, move |v, _, cx| set(&k, if *v { "1" } else { "0" }, cx));
-    gpui_component::Disableable::disabled(c, !enabled)
-}
-
-pub(super) fn pick(id: impl Into<ElementId>, items: Vec<String>, on: usize, k: &'static str) -> impl IntoElement {
-    w::dropdown_of(id, items.into_iter().map(SharedString::from).collect(), on, false, true, move |i, _, cx| set(k, &i.to_string(), cx))
-}
-
-/// A choice by its text, not its place: (value, label), the one on show.
-pub(super) fn pick_text(id: impl Into<ElementId>, items: Vec<(String, String)>, on: &str, k: &'static str) -> impl IntoElement {
-    let i = items.iter().position(|x| x.0 == on).unwrap_or(0);
-    let (values, labels): (Vec<String>, Vec<SharedString>) = items.into_iter().map(|(v, l)| (v, SharedString::from(l))).unzip();
-    w::dropdown_of(id, labels, i, false, true, move |i, _, cx| if let Some(v) = values.get(i) { set(k, v, cx) })
-}
-
-/// What a pane is drawn with: the fields, and what the pane shows.
-pub(super) struct Draw<'a> { p: &'a mut parts::P, s: &'a Side }
-
-impl Draw<'_> {
-    /// A note typed in the Dry run.
-    fn dry_note(&self, k: &str) -> String { self.s.dry.as_ref().and_then(|d| d.notes.get(k)).and_then(|v| v.as_str()).unwrap_or("").to_string() }
-}
-
-pub(super) fn line(k: &str, v: &str, ph: &str, mono: bool, fx: &mut Draw, window: &mut Window, cx: &mut Context<parts::P>) -> AnyElement {
-    let k2 = k.to_string();
-    if let Some(f) = tidied(k) { parts::tidy(fx.p, &format!("ed|{k}"), f); }
-    parts::line(fx.p, &format!("ed|{k}"), v, ph, mono, false, parts::Commit::Change, window, cx, move |t, cx| set(&k2, &t, cx))
-}
-
-pub(super) fn area(k: &str, v: &str, ph: &str, rows: usize, mono: bool, fx: &mut Draw, window: &mut Window, cx: &mut Context<parts::P>) -> AnyElement {
-    let k2 = k.to_string();
-    if let Some(f) = tidied(k) { parts::tidy(fx.p, &format!("ed|{k}"), f); }
-    parts::area(fx.p, &format!("ed|{k}"), v, ph, rows, mono, window, cx, move |t, cx| set(&k2, &t, cx))
-}
-
-/// A SkillText: "/" offers the machine's skills; the skills it names under it.
-pub(super) fn skill_text(k: &str, v: &str, ph: &str, rows: usize, mentions: &[Check], fx: &mut Draw, window: &mut Window, cx: &mut Context<parts::P>) -> Div {
-    let k2 = k.to_string();
-    let skills: Vec<(String, String)> = fx.s.known.to_vec();
-    div().flex().flex_col().gap(T::SP_4)
-        .child(parts::skill_area(fx.p, &format!("ed|{k}"), v, ph, rows, skills, window, cx, move |t, cx| set(&k2, &t, cx)))
-        .child(parts::mentions(mentions))
-}
-
-/// The pane's title row (.ff-pane-title): back, the words, delete.
-pub(super) fn pane_title(text: &str, back: bool, del: bool, del_tip: &'static str, on_del: &'static str) -> Div {
-    div().flex().items_center().gap(T::SP_8)
-        .when(back, |d| d.child(w::icon_button("e-team-back", IconName::ArrowLeft, "Back to the team").on_click(a0("e-team"))))
-        .child(div().flex_1().min_w_0().truncate().text_size(T::TEXT_13).font_weight(T::W_SEMIBOLD).child(text.to_string()))
-        .when(del, |d| d.child(w::icon_button("e-del", IconName::Trash, del_tip).on_click(a0(on_del))))
-}
-
-pub(super) fn checks(key: &'static str, items: &[Check]) -> Div {
-    let mut d = div().flex().flex_col().gap(T::SP_6);
-    for (i, c) in items.iter().enumerate() {
-        d = d.child(tick((key, i), &format!("{}{}", c.label, if c.sub.is_empty() { String::new() } else { format!(" · {}", c.sub) }), c.on, c.enabled, format!("{key}:{}", c.id)));
-    }
-    d
-}
-
-/// The editor: layout, placing its parts' views. One for each factory opened.
-pub struct EditView {
-    pub store: Entity<EditStore>,
-    frame: Entity<Part<Frame>>,
-    fields: Entity<parts::P>,
-    top: Entity<Leaf<Top>>,
-    palette: Entity<Leaf<Shared<Vec<Opt>>>>,
-    doc: Entity<Leaf<parts::Canvas>>,
-    sel: Entity<Leaf<Side>>,
-    foot: Entity<Leaf<Foot>>,
-    _sub: Subscription,
-}
-
-impl EditView {
-    pub fn new(store: &Entity<EditStore>, cx: &mut App) -> Entity<EditView> {
-        let (p, f) = (store.read(cx).parts.clone(), area::handles(cx).fields);
-        let store = store.clone();
-        let (top, palette, doc) = (Leaf::new("factory-ed-bar", &p.top, &f, top_view, cx), Leaf::new("factory-ed-palette", &p.palette, &f, palette_view, cx), Leaf::new("factory-ed-canvas", &p.doc, &f, doc_view, cx));
-        let (sel, foot) = (Leaf::new("factory-ed-pane", &p.sel, &f, side_view, cx), Leaf::new("factory-ed-foot", &p.foot, &f, foot_view, cx));
-        cx.new(|cx| EditView { store, _sub: cx.observe(&p.frame, |_, _, cx| cx.notify()), frame: p.frame, fields: f, top, palette, doc, sel, foot })
-    }
-}
-
-impl Render for EditView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let f = self.frame.read(cx).get();
-        if f.state == "loading" || f.state.is_empty() { return div().p(T::SP_24).child(note("note", "Loading…")).into_any_element(); }
-        if f.state == "error" {
-            return div().flex().flex_col().p(T::SP_24).gap(T::SP_10).child(note("note", f.error.clone()))
-                .child(div().child(btn("e-back-err", "Back", None, "", true, false).on_click(a0("e-back")))).into_any_element();
-        }
-        let canvas_box = div().relative().flex().flex_1().min_w_0()
-            .on_drop(|d: &PalDrag, window, cx| {
-                let (x, y) = { let o = parts::bounds_in(cx, "cv-e").map(|b| b.origin).unwrap_or_default(); let m = window.mouse_position(); (f32::from(m.x - o.x), f32::from(m.y - o.y)) };
-                fact("e-add-at", &d.kind, &format!("{x},{y}"), cx);
-            })
-            .child(Leaf::full(&self.doc));
-        let row = div().flex().flex_1().min_h_0();
-        let row = if f.phone {
-            // The pane as a sheet over the canvas, or the bar of tabs under it.
-            // (Uncached: it is as high as what it shows, up to a share of the canvas.)
-            row.child(canvas_box.when(f.sheet, |d| d.child(self.sel.clone())))
-        } else {
-            row.child(div().flex_none().h_full().w(T::FACTORIES_LEFT).child(Leaf::full(&self.palette))).child(canvas_box)
-                .child(div().flex_none().h_full().w(T::FACTORIES_RIGHT).child(Leaf::full(&self.sel)))
-        };
-        div().relative().flex().flex_col().size_full().min_h_0()
-            .child(parts::probe(self.fields.clone(), "fx-ed", |_, _| {}))
-            .on_key_down(|e, _, cx| {
-                let m = e.keystroke.modifiers;
-                if !(m.control || m.platform) { return; }
-                match e.keystroke.key.as_str() {
-                    "s" => { fact("e-save", "key", "", cx); cx.stop_propagation(); }
-                    "z" => { fact(if m.shift { "e-redo" } else { "e-undo" }, "", "", cx); cx.stop_propagation(); }
-                    "y" => { fact("e-redo", "", "", cx); cx.stop_propagation(); }
-                    _ => {}
-                }
-            })
-            .child(Leaf::row(&self.top, T::CONTROL + T::SP_10)).child(row)
-            .when(f.phone && !f.sheet, |d| d.child(Leaf::fit(&self.foot, cx)))
-            .into_any_element()
-    }
-}
-
-pub(super) fn doc_view(c: &parts::Canvas, p: &mut parts::P, window: &mut Window, cx: &mut Context<parts::P>) -> AnyElement {
-    let st = cx.entity();
-    parts::canvas_view(p, st, c, calls(), window, cx)
-}
-
-/// .ff-tabs: (Add on a phone,) Edit, Team, Issues (Fix n), Dry run: their
-/// keys, icons and words.
-pub(super) fn tab_list(phone: bool, issues: &str) -> Vec<(&'static str, IconName, String)> {
-    let mut ids: Vec<(&'static str, IconName, String)> = vec![];
-    if phone { ids.push(("add", IconName::Plus, "Add".into())); }
-    ids.push(("edit", IconName::SlidersHorizontal, "Edit".into()));
-    ids.push(("team", IconName::Users, "Team".into()));
-    ids.push(("issues", IconName::TriangleAlert, issues.to_string()));
-    ids.push(("dry", IconName::Route, "Dry run".into()));
-    ids
-}
-
-/// The tabs' strip; `on` the one picked, `words` on every one of them.
-pub(super) fn tab_strip(id: &'static str, ids: &[(&'static str, IconName, String)], on: Option<usize>, words: bool, bad: bool) -> impl IntoElement {
-    let segs = ids.iter().enumerate().map(|(i, t)| w::SegTab { icon: Some(t.1), label: if words || Some(i) == on { t.2.clone().into() } else { SharedString::default() }, ..Default::default() }).collect::<Vec<_>>();
-    let marked: Vec<bool> = ids.iter().map(|t| t.0 == "issues" && bad).collect();
-    let keys: Vec<&'static str> = ids.iter().map(|t| t.0).collect();
-    w::seg_tabs_marked(id, segs, on.unwrap_or(usize::MAX), &marked, move |i: usize, _: &mut Window, cx: &mut App| fact("e-tab", keys.get(i).copied().unwrap_or("edit"), "", cx))
-}
-
-pub(super) fn side_view(u: &Side, p: &mut parts::P, window: &mut Window, cx: &mut Context<parts::P>) -> AnyElement {
-    let phone = u.phone;
-    let ids = tab_list(phone, &u.issues_label);
-    let on = ids.iter().position(|t| t.0 == u.tab).or_else(|| ids.iter().position(|t| t.0 == "edit")).unwrap_or(0);
-    let tabs = div().flex().flex_none().items_center().gap(T::SP_6).p(T::SP_6).border_b_1().border_color(T::border())
-        .child(div().flex_1().min_w_0().child(tab_strip("e-tab", &ids, Some(on), !phone, u.issues_bad)))
-        .when(phone, |d| d.child(w::icon_button("e-sheet-x", IconName::X, "Close").on_click(|_, _, cx| fact("e-tab", "", "", cx))));
-    let pane = div().id("e-pane").flex().flex_col().flex_1().min_h_0().overflow_y_scroll().p(T::SP_12).gap(T::SP_10);
-    let fx = &mut Draw { p, s: u };
-    let pane = if u.tab == "add" { pane.children(palette(&u.people)) } else { match u.insp.as_deref() {
-        Some(d) => match d.mode.as_str() {
-            "node" => node_insp(d, pane, fx, window, cx),
-            "edge" => edge_insp(d, pane, fx, window, cx),
-            "team" => team_insp(d, pane),
-            "person" => person_insp(d, pane, fx, window, cx),
-            "issues" => issues_insp(d, pane),
-            "dry" => dry_insp(d, pane, fx, window, cx),
-            _ => settings_insp(d, pane, fx, window, cx),
-        },
-        None => pane,
-    } };
-    let right = div().flex().flex_col().bg(T::bg_secondary()).child(tabs).child(pane);
-    if !phone { return right.size_full().border_l_1().border_color(T::border()).into_any_element(); }
-    right.absolute().left_0().right_0().bottom_0().max_h(relative(T::FACTORIES_CANVAS_SHARE)).border_t_1().border_color(T::border()).rounded_t(T::R_CARD).shadow_lg()
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).on_scroll(|_, _, cx| cx.stop_propagation()).into_any_element()
-}
-
 #[cfg(test)]
-mod tests {
-    use super::{arr, json, model, node_mut, s, save_body, set_edge, set_node, set_person, set_setting, Value};
+mod keeps {
+    use super::{arr, json, node_mut, s, save_body, set_edge, set_node, set_person, set_setting, team, Value};
 
     /// A factory with what this client does not know in every place it edits.
     fn newer() -> String {
@@ -637,7 +412,7 @@ mod tests {
         let f: Value = serde_json::from_str(&t).unwrap();
         for p in arr(&f, "roster") {
             let (id, m, e) = (s(p, "id"), s(p, "model"), s(p, "effort"));
-            assert!(model::model_options(&m).iter().any(|x| x.0 == m) && model::effort_options(&e).iter().any(|x| x.0 == e));
+            assert!(team::model_options(&m).iter().any(|x| x.0 == m) && team::effort_options(&e).iter().any(|x| x.0 == e));
             assert_eq!(saved(&t, |f| { set_person(f, &id, "model", &m); set_person(f, &id, "effort", &e) }), t);
         }
         assert_eq!(saved(&t, |f| set_setting(f, "gk", "fable")), t);
@@ -659,19 +434,25 @@ mod tests {
     }
 }
 
-/// A factory open with no server (redraw_tests.rs).
+/// A factory open with no server.
 #[cfg(test)]
 pub(crate) mod test {
-    use super::{area, render_model, show_edit, with, Value, E};
+    use super::{area, load, of, show_edit, with, Value, E};
     use gpui::App;
-    pub fn factory(cx: &mut App) -> Value { with(cx, |e| e.f.clone()) }
+    use serde_json::json;
+    pub fn factory(cx: &mut App) -> Value { with(cx, |e| (*e.f).clone()) }
     /// The skills "/" offers.
     pub fn skills(names: &[&str], cx: &mut App) { with(cx, |e| e.known.put(names.iter().map(|x| (x.to_string(), String::new())).collect())); crate::factories::publish(cx); }
-    /// The names the "/" list on the pane was last told to show.
-    pub fn slash(cx: &mut App) -> Vec<String> { area::handles(cx).edit.read(cx).parts.sel.read(cx).get().slash.iter().flat_map(|m| m.items.iter().map(|x| x.0.clone())).collect() }
-    pub fn open(f: Value, cx: &mut App) {
-        show_edit(E { open: true, id: "f1".into(), f, z: 1.0, tab: "edit".into(), save: "saved".into(), state: "ok".into(), gn: 1, ..Default::default() }, cx);
-        render_model(cx);
+    /// The names the "/" list was last told to show.
+    pub fn slash(cx: &mut App) -> Vec<String> {
+        let told = area::handles(cx).edit.read(cx).parts.side.read(cx).get();
+        assert_eq!(told.slash, of(cx, |p| p.slash.clone()));
+        told.slash.iter().flat_map(|m| m.items.iter().map(|x| x.0.clone())).collect()
+    }
+    pub fn open(f: Value, cx: &mut App) { open_checked(f, json!({ "ok": true, "errors": [], "warnings": [] }), cx); }
+    pub fn open_checked(f: Value, v: Value, cx: &mut App) {
+        show_edit(E { id: "f1".into(), gn: 1, ..super::store::fresh() }, cx);
+        load(&json!({ "factory": f, "validation": v }), cx);
         crate::factories::publish(cx);
     }
 }

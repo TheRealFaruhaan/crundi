@@ -35,6 +35,7 @@ pub mod model;
 mod words;
 mod store;
 mod seen;
+#[allow(dead_code)] // The editor of before was the last to call some of it; job AD deletes the file.
 mod parts;
 mod list;
 mod cleanup;
@@ -42,7 +43,9 @@ mod start;
 mod triggers;
 mod dlg;
 mod editor;
+#[allow(dead_code)] // The editor of before was the last to call some of it; job AD deletes the file.
 mod valid;
+#[allow(dead_code)] // The editor of before was the last to call some of it; job AD deletes the file.
 mod engine;
 mod run;
 mod transcript;

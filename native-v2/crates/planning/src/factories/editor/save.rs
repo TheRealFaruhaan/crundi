@@ -5,7 +5,7 @@ use super::*;
 
 pub(super) fn schedule_save(cx: &mut App) {
     let gn = with(cx, |e| { e.save_gen += 1; e.save_gen });
-    parts::after(cx, 1200, move |cx| { if with(cx, |e| e.save_gen == gn) { save_now(cx, |_, _| {}); } });
+    after(cx, 1200, move |cx| { if with(cx, |e| e.save_gen == gn) { save_now(cx, |_, _| {}); } });
 }
 
 /// What a save sends: the factory as it stands, whatever is in it.
@@ -16,6 +16,7 @@ pub(super) fn save_body(id: &str, f: Value, version: i64) -> Value { json!({ "ac
 /// goes after it, on the version its answer gave, and `then` runs after that.
 pub(super) fn save_now(cx: &mut App, then: impl FnOnce(bool, &mut App) + 'static) {
     enum Now { Send, Wait, Is(bool) }
+    take(cx);
     let mut then: Option<Then> = Some(Box::new(then));
     let now = with(cx, |e| {
         e.save_gen += 1;
@@ -41,9 +42,8 @@ pub(super) fn send(gn: u64, cx: &mut App) {
     let Some((api, body, flight)) = at(cx, gn, |e| {
         e.saving = true; e.dirty = false; e.save = "saving".into(); e.flight += 1;
         let own = e.me.as_ref().map(|m| m.1.clone());
-        (if e.kept { own } else { api.or(own) }, save_body(&e.id, e.f.clone(), e.version), e.flight)
+        (if e.kept { own } else { api.or(own) }, save_body(&e.id, (*e.f).clone(), e.version), e.flight)
     }) else { return };
-    push_ed(cx);
     let work = move || api.map_or(Err(ApiError::SignedOut), |a| a.post("/api/factories", &body));
     crundi_shell::run(cx, work, move |r, cx| { answered(gn, flight, r, cx); crate::factories::publish(cx); });
 }
@@ -53,13 +53,14 @@ pub(super) fn send(gn: u64, cx: &mut App) {
 pub(super) fn answered(gn: u64, flight: u64, r: Result<Value, ApiError>, cx: &mut App) {
     let ended = matches!(r, Err(ApiError::SignedOut));
     let r = r.unwrap_or_else(|e| json!({ "ok": false, "error": e.to_string() }));
-    let Some((saved, more, waits)) = at(cx, gn, |e| {
+    let Some((saved, more, waits, checks)) = at(cx, gn, |e| {
         if e.flight != flight { return None; }
         e.saving = false;
         let saved = b(&r, "ok");
         if saved {
-            e.version = n(&r["factory"], "version") as i64;
-            if r.get("validation").is_some() { e.validation = r["validation"].clone(); }
+            e.version = int(&r["factory"], "version");
+            e.saved_at = s(&r["factory"], "updatedAt");
+            if r.get("validation").is_some() { e.validation.put(r["validation"].clone()); }
             e.save = if e.dirty { "dirty".into() } else { "saved".into() };
             e.why.clear();
         } else {
@@ -68,14 +69,16 @@ pub(super) fn answered(gn: u64, flight: u64, r: Result<Value, ApiError>, cx: &mu
             e.why = s(&r, "error");
         }
         let more = saved && e.dirty && (e.kept || !e.waits.is_empty());
-        Some((saved, more, if more { vec![] } else { std::mem::take(&mut e.waits) }))
+        let checks = saved.then(|| (e.source.clone(), e.validation.clone()));
+        Some((saved, more, if more { vec![] } else { std::mem::take(&mut e.waits) }, checks))
     }).flatten() else { return };
+    // (The canvas hears what was found, never the factory: that would let go of what there is to undo.)
+    if let Some((Some(src), v)) = checks { src.update(cx, |s, cx| s.set_validation((*v).clone(), cx)); }
     if more { send(gn, cx); return; }
     if with(cx, |e| e.gn != gn) { kept_answer(gn, saved, cx); return; }
     // (Whoever is leaving reads the reason in the question.)
     let why = with(cx, |e| if e.leaving || e.conflict() { String::new() } else { e.why.clone() });
-    if !saved && !why.is_empty() { flash(&why, cx); }
-    render_model(cx);
+    if !saved && !why.is_empty() { flash_bad(&why, cx); }
     for then in waits { then(saved, cx); }
     if ended && crundi_shell::api(cx).is_some() { crundi_shell::stores(cx).session.update(cx, |s, cx| s.sign_out("Your sign-in ended. Sign in again.", cx)); }
 }
@@ -111,12 +114,14 @@ pub(super) fn named(f: &Value) -> String { let x = s(f, "name"); if x.is_empty()
 /// The person signed in has something the server does not have: in the factory
 /// open, or in one kept from a sign-in of theirs that ended. For their sign-out.
 pub fn unsaved(cx: &mut App) -> bool {
+    take(cx);
     let who = person(cx);
     with(cx, |e| e.unsaved()) || (!who.is_empty() && kept(cx, |k| k.iter().any(|e| e.of(&who))))
 }
 
 /// Everybody's: what quitting would lose, and whose it is.
 pub fn unsaved_all(cx: &mut App) -> Vec<Unsaved> {
+    take(cx);
     let who = person(cx);
     let open = with(cx, |e| e.unsaved().then(|| Unsaved { who: String::new(), ..Unsaved::of(e, &who) }));
     open.into_iter().chain(kept(cx, |k| k.iter().map(|e| Unsaved::of(e, &who)).collect::<Vec<_>>())).collect()
@@ -134,6 +139,7 @@ pub(super) const LEAVE: &str = "Leave without saving?";
 /// lets it go. Asked again meanwhile, or with the question up, only the place
 /// changes: the last one asked for is where it goes.
 pub fn leave(cx: &mut App, to: impl FnOnce(&mut App) + 'static) {
+    take(cx);
     if !with(cx, |e| e.unsaved()) { to(cx); return; }
     // (Another dialog may have taken the question's place: then it is asked again.)
     let up = s(&w::ask_props(cx), "title") == LEAVE;
@@ -159,6 +165,7 @@ pub(super) fn leave_words(e: &E) -> String {
 /// What a sign-out would lose of this person's, or (`everybody`) quitting of
 /// anybody's, as the question at leaving says it.
 pub fn left_words(everybody: bool, cx: &mut App) -> Option<String> {
+    take(cx);
     let me = person(cx);
     let open = with(cx, |e| e.unsaved().then(|| leave_words(e)));
     let rest = kept(cx, |k| k.iter().filter(|e| everybody || (!me.is_empty() && e.of(&me))).map(|e| Unsaved::of(e, &me).words()).collect::<Vec<_>>());
@@ -176,7 +183,7 @@ pub(super) fn ask_leave(cx: &mut App) {
         leave_words(e)
     });
     let f = w::Form { title: LEAVE.into(), intro: words.into(), ok: "Leave without saving".into(), danger: true, cancel: "Stay".into(), ..Default::default() };
-    parts::with_window(cx, move |window, cx| {
+    with_window(cx, move |window, cx| {
         if with(cx, |e| e.asking != Some(q)) { return; }
         w::form(window, cx, f, |_, reply, w, cx| reply.done(w, cx), move |left, _, cx| {
             let to = with(cx, |e| {
@@ -217,13 +224,14 @@ pub(super) fn me(cx: &App) -> Option<(String, Api)> { Some((person(cx), crundi_s
 /// shell took its own away before it told us), and is kept until it is there.
 /// Whoever waited for a save (a sign-out, a quit) is told that it is not.
 pub fn on_signed_out(cx: &mut App) {
+    take(cx);
     let gn = with(cx, |e| e.unsaved().then(|| {
         let next = E { gn: e.gn, ..blank() };
         let old = std::mem::replace(e, next);
         (old, e.gn)
     }));
     let gn = gn.map(|(mut e, gn)| {
-        e.kept = true; e.leaving = false; e.asking = None; e.to = None; e.drag = None; e.conn = None;
+        e.kept = true; e.leaving = false; e.asking = None; e.to = None;
         let waits = std::mem::take(&mut e.waits);
         let idle = !e.saving && !e.conflict();
         kept(cx, |k| k.push(e));
@@ -253,39 +261,27 @@ pub fn on_signed_in(cx: &mut App) {
 pub(super) fn show_kept(gn: u64, cx: &mut App) {
     let Some(me) = me(cx) else { return };
     let Some(mut e) = kept(cx, |k| k.iter().position(|e| e.gn == gn && !e.saving && e.of(&me.0)).map(|i| k.remove(i))) else { return };
-    let (cw, ch, gn) = with(cx, |e| (e.cw, e.ch, e.gn + 1));
-    e.kept = false; e.gn = gn; e.cw = cw; e.ch = ch; e.me = Some(me);
+    let gn = with(cx, |e| e.gn + 1);
+    e.kept = false; e.gn = gn; e.me = Some(me); e.secrets_asked = false;
     let id = e.id.clone();
     show_edit(e, cx);
-    parts::pwith(cx, |p| parts::forget(p, "ed|"));
     crate::factories::list::show_editor(&id, cx);
-    render_model(cx);
+    rest(cx);
     save_now(cx, |_, _| {});
     crate::factories::publish(cx);
 }
 
 /// The factory as the server has it, in place of what is here (Changed elsewhere).
 pub(super) fn reload(cx: &mut App) {
-    end_drag(cx);
+    // (What the pointer holds is put down: it is of the old one, now and when the answer comes.)
+    on_canvas(cx, |c, cx| c.let_go(cx));
     let (id, gn) = with(cx, |e| (e.id.clone(), e.gn));
-    parts::get(cx, format!("/api/factories/get?id={}", parts::enc(&id)), move |j, cx| {
+    get(cx, format!("/api/factories/get?id={}", enc(&id)), move |j, cx| {
         if with(cx, |e| e.gn != gn) { return; }
-        if !b(&j, "ok") { parts::toast_error(cx, &format!("Could not reload it: {}", parts::err_text(&j, "the server did not answer"))); return; }
-        // A step taken up meanwhile is of the old one.
-        end_drag(cx);
-        let waits = with(cx, |e| {
-            e.let_go();
-            e.f = j["factory"].clone(); e.version = n(&j["factory"], "version") as i64; e.validation = j["validation"].clone();
-            e.past.clear(); e.future.clear(); e.last_key.clear();
-            std::mem::take(&mut e.waits)
-        });
-        render_model(cx);
+        if !b(&j, "ok") { flash_bad(&format!("Could not reload it: {}", said(&j, "the server did not answer")), cx); return; }
+        dry_end(cx);
+        let waits = with(cx, |e| { e.let_go(); std::mem::take(&mut e.waits) });
+        load(&j, cx);
         for then in waits { then(true, cx); }
     });
-}
-
-/// Whatever the pointer holds is put down where it is.
-pub(super) fn end_drag(cx: &mut App) {
-    parts::end_drag(cx, "e");
-    if let Some(id) = with(cx, |e| { e.conn = None; e.drag.as_ref().map(|d| d.0.clone()) }) { node_up(&id, true, cx); }
 }

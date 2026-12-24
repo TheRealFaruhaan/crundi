@@ -1,41 +1,56 @@
-//! The factory's issues: their rows, the list, and going to one.
+//! The factory's issues: the server's answer at its last save, in the side panel, and going to one (Panel.jsx IssuesPanel).
 
 use super::*;
 
-pub(super) fn issue_rows(list: &[model::Issue]) -> Vec<Issue> {
-    list.iter().map(|(lv, m, fix, raw)| {
-        let key = { let e = s(raw, "employeeId"); if !e.is_empty() { format!("emp:{e}") } else { let nid = { let x = s(raw, "nodeId"); if !x.is_empty() { x } else { arr(raw, "nodeIds").first().and_then(|v| v.as_str()).unwrap_or("").to_string() } }; if !nid.is_empty() { format!("node:{nid}") } else { let ed = s(raw, "edgeId"); if ed.is_empty() { String::new() } else { format!("edge:{ed}") } } } };
-        Issue { level: lv.clone(), message: m.clone(), fix: fix.clone(), key }
-    }).collect()
+/// One issue: an error, or a warning.
+#[derive(Clone, Default, PartialEq, Debug)]
+pub struct Issue { pub error: bool, pub message: String, pub fix: String, pub key: String }
+
+/// The issues that `of` takes, the errors first.
+pub(super) fn issues_of(v: &Value, of: impl Fn(&Value) -> bool) -> Vec<Issue> {
+    [("errors", true), ("warnings", false)].into_iter().flat_map(|(k, error)| arr(v, k).iter().map(move |i| (i, error))).filter(|(i, _)| of(i))
+        .map(|(i, error)| Issue { error, message: s(i, "message"), fix: s(i, "fix"), key: key_of(i) }).collect()
+}
+pub(super) fn of_node(i: &Value, id: &str) -> bool { s(i, "nodeId") == id || arr(i, "nodeIds").iter().any(|x| x.as_str() == Some(id)) }
+pub(super) fn of_person(i: &Value, id: &str) -> bool { s(i, "employeeId") == id }
+
+/// Where a press on it goes: the person, the step or the connection it is about ("" nowhere).
+fn key_of(i: &Value) -> String {
+    let (who, one, edge) = (s(i, "employeeId"), s(i, "nodeId"), s(i, "edgeId"));
+    let node = if one.is_empty() { arr(i, "nodeIds").first().and_then(Value::as_str).unwrap_or("").to_string() } else { one };
+    if !who.is_empty() { format!("emp:{who}") } else if !node.is_empty() { format!("node:{node}") } else if !edge.is_empty() { format!("edge:{edge}") } else { String::new() }
 }
 
 pub(super) fn pick_issue(cx: &mut App, key: &str) {
-    if let Some(id) = key.strip_prefix("emp:") { with(cx, |e| { e.roster_sel = Some(id.to_string()); e.tab = "team".into(); }); render_model(cx); return; }
-    if let Some(id) = key.strip_prefix("node:") {
-        select(cx, "node", id);
-        with(cx, |e| if let Some(r) = e.rects.get(id).copied() { let z = e.z.max(0.9); e.z = z; e.px = e.cw / 2.0 - (r.x + r.w / 2.0) * z; e.py = e.ch / 2.0 - (r.y + 40.0) * z; });
-        push_ed(cx);
-        return;
+    match key.split_once(':') {
+        Some(("emp", id)) => person_sel(id, cx),
+        Some(("node", id)) => { select(Some(Sel::Node(id.into())), cx); on_canvas(cx, |c, cx| c.go_to(id, cx)); }
+        Some(("edge", id)) => select(Some(Sel::Edge(id.into())), cx),
+        _ => {}
     }
-    if let Some(id) = key.strip_prefix("edge:") { select(cx, "edge", id); }
 }
 
-pub(super) fn issues(d: Stateful<Div>, list: &[Issue], pick: bool) -> Stateful<Div> {
-    let mut d = d;
-    for (i, it) in list.iter().enumerate() {
-        let k = it.key.clone();
-        let el = parts::issue(("e-issue", i), &it.level, &it.message, &it.fix);
-        d = d.child(if pick && !k.is_empty() { el.cursor_pointer().on_click(a("e-issue", k)) } else { el });
-    }
-    d
+fn ok(v: &Value) -> bool { v.get("ok").and_then(Value::as_bool) != Some(false) }
+pub(super) fn issues_title(v: &Value) -> String { if ok(v) { "Ready to run".into() } else { format!("{} to fix", arr(v, "errors").len()) } }
+
+pub(super) fn issues(d: &Side) -> (AnyElement, Div) {
+    let (v, l) = (&*d.v, issues_of(&d.v, |_| true));
+    let c = if ok(v) { T::ok() } else { T::bad() };
+    let head = Head::new(if ok(v) { Ico::Check } else { Ico::AlertCircle }, issues_title(v), "").tone(c, c).no_copy().el();
+    let says = if !ok(v) { "It is saved as a draft and cannot run until these are fixed. Tap one to go to it." }
+        else if l.is_empty() { "Every path can finish, every loop has a limit, every answer is wired" } else { "It can run. The warnings below are worth a look." };
+    let o = body().child(hint(says)).when(!l.is_empty(), |o| o.child(div().w_full().flex().flex_col().children(l.into_iter().enumerate().map(|(i, x)| row(i, x)))));
+    (head, o.child(hint("Checked by the server each time the factory saves")))
 }
 
-pub(super) fn issues_insp(d: &Insp, p: Stateful<Div>) -> Stateful<Div> {
-    let mut p = p.child(pane_title(&d.issues_title, false, false, "", ""));
-    if d.ok && d.issues.is_empty() {
-        p = p.child(div().flex().items_center().gap(T::SP_6).text_color(T::green()).text_size(T::TEXT_13)
-            .child(w::icon(IconName::Check, T::ICON_MD)).child("Every path can finish, every loop has a limit, every answer is wired."));
-    }
-    if !d.issues_hint.is_empty() { p = p.child(note("hint", d.issues_hint.clone())); }
-    issues(p, &d.issues, true)
+/// One of them: what is wrong and how it is fixed, all of their words (a shared list row keeps to one line).
+fn row(i: usize, x: Issue) -> AnyElement {
+    let (icon, c) = if x.error { (Ico::AlertCircle, T::bad()) } else { (Ico::AlertTriangle, T::warn()) };
+    let key = x.key;
+    div().id(("ed-issue", i)).w_full().flex().items_start().gap(T::S_3).py(z::FIELD_GAP).px(T::S_2).rounded(T::R_CTL)
+        .child(div().flex().flex_none().pt(T::S_05).text_color(c).child(w::ico(icon, T::IC)))
+        .child(div().flex_1().min_w_0().flex().flex_col().child(div().text_size(T::TX).font_weight(T::W_500).child(x.message))
+            .when(!x.fix.is_empty(), |d| d.child(div().text_size(T::TX_META).text_color(T::t2()).child(x.fix))))
+        .when(!key.is_empty(), |d| d.cursor_pointer().tab_index(0).role(Role::Button).hover(|s| s.bg(T::bg2())).active(|s| s.bg(T::bg3())).focus_visible(|s| s.bg(T::bg3())).on_click(a("e-issue", key)))
+        .into_any_element()
 }

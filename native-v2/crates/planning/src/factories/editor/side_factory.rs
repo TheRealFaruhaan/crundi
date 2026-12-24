@@ -1,14 +1,10 @@
-//! The side's pane on the factory itself: its settings.
+//! The side's panel on the factory itself: its settings (Inspector.jsx FactorySettings), and the change request form
+//! (CrTemplate.jsx).
 
 use super::*;
 
-pub(super) fn edit_settings(k: &str, v: &str, cx: &mut App) {
-    let v2 = v.to_string();
-    let k2 = k.to_string();
-    let texty = ["name", "description", "rules", "setup", "max-handoffs", "max-minutes", "tick", "l5h", "lweek", "lpar", "lone"].contains(&k) || k.starts_with("cr-label:") || k.starts_with("cr-hint:");
-    mutate(if texty { k } else { "" }, cx, move |f| {
-        set_setting(f, &k2, &v2);
-    });
+pub(super) fn setting_typed(k: &str) -> bool {
+    matches!(k, "name" | "description" | "rules" | "setup" | "max-handoffs" | "max-minutes" | "tick" | "l5h" | "lweek" | "lpar" | "lone" | "pc-away" | "pace-ceiling" | "pace-behind") || k.starts_with("cr-label:") || k.starts_with("cr-hint:")
 }
 
 /// A field of the factory itself.
@@ -33,12 +29,16 @@ pub(super) fn set_setting(f: &mut Value, k: &str, v: &str) {
         "lweek" => set_in(st, &["limits", "pauseAtWeek"], json!(number(k, v))),
         "lpar" => set_in(st, &["limits", "maxParallel"], json!(number(k, v))),
         "lone" => set_in(st, &["limits", "oneAtATimeAbove"], json!(number(k, v))),
-        x if x.starts_with("preset:") => model::toggle(&mut st["presets"], &x["preset:".len()..], v == "1"),
-        x if x.starts_with("secret:") => model::toggle(&mut st["secrets"], &x["secret:".len()..], v == "1"),
+        "pc-away" => st["workerOfflineMinutes"] = json!(number(k, v)),
+        "pace" => set_in(st, &["limits", "paceOnly"], json!(v == "1")),
+        "pace-ceiling" => set_in(st, &["limits", "paceCeiling"], json!(number(k, v))),
+        "pace-behind" => set_in(st, &["limits", "paceResumeBehind"], json!(number(k, v))),
+        x if x.starts_with("preset:") => toggle(&mut st["presets"], &x["preset:".len()..], v == "1"),
+        x if x.starts_with("secret:") => toggle(&mut st["secrets"], &x["secret:".len()..], v == "1"),
         x if x.starts_with("cr-") => {
             let mut t = arr(st, "crTemplate").to_vec();
-            let lim = n(&data()["crLimits"], "label").max(1.0) as usize;
-            let hlim = n(&data()["crLimits"], "hint").max(1.0) as usize;
+            let lim = int(&data()["crLimits"], "label").max(1) as usize;
+            let hlim = int(&data()["crLimits"], "hint").max(1) as usize;
             if x.starts_with("cr-label:") { let i = i_of(x); if let Some(sc) = t.get_mut(i) { sc["label"] = json!(v.chars().take(lim).collect::<String>()); } }
             else if x.starts_with("cr-hint:") { let i = i_of(x); if let Some(sc) = t.get_mut(i) { sc["hint"] = json!(v.chars().take(hlim).collect::<String>()); } }
             else if x.starts_with("cr-required:") { let i = i_of(x); if let Some(sc) = t.get_mut(i) { sc["required"] = json!(v == "1"); } }
@@ -54,75 +54,120 @@ pub(super) fn set_setting(f: &mut Value, k: &str, v: &str) {
     }
 }
 
-pub(super) fn pair(a: impl IntoElement, b: impl IntoElement) -> Div { div().flex().gap(T::SP_8).child(div().flex_1().min_w_0().child(a)).child(div().flex_1().min_w_0().child(b)) }
+/// A limit as it stands; `none` when the factory does not say.
+fn lim(v: &Value, k: &str, none: i64) -> i64 { v.get(k).and_then(Value::as_f64).map_or(none, |x| x as i64) }
 
-pub(super) fn settings_insp(d: &Insp, p: Stateful<Div>, fx: &mut Draw, window: &mut Window, cx: &mut Context<parts::P>) -> Stateful<Div> {
-    let cr_open = fx.s.cr_open;
-    let mut p = p.child(pane_title("Factory", false, false, "", ""))
-        .child(field("Name", "", "", line("name", &d.name, "", false, fx, window, cx)))
-        .child(field("Description", "", "What this factory is for. /skill-name works here too.", skill_text("description", &d.description, "", 3, &d.mentions_d, fx, window, cx)))
-        .child(w::disclosure("e-cr-open", "Change request form", cr_open).on_click(a0("e-cr-open")));
-    if cr_open {
-        let mut c = div().flex().flex_col().gap(T::SP_8).child(note("hint", "What the person fills in to start a run. The Manager gets all of it; every step gets the title, the goal and the \"done\" checks. The title and attachments are always there."));
-        let total = d.cr.len();
-        for (i, sec) in d.cr.iter().enumerate() {
-            let is = i.to_string();
-            let (i1, i2, i3) = (is.clone(), is.clone(), is.clone());
-            c = c.child(div().flex().flex_col().gap(T::SP_6).p(T::SP_8).rounded(T::R_FIELD).border_1().border_color(T::border()).bg(T::bg_card())
-                .child(div().flex().items_center().gap(T::SP_4)
-                    .child(div().flex_1().min_w_0().child(line(&format!("cr-label:{i}"), &sec.label, "Section name", false, fx, window, cx)))
-                    .child(w::disabled(w::icon_button(("e-cr-up", i), IconName::ChevronUp, "Move up"), i == 0).on_click(move |_, _, cx| set("cr-up", &i1, cx)))
-                    .child(w::disabled(w::icon_button(("e-cr-down", i), IconName::ChevronDown, "Move down"), i + 1 >= total).on_click(move |_, _, cx| set("cr-down", &i2, cx)))
-                    .child(w::disabled(w::icon_button(("e-cr-rm", i), IconName::Trash, "Remove"), total <= 1).on_click(move |_, _, cx| set("cr-remove", &i3, cx))))
-                .child(line(&format!("cr-hint:{i}"), &sec.hint, "Hint: what to write here", false, fx, window, cx))
-                .child(div().flex().gap(T::SP_16)
-                    .child(tick(("e-cr-req", i), "Required", sec.required, true, format!("cr-required:{i}")))
-                    .child(tick(("e-cr-list", i), "A list", sec.list, true, format!("cr-list:{i}")))));
+pub(super) fn settings(d: &Side, p: &mut Fields, window: &mut Window, cx: &mut App) -> (AnyElement, Div) {
+    let f = &*d.f;
+    let (st, name) = (&f["settings"], s(f, "name"));
+    let head = Head::new(Ico::Factory, if name.is_empty() { "Untitled factory".to_string() } else { name.clone() }, "Factory settings").tone(T::t3(), T::t3()).stays().el();
+    let bypass = s(st, "teamMode") == "bypass";
+    let mut o = body();
+    let mut first = true;
+    // Each section folds; what is closed is not drawn.
+    let mut sect = |o: Div, id: &'static str, title: &'static str, n: usize, inside: &mut dyn FnMut() -> Div| -> Div {
+        let open = d.is_open(id);
+        let h = w::sect(SharedString::from(format!("ed-sect-{id}")), title).folds(open, move |_, cx| fact("e-sect", id, "", cx));
+        let h = if n > 0 { h.n(n) } else { h };
+        let up = !std::mem::replace(&mut first, false);
+        // (The head keeps 8 under it, which is the open part's own room above.)
+        o.child(div().w_full().when(up, |d| d.mt(z::SECT_UP)).child(h).when(open, |d| d.child(inside().pb(T::S_4))))
+    };
+    o = sect(o, "general", "General", 0, &mut || body()
+        .child(field("Name", line(p, "name", &name, "", PLAIN, window, cx), ""))
+        .child(field("Description", skill_text(d, p, "description", &s(f, "description"), 3, "", window, cx), "What this factory is for. /skill-name works here too."))
+        .child(field("Setup command", line(p, "setup", &s(st, "setupCommand"), "npm ci", MONO, window, cx), "Runs in each new worktree before the team starts, e.g. npm ci")));
+    o = sect(o, "cr", "Change request form", 0, &mut || cr_form(st, p, window, cx));
+    o = sect(o, "perm", "Permissions", 0, &mut || permissions(st, bypass));
+    if !bypass {
+        let may = b(st, "managerRules");
+        o = sect(o, "rules", "Rules", 0, &mut || body()
+            .child(field("More rules for everyone", list_box(p, "rules", &st["rules"], 3, "", MONO, window, cx), "One per line, Claude Code style: Bash(docker compose up:*), WebFetch(domain:docs.example.com). Too broad or forbidden rules are ignored."))
+            .child(tick("manager-rules", "The Director may set standing rules", may))
+            .child(hint(if may { "So it is not asked the same thing again and again: a rule it grants applies to that person (or everyone, if it says so) for the rest of the run" } else { "It answers every request on its own" })));
+    }
+    if let Some(l) = &d.secrets { o = sect(o, "secrets", "Secrets", arr(st, "secrets").len(), &mut || secrets_of(st, l)); }
+    o = sect(o, "done", "When done", 0, &mut || body()
+        .child(field("When the work is done", pick("merge", rows(&[("0", "Show me first, I decide"), ("1", "Merge automatically (with Undo)")]), if s(st, "mergeMode") == "auto" { "1" } else { "0" }), "Either way it is a single squash commit, and nothing is ever pushed"))
+        .child(tick("auto-recover", "Recover by itself after a crash", b(st, "autoRecover"))));
+    let (caps, tick_m, away) = (&st["caps"], int(st, "tickMinutes"), lim(st, "workerOfflineMinutes", 30));
+    o = sect(o, "limits", "Limits", 0, &mut || body()
+        .child(pair(field("Max handoffs", num(p, "max-handoffs", int(caps, "maxHandoffs"), "", window, cx), ""), field("Max minutes", num(p, "max-minutes", int(caps, "maxMinutes"), "", window, cx), "")))
+        .child(hint("When a limit is reached the run waits for you; you can let it carry on"))
+        .child(field("Director check-in every (minutes)", num(p, "tick", tick_m, "The Director chooses", window, cx),
+            if tick_m > 0 { format!("A wake-up every {tick_m} minutes, only while the Director is idle; skipped otherwise. Each one is a short Director turn.") } else { "Blank: the Director chooses at the start of each run (5 minutes to 24 hours). A wake-up only while it is idle, so it can check on things.".into() }))
+        .child(field("PC offline: offer to move to this server after (minutes)", num(p, "pc-away", away, "", window, cx),
+            if away == 0 { "0: steps on a PC that goes offline wait for it however long it takes".into() } else { format!("When a PC holding steps has been offline {away} minutes, you are told and can move its steps to this server (the run's Details). Only matters for people who run on a PC.") })));
+    let l = &st["limits"];
+    let (h5, week, pace) = (lim(l, "pauseAt5h", 100), lim(l, "pauseAtWeek", 100), b(l, "paceOnly"));
+    o = sect(o, "usage", "Usage", 0, &mut || {
+        let mut u = body().child(hint("Your Claude usage is shared with your own chats. These keep a run inside what you choose; each can also be changed on a running run."))
+            .child(pair(field("5-hour, pause at %", num(p, "l5h", h5, "", window, cx), ""), field("Weekly, pause at %", num(p, "lweek", week, "", window, cx), "")))
+            .child(tick("pace", "Pause only when ahead of pace", pace));
+        if pace {
+            u = u.child(pair(field("Always pause at %", num(p, "pace-ceiling", lim(l, "paceCeiling", 100), "", window, cx), "The hard ceiling, whatever the pace"), field("Resume when behind pace by", num(p, "pace-behind", int(l, "paceResumeBehind"), "", window, cx), "Points. 0: wait for the reset")))
+                .child(hint("Past the line above, it keeps going while the window's use is behind the time passed in it (say 85% used with 90% of the 5 hours gone), and pauses once it gets ahead. Paused that way, it carries on at the reset, or sooner once it is as many points behind pace as you set."));
         }
-        c = c.child(div().flex().gap(T::SP_6)
-            .child(btn("e-cr-add", "Add a section", Some(IconName::Plus), "", !d.cr_full, false).on_click(|_, _, cx| set("cr-add", "", cx)))
-            .when(!d.cr_default, |x| x.child(btn("e-cr-default", "Back to the default", None, "ghost", true, false).on_click(|_, _, cx| set("cr-default", "", cx)))));
-        p = p.child(c);
+        u.child(hint(if h5 < 100 || week < 100 { "It pauses there and carries on by itself after the window resets, leaving the rest for you" } else { "At 100% it pauses only when a window is full, and carries on by itself after the reset" }))
+            .child(pair(field("People at once", num(p, "lpar", int(l, "maxParallel"), "", window, cx), "0: no limit"), field("One at a time above %", num(p, "lone", int(l, "oneAtATimeAbove"), "", window, cx), "Of the 5-hour. 0: off")))
+            .child(hint("Parallel steps beyond the limit wait their turn instead of all running together, which spreads the load. Each person's model is in the Team panel: a cheaper model for routine roles stretches usage too."))
+    });
+    (head, o)
+}
+
+fn permissions(st: &Value, team: bool) -> Div {
+    let (own, gk) = (s(st, "managerMode") == "bypass", b(&st["gatekeeper"], "enabled"));
+    let mut o = body()
+        .child(field("Director's permissions", pick("mmode", rows(&[("0", "Normal: ask me for the Director's own actions"), ("1", "Bypass: I trust the Director")]), if own { "1" } else { "0" }),
+            if own { "The Director runs unchecked and approves its team's requests itself. Choose this only if you trust it. Some things stay refused: sudo, restarting Crundi, pushing, the server's ports." } else { "The Director's own actions ask you. It still decides its team's permission requests." }))
+        .child(field("The team's permissions", pick("tmode", rows(&[("0", if gk { "Ask the Director (through the Gatekeeper)" } else { "Ask the Director" }), ("1", "Bypass too")]), if team { "1" } else { "0" }),
+            if team { "The team runs unchecked too: nobody asks for anything, which is fastest. The fixed refusals still apply, but nothing stops them writing outside their worktree, so only for projects you trust them with." }
+            else if gk { "Requests go to the Gatekeeper, which passes the unclear ones to the Director" } else { "Requests go to the Director, whose decision is final" }));
+    if own && !team {
+        o = o.child(warn("ed-bypass", "You trust the Director with bypass, and it would approve most of its team's requests anyway. Giving the team bypass too saves every one of those round trips.").action("Give the team bypass too", None, |_, cx| set("tmode", "1", cx)));
     }
-    p = p.child(field("Manager's permissions", "", &d.mmode_hint, pick("e-mmode", vec!["Normal: ask me for the Manager's own actions".into(), "Bypass: I trust the Manager".into()], d.mmode_i, "mmode")))
-        .child(field("The team's permissions", "", &d.tmode_hint, pick("e-tmode", vec![if d.gatekeeper { "Ask the Manager (through the Gatekeeper)".into() } else { "Ask the Manager".into() }, "Bypass too".into()], d.tmode_i, "tmode")));
-    if d.bypass_warn {
-        p = p.child(div().flex().gap(T::SP_8).p(T::SP_8).rounded(T::R_CONTROL).bg(T::yellow_dim())
-            .child(div().pt(T::SP_2).text_color(T::yellow()).child(w::icon(IconName::TriangleAlert, T::ICON_MD)))
-            .child(div().flex().flex_col().flex_1().gap(T::SP_6)
-                .child(div().text_size(T::TEXT_12).text_color(T::yellow()).child("You trust the Manager with bypass, and it would approve most of its team's requests anyway. Giving the team bypass too saves every one of those round trips."))
-                .child(div().child(btn("e-bypass-too", "Give the team bypass too", None, "", true, false).on_click(|_, _, cx| set("tmode", "1", cx))))));
+    if team { return o; }
+    let on = str_list(&st["presets"]);
+    let model = s(&st["gatekeeper"], "model");
+    o = o.child(field("Everyone may, without asking", div().flex().flex_col().gap(T::S_2).children(presets_of(&data()).into_iter().map(|(k, t)| tick(format!("preset:{k}"), t, on.contains(&k)))), "Each person can have more in the Team panel"))
+        .child(tick("gatekeeper", "A Gatekeeper answers requests first", gk));
+    if gk { o = o.child(field("Gatekeeper model", pick("gk", team::gatekeeper_options(&model), &model), "A small, cheap model is enough: it follows the Director's policy and passes the unclear requests on, so the Director's own conversation stays on the work")); }
+    o
+}
+
+/// The secrets a run may use: chosen by name, kept as ids; their values are never fetched.
+fn secrets_of(st: &Value, l: &[Value]) -> Div {
+    let on = str_list(&st["secrets"]);
+    let mut c = div().w_full().flex().flex_col().gap(T::S_2);
+    if l.is_empty() { c = c.child(hint("No secrets on this machine yet. Add them under Secrets.")); }
+    c = c.children(l.iter().map(|x| {
+        let (id, about) = (s(x, "id"), s(x, "description"));
+        tick(format!("secret:{id}"), if about.is_empty() { s(x, "name") } else { format!("{} \u{b7} {about}", s(x, "name")) }, on.contains(&id))
+    }));
+    c = c.children(on.iter().filter(|id| !l.iter().any(|x| s(x, "id") == **id)).enumerate().map(|(i, id)| {
+        let k = format!("secret:{id}");
+        w::notice(("ed-secret-gone", i), w::Tone::Warn, "A secret this factory lists no longer exists").action("Remove it", None, move |_, cx| set(&k, "0", cx))
+    }));
+    field("Secrets the run may use", c, "Their PINs are asked when you start a run and kept in memory for that run only, so it does not stop at every use. Values are never shown. The Director and the Gatekeeper use them directly; anyone else asks them first. Any other secret asks you each time.")
+}
+
+/// The change request form a run starts from: the sections after the title, which is always there.
+fn cr_form(st: &Value, p: &mut Fields, window: &mut Window, cx: &mut App) -> Div {
+    let (l, dd) = (arr(st, "crTemplate"), data());
+    let is_default = l.len() == arr(&dd, "crTemplate").len() && l.iter().zip(arr(&dd, "crTemplate")).all(|(a, x)| ["id", "label", "hint"].iter().all(|k| s(a, k) == s(x, k)) && ["required", "list"].iter().all(|k| b(a, k) == b(x, k)));
+    let mut c = div().w_full().flex().flex_col().gap(T::S_3).child(hint("What the person fills in to start a run. The Director gets all of it; every step gets the title, the goal and the \"done\" checks. The title and attachments are always there."));
+    let mut list = div().w_full().flex().flex_col().gap(T::S_2);
+    let ib = |key: &'static str, i: usize, icon: IconName, tip: &'static str, off: bool| w::disabled(w::row_icon_button((SharedString::from(format!("ed-{key}")), i), icon, tip), off).on_click(move |_, _, cx| set(key, &i.to_string(), cx));
+    for (i, x) in l.iter().enumerate() {
+        list = list.child(div().w_full().flex().flex_col().gap(T::S_2).p(T::S_2).rounded(T::R_CTL).border_1().border_color(T::line()).bg(T::bg2())
+            .child(div().w_full().flex().items_center().gap(T::S_1)
+                .child(div().flex_1().min_w_0().child(line(p, &format!("cr-label:{i}"), &s(x, "label"), "Section name", PLAIN, window, cx)))
+                .child(ib("cr-up", i, IconName::ChevronUp, "Move up", i == 0)).child(ib("cr-down", i, IconName::ChevronDown, "Move down", i + 1 >= l.len())).child(ib("cr-remove", i, IconName::Trash, "Remove", l.len() <= 1)))
+            .child(line(p, &format!("cr-hint:{i}"), &s(x, "hint"), "Hint: what to write here", PLAIN, window, cx))
+            .child(div().flex().flex_wrap().gap(T::S_3).child(tick(format!("cr-required:{i}"), "Required", b(x, "required"))).child(tick(format!("cr-list:{i}"), "A list", b(x, "list")))));
     }
-    if d.tmode_i == 0 {
-        p = p.child(field("Everyone may, without asking", "", "Each person can have more in the Team panel.", checks("preset", &d.presets)))
-            .child(field("More rules for everyone", "", "One per line, Claude Code style: Bash(docker compose up:*), WebFetch(domain:docs.example.com). Too broad or forbidden rules are ignored.", area("rules", &d.rules, "", 3, true, fx, window, cx)))
-            .child(tick("e-mrules", "The Manager may set standing rules", d.manager_rules, true, "manager-rules".into()))
-            .child(note("hint", d.mrules_hint.clone()))
-            .child(tick("e-gk", "A Gatekeeper answers requests first", d.gatekeeper, true, "gatekeeper".into()));
-        if d.gatekeeper { p = p.child(field("Gatekeeper model", "", "A small, cheap model is enough: it follows the Manager's policy and passes the unclear requests on, so the Manager's own conversation stays on the work.", pick_text("e-gkm", model::gatekeeper_options(&d.gk), &d.gk, "gk"))); }
-    }
-    if d.secrets_on {
-        let mut c = div().flex().flex_col().gap(T::SP_6);
-        if d.secrets.is_empty() { c = c.child(note("hint", "No secrets on this machine yet. Add them under Secrets.")); }
-        c = c.child(checks("secret", &d.secrets));
-        for (i, g) in d.secrets_gone.iter().enumerate() {
-            let k = format!("secret:{g}");
-            c = c.child(div().flex().flex_col().gap(T::SP_6).p(T::SP_8).rounded(T::R_CONTROL).bg(T::yellow_dim())
-                .child(div().text_size(T::TEXT_12).text_color(T::yellow()).child("A secret this factory lists no longer exists."))
-                .child(div().child(btn(("e-secret-gone", i), "Remove it", None, "", true, false).on_click(move |_, _, cx| set(&k, "0", cx)))));
-        }
-        p = p.child(field("Secrets the run may use", "", "Their PINs are asked when you start a run and kept in memory for that run only, so it does not stop at every use. Values are never shown. The Manager and the Gatekeeper use them directly; anyone else asks them first. Any other secret asks you each time.", c));
-    }
-    p.child(field("When the work is done", "", "Either way it is a single squash commit, and nothing is ever pushed.", pick("e-merge", vec!["Show me first, I decide".into(), "Merge automatically (with Undo)".into()], d.merge_i, "merge")))
-        .child(tick("e-autorec", "Recover by itself after a crash", d.auto_recover, true, "auto-recover".into()))
-        .child(field("Setup command", "", "Runs in each new worktree before the team starts, e.g. npm ci.", line("setup", &d.setup, "npm ci", true, fx, window, cx)))
-        .child(pair(field("Max handoffs", "", "", line("max-handoffs", &d.max_handoffs, "", false, fx, window, cx)), field("Max minutes", "", "", line("max-minutes", &d.max_minutes, "", false, fx, window, cx))))
-        .child(note("hint", "When a limit is reached the run waits for you; you can let it carry on."))
-        .child(field("Manager check-in every (minutes)", "", &d.tick_hint, line("tick", &d.tick, "The Manager chooses", false, fx, window, cx)))
-        .child(sub("USAGE"))
-        .child(note("hint", "Your Claude usage is shared with your own chats. These keep a run inside what you choose; each can also be changed on a running run."))
-        .child(pair(field("5-hour, pause at %", "", "", line("l5h", &d.l5h, "", false, fx, window, cx)), field("Weekly, pause at %", "", "", line("lweek", &d.lweek, "", false, fx, window, cx))))
-        .child(note("hint", d.lim_hint.clone()))
-        .child(pair(field("People at once", "", "0: no limit", line("lpar", &d.lpar, "", false, fx, window, cx)), field("One at a time above %", "", "Of the 5-hour. 0: off", line("lone", &d.lone, "", false, fx, window, cx))))
-        .child(note("hint", "Parallel steps beyond the limit wait their turn instead of all running together, which spreads the load. Each person's model is in the Team panel: a cheaper model for routine roles stretches usage too."))
+    c = c.child(list);
+    c.child(div().flex().gap(T::S_2)
+        .child(w::disabled(w::small_button("ed-cr-add", "Add a section", Some(IconName::Plus), w::Kind::Default), l.len() as i64 >= int(&dd["crLimits"], "sections")).on_click(|_, _, cx| set("cr-add", "", cx)))
+        .when(!is_default, |d| d.child(w::small_button("ed-cr-default", "Back to the default", None, w::Kind::Ghost).on_click(|_, _, cx| set("cr-default", "", cx)))))
 }
