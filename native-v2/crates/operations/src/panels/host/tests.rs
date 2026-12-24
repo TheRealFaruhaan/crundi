@@ -3,7 +3,7 @@
 
 use super::*;
 use crundi_core::voiceio::Out;
-use crundi_native_widgets::{Action, Do, Export, Host as _, Native, Pick, Play, Played, Player, Track, Upload};
+use crundi_native_widgets::{Action, Do, Export, Native, Pick, Play, Played, Player, Track, Upload};
 use crundi_testkit::{show, window, Fake};
 use std::{cell::{Cell, RefCell}, io::{BufRead, BufReader, Read, Write}, net::TcpListener, rc::Rc, sync::{mpsc, Arc, Mutex}};
 use super::widget::State;

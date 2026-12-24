@@ -378,7 +378,8 @@ fn a_line_that_only_grows_draws_nothing(cx: &mut TestAppContext) {
     let _subs = cx.update(|_, cx| {
         let f = store::ent(cx).read(cx).figs["demo:web"].clone();
         let (a, b, c) = (told.clone(), told.clone(), told.clone());
-        [cx.observe(&f.cpu, move |_, _| a.set(a.get() + 1)), cx.observe(&f.mem_line, move |_, _| b.set(b.get() + 1)), cx.observe(&store::ent(cx), move |_, _| c.set(c.get() + 1))]
+        let e = store::ent(cx);
+        [cx.observe(&f.cpu, move |_, _| a.set(a.get() + 1)), cx.observe(&f.mem_line, move |_, _| b.set(b.get() + 1)), cx.observe(&e, move |_, _| c.set(c.get() + 1))]
     });
     for n in 3..12 { cx.update(|_, cx| store::set_stats(stats(n, 0.), cx)); }
     cx.run_until_parked();
