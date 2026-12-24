@@ -32,13 +32,15 @@ await T.until('a chat pane', (st) => st.chat && st.panes?.length > 0, 30000);
 await T.until('the chat is idle', (st) => st.chatState === 'idle', 30000);
 
 // The pixels too (the texts' rects are the layout's, the misplaced tail was
-// not): the screen grabbed (ffmpeg's x11grab, gray), the text lines in the
+// not): the window grabbed (ffmpeg's x11grab at the window's place on the
+// screen, gray), the text lines in the
 // list's column found by their bright pixels, down to the list's end; the
 // line being written starts one line (22 px) under the one above, not two.
-const W = 1440, H = 900;
 let ffmpeg = true; try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); } catch { ffmpeg = false; }
-const lines = (x0, y0, y1) => {
-  const g = execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'x11grab', '-video_size', `${W}x${H}`, '-i', process.env.DISPLAY, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], { maxBuffer: W * H * 2 });
+const lines = async (x0, y0, y1) => {
+  const at = (await T.state()).window || {};
+  const W = Math.round(at.w || 1440), H = Math.round(at.h || 900);
+  const g = execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'x11grab', '-video_size', `${W}x${H}`, '-i', `${process.env.DISPLAY}+${Math.round(at.x || 0)},${Math.round(at.y || 0)}`, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], { maxBuffer: W * H * 2 });
   const lit = (y) => { for (let x = Math.max(0, x0 - 24); x < Math.min(W, x0 + 160); x++) if (g[y * W + x] > 160) return true; return false; };
   const out = []; let on = false;
   for (let y = Math.max(0, y0); y < Math.min(H, y1); y++) { const l = lit(y); if (l && !on) out.push(y); on = l; }
@@ -67,9 +69,12 @@ for (let k = 2; k <= 44; k++) {
   if (st.log?.tail?.live) liveSteps++;
   if (!ffmpeg || !process.env.DISPLAY) continue;
   const x0 = Math.min(...its.map((x) => x.x));
-  const top = Math.max(...its.map((x) => x.y)) - 50;
-  const end = st.log?.tail ? st.log.tail.seen[0] - st.log.tail.seen[2] : H;
-  const ls = lines(x0, Math.round(top), Math.round(end));
+  const last = Math.max(...its.map((x) => x.y)), top = last - 50;
+  // Down to the list's end, and no further than a row under the last item's
+  // place: before the log reaches its foot the "Working…" row (its bright
+  // spinner) sits in the list's column, 58 px under the last item.
+  const end = Math.min(st.log?.tail ? st.log.tail.seen[0] - st.log.tail.seen[2] : Infinity, last + 48);
+  const ls = await lines(x0, Math.round(top), Math.round(end));
   const step = ls.length >= 2 ? ls[ls.length - 1] - ls[ls.length - 2] : 0;
   steps.push(step);
   if (k === 31) await snap('tail-list-streaming');
@@ -108,7 +113,7 @@ for (let k = 0; k < 150; k++) {
     bx.slice(1).forEach((b, i) => { const g = Math.round(b.top - bx[i].bot); if (g !== 2 && !(b.text === '-' && g === 8)) wrong.push({ above: bx[i].text, row: b.text, gap: g, tail: st.log.tail }); });
     if (ffmpeg && process.env.DISPLAY && k % 2 === 0) {
       const x0 = Math.min(...(await texts()).map((x) => x.x));
-      const ls = lines(x0, Math.round(bx[0].top) - 4, Math.round(st.log.tail.seen[0] - st.log.tail.seen[2]));
+      const ls = await lines(x0, Math.round(bx[0].top) - 4, Math.round(st.log.tail.seen[0] - st.log.tail.seen[2]));
       grabs++;
       // (The caret's bar is the accent, not lit; the last line is the one being written.)
       const step = ls.length >= 2 ? ls[ls.length - 1] - ls[ls.length - 2] : 0;
