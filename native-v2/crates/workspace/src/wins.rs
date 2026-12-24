@@ -33,7 +33,7 @@ fn ok(v: &Value) -> bool { v.get("ok").and_then(|o| o.as_bool()).unwrap_or(false
 
 pub struct FileWin {
     pub id: u32,
-    /// edit | view | diff
+    /// edit | view | diff | own (another screen's view: `open_view`)
     pub kind: &'static str,
     pub project: String,
     pub file: String,
@@ -54,6 +54,9 @@ pub struct FileWin {
     /// A PDF's address (shown as a page).
     pub page: Option<String>,
     pub diff: Option<Entity<DiffWin>>,
+    /// Another screen's view (`open_view`; a diff's too), and the icon before its title.
+    pub view: Option<AnyView>,
+    pub icon: Option<IconName>,
     pub loading: String,
     pub r: Rect,
     pub max: bool,
@@ -249,8 +252,8 @@ impl WinLayer {
         let r = self.shown_rect(wn);
         let body: AnyElement = if !wn.loading.is_empty() {
             w::empty(wn.loading.clone()).into_any_element()
-        } else if let Some(d) = &wn.diff {
-            d.clone().cached(StyleRefinement::default().size_full()).into_any_element()
+        } else if let Some(v) = &wn.view {
+            v.clone().cached(StyleRefinement::default().size_full()).into_any_element()
         } else if let Some(u) = &wn.page {
             div().relative().size_full().bg(T::bg()).child(crate::frames::page(&format!("win-{id}"), u, window, cx)).into_any_element()
         } else if let Some(img) = &wn.img {
@@ -275,6 +278,7 @@ impl WinLayer {
         let head = div().id(("win-head", id as usize)).flex().flex_none().items_center().gap(T::SP_8).h(T::CONTROL).px(T::SP_12)
             .bg(T::bg_secondary()).border_b_1().border_color(T::border()).cursor_move()
             .on_mouse_down(MouseButton::Left, cx.listener(move |l, e: &MouseDownEvent, _, cx| { cx.stop_propagation(); l.drag(id, 0, f32::from(e.position.x), f32::from(e.position.y), cx); }))
+            .when_some(wn.icon.clone(), |d, i| d.child(div().flex_none().text_color(T::text_secondary()).child(w::icon(i, T::ICON_MD))))
             .child(div().flex_1().min_w_0().truncate().text_size(T::TEXT_12).font_family(T::MONO).text_color(T::text_secondary()).child(wn.file.clone()))
             .child(tools);
         // The resize handles (.fe-resize-e, -s, -se), not while expanded.
@@ -341,7 +345,7 @@ impl Render for WinLayer {
 }
 
 fn placeholder() -> FileWin {
-    FileWin { id: 0, kind: "edit", project: String::new(), file: String::new(), doc: None, source: false, save_label: String::new(), close_after: false, text: None, pending: None, img: None, nat: None, page: None, diff: None, loading: String::new(), r: Rect { x: 0., y: 0., w: 0., h: 0. }, max: false }
+    FileWin { id: 0, kind: "edit", project: String::new(), file: String::new(), doc: None, source: false, save_label: String::new(), close_after: false, text: None, pending: None, img: None, nat: None, page: None, diff: None, view: None, icon: None, loading: String::new(), r: Rect { x: 0., y: 0., w: 0., h: 0. }, max: false }
 }
 
 pub fn init(cx: &mut App) {
@@ -375,11 +379,36 @@ fn add(kind: &'static str, project: &str, file: &str, cx: &mut App) -> Option<u3
     }))
 }
 
-/// A diff in a new window (feOpenDiff): `make` builds its view.
+/// Any screen's view in a window of its own, drawn cached and filling it: its icon and title in the head, moved, sized
+/// and arranged as every other. The same project and title comes to the front as it is, and the view given now is let
+/// go (`view_open` says so beforehand). The window's id; None before `init`. The layer holds the view until its window
+/// closes. Not from inside an update of the layer.
+pub fn open_view(project: &str, title: &str, icon: IconName, view: impl Into<AnyView>, cx: &mut App) -> Option<u32> {
+    if let Some(id) = view_open(project, title, cx) {
+        layer(cx)?.update(cx, |l, cx| l.front(id, cx));
+        return Some(id);
+    }
+    let view = view.into();
+    put_view("own", project, title, Some(icon), cx, |_, _| (view, None))
+}
+
+/// A new window holding the view `make` gives for its id.
+fn put_view(kind: &'static str, project: &str, title: &str, icon: Option<IconName>, cx: &mut App, make: impl FnOnce(u32, &mut App) -> (AnyView, Option<Entity<DiffWin>>)) -> Option<u32> {
+    let id = add(kind, project, title, cx)?;
+    let (view, diff) = make(id, cx);
+    layer(cx)?.update(cx, |l, cx| { if let Some(wn) = l.find(id) { (wn.view, wn.diff, wn.icon) = (Some(view), diff, icon); } cx.notify(); });
+    Some(id)
+}
+
+/// The window `open_view` would bring to the front for this project and title.
+pub fn view_open(project: &str, title: &str, cx: &App) -> Option<u32> {
+    layer(cx)?.read(cx).wins.iter().find(|w| w.kind == "own" && w.project == project && w.file == title).map(|w| w.id)
+}
+
+/// A diff in a new window (feOpenDiff): `make` builds its view. (Until Git's screens open theirs with `open_view`. A
+/// diff is what the file was at one moment, so a second one of a file has a window of its own, as before.)
 pub fn add_diff(project: &str, file: &str, cx: &mut App, make: impl FnOnce(u32, &mut App) -> Entity<DiffWin>) {
-    let Some(id) = add("diff", project, file, cx) else { return };
-    let v = make(id, cx);
-    if let Some(l) = layer(cx) { l.update(cx, |l, cx| { if let Some(wn) = l.find(id) { wn.diff = Some(v); } cx.notify(); }); }
+    put_view("diff", project, file, None, cx, |id, cx| { let v = make(id, cx); (v.clone().into(), Some(v)) });
 }
 
 /// Open a file: a picture or a PDF in the viewer, anything else in the
@@ -440,7 +469,7 @@ pub fn follow(project: &str, from: &str, to: &str, cx: &mut App) {
     let Some(l) = layer(cx) else { return };
     l.update(cx, |l, cx| {
         let mut n = 0;
-        for wn in l.wins.iter_mut().filter(|w| w.project == project) {
+        for wn in l.wins.iter_mut().filter(|w| w.project == project && w.kind != "own") {
             if let Some(q) = crundi_core::files::moved(&wn.file, from, to) {
                 if q != wn.file { wn.file = q; n += 1; }
                 if let Some(d) = &mut wn.doc { d.gone = false; }
@@ -461,7 +490,7 @@ pub fn unsaved_under(project: &str, paths: &[String], cx: &App) -> Vec<String> {
 pub fn deleted(project: &str, paths: &[String], cx: &mut App) {
     let Some(l) = layer(cx) else { return };
     l.update(cx, |l, cx| {
-        let on = |w: &FileWin| w.project == project && paths.iter().any(|p| crundi_core::files::under(p, &w.file));
+        let on = |w: &FileWin| w.project == project && w.kind != "own" && paths.iter().any(|p| crundi_core::files::under(p, &w.file));
         let close: Vec<u32> = l.wins.iter().filter(|w| on(w) && !w.dirty()).map(|w| w.id).collect();
         for wn in l.wins.iter_mut().filter(|w| on(w) && w.dirty()) { if let Some(d) = &mut wn.doc { (d.gone, d.changed) = (true, false); } }
         for id in close { l.close(id, cx); }
@@ -570,4 +599,53 @@ pub fn act(name: &str, a: &[String], window: &mut Window, cx: &mut App) -> Optio
         _ => return None,
     }
     Some(json!({ "ok": true }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    // (gpui's own `test`, from `super::*`, would take its place.)
+    use core::prelude::v1::test;
+    use gpui::TestAppContext;
+
+    struct Mark(&'static str);
+    impl Render for Mark {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement { div().child(self.0) }
+    }
+
+    /// Any view in a window: one for a project and title, which comes to the front with the view it has.
+    #[gpui::test]
+    fn a_view_has_one_window(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            crundi_theme::init(cx);
+            w::init(cx);
+            crundi_shell::init(cx);
+            init(cx);
+        });
+        let open = |project: &str, title: &str, word: &'static str, cx: &mut TestAppContext| cx.update(|cx| {
+            let v = cx.new(|_| Mark(word));
+            let held = v.entity_id();
+            (open_view(project, title, IconName::GitCompare, v, cx).unwrap(), held)
+        });
+        let (a, first) = open("p", "Blame a.rs", "one", cx);
+        let (b, _) = open("p", "a.rs", "two", cx);
+        let (c, _) = open("q", "Blame a.rs", "three", cx);
+        assert!(a != b && b != c && a != c, "another title, another project: windows of their own");
+        let l = cx.update(|cx| layer(cx).unwrap());
+        assert_eq!(l.read_with(cx, |l, _| l.front_id()), Some(c));
+        let (again, second) = open("p", "Blame a.rs", "four", cx);
+        assert_eq!((again, cx.update(|cx| view_open("p", "Blame a.rs", cx))), (a, Some(a)));
+        l.read_with(cx, |l, _| {
+            assert_eq!((l.wins.len(), l.front_id()), (3, Some(a)), "to the front, no fourth");
+            let held = l.wins.last().unwrap().view.as_ref().unwrap().entity_id();
+            assert!(held == first && held != second, "with the view it had");
+        });
+        // A file deleted or moved in Files is none of theirs; Close closes at once.
+        cx.update(|cx| deleted("p", &["a.rs".into()], cx));
+        cx.update(|cx| follow("p", "a.rs", "b.rs", cx));
+        assert_eq!(l.read_with(cx, |l, _| l.wins.iter().map(|w| w.file.clone()).collect::<Vec<_>>()), ["a.rs", "Blame a.rs", "Blame a.rs"]);
+        l.update(cx, |l, cx| l.ask_close(a, cx));
+        assert_eq!((l.read_with(cx, |l, _| l.wins.len()), cx.update(|cx| view_open("p", "Blame a.rs", cx))), (2, None));
+    }
 }
