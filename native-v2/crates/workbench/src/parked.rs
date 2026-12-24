@@ -45,6 +45,16 @@ pub fn row(cx: &App, id: &str) -> Option<Value> {
 /// A parked row that was a terminal or a shell (a chat's is drawn by its log).
 fn is_term(t: &Value) -> bool { s(t, "kind") == "parked" && t.get("paneKind").and_then(|k| k.as_str()).unwrap_or("ui") != "ui" }
 
+/// A parked pane's header words (the web's parkedHeadWord and parkedWhy):
+/// the kind's word, why it closed or, while it comes back, the pressed
+/// button's echo ("Resuming…"); and the hollow dot's tooltip, why and when.
+pub fn head_words(row: &Value, busy: &str) -> (String, String) {
+    let why = pk::why(&s(row, "reason")).to_string();
+    let word = act_of(busy).map(|a| a.busy().to_string()).unwrap_or_else(|| why.clone());
+    let tip = pk::why_title(&model(row));
+    (word, if tip.is_empty() { why } else { tip })
+}
+
 /// A pressed button's action by its mode ("resume", "compact", "new").
 pub fn act_of(mode: &str) -> Option<Act> {
     match mode { "resume" => Some(Act::Resume), "compact" => Some(Act::Compact), "new" => Some(Act::New), _ => None }
@@ -208,10 +218,10 @@ impl Render for ParkedPane {
         let card = w::parked_card(("pk-card", 0usize), &m).height(self.h).busy(self.busy).error(self.error.clone())
             .on_act(move |act, _, cx| { let _ = a.update(cx, |p, cx| p.go(act, cx)); })
             .on_dismiss(move |_, cx| { let _ = d.update(cx, |p, cx| { p.error = None; cx.notify(); }); });
-        let body = div().id("pk-pane").relative().size_full().min_h_0().flex().flex_col().bg(T::bg0())
+        let body = div().id("pk-pane").relative().size_full().min_h_0().flex().flex_col().bg(T::bg1())
             .on_drop(|_: &ExternalPaths, window, cx| { w::toast(window, cx, DROP_PARKED, w::Toast::Info); cx.stop_propagation(); })
             .child(measure)
-            .child(w::parked_behind("pk-behind", self.behind.clone().map(|v| v.into_any_element()), T::bg0()))
+            .child(w::parked_behind("pk-behind", self.behind.clone().map(|v| v.into_any_element()), T::bg1()))
             .child(div().flex_none().w_full().px(T::S_2).pb(T::S_2).child(card));
         w::ref_target(body, |_, window, cx| w::toast(window, cx, DROP_PARKED, w::Toast::Info))
     }
@@ -269,7 +279,7 @@ pub fn init(cx: &mut App) {
         chat: false,
         make: Rc::new(|key, stores, window, cx| {
             let v = pane(key, stores, window, cx);
-            let (v2, projects) = (v.clone(), stores.projects.clone());
+            let (v2, v3, projects) = (v.clone(), v.clone(), stores.projects.clone());
             PaneParts {
                 body: Rc::new(move |_| v.clone().cached(StyleRefinement::default().size_full()).into_any_element()),
                 info: Rc::new(move |cx| {
@@ -277,7 +287,8 @@ pub fn init(cx: &mut App) {
                     let title = Some(s(r, "title")).filter(|t| !t.is_empty()).unwrap_or_else(|| "Terminal".into());
                     HeadInfo { title, long: s(r, "longTitle"), state: "parked".into() }
                 }),
-                watch: Box::new(move |cx| vec![cx.observe(&projects, |h: &mut PaneHead, _, cx| h.refresh(cx))]),
+                // (The pane too: its pressed button's echo is the header's kind.)
+                watch: Box::new(move |cx| vec![cx.observe(&projects, |h: &mut PaneHead, _, cx| h.refresh(cx)), cx.observe(&v3, |h: &mut PaneHead, _, cx| h.refresh(cx))]),
             }
         }),
         // × on a parked pane closes it for good (the web's closeTerminal: /discard).
@@ -291,7 +302,18 @@ pub fn init(cx: &mut App) {
         })),
         zoom: None,
     });
-    crate::register_head(cx, "park:", KindHead::new().icon(IconName::Terminal).kind("Terminal"));
+    // Its header as a parked chat's: its own icon, why (or "Resuming…") as
+    // the kind, the hollow dot, "Close this pane for good".
+    crate::register_head(cx, "park:", KindHead::new().icon(IconName::Terminal).kind("Terminal").extra(|key, cx| {
+        let id = key.strip_prefix("park:").unwrap_or(key);
+        let mut e = crate::HeadExtra::default();
+        if let Some(r) = row(cx, id) {
+            let busy = cx.try_global::<Panes>().and_then(|p| p.0.get(key)).map(|p| p.read(cx).busy.map(|a| a.key()).unwrap_or("")).unwrap_or("");
+            e.parked = Some(head_words(&r, busy));
+            e.icon = crundi_core::chat::listed_icon(&r).map(|i| i.0);
+        }
+        e
+    }));
     crundi_shell::register(cx, crundi_shell::Area::new("parked")
         .on_batch(|stores, batch, cx| if batch.iter().any(|e| matches!(e, crundi_core::live::Event::State(_))) { sync(stores, cx) })
         .on_project(|stores, _, cx| sync(stores, cx))

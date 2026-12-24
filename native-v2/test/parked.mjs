@@ -43,6 +43,15 @@ t.check('1: why in the card\'s words', PK(s).why === 'Closed', PK(s));
 t.check('1: when is worked out when drawn', PK(s).when === 'just now', PK(s));
 t.check('1: what Resume does', PK(s).what === 'Resume picks up this conversation', PK(s));
 t.check('1: Resume, Compact and resume, New session; Resume primary (short)', JSON.stringify(PK(s).actions) === '["resume","compact","new"]' && PK(s).primary === 'resume', PK(s));
+// Its head (the web's headHtmlParked): why as the kind's word, the hollow dot alone, × closes it for good.
+s = await T.until('1: the head says why as its kind', (st) => st.headProps?.[`live:${chat}`]?.parked != null, 10000);
+{
+  const hp = s.headProps[`live:${chat}`];
+  t.check('1: the head: "Closed" as its kind, no state word, the dot\'s tip says why', hp.kind === 'Closed' && hp.state === '' && /Closed/.test(hp.parked || ''), hp);
+  t.check('1: …its × "Close this pane for good"', hp.closeTip === 'Close this pane for good', hp);
+  t.check('1: …no tools: no Text size (the web\'s headHtmlParked)', !hp.size && hp.secrets == null, hp);
+  t.check('1: …no composer rows in its "…" (Scheduled messages, Enter sends)', !hp.more.some((r) => r.label === 'Scheduled messages' || r.label === 'Enter sends'), hp.more);
+}
 s = await T.until('1: the transcript is in behind (Peek offered, no ghost lines)', (st) => PK(st)?.canPeek && !PK(st).ghost, 20000);
 t.check('1: the card whole in a tall pane', PK(s).variant === 0, PK(s));
 await snap('parked-card');

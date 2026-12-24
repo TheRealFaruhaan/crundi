@@ -114,15 +114,20 @@ pub fn open_agents(chat: &str, task: bool, at: Option<Bounds<Pixels>>, window: O
 }
 
 /// The icon picker for `chat`, under "…".
-pub fn open_icons(chat: &str, window: &mut Window, cx: &mut App) {
-    let at = wb::take_head_anchor(cx).unwrap_or_else(|| wb::head_end(cx, &format!("live:{chat}")));
-    let current = crate::find(cx, chat).and_then(|s| s.read(cx).head.read(cx).0.icon.clone()).unwrap_or_default();
+pub fn open_icons(chat: &str, window: &mut Window, cx: &mut App) { open_icons_of(chat, false, window, cx) }
+
+/// The same for a chat or a terminal (`terminal`: under its "term:" head,
+/// saved to /api/terminals/<id>/icon); its current icon, the chat's own or the list's.
+pub fn open_icons_of(chat: &str, terminal: bool, window: &mut Window, cx: &mut App) {
+    let at = wb::take_head_anchor(cx).unwrap_or_else(|| wb::head_end(cx, &format!("{}{chat}", if terminal { "term:" } else { "live:" })));
+    let own = if terminal { None } else { crate::find(cx, chat).and_then(|s| s.read(cx).head.read(cx).0.icon.clone()).filter(|i| !i.is_empty()) };
+    let current = own.or_else(|| listed(chat, cx).and_then(|t| crundi_core::chat::listed_icon(&t)).map(|i| i.0)).unwrap_or_default();
     let p = pops(cx);
     p.update(cx, |p, cx| {
         p.watch = None;
         p.open = Some(Open::Icons { chat: chat.to_string() });
         p.at = at;
-        p.picker = Some(crate::icons::Picker::new(chat, false, &current, window, cx));
+        p.picker = Some(crate::icons::Picker::new(chat, terminal, &current, window, cx));
         cx.notify();
     });
     if let Some(q) = p.read(cx).picker.as_ref().map(|k| k.query.clone()) { q.update(cx, |s, cx| s.focus(window, cx)); }
@@ -144,11 +149,7 @@ fn collaborator(cx: &App) -> bool { crundi_shell::stores(cx).projects.read(cx).c
 
 /// "Let Claude name it" is offered (the web's tbyOffered): the person named
 /// it (or nobody knows), not a shell, not parked, not a collaborator's.
-pub fn name_offered(t: &Value, collab: bool) -> bool {
-    let by = s(t, "titleBy");
-    (by == "person" || by == "unknown") && !t.get("shellOnly").and_then(|v| v.as_bool()).unwrap_or(false) && s(t, "kind") != "parked"
-        && !collab && t.get("collaborator").is_none_or(|c| c.is_null())
-}
+pub fn name_offered(t: &Value, collab: bool) -> bool { wb::name_offered(t, collab) }
 
 /// The session row's words: "Session 1a2b3c4d · $0.4210" (none without an id).
 pub fn session_words(sid: &str, cost: f64) -> Option<String> {
@@ -169,6 +170,12 @@ fn more_rows(id: &str, cx: &App) -> Vec<w::MenuRow> {
     let collab = collaborator(cx);
     let running = s(&t, "status") != "exited";
     let mut rows = vec![];
+    // The composer's rows (none for a parked chat: its composer is shut).
+    let own = if crate::log::parked::item(cx, id).is_some() { None } else { crate::composer_of(cx, id).map(|c| c.read(cx).head_rows()) };
+    // Enter sends, where the bar folded its hint (a narrow pane).
+    if let Some(h) = own.as_ref().filter(|h| h.keys_folded && running && !h.exited) {
+        rows.push(w::MenuRow::item("chat-enter", "Enter sends").ico(crundi_theme::Ico::CornerDownLeft).desc(CHAT_ENTER_DESC).switch(!h.ctrl));
+    }
     if name_offered(&t, collab) { rows.push(w::MenuRow::item("title-auto", "Let Claude name it").icon(IconName::Zap)); }
     if !collab || t.get("collaborator").is_some_and(|c| !c.is_null()) {
         let (shown, off) = cap_row(cx, "chat-icons", true);
@@ -181,6 +188,8 @@ fn more_rows(id: &str, cx: &App) -> Vec<w::MenuRow> {
         rows.push(w::MenuRow::item("chat-pull", label).icon(IconName::Download));
     }
     if running && cap_row(cx, "chat-aside", false).0 { rows.push(w::MenuRow::item("chat-aside", "Ask on the side").icon(IconName::MessageSquare)); }
+    // Scheduled messages after phase 2's items (the web's chatOwnRows' mid, placed after them on a desktop).
+    if let Some(h) = &own { rows.push(w::MenuRow::item("chat-sched", "Scheduled messages").ico(crundi_theme::Ico::Clock).value(if h.scheduled > 0 { h.scheduled.to_string() } else { String::new() })); }
     // At its end: Stop Claude while it works (two presses), Put away.
     let mut end = vec![];
     let working = crate::find(cx, id).is_some_and(|st| st.read(cx).meta.read(cx).0.state == "working") || s(&t, "agentState") == "working";
@@ -199,14 +208,31 @@ fn more_rows(id: &str, cx: &App) -> Vec<w::MenuRow> {
 fn top_rows(id: &str, cx: &App) -> Vec<w::MenuRow> {
     let Some(st) = crate::find(cx, id) else { return vec![] };
     let c = &st.read(cx).conv;
-    session_words(&c.session_id, c.cost).map(|t| vec![w::MenuRow::item("chat-sid", t).icon(IconName::Copy)]).unwrap_or_default()
+    let mut rows: Vec<w::MenuRow> = session_words(&c.session_id, c.cost).map(|t| vec![w::MenuRow::item("chat-sid", t).icon(IconName::Copy)]).unwrap_or_default();
+    // Context, once the composer's meter has folded (a pane under 520, F75):
+    // a row of information, so a narrow pane still says how full it is.
+    if crate::log::parked::item(cx, id).is_none() {
+        if let Some(h) = crate::composer_of(cx, id).map(|c| c.read(cx).head_rows()).filter(|h| h.meter_folded) {
+            let x = h.ctx;
+            if x.tokens.is_some_and(|t| t > 0.) || x.window > 0. {
+                let row = w::MenuRow::item("chat-ctx", "Context").ico(crundi_theme::Ico::Layers).value(x.figure(true)).keep();
+                rows.push(if rows.is_empty() { row } else { row.sep() });
+            }
+        }
+    }
+    rows
 }
+
+/// "Enter sends"' second line, the same on every client and width (shared/agreed-chat-sheet-rows.md).
+const CHAT_ENTER_DESC: &str = "When off, Enter makes a new line";
 
 /// The chat's head (the workbench's register_head), once at start; and the
 /// popovers' view over the window.
 pub fn register(cx: &mut App) {
     let p = pops(cx);
     crundi_shell::register_top_overlay(cx, p.into());
+    // A terminal's head opens the same picker (workspace/src/term_head.rs).
+    wb::on_icon_picker(cx, |id, terminal, window, cx| open_icons_of(id, terminal, window, cx));
     let projects = crundi_shell::stores(cx).projects.clone();
     wb::register_head(cx, "live:", wb::KindHead::new()
         // The web's tags (the plan pill with the chat's own plan status,
@@ -220,12 +246,20 @@ pub fn register(cx: &mut App) {
             let plan = crate::log::goal::plan_status(id, cx).map(|(st, _)| st).unwrap_or_default();
             let mut e = wb::HeadExtra::chat_from(listed, &plan);
             // A parked chat's head has no key (the web's headHtmlParked): its composer, which draws the popover, is shut.
-            e.secrets = if crate::log::parked::item(cx, id).is_some() { None } else { crate::composer::secrets::secrets_count(id, cx) };
+            let parked = crate::log::parked::item(cx, id);
+            e.secrets = if parked.is_some() { None } else { crate::composer::secrets::secrets_count(id, cx) };
+            // Parked (the web's headHtmlParked): why as the kind's word, or
+            // the pressed button's echo while it comes back; the hollow dot.
+            if let Some(t) = &parked {
+                let busy = crate::find(cx, id).map(|st| st.read(cx).log.park_busy.clone()).unwrap_or_default();
+                e.parked = Some(wb::parked::head_words(t, &busy));
+            }
+            e.icon = listed.and_then(crundi_core::chat::listed_icon).map(|i| i.0);
             if let Some(st) = crate::find(cx, id) {
                 let st = st.read(cx);
                 let h = &st.head.read(cx).0;
                 // The chat's own (its meta's), else the list's ({ name, color } or a name).
-                e.icon = h.icon.clone().filter(|i| !i.is_empty()).or_else(|| listed.and_then(|t| t.get("icon")).and_then(|i| i.as_str().or_else(|| i.get("name").and_then(|n| n.as_str()))).filter(|i| !i.is_empty()).map(str::to_string));
+                e.icon = h.icon.clone().filter(|i| !i.is_empty()).or_else(|| listed.and_then(crundi_core::chat::listed_icon).map(|i| i.0));
                 e.waiting = h.waiting_on.as_ref().filter(|w| !w.words.is_empty()).map(|w| (w.kind != "task" && w.kind != "limit", crate::log::wait::tip_of(w)));
                 let open = pops_read(cx).and_then(|p| p.open.clone());
                 e.counts = vec![
@@ -241,7 +275,11 @@ pub fn register(cx: &mut App) {
             let head = st.read(cx).head.clone();
             let p = pops(cx);
             // (A record changing on every batch costs a compare: `refresh` redraws only on a change.)
-            vec![cx.observe(&head, |h: &mut wb::PaneHead, _, cx| h.refresh(cx)), cx.observe(&st, |h: &mut wb::PaneHead, _, cx| h.refresh(cx)), cx.observe(&p, |h: &mut wb::PaneHead, _, cx| h.refresh(cx))]
+            // (The secrets' store too: the grants load after sign-in, and a
+            // grant from another place changes the lock's count.)
+            let sec = crate::composer::secrets_entity(cx);
+            vec![cx.observe(&head, |h: &mut wb::PaneHead, _, cx| h.refresh(cx)), cx.observe(&st, |h: &mut wb::PaneHead, _, cx| h.refresh(cx)), cx.observe(&p, |h: &mut wb::PaneHead, _, cx| h.refresh(cx)),
+                cx.observe(&sec, |h: &mut wb::PaneHead, _, cx| h.refresh(cx))]
         })
         .more_top(|key, cx| top_rows(key.trim_start_matches("live:"), cx))
         .more(|key, cx| more_rows(key.trim_start_matches("live:"), cx))
@@ -268,6 +306,9 @@ pub fn act(id: &str, action: &str, window: &mut Window, cx: &mut App) {
         "title-auto" => name_it(id, cx),
         "chat-icon" => open_icons(id, window, cx),
         "chat-aside" => ask_aside(id, window, cx),
+        "chat-ctx" => {} // a row of information (3.8)
+        "chat-sched" => if let Some(c) = crate::composer_of(cx, id) { cx.defer(move |cx| c.update(cx, |c, cx| crate::composer::later::open_list(c, cx))); },
+        "chat-enter" => { let ctrl = crate::composer::enter::mode(cx).read(cx).ctrl; crate::composer::enter::set(cx, !ctrl); }
         "chat-stop" => stop(id, cx),
         "chat-park" => park(id, cx),
         _ => {}
@@ -275,17 +316,7 @@ pub fn act(id: &str, action: &str, window: &mut Window, cx: &mut App) {
 }
 
 /// Let Claude name it (the web's letClaudeNameIt): its three toasts.
-fn name_it(id: &str, cx: &mut App) {
-    let path = format!("/api/ui-sessions/{id}/auto-title");
-    crundi_shell::call(cx, move |api| api.post(&path, &json!({})), |r, cx| match r {
-        Ok(d) if d.get("ok").and_then(|o| o.as_bool()) == Some(true) => {
-            let words = if s(&d, "when") == "now" { format!("Claude named it: {}", if s(&d, "long").is_empty() { s(&d, "title") } else { s(&d, "long") }) } else { "Claude will name it when its next turn ends".to_string() };
-            crundi_shell::toast(cx, words, w::Toast::Success);
-        }
-        Ok(d) => crundi_shell::toast(cx, d.get("error").and_then(|e| e.as_str()).unwrap_or("Could not give the title back to Claude").to_string(), w::Toast::Error),
-        Err(e) => crundi_shell::toast(cx, format!("Could not give the title back to Claude: {e}"), w::Toast::Error),
-    });
-}
+fn name_it(id: &str, cx: &mut App) { wb::name_it(format!("/api/ui-sessions/{id}"), cx); }
 
 /// Stop Claude: the first press arms it for 3 s ("Click again to stop", the
 /// menu staying open), the second stops the turn (POST …/interrupt).

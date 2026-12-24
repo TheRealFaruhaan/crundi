@@ -77,7 +77,10 @@ await snap('chat-head-wide');
   const want = { size: w < 591, controls: w < 591, kind: w < 531, word: w < 496, secrets: w < 439 };
   t.check(`a chat ${Math.round(w)} wide folds as the web`, Object.entries(want).every(([k, v]) => hp.folds[k] === v), { w, folds: hp.folds });
   const tail = ['split-right', 'split-down', 'move-left', 'move-right', 'rename'];
-  t.check('…its "…" ends with the web\'s rows in order: Split right, Split down, Move left, Move right, Rename', JSON.stringify(ids.slice(-5)) === JSON.stringify(tail) && (!want.controls || (ids.includes('pin') && ids.includes('full'))), ids);
+  // (The chat's own rows follow, as the web's chatOwnRows: Scheduled messages after phase 2's items, then Put away.)
+  const panel = ids.filter((i) => !/^(own|top):/.test(i));
+  t.check('…its panel rows end with the web\'s in order: Split right, Split down, Move left, Move right, Rename', JSON.stringify(panel.slice(-5)) === JSON.stringify(tail) && (!want.controls || (ids.includes('pin') && ids.includes('full'))), ids);
+  t.check('…then the chat\'s own rows: Scheduled messages among them, Put away last', hp.more.some((r) => r.label === 'Scheduled messages') && hp.more[hp.more.length - 1].label === 'Put away', hp.more.map((r) => r.label));
 }
 
 // Rename: a click on the title, type, Enter.
@@ -176,6 +179,9 @@ cl = leafOf(s, chat);
   const hp = s.headProps[chat], ids = hp.more.map((r) => r.id);
   t.check('under 439 a chat folds its kind, its word, its size, Pin, Full screen and Secrets', ['kind', 'word', 'size', 'controls', 'secrets'].every((k) => hp.folds[k]) && hp.kind == null && hp.state === '', hp);
   const want = ['fold-size', 'pin', 'full', 'split-right', 'split-down', 'move-left', 'move-right', 'rename'];
+  // The chat's own rows (the web's chatOwnRows): Enter sends where the bar folded its hint, Scheduled messages.
+  const labels = hp.more.map((r) => r.label);
+  t.check('…"…" has Enter sends (the bar folded it) and Scheduled messages', labels.includes('Enter sends') && labels.includes('Scheduled messages'), labels);
   t.check('…"…" holds what folded first (not the kind\'s word, as the web), then the web\'s rows', JSON.stringify(ids.filter((i) => want.includes(i))) === JSON.stringify(want.filter((i) => i !== 'fold-size' || ids.includes('fold-size'))) && !ids.includes('info-kind'), ids);
 }
 // "…": left of × (Pin and Full screen folded): × 28 wide, 4 from the edge, 2 between.

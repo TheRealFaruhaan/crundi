@@ -254,9 +254,8 @@ fn heading(term: bool) -> &'static str { if term { "Open Terminal" } else { "Ope
 
 /// The row's icon in its 16 slot: the chat's own, else the kind's (14, `t2`).
 fn row_icon(r: Option<&Value>, fallback: IconName) -> AnyElement {
-    let ic = r.and_then(|r| r.get("icon")).filter(|i| i.get("name").and_then(|n| n.as_str()).is_some_and(|n| !n.is_empty()));
-    let inner = match ic {
-        Some(i) => w::chat_icon(&s(i, "name"), &s(i, "color"), 13),
+    let inner = match r.and_then(crundi_core::chat::listed_icon) {
+        Some((n, c)) => w::chat_icon(&n, &c, 13),
         None => div().text_color(T::t2()).child(w::icon(fallback, T::CR_IC)).into_any_element(),
     };
     div().flex_none().w(T::CR_LEAD).flex().justify_center().child(inner).into_any_element()
@@ -294,7 +293,7 @@ impl Render for Picker {
                     .child(div().flex().child(ring(0, w::small_button("cr-back", "Back to the list", Some(IconName::ArrowLeft), w::Kind::Ghost).tooltip("Back to the list")
                         .on_click(cx.listener(|p, _, _, cx| p.back(cx))).into_any_element())).ml(-T::S_2))
                     .child(div().flex().items_center().gap(T::GAP_6).mt(T::S_2).text_size(T::TX).line_height(relative(T::LH)).font_weight(T::W_500).text_color(T::t1())
-                        .children(r.get("icon").filter(|i| i.get("name").is_some()).map(|i| w::chat_icon(&s(i, "name"), &s(i, "color"), 13)))
+                        .children(crundi_core::chat::listed_icon(&r).map(|(n, c)| w::chat_icon(&n, &c, 13)))
                         .child(div().min_w_0().child(title(&r))))
                     .child(div().mt(T::S_3).child(w::gauge("cr-gauge", &crundi_core::gauge::model(&g), false)))
                     .child(div().mt(T::S_2).text_size(T::TX_DESC).line_height(relative(1.45)).text_color(T::t2())

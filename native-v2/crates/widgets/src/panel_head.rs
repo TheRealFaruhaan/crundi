@@ -35,7 +35,7 @@ pub fn panel_head(id: impl Into<ElementId>, icon: IconName, title: impl Into<Sha
         id: id.into(), icon, title: title.into(), mark: false, kind: None, state: None, tools: Vec::new(), width: None,
         full: false, armed: false, pinned: false, title_focus: None, title_ring: false, on_title: None, on_more: None, on_pin: None,
         on_full: None, on_close: None, on_icon_down: None, more_open: false,
-        title_el: None, fold: None, since: None, live: false, icon_tip: None, icon_el: None, chip: None, state_tip: None,
+        title_el: None, fold: None, since: None, live: false, icon_tip: None, icon_el: None, chip: None, state_tip: None, close_tip: None,
     }
 }
 
@@ -69,6 +69,7 @@ pub struct PanelHead {
     icon_el: Option<AnyElement>,
     chip: Option<AnyElement>,
     state_tip: Option<SharedString>,
+    close_tip: Option<SharedString>,
 }
 
 impl PanelHead {
@@ -78,6 +79,8 @@ impl PanelHead {
     pub fn chip(mut self, e: impl IntoElement) -> Self { self.chip = Some(e.into_any_element()); self }
     /// The state's tooltip (what a chat waits on, in the server's words).
     pub fn state_tip(mut self, t: impl Into<SharedString>) -> Self { self.state_tip = Some(t.into()); self }
+    /// Close's tooltip when it is not "Close" (a parked pane's "Close this pane for good").
+    pub fn close_tip(mut self, t: impl Into<SharedString>) -> Self { self.close_tip = Some(t.into()); self }
     /// In the title's place (a rename's field).
     pub fn title_el(mut self, e: impl IntoElement) -> Self { self.title_el = Some(e.into_any_element()); self }
     /// The folds as the caller worked them out (a chat's own steps, its
@@ -166,7 +169,7 @@ impl RenderOnce for PanelHead {
             looks::look(Button::new(sub(&id, "close")), Kind::Armed).h(T::H_SM).px(T::S_2).rounded(T::R_CTL)
                 .child(div().text_size(T::TX_META).font_weight(T::W_500).child("Sure?")).child(crate::find::label_mark("Close"))
                 .tooltip("Close: press again to close")
-        } else { icon_button(sub(&id, "close"), IconName::X, "Close") };
+        } else { icon_button(sub(&id, "close"), IconName::X, self.close_tip.clone().unwrap_or_else(|| "Close".into())) };
         let close = with(close, &self.on_close);
         div().relative().flex().flex_none().items_center().gap(T::S_2).h(T::PH_H).min_w_0().pl(T::S_3).pr(T::S_1)
             .border_b_1().border_color(T::line()).text_color(T::t1())

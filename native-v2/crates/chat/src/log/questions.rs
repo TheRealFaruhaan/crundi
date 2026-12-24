@@ -293,6 +293,9 @@ fn respond(store: &Entity<ChatStore>, request_id: String, behavior: &str, always
     let mut body = json!({ "requestId": request_id, "behavior": behavior });
     if always { body["always"] = json!(true); }
     let store = store.clone();
+    // Parked (an answer in Peek): resumed first, then it goes (parked::live_then).
+    super::parked::live_then(&chat, cx, move |live, cx| {
+    let Some(chat) = live else { return };
     crundi_shell::call(cx, move |api| api.post(&format!("/api/ui-sessions/{chat}/respond"), &body), move |r, cx| {
         // Refused (an error, or the server's ok: false): the chat's alert line.
         let err = match r {
@@ -301,6 +304,7 @@ fn respond(store: &Entity<ChatStore>, request_id: String, behavior: &str, always
             Ok(_) => None,
         };
         if let Some(e) = err { store.update(cx, |s, cx| s.alert(e, None, cx)); }
+    });
     });
 }
 

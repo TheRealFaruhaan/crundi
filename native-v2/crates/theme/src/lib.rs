@@ -349,6 +349,9 @@ impl T {
     pub const CARD_PRE_LINES: f32 = 12.;
     /// The homepool card's daily cap field (`.cc-hp__cap`): at most 240.
     pub const HP_CAP_W: Pixels = px(240.);
+    /// Inline code in Claude's text (`.cc-assistant code`): 1 above and below, 4 either side (radius `R_KEY`).
+    pub const CODE_PAD_Y: Pixels = px(1.);
+    pub const CODE_PAD_X: Pixels = px(4.);
     /// The pages before the app (sign-in, around.css `ar-`): a column 360 wide.
     pub const AR_COL: Pixels = px(360.);
 
@@ -722,7 +725,9 @@ impl T {
     pub fn launch_normal_bg() -> Hsla { rgba(0x6366f11a).into() }
     pub const TITLE_CAP: Pixels = px(160.);
     pub const COMPOSER_STACK: Pixels = px(520.);
-    pub const COMPOSER_MAX: Pixels = px(180.);
+    pub const COMPOSER_MAX: Pixels = px(150.);
+    /// The slash list's most (`.cc-slash`: 240).
+    pub const SLASH_MAX: Pixels = px(240.);
     /// The composer's field at its least (`.cc-input`, min-height 36: one line of 13/1.5 and room).
     pub const COMPOSER_TEXT_MIN: Pixels = px(36.);
     pub const DRAWER_W: Pixels = px(560.);

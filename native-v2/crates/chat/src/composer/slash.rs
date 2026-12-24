@@ -79,7 +79,7 @@ pub fn render(c: &mut Composer, cx: &mut Context<Composer>) -> Option<AnyElement
             .into_any_element()
     }).collect();
     Some(deferred(div().absolute().left_0().right_0().bottom(relative(1.)).mb(T::SP_4)
-        .child(div().id("slash-menu").occlude().flex().flex_col().w_full().max_h(T::COMPOSER_MAX).overflow_y_scroll().track_scroll(&c.slash.scroll)
+        .child(div().id("slash-menu").occlude().flex().flex_col().w_full().max_h(T::SLASH_MAX).overflow_y_scroll().track_scroll(&c.slash.scroll)
             .bg(T::bg_secondary()).border_1().border_color(T::border()).rounded(T::R_CONTROL).shadow_md().children(rows)))
         .with_priority(1).into_any_element())
 }

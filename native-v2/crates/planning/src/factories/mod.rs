@@ -172,6 +172,13 @@ pub fn init(cx: &mut App) {
     crundi_shell::session::add_keeper(cx, keeper());
     panel::init(cx);
     run::band::init(cx);
+    // A Director's or employee's chat waiting on the person (kind "factory",
+    // target {runId, id}): its wait line opens the run's screen at that card.
+    crundi_chat::log::wait::on_factory_open(cx, |wt, _, cx| {
+        let g = |k: &str| wt.target.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
+        let run_id = g("runId");
+        if !run_id.is_empty() { run::open(&run_id, Some(cards::Card(g("id"))), cx); }
+    });
     let badge = store::handles(cx).shown.badge;
     let b2 = badge.clone();
     crundi_shell::register_tab_badge(cx, "factories", &badge, move |_, cx| { let b = b2.read(cx).get().to_string(); (!b.is_empty()).then(|| w::tab_count(b).into_any_element()) });

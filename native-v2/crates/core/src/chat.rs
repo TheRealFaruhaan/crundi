@@ -638,6 +638,20 @@ fn shown(e: &Value) -> Option<Shown> {
     })
 }
 
+/// A chat's or terminal's own icon in a row of the server's list, or in a
+/// conversation of the chooser (`icon`: { name, color }, or an older bare
+/// name; None: none, and the kind's is drawn). The jump list, the chooser
+/// and the parked and live heads read it, and draw it with
+/// `crundi_widgets::chat_icon(name, color, size)` (13 in a list, 15 in a head).
+pub fn listed_icon(row: &Value) -> Option<(String, String)> {
+    match row.get("icon")? {
+        Value::String(n) if !n.is_empty() => Some((n.clone(), String::new())),
+        Value::Object(o) => o.get("name").and_then(|n| n.as_str()).filter(|n| !n.is_empty())
+            .map(|n| (n.to_string(), o.get("color").and_then(|c| c.as_str()).unwrap_or("").to_string())),
+        _ => None,
+    }
+}
+
 /// What a permission allows, as plainly as it can be shown (the web's
 /// permissionInput): the command, the file, else the whole input.
 pub fn permission_input(i: &Value) -> String {
@@ -747,6 +761,9 @@ mod tests {
         assert!(v[0].args.contains("\"url\": \"https://x\""));
         assert_eq!(permission_input(&json!({ "command": "npm test", "description": "x" })), "npm test");
         assert_eq!(permission_input(&json!({ "file_path": "/a/b.rs" })), "/a/b.rs");
+        assert_eq!(listed_icon(&json!({ "icon": { "name": "bug", "color": "ok" } })), Some(("bug".into(), "ok".into())));
+        assert_eq!(listed_icon(&json!({ "icon": "rocket" })), Some(("rocket".into(), String::new())));
+        assert_eq!((listed_icon(&json!({ "icon": null })), listed_icon(&json!({ "icon": { "name": "" } })), listed_icon(&json!({}))), (None, None, None));
         assert!(permission_input(&json!({ "file_path": "/a/b.rs", "content": "x" })).contains("\"content\""));
         assert_eq!(v[0].group_summary, "");
         assert!(v[0].options.is_empty());

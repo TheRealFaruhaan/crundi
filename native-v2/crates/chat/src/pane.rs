@@ -67,7 +67,7 @@ impl ChatPane {
             let c3 = c3.clone();
             window.defer(cx, move |_, cx| { let _ = c3.update(cx, |c, cx| { c.panel_h = b.size.height; cx.notify(); }); });
         }, |_, _, _, _| {}).absolute().size_full();
-        let body = div().id(("chat-body", self.store.entity_id().as_u64() as usize)).relative().flex().flex_col().size_full().min_h_0().bg(T::bg())
+        let body = div().id(("chat-body", self.store.entity_id().as_u64() as usize)).relative().flex().flex_col().size_full().min_h_0()
             .child(self.log.clone().cached(StyleRefinement::default().w_full().flex_1().min_h_0()))
             .children(tail)
             .children(act)
