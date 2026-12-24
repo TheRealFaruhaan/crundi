@@ -273,7 +273,7 @@ impl ConflictPane {
     }
     /// The button that ends it.
     fn end(&self, big: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let size = |b: gpui_component::button::Button| if big { b.h(T::BTN_H) } else { b };
+        let size = |b: gpui_component::button::Button| if big { b.h(T::H_CTL) } else { b };
         if self.resolved { return Some(size(w::disabled(button("conflict-back", Face { icon: Some(Ico::Undo), words: "Put the conflict back".into(), ..Default::default() }, w::Kind::Default), self.busy)).on_click(cx.listener(|p, _, _, cx| p.put_back(cx))).into_any_element()); }
         if !self.text_shape() { return None; }
         let waits = !self.edit && !self.ready();
@@ -359,7 +359,7 @@ impl ConflictPane {
             }
             Row::DoneHead { c } => {
                 let k = self.picks.get(&c).copied().unwrap_or(Pick::A);
-                top(self.card_head().child(w::ico(Ico::Check, T::BTN_ICON).text_color(T::ok())).children(k.sides().iter().map(|s| square(*s))).child(Self::named(d.pick_label(k))).child(div().flex_1().child("kept"))
+                top(self.card_head().child(w::ico(Ico::Check, T::IC).text_color(T::ok())).children(k.sides().iter().map(|s| square(*s))).child(Self::named(d.pick_label(k))).child(div().flex_1().child("kept"))
                     .child(w::disabled(button(("conflict-again", c), Face { icon: Some(Ico::Undo), words: "Choose again".into(), ..Default::default() }, w::Kind::Ghost), self.busy).on_click(cx.listener(move |p, _, _, cx| p.pick(c, None, cx)))), soft)
             }
             Row::Done { c, side, line, n } => mid(div().bg(ground(side)).child(self.code(i, 0, Some(n), &of(c, side, line).unwrap_or_default())), soft),

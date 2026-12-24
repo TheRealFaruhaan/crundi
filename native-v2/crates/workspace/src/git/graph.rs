@@ -413,7 +413,7 @@ impl GraphView {
             });
         div().flex().flex_none().items_center().gap(T::S_2).h(S::BAR).px(if self.wide { T::S_3 } else { T::S_2 })
             .child(div().when(self.wide, |d| d.w(S::SEARCH)).when(!self.wide, |d| d.flex_1().flex_grow(2.)).min_w_0().child(
-                w::search_field(&self.search).h(T::INPUT_H_SM).suffix(div().when_some(count, |d, c| d.text_size(T::TX_META).font_family(T::MONO_DS).text_color(T::t3()).child(c)))))
+                w::search_field(&self.search).h(T::H_SM).suffix(div().when_some(count, |d, c| d.text_size(T::TX_META).font_family(T::MONO_DS).text_color(T::t3()).child(c)))))
             .child(div().relative().flex_none().max_w(S::SEARCH).child(filter).child(anchor.measure()))
             .when(!refs.is_empty() && q.is_empty(), |d| d.child(branches::row_ib("git-filter-x", IconName::X, "Show every branch").on_click(cx.listener(|v, _, _, cx| v.ask(cx, |s, r| s.filter_graph(r, None))))))
             .child(div().flex_1())

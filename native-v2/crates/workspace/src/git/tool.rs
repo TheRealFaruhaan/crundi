@@ -484,7 +484,7 @@ impl ToolView {
         let label = if v.is_empty() { "Choose…".to_string() } else { ref_label(v) };
         let b = w::look(gpui_component::button::Button::new(if first { "compare-from" } else { "compare-to" }), w::Kind::Default).w_full().h(if self.narrow { T::H_CTL } else { S::END_H }).pl(T::S_3).pr(T::S_2).rounded(T::R_CTL)
             .tooltip(if v.is_empty() { "Choose".into() } else { label.clone() })
-            .child(div().w_full().flex().items_center().gap(T::S_2).child(w::ico(ref_icon(v, refs.as_deref()), T::BTN_ICON).text_color(T::t3())).child(div().flex_1().min_w_0().truncate().text_size(T::TX).font_weight(T::W_400).child(label)).child(w::ico(Ico::ChevronDown, T::IC_CHEV).text_color(T::t3())))
+            .child(div().w_full().flex().items_center().gap(T::S_2).child(w::ico(ref_icon(v, refs.as_deref()), T::IC).text_color(T::t3())).child(div().flex_1().min_w_0().truncate().text_size(T::TX).font_weight(T::W_400).child(label)).child(w::ico(Ico::ChevronDown, T::IC_CHEV).text_color(T::t3())))
             .on_click(cx.listener(move |t, _, window, cx| t.pick_end(first, window.last_input_was_keyboard(), cx)));
         spot(if first { &self.spots.from } else { &self.spots.to }, b).map(|d| if self.narrow { d.flex_1().min_w_0() } else { d.w(S::END_W).flex_shrink(1.).min_w_0() })
     }
@@ -672,7 +672,7 @@ impl Render for ToolView {
         let two = !self.narrow && (ends || matches!(self.show, Show::History { .. })) && self.error.is_none();
         if !two {
             let foot = self.merge(cx).filter(|_| self.narrow && ends).map(|(_, b, why)| div().flex_none().w_full().py(T::S_2).px(T::S_3).border_t_1().border_color(T::line()).bg(T::bg1()).when(!why.is_empty(), |d| d.child(div().mb(T::S_1).text_size(T::TX_META).text_color(T::t3()).child(why.clone())))
-                .child(w::disabled(button("compare-merge", Face { icon: Some(Ico::GitMerge), words: format!("Merge into {b}…").into(), ..Default::default() }, w::Kind::Default), !why.is_empty()).h(T::BTN_H).on_click(cx.listener(|t, _, _, cx| t.go_merge(cx)))));
+                .child(w::disabled(button("compare-merge", Face { icon: Some(Ico::GitMerge), words: format!("Merge into {b}…").into(), ..Default::default() }, w::Kind::Default), !why.is_empty()).h(T::H_CTL).on_click(cx.listener(|t, _, _, cx| t.go_merge(cx)))));
             return root.child(div().flex_1().min_h_0().w_full().flex().flex_col().child(rows)).children(foot);
         }
         let right = match &self.pane {

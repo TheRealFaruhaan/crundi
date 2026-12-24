@@ -32,8 +32,8 @@ use gpui::*;
 use serde_json::{json, Value};
 use std::rc::Rc;
 
-/// What the server can do, for `files/doc.rs` and today's Git tab, which ask off the UI thread. (Everything else asks
-/// `crundi_shell::caps`; this goes with those two.)
+/// What the server can do, for `files/doc.rs`, which asks off the UI thread. (Everything else asks
+/// `crundi_shell::caps`; this goes with it.)
 pub(crate) mod caps {
     use crundi_core::api::Api;
     use std::sync::Mutex;

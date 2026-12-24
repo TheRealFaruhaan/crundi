@@ -65,10 +65,11 @@ pub struct DiffView {
 impl EventEmitter<Says> for DiffView {}
 impl Focusable for DiffView { fn focus_handle(&self, _: &App) -> FocusHandle { self.focus.clone() } }
 
+/// The web's code colours (`codeLook` in app/vendor/crundi-ds.js).
 fn ink(s: Syn) -> Hsla {
     match s {
-        Syn::Comment => T::syn_comment(), Syn::String => T::syn_string(), Syn::Number => T::syn_number(), Syn::Keyword => T::syn_keyword(),
-        Syn::Type => T::syn_type(), Syn::Function => T::syn_function(), Syn::Tag => T::syn_tag(), Syn::Attribute => T::syn_attr(),
+        Syn::Comment => T::t3(), Syn::String => T::series(6), Syn::Number => T::series(1), Syn::Keyword => T::series(4),
+        Syn::Type => T::series(2), Syn::Function => T::series(0), Syn::Tag => T::series(7), Syn::Attribute => T::series(5),
     }
 }
 

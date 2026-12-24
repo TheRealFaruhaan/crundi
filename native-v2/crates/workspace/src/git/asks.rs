@@ -1065,7 +1065,7 @@ impl Sheet {
                     .when_some(self.foci.get(name), |d, h| d.track_focus(h).tab_index(0))
                     .when(ring, |d| d.child(div().absolute().top(-S::RING).left(-S::RING).right(-S::RING).bottom(-S::RING).rounded(T::R_CTL).border_2().border_color(T::accent())))
                     .child(w::check(id(1), f.label.clone(), on, |_, _, _| {}))
-                    .when(!f.desc.is_empty(), |d| d.child(small(f.desc.clone(), T::t3()).mt(T::S_1).pl(T::CHECKBOX + T::CHECK_GAP))).into_any_element()
+                    .when(!f.desc.is_empty(), |d| d.child(small(f.desc.clone(), T::t3()).mt(T::S_1).pl(T::CHECKBOX + T::S_2))).into_any_element()
             }
             Is::Select(opts) => {
                 let on = opts.iter().position(|o| o.0 == f.value).unwrap_or(0);
