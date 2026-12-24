@@ -330,6 +330,9 @@ impl T {
     pub const PH_CHAT_FOLD_SECRETS: f32 = 439.;
     /// Full screen: a chat's column at most 820, centred (Panels).
     pub const FULL_CHAT_W: Pixels = px(820.);
+    /// The log's column (the web's `.cc-log` rows): 820 of text and the
+    /// rows' 16 either side, centred in a wider pane.
+    pub const LOG_COL_W: Pixels = px(852.);
     /// The pages before the app (sign-in, around.css `ar-`): a column 360 wide.
     pub const AR_COL: Pixels = px(360.);
 
@@ -368,6 +371,10 @@ impl T {
     /// over 400 lines "Show all".
     pub const R_DIFF: Pixels = px(10.);
     pub const DIFF_MAX_H: Pixels = px(420.);
+    /// An opened step's input and its result scroll past this (.cc-tdetail__in/out max-height).
+    pub const TDETAIL_MAX_H: Pixels = px(340.);
+    /// An opened thought scrolls past this (`.cc-think-body` max-height).
+    pub const THINK_MAX_H: Pixels = px(320.);
     pub const DIFF_GUTTER: Pixels = px(12.);
     /// Upload row (`.cc-up`): 24 high, its bar at least 40, 4 high.
     pub const UP_ROW_H: Pixels = px(24.);
@@ -1398,10 +1405,10 @@ impl T {
     /// round, its arrow 18, its dot 10), the copy button on code and links
     /// (24 x 22, its icon 13), an open thinking block's height before it
     /// scrolls (260), the floating dock's widest (the web's 420).
-    pub const LOG_JUMP: Pixels = px(38.);
-    pub const LOG_JUMP_ICON: Pixels = px(18.);
+    pub const LOG_JUMP: Pixels = px(32.);
+    pub const LOG_JUMP_ICON: Pixels = px(14.);
     pub const LOG_COPY_W: Pixels = px(24.);
-    pub const LOG_COPY_H: Pixels = px(22.);
+    pub const LOG_COPY_H: Pixels = px(24.);
     pub const LOG_COPY_ICON: Pixels = px(13.);
     pub const LOG_THINK_MAX: Pixels = px(260.);
     pub const LOG_DOCK_MAX_W: Pixels = px(420.);

@@ -28,19 +28,22 @@ use gpui::{prelude::FluentBuilder as _, *};
 /// "Go to the newest message": round, over the log's foot; `new` lights its
 /// edge and puts the dot on it.
 pub fn log_jump(id: impl Into<ElementId>, new: bool) -> Stateful<Div> {
+    // `.cc-jump`: 32 round, `line_2`, `bg2`, `t1`, the floating shadow; its
+    // arrow 14; something new below: a 6 accent dot at its top right.
     div().id(id).occlude().relative().size(T::LOG_JUMP).rounded_full().flex().items_center().justify_center().cursor_pointer()
-        .bg(T::bg_secondary()).border_1().border_color(if new { T::accent() } else { T::border() }).shadow_lg().text_color(T::text())
-        .hover(|d| d.border_color(T::accent()).bg(T::accent_dim_on_secondary()))
+        .bg(T::bg2()).border_1().border_color(T::line_2()).shadow(T::shadow_float()).text_color(T::t1())
+        .hover(|d| d.bg(T::bg3()))
         .child(icon(IconName::ArrowDown, T::LOG_JUMP_ICON))
-        .when(new, |d| d.child(div().absolute().top(-T::SP_2).right(-T::SP_2).size(T::SP_10).rounded_full().bg(T::accent()).border_2().border_color(T::bg())))
+        .when(new, |d| d.child(div().absolute().top(px(1.)).right(px(1.)).size(px(6.)).rounded_full().bg(T::accent())))
 }
 
-/// The copy button: a copy icon, a green tick once `done`.
+/// The copy button (`.cc-copyhint`, `.cc-precopy`): 24 square, `line_2`,
+/// `bg2`, the floating shadow, its icon 13 `t2`; a tick in `ok` once `done`.
 pub fn log_copy(id: impl Into<ElementId>, done: bool) -> Stateful<Div> {
     div().id(id).occlude().w(T::LOG_COPY_W).h(T::LOG_COPY_H).flex().items_center().justify_center().cursor_pointer()
-        .rounded(T::R_CONTROL).border_1().border_color(T::border()).bg(T::bg_secondary()).shadow_md()
-        .text_color(if done { T::green() } else { T::text_secondary() })
-        .hover(move |d| { let d = d.bg(T::bg_hover()); if done { d } else { d.text_color(T::text()) } })
+        .rounded(T::R_CTL).border_1().border_color(T::line_2()).bg(T::bg2()).shadow(T::shadow_float())
+        .text_color(if done { T::ok() } else { T::t2() })
+        .hover(move |d| { let d = d.bg(T::bg3()); if done { d } else { d.text_color(T::t1()) } })
         .child(icon(if done { IconName::Check } else { IconName::Copy }, T::LOG_COPY_ICON))
 }
 
@@ -113,17 +116,18 @@ pub fn pick_card(id: impl Into<ElementId>, title: impl Into<SharedString>, accen
 
 /// "Suggested, tap to send", over the bubble.
 pub fn suggest_caption(fs: f32) -> Div {
-    div().mr(T::SP_4).px(T::SP_4).rounded(T::R_CHIP).bg(T::bg()).text_size(T::TEXT_11 * fs).text_color(T::text_muted()).child("Suggested, tap to send")
+    let _ = fs;
+    div().mr(T::S_1).text_size(T::TX_META).line_height(relative(T::LH)).text_color(T::t3()).child("Suggested, tap to send")
 }
 
-/// The suggestion's bubble: dashed, its corner by the box squared; the
+/// The suggestion's box (`.cc-sug`): 8 x 12 in, 32 at the right for its ×,
+/// a `line` edge, radius 8, `bg2`, 13 `t1`; hover and press `bg3`. The
 /// caller adds the words and its ×.
 pub fn suggest_bubble(id: impl Into<ElementId>, fs: f32) -> Stateful<Div> {
-    div().id(id).occlude().relative().max_w_full().pl(T::SP_12).pr(T::SP_24 + T::SP_6).py(T::SP_8)
-        .rounded_tl(T::R_BUBBLE).rounded_tr(T::R_BUBBLE).rounded_bl(T::R_BUBBLE).rounded_br(T::R_CHIP)
-        .border_1().border_dashed().border_color(T::accent_edge()).bg(T::bg_secondary()).shadow_lg()
-        .text_size(T::TEXT_13 * fs).text_color(T::text_secondary()).line_height(relative(T::LH_CHAT)).cursor_pointer()
-        .hover(|d| d.border_color(T::accent()).bg(T::accent_dim_on_secondary()).text_color(T::text()))
+    div().id(id).occlude().relative().max_w_full().pl(T::S_3).pr(T::S_8).py(T::S_2)
+        .rounded(T::R_CTL).border_1().border_color(T::line()).bg(T::bg2())
+        .text_size(T::TX * fs).text_color(T::t1()).line_height(relative(T::LH)).cursor_pointer()
+        .hover(|d| d.bg(T::bg3())).active(|d| d.bg(T::bg3()))
 }
 
 /// A short id that copies on a click: mono, a dashed underline, brighter on hover.

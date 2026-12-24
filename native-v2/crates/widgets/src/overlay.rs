@@ -4,7 +4,7 @@
 //! hovers) and closes the dialog when pressed (the web's `e.target ===
 //! modal` click); the card centred, `width` wide, never closer than sp-16
 //! to the window's edges and at most 90% of the window tall (the web's
-//! `max-height: 90vh`). Esc does not close it (the web's dialogs ignore
+//! `max-height: 90vh`). Tab and Shift+Tab go round inside the card. Esc does not close it (the web's dialogs ignore
 //! it); a dialog that does (Add project, a help sheet) says so in its own
 //! `on_key`.
 //!
@@ -17,6 +17,7 @@
 
 use crundi_theme::T;
 use gpui::{prelude::FluentBuilder as _, *};
+use gpui_component::FocusTrapElement as _;
 use std::rc::Rc;
 
 thread_local! { static HELD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
@@ -66,7 +67,9 @@ fn frame_in(m: Modal, window: &Window, padded: bool, inner: AnyElement, edge: Op
             .map(|d| match top { Some(f) => d.flex_col().items_center().justify_start().pt(vp.height * f), None => d.items_center().justify_center() })
             .on_mouse_down(MouseButton::Left, move |_, window, cx| close(window, cx))
             // What is under the scrim is out of sight (the toast's place).
-            .child(card.child(inner).child(crate::find::cover())),
+            // Tab and Shift+Tab stay in the card and reach each field and
+            // button (the window's root moves the keys; the trap holds them).
+            .child(card.child(inner).child(crate::find::cover()).focus_trap((m.id, 4usize), &m.focus)),
     )).with_priority(1)
 }
 

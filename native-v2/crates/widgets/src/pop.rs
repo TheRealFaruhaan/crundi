@@ -8,11 +8,12 @@
 //! It is a dialog to screen readers, named by its title. Esc and a press
 //! outside it call `on_close` (the caller closes it and gives the focus back
 //! to the trigger); with `focus`, the popover holds that handle so the keys
-//! reach it. Placing it is the caller's (the menus' anchor, deferred).
+//! reach it, and Tab and Shift+Tab stay inside it. Placing it is the caller's (the menus' anchor, deferred).
 
 use crate::part::{act, Act};
 use crundi_theme::T;
 use gpui::{prelude::FluentBuilder as _, *};
+use gpui_component::FocusTrapElement as _;
 
 pub fn pop(id: impl Into<ElementId>) -> Pop {
     Pop { id: id.into(), title: None, desc: None, head: None, body: Vec::new(), note: None, focus: None, close: None, trigger: None }
@@ -50,7 +51,8 @@ impl RenderOnce for Pop {
         let named = title.clone().unwrap_or_default();
         let has_head = title.is_some() || desc.is_some() || head.is_some();
         let (esc, out) = (close.clone(), close);
-        div().id(id).role(Role::Dialog).aria_label(named).occlude()
+        let trap = focus.clone();
+        let d = div().id(id).role(Role::Dialog).aria_label(named).occlude()
             .flex().flex_col().min_w(T::POP_MIN_W).max_w(T::POP_MAX_W).p(T::GAP_6)
             .rounded(T::R_CARD).border_1().border_color(T::line_2()).bg(T::bg2()).shadow(T::shadow_float()).text_color(T::t1())
             .when_some(focus, |d, f| d.track_focus(&f))
@@ -62,6 +64,40 @@ impl RenderOnce for Pop {
                     .when_some(desc, |d, t| d.child(div().px(T::S_2).pb(T::S_2).text_size(T::TX_META).line_height(relative(T::LH)).text_color(T::t2()).child(t))))
                 .when_some(head, |d, e| d.child(div().flex_none().mt(T::S_05).child(e)))))
             .child(div().flex().flex_col().min_w_0().children(body))
-            .when_some(note, |d, t| d.child(div().pt(T::GAP_6).px(T::S_2).pb(T::S_1).text_size(T::TX_META).line_height(relative(T::LH)).text_color(T::t2()).child(t)))
+            .when_some(note, |d, t| d.child(div().pt(T::GAP_6).px(T::S_2).pb(T::S_1).text_size(T::TX_META).line_height(relative(T::LH)).text_color(T::t2()).child(t)));
+        // Holding the keys, Tab and Shift+Tab go round its rows and buttons.
+        match trap { Some(f) => d.focus_trap("pop-trap", &f).into_any_element(), None => d.into_any_element() }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core::prelude::v1::test;
+
+    struct Host { out: FocusHandle, inside: FocusHandle }
+    impl Render for Host {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().child(div().id("out").size(px(20.)).track_focus(&self.out))
+                .child(pop("p").title("Agents").focus(&self.inside).row(crate::button("a", "A")).row(crate::button("b", "B")))
+        }
+    }
+
+    /// Holding the keys, Tab and Shift+Tab go round the popover's buttons and never behind it.
+    #[gpui::test]
+    fn tab_stays_inside_the_popover(cx: &mut TestAppContext) {
+        cx.update(|cx| { gpui_component::init(cx); crundi_theme::init(cx); crate::init(cx); });
+        let (out, inside) = cx.update(|cx| (cx.focus_handle().tab_stop(true), cx.focus_handle()));
+        let (o, i) = (out.clone(), inside.clone());
+        let (_, vcx) = cx.add_window_view(move |window, cx| { let h = cx.new(|_| Host { out: o.clone(), inside: i.clone() }); gpui_component::Root::new(h, window, cx) });
+        vcx.update(|window, cx| { window.activate_window(); window.draw(cx).clear(cx); inside.focus(window, cx); });
+        let mut seen: Vec<FocusHandle> = Vec::new();
+        for k in ["tab", "tab", "tab", "shift-tab", "shift-tab", "shift-tab"] {
+            vcx.simulate_keystrokes(k);
+            let (behind, f) = vcx.update(|window, cx| { window.draw(cx).clear(cx); (out.is_focused(window) || !inside.contains_focused(window, cx), window.focused(cx)) });
+            assert!(!behind, "{k} left the popover");
+            if let Some(f) = f { if !seen.contains(&f) { seen.push(f); } }
+        }
+        assert_eq!(seen.len(), 2, "Tab reached both of its buttons");
     }
 }

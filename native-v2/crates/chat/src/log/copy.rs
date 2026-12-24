@@ -1,8 +1,8 @@
 //! The copy button on code and links (the web's `.cc-copyhint`): hovering a
 //! code block, a code span or a link in Claude's reply (or a link in the
 //! user's bubble) shows one small button by it: a code block's in its top
-//! right corner, a span's just after its end. Its tooltip says what it
-//! copies ("Copy code", "Copy link", "Copy path"); a click copies (the toast
+//! right corner, a table's in its own, a span's just after its end. Its tooltip says what it
+//! copies ("Copy code", "Copy table", "Copy link", "Copy path"); a click copies (the toast
 //! "Copied") and turns it into a tick. It goes 250 ms after the pointer
 //! leaves (not while over the button), and at once when the log scrolls.
 //!
@@ -69,17 +69,29 @@ fn target(v: &LogView, p: Point<Pixels>, at: Option<super::At>, cx: &App) -> Opt
             }
         }
     }
-    // A code block under the pointer: the button in its top right corner.
+    // A code block or a table under the pointer: the button in its top right
+    // corner (`.cc-precopy`: 6 in for code, 2 in for a table).
     let hits = v.hits.borrow();
+    let vb = v.list.viewport_bounds();
     for h in hits.iter() {
         let Some(r) = rows.get(h.row) else { continue };
-        if r.block.as_ref().is_none_or(|b| b.kind != Kind::Code) { continue }
-        // The box around the code's text: its padding and 1 px edge, the log's width less its 16 px sides.
-        let tb = h.layout.bounds();
-        let vb = v.list.viewport_bounds();
-        let pre = Bounds::from_corners(point(vb.left() + T::SP_16, tb.top() - T::MD_CODE_PY - px(1.)), point(vb.right() - T::SP_16, tb.bottom() + T::MD_CODE_PY + px(1.)));
-        if pre.contains(&p) {
-            return Some(Target { key: (h.row, usize::MAX, 0), text: r.text.to_string(), what: "code", at: point(pre.right() - T::LOG_COPY_W - T::SP_6, pre.top() + T::SP_6), scroll });
+        let Some(b) = r.block.as_ref() else { continue };
+        if b.kind == Kind::Code {
+            // The box around the code's text: its padding (8 × 12), the log's width less its 16 px sides.
+            let tb = h.layout.bounds();
+            let pre = Bounds::from_corners(point(vb.left() + T::S_4, tb.top() - T::S_2), point(vb.right() - T::S_4, tb.bottom() + T::S_2));
+            if pre.contains(&p) {
+                return Some(Target { key: (h.row, usize::MAX, 0), text: r.text.to_string(), what: "code", at: point(pre.right() - T::LOG_COPY_W - px(6.), pre.top() + px(6.)), scroll });
+            }
+        } else if matches!(b.kind, Kind::Table { .. }) {
+            // The table's box: its cells' text and their padding (8 × 4).
+            let mut bx: Option<Bounds<Pixels>> = None;
+            for c in hits.iter().filter(|c| c.row == h.row) { let b = c.layout.bounds(); bx = Some(bx.map_or(b, |x| x.union(&b))); }
+            let Some(tb) = bx else { continue };
+            let tbl = Bounds::from_corners(point(tb.left() - T::S_2, tb.top() - T::S_1), point(tb.right() + T::S_2, tb.bottom() + T::S_1));
+            if tbl.contains(&p) {
+                return Some(Target { key: (h.row, usize::MAX, 0), text: r.text.to_string(), what: "table", at: point(tbl.right() - T::LOG_COPY_W - T::S_05, tbl.top() + T::S_05), scroll });
+            }
         }
     }
     None

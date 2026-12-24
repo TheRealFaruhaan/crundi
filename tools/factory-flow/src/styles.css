@@ -79,6 +79,11 @@
 .ff-pbody { padding: var(--s-3) var(--s-4) var(--s-6); display: flex; flex-direction: column; gap: var(--s-4); }
 .ff-f { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .ff-hint { font-size: 12px; color: var(--t3); line-height: 1.5; margin: 0; overflow-wrap: anywhere; }
+/* Held during a dry run (held.jsx): off as any other, and still under the pointer, so its title says why; nothing in it lights up. */
+.ff-pane .ff-held:is(button:disabled, label) { pointer-events: auto; cursor: default; transform: none; }
+.ff-pane .ff-held:is(.ds-btn, .ds-field--select):hover { background: var(--bg2); }
+.ff-pane .ff-held:is(.ds-btn--ghost, .ds-ib):hover { background: none; color: var(--t2); }
+.ff-pane .ff-pill-btn.ff-held { opacity: .4; }
 .ff-hint--tight { margin-top: calc(-1 * var(--s-3)); }
 .ff-closing { margin-top: var(--s-2); }
 .ff-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-2); }

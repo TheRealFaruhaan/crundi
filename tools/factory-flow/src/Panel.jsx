@@ -6,6 +6,7 @@ import { useState, useRef, useEffect } from 'react';
 import { genId, MANAGER_ID, PERMISSION_PRESETS, branchesOf, branchTree, shownName, shownPersona, shownLabel } from '../../../src/factory-model.js';
 import { makeManager, unmakeManager, cannotUnmanage, modelOptions, isManagerNode, departments, homeOf, finishTargets, finishWords, stepName, teamGroups, palettePeople, freeSpot } from './convert.js';
 import { SkillText, ListField, RunsOnField } from './fields.jsx';
+import { useHeld, HELD_WHY, PanelBody } from './held.jsx';
 import { Icon } from './icons.jsx';
 import { PERSONAS } from './personas.js';
 import { cx, Btn, IB, Seg, Sect, Field, TextField, MenuField, SelectField, Pill, Alert, LRow, useMenu, PanelHead, copyJson } from './ui.jsx';
@@ -143,7 +144,7 @@ export function PersonPanel({ f, rosterId, ctx }) {
     <div ref={pane} className="ff-pane">
       <PanelHead icon={isDirector || manages ? 'crown' : 'user'} roleTone={isDirector ? 'warn' : manages ? 'accent' : 'muted'} name={shownName(r) || 'Unnamed'} role={role}
         onCopy={() => copyJson(node ? { person: r, node } : r, ctx.flash)} onDelete={isDirector ? null : () => ctx.onRemove(r.id)} deleteLabel="Remove from the team" onClose={ctx.onClose} />
-      <div className="ff-pbody">
+      <PanelBody>
         {issues.map((it, i) => <Alert key={i} tone={it.level === 'warning' ? 'warn' : 'bad'}>{it.message}{it.fix ? ' ' + it.fix : ''}</Alert>)}
         <Field label="Name"><TextField value={shownName(r)} onChange={v => set(e => { e.name = v; }, 'rn:' + r.id)} /></Field>
         {node && (
@@ -232,7 +233,7 @@ export function PersonPanel({ f, rosterId, ctx }) {
             <p className="ff-hint">{isDirector ? 'The Director runs the whole factory' : 'In ' + plural(steps, 'step', 'steps') + ' of the flow'}</p>
           </div>
         )}
-      </div>
+      </PanelBody>
       {menu}
     </div>
   );
@@ -276,6 +277,7 @@ function BranchRows({ f, node, ctx }) {
   const { mutate } = ctx;
   const list = branchesOf(node);
   const [edit, setEdit] = useState('');
+  const held = useHeld();
   const tree = branchTree(f);
   const m = tree.managers.get(node.id);
   const info = (b) => {
@@ -305,7 +307,7 @@ function BranchRows({ f, node, ctx }) {
           return (
             <div key={b.id} className="ff-brow">
               <Icon name="branch" size={13} />
-              {edit === b.id
+              {edit === b.id && !held
                 ? <input className="ff-brow__in" autoFocus value={b.name} onChange={e => { const v = e.target.value; set(n => { n.branches = branchesOf(n).map(y => y.id === b.id ? { ...y, name: v } : y); }); }} onBlur={() => setEdit('')} onKeyDown={e => { if (e.key === 'Enter' || e.key === 'Escape') setEdit(''); }} />
                 : <button type="button" className="ff-brow__name" title="Select the branch's first connection" onClick={() => x.edgeId && ctx.select({ kind: 'edge', id: x.edgeId })}>{b.name || 'Branch'}</button>}
               <span className={cx('ff-brow__rt', x.bad && 'is-bad')}>{x.text}</span>
@@ -409,7 +411,7 @@ export function LeftColumn({ f, selNode, selPerson, onAdd, onBranch, onNote, onP
   const isAgent = (n) => n && (n.type === 'employee' || n.type === 'manager');
   const branchOk = canBranch && selNode && selNode.type === 'manager';
   const noteOk = isAgent(selNode);
-  const dryWhy = dry ? 'End the dry run first' : '';
+  const dryWhy = dry ? HELD_WHY : '';
   const why = (k) => dryWhy ? dryWhy : k === 'branch' ? (!canBranch ? 'This server does not support managers and branches' : branchOk ? '' : 'Select a manager or the Director first') : k === 'note' ? (noteOk ? '' : 'Select a person\'s step first: the note starts there') : '';
   const click = (row, el) => {
     if (why(row.kind)) return;
