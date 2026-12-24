@@ -442,6 +442,7 @@ pub fn init(cx: &mut App) {
         make: Rc::new(|key, _, _window, cx| {
             let sig = state(cx);
             let k = key.to_string();
+            let k2 = k.clone();
             let v = cx.new(|cx| PaneView { key: k.clone(), _sub: cx.observe(&sig, |_, _, cx| cx.notify()) });
             crundi_workbench::PaneParts {
                 body: Rc::new(move |_| div().size_full().child(v.clone().cached(StyleRefinement::default().size_full())).into_any_element()),
@@ -450,12 +451,22 @@ pub fn init(cx: &mut App) {
                     let t = if id.is_empty() { String::new() } else { title_of(&id, cx) };
                     crundi_workbench::HeadInfo { title: if t.is_empty() { "Widget".to_string() } else { t }, long: String::new(), state: "idle".into() }
                 }),
-                watch: Box::new(move |cx| { let sig = state(cx); vec![cx.observe(&sig, |h, _, cx| h.refresh(cx))] }),
+                watch: Box::new(move |cx| {
+                    frame::making(cx.entity_id(), &k2, cx);
+                    let sig = state(cx);
+                    vec![cx.observe(&sig, |h, _, cx| h.refresh(cx))]
+                }),
             }
         }),
-        close: None,
+        // × on a widget's own pane closes the widget (else the next list
+        // would put it back); a chooser's pane just goes.
+        close: Some(Rc::new(|key, cx, done| {
+            if let Some(id) = key.strip_prefix(AUTO) { close(id, cx); }
+            done(true, cx);
+        })),
         zoom: None,
     });
+    frame::register_cell_head(cx);
 }
 
 /// A panel pane's body.

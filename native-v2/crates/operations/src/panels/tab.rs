@@ -250,13 +250,23 @@ pub(crate) fn tab_list(window: &mut Window, cx: &mut App) -> AnyElement {
         let stage: AnyElement = if pane == "checks" { checks(cx).into_any_element() }
             else if pane == "history" { history(&id, cx).into_any_element() }
             else if s(&sv, "state") != "open" { msg("This widget is closed", false, "Reopen it to see it here and wherever it was placed.").into_any_element() }
-            else { frame(&key_of("tab", &project, &id, cx), false, T::PANELS_INLINE_MAX, true, window, cx) };
+            else { body(&project, &id, &At::Tab, T::PANELS_INLINE_MAX, window, cx) };
         main = main.child(div().flex().flex_col().flex_1().min_w_0().min_h_0().child(stage));
     }
     div().flex().flex_1().min_w_0().size_full().min_h_0()
         .child(div().flex_none().w(T::PANELS_LIST_W).h_full().bg(T::bg_secondary()).border_r_1().border_color(T::border()).child(col))
         .child(main)
         .into_any_element()
+}
+
+/// The place select of the bar (Move to in turn 5).
+pub(crate) fn slot_select(eid: impl Into<SharedString>, wv: &Value) -> impl IntoElement {
+    let (labels, values, cur) = slot_options(wv);
+    let id = s(wv, "id");
+    let eid: SharedString = eid.into();
+    div().flex_none().w(T::PANELS_SELECT_W).child(w::dropdown(ElementId::Name(eid), &labels, cur, false, move |i, _, cx| {
+        if i != cur { if let Some(v) = values.get(i) { slot(&id, v, cx); } }
+    }))
 }
 
 /// The tab's bar (.wg-tab-bar) for the selected panel.

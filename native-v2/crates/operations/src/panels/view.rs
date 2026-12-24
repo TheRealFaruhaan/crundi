@@ -131,6 +131,18 @@ pub(crate) struct PageCopy {
     /// The engine's panel showing it, and its view.
     pub(crate) panel: Option<usize>,
     pub(crate) page: Option<PageView>,
+    /// The page said ready (its runtime is up) since it was handed.
+    pub(crate) ready: bool,
+    /// Handed 8 s ago and never ready: "did not start" (said once).
+    pub(crate) stalled: bool,
+    /// Approved here: the line says so until the widget loads again.
+    pub(crate) approved: bool,
+    /// A native widget: the host draws it; no page is handed.
+    pub(crate) native: bool,
+    /// The data the page was given, by source ({ value, error }), for the meta.
+    pub(crate) data: Value,
+    /// The widget's own meta (crundi.meta), until it loads again.
+    pub(crate) own_meta: String,
 }
 
 // ─── Views (the copies on screen) ───
@@ -162,7 +174,7 @@ pub(crate) fn seen_box(key: &str, b: Bounds<Pixels>, cx: &mut App) {
         v.size = (w0, h0);
         // Drawn again: shown in the host at once.
         if std::mem::take(&mut v.hidden) { if let Some(i) = v.panel { if let Some(h) = &host { h.panel_parked(i, false); } } }
-        v.state == "ready" && !v.loading && v.panel.is_none() && v.reload_at.is_none() && v.handed.is_none_or(|t| t.elapsed() > Duration::from_millis(1500))
+        v.state == "ready" && !v.native && !v.loading && v.panel.is_none() && v.reload_at.is_none() && v.handed.is_none_or(|t| t.elapsed() > Duration::from_millis(1500))
     });
     if again { with(cx, |st| if let Some(v) = st.views.get_mut(key) { v.reload_at = Some(Instant::now()); }); let _ = cx; }
 }
@@ -174,7 +186,6 @@ pub(crate) fn panel_live(i: Option<usize>, cx: &App) -> (bool, bool) {
     (p.live, p.painted)
 }
 
-pub(crate) fn painted(key: &str, cx: &App) -> bool { panel_live(rd(cx, |st| st.views.get(key).and_then(|v| v.panel)), cx).1 }
 
 /// Load (or reload) a view's page: its document and data, then the page.
 pub(crate) fn load(key: &str, cx: &mut App) {
@@ -223,6 +234,11 @@ pub(crate) fn loaded(key: &str, nonce: u64, r: Result<Value, String>, cx: &mut A
                     v.state = "ready".into();
                     v.error.clear();
                     v.title = doc.get("widget").map(|x| s(x, "title")).unwrap_or_default();
+                    v.ready = false;
+                    v.stalled = false;
+                    v.approved = false;
+                    v.own_meta.clear();
+                    v.native = s(&doc, "kind") == "native";
                     let g = doc.get("grant").cloned().unwrap_or(Value::Null);
                     v.grant = (flag(&g, "needed") && !flag(&g, "granted")).then(|| Grant {
                         hash: s(&g, "hash"),
@@ -234,14 +250,18 @@ pub(crate) fn loaded(key: &str, nonce: u64, r: Result<Value, String>, cx: &mut A
                     v.faults = 0;
                     let data = d.get("data").cloned().unwrap_or(Value::Null);
                     let ok = ok_of(&data);
+                    v.data = if ok { data.get("data").cloned().unwrap_or(json!({})) } else { json!({}) };
                     let init = json!({
                         "t": "init",
                         "data": if ok { data.get("data").cloned().unwrap_or(json!({})) } else { json!({}) },
                         "store": if ok { data.get("store").cloned().filter(|x| x.is_object()).unwrap_or(json!({})) } else { json!({}) },
                         "context": { "frame": frame_name(&v.frame), "platform": "desktop", "touch": false, "width": v.size.0.round(), "height": v.size.1.round() },
                     });
-                    hand = Some(build_html(&s(&doc, "html"), nonce, &init));
-                    v.handed = Some(Instant::now());
+                    // A native widget is the host's to draw (no page).
+                    if !v.native {
+                        hand = Some(build_html(&s(&doc, "html"), nonce, &init));
+                        v.handed = Some(Instant::now());
+                    }
                 }
             }
         }
@@ -297,6 +317,17 @@ pub(crate) fn read_title(key: &str, cx: &mut App) {
 
 pub(crate) fn on_message(key: &str, m: &Value, cx: &mut App) {
     match s(m, "t").as_str() {
+        "ready" => {
+            with(cx, |st| if let Some(v) = st.views.get_mut(key) { v.ready = true; v.stalled = false; });
+            bump(cx);
+        }
+        "meta" => {
+            // crundi.meta(text): its own short value beside its title, one line, at most 80.
+            let text = m.get("text").map(|x| match x { Value::String(t) => t.clone(), Value::Null => String::new(), o => o.to_string() }).unwrap_or_default();
+            let text: String = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(80).collect();
+            let changed = with(cx, |st| st.views.get_mut(key).is_some_and(|v| v.own_meta != text && { v.own_meta = text; true }));
+            if changed { bump(cx); }
+        }
         "height" => {
             with(cx, |st| if let Some(v) = st.views.get_mut(key) {
                 v.height = n(m, "h") as f32;
@@ -364,10 +395,21 @@ pub(crate) fn approve(key: &str, cx: &mut App) {
     let key = key.to_string();
     crundi_shell::call(cx, move |api| api.post("/api/widgets/grant", &body), move |r, cx| {
         let v = r.unwrap_or_else(|e| json!({ "ok": false, "error": e }));
-        if ok_of(&v) { return toast(cx, "Approved", w::Toast::Info); }
+        // The result in the line itself, not a toast (the web's): it loads
+        // again with the approval, and the line goes with that.
+        if ok_of(&v) {
+            with(cx, |st| if let Some(v) = st.views.get_mut(&key) { v.approved = true; v.approving = false; });
+            return bump(cx);
+        }
         toast_error(cx, err_or(&v, "Could not approve"));
         if flag(&v, "stale") { load(&key, cx); } else { with(cx, |st| if let Some(v) = st.views.get_mut(&key) { v.approving = false; }); bump(cx); }
     });
+}
+
+/// "approve" in a head: the approval line shows again (Not now hid it).
+pub(crate) fn show_grant(key: &str, cx: &mut App) {
+    with(cx, |st| if let Some(v) = st.views.get_mut(key) { v.grant_hidden = false; });
+    bump(cx);
 }
 
 pub(crate) fn not_now(key: &str, cx: &mut App) {
@@ -377,15 +419,19 @@ pub(crate) fn not_now(key: &str, cx: &mut App) {
 
 /// What a copy shows: (state, error, grant items when the banner shows,
 /// approving, height when measured, title, chip width).
-pub(crate) struct FrameInfo { pub state: String, pub error: String, pub grant: Option<Vec<(String, String)>>, pub approving: bool, pub height: Option<f32>, pub title: String }
+pub(crate) struct FrameInfo {
+    pub state: String, pub error: String, pub grant: Option<Vec<(String, String)>>, pub approving: bool, pub height: Option<f32>, pub title: String,
+    pub stalled: bool, pub approved: bool, pub own_meta: String,
+}
 
 pub(crate) fn frame_info(key: &str, cx: &App) -> FrameInfo {
     rd(cx, |st| match st.views.get(key) {
-        None => FrameInfo { state: "loading".into(), error: String::new(), grant: None, approving: false, height: None, title: String::new() },
+        None => FrameInfo { state: "loading".into(), error: String::new(), grant: None, approving: false, height: None, title: String::new(), stalled: false, approved: false, own_meta: String::new() },
         Some(v) => FrameInfo {
             state: if v.state.is_empty() { "loading".into() } else { v.state.clone() }, error: v.error.clone(),
             grant: v.grant.as_ref().filter(|_| !v.grant_hidden).map(|g| g.items.clone()), approving: v.approving,
             height: v.measured.then_some(v.height), title: v.title.clone(),
+            stalled: v.stalled, approved: v.approved, own_meta: v.own_meta.clone(),
         },
     })
 }
@@ -438,9 +484,18 @@ pub(crate) fn tick(cx: &mut App) {
     let other = crate::web::unload_grace(cx);
     let (widget, cap) = (prefs::grace(cx), prefs::cap(cx));
     let host = crate::web::host(cx);
-    let (due, free, gone, watch) = with(cx, |st| {
+    let (due, free, gone, watch, stalled) = with(cx, |st| {
         st.ticks += 1;
         let now = Instant::now();
+        // A page handed 8 s ago that never said ready did not start (not a
+        // chip's face: it has its own fallback). Said once.
+        let mut stalled = false;
+        for v in st.views.values_mut() {
+            if !v.ready && !v.stalled && !v.native && v.frame != "chip" && v.handed.is_some_and(|t| now.saturating_duration_since(t) >= super::frame::STALL) {
+                v.stalled = true;
+                stalled = true;
+            }
+        }
         let due: Vec<String> = st.views.iter().filter(|(_, v)| v.reload_at.is_some_and(|t| t <= now) && !v.loading).map(|(k, _)| k.clone()).collect();
         // Not drawn: hidden at once (no frames); then `plan`'s rule.
         let hide: Vec<usize> = st.views.values_mut().filter(|v| v.panel.is_some() && !v.hidden && v.seen.is_none_or(|t| t.elapsed() > ON_SCREEN)).filter_map(|v| { v.hidden = true; v.panel }).collect();
@@ -448,8 +503,9 @@ pub(crate) fn tick(cx: &mut App) {
         let keys: Vec<String> = st.views.keys().cloned().collect();
         let looks: Vec<Look> = keys.iter().map(|k| { let v = &st.views[k]; Look { frame: v.frame.clone(), unseen: v.seen.map(|t| now.saturating_duration_since(t)), live: v.panel.is_some() } }).collect();
         let p = plan(&looks, widget, other, cap);
-        (due, p.free.iter().map(|i| keys[*i].clone()).collect::<Vec<_>>(), p.forget.iter().map(|i| keys[*i].clone()).collect::<Vec<_>>(), st.ticks % 100 == 0)
+        (due, p.free.iter().map(|i| keys[*i].clone()).collect::<Vec<_>>(), p.forget.iter().map(|i| keys[*i].clone()).collect::<Vec<_>>(), st.ticks % 100 == 0, stalled)
     });
+    if stalled { bump(cx); }
     for k in due {
         let drawn = with(cx, |st| st.views.get(&k).is_some_and(|v| v.seen.is_some_and(|t| t.elapsed() < Duration::from_secs(2))));
         if drawn { load(&k, cx); } else { with(cx, |st| if let Some(v) = st.views.get_mut(&k) { v.reload_at = None; }); release(&k, cx); }

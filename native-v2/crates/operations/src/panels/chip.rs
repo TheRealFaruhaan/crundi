@@ -151,9 +151,9 @@ pub fn overlay(window: &mut Window, cx: &mut App) -> Option<AnyElement> {
                 .child(div().flex().flex_none().items_center().gap(T::SP_6).pl(T::SP_8).pr(T::SP_6).py(T::SP_2).bg(T::bg_secondary()).border_b_1().border_color(T::border_subtle())
                     .child(div().text_color(T::accent_hover()).child(w::icon(IconName::LayoutDashboard, T::ICON_MD)))
                     .child(div().flex_1().min_w_0().truncate().text_size(T::TEXT_11).font_weight(T::W_BOLD).text_color(T::text_secondary()).child(s(&pw, "title").to_uppercase()))
-                    .child(slot_select("wg-pop-slot", &pw))
+                    .child(more_button("wg-pop", &id, At::Pop))
                     .child(w::icon_button("wg-pop-x", IconName::X, "Close").on_click(|_, _, cx| close_pop(cx))))
-                .child(frame(&key_of("pop", &project, &id, cx), false, T::PANELS_INLINE_MAX, true, window, cx)));
+                .child(body(&project, &id, &At::Pop, pop_h, window, cx)));
     }
     if !preview.1.is_empty() {
         let card = inline_card(&preview.0, &preview.1, &preview.2, window, cx);
