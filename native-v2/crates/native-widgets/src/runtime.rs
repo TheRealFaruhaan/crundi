@@ -141,10 +141,11 @@ impl Native {
         let world = world_of(&*host, &doc);
         cx.new(|cx| {
             let mut n = Native {
-                rules: crate::when::Rules::read(&doc.when), host, doc, place, view: Rc::new(view), tracker, owner, world: Rc::new(world), recs: HashMap::new(), subs: Rc::default(), acts: Rc::new(RefCell::new(Acts::default())), ids, forms: HashMap::new(), stand: Stand::Drawn, count: 0,
+                rules: crate::when::Rules::read(&doc.when, &doc.widget), host, doc, place, view: Rc::new(view), tracker, owner, world: Rc::new(world), recs: HashMap::new(), subs: Rc::default(), acts: Rc::new(RefCell::new(Acts::default())), ids, forms: HashMap::new(), stand: Stand::Drawn, count: 0,
                 boxes: HashMap::new(), plan: vec![], own_next: None, timer: None, seen: true, base: 0., wide: Rc::default(), high: Rc::default(),
             };
             n.replan(cx);
+            for name in n.world.data.as_object().into_iter().flat_map(|o| o.keys()) { n.rules.told(name, &*n.host); }
             n.look_at_rules(cx);
             cx.on_release(|n: &mut Native, cx| n.gone(cx)).detach();
             n
@@ -154,7 +155,8 @@ impl Native {
     /// A source has another value (or fails, or works again).
     pub fn data_changed(&mut self, name: &str, cx: &mut Context<Self>) {
         let v = source(&*self.host, name);
-        if self.world.data.get(name) == Some(&v) { return; }
+        self.rules.told(name, &*self.host);
+        if self.world.data.get(name) == Some(&v) { return self.rules.the_same(); }
         Rc::make_mut(&mut self.world).data[name] = v;
         self.reached(&[Dep::Source(name.into())], cx);
     }
