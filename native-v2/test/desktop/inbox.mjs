@@ -9,7 +9,8 @@
 // when a new message comes; a message's link reads back to it; one screen at a
 // time under 760; a run of messages, its keys and its thumb.
 
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 
 /** The server's tools, as a chat calls them (/api/mcp/call with the internal key). */
 function mcpOf(T) {
@@ -112,9 +113,45 @@ export async function run(T, t) {
   await T.act('notify-click', '');
   t.check('a click on a notification with no chat keeps the page', (await T.state()).tab === 'inbox');
 
+  // A picture and a file: the picture opens in the viewer, the file is downloaded.
+  {
+    const dot = '/tmp/crundi-inbox-dot.png', to = `${T.OUT}/inbox-saved.txt`;
+    writeFileSync(dot, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'));
+    execFileSync('convert', [dot, '-resize', '320x160!', dot]);
+    writeFileSync('/tmp/crundi-inbox-notes.txt', 'five lines\n');
+    rmSync(to, { force: true });
+    t.check('a picture and a file to the owner', (await mcp('send_photo_to_user', { path: dot, caption: 'The dot' })).ok && (await mcp('send_file_to_user', { path: '/tmp/crundi-inbox-notes.txt' })).ok);
+    await T.until('they come, and the picture is drawn', (p) => box(p).items.length === 5 && box(p).pics === 1);
+    await t.sleep(500);
+    await T.snap('desktop', 'inbox-media');
+    const cap = await T.ui('find', 'The dot');
+    await T.mouse('click', cap.x + 60, cap.y + 90);
+    await T.until('a press on it opens it in the viewer', (p) => p.mediaArea?.viewer?.name === 'crundi-inbox-dot.png' && p.mediaArea.viewer.stage === 'picture', 5000);
+    await T.key('Escape');
+    await T.until('…and Escape closes that', (p) => !p.mediaArea?.viewer);
+    await T.ui('pick-next', to);
+    // (The file's box in the next message; its name is in the top bar and the list too.)
+    await T.mouse('click', cap.x + 60, cap.y + 281);
+    await T.until('a press on the file saves it', () => existsSync(to) && readFileSync(to, 'utf8') === 'five lines\n', 5000);
+    for (const x of [dot, '/tmp/crundi-inbox-notes.txt', to]) rmSync(x, { force: true });
+  }
+
+  // A row's menu: what can be done with its conversation, without opening it.
+  await T.ui('tab', 'workbench');
+  await mcp('send_message_to_user', { message: 'A sixth one.' });
+  await T.until('one more is unread', (p) => box(p).unread === 1);
+  await T.ui('tab', 'inbox');
+  await T.until('it is read again', (p) => box(p).unread === 0);
+  await t.sleep(300);
+  await T.mouse('click', 327, 165);
+  await t.sleep(400);
+  t.check('its row\'s "…" has Delete, and no Mark read when nothing is new', (await T.ui('find', 'Delete')).ok === true && (await T.ui('find', 'Mark read')).ok !== true);
+  await T.snap('desktop', 'inbox-menu');
+  await T.key('Escape');
+
   // Pages: a hundred at a time, the newest first.
   for (let i = 0; i < 220; i += 10) await Promise.all(Array.from({ length: 10 }, (_, j) => mcp('send_message_to_user', { message: `Line ${i + j + 1}` })));
-  await T.until('223 messages: the thread counts them', (p) => box(p).threads.find((x) => x.key === th)?.count === 223);
+  await T.until('226 messages: the thread counts them', (p) => box(p).threads.find((x) => x.key === th)?.count === 226);
   await T.mouse('click', 200, 165);
   p = await T.until('a press on its row: it opens at the newest page, at its end', (p) => box(p).items.length === 100 && box(p).more && box(p).following);
   const { w: W, h: H } = p.window;
@@ -141,7 +178,7 @@ export async function run(T, t) {
   const now = await T.ui('find', kept);
   t.check('…and nothing moves under the reader', now.ok === true && Math.abs(now.y - at.y) < 1.5, { at, now });
   await T.act('inbox-open', `#inbox/${first}`);
-  p = await T.until('a message\'s own link reads back to it', (p) => box(p).mark === first && box(p).items.length === 224 && !box(p).more);
+  p = await T.until('a message\'s own link reads back to it', (p) => box(p).mark === first && box(p).items.length === 227 && !box(p).more);
   await t.sleep(400);
   t.check('…and shows it', (await T.ui('find', BUILD)).ok === true);
   await T.snap('desktop', 'inbox-link');
