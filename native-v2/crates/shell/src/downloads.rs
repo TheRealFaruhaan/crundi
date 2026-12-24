@@ -138,20 +138,22 @@ pub fn save_made(bytes: Vec<u8>, name: &str, then: Then, cx: &mut App) {
 type Work = Box<dyn FnOnce(&Way, &std::path::Path) -> Result<u64, Failed> + Send>;
 
 /// A row in the tray while `work` writes the file to `to`, then its end.
+/// With no tray (a window without the shell) it is saved all the same.
 fn save_with(name: &str, size: u64, to: PathBuf, work: Work, then: Option<Then>, cx: &mut App) {
-    let Some(t) = tray(cx) else { if let Some(f) = then { f(Err("it could not be started".into()), cx); } return };
     let way = Way::of(size);
-    let n = t.update(cx, |t, cx| t.add(name, way.clone(), cx));
+    let row = tray(cx).map(|t| { let n = t.update(cx, |t, cx| t.add(name, way.clone(), cx)); (t, n) });
     let (w2, on) = (way.clone(), to.clone());
     crate::run(cx, move || work(&w2, &on), move |r, cx| {
         if matches!(r, Err(Failed::SignedOut)) { signed_out(cx); }
         let told = match &r { Ok(_) => Ok(to.clone()), Err(Failed::Stopped) => Err("it was cancelled".to_string()), Err(Failed::SignedOut) => Err("your sign-in ended".to_string()), Err(Failed::Said(why)) => Err(why.clone()) };
-        t.update(cx, |t, cx| match r {
-            Ok(bytes) => t.end(n, St::Saved, format!("Saved, {}", crundi_core::files::size(bytes as i64)), Some(to), cx),
-            Err(Failed::Stopped) => t.end(n, St::Cancelled, "Cancelled".into(), None, cx),
-            Err(Failed::SignedOut) => t.end(n, St::Failed, "Download failed: your sign-in ended".into(), None, cx),
-            Err(Failed::Said(why)) => t.end(n, St::Failed, format!("Download failed: {why}"), None, cx),
-        });
+        if let Some((t, n)) = row {
+            t.update(cx, |t, cx| match r {
+                Ok(bytes) => t.end(n, St::Saved, format!("Saved, {}", crundi_core::files::size(bytes as i64)), Some(to), cx),
+                Err(Failed::Stopped) => t.end(n, St::Cancelled, "Cancelled".into(), None, cx),
+                Err(Failed::SignedOut) => t.end(n, St::Failed, "Download failed: your sign-in ended".into(), None, cx),
+                Err(Failed::Said(why)) => t.end(n, St::Failed, format!("Download failed: {why}"), None, cx),
+            });
+        }
         if let Some(f) = then { f(told, cx); }
     });
 }
