@@ -71,6 +71,8 @@ export async function run(T, t) {
   await ready('prompt');
   await type('sysprompt', 'Not saved yet.');
   p = await T.until('settings: the page knows it is touched', (p) => st(p).dirty === true);
+  // (The letters' own drawing first: it can come after the state says it.)
+  await T.settle(600, 6000);
   let was = (await T.state()).renders || {};
   await press('set-newline-key', '1');
   await T.until('settings: This PC keeps its choice behind it', (p) => pg(p, 'device').newlineKey === 1);
@@ -100,6 +102,28 @@ export async function run(T, t) {
   await t.sleep(400);
   p = await T.props();
   t.check('settings: another tab and back: the same page, no question', st(p).page === 'server' && !p.dialog, [st(p).page, p.dialog]);
+
+  // Back on the tab after a while, the page is read again; what is typed stays (Farhan, 2026-12-24).
+  const away = async (text) => {
+    await T.ui('tab', 'kanban');
+    await api('POST', '/api/settings', { systemPrompt: text });
+    await t.sleep(5500);
+    await T.ui('tab', 'settings');
+  };
+  await open('prompt');
+  await ready('prompt');
+  await away('From another device.');
+  await T.until('settings: back on the tab, it shows what was changed elsewhere', (p) => st(p).page === 'prompt' && pg(p, 'prompt').all === 'From another device.' && st(p).dirty === false);
+  await still(T, t, 'settings: read again once, then nothing is drawn for 3 s');
+  await type('sysprompt', 'Typed here.');
+  await away('And once more.');
+  await t.sleep(1500);
+  p = await T.props();
+  t.check('settings: what is typed and not saved stays', pg(p, 'prompt').all === 'Typed here.' && st(p).dirty === true, pg(p, 'prompt'));
+  await open('server');
+  await T.until('settings: and leaving it asks', (p) => p.dialog?.title === 'Leave this page?');
+  await T.dialog(true);
+  await T.until('settings: Leave goes on', (p) => !p.dialog && st(p).page === 'server');
 
   // Updates: Crundi and Claude Code.
   p = await T.until('settings: the server and Claude Code are read', (p) => pg(p, 'server').body === 'data' && pg(p, 'server').claude.body !== 'loading');
