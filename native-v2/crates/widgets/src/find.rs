@@ -22,6 +22,9 @@ pub struct Mark {
     /// A tip or a field's placeholder (the web's title / aria-label), not text
     /// on the control.
     label: bool,
+    /// The toast's own words: found by the driver, never a control the
+    /// toast keeps off (`controls`).
+    own: bool,
     seen: Cell<Bounds<Pixels>>,
 }
 
@@ -30,17 +33,20 @@ thread_local! {
 }
 
 /// A mark with the control's own words (a button's label).
-pub fn mark(text: impl Into<SharedString>) -> MarkEl { MarkEl { text: text.into(), label: false } }
+pub fn mark(text: impl Into<SharedString>) -> MarkEl { MarkEl { text: text.into(), label: false, own: false } }
+
+/// A mark the toast puts on its own words (found, never kept off).
+pub fn own_mark(text: impl Into<SharedString>) -> MarkEl { MarkEl { text: text.into(), label: false, own: true } }
 
 /// A mark with the control's tip or placeholder (an icon button's tooltip).
-pub fn label_mark(text: impl Into<SharedString>) -> MarkEl { MarkEl { text: text.into(), label: true } }
+pub fn label_mark(text: impl Into<SharedString>) -> MarkEl { MarkEl { text: text.into(), label: true, own: false } }
 
-pub struct MarkEl { text: SharedString, label: bool }
+pub struct MarkEl { text: SharedString, label: bool, own: bool }
 
 /// A control with no words of its own to find it by (a text box): only
 /// where it is, so the toast does not cover it (`controls`). `find` never
 /// returns it.
-pub fn spot() -> MarkEl { MarkEl { text: SharedString::default(), label: true } }
+pub fn spot() -> MarkEl { MarkEl { text: SharedString::default(), label: true, own: false } }
 
 impl IntoElement for MarkEl {
     type Element = Self;
@@ -63,14 +69,14 @@ impl Element for MarkEl {
     }
     fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), window: &mut Window, _: &mut App) {
         let seen = bounds.intersect(&window.visible_mask());
-        let (text, label) = (self.text.clone(), self.label);
+        let (text, label, own) = (self.text.clone(), self.label, self.own);
         let key = if text.is_empty() { SharedString::from("find-spot") } else { text.clone() };
         window.with_global_id(ElementId::Name(key), |gid, window| {
             window.with_element_state::<Rc<Mark>, _>(gid, |st, _| {
                 let m = match st {
-                    Some(m) if m.text == text && m.label == label => m,
+                    Some(m) if m.text == text && m.label == label && m.own == own => m,
                     _ => {
-                        let m = Rc::new(Mark { text, label, seen: Cell::new(seen) });
+                        let m = Rc::new(Mark { text, label, own, seen: Cell::new(seen) });
                         MARKS.with(|v| {
                             let mut v = v.borrow_mut();
                             v.0.push(Rc::downgrade(&m));
@@ -135,7 +141,7 @@ impl Element for MarksEl {
                 let (items, marks) = match st {
                     Some((had, marks)) if Rc::ptr_eq(&had, &items) => (had, marks),
                     _ => {
-                        let marks: Vec<Rc<Mark>> = items.iter().map(|(t, _)| Rc::new(Mark { text: t.clone(), label: false, seen: Cell::new(Bounds::default()) })).collect();
+                        let marks: Vec<Rc<Mark>> = items.iter().map(|(t, _)| Rc::new(Mark { text: t.clone(), label: false, own: false, seen: Cell::new(Bounds::default()) })).collect();
                         for m in &marks { register(m); }
                         (items, marks)
                     }
@@ -180,7 +186,7 @@ pub fn words_at<'a>(key: &'static str, groups: impl IntoIterator<Item = (&'a Wor
                 let (w, marks) = match old.remove(&k) {
                     Some(had) => had,
                     None => {
-                        let marks: Vec<Rc<Mark>> = words.iter().map(|(_, t, label)| Rc::new(Mark { text: t.clone(), label: *label, seen: Cell::new(Bounds::default()) })).collect();
+                        let marks: Vec<Rc<Mark>> = words.iter().map(|(_, t, label)| Rc::new(Mark { text: t.clone(), label: *label, own: false, seen: Cell::new(Bounds::default()) })).collect();
                         for m in &marks { register(m); }
                         (words.clone(), marks)
                     }
@@ -294,7 +300,7 @@ pub fn controls(viewport: Size<Pixels>) -> Vec<Bounds<Pixels>> {
     let win = Bounds::new(Point::default(), viewport);
     let top = COVERS.with(|v| v.borrow().iter().filter_map(|w| w.upgrade()).filter(|c| c.seen.get().size.width > px(0.)).max_by_key(|c| c.seq.get()).map(|c| c.seen.get()));
     let live: Vec<Rc<Mark>> = MARKS.with(|v| v.borrow().0.iter().filter_map(|w| w.upgrade()).collect());
-    live.iter().map(|m| m.seen.get().intersect(&win))
+    live.iter().filter(|m| !m.own).map(|m| m.seen.get().intersect(&win))
         .filter(|b| b.size.width >= px(2.) && b.size.height >= px(2.))
         .filter(|b| top.is_none_or(|t| t.contains(&b.center())))
         .collect()

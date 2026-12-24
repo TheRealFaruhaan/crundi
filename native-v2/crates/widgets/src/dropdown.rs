@@ -119,7 +119,7 @@ impl RenderOnce for SelectField {
         let (rows, pick, off) = (std::rc::Rc::new(self.rows), self.pick, self.disabled);
         let opener = move |keyboard: bool, a: &Anchor, cx: &mut App| {
             let (pick, rows) = (pick.clone(), (*rows).clone());
-            crate::ask::open_menu(cx, Placement::Below(a.bounds()), rows, MenuOpts { select: true, keyboard, opener: Some(key.clone()), closed: None }, move |id, w, cx| pick(id, w, cx));
+            crate::ask::open_menu(cx, Placement::Below(a.bounds()), rows, MenuOpts { select: true, keyboard, opener: Some(key.clone()), closed: None, model: None }, move |id, w, cx| pick(id, w, cx));
         };
         let opener = std::rc::Rc::new(opener);
         let (a1, a2, o1, o2) = (anchor.clone(), anchor.clone(), opener.clone(), opener);

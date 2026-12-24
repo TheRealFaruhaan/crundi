@@ -124,6 +124,7 @@ fn layer(cx: &mut App) -> Entity<AskLayer> {
             crate::menu::KeyOut::Moved => cx.stop_propagation(),
             crate::menu::KeyOut::Close => { cx.stop_propagation(); menu_close(window, cx); }
             crate::menu::KeyOut::Pick(id) => { cx.stop_propagation(); menu_pick(&id, window, cx); }
+            crate::menu::KeyOut::Back => { cx.stop_propagation(); l.update(cx, |l, cx| if let Some(m) = l.menu.as_mut() { if m.back() { cx.notify(); } }); }
         }
     }).detach();
     e
@@ -393,6 +394,8 @@ pub fn open_menu(cx: &mut App, place: crate::menu::Placement, rows: Vec<crate::m
     if let (Some(o), Some((shut, at))) = (opts.opener.as_ref(), l.read(cx).shut.as_ref()) {
         if o == shut && at.elapsed() < std::time::Duration::from_millis(300) { return; }
     }
+    // A menu with a model draws its rows from it.
+    let rows = match opts.model.clone() { Some(f) => f(cx), None => rows };
     let old = l.update(cx, |l, cx| { cx.notify(); l.menu.replace(crate::menu::Open::new(rows, place, opts, Rc::new(then))) });
     if let Some(c) = old.and_then(|o| o.opts.closed) { cx.defer(move |cx| { if let Some(w) = cx.active_window() { let _ = w.update(cx, |_, w, cx| c(w, cx)); } }); }
 }
@@ -415,11 +418,36 @@ pub(crate) fn menu_hover(i: usize, cx: &mut App) {
     l.update(cx, |l, cx| if let Some(m) = l.menu.as_mut() { if m.hi != Some(i) || m.ring { m.hi = Some(i); m.ring = false; cx.notify(); } });
 }
 
+/// The open menu drawn again from its model (a `meta` that arrived, a choice
+/// made elsewhere): rows open in place stay open, the keys stay on their row.
+/// A menu with no model, or none open: nothing.
+pub fn menu_refresh(cx: &mut App) {
+    let l = layer(cx);
+    let Some(f) = l.read(cx).menu.as_ref().and_then(|m| m.opts.model.clone()) else { return };
+    let rows = f(cx);
+    l.update(cx, |l, cx| if let Some(m) = l.menu.as_mut() { m.set_top(rows); cx.notify(); });
+}
+
 /// The driver's pick of a menu item by id (false: no menu, or no such enabled
-/// item). The answer runs once the layer is let go (cx.defer).
+/// item). The answer runs once the layer is let go (cx.defer). A row with
+/// rows opens them in place; the back row goes back; a row that keeps the
+/// menu open (a switch) is told and the menu stays, drawn again.
 pub fn menu_pick(id: &str, window: &mut Window, cx: &mut App) -> bool {
     let l = layer(cx);
-    let ok = l.read(cx).menu.as_ref().is_some_and(|m| m.rows.iter().any(|r| r.id == id && r.kind == crate::menu::RowKind::Item && !r.off));
+    let row = l.read(cx).menu.as_ref().and_then(|m| m.rows.iter().find(|r| r.id == id && r.kind == crate::menu::RowKind::Item).map(|r| (r.off, r.keep, !r.kids.is_empty())));
+    match row {
+        Some((false, _, true)) => { l.update(cx, |l, cx| if let Some(m) = l.menu.as_mut() { m.open_sub(id); cx.notify(); }); return true; }
+        Some((false, true, _)) if id == crate::menu::BACK => { l.update(cx, |l, cx| if let Some(m) = l.menu.as_mut() { m.back(); cx.notify(); }); return true; }
+        Some((false, true, false)) => {
+            let then = l.update(cx, |l, cx| l.menu.as_mut().map(|m| { m.flip(id); cx.notify(); m.then.clone() }));
+            let Some(then) = then else { return false };
+            let id = id.to_string();
+            window.defer(cx, move |w, cx| { then(id, w, cx); menu_refresh(cx); });
+            return true;
+        }
+        _ => {}
+    }
+    let ok = row.is_some_and(|r| !r.0);
     let Some(m) = l.update(cx, |l, cx| { cx.notify(); l.menu.take() }) else { return false };
     if !ok { return false; }
     let (then, closed, id) = (m.then.clone(), m.opts.closed.clone(), id.to_string());
@@ -433,8 +461,9 @@ pub fn menu_props(cx: &App) -> Value {
     let Some(m) = h.0.read(cx).menu.as_ref() else { return Value::Null };
     let at = m.place.origin();
     let items: Vec<Value> = m.rows.iter().filter(|r| r.kind == crate::menu::RowKind::Item)
-        .map(|i| json!({ "id": i.id, "label": i.label.to_string(), "danger": i.danger, "enabled": !i.off, "on": i.on })).collect();
-    json!({ "x": f32::from(at.x), "y": f32::from(at.y), "items": items, "hi": m.hi.and_then(|h| m.rows.get(h)).map(|r| r.id.clone()), "ring": m.ring,
+        .map(|i| json!({ "id": i.id, "label": i.label.to_string(), "desc": i.desc.to_string(), "value": i.value.to_string(), "danger": i.danger, "enabled": !i.off, "on": i.on,
+            "switch": i.switch, "keep": i.keep, "more": !i.kids.is_empty() })).collect();
+    json!({ "x": f32::from(at.x), "y": f32::from(at.y), "items": items, "hi": m.hi.and_then(|h| m.rows.get(h)).map(|r| r.id.clone()), "ring": m.ring, "sub": m.sub,
         "title": m.rows.iter().find(|r| r.kind == crate::menu::RowKind::Title).map(|r| r.label.to_string()) })
 }
 

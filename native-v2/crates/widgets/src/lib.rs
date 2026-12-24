@@ -34,10 +34,10 @@ pub mod looks;
 pub mod in_focus; pub use in_focus::{in_focus, InFocus};
 pub mod field; pub use field::{search_field, secret_field, secret_state};
 pub mod icon_count; pub use icon_count::icon_count;
-pub mod split_button; pub use split_button::split_button;
+pub mod split_button; pub use split_button::{split, split_button, Split};
 pub mod pill; pub use pill::{count, plan_pill, pill, pill_box, select_pill, status_dot};
 pub mod seg;
-pub mod menu; pub use menu::{still_menu, Anchor, MenuOpts, MenuPic, MenuRow, Placement, RowKind};
+pub mod menu; pub use menu::{still_menu, sub_rows, Anchor, MenuOpts, MenuPic, MenuRow, Placement, RowKind};
 pub use gpui_component::input::{Input, InputEvent, InputState};
 // One file per control (AREAS.md "A new control"), each once.
 pub mod modal; pub use modal::{modal, modal_asks, modal_layer, modal_leave, modal_open, modal_pinned, ModalLayer};
@@ -69,7 +69,7 @@ pub mod choice; pub use choice::{choice_card, choice_mark};
 pub mod choice_row; pub use choice_row::choice_row;
 pub mod suggest_row; pub use suggest_row::suggest_row;
 pub mod overlay; pub use overlay::{dialog, hold_keys, keys_held, modal_foot, modal_head, overlay_dialog, overlay_modal, Modal};
-mod ask; pub use ask::{ask, ask_buttons, ask_pick, ask_confirm, ask_answer, ask_refocus, ask_release_focus, ask_props, ask_layer, menu_at, menu_close, menu_opener, menu_pick, menu_props, open_menu, form, leave, Ask, MenuEntry};
+mod ask; pub use ask::{ask, ask_buttons, ask_pick, ask_confirm, ask_answer, ask_refocus, ask_release_focus, ask_props, ask_layer, menu_at, menu_close, menu_opener, menu_pick, menu_props, menu_refresh, open_menu, form, leave, Ask, MenuEntry};
 pub mod when; pub use when::{when, When, WhenOpts};
 pub use crundi_core::when::WhenKind;
 pub mod form; pub use form::{alert_line, lose_list, Form, FormField, FormReply, Lose};
@@ -119,6 +119,13 @@ pub mod chat_controls; pub use chat_controls::{agent_list_row, agent_row, call_a
 mod sizes;
 pub mod part; pub use part::{act, mono, words, Act, Show, Words};
 pub mod elapsed; pub use elapsed::elapsed;
+// Delivery 2's new controls (redesign-8-2.md 3.6).
+pub mod ctx_meter; pub use ctx_meter::{ctx_meter, Ctx};
+pub mod token_gauge; pub use token_gauge::gauge;
+pub mod parked_card; pub use parked_card::{parked_card, peek_strip, ParkedCard, PeekStrip};
+pub mod chat_lines; pub use chat_lines::{alert, chat_icon, recorder, wait_line, AlertLine, Recorder, WaitLine};
+pub mod pop; pub use pop::{pop, Pop};
+pub mod chat_rows; pub use chat_rows::{day_label, diff_view, sched_more, sched_row, tool_row, upload_row, DiffView, SchedRow, ToolRow};
 pub mod lrow; pub use lrow::{lrow, LRow, RtLine};
 pub mod bar_search; pub use bar_search::{bar_search, search_bar, search_narrow, BarSearch, SearchSaid};
 pub mod bar_over; pub use bar_over::{bar_over, bar_over_list, BarOver};

@@ -21,6 +21,7 @@ use gpui_component::Disableable as _;
 use std::{rc::Rc, sync::Arc};
 
 mod parts;
+mod chat;
 
 /// (key, the web's block title, its id on /dev/style); the page parts' follow (`parts::SECTIONS`).
 pub const SECTIONS: &[(&str, &str, &str)] = &[
@@ -57,12 +58,12 @@ pub const SECTIONS: &[(&str, &str, &str)] = &[
 /// The sections that draw something moving (a spinner, a live dot, the
 /// reconnect line's sweep): every other one draws no frame while nothing
 /// changes.
-pub const MOVING: &[&str] = &["button", "dot", "count", "conn", "native"];
+pub const MOVING: &[&str] = &["button", "split", "dot", "count", "conn", "native"];
 
 /// Every section: the controls', then the page parts'.
-fn sections() -> impl Iterator<Item = &'static (&'static str, &'static str, &'static str)> { SECTIONS.iter().chain(parts::SECTIONS) }
+fn sections() -> impl Iterator<Item = &'static (&'static str, &'static str, &'static str)> { SECTIONS.iter().chain(parts::SECTIONS).chain(chat::SECTIONS) }
 fn section(i: usize) -> &'static (&'static str, &'static str, &'static str) { sections().nth(i).unwrap_or(&SECTIONS[0]) }
-fn moving(key: &str) -> bool { MOVING.contains(&key) || parts::MOVING.contains(&key) }
+fn moving(key: &str) -> bool { MOVING.contains(&key) || parts::MOVING.contains(&key) || chat::MOVING.contains(&key) }
 
 struct Handle(WeakEntity<Gallery>);
 impl Global for Handle {}
@@ -98,6 +99,8 @@ pub struct Gallery {
     /// The Text field block's boxes: four rows of five, then the two live ones.
     tf: Vec<Entity<w::InputState>>,
     native: Entity<native::Samples>,
+    /// The chat controls of delivery 2 (gallery/chat.rs).
+    chat: chat::Chat,
 }
 
 /// The gallery window's root view.
@@ -122,7 +125,7 @@ pub fn show(key: &str, window: &mut Window, cx: &mut App) -> bool {
 /// answer a control gave, the open menu.
 pub fn state(cx: &App) -> serde_json::Value {
     match cx.try_global::<Handle>().and_then(|h| h.0.upgrade()) {
-        Some(g) => { let g = g.read(cx); serde_json::json!({ "section": section(g.section).0, "moving": moving(section(g.section).0), "parts": g.parts.state(cx), "last": g.last.to_string(), "seg": g.seg.to_vec(), "when": g.when.to_vec(), "menu": w::menu_props(cx) }) }
+        Some(g) => { let g = g.read(cx); serde_json::json!({ "section": section(g.section).0, "moving": moving(section(g.section).0), "parts": g.parts.state(cx), "last": g.last.to_string(), "seg": g.seg.to_vec(), "when": g.when.to_vec(), "menu": w::menu_props(cx), "chat": g.chat.state() }) }
         None => serde_json::Value::Null,
     }
 }
@@ -144,7 +147,7 @@ impl Gallery {
             section: 0, filled, bad, search, secret, area, area_bad,
             sw: [true, false], chk: true, seg: [0, 1], pick: 0,
             when: ["2026-12-15".into(), "09:30".into(), "2026-12-15T22:00".into(), String::new()],
-            split_open: false, pill_open: false, last: SharedString::default(), parts, native: cx.new(|_| native::Samples::new()),
+            split_open: false, pill_open: false, last: SharedString::default(), parts, native: cx.new(|_| native::Samples::new()), chat: chat::Chat::new(cx),
             jump: [field("re", crundi_core::jump::PLACEHOLDER, window, cx), field("relese", crundi_core::jump::PLACEHOLDER, window, cx)],
             jump_scroll: [ScrollHandle::new(), ScrollHandle::new()],
             pic: Arc::new(Image::from_bytes(ImageFormat::Png, include_bytes!("../assets/icon-256.png").to_vec())),
@@ -299,6 +302,7 @@ impl Gallery {
             "conn" => self.conns(title, cx),
             "mark" => self.marks(title),
             "native" => { self.native.update(cx, |n, cx| n.first(cx)); self.native.clone().into_any_element() }
+            k if chat::SECTIONS.iter().any(|s| s.0 == k) => self.chat_body(k, title, window, cx),
             _ => self.part_body(key, title, window, cx),
         }
     }
@@ -372,7 +376,15 @@ impl Gallery {
         let main = move |_: &ClickEvent, wn: &mut Window, cx: &mut App| s2("send".into(), wn, cx);
         let open = self.split_open;
         let still = |id: &'static str, open: bool, off: bool, window: &mut Window, cx: &mut App| w::split_button(id, IconName::ArrowUp, "Send", open, off, |_, _, _| {}, |_, _, _, _| {}, window, cx).into_any_element();
-        let rows = vec![("Split", vec![still("g-s0", false, false, window, cx), still("g-s1", true, false, window, cx), still("g-s2", false, true, window, cx)])];
+        let held = |id: &'static str, icon: IconName, tip: &'static str| w::split(id, icon, tip);
+        let rows = vec![
+            ("Send", vec![still("g-s0", false, false, window, cx), still("g-s1", true, false, window, cx), still("g-s2", false, true, window, cx)]),
+            // While it works: the queue, and its action running (the spinner).
+            ("Queue", vec![held("g-s3", IconName::Layers, "Queue: it goes in after this step").into_any_element(), held("g-s4", IconName::Layers, "Queue: it goes in after this step").open(true).into_any_element(),
+                held("g-s5", IconName::Layers, "Queue: it goes in after this step").off(true).into_any_element()]),
+            ("Busy", vec![held("g-s6", IconName::ArrowUp, "Sending").busy(true).into_any_element()]),
+            ("Main only", vec![held("g-s7", IconName::ArrowUp, "Send").only(true).into_any_element(), div().into_any_element(), held("g-s8", IconName::ArrowUp, "Send").only(true).off(true).into_any_element()]),
+        ];
         block(title, "One fill, two halves that answer alone: each hovers, takes focus, presses and can be disabled by itself.", grid(&["Rest", "Open", "Disabled"], T::S_8 * 3., rows)
             .child(live("Live: the second half opens Send later", w::split_button("gal-split", IconName::ArrowUp, "Send", open, false, main, more, window, cx)))).into_any_element()
     }

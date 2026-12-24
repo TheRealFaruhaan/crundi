@@ -44,11 +44,11 @@ impl Words {
     pub fn plain(&self) -> SharedString { self.text.clone().into() }
     /// The element: its figures in `mono` (none: the text's own colour).
     pub fn el(&self, mono: Option<Hsla>) -> StyledText {
-        let t = StyledText::new(self.text.clone()).with_font_family_overrides(self.mono.iter().map(|r| (r.clone(), SharedString::new_static(T::MONO_DS))));
-        match mono {
-            Some(c) => t.with_highlights(self.mono.iter().map(|r| (r.clone(), HighlightStyle { color: Some(c), ..Default::default() }))),
-            None => t,
-        }
+        // GPUI gives a run the family only when the run lies wholly in the
+        // range, and never splits a run for it: the highlights (a colour, or
+        // none) cut the runs at the figures, so the family takes.
+        StyledText::new(self.text.clone()).with_font_family_overrides(self.mono.iter().map(|r| (r.clone(), SharedString::new_static(T::MONO_DS))))
+            .with_highlights(self.mono.iter().map(|r| (r.clone(), HighlightStyle { color: mono, ..Default::default() })))
     }
 }
 

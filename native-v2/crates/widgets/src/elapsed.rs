@@ -98,6 +98,7 @@ impl RenderOnce for Elapsed {
 mod tests {
     use super::*;
     use core::prelude::v1::test;
+    use gpui::prelude::FluentBuilder as _;
 
     #[test]
     fn the_words() {
@@ -130,5 +131,29 @@ mod tests {
         host.update(cx, |h, cx| { h.on = true; cx.notify(); });
         cx.run_until_parked();
         assert!(cx.update(|_, cx| ticking(cx)));
+    }
+
+    struct Clipped { out: bool }
+    impl Render for Clipped {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            // The leaf stays in the tree; out, it lies past its box's clip.
+            div().size_full().child(div().h(px(20.)).overflow_hidden().child(div().when(self.out, |d| d.mt(px(100.))).child(elapsed("t", now_ms() - 5000))))
+        }
+    }
+
+    /// A leaf in the tree but painted where nothing shows (clipped out of its
+    /// box) is not seen: the ticker stops, and the screen is still.
+    #[gpui::test]
+    fn the_ticker_stops_when_no_leaf_was_painted(cx: &mut TestAppContext) {
+        let (host, cx) = cx.add_window_view(|_, _| Clipped { out: false });
+        cx.run_until_parked();
+        assert!(cx.update(|_, cx| ticking(cx)));
+        host.update(cx, |h, cx| { h.out = true; cx.notify(); });
+        cx.run_until_parked();
+        for _ in 0..2 { cx.executor().advance_clock(Duration::from_millis(1100)); cx.run_until_parked(); }
+        assert!(!cx.update(|_, cx| ticking(cx)), "the leaf is drawn out of sight: no tick");
+        host.update(cx, |h, cx| { h.out = false; cx.notify(); });
+        cx.run_until_parked();
+        assert!(cx.update(|_, cx| ticking(cx)), "in sight again, it counts on");
     }
 }

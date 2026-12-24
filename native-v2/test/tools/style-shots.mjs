@@ -15,12 +15,17 @@ import { fileURLToPath } from 'node:url';
 const SERVER = process.argv[2] || 'http://127.0.0.1:4830';
 const PORT = Number(process.argv[3] || 4832);
 const CHROME = process.env.CHROME || '/usr/bin/google-chrome';
-const OUT = fileURLToPath(new URL('../../screens/redesign-8/1/', import.meta.url));
+// SHOTS_AREA=2: delivery 2's controls (gallery/chat.rs), into redesign-8/2.
+const AREA = process.env.SHOTS_AREA === '2' ? '2' : '1';
+const OUT = fileURLToPath(new URL(`../../screens/redesign-8/${AREA}/`, import.meta.url));
 // (key, the block's id on /dev/style): gallery.rs SECTIONS.
 const BLOCKS = [['button', 'c-button'], ['ib', 'c-ib'], ['split', 'c-split'], ['pill', 'c-pill'], ['seg', 'c-seg'], ['field', 'c-field'], ['kbd', 'c-kbd'],
   ['switch', 'c-switch'], ['check', 'p-check'], ['menu', 'c-menu'], ['select', 'p-select'], ['card', 'c-card'], ['row', 'c-row'], ['tag', 'p-tag'],
   ['dot', 'c-dot'], ['count', 'c-count'], ['ask', 'p-ask'], ['form', 'p-form'], ['toast', 'c-toast'], ['when', 'pg-when'],
   ['meters', 'c-meters'], ['panel', 'c-panel'], ['rail', 'c-rail'], ['jump', 'c-jump'], ['crop', 'c-crop'], ['conn', 'c-conn'], ['mark', 'c-crumark']];
+const BLOCKS_2 = [['ctx', 'c-ctx'], ['gauge', 'c-gauge'], ['parked', 'c-parked'], ['pkstrip', 'c-pkstrip'], ['wait', 'c-wait'], ['alert', 'c-alert'], ['rec', 'c-rec'],
+  ['pop', 'c-pop'], ['chic', 'c-chic'], ['split', 'c-split'], ['row2', 'c-row2'], ['field', 'c-field'], ['menu', 'c-menu']];
+if (AREA === '2') BLOCKS.splice(0, BLOCKS.length, ...BLOCKS_2);
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const profile = mkdtempSync(join(tmpdir(), 'crundi-style-shots-'));

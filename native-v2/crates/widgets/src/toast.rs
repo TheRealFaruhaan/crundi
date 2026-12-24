@@ -84,7 +84,7 @@ impl Render for ToastLayer {
             .bg(T::bg2()).border_1().border_color(T::line_2()).rounded(T::R_CTL).shadow(T::shadow_float())
             .px(T::S_3).py(T::S_2).text_size(T::TX).line_height(relative(1.5)).text_color(T::t1())
             .when_some(icon, |d, (i, c)| d.child(div().flex().flex_none().mt(px(3.)).text_color(c).child(crate::icon(i, T::IC))))
-            .child(div().min_w_0().child(o.text.clone()));
+            .child(div().relative().min_w_0().child(o.text.clone()).child(crate::find::own_mark(o.text.clone())));
         let leaving = o.leaving;
         let anim = Animation::new(FADE).with_max_fps(T::ANIM_FPS);
         let key = ("toast-in", (o.n * 2 + leaving as u64) as usize);
