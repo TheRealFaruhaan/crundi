@@ -1286,6 +1286,9 @@ impl T {
     pub const CRV_W_SCR: Pixels = px(580.);
     pub const CRV_H_SCR: Pixels = px(760.);
     pub const CRV_W_FULL: Pixels = px(1000.);
+    /// The kit's text area wraps 10 short of its box (gpui-base's RIGHT_MARGIN); a box that must wrap where the web's
+    /// textarea does gives it back at its right.
+    pub const TEXTAREA_WRAP_ROOM: Pixels = px(10.);
     /// Docked, a live screen above the conversation (.crv--dock.has-scr .crv-scr: 300 high).
     pub const CRV_DOCK_SCR_H: Pixels = px(300.);
     /// The header (48; 12 16 0 16): the mark 20, "Cru" 13/500, the state's dot 6 and word 12 `t2`.

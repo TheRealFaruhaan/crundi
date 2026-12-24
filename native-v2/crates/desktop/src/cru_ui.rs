@@ -777,7 +777,8 @@ impl CruScreen {
                 let fh = i.read(cx).focus_handle(cx);
                 let mbox = w::message_box(i, 1.).appearance(false).bg(gpui::transparent_black()).border_0().rounded_none().p_0().on_paste(paste_files);
                 let (fx, fy) = (gpui_component::Size::Medium.input_px(), gpui_component::Size::Medium.input_py());
-                div().flex_1().min_w_0().mx(-fx).my(-fy).child(w::text_box(&fh, mbox, window, cx))
+                // (At the right also the 10 the kit's text keeps clear of its edge, so it wraps where the web's does.)
+                div().flex_1().min_w_0().ml(-fx).mr(-fx - T::TEXTAREA_WRAP_ROOM).my(-fy).child(w::text_box(&fh, mbox, window, cx))
             });
             div().id("cru-bar").flex().flex_none().w_full().items_center().gap(T::S_2).pt(T::S_2).px(T::S_3).pb(T::S_4)
                 .child(w::layer(div().flex().flex_none().items_center().gap(T::S_1).child(voice).child(att_btn)))
@@ -932,8 +933,10 @@ const CRU_MEDIA: &str = "cru-voice";
 
 /// A reply's media (replyMediaHtml): its cards, a line for the rest, and the time when the reply had no words.
 fn reply_media(n: usize, media: &[Value], time: Option<String>, host: EntityId, window: &mut Window, cx: &mut App) -> Stateful<Div> {
-    // (.crv-mm: at the left, as wide as what it holds.)
-    let mut d = div().id(("cru-mm", n)).self_start().flex().flex_col().gap(T::S_2).max_w_full().min_w_0();
+    // (.crv-mm: at the left, each part as wide as what it holds. The column's width is given down, so a picture's box
+    // takes its height from the width it is drawn at, not from its own 640: it was laid out 360 high, the picture
+    // above an empty box.)
+    let mut d = div().id(("cru-mm", n)).w_full().flex().flex_col().items_start().gap(T::S_2).min_w_0();
     for c in media.iter().filter(|x| x["kind"] == "card") {
         let title = c.get("title").and_then(|t| t.as_str()).unwrap_or("").to_string();
         let blocks = c.get("blocks").and_then(|b| b.as_array()).cloned().unwrap_or_default();
@@ -944,7 +947,7 @@ fn reply_media(n: usize, media: &[Value], time: Option<String>, host: EntityId, 
     }
     if media.iter().any(|x| x["kind"] != "card") {
         d = match crundi_chat::log::media::reply_media(CRU_MEDIA, &format!("cru-mm-{n}"), media, host, window, cx) {
-            Some(el) => d.child(div().max_w_full().min_w_0().child(el)),
+            Some(el) => d.child(div().w_full().min_w_0().child(el)),
             None => d.child(div().max_w_full().min_w_0().text_size(px(12.5)).text_color(T::t3()).child("This needs a newer page to show.")),
         };
     }
