@@ -27,6 +27,7 @@
 
 pub mod compat;
 pub mod rows;
+mod shell_term;
 pub mod ptt;
 pub mod web;
 pub mod services;
