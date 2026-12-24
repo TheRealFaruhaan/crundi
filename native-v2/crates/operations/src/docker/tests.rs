@@ -206,8 +206,9 @@ fn a_refused_pull_keeps_the_name(cx: &mut TestAppContext) {
     assert_eq!(q["fields"][0]["value"], "ngi nx");
     assert_eq!((&q["title"], &q["fields"][0]["error"], &q["busy"]), (&json!("Pull an image"), &json!("invalid reference format"), &json!(false)));
     { let mut h = s.has.lock().unwrap(); h.no = ""; h.job = vec![json!({ "ok": true, "text": "Pulling\n", "next": 8, "done": false }), json!({ "ok": true, "text": "Done\n", "next": 13, "done": true, "code": 0 })]; }
-    ui("docker-pull", &[], cx);
+    // (Closed first: a form opened over a form stacks.)
     answer(false, cx);
+    assert!(ask(cx).is_null());
     ui("docker-pull", &[], cx);
     cx.simulate_input("nginx:alpine");
     answer(true, cx);

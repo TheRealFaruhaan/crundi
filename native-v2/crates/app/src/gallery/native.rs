@@ -8,6 +8,8 @@
 //!   ui gallery native:lists      a group (GROUPS' keys)
 //!   ui gallery native:table      one sample
 //!   ui gallery native:table/560  the same at one width
+//!   ui gallery native:live/<project>/<id>,<id>  widgets of the server signed
+//!     in to, each at two places (test/operations/nativewidgets.mjs)
 
 use crundi_native_widgets::{chip_face, ChipFace, samples::{self, Memory}, Native, Place};
 use crundi_theme::T;
@@ -21,9 +23,9 @@ const GROUPS: &[(&str, &str, &[&str])] = &[
     ("layout", "Layout", &["stack", "row", "grid", "split", "section", "tabs", "accordion", "card", "divider"]),
     ("content", "Content", &["text", "heading", "icon", "badge", "alert", "empty", "metric", "kv", "progress", "countdown", "log", "code", "image", "audio"]),
     ("lists", "Lists", &["list", "table", "checklist", "timeline", "calendar", "heatmap"]),
-    ("inputs", "Inputs", &["input", "choice", "date", "slider", "switch", "stepper", "rating", "color", "file", "draw", "button", "download", "form"]),
+    ("inputs", "Inputs", &["input", "choice", "date", "slider", "switch", "stepper", "rating", "color", "file", "draw", "mic", "button", "download", "form"]),
     ("charts", "Charts", &["chart", "graph", "svg"]),
-    ("states", "States", &["failed-rows", "own-row", "folds", "groups", "tall-rows", "long-rows", "long-words", "wide", "form-states", "sounds", "files", "files-going"]),
+    ("states", "States", &["failed-rows", "own-row", "folds", "groups", "tall-rows", "long-rows", "long-words", "wide", "form-states", "sounds", "files", "files-going", "mics"]),
     ("examples", "Whole widgets", &["dashboard-sidebar", "one-line-status", "release-builds", "task-progress"]),
 ];
 /// States the shared samples do not show, of this client's own: rows whose
@@ -89,6 +91,15 @@ fn state(name: &str) -> Option<Value> {
                 { "type": "draw", "id": "sketch", "label": "Sketch", "ratio": "3:1" },
             ]), json!({}), json!({ "many": [file(1, "sunset.png", "image/png", 48_210), file(2, "memo.m4a", "audio/mp4", 182_113), file(3, "clip.mp4", "video/mp4", 7_340_032), file(4, "a_report_with_a_name_that_is_longer_than_its_row_has_room_for.pdf", "application/pdf", 1_258_291)] }))
         }
+        // Before, while it records, after, and with no microphone (`hold_mic`);
+        // the last recording is one of the web's, which cannot play here.
+        "mics" => {
+            let memo = |n: usize, name: &str, mime: &str| json!({ "ref": format!("files/{n}-{name}"), "name": name, "mime": mime, "size": 385_068, "seconds": 12 });
+            (json!([
+                { "type": "mic", "id": "before", "label": "Before", "maxSeconds": 60 }, { "type": "mic", "id": "during", "label": "While it records" }, { "type": "mic", "id": "after", "label": "Recorded" },
+                { "type": "mic", "id": "none", "label": "No microphone" }, { "type": "mic", "id": "web", "label": "Recorded in a browser: press Play" },
+            ]), json!({}), json!({ "after": memo(1, "recording.wav", "audio/wav"), "web": memo(2, "recording.webm", "audio/webm") }))
+        }
         _ => return None,
     };
     let sources: serde_json::Map<String, Value> = data.as_object()?.keys().map(|k| (k.clone(), json!({}))).collect();
@@ -108,18 +119,23 @@ fn host_of(name: &str, file: &Value, own: bool) -> Rc<Memory> {
 }
 const WIDTHS: [u32; 3] = [360, 560, 960];
 
-pub struct Samples { at: String, wide: Option<u32>, shown: Vec<Shown> }
+/// Where a widget of the server is drawn, and how wide.
+const LIVE: [(Place, f32); 2] = [(Place::Cell, 360.), (Place::Tab, 560.)];
+
+pub struct Samples { at: String, wide: Option<u32>, shown: Vec<Shown>, live: Option<(String, Vec<String>)> }
 /// A sample: its copies at their widths, and its chip's face when it has one.
 struct Shown { name: String, copies: Vec<(u32, Entity<Native>, Rc<Memory>)>, chip: Option<Entity<ChipFace>> }
 
 impl Samples {
-    pub fn new() -> Self { Samples { at: String::new(), wide: None, shown: vec![] } }
+    pub fn new() -> Self { Samples { at: String::new(), wide: None, shown: vec![], live: None } }
 
     /// Opened by hand: the first group.
     pub fn first(&mut self, cx: &mut Context<Self>) { if self.at.is_empty() { self.show("", cx); } }
 
     /// A group or a sample, at one width or all three.
     pub fn show(&mut self, what: &str, cx: &mut Context<Self>) {
+        self.live = what.strip_prefix("live/").and_then(|w| w.split_once('/')).map(|(p, ids)| (p.to_string(), ids.split(',').map(str::to_string).collect()));
+        if self.live.is_some() { self.shown.clear(); self.at = what.into(); return cx.notify(); }
         let (at, wide) = what.split_once('/').map_or((what, None), |(a, w)| (a, w.parse().ok()));
         let at = if at.is_empty() { GROUPS[0].0 } else { at };
         if self.at == at && self.wide == wide { return; }
@@ -132,7 +148,12 @@ impl Samples {
             let file = own.or_else(|| samples::read(&format!("{}/{n}", if example { "examples" } else { "components" })))?;
             // An example stands where its manifest says; the rest on the page.
             let place = match file["manifest"]["slot"].as_str().filter(|_| example) { Some("inline") => Place::Inline, Some("cell") => Place::Cell, Some("dock") => Place::Dock, Some("chip") => Place::Pop, _ => Place::Cell };
-            let copies = WIDTHS.into_iter().filter(|w| wide.is_none_or(|x| x == *w)).map(|w| { let host = host_of(n, &file, is_own); (w, host.mount(place, cx), host) }).collect();
+            let copies = WIDTHS.into_iter().filter(|w| wide.is_none_or(|x| x == *w)).map(|w| {
+                let host = host_of(n, &file, is_own);
+                let native = host.mount(place, cx);
+                if n == "mics" { samples::hold_mic(&native, "during", false, cx); samples::hold_mic(&native, "none", true, cx); }
+                (w, native, host)
+            }).collect();
             let chip = file["manifest"]["chip"]["view"].is_array().then(|| chip_face(Memory::sample(n, &file), cx));
             Some(Shown { name: n.to_string(), copies, chip })
         }).collect();
@@ -141,11 +162,14 @@ impl Samples {
 }
 
 impl Render for Samples {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let live = self.live.clone().map(|(project, ids)| div().w_full().flex().flex_col().gap(T::S_5).children(ids.into_iter().map(|id| {
+            div().w_full().flex().flex_wrap().items_start().gap(T::S_5).children(LIVE.map(|(place, wide)| div().flex_none().w(px(wide)).bg(T::bg1()).child(crundi_operations::panels::host::body(&project, &id, place, window, cx))))
+        })));
         let pick = div().flex().flex_wrap().gap(T::S_1).children(GROUPS.iter().map(|(key, title, _)| {
             w::toggle(*key, *title, self.at == *key).on_click(cx.listener(move |me, _: &ClickEvent, _, cx| me.show(key, cx)))
         }));
-        div().w_full().flex().flex_col().gap(T::S_5).child(pick).children(self.shown.iter().map(|Shown { name, copies, chip }| {
+        div().w_full().flex().flex_col().gap(T::S_5).child(pick).children(live).children(self.shown.iter().map(|Shown { name, copies, chip }| {
             div().id(SharedString::from(name.clone())).w_full().flex().flex_col().gap(T::S_2)
                 .child(div().text_size(T::TX_META).font_family(T::MONO_DS).text_color(T::t3()).child(name.clone()))
                 .child(div().w_full().flex().flex_wrap().items_start().gap(T::S_5).children(copies.iter().map(|(wide, n, _)| {

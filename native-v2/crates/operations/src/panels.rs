@@ -31,6 +31,7 @@
 //! view.rs draws it.
 
 mod view;
+pub mod host;
 pub mod prefs;
 pub use view::{chips, dock, inline_card, overlay};
 

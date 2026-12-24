@@ -3,7 +3,7 @@
 //! a sign-out; and the lists, when a read fails. Each as it went wrong.
 
 // (No glob: gpui's own `test` would come with it.)
-use crate::factories::{self as fac, act, editor as edit, edit_field, answers::s, on_batch, on_project, on_signed_in, on_signed_out, on_tab, open_run_in_tab, open_sub, save_unsaved, unsaved, unsaved_all, with, Screen};
+use crate::factories::{self as fac, act, editor as edit, edit_field, answers::s, on_batch, on_project, on_signed_in, on_signed_out, on_tab, list::open_run_in_tab, open_sub, save_unsaved, unsaved, unsaved_all, with, Screen};
 use crundi_core::{api::{Api, Tokens}, live::Event};
 use crundi_shell::Stores;
 use crundi_widgets as w;

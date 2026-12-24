@@ -11,6 +11,7 @@
 //! | module | what |
 //! |---|---|
 //! | list | the tab's page: the start form, saved factories, runs and triggers, their loads and buttons |
+//! | open | a run opened from outside: a notification, a link, the Inbox, a Kanban card |
 //! | cleanup | its Clean up dialog |
 //! | start, triggers | the start form; a trigger's row and dialog |
 //! | secrets | a secret's PIN or passphrase, and its new lock |
@@ -36,6 +37,7 @@ mod store;
 mod sizes;
 mod seen;
 mod list;
+mod open;
 mod cleanup;
 mod start;
 mod triggers;
@@ -61,7 +63,10 @@ use gpui::{prelude::FluentBuilder as _, *};
 use serde_json::{json, Value};
 use store::Part;
 
-pub(crate) use list::{close_sub, open_run_in_tab, open_sub};
+pub(crate) use list::{close_sub, open_sub};
+pub use open::{open_run, open_run_of_chat};
+// (A Kanban card's run line, by the name it calls.)
+pub(crate) use open::open_run as open_run_in_tab;
 pub(crate) use panel::panel_load;
 pub(crate) use seen::{panel_visible, tab_visible};
 pub(crate) use store::with;
@@ -172,6 +177,7 @@ pub fn init(cx: &mut App) {
     crundi_shell::session::add_keeper(cx, keeper());
     panel::init(cx);
     run::band::init(cx);
+    crundi_shell::jump::on_run_link(cx, open::linked);
     let badge = store::handles(cx).shown.badge;
     let b2 = badge.clone();
     crundi_shell::register_tab_badge(cx, "factories", &badge, move |_, cx| { let b = b2.read(cx).get().to_string(); (!b.is_empty()).then(|| w::tab_count(b).into_any_element()) });

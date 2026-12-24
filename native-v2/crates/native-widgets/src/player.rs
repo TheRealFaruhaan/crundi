@@ -7,12 +7,13 @@
 
 use crate::download::elsewhere;
 use crate::eval::{src, yes, Eval};
-use crate::host::{Play, Played, Player, Track};
+use crate::host::{Action, Do, Export, Play, Played, Player, Track};
 use crate::leaf::Leaf;
 use crate::look;
 use crate::model::Model;
 use crate::sizes::{BAR_MIN, BAR_W};
 use crundi_core::nw_bind::Tone;
+use crundi_core::nw_names::safe_name;
 use crundi_theme::{Ico, IconName, T};
 use crundi_widgets::{self as w, Ctl, Kind};
 use gpui::{prelude::FluentBuilder as _, *};
@@ -35,6 +36,8 @@ impl Audio {
     }
 }
 
+/// What the host says of a file it has but cannot read as a sound.
+const CANNOT: &str = "This PC cannot play this file";
 /// How often its place is asked.
 const TOLD: Duration = Duration::from_millis(250);
 /// The bar's steps, as the web's range has them.
@@ -89,8 +92,29 @@ impl Leaf {
             .child(div().relative().flex_1().min_w(BAR_MIN).h(T::H_PILL).child(div().w(BAR_W).h(px(0.))).child(div().absolute().inset_0().flex().when(len.is_none(), |d| d.cursor_default()).child(bar)))
             .child(look::mono(time, T::t3()).flex_none().whitespace_nowrap());
         let again = crate::button::face("retry", &"Retry".into(), Ico::from_name("refresh"), Kind::Default, Ctl::Small, false, false).on_click(cx.listener(|me, _: &ClickEvent, _, cx| me.start(cx)));
-        let line = failed.map(|t| look::alert(Tone::Bad, format!("Could not play {}: {t}", m.title.clone().filter(|t| !t.is_empty()).unwrap_or("the sound".into())), Some(again.into_any_element())).w_full());
+        let no = failed.as_deref().and_then(|t| Some(self.no_sound(0, t, &m.track()?, None, cx)?));
+        let line = no.or_else(|| failed.map(|t| look::alert(Tone::Bad, format!("Could not play {}: {t}", m.title.clone().filter(|t| !t.is_empty()).unwrap_or("the sound".into())), Some(again.into_any_element())).w_full()));
         look::own(div().w_full().flex().flex_col().gap(T::S_1).child(row).children(line)).into_any_element()
+    }
+
+    /// The line of a file that this PC cannot play (`CANNOT`): asking again
+    /// would not help, so it can be had as it is. None: it failed otherwise.
+    pub(crate) fn no_sound(&self, i: usize, why: &str, track: &Track, name: Option<&str>, cx: &mut Context<Self>) -> Option<Div> {
+        if why != CANNOT { return None; }
+        let (Track::File(at) | Track::Web(at)) = track;
+        let own = at.split(['?', '#']).next().unwrap_or_default().rsplit(['/', '\\']).next().unwrap_or_default();
+        let name = name.unwrap_or(own).to_string();
+        // What a `mic` field gave: the web's recordings are WebM.
+        let text = if name.contains("recording.") { "This PC cannot play this recording" } else { CANNOT };
+        let track = track.clone();
+        let save = crate::button::face(("save", i), &"Download".into(), Ico::from_name("download"), Kind::Default, Ctl::Small, false, false).on_click(cx.listener(move |me, _: &ClickEvent, _, cx| {
+            let host = me.host();
+            let what = match &track { Track::File(f) => Do::Download { name: safe_name(&name), from: Export::File(f.clone()) }, Track::Web(url) => Do::Open { url: url.clone() } };
+            let (told, name) = (host.clone(), name.clone());
+            let done = Box::new(move |out: Result<Value, String>, cx: &mut App| if let Err(e) = out { cx.defer(move |cx| crate::actions::say(&told, &format!("Could not download {name}: {e}"), cx)) });
+            cx.defer(move |cx| host.act(Action { what, press: true, done }, cx));
+        }));
+        Some(look::alert(Tone::Bad, text, Some(save.into_any_element())).w_full())
     }
 
     fn play_or_pause(&mut self, cx: &mut Context<Self>) {
@@ -228,5 +252,22 @@ mod tests {
     #[test]
     fn the_time_as_words() {
         for (s, t) in [(0., "0:00"), (42.9, "0:42"), (61., "1:01"), (3665., "61:05"), (f64::NAN, "0:00"), (-3., "0:00")] { assert_eq!(clock(s), t); }
+    }
+
+    /// A file the host has but cannot play: no Retry, the file itself.
+    #[gpui::test]
+    fn one_that_cannot_be_played_is_offered(cx: &mut TestAppContext) {
+        use crate::{repairs::{at, click, click_part}, tests::*};
+        let _g = alone();
+        init(cx);
+        let host = widget(serde_json::json!({ "type": "audio", "src": "./talk.opus", "title": "Talk" }), serde_json::json!({}), serde_json::json!({}));
+        let (native, cx) = mount(&host, 360., cx);
+        host.fail_on("sound", CANNOT);
+        click_part(&native, "0", 14., 16., cx);
+        let b = at(&native, "0", cx);
+        assert!(f32::from(b.size.height) >= 32. + 4. + 32., "the line is under it: {b:?}");
+        click(f32::from(b.right()) - 30., f32::from(b.bottom()) - 20., cx);
+        assert_eq!(host.asked.borrow().last(), Some(&Do::Download { name: "talk.opus".into(), from: Export::File("./talk.opus".into()) }));
+        assert_eq!(host.played.borrow().len(), 1);
     }
 }
