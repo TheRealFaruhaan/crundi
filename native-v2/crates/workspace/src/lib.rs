@@ -8,15 +8,11 @@
 //!   terms.rs     3.2 the Claude terminal panes (term:<id>): state, screen, cursor, input bar
 //!   vt.rs        their terminal emulator (native-gpui's, unchanged)
 //!   git/         3.3 Git: status, staging, discard, commit, pull, push
-//!   diff.rs      the line diff, its chunks and patches (native-gpui's, unchanged)
-//!   diffview.rs  the diff (a file window) with staging per chunk
 //!   frames.rs    pages shown live (a PDF, a video, audio): the Desktop area's browser hook
 //!   files/       3.4 Files: browse, search, the row menu, upload, download
-//!   wins.rs      the floating file windows: the editor, the viewer, the diff; the Arrange bar
+//!   wins.rs      the floating file windows: the editor, the viewer, another screen's view (a diff); the Arrange bar
 //!   media.rs     3.5 Media: the library, its cards and the lightbox
 
-pub mod diff;
-pub mod diffview;
 pub mod files;
 pub mod frames;
 pub mod git;
@@ -37,9 +33,8 @@ use gpui::*;
 use serde_json::{json, Value};
 use std::rc::Rc;
 
-/// What the server can do (its handshake's capabilities), asked when first
-/// needed and again after each connection: it may be another version then.
-/// (4a: delivery 2's `caps::has` takes this place.)
+/// What the server can do, for `files/doc.rs`, which asks off the UI thread. (Everything else asks
+/// `crundi_shell::caps`; this goes with it.)
 pub(crate) mod caps {
     use crundi_core::api::Api;
     use std::sync::Mutex;
@@ -80,6 +75,15 @@ pub(crate) fn with_window(cx: &mut App, f: impl FnOnce(&mut Window, &mut App) + 
         let Some(win) = cx.active_window().or_else(|| cx.windows().first().copied()) else { return };
         let _ = win.update(cx, move |_, window, cx| f(window, cx));
     });
+}
+
+/// Whether Crundi's window is the active one.
+pub(crate) fn window_active(cx: &App) -> bool { cx.active_window().is_some() }
+
+/// The Workbench, with a new terminal in it to start.
+pub(crate) fn open_terminal(cx: &mut App) {
+    crundi_shell::stores(cx).nav.update(cx, |n, cx| n.show_tab("workbench", cx));
+    cx.defer(|cx| chip("terminal", cx));
 }
 
 /// Save what a GET answers to a file the person picks (the system's save
@@ -141,7 +145,7 @@ fn panel_kind(prefix: &'static str, title: &'static str, make: fn(&mut Window, &
 /// A panel's Refresh (refreshWbCell): its list again.
 fn refresh(prefix: &str, cx: &mut App) {
     match prefix {
-        "panel:git" => if let Some(g) = git::view(cx) { g.update(cx, |g, cx| g.load(cx)); },
+        "panel:git" => { let p = crundi_shell::project(cx); git::refresh(&p, cx) }
         "panel:files" => if let Some(f) = files::view(cx) { f.update(cx, |f, cx| f.load(None, cx)); },
         _ => if let Some(m) = media::view(cx) { m.update(cx, |m, cx| m.load(cx)); },
     }
@@ -207,7 +211,7 @@ pub fn init(cx: &mut App) {
     kept(cx);
     wins::init(cx);
     media::init(cx);
-    wb::register_kind(cx, panel_kind("panel:git", "Git", git_view));
+    wb::register_kind(cx, panel_kind("panel:git", "Git", |window, cx| { let p = crundi_shell::project(cx); git::panel(&p, window, cx) }));
     wb::register_kind(cx, panel_kind("panel:files", "Files", files_view));
     wb::register_kind(cx, panel_kind("panel:media", "Media", media_view));
     // The panels' heads as the web's headHtmlPanel: the kind's icon, Refresh.
@@ -249,11 +253,8 @@ pub fn init(cx: &mut App) {
             terms::route(batch, cx);
             if batch.iter().any(|e| matches!(e, Event::Connected(true))) { caps::forget(); terms::resubscribe(cx); }
             if batch.iter().any(|e| matches!(e, Event::State(_))) { terms::sync(stores, cx); }
-            // A repository moved: the Git on screen asks once, however many say so.
-            let open = crundi_shell::project(cx);
-            if batch.iter().any(|e| matches!(e, Event::Server(n, v) if n == "git" && v.get("project").and_then(|p| p.as_str()) == Some(open.as_str()))) {
-                if let Some(g) = git::view(cx) { g.update(cx, |g, cx| g.moved(&open, cx)); }
-            }
+            // A repository moved, or an operation went on: the store of its project hears it.
+            for e in batch { if let Event::Server(n, v) = e && matches!(n.as_str(), "git" | "git-op") { git::store::event(n, v, cx); } }
         })
         .on_project(|stores, alias, cx| {
             let k = kept(cx);
@@ -358,14 +359,12 @@ fn test_ui(stores: &crundi_shell::Stores, name: &str, a: &[String], window: &mut
 
 /// The area's part of the driver's state ("workspace").
 fn state(window: &mut Window, cx: &mut App) -> Value {
-    let mut all_wins = diffview::props(cx);
-    all_wins.extend(wins::props(cx));
     let vs = f32::from(window.viewport_size().width);
     json!({ "workspace": {
-        "git": git::view(cx).map(|g| g.read(cx).props(cx)).unwrap_or(json!({ "state": "loading" })),
+        "git": git::props(cx),
         "files": files::view(cx).map(|f| f.read(cx).props(cx)).unwrap_or(json!({ "state": "loading", "rows": [] })),
         "media": media::view(cx).map(|m| m.read(cx).props()).unwrap_or(json!({ "state": "loading", "cards": [] })),
-        "wins": all_wins,
+        "wins": wins::props(cx),
         "terms": terms::props(cx),
         "copied": cx.try_global::<Copied>().map(|c| c.0.clone()).unwrap_or_default(),
         "menu": w::menu_props(cx),

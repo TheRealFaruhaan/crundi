@@ -571,6 +571,7 @@ pub const LUCIDE: &[(&str, Ico)] = &[
     ("icons/archive.svg", Ico::Archive),
     ("icons/arrow-down.svg", Ico::ArrowDown),
     ("icons/arrow-left.svg", Ico::ArrowLeft),
+    ("icons/arrow-left-right.svg", Ico::Swap),
     ("icons/arrow-up.svg", Ico::ArrowUp),
     ("icons/ban.svg", Ico::Ban),
     ("icons/bell.svg", Ico::Bell),
@@ -597,6 +598,7 @@ pub const LUCIDE: &[(&str, Ico)] = &[
     ("icons/copy.svg", Ico::Copy),
     ("icons/corner-down-left.svg", Ico::CornerDownLeft),
     ("icons/crown.svg", Ico::Crown),
+    ("icons/dock.svg", Ico::Dock),
     ("icons/download.svg", Ico::Download),
     ("icons/ellipsis.svg", Ico::More),
     ("icons/ellipsis-vertical.svg", Ico::More),
@@ -612,6 +614,7 @@ pub const LUCIDE: &[(&str, Ico)] = &[
     ("icons/folder.svg", Ico::Folder),
     ("icons/funnel.svg", Ico::Filter),
     ("icons/git-branch.svg", Ico::GitBranch),
+    ("icons/git-commit-horizontal.svg", Ico::GitCommit),
     ("icons/git-compare.svg", Ico::GitCompare),
     ("icons/git-merge.svg", Ico::GitMerge),
     ("icons/globe.svg", Ico::Globe),
@@ -632,6 +635,7 @@ pub const LUCIDE: &[(&str, Ico)] = &[
     ("icons/layout-panel-top.svg", Ico::SplitDown),
     ("icons/link.svg", Ico::Link),
     ("icons/list.svg", Ico::List),
+    ("icons/list-tree.svg", Ico::Tree),
     ("icons/lock.svg", Ico::Lock),
     ("icons/mail.svg", Ico::Mail),
     ("icons/maximize.svg", Ico::Maximize),
@@ -708,6 +712,7 @@ mod tests {
         assert_eq!(IconName::Archive.path().as_ref(), "icons/archive.svg");
         assert_eq!(IconName::ArrowDown.path().as_ref(), "icons/arrow-down.svg");
         assert_eq!(IconName::ArrowLeft.path().as_ref(), "icons/arrow-left.svg");
+        assert_eq!(IconName::ArrowLeftRight.path().as_ref(), "icons/arrow-left-right.svg");
         assert_eq!(IconName::ArrowUp.path().as_ref(), "icons/arrow-up.svg");
         assert_eq!(IconName::Ban.path().as_ref(), "icons/ban.svg");
         assert_eq!(IconName::Bell.path().as_ref(), "icons/bell.svg");
@@ -736,6 +741,7 @@ mod tests {
         assert_eq!(IconName::Copy.path().as_ref(), "icons/copy.svg");
         assert_eq!(IconName::CornerDownLeft.path().as_ref(), "icons/corner-down-left.svg");
         assert_eq!(IconName::Crown.path().as_ref(), "icons/crown.svg");
+        assert_eq!(IconName::Dock.path().as_ref(), "icons/dock.svg");
         assert_eq!(IconName::Download.path().as_ref(), "icons/download.svg");
         assert_eq!(IconName::Ellipsis.path().as_ref(), "icons/ellipsis.svg");
         assert_eq!(IconName::EllipsisVertical.path().as_ref(), "icons/ellipsis-vertical.svg");
@@ -751,6 +757,7 @@ mod tests {
         assert_eq!(IconName::Folder.path().as_ref(), "icons/folder.svg");
         assert_eq!(IconName::Funnel.path().as_ref(), "icons/funnel.svg");
         assert_eq!(IconName::GitBranch.path().as_ref(), "icons/git-branch.svg");
+        assert_eq!(IconName::GitCommitHorizontal.path().as_ref(), "icons/git-commit-horizontal.svg");
         assert_eq!(IconName::GitCompare.path().as_ref(), "icons/git-compare.svg");
         assert_eq!(IconName::GitMerge.path().as_ref(), "icons/git-merge.svg");
         assert_eq!(IconName::Globe.path().as_ref(), "icons/globe.svg");
@@ -772,6 +779,7 @@ mod tests {
         assert_eq!(IconName::LayoutPanelTop.path().as_ref(), "icons/layout-panel-top.svg");
         assert_eq!(IconName::Link.path().as_ref(), "icons/link.svg");
         assert_eq!(IconName::List.path().as_ref(), "icons/list.svg");
+        assert_eq!(IconName::ListTree.path().as_ref(), "icons/list-tree.svg");
         assert_eq!(IconName::Lock.path().as_ref(), "icons/lock.svg");
         assert_eq!(IconName::Mail.path().as_ref(), "icons/mail.svg");
         assert_eq!(IconName::Maximize.path().as_ref(), "icons/maximize.svg");

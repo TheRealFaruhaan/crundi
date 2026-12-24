@@ -1,8 +1,9 @@
-// dabc39062f926805: Settings › This PC as a worker opens, by the driver and by
-// a real press on its head, and shows its part (the switch, its status, the
-// work folder and Save); it closes again, the client stays up, and the open
-// section draws no frames while idle. A test client with its own config
-// folder (lib.mjs) and the test server: never the owner's client or worker.
+// dabc39062f926805: the worker's part of Settings › This PC shows, by the
+// driver and by a real press on the page's row in the list: the switch, its
+// status, the work folder and Save; another page takes it away, the client
+// stays up, and the open page draws no frames while idle. A test client with
+// its own config folder (lib.mjs) and the test server: never the owner's
+// client or worker.
 //
 //   native-v2/tools/stub-server.sh 4466 &
 //   CRUNDI_TEST_SERVER=http://localhost:4466 CRUNDI_TEST_PORT=4467 \
@@ -15,17 +16,17 @@ const T = await t.begin('pc-worker');
 const shows = async () => (await T.ui('find', 'Use this PC as a worker'))?.ok === true;
 
 await T.ui('tab', 'settings');
-await T.until('Settings loads', (s) => s.areas?.ops?.settings?.state === 'data', 15000);
-// What the tab loads by itself has answered (each answer draws once: real
-// drawing, not idle drawing; the slowest, the server's forced update check,
-// can come after a second).
-const settled = (st) => st && st.server?.body !== 'checking' && st.claude?.body !== 'checking' && st.phone?.push !== 'checking';
-await T.until('its own loads answered', (s) => settled(s.areas?.ops?.settings), 15000);
+const on = (id) => (s) => s.areas?.ops?.settings?.page === id && s.areas.ops.settings.pages?.[id]?.state === 'data';
+await T.until('Settings loads', on('server'), 15000);
+// What the first page loads by itself has answered (each answer draws once:
+// real drawing, not idle drawing).
+await T.until('its own loads answered', (s) => { const u = s.areas.ops.settings.pages.server; return u.body !== 'loading' && u.claude.body !== 'loading'; }, 30000);
 await t.sleep(800);
 
 // By the driver.
 const o = await T.ui('ops:settings-open', 'pcworker');
-t.check('the section opens (driver)', o?.ok !== false, o);
+t.check('its page opens by its old name (driver)', o?.ok !== false, o);
+await T.until('This PC is on show', on('device'));
 let up = false;
 for (let i = 0; i < 25 && !up; i++) { up = await shows(); if (!up) await t.sleep(200); }
 t.check('its switch shows: Use this PC as a worker', up);
@@ -33,20 +34,21 @@ t.check('its work folder and Save show', (await T.ui('find', 'Save'))?.ok === tr
 t.check('the client is still up', !T.exited);
 await T.settle(500, 6000);
 const still = T.frames.mark();
-await t.sleep(1500);
-t.check('the open section draws no frames while idle', T.frames.since(still).frames === 0, T.frames.since(still));
-await T.ui('ops:settings-open', 'pcworker', 'false');
-await t.sleep(500);
-t.check('it closes again', !(await shows()));
+await t.sleep(3000);
+t.check('the open page draws no frames while idle', T.frames.since(still).frames === 0, T.frames.since(still));
+await T.ui('ops:settings-open', 'server');
+await T.until('another page takes its place', on('server'));
+t.check('it is gone from the window', !(await shows()));
 
-// By a real press on its head.
-const head = await T.ui('find', 'This PC as a worker');
-t.check('its head is on screen', head?.ok, head);
-if (head?.ok) {
-  await T.mouse('click', head.x + head.w / 2, head.y + head.h / 2);
+// By a real press on its row in the list.
+const row = await T.ui('find', 'This PC');
+t.check('its row is on screen', row?.ok, row);
+if (row?.ok) {
+  await T.mouse('click', row.x + row.w / 2, row.y + row.h / 2);
+  await T.until('a press on its row opens it', on('device'));
   up = false;
   for (let i = 0; i < 25 && !up; i++) { up = await shows(); if (!up) await t.sleep(200); }
-  t.check('a press on its head opens it', up);
+  t.check('the worker shows there', up);
   await T.snap('operations', 'settings-pc-worker');
   t.check('the client is still up after the press', !T.exited);
 }

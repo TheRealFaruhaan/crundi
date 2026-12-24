@@ -43,6 +43,8 @@ pub struct At {
     pub failed: Option<Rc<dyn Fn(Failure, &mut App)>>,
     /// Whether the screen it was asked from still shows this repository. (Its project is compared here.)
     pub shows: Rc<dyn Fn(&App) -> bool>,
+    /// What stands under the bar of a screen that has the whole width (the bands: `.gt-bands`).
+    pub under: Option<AnyView>,
 }
 
 impl At {
@@ -68,11 +70,12 @@ impl At {
 }
 
 /// An act in words (the web's ACT_WORDS).
-fn act_words(act: &str) -> &str {
+pub fn act_words(act: &str) -> &str {
     match act {
         "push" => "Push", "pull" => "Pull", "fetch" => "Fetch", "merge" => "Merge", "rebase" => "Rebase", "cherry-pick" => "Cherry-pick", "revert" => "Revert", "reset" => "Reset", "checkout" => "Check out",
         "discard" => "Discard", "abort" => "Abort", "skip" => "Skip", "stash-save" => "Stash", "stash-apply" => "Apply the stash", "stash-pop" => "Pop the stash", "stash-drop" => "Drop the stash",
         "stash-branch" => "New branch from the stash", "branch-create" => "New branch", "branch-delete" => "Delete the branch", "branch-rename" => "Rename", "upstream" => "Upstream", "tag-create" => "New tag",
+        "commit" => "Commit", "amend" => "Amend", "stage" => "Stage", "unstage" => "Unstage", "lines" => "The chosen lines", "resolve" => "Mark resolved", "unresolve" => "Put the conflict back", "continue" => "Continue",
         "tag-push" => "Push the tag", "tag-delete" => "Delete the tag", "remote-branch-delete" => "Delete on the remote", a => a,
     }
 }
@@ -83,9 +86,9 @@ pub struct Failure { pub repo: String, pub act: &'static str, pub fail: Fail, pu
 /// A way on. `retry`: the same again.
 #[derive(Clone)]
 pub struct Way { pub label: String, pub danger: bool, pub retry: bool, pub go: Rc<dyn Fn(&mut App)> }
-type Then = Rc<dyn Fn(&Result<Value, Fail>, &mut App)>;
+pub type Then = Rc<dyn Fn(&Result<Value, Fail>, &mut App)>;
 /// The same act again; what is given hears how that went, besides whoever heard of the first.
-type Redo = Rc<dyn Fn(Option<Then>, &mut App)>;
+pub type Redo = Rc<dyn Fn(Option<Then>, &mut App)>;
 /// Ends an act: its answer, once no question is left.
 type Done = Rc<dyn Fn(&At, Result<Value, Fail>, &mut App)>;
 /// A preview as a question, for the arguments it is of.
@@ -100,13 +103,13 @@ thread_local! {
     /// The operations started here, until they end.
     static MINE: RefCell<HashMap<String, Subscription>> = RefCell::default();
 }
-struct Held(String);
-impl Held { fn take(key: String) -> Option<Held> { BUSY.with(|b| b.borrow_mut().insert(key.clone())).then_some(Held(key)) } }
+pub struct Held(String);
+impl Held { pub fn take(key: String) -> Option<Held> { BUSY.with(|b| b.borrow_mut().insert(key.clone())).then_some(Held(key)) } }
 impl Drop for Held { fn drop(&mut self) { let _ = BUSY.try_with(|b| b.borrow_mut().remove(&self.0)); } }
 
 /// Whether an act of this name is under way in the repository.
 pub fn busy(act: &str, at: &At, cx: &App) -> bool { BUSY.with(|b| b.borrow().contains(&key(act, at, cx))) }
-fn key(act: &str, at: &At, cx: &App) -> String { format!("{act}:{}:{}", at.store.read(cx).project, at.repo) }
+pub fn key(act: &str, at: &At, cx: &App) -> String { format!("{act}:{}:{}", at.store.read(cx).project, at.repo) }
 
 // ─── Doing it ───
 
@@ -135,7 +138,7 @@ fn plain() -> Draw { Rc::new(|_, p| asked(p)) }
 fn said_of(v: &Value) -> Option<String> { [&v["said"], &v["op"]["said"]].into_iter().filter_map(Value::as_str).find(|s| !s.is_empty()).map(str::to_string) }
 
 /// How it went: its words, its operation followed to its end, its failure and the way on.
-fn settle(at: &At, act: &'static str, r: Result<Value, Fail>, redo: Option<Redo>, then: Option<Then>, cx: &mut App) {
+pub fn settle(at: &At, act: &'static str, r: Result<Value, Fail>, redo: Option<Redo>, then: Option<Then>, cx: &mut App) {
     let end = move |at: &At, r: Result<Value, Fail>, cx: &mut App| {
         match &r {
             Ok(v) => if let Some(s) = said_of(v) { let s = at.says(s, cx); crate::toast(cx, s, w::Toast::Success); },
@@ -750,7 +753,7 @@ fn merge(at: &At, from: &str, label: &str, into: Option<String>, cx: &mut App) {
 // ─── The server's words ───
 
 /// A preview as a question.
-fn asked(p: &Value) -> Question {
+pub fn asked(p: &Value) -> Question {
     let t = |k: &str| p[k].as_str().unwrap_or("").to_string();
     let act = t("act");
     // (Only what loses something has one.)
@@ -830,7 +833,7 @@ impl Field {
     pub fn text(name: &'static str, label: &str, value: &str, hint: &str) -> Field { Self::of(name, label, value, "", Is::Text { hint: hint.to_string().into(), git: false, mono: false, not: String::new() }) }
     /// A name git must take.
     pub fn name_of_git(mut self) -> Field { if let Is::Text { git, .. } = &mut self.is { *git = true; } self }
-    fn mono(mut self) -> Field { if let Is::Text { mono, .. } = &mut self.is { *mono = true; } self }
+    pub fn mono(mut self) -> Field { if let Is::Text { mono, .. } = &mut self.is { *mono = true; } self }
     /// Another than it has now.
     fn not(mut self, now: &str) -> Field { if let Is::Text { not, .. } = &mut self.is { *not = now.into(); } self }
     pub fn area(name: &'static str, label: &str, value: &str, desc: &str) -> Field { Self::of(name, label, value, desc, Is::Area) }
@@ -922,6 +925,8 @@ fn put(sheet: Entity<Sheet>, width: Pixels, back: Option<FocusHandle>, window: &
 }
 /// For the driver: the question that is open, or Null.
 pub fn props(cx: &App) -> Value { LAST.with(|l| l.borrow().upgrade()).filter(|s| !s.read(cx).gone).map_or(Value::Null, |s| s.read(cx).props(cx)) }
+/// For the driver: the open question's yes, or the other answer beside it.
+pub fn reply(alt: bool, cx: &mut App) { if let Some(s) = LAST.with(|l| l.borrow().upgrade()).filter(|s| !s.read(cx).gone) { s.update(cx, |s, cx| s.answer(if alt { Answer::Alt } else { Answer::Yes }, cx)); } }
 /// A form that closes at its yes, and then does it.
 pub fn form(at: &At, q: Question, done: impl Fn(&At, &Vals, &mut App) + 'static, cx: &mut App) {
     let (at, what) = (at.clone(), q.title.clone());
@@ -1060,7 +1065,7 @@ impl Sheet {
                     .when_some(self.foci.get(name), |d, h| d.track_focus(h).tab_index(0))
                     .when(ring, |d| d.child(div().absolute().top(-S::RING).left(-S::RING).right(-S::RING).bottom(-S::RING).rounded(T::R_CTL).border_2().border_color(T::accent())))
                     .child(w::check(id(1), f.label.clone(), on, |_, _, _| {}))
-                    .when(!f.desc.is_empty(), |d| d.child(small(f.desc.clone(), T::t3()).mt(T::S_1).pl(T::CHECKBOX + T::CHECK_GAP))).into_any_element()
+                    .when(!f.desc.is_empty(), |d| d.child(small(f.desc.clone(), T::t3()).mt(T::S_1).pl(T::CHECKBOX + T::S_2))).into_any_element()
             }
             Is::Select(opts) => {
                 let on = opts.iter().position(|o| o.0 == f.value).unwrap_or(0);
@@ -1216,7 +1221,7 @@ mod tests {
         cx.simulate_resize(size(px(1000.), px(700.)));
         cx.update(|window, _| window.activate_window());
         open_project("demo", cx);
-        (At { store, repo: String::new(), place: Default::default(), pass: Rc::new(|_, _, _| {}), failed: None, shows: Rc::new(|_| true) }, cx)
+        (At { store, repo: String::new(), place: Default::default(), under: None, pass: Rc::new(|_, _, _| {}), failed: None, shows: Rc::new(|_| true) }, cx)
     }
     fn sheet(cx: &mut VisualTestContext) -> Value { cx.run_until_parked(); cx.update(|_, cx| props(cx)) }
 

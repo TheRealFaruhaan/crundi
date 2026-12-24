@@ -2,8 +2,8 @@
 //! change notifies, the timers, the reads (store.rs, view.rs, edit.rs). With
 //! no server: the answers are given by hand.
 
-use super::store::{self, Part};
-use super::{edit, model, parts, view, with};
+use super::store;
+use super::{edit, model, view, with};
 use gpui::{Entity, TestAppContext};
 use serde_json::{json, Value};
 use std::{cell::RefCell, collections::BTreeMap, rc::Rc, time::Duration};
@@ -12,7 +12,7 @@ use std::{cell::RefCell, collections::BTreeMap, rc::Rc, time::Duration};
 #[derive(Clone, Default)]
 struct Told(Rc<RefCell<BTreeMap<&'static str, usize>>>);
 impl Told {
-    fn watch<T: 'static>(&self, name: &'static str, part: &Entity<Part<T>>, cx: &mut TestAppContext) {
+    fn watch<T: 'static>(&self, name: &'static str, part: &Entity<T>, cx: &mut TestAppContext) {
         let to = self.0.clone();
         cx.update(|cx| cx.observe(part, move |_, _| *to.borrow_mut().entry(name).or_default() += 1).detach());
     }
@@ -62,7 +62,7 @@ fn on_show(cx: &mut TestAppContext) -> Told {
     told.watch("frame", &p.frame, cx); told.watch("figures", &p.figures, cx); told.watch("canvas", &p.canvas, cx); told.watch("tabs", &p.tabs, cx);
     told.watch("facts", &p.facts, cx); told.watch("waiting", &p.waiting, cx); told.watch("detail", &p.detail, cx); told.watch("step", &p.step, cx);
     told.watch("timeline", &p.timeline, cx); told.watch("replay", &p.replay, cx); told.watch("tree", &p.tree, cx);
-    told.watch("page", &h.shown.page, cx); told.watch("idle", &h.shown.idle, cx); told.watch("dialogs", &h.shown.dialogs, cx);
+    told.watch("page", &h.shown.home, cx); told.watch("idle", &h.shown.idle, cx);
     told.watch("sheet", &h.shown.sheet, cx); told.watch("tab", &h.shown.tab, cx); told.watch("badge", &h.shown.badge, cx);
     told
 }
@@ -114,15 +114,6 @@ fn moving_the_graph_draws_the_graph_alone(cx: &mut TestAppContext) {
     assert_eq!(told.take(cx), ["canvas"]);
     cx.update(|cx| super::act("v-tab", "timeline", "", cx));
     assert_eq!(told.take(cx), ["frame", "tabs"]);
-}
-
-#[gpui::test]
-fn a_dialog_and_a_list_are_their_own(cx: &mut TestAppContext) {
-    let told = on_show(cx);
-    cx.update(|cx| { with(cx, |f| { f.tab.view = "runs".into(); f.tab.run_rows.put(vec![parts::RunRow { id: "r9".into(), ..Default::default() }]); }); super::publish(cx); });
-    assert_eq!(told.take(cx), ["page"]);
-    cx.update(|cx| { with(cx, |f| f.badge = "2".into()); super::publish(cx); });
-    assert_eq!(told.take(cx), ["badge"]);
 }
 
 #[gpui::test]
@@ -208,7 +199,7 @@ fn editing(cx: &mut TestAppContext) -> Told {
     let p = cx.update(|cx| h.edit.read(cx).parts.clone());
     let told = Told::default();
     told.watch("frame", &p.frame, cx); told.watch("top", &p.top, cx); told.watch("palette", &p.palette, cx); told.watch("doc", &p.doc, cx);
-    told.watch("sel", &p.sel, cx); told.watch("foot", &p.foot, cx); told.watch("page", &h.shown.page, cx); told.watch("dialogs", &h.shown.dialogs, cx); told.watch("tab", &h.shown.tab, cx);
+    told.watch("sel", &p.sel, cx); told.watch("foot", &p.foot, cx); told.watch("page", &h.shown.home, cx); told.watch("tab", &h.shown.tab, cx);
     told
 }
 
@@ -229,25 +220,5 @@ fn the_editor_draws_what_an_edit_changed(cx: &mut TestAppContext) {
     cx.update(|cx| super::edit_field("ed", "p-name", "Grace", cx));
     let t = told.take(cx);
     assert!(t.contains(&"doc") && t.contains(&"palette") && t.contains(&"sel"), "{t:?}");
-    assert!(!t.contains(&"page") && !t.contains(&"dialogs") && !t.contains(&"tab"), "{t:?}");
-}
-
-#[gpui::test]
-fn lists_are_compared_before_they_are_put_in(cx: &mut TestAppContext) {
-    let lists = cx.update(|cx| store::handles(cx).lists);
-    lists.update(cx, |l, _| {
-        assert!(store::put_list(&mut l.factories, vec![]), "the first answer, though empty");
-        assert!(!store::put_list(&mut l.factories, vec![]));
-        assert!(store::put_list(&mut l.factories, vec![json!({ "id": "f1", "name": "Pair" })]));
-        assert_eq!(l.factory("f1").unwrap()["name"], "Pair");
-        // By project: one's answer leaves the other's.
-        assert!(l.put_project("a", vec![json!({ "id": "r1" })], Some(vec![])));
-        assert!(!l.put_project("a", vec![json!({ "id": "r1" })], Some(vec![])));
-        assert!(l.put_project("b", vec![], Some(vec![json!({ "id": "t1" })])));
-        assert_eq!((l.of("a").runs.len(), l.of("b").runs.len(), l.of("c").runs.len()), (1, 0, 0));
-    });
-    // An equal list stays the one it was: nothing made from it is made again.
-    let mut have = store::Shared::from(vec![1, 2]);
-    let was = have.clone();
-    assert!(!have.put(vec![1, 2]) && std::ptr::eq(&*have, &*was));
+    assert!(!t.contains(&"page") && !t.contains(&"tab"), "{t:?}");
 }

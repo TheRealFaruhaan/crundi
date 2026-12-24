@@ -93,6 +93,8 @@ pub struct GraphView {
     picks: Vec<Rc<GraphRow>>,
     has: Has,
     wide: bool,
+    /// What the rows stand on: the ring round a dot is of it.
+    ground: Hsla,
     /// The branches' list was pressed for before they were read: where it opens once they are, and by which hand.
     filter: Option<(Bounds<Pixels>, bool)>,
     /// Where that list was opened last.
@@ -117,7 +119,7 @@ impl GraphView {
             cx.subscribe_in(&search, window, |v, s, e: &w::InputEvent, _, cx| if matches!(e, w::InputEvent::Change) { let q = s.read(cx).value().trim().to_string(); v.type_search(q, cx) }),
         ];
         let mut v = GraphView {
-            store, repo: repo.into(), shown: Default::default(), open: String::new(), key: None, picks: vec![], has: Has { pick: true, ..Default::default() }, wide, filter: None, filter_at: None, search, typing: None,
+            store, repo: repo.into(), shown: Default::default(), open: String::new(), key: None, picks: vec![], has: Has { pick: true, ..Default::default() }, wide, ground: T::bg0(), filter: None, filter_at: None, search, typing: None,
             list: UniformListScrollHandle::new(), focus: branches::stop(cx), laid: Default::default(), paths: Default::default(), _subs: subs,
         };
         v.derive(cx);
@@ -169,6 +171,7 @@ impl GraphView {
         px(lanes::width_of(self.shown.cols, &Geometry::DEFAULT.of(self.form()), self.wide))
     }
 
+    pub fn set_ground(&mut self, ground: Hsla, cx: &mut Context<Self>) { if self.ground != ground { self.ground = ground; cx.notify(); } }
     pub fn set_wide(&mut self, wide: bool, cx: &mut Context<Self>) {
         if self.wide == wide { return; }
         self.wide = wide;
@@ -348,7 +351,7 @@ impl GraphView {
         let r = self.shown.at(i).cloned();
         let sel = r.as_ref().is_some_and(|r| r.hash == self.open || self.picks.iter().any(|p| p.hash == r.hash));
         let el = RowEl {
-            row: r.clone(), i, shown: self.shown.clone(), wide: self.wide, lanes_w: self.lanes_w(), sel, ring,
+            row: r.clone(), i, shown: self.shown.clone(), wide: self.wide, ground: self.ground, lanes_w: self.lanes_w(), sel, ring,
             search: self.store.read(cx).graph(&self.repo).map(|g| g.search.to_lowercase()).unwrap_or_default().into(),
             laid: self.laid.clone(), paths: self.paths.clone(),
         };
@@ -409,8 +412,8 @@ impl GraphView {
                 me.update(cx, |v, cx| v.filter_press(at, key, cx));
             });
         div().flex().flex_none().items_center().gap(T::S_2).h(S::BAR).px(if self.wide { T::S_3 } else { T::S_2 })
-            .child(div().when(self.wide, |d| d.w(S::SEARCH)).when(!self.wide, |d| d.flex_1()).min_w_0().child(
-                w::search_field(&self.search).h(T::INPUT_H_SM).suffix(div().when_some(count, |d, c| d.text_size(T::TX_META).font_family(T::MONO_DS).text_color(T::t3()).child(c)))))
+            .child(div().when(self.wide, |d| d.w(S::SEARCH)).when(!self.wide, |d| d.flex_1().flex_grow(2.)).min_w_0().child(
+                w::search_field(&self.search).h(T::H_SM).suffix(div().when_some(count, |d, c| d.text_size(T::TX_META).font_family(T::MONO_DS).text_color(T::t3()).child(c)))))
             .child(div().relative().flex_none().max_w(S::SEARCH).child(filter).child(anchor.measure()))
             .when(!refs.is_empty() && q.is_empty(), |d| d.child(branches::row_ib("git-filter-x", IconName::X, "Show every branch").on_click(cx.listener(|v, _, _, cx| v.ask(cx, |s, r| s.filter_graph(r, None))))))
             .child(div().flex_1())
@@ -470,8 +473,8 @@ impl Render for GraphView {
                 if s.read(cx).graph(&r).is_some_and(|g| !g.done && g.error.is_none() && (!g.loading || g.quiet)) { cx.defer(move |cx| GitStore::run(&s, cx, |s| s.more_graph(&r))); }
             }
             range.map(|i| if i < rows { v.row(i, (v.key == Some(i)).then_some(ring), cx) } else { let g = v.store.read(cx).graph(&v.repo).cloned().unwrap_or_default(); v.end(&g, cx) }).collect::<Vec<_>>()
-        })).track_scroll(&self.list).size_full();
-        root.child(div().flex_1().min_h_0().px(T::S_2).pb(T::S_3).track_focus(&self.focus).tab_index(0).on_key_down(cx.listener(Self::press)).child(list))
+        })).track_scroll(&self.list).size_full().pb(T::S_3);
+        root.child(div().flex_1().min_h_0().px(T::S_2).track_focus(&self.focus).tab_index(0).on_key_down(cx.listener(Self::press)).child(list))
     }
 }
 
@@ -522,7 +525,7 @@ impl Paths {
     }
 }
 
-struct RowEl { row: Option<Rc<GraphRow>>, i: usize, shown: Rc<Shown>, wide: bool, lanes_w: Pixels, sel: bool, ring: Option<bool>, search: SharedString, laid: Rc<RefCell<Laid>>, paths: Rc<RefCell<Paths>> }
+struct RowEl { row: Option<Rc<GraphRow>>, i: usize, shown: Rc<Shown>, wide: bool, ground: Hsla, lanes_w: Pixels, sel: bool, ring: Option<bool>, search: SharedString, laid: Rc<RefCell<Laid>>, paths: Rc<RefCell<Paths>> }
 
 impl IntoElement for RowEl { type Element = Self; fn into_element(self) -> Self { self } }
 
@@ -755,7 +758,7 @@ impl Element for RowEl {
     fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, b: Bounds<Pixels>, _: &mut (), (hit, laid): &mut Self::PrepaintState, window: &mut Window, cx: &mut App) {
         // A whole pixel, so that this row's edge is the next one's.
         let o = window.pixel_snap_point(b.origin);
-        let ground = if self.sel || hit.is_hovered(window) { T::bg2() } else if self.wide { T::bg0() } else { T::bg1() };
+        let ground = if self.sel || hit.is_hovered(window) { T::bg2() } else { self.ground };
         if !self.shown.flat { self.paint_lanes(b, o, ground, window); }
         // (In layers of its own: rows lie beside each other, never over.)
         window.paint_layer(b, |window| {
@@ -787,16 +790,16 @@ pub fn note(icon: Ico, warn: bool, words: impl Into<SharedString>) -> Div {
 }
 
 /// Nothing to show, and what that means.
-pub fn empty(icon: Ico, title: impl Into<SharedString>, words: impl Into<SharedString>) -> Div {
-    let words = words.into();
+pub fn empty(icon: Ico, title: impl Into<SharedString>, words: impl Into<w::Words>) -> Div {
+    let words: w::Words = words.into();
     div().flex_1().flex().flex_col().items_center().justify_center().gap(T::S_1).p(T::S_6).text_center().text_size(T::TX)
         .child(ico(icon, T::IC_EMPTY))
         .child(div().mt(T::S_1).font_weight(T::W_500).child(title.into()))
-        .when(!words.is_empty(), |d| d.child(div().max_w(S::EMPTY_MAX).text_size(T::TX_DESC).text_color(T::t2()).child(words)))
+        .when(!words.is_empty(), |d| d.child(div().max_w(S::EMPTY_MAX).text_size(T::TX_DESC).text_color(T::t2()).child(words.el(None))))
 }
 
 /// What could not be read, in the server's words, with Retry; or that the server has none of it.
-pub fn failed(id: &'static str, what: &str, f: &Fail, retry: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> AnyElement {
+pub fn failed(id: impl Into<ElementId>, what: &str, f: &Fail, retry: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> AnyElement {
     if f.code == "unsupported-server" { return empty(Ico::GitBranch, format!("This server does not support {what}"), "Update the server to use it.").into_any_element(); }
     let why = [if f.error == "Git could not do it" && !f.detail.is_empty() { "" } else { &f.error }, &f.detail].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(". ");
     div().p(T::S_3).child(w::alert_line(format!("Could not load {what}: {why}")).child(w::small_button(id, "Retry", Some(IconName::RefreshCw), w::Kind::Default).on_click(retry))).into_any_element()
@@ -827,7 +830,7 @@ pub mod tests {
             assert!(sh.work.is_some() && sh.at(0).is_none() && sh.place(&sh.rows[0].hash) == Some(1));
             for wide in [true, false] {
                 let h = Geometry::DEFAULT.of(if wide { Form::Wide } else { Form::Panel }).row;
-                let of = |i: usize| RowEl { row: sh.at(i).cloned(), i, shown: sh.clone(), wide, lanes_w: px(0.), sel: false, ring: None, search: "".into(), laid: Default::default(), paths: Default::default() }.shapes();
+                let of = |i: usize| RowEl { row: sh.at(i).cloned(), i, shown: sh.clone(), wide, ground: T::bg0(), lanes_w: px(0.), sel: false, ring: None, search: "".into(), laid: Default::default(), paths: Default::default() }.shapes();
                 for i in 0..sh.len() - 1 { let (a, b) = (ends(&of(i), h), ends(&of(i + 1), 0.)); assert_eq!(a, b, "{name}, row {i}, wide {wide}"); seen += a.len(); }
             }
         }

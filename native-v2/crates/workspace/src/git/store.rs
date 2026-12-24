@@ -49,6 +49,7 @@ impl Fail {
     pub fn older() -> Fail { Fail::new("unsupported-server", OLDER) }
     /// The sign-in ended before the answer came: nobody is told of it.
     pub fn late() -> Fail { Fail::new("signed-out", "") }
+    pub fn offline() -> Fail { Fail::new("offline", "The server cannot be reached. Check the connection and try again.") }
     fn read(v: Value) -> Fail {
         let code = match v["code"].as_str() { Some(c) => c, None => "git" };
         let error = match v["error"].as_str() { Some(e) if !e.is_empty() => e, _ => "Git could not do it" };
@@ -69,7 +70,7 @@ pub fn read(r: ApiResult) -> Option<Answer> {
         Err(ApiError::Status(404, m)) => Err(Fail::new("no-project", &m)),
         Err(ApiError::Status(403, m)) => Err(Fail::new("forbidden", if m.is_empty() { "Git could not do it" } else { &m })),
         Err(ApiError::Status(n, m)) => Err(Fail { detail: if m.is_empty() { format!("The server answered {n}") } else { m }, ..Fail::new("git", "Git could not do it") }),
-        Err(ApiError::Net(_)) => Err(Fail::new("offline", "The server cannot be reached")),
+        Err(ApiError::Net(_)) => Err(Fail::offline()),
     })
 }
 
@@ -78,8 +79,14 @@ pub fn read(r: ApiResult) -> Option<Answer> {
 pub struct Caps { pub repos: bool, pub graph: bool, pub commit_act: bool }
 
 impl Caps {
-    /// Blocking when it is not known yet.
-    pub fn read(api: &Api) -> Caps { let has = |n| crate::caps::has(api, n); Caps { repos: has("git-repos"), graph: has("git-graph"), commit_act: has("git-commit-act") } }
+    pub fn of(list: &[String]) -> Caps { let has = |n: &str| list.iter().any(|c| c == n); Caps { repos: has("git-repos"), graph: has("git-graph"), commit_act: has("git-commit-act") } }
+    /// What the shell knows of the server; asked for here (blocking) while it does not know yet. None: not reached.
+    fn read(known: Option<Caps>, api: &Api) -> Option<Caps> {
+        known.or_else(|| {
+            let h = crundi_core::api::handshake(api.base()).ok()?;
+            Some(Caps::of(&h.pointer("/server/capabilities").and_then(Value::as_array).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect::<Vec<_>>()).unwrap_or_default()))
+        })
+    }
 }
 
 // ─── What the server says ───
@@ -96,7 +103,43 @@ pub struct Counts { pub files: usize, pub staged: usize, pub unstaged: usize, pu
 
 /// A merge, rebase, cherry-pick or revert under way.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Doing { pub kind: String, pub label: String, pub step: usize, pub of: usize, pub can_skip: bool }
+pub struct Doing {
+    /// merge, rebase, cherry-pick, revert; `conflicts`: files in conflict with nothing under way (a stash applied).
+    pub kind: String,
+    pub label: String, pub step: usize, pub of: usize, pub can_skip: bool,
+    /// What git will write as the commit's message.
+    pub message: String,
+}
+
+/// A side of a conflict: the branch or commit it is of.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SideOf { pub label: String, pub sub: String, pub yours: bool }
+impl SideOf { pub fn read(v: &Value) -> SideOf { SideOf { label: text(v, "label"), sub: text(v, "sub"), yours: yes(v, "yours") } } }
+/// A file in conflict, and in which way ("deleted-by-us").
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ConflictFile { pub file: String, pub kind: String, pub binary: bool, pub submodule: bool, pub hunks: usize }
+/// What `/api/git/conflicts` says.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Conflicts { pub files: Vec<ConflictFile>, pub resolved: Vec<String>, pub a: SideOf, pub b: SideOf, pub can_continue: Option<bool> }
+impl Conflicts {
+    fn read(v: &Value) -> Conflicts {
+        Conflicts {
+            files: list(v, "files", |f| ConflictFile { file: text(f, "file"), kind: text(f, "kind"), binary: yes(f, "binary"), submodule: yes(f, "submodule"), hunks: num(f, "hunks") }),
+            resolved: list(v, "resolved", |f| f.as_str().unwrap_or("").to_string()),
+            a: SideOf::read(&v["sides"]["a"]), b: SideOf::read(&v["sides"]["b"]), can_continue: v["canContinue"].as_bool(),
+        }
+    }
+    /// How a file is in conflict: "deleted in main", "both changed it".
+    pub fn words(&self, kind: &str) -> String {
+        let side = |verb: &str, s: &SideOf| if s.label.is_empty() { format!("{verb} on one side") } else { format!("{verb} in {}", s.label) };
+        match kind {
+            "both-added" => "both added it".into(), "both-deleted" => "both deleted it".into(),
+            "deleted-by-us" => side("deleted", &self.a), "deleted-by-them" => side("deleted", &self.b),
+            "added-by-us" => side("added", &self.a), "added-by-them" => side("added", &self.b),
+            _ => "both changed it".into(),
+        }
+    }
+}
 
 /// A repository of the project, as `/api/git/repos` lists it.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -139,7 +182,7 @@ impl Repo {
             ahead: num(v, "ahead"), behind: num(v, "behind"),
             counts: Counts { files: num(c, "files"), staged: num(c, "staged"), unstaged: num(c, "unstaged"), untracked: num(c, "untracked"), conflicted: num(c, "conflicted") },
             stashes: v["stashes"].as_u64().map(|n| n as usize),
-            doing: d.is_object().then(|| Doing { kind: text(d, "kind"), label: text(d, "label"), step: num(d, "step"), of: num(d, "of"), can_skip: yes(d, "canSkip") }),
+            doing: d.is_object().then(|| Doing { kind: text(d, "kind"), label: text(d, "label"), step: num(d, "step"), of: num(d, "of"), can_skip: yes(d, "canSkip"), message: text(d, "message") }),
             worktrees: list(v, "worktrees", |w| (if yes(w, "current") { String::new() } else { text(w, "branch") }, worktree(w))).into_iter().filter(|(b, _)| !b.is_empty()).collect(),
             error: text(v, "error"),
         }
@@ -319,6 +362,9 @@ struct Place {
     graph: Graph,
     refs: Read<Refs>,
     stashes: Read<Vec<Stash>>,
+    conflicts: Read<Conflicts>,
+    /// The repository's rev the conflicts were asked for at.
+    conflicts_rev: String,
 }
 
 /// The repositories of the project.
@@ -337,6 +383,8 @@ pub enum Kind {
     Ops,
     /// It moved: what is on show of it and was read apart (a commit, a comparison) may be old.
     Moved,
+    /// An act was sent: what is said of the ones before it is old.
+    Began,
     /// An act stopped on conflicts and the screen it was asked from is gone: `take_conflicts` says where.
     Conflicts,
 }
@@ -356,6 +404,7 @@ pub enum Ask {
     Graph { repo: String, load: u64, page: Page, limit: usize, cursor: Option<String> },
     Refs { repo: String, load: u64 },
     Stashes { repo: String, load: u64 },
+    Conflicts { repo: String, load: u64 },
     Op { id: String },
 }
 
@@ -396,7 +445,7 @@ pub struct GitStore {
     conflicts: Option<String>,
     asks: Vec<Ask>,
     news: Vec<News>,
-    _session: Option<Subscription>,
+    _session: Option<(Subscription, Subscription)>,
 }
 
 impl EventEmitter<News> for GitStore {}
@@ -417,6 +466,10 @@ impl GitStore {
     pub fn graph(&self, repo: &str) -> Option<&Graph> { self.places.get(repo).map(|p| &p.graph) }
     pub fn refs(&self, repo: &str) -> Option<&Read<Refs>> { self.places.get(repo).map(|p| &p.refs) }
     pub fn stashes(&self, repo: &str) -> Option<&Read<Vec<Stash>>> { self.places.get(repo).map(|p| &p.stashes) }
+    /// The files in conflict, read while there are any or something is under way.
+    pub fn conflicts(&self, repo: &str) -> Option<&Rc<Conflicts>> { self.places.get(repo)?.conflicts.held.as_ref() }
+    /// The changes on show are of an earlier state than the list tells of.
+    pub fn behind(&self, repo: &str) -> bool { self.places.get(repo).zip(self.repo(repo)).is_some_and(|(p, r)| !self.older() && p.info_rev != r.rev) }
     pub fn running(&self, repo: &str) -> Option<&Op> { self.ops.iter().find(|o| o.runs() && o.repo == repo) }
 
     pub fn has_graph(&self) -> bool { self.caps.is_some_and(|c| c.graph) }
@@ -529,11 +582,29 @@ impl GitStore {
         if l.older { return; }
         for r in &l.repos {
             let p = self.place(&r.repo);
+            if r.error.is_empty() && p.wanted { self.read_conflicts(r); }
+            let p = self.place(&r.repo);
             if !r.error.is_empty() || p.reading || !p.wanted || p.held.as_ref() == Some(&r.rev) || (p.info.is_some() && p.info_rev == r.rev) { continue; }
             p.reading = true;
             let since = if p.info.is_some() { p.info_rev.clone() } else { String::new() };
             self.asks.push(Ask::Info { repo: r.repo.clone(), rev: r.rev.clone(), since });
         }
+    }
+
+    /// The files in conflict, once for each state of the repository; none are kept once nothing is in conflict or under way.
+    fn read_conflicts(&mut self, r: &Repo) {
+        let on = self.has_graph() && (r.doing.is_some() || r.counts.conflicted > 0);
+        let p = self.place(&r.repo);
+        if !on {
+            p.conflicts_rev.clear();
+            if p.conflicts.held.is_some() { p.conflicts = Read { load: p.conflicts.load + 1, ..Default::default() }; self.tell(&r.repo, Kind::Changes); }
+            return;
+        }
+        if p.conflicts_rev == r.rev { return; }
+        p.conflicts_rev = r.rev.clone();
+        p.conflicts.load += 1;
+        let load = p.conflicts.load;
+        self.asks.push(Ask::Conflicts { repo: r.repo.clone(), load });
     }
 
     fn took_info(&mut self, repo: &str, rev: &str, r: Answer) {
@@ -805,6 +876,7 @@ impl GitStore {
             }
             Ask::Refs { repo, .. } => q("refs", repo, &[]),
             Ask::Stashes { repo, .. } => q("stash", repo, &[]),
+            Ask::Conflicts { repo, .. } => q("conflicts", repo, &[]),
             Ask::Op { id } => q("op", "", &[("id", id.clone())]),
         }
     }
@@ -820,6 +892,12 @@ impl GitStore {
     pub fn took(&mut self, turn: u64, ask: Ask, r: Answer) -> Next {
         if turn != self.turn { return Next::Nothing; }
         match ask {
+            // Not reached: whatever waited for it hears that.
+            Ask::Caps if self.caps.is_none() => {
+                let Err(f) = r else { return Next::Nothing };
+                for a in std::mem::take(&mut self.asks) { self.took(turn, a, Err(f.clone())); }
+                if std::mem::take(&mut self.waits) { self.took_repos(Err(f), false); return self.ended(); }
+            }
             Ask::Caps => if std::mem::take(&mut self.waits) { let f = std::mem::take(&mut self.fresh); self.ask_repos(f); },
             Ask::Repos { fresh, .. } => { self.took_repos(r, fresh); if !self.asks.contains(&Ask::Older) { return self.ended(); } }
             Ask::Older => { self.took_older(r); return self.ended(); }
@@ -827,6 +905,12 @@ impl GitStore {
             Ask::Graph { repo, load, page, .. } => self.took_graph(&repo, load, page, r),
             Ask::Refs { repo, load } => if self.place(&repo).refs.took(load, r.map(|v| Refs::read(&v))) { self.tell(&repo, Kind::Refs) },
             Ask::Stashes { repo, load } => if self.place(&repo).stashes.took(load, r.map(|v| Stash::read(&v))) { self.tell(&repo, Kind::Stashes) },
+            Ask::Conflicts { repo, load } => {
+                let p = self.place(&repo);
+                // (Not read: asked for again when the repository moves, or is read again.)
+                if r.is_err() && p.conflicts.load == load { p.conflicts_rev.clear(); }
+                if p.conflicts.took(load, r.map(|v| Conflicts::read(&v))) { self.tell(&repo, Kind::Changes) }
+            }
             Ask::Op { id } => self.took_op(&id, r),
         }
         Next::Nothing
@@ -852,13 +936,15 @@ pub fn online(cx: &App) -> bool {
 }
 /// One question to the server ("" asks only what it can do), off the UI thread: what it can do, and its answer (None:
 /// the sign-in ended).
-fn wire(cx: &mut App, path: String, body: Option<Value>, done: impl FnOnce(Caps, Option<Answer>, &mut App) + 'static) {
+fn wire(cx: &mut App, path: String, body: Option<Value>, done: impl FnOnce(Option<Caps>, Option<Answer>, &mut App) + 'static) {
     #[cfg(test)]
     if wired::on() { return wired::put(path, body, Box::new(done)); }
     let Some(api) = crundi_shell::api(cx) else { return };
+    let known = crundi_shell::caps::list(cx).map(|l| Caps::of(&l));
     crundi_shell::run(cx, move || {
-        let caps = Caps::read(&api);
-        (caps, if path.is_empty() { Some(Ok(Value::Null)) } else { read(match body { Some(b) => api.post(&path, &b), None => api.get(&path) }) })
+        // (Not reached is not a server that can do nothing.)
+        let Some(caps) = Caps::read(known, &api) else { return (None, Some(Err(Fail::offline()))) };
+        (Some(caps), if path.is_empty() { Some(Ok(Value::Null)) } else { read(match body { Some(b) => api.post(&path, &b), None => api.get(&path) }) })
     }, move |(caps, r), cx| done(caps, r, cx));
 }
 
@@ -866,7 +952,7 @@ fn wire(cx: &mut App, path: String, body: Option<Value>, done: impl FnOnce(Caps,
 #[cfg(test)]
 pub mod wired {
     use super::*;
-    type Done = Box<dyn FnOnce(Caps, Option<Answer>, &mut App)>;
+    type Done = Box<dyn FnOnce(Option<Caps>, Option<Answer>, &mut App)>;
     pub struct Sent { pub path: String, pub body: Value, done: Done }
     thread_local! { static WIRE: std::cell::RefCell<Option<Vec<Sent>>> = const { std::cell::RefCell::new(None) }; }
 
@@ -879,7 +965,7 @@ pub mod wired {
     /// Answer the first question whose path has `what` in it; gives back what was sent with it. None: the sign-in ended.
     pub fn answer(what: &str, caps: Caps, r: Option<Answer>, cx: &mut App) -> Value {
         let s = WIRE.with(|w| { let mut w = w.borrow_mut(); let w = w.as_mut().unwrap(); let i = w.iter().position(|s| s.path.contains(what)).unwrap_or_else(|| panic!("nothing asked of {what}")); w.remove(i) });
-        (s.done)(caps, r, cx);
+        (s.done)(Some(caps), r, cx);
         s.body
     }
 }
@@ -897,7 +983,17 @@ pub fn of(project: &str, cx: &mut App) -> Entity<GitStore> {
     let s = own.pop().unwrap_or_else(|| cx.new(|cx| {
         let session = crundi_shell::stores(cx).session;
         let sub = cx.observe(&session, |s: &mut GitStore, _, cx| if crundi_shell::api(cx).is_none() && s.caps.is_some() { s.reset(); s.pump(cx); });
-        GitStore { _session: Some(sub), ..GitStore::new(project) }
+        // It came back as another version: what it can do now is what counts.
+        let caps = crundi_shell::caps::entity(cx);
+        let can = cx.observe(&caps, |s: &mut GitStore, _, cx| {
+            let Some(new) = crundi_shell::caps::list(cx).map(|l| Caps::of(&l)) else { return };
+            if s.caps.is_none_or(|c| c == new) { return; }
+            s.reset();
+            s.caps = Some(new);
+            if s.asker.shown { s.refresh(true); }
+            s.pump(cx);
+        });
+        GitStore { _session: Some((sub, can)), ..GitStore::new(project) }
     }));
     rest.push(s.clone());
     if rest.len() > KEEP { rest.remove(0); }
@@ -940,7 +1036,7 @@ impl GitStore {
             wire(cx, path, None, move |caps, r, cx| {
                 let Some(r) = r else { return crate::signed_out(cx) };
                 let _ = me.update(cx, |s, cx| {
-                    s.caps = Some(caps);
+                    if caps.is_some() { s.caps = caps; }
                     if s.took(turn, ask, r) == Next::Arm { s.arm(cx); }
                     s.pump(cx);
                 });
@@ -972,7 +1068,7 @@ impl GitStore {
         wire(cx, path, body, move |caps, r, cx| {
             if r.is_none() { crate::signed_out(cx); }
             let r = r.filter(|_| me.upgrade().is_some_and(|s| s.read(cx).turn == turn));
-            if r.is_some() { let _ = me.update(cx, |s, _| { s.caps.get_or_insert(caps); }); }
+            if r.is_some() { let _ = me.update(cx, |s, _| { if s.caps.is_none() { s.caps = caps; } }); }
             done(r, cx);
         });
     }
@@ -1009,6 +1105,7 @@ impl GitStore {
             let (path, body) = if !old { ("/api/git/do".to_string(), s.body(&repo, &act, &args)) }
                 else if repo.is_empty() && matches!(act.as_str(), "push" | "pull") && plain() { (format!("/api/git/{act}"), json!({ "project": s.project })) }
                 else { return done(Err(Fail::older()), cx) };
+            me.update(cx, |_, cx| cx.emit(News { repo: repo.clone(), kind: Kind::Began }));
             let said = if act == "push" { "Pushed" } else { "Pulled" };
             let store = me.clone();
             Self::say(&store, &path, body, cx, move |r, cx| {
@@ -1034,6 +1131,36 @@ impl GitStore {
         }
         next(this.clone(), files.into_iter(), Ok(Value::Null), Box::new(done), cx);
     }
+
+    /// `{ project, repo, …more }`, for the routes that are not `do`.
+    fn plain(&self, repo: &str, more: Value) -> Value { let mut b = self.body(repo, "", &more); if let Some(m) = b.as_object_mut() { m.remove("act"); } b }
+    /// One of today's writes (`stage`, `unstage`, `stageHunk`, `commit`): every server has them. What it moved is asked for.
+    fn write(this: &Entity<Self>, route: &'static str, repo: &str, more: Value, cx: &mut App, done: impl FnOnce(Answer, &mut App) + 'static) {
+        let (me, repo) = (this.clone(), repo.to_string());
+        Self::known(this, cx, move |ok, cx| {
+            if !ok { return done(Err(Fail::late()), cx); }
+            let s = me.read(cx);
+            // (An older server knows the project's own repository alone.)
+            if !repo.is_empty() && s.caps.is_some_and(|c| !c.repos) { return done(Err(Fail::older()), cx); }
+            let (path, body, store) = (format!("/api/git/{route}"), s.plain(&repo, more), me.clone());
+            me.update(cx, |_, cx| cx.emit(News { repo: repo.clone(), kind: Kind::Began }));
+            Self::say(&store, &path, body, cx, move |r, cx| {
+                Self::run(&me, cx, |s| {
+                    if let Ok(v) = &r && v["op"].is_object() { s.track(Op::read(&v["op"], &repo)); }
+                    if r.is_ok() { s.refresh(false); }
+                });
+                done(r, cx);
+            });
+        });
+    }
+    /// Stage files, or take them out again.
+    pub fn stage(this: &Entity<Self>, repo: &str, files: &[String], on: bool, cx: &mut App, done: impl FnOnce(Answer, &mut App) + 'static) {
+        Self::write(this, if on { "stage" } else { "unstage" }, repo, json!({ "files": files }), cx, done)
+    }
+    /// An older server's Stage of a change or of lines.
+    pub fn stage_patch(this: &Entity<Self>, patch: String, cx: &mut App, done: impl FnOnce(Answer, &mut App) + 'static) { Self::write(this, "stageHunk", "", json!({ "patch": patch }), cx, done) }
+    /// A commit, on a server without the act for it.
+    pub fn commit(this: &Entity<Self>, repo: &str, message: &str, cx: &mut App, done: impl FnOnce(Answer, &mut App) + 'static) { Self::write(this, "commit", repo, json!({ "message": message }), cx, done) }
 
     /// What it would do and lose (`POST /api/git/preview`): the answer's preview.
     pub fn preview(this: &Entity<Self>, repo: &str, act: &str, args: &Value, cx: &mut App, done: impl FnOnce(Answer, &mut App) + 'static) {
@@ -1114,11 +1241,30 @@ pub mod tests {
     impl GitStore {
         /// It turns out to be an older server's, with these changes.
         pub fn older_for_tests(&mut self, info: Value) { self.caps = Some(Caps::default()); self.took_older(Ok(info)); told(self); }
+        pub fn ticks_for_tests(&self) -> bool { self.timer.is_some() }
+        pub fn set_info_for_tests(&mut self, repo: &str, v: Value) { self.place(repo).info = Some(Rc::new(v)); }
+        pub fn set_conflicts_for_tests(&mut self, repo: &str, v: Value) { self.place(repo).conflicts.held = v.is_object().then(|| Rc::new(Conflicts::read(&v))); }
         /// The branches were not read yet.
         pub fn forget_refs_for_tests(&mut self) { for p in self.places.values_mut() { p.refs = Read::default(); } }
         /// The server started again: it does not know this one.
         pub fn forget_for_tests(&mut self, id: &str) { self.took_op(id, Err(Fail::new("not-found", "x"))); }
     }
+    #[test]
+    fn a_server_not_reached_is_not_an_old_one() {
+        let mut s = GitStore::new("demo");
+        s.asker.see(true, true);
+        s.refresh(false);
+        s.want("", true);
+        s.read_refs("");
+        assert_eq!(s.asks[0], Ask::Caps);
+        assert_eq!(give(&mut s, Err(Fail::offline())), Next::Arm, "it asks again in 8 s, and not before");
+        assert!(s.asks.is_empty() && s.caps.is_none() && !s.older());
+        assert_eq!(s.error, Some(Fail::offline()));
+        assert!(!s.refs("").unwrap().reading);
+        s.refresh(false);
+        assert_eq!(s.asks, [Ask::Caps]);
+    }
+
     /// The graph read again.
     pub fn again(s: &mut GitStore, rows: Value) { s.reread_graph(""); give(s, Ok(json!({ "ok": true, "rev": "h", "cursor": null, "rows": rows }))); }
     fn told(s: &mut GitStore) -> Vec<(String, Kind)> { std::mem::take(&mut s.news).into_iter().map(|n| (n.repo, n.kind)).collect() }

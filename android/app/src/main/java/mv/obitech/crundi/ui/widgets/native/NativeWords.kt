@@ -131,6 +131,9 @@ internal object NativeWords {
     const val NO_CAMERA = "No camera was found."
     const val NO_MICROPHONE = "No microphone was found."
     fun tooLarge(mb: Long) = "it is larger than $mb MB"
+    fun largerThan(size: String) = "it is larger than $size"
+    const val NOT_A_KIND = "it is not a kind this takes"
+    const val UNREAD = "it could not be read"
     /** Why a camera or microphone cannot be used (the web's mediaRefusal). */
     fun cannotStart(camera: Boolean, reason: String) = "${if (camera) "The camera" else "The microphone"} could not start: $reason"
     /** Access refused on Android (build spec 4.7), with Settings (the app's details) as its action. */

@@ -16,9 +16,10 @@
  *     description,           // the forward's words ("Container web-1")
  *     public, watch,         // Public at first; watch: false leaves "Warn me if it goes down" out (a service's address)
  *     title, okLabel,
- *     before,                // async (name), before it is added; what it answers, a function, is called when the server refuses it
+ *     before,                // async (name, public), before it is added; { replace: true } asks the server to change the forward of
+ *                            // that name in one step; { undo } is called when the server refuses it, or asks the owner first
  *     after,                 // async (answer), once it is there (Services: take the other way down); not while the owner is asked
- *     done,                  // (answer) after it is added, or sent to the owner (answer.pendingApproval)
+ *     done,                  // (answer, what was asked) after it is added, or sent to the owner (answer.pendingApproval)
  *   })
  *
  * Uses only the server's own routes and fields (POST /api/forwards, PATCH /api/forwards/<host> {watch}).
@@ -97,12 +98,14 @@
           // Not published: the form stays as it was, and says why nothing happened.
           if (yes !== true) return { ok: false, error: 'Not published. Untick Public to add it for signed-in people only.', field: 'public' };
         }
-        var undo = o.before ? await o.before(name) : null;
+        var first = (o.before ? await o.before(name, !!v.public) : null) || {};
         var body = { name: name, port: p, mode: m, public: !!v.public, project: o.projects && o.projects.length ? (v.project || '') : (o.project || '') };
         if (o.description) body.description = o.description;
+        if (first.replace) body.replace = true;
         var d = await json(o.apiFetch, '/api/forwards', 'POST', body);
-        if (!d.pendingApproval && (!d.ok || d.error)) {
-          if (typeof undo === 'function') await undo();
+        var refused = !d.pendingApproval && (!d.ok || d.error);
+        if (first.undo && (refused || d.pendingApproval)) await first.undo();
+        if (refused) {
           return { ok: false, error: d.error || 'Could not add the forward', field: /name|reserved/i.test(d.error || '') ? 'name' : /port/i.test(d.error || '') && !o.fixedPort ? 'port' : undefined };
         }
         if (o.after && !d.pendingApproval) await o.after(d);
@@ -111,7 +114,7 @@
           var w = await json(o.apiFetch, '/api/forwards/' + encodeURIComponent(d.forward.host), 'PATCH', { watch: true });
           if (!w || w.ok === false || w.error) d.watchError = 'Added, but it could not be watched: ' + ((w && w.error) || 'no answer') + '. Try "Warn me if it goes down" in its menu.';
         }
-        if (o.done) o.done(d);
+        if (o.done) o.done(d, body);
         if (d.watchError && window.CrundiToast) window.CrundiToast.show(d.watchError, 'error');
         return true;
       },

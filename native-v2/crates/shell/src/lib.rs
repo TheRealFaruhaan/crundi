@@ -45,6 +45,7 @@ pub mod icon_dlg;
 pub mod notices;
 pub mod usage_dlg;
 mod usage_rows;
+pub mod viewer;
 mod views;
 pub mod winctl;
 

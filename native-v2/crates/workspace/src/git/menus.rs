@@ -73,7 +73,7 @@ const NEW_FILE: &str = "Git has no history for a new file yet";
 const ALONE: &str = "New commits there belong to no branch";
 
 /// A file's whole path on the server's machine.
-fn path_of(n: &Now, file: &str) -> String {
+pub fn path_of(n: &Now, file: &str) -> String {
     let d = &n.repo.dir;
     if d.is_empty() { return if n.repo.repo.is_empty() { file.into() } else { format!("{}/{file}", n.repo.repo) }; }
     if d.contains('\\') && !d.contains('/') { format!("{d}\\{}", file.replace('/', "\\")) } else { format!("{d}/{file}") }
@@ -99,6 +99,15 @@ pub fn file(x: &File, n: &Now) -> Vec<Item> {
         if n.collab { vec![] } else { vec![Some(history), Some(blame)] },
         vec![Some(copy)],
         vec![(!n.collab && !x.staged).then(|| it(IconName::RotateCcw, "Discard…", Do::Discard(one)).danger())],
+    ])
+}
+
+/// Several files chosen together, all of one part.
+pub fn files(l: &[String], staged: bool) -> Vec<Item> {
+    let n = plural(l.len(), "file");
+    groups([
+        vec![Some(if staged { it(IconName::Minus, format!("Unstage {n}"), Do::Unstage(l.to_vec())) } else { it(IconName::Plus, format!("Stage {n}"), Do::Stage(l.to_vec())) })],
+        vec![(!staged).then(|| it(IconName::RotateCcw, format!("Discard {n}…"), Do::Discard(l.to_vec())).danger())],
     ])
 }
 
