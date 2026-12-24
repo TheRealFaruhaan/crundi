@@ -12,7 +12,7 @@
 //!
 //! The rules are `Asker` (no GPUI, no server); `ask` is one question's calls.
 
-use super::GitView;
+use super::old::GitView;
 use crundi_core::api::{ApiError, ApiResult};
 use gpui::*;
 use serde_json::Value;
