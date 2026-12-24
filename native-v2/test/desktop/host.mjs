@@ -51,6 +51,11 @@ export async function run(T, t) {
   await T.until('the tab shown', (p) => T.D(p).drawerActive === panelOf(T, p, tab));
   // (Loaded and drawn too: its title and the end of its loading redraw the tabs row and the address.)
   await T.until('…its page loaded and drawn', (p) => { const x = D(p).tabs.find((x) => x.id === tab); return x?.title === 'page /host' && !x.loading && x.frames > 0; }, 20000);
+  // (And the drawer open: browser_point opens it unless show is false, and
+  // a drawer opening draws its bars for the first time, the workbench round
+  // it too. The check below is about a pin on a drawer already shown.)
+  await T.act('drawer', 'true');
+  await T.until('…the drawer open', (p) => T.D(p).drawer?.open === true);
   // Settled first: showing the tab redraws its bars (the address follows it;
   // on the CPU path the page's first frame after it was hidden can come past
   // 500 ms). The check below is about the pin alone.
