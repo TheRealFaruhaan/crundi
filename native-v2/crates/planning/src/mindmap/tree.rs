@@ -1,11 +1,9 @@
-//! The Mind map's pure rules (src/webapp-html.js): the nodes from the
-//! server, the project filter (mmNodePassesProject), the tree's layout
-//! (layoutMindmap: columns by depth, parents centred on their children, the
-//! "add idea" boxes, the idea being typed and a drag's placeholder), the
-//! links, the keyboard's steps (mmStepTarget), the filter (nodeMatches) and
-//! where a drag would land (mindmapDragHandlers). Unit-tested below.
-//! Moved over from the Slint client (native-client/src/planning/mindmap_tree.rs)
-//! as it was; the layout also gives its links as end points for GPUI's paths.
+//! The Mind map's pure rules (app/vendor/crundi-mindmap.js): the ideas from
+//! the server, what is hidden (a project switched off, the finished ones),
+//! the tree's layout (columns by depth, parents centred on their children,
+//! the "add idea" boxes, the idea being typed and a drag's gap), the lines as
+//! end points for GPUI's paths, the keyboard's steps, the filter and where a
+//! drag would land. Unit-tested below.
 
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -26,6 +24,10 @@ pub struct Node {
     pub eff: String,
     pub linked: bool,
     pub info: Value,
+    /// The card it is linked to (its project, its id, its subtask's or "").
+    pub card: (String, String, String),
+    pub created: String,
+    pub updated: String,
     /// Typed and shown, not saved yet (a temporary id).
     pub pending: bool,
     /// Why its words are not saved ("" when they are, or are on their way).
@@ -46,32 +48,52 @@ pub fn parse(v: &Value) -> Vec<Node> {
         eff: s(n, "effectiveProject"),
         linked: n.get("linkedTask").map(|l| !l.is_null()).unwrap_or(false),
         info: n.get("linkedTaskInfo").cloned().unwrap_or(Value::Null),
+        card: n.get("linkedTask").map(|l| (s(l, "project"), s(l, "taskId"), s(l, "todoId"))).unwrap_or_default(),
+        created: s(n, "createdAt"),
+        updated: s(n, "updatedAt"),
         pending: false,
         unsaved: String::new(),
     }).collect()
 }
 
-/// A node is hidden if its project or any ancestor's is toggled off (hiding
-/// a project hides its whole subtree).
-pub fn passes(nodes: &[Node], hidden: &HashSet<String>, n: &Node) -> bool {
-    if hidden.is_empty() { return true; }
-    let mut seen = HashSet::new();
-    let mut cur = Some(n);
-    while let Some(c) = cur {
-        if !seen.insert(c.id.clone()) { break; }
-        if hidden.contains(&c.eff) { return false; }
-        cur = c.parent.as_ref().and_then(|p| nodes.iter().find(|x| &x.id == p));
-    }
-    true
+/// What the bar hides: the projects switched off ("" is General) and, with
+/// Show finished off, the ideas of finished cards and ticked subtasks.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Hide { pub projects: HashSet<String>, pub finished: bool }
+
+impl Hide { pub fn any(&self) -> bool { self.finished || !self.projects.is_empty() } }
+
+/// Linked to a card in Done, or to a ticked subtask.
+pub fn finished(n: &Node) -> bool {
+    let yes = |k: &str| n.info.get(k).and_then(|x| x.as_bool()).unwrap_or(false);
+    n.linked && !n.info.is_null() && !yes("missing") && if s(&n.info, "kind") == "todo" { yes("done") } else { s(&n.info, "status") == "done" }
 }
 
-/// The project bar's keys: every scope in use, projects by name, General
-/// ("") last. Empty when there is no project at all (the bar hides).
-pub fn project_keys(nodes: &[Node]) -> Vec<String> {
+/// The ideas in view: none that is hidden itself, nor one under it.
+pub fn shown<'a>(nodes: &'a [Node], hide: &Hide) -> HashSet<&'a str> {
+    if !hide.any() { return nodes.iter().map(|n| n.id.as_str()).collect(); }
+    let by: HashMap<&str, &Node> = nodes.iter().map(|n| (n.id.as_str(), n)).collect();
+    let own = |n: &Node| !hide.projects.contains(&n.eff) && !(hide.finished && finished(n));
+    nodes.iter().filter(|n| {
+        let mut cur = Some(*n);
+        let mut hops = 0;
+        while let Some(c) = cur {
+            if !own(c) { return false; }
+            hops += 1;
+            if hops > nodes.len() { break; }
+            cur = c.parent.as_ref().and_then(|p| by.get(p.as_str())).copied();
+        }
+        true
+    }).map(|n| n.id.as_str()).collect()
+}
+
+/// The Projects menu's keys: every project in use by its name (`name`),
+/// General ("") last. Empty when no idea is in a project (the button hides).
+pub fn project_keys(nodes: &[Node], name: impl Fn(&str) -> String) -> Vec<String> {
     let mut keys: Vec<String> = Vec::new();
     for n in nodes { if !keys.contains(&n.eff) { keys.push(n.eff.clone()); } }
     if keys.iter().all(|k| k.is_empty()) { return vec![]; }
-    keys.sort_by(|a, b| match (a.is_empty(), b.is_empty()) { (true, false) => std::cmp::Ordering::Greater, (false, true) => std::cmp::Ordering::Less, _ => a.cmp(b) });
+    keys.sort_by(|a, b| match (a.is_empty(), b.is_empty()) { (true, false) => std::cmp::Ordering::Greater, (false, true) => std::cmp::Ordering::Less, _ => name(a).to_lowercase().cmp(&name(b).to_lowercase()).then_with(|| a.cmp(b)) });
     keys
 }
 
@@ -101,17 +123,19 @@ pub fn is_under(nodes: &[Node], id: &str, of: &str) -> bool {
     false
 }
 
-/// The filter (nodeMatches): words, notes, the linked task's words.
-pub fn matches(n: &Node, q: &str) -> bool {
-    if n.text.to_lowercase().contains(q) { return true; }
-    if n.notes.join(" ").to_lowercase().contains(q) { return true; }
+/// The filter: an idea's words, its notes, its card's or subtask's words,
+/// its project by alias and by name. `q` is lower case.
+pub fn matches(n: &Node, q: &str, name: impl Fn(&str) -> String) -> bool {
+    if n.text.to_lowercase().contains(q) || n.notes.join(" ").to_lowercase().contains(q) { return true; }
     let i = &n.info;
-    if !i.is_null() {
-        let all = format!("{} {} {} {}", s(i, "title"), s(i, "text"), s(i, "taskTitle"), s(i, "project"));
-        if all.to_lowercase().contains(q) { return true; }
-    }
-    false
+    if i.is_null() { return false; }
+    let p = s(i, "project");
+    let p = if p.is_empty() { p } else { format!("{p} {}", name(&p)) };
+    format!("{} {} {} {p}", s(i, "title"), s(i, "text"), s(i, "taskTitle")).to_lowercase().contains(q)
 }
+
+/// How many ideas are under it.
+pub fn under(nodes: &[Node], id: &str) -> usize { subtree(nodes, id).len().saturating_sub(1) }
 
 /// The web's trunc: at most `m` characters, the last one an ellipsis.
 pub fn trunc(t: &str, m: usize) -> String {
@@ -125,11 +149,12 @@ pub struct Draft { pub parent: Option<String>, pub after: Option<String> }
 #[derive(Clone, Debug, PartialEq)]
 pub struct DropAt { pub parent: Option<String>, pub index: usize, pub drag: String, pub h: f32 }
 
+/// `ghost`: how wide an "add idea" box is.
 #[derive(Clone, Copy, Debug)]
-pub struct Dims { pub col: f32, pub node: f32, pub pad: f32, pub gap: f32, pub min_h: f32 }
+pub struct Dims { pub col: f32, pub node: f32, pub ghost: f32, pub pad: f32, pub gap: f32, pub min_h: f32 }
 
 impl Default for Dims {
-    fn default() -> Self { Dims { col: 235.0, node: 180.0, pad: 24.0, gap: 16.0, min_h: 48.0 } }
+    fn default() -> Self { Dims { col: 235.0, node: 180.0, ghost: 84.0, pad: 24.0, gap: 14.0, min_h: 40.0 } }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -144,19 +169,20 @@ pub struct Placed {
     pub depth: usize,
     pub x: f32,
     pub y: f32,
+    pub w: f32,
     pub h: f32,
-    pub kids: bool,
+    /// How many ideas are right under it (in view or folded away).
+    pub kids: usize,
     pub root: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Layout {
     pub items: Vec<Placed>,
-    /// SVG path data: the links to ideas, and the dashed ones to "add idea".
-    pub edges: String,
-    pub dashes: String,
-    /// The same links as end points (x1, y1, x2, y2), for drawing them as
-    /// curves (GPUI draws the dashes itself): solid, then dashed.
+    /// Each one's place among them, by id.
+    at: HashMap<String, usize>,
+    /// The lines as end points (x1, y1, x2, y2): to the ideas, and the dashed
+    /// ones to the "add idea" boxes.
     pub curves: Vec<[f32; 4]>,
     pub dash_curves: Vec<[f32; 4]>,
     pub w: f32,
@@ -166,53 +192,15 @@ pub struct Layout {
 }
 
 impl Layout {
-    pub fn get(&self, id: &str) -> Option<&Placed> { self.items.iter().find(|p| p.id == id) }
+    pub fn get(&self, id: &str) -> Option<&Placed> { self.at.get(id).map(|i| &self.items[*i]) }
 }
 
-fn edge(x1: f32, y1: f32, x2: f32, y2: f32) -> String {
-    let m = (x1 + x2) / 2.0;
-    format!("M {x1:.1} {y1:.1} C {m:.1} {y1:.1} {m:.1} {y2:.1} {x2:.1} {y2:.1} ")
-}
-
-/// A dashed link (stroke-dasharray 5 5): the same curve, as short strokes.
-pub fn dashed_path(x1: f32, y1: f32, x2: f32, y2: f32, on: f32, off: f32) -> String {
-    let m = (x1 + x2) / 2.0;
-    let at = |t: f32| {
-        let u = 1.0 - t;
-        let x = u * u * u * x1 + 3.0 * u * u * t * m + 3.0 * u * t * t * m + t * t * t * x2;
-        let y = u * u * u * y1 + 3.0 * u * u * t * y1 + 3.0 * u * t * t * y2 + t * t * t * y2;
-        (x, y)
-    };
-    // The curve as a polyline, then cut into dashes along its length.
-    let n = 48;
-    let pts: Vec<(f32, f32)> = (0..=n).map(|i| at(i as f32 / n as f32)).collect();
-    let mut out = String::new();
-    let (mut pos, mut drawing, mut left) = (0.0f32, true, on);
-    out += &format!("M {:.1} {:.1} ", pts[0].0, pts[0].1);
-    for w in pts.windows(2) {
-        let (a, b) = (w[0], w[1]);
-        let len = ((b.0 - a.0).powi(2) + (b.1 - a.1).powi(2)).sqrt();
-        let mut done = 0.0f32;
-        while len - done > 1e-3 {
-            let step = left.min(len - done);
-            done += step;
-            left -= step;
-            pos += step;
-            let t = done / len;
-            let p = (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
-            out += &format!("{} {:.1} {:.1} ", if drawing { "L" } else { "M" }, p.0, p.1);
-            if left <= 1e-3 { drawing = !drawing; left = if drawing { on } else { off }; }
-        }
-    }
-    let _ = pos;
-    out
-}
-
-/// The web's layoutMindmap: who is shown, where, and the links between.
+/// The web's layout(): who is shown, where, and the links between.
 /// `collapsed` loses the draft's and the drop's parent (they open it).
 #[allow(clippy::too_many_arguments)]
-pub fn layout(all: &[Node], collapsed: &mut HashSet<String>, hidden: &HashSet<String>, draft: Option<&Draft>, drop: Option<&DropAt>, heights: &HashMap<String, f32>, d: &Dims) -> Layout {
-    let nodes: Vec<&Node> = all.iter().filter(|n| passes(all, hidden, n)).collect();
+pub fn layout(all: &[Node], collapsed: &mut HashSet<String>, hide: &Hide, draft: Option<&Draft>, drop: Option<&DropAt>, heights: &HashMap<String, f32>, d: &Dims) -> Layout {
+    let on = shown(all, hide);
+    let nodes: Vec<&Node> = all.iter().filter(|n| on.contains(n.id.as_str())).collect();
     let by: HashMap<&str, &Node> = nodes.iter().map(|n| (n.id.as_str(), *n)).collect();
     // Ids in order: children of each parent, and the roots.
     let mut children: HashMap<String, Vec<String>> = HashMap::new();
@@ -270,10 +258,10 @@ pub fn layout(all: &[Node], collapsed: &mut HashSet<String>, hidden: &HashSet<St
     let mut pos: HashMap<String, (usize, f32)> = HashMap::new();
     let mut max_depth = 0;
     for (id, _) in &vis { let dd = depth(id); pos.insert(id.clone(), (dd, 0.0)); max_depth = max_depth.max(dd); }
-    // An "add idea" box under every shown, open idea.
+    // An "add idea" box under every open idea in view that the server has.
     let mut ghosts: Vec<(String, String)> = vec![];
     for (id, k) in &vis {
-        if *k != Kind::Node || collapsed.contains(id) { continue; }
+        if *k != Kind::Node || collapsed.contains(id) || by.get(id.as_str()).is_some_and(|n| n.pending) { continue; }
         let g = format!("{ADD}{id}");
         let dd = pos[id].0 + 1;
         pos.insert(g.clone(), (dd, 0.0));
@@ -316,26 +304,24 @@ pub fn layout(all: &[Node], collapsed: &mut HashSet<String>, hidden: &HashSet<St
     out.h = (cursor + d.pad).max(120.0);
     out.w = d.pad + max_depth as f32 * d.col + d.node + d.pad;
     let px = |dd: usize| d.pad + dd as f32 * d.col;
+    let mut put = |p: Placed| { out.at.insert(p.id.clone(), out.items.len()); out.items.push(p); };
     for (id, k) in &vis {
         let (dd, y) = pos[id];
         let p = parent_of.get(id).cloned().flatten();
-        out.items.push(Placed { id: id.clone(), kind: k.clone(), root: p.is_none(), parent: p, depth: dd, x: px(dd), y, h: height(id), kids: children.get(id).map(|c| !c.is_empty()).unwrap_or(false) });
+        let kids = children.get(id).map_or(0, |c| c.iter().filter(|c| *c != DRAFT && *c != DROP).count());
+        put(Placed { id: id.clone(), kind: k.clone(), root: p.is_none(), parent: p, depth: dd, x: px(dd), y, w: d.node, h: height(id), kids });
     }
     for (g, p) in &ghosts {
         let (dd, y) = pos[g];
-        out.items.push(Placed { id: g.clone(), kind: Kind::Ghost, parent: Some(p.clone()), depth: dd, x: px(dd), y, h: height(g), kids: false, root: false });
+        put(Placed { id: g.clone(), kind: Kind::Ghost, parent: Some(p.clone()), depth: dd, x: px(dd), y, w: d.ghost, h: height(g), kids: 0, root: false });
     }
-    // The links: solid to real children, dashed to the "add idea" boxes.
+    // The lines: to each idea, dashed to the "add idea" boxes.
     for (id, _) in &vis {
         let (dd, y1) = pos[id];
-        for k in real_kids(id) {
-            if let Some((kd, y2)) = pos.get(&k) { if out.items.iter().any(|p| p.id == k) { out.edges += &edge(px(dd) + d.node, y1, px(*kd), *y2); out.curves.push([px(dd) + d.node, y1, px(*kd), *y2]); } }
-        }
+        for k in real_kids(id) { if let Some((kd, y2)) = pos.get(&k) { out.curves.push([px(dd) + d.node, y1, px(*kd), *y2]); } }
     }
     for (g, p) in &ghosts {
-        let (dd, y1) = pos[p];
-        let (gd, y2) = pos[g];
-        out.dashes += &dashed_path(px(dd) + d.node, y1, px(gd), y2, 5.0, 5.0);
+        let ((dd, y1), (gd, y2)) = (pos[p], pos[g]);
         out.dash_curves.push([px(dd) + d.node, y1, px(gd), y2]);
     }
     out
@@ -346,7 +332,7 @@ pub fn top(p: &Placed) -> f32 { (p.y - p.h / 2.0).max(4.0) }
 
 /// The idea to step to from `from` (mmStepTarget), "" for nowhere; and
 /// whether `from` has to unfold first (right into a folded idea).
-pub fn step(all: &[Node], hidden: &HashSet<String>, collapsed: &HashSet<String>, lay: &Layout, from: &str, dir: &str) -> (String, bool) {
+pub fn step(all: &[Node], hide: &Hide, collapsed: &HashSet<String>, lay: &Layout, from: &str, dir: &str) -> (String, bool) {
     let shown: Vec<&Placed> = lay.items.iter().filter(|p| p.kind == Kind::Node).collect();
     let Some(f) = shown.iter().find(|p| p.id == from) else {
         // Nowhere yet: the top-left idea.
@@ -363,7 +349,8 @@ pub fn step(all: &[Node], hidden: &HashSet<String>, collapsed: &HashSet<String>,
         }
         "left" => (f.parent.clone().filter(|p| shown.iter().any(|x| &x.id == p)).unwrap_or_default(), false),
         _ => {
-            let kids: Vec<&Node> = all.iter().filter(|n| n.parent.as_deref() == Some(from) && passes(all, hidden, n)).collect();
+            let on = self::shown(all, hide);
+            let kids: Vec<&Node> = all.iter().filter(|n| n.parent.as_deref() == Some(from) && on.contains(n.id.as_str())).collect();
             if kids.is_empty() { return (String::new(), false); }
             (kids[(kids.len() - 1) / 2].id.clone(), collapsed.contains(from))
         }
@@ -387,8 +374,8 @@ pub enum Target {
 }
 
 /// The drag over the canvas at (x, y), unscaled (mindmapDragHandlers.onMove).
-pub fn drop_target(all: &[Node], lay: &Layout, node_w: f32, drag: &str, x: f32, y: f32) -> Target {
-    let over = lay.items.iter().rev().find(|p| p.kind != Kind::Draft && x >= p.x && x <= p.x + node_w && y >= top(p) && y <= top(p) + p.h);
+pub fn drop_target(all: &[Node], lay: &Layout, drag: &str, x: f32, y: f32) -> Target {
+    let over = lay.items.iter().rev().find(|p| p.kind != Kind::Draft && x >= p.x && x <= p.x + p.w && y >= top(p) && y <= top(p) + p.h);
     let Some(o) = over else { return Target::Root };
     match o.kind {
         Kind::Drop => Target::Stay,
@@ -431,10 +418,11 @@ mod tests {
     #[test]
     fn parses_the_server() {
         let v = json!({ "ok": true, "mindmap": { "nodes": [
-            { "id": "a", "text": "A", "parentId": null, "notes": ["x"], "project": null, "effectiveProject": "demo", "linkedTask": { "project": "demo", "taskId": "t" }, "linkedTaskInfo": { "kind": "task", "title": "T" } },
+            { "id": "a", "text": "A", "parentId": null, "notes": ["x"], "project": null, "effectiveProject": "demo", "updatedAt": "2026-01-01T00:00:00Z", "linkedTask": { "project": "demo", "taskId": "t" }, "linkedTaskInfo": { "kind": "task", "title": "T" } },
             { "id": "b", "text": "B", "parentId": "a", "notes": [], "effectiveProject": null, "linkedTask": null } ] } });
         let ns = parse(&v);
         assert_eq!(ns.len(), 2);
+        assert_eq!((ns[0].card.1.as_str(), ns[0].updated.as_str()), ("t", "2026-01-01T00:00:00Z"));
         assert!(ns[0].linked && ns[0].eff == "demo" && ns[0].notes == vec!["x"]);
         assert_eq!(ns[1].parent.as_deref(), Some("a"));
         assert!(!ns[1].linked && ns[1].eff.is_empty());
@@ -444,34 +432,62 @@ mod tests {
     fn hiding_a_project_hides_the_branch() {
         let mut ns = tree();
         ns.push(n("deep", Some("work"), ""));
-        let hidden: HashSet<String> = ["demo".to_string()].into();
-        assert!(!passes(&ns, &hidden, &ns[5]));
-        assert!(passes(&ns, &hidden, &ns[0]));
-        assert_eq!(project_keys(&ns), vec!["demo".to_string(), "".to_string()]);
-        assert!(project_keys(&tree()[..4]).is_empty());
+        let on = shown(&ns, &Hide { projects: ["demo".to_string()].into(), finished: false });
+        assert!(!on.contains("deep") && !on.contains("work") && on.contains("trip"));
+        assert_eq!(project_keys(&ns, str::to_string), ["demo", ""]);
+        assert!(project_keys(&tree()[..4], str::to_string).is_empty());
+        // By the name people see, not the alias.
+        let two = [n("a", None, "zed"), n("b", None, "atlas")];
+        assert_eq!(project_keys(&two, |k| if k == "zed" { "Apples".into() } else { k.to_string() }), ["zed", "atlas"]);
+    }
+
+    #[test]
+    fn finished_ideas_hide_with_what_is_under_them() {
+        let mut ns = tree();
+        let card = |status: &str| (true, json!({ "kind": "task", "status": status }));
+        (ns[2].linked, ns[2].info) = card("done");
+        (ns[4].linked, ns[4].info) = card("in_progress");
+        let off = Hide { finished: true, ..Default::default() };
+        let mut on: Vec<&str> = shown(&ns, &off).into_iter().collect();
+        on.sort();
+        assert_eq!(on, ["flights", "trip", "work"], "Hotel is done, and Beach is under it");
+        assert_eq!(shown(&ns, &Hide::default()).len(), 5);
+        // A ticked subtask is finished, an open one is not; a link to nothing never is.
+        ns[4].info = json!({ "kind": "todo", "done": true });
+        assert!(finished(&ns[4]));
+        ns[4].info = json!({ "kind": "todo", "done": false });
+        assert!(!finished(&ns[4]));
+        ns[4].info = json!({ "status": "done", "missing": true });
+        assert!(!finished(&ns[4]));
+    }
+
+    #[test]
+    fn an_idea_not_saved_has_no_add_box() {
+        let mut ns = tree();
+        ns[1].pending = true;
+        let l = layout(&ns, &mut HashSet::new(), &Hide::default(), None, None, &HashMap::new(), &Dims::default());
+        assert!(l.get("flights").is_some() && l.get("__add__flights").is_none() && l.get("__add__hotel").is_some());
     }
 
     #[test]
     fn lays_out_columns_by_depth() {
         let ns = tree();
         let d = Dims::default();
-        let l = layout(&ns, &mut HashSet::new(), &HashSet::new(), None, None, &HashMap::new(), &d);
+        let l = layout(&ns, &mut HashSet::new(), &Hide::default(), None, None, &HashMap::new(), &d);
         let p = |id: &str| l.get(id).unwrap().clone();
         assert_eq!(p("trip").x, 24.0);
         assert_eq!(p("flights").x, 24.0 + 235.0);
         assert_eq!(p("beach").x, 24.0 + 2.0 * 235.0);
         // Flights is a leaf: its own row; Hotel sits on Beach's row (its only
         // real child), Trip between Flights and Hotel.
-        assert_eq!(p("flights").y, 24.0 + 24.0);
+        assert_eq!(p("flights").y, 24.0 + 20.0);
         assert_eq!(p("hotel").y, p("beach").y);
         assert_eq!(p("trip").y, (p("flights").y + p("hotel").y) / 2.0);
         // Ghosts: under every open idea; a leaf's beside it.
         assert_eq!(p("__add__flights").y, p("flights").y);
         assert_eq!(p("__add__flights").x, p("beach").x);
         assert!(p("__add__trip").y > p("hotel").y);
-        assert!(p("trip").kids && p("trip").root && !p("flights").root);
-        assert!(l.edges.matches('M').count() == 3);
-        assert!(!l.dashes.is_empty());
+        assert!(p("trip").kids == 2 && p("trip").root && !p("flights").root);
         assert_eq!((l.curves.len(), l.dash_curves.len()), (3, 5));
         assert_eq!(l.w, 24.0 + 3.0 * 235.0 + 180.0 + 24.0);
     }
@@ -480,10 +496,10 @@ mod tests {
     fn folding_hides_the_branch() {
         let ns = tree();
         let mut c: HashSet<String> = ["trip".to_string()].into();
-        let l = layout(&ns, &mut c, &HashSet::new(), None, None, &HashMap::new(), &Dims::default());
+        let l = layout(&ns, &mut c, &Hide::default(), None, None, &HashMap::new(), &Dims::default());
         assert!(l.get("flights").is_none() && l.get("__add__trip").is_none());
-        assert!(l.get("trip").unwrap().kids);
-        assert!(l.edges.is_empty());
+        assert!(l.get("trip").unwrap().kids == 2);
+        assert!(l.curves.is_empty());
     }
 
     #[test]
@@ -491,11 +507,11 @@ mod tests {
         let ns = tree();
         let mut c: HashSet<String> = ["trip".to_string()].into();
         let dr = Draft { parent: Some("trip".into()), after: Some("flights".into()) };
-        let l = layout(&ns, &mut c, &HashSet::new(), Some(&dr), None, &HashMap::new(), &Dims::default());
+        let l = layout(&ns, &mut c, &Hide::default(), Some(&dr), None, &HashMap::new(), &Dims::default());
         assert!(c.is_empty());
         let (f, d, h) = (l.get("flights").unwrap(), l.get(DRAFT).unwrap(), l.get("hotel").unwrap());
         assert!(f.y < d.y && d.y < h.y && d.x == f.x);
-        let lost = layout(&ns, &mut HashSet::new(), &HashSet::new(), Some(&Draft { parent: Some("gone".into()), after: None }), None, &HashMap::new(), &Dims::default());
+        let lost = layout(&ns, &mut HashSet::new(), &Hide::default(), Some(&Draft { parent: Some("gone".into()), after: None }), None, &HashMap::new(), &Dims::default());
         assert!(lost.draft_lost && lost.get(DRAFT).is_none());
     }
 
@@ -503,7 +519,7 @@ mod tests {
     fn a_drop_opens_a_gap() {
         let ns = tree();
         let dp = DropAt { parent: Some("trip".into()), index: 0, drag: "beach".into(), h: 40.0 };
-        let l = layout(&ns, &mut HashSet::new(), &HashSet::new(), None, Some(&dp), &HashMap::new(), &Dims::default());
+        let l = layout(&ns, &mut HashSet::new(), &Hide::default(), None, Some(&dp), &HashMap::new(), &Dims::default());
         let (g, f) = (l.get(DROP).unwrap(), l.get("flights").unwrap());
         assert!(g.y < f.y && g.h == 40.0);
     }
@@ -512,15 +528,15 @@ mod tests {
     fn measured_heights_pack_rows() {
         let ns = vec![n("a", None, ""), n("b", None, "")];
         let hs: HashMap<String, f32> = [("a".to_string(), 100.0)].into();
-        let l = layout(&ns, &mut HashSet::new(), &HashSet::new(), None, None, &hs, &Dims::default());
+        let l = layout(&ns, &mut HashSet::new(), &Hide::default(), None, None, &hs, &Dims::default());
         assert_eq!(l.get("a").unwrap().y, 24.0 + 50.0);
-        assert_eq!(l.get("b").unwrap().y, 24.0 + 100.0 + 16.0 + 24.0);
+        assert_eq!(l.get("b").unwrap().y, 24.0 + 100.0 + 14.0 + 20.0);
     }
 
     #[test]
     fn steps_with_the_keyboard() {
         let ns = tree();
-        let (h, c) = (HashSet::new(), HashSet::new());
+        let (h, c) = (Hide::default(), HashSet::new());
         let l = layout(&ns, &mut c.clone(), &h, None, None, &HashMap::new(), &Dims::default());
         assert_eq!(step(&ns, &h, &c, &l, "", "down").0, "trip");
         assert_eq!(step(&ns, &h, &c, &l, "flights", "down").0, "hotel");
@@ -537,18 +553,18 @@ mod tests {
     #[test]
     fn where_a_drag_lands() {
         let ns = tree();
-        let l = layout(&ns, &mut HashSet::new(), &HashSet::new(), None, None, &HashMap::new(), &Dims::default());
+        let l = layout(&ns, &mut HashSet::new(), &Hide::default(), None, None, &HashMap::new(), &Dims::default());
         let f = l.get("flights").unwrap().clone();
         let t = top(&f);
         // The middle: a child; the top edge: before it; the bottom: after.
-        assert_eq!(drop_target(&ns, &l, 180.0, "work", f.x + 10.0, t + f.h / 2.0), Target::Child("flights".into()));
-        assert_eq!(drop_target(&ns, &l, 180.0, "work", f.x + 10.0, t + 2.0), Target::Sib(Some("trip".into()), 0));
-        assert_eq!(drop_target(&ns, &l, 180.0, "work", f.x + 10.0, t + f.h - 2.0), Target::Sib(Some("trip".into()), 1));
-        assert_eq!(drop_target(&ns, &l, 180.0, "flights", f.x + 10.0, t + 20.0), Target::Back);
-        assert_eq!(drop_target(&ns, &l, 180.0, "work", 2.0, 2.0), Target::Root);
+        assert_eq!(drop_target(&ns, &l, "work", f.x + 10.0, t + f.h / 2.0), Target::Child("flights".into()));
+        assert_eq!(drop_target(&ns, &l, "work", f.x + 10.0, t + 2.0), Target::Sib(Some("trip".into()), 0));
+        assert_eq!(drop_target(&ns, &l, "work", f.x + 10.0, t + f.h - 2.0), Target::Sib(Some("trip".into()), 1));
+        assert_eq!(drop_target(&ns, &l, "flights", f.x + 10.0, t + 20.0), Target::Back);
+        assert_eq!(drop_target(&ns, &l, "work", 2.0, 2.0), Target::Root);
         let g = l.get("__add__flights").unwrap().clone();
-        assert_eq!(drop_target(&ns, &l, 180.0, "work", g.x + 5.0, top(&g) + 5.0), Target::Child("flights".into()));
-        assert_eq!(drop_target(&ns, &l, 180.0, "flights", g.x + 5.0, top(&g) + 5.0), Target::Back);
+        assert_eq!(drop_target(&ns, &l, "work", g.x + 5.0, top(&g) + 5.0), Target::Child("flights".into()));
+        assert_eq!(drop_target(&ns, &l, "flights", g.x + 5.0, top(&g) + 5.0), Target::Back);
     }
 
     #[test]
@@ -565,12 +581,13 @@ mod tests {
 
     #[test]
     fn filters_and_truncates() {
+        let has = |n: &Node, q: &str| matches(n, q, |k| if k == "hols" { "Summer".into() } else { k.to_string() });
         let mut a = n("a", None, "");
         a.text = "Book the hotel".into();
         a.notes = vec!["near the beach".into()];
-        assert!(matches(&a, "hotel") && matches(&a, "beach") && !matches(&a, "zzz"));
-        a.info = json!({ "title": "Travel plan" });
-        assert!(matches(&a, "travel"));
+        assert!(has(&a, "hotel") && has(&a, "beach") && !has(&a, "zzz"));
+        a.info = json!({ "title": "Travel plan", "project": "hols" });
+        assert!(has(&a, "travel") && has(&a, "hols") && has(&a, "summer"), "its card, its project by alias and by name");
         assert_eq!(trunc("abcdef", 4), "abc…");
         assert_eq!(trunc("abc", 4), "abc");
     }
