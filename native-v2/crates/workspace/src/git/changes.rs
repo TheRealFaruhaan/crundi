@@ -638,6 +638,9 @@ impl Render for Changes {
         let measure = canvas(move |b, _, cx| { let me = me.clone(); cx.defer(move |cx| { let _ = me.update(cx, |c, _| c.width = b.size.width); }); }, |_, _, _, _| {}).absolute().inset_0();
         let rows = list(self.list.clone(), move |i, _, cx| m2.update(cx, |c, cx| c.item(i, keys, cx)).unwrap_or_else(|_| div().into_any_element())).size_full();
         let blocks = self.blocks(cx);
+        // Nothing but "No changes": in the middle of the room, as `.gt-empty` grows in the web's list.
+        let lone = self.rows.iter().position(|r| matches!(r, Row::Clean { .. })).filter(|_| self.rows.iter().all(|r| matches!(r, Row::Clean { .. } | Row::End)));
+        let rows = match lone { Some(i) => div().size_full().flex().flex_col().justify_center().child(self.item(i, keys, cx)).into_any_element(), None => rows.into_any_element() };
         // (`.gt-list` has 4 over it; a list of several repositories nothing.)
         div().id("git-changes").relative().size_full().min_w_0().flex().flex_col().text_size(T::TX).text_color(T::t1()).child(measure)
             .child(div().id("git-changes-list").track_focus(&self.focus).on_key_down(cx.listener(Self::on_key)).flex_1().min_h_0().when(!blocks, |d| d.pt(T::S_1)).child(rows))

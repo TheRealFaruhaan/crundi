@@ -400,17 +400,17 @@ impl Render for MetersLeaf {
         let f = self.fold;
         let form = if f.stale_words { 6 } else if f.stacked { 3 } else if f.pace_word { 2 } else { 0 };
         let stores = self.stores.clone();
-        if collab {
-            // Hers in place of the account's (the same place, stacked at the same fold); nothing to fold away.
-            let (m, empty, sentence) = access_meter(&self.access, (crundi_core::time::now_secs() * 1000.0) as i64);
-            for k in [2, 3, 6] { fold_saves(k, px(0.), cx); }
-            let meter = if f.stacked { w::pace_meter_compact("Access", &m, empty) } else { w::pace_meter("Access", &m, empty, true) };
-            return w::layer(measured("meters", div().id("access-meter").flex().items_center().pl(T::S_2).child(meter).child(w::find::label_mark(sentence.clone())).tooltip(w::tooltip(sentence))));
-        }
-        let shown = meters_form("usage-meters", &self.m, form, self.open);
-        // A collaborator's one "Access" meter is the server's to draw; the owner's opens the history.
-        let shown = div().id("meters-btn").relative().flex_none().child(shown).child(w::find::label_mark(self.m.label.clone()))
-            .tooltip(w::tooltip(self.m.title.clone()))
+        // A collaborator's is her one "Access" meter (the same place, folding as the pair does: no time left, then
+        // stacked); the owner's pair opens the history.
+        let access = collab.then(|| access_meter(&self.access, (crundi_core::time::now_secs() * 1000.0) as i64));
+        let m = self.m.clone();
+        let form_of = move |id: &'static str, form: u8, open: bool| match &access {
+            Some((a, empty, _)) => match form { 0 => w::pace_meter("Access", a, *empty, true), 2 => w::pace_meter("Access", &bare(a), *empty, false), _ => w::pace_meter_compact("Access", &bare(a), *empty) }.id(id).into_any_element(),
+            None => meters_form(id, &m, form, open),
+        };
+        let (label, title) = match collab { true => { let t = access_meter(&self.access, (crundi_core::time::now_secs() * 1000.0) as i64).2; (t.clone(), t) } false => (self.m.label.clone(), self.m.title.clone()) };
+        let shown = div().id(if collab { "access-meter" } else { "meters-btn" }).relative().flex_none().child(form_of("usage-meters", form, self.open)).child(w::find::label_mark(label))
+            .tooltip(w::tooltip(title))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .when(!collab, |d| d.on_click(move |_, window, cx| { registry::run_action(&stores, "open-usage", window, cx); }));
         // What steps 2, 3 and 6 give back: the other forms, drawn hidden, measured.
@@ -420,10 +420,10 @@ impl Render for MetersLeaf {
         let (w2, w3) = (widths.clone(), widths.clone());
         // (items_start: a column stretches its children to the widest, and every copy would measure the same.)
         let hidden = div().absolute().top_0().left_0().invisible().flex().flex_col().items_start()
-            .child(probe_w(0, meters_form("m-f0", &self.m, 0, false), widths.clone()))
-            .child(probe_w(1, meters_form("m-f2", &self.m, 2, false), widths.clone()))
-            .child(probe_w(2, meters_form("m-f3", &self.m, 3, false), widths.clone()))
-            .child(probe_w(3, meters_form("m-f6", &self.m, 6, false), widths.clone()))
+            .child(probe_w(0, form_of("m-f0", 0, false), widths.clone()))
+            .child(probe_w(1, form_of("m-f2", 2, false), widths.clone()))
+            .child(probe_w(2, form_of("m-f3", 3, false), widths.clone()))
+            .child(probe_w(3, form_of("m-f6", 6, false), widths.clone()))
             .child(canvas(move |_, _, cx| {
                 let a = w2.get();
                 let has = !a.iter().all(|x| *x == 0.);

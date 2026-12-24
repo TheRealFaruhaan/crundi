@@ -14,8 +14,8 @@
 //     --port    the server's (default 4600: it takes that to +4; the client's driver is +6)
 //     --list    the parts and their scripts, nothing taken
 //
-// A script that fails is said in the index and the run goes on. Each script and each web run takes the build lock
-// (shared: suites may run beside it, a build waits), so pictures never run in somebody's build.
+// A script that fails is said in the index and the run goes on. Each script and each web run takes the build lock for
+// itself (flock -o: a build or another suite waits for it, and it for them), so pictures never run in somebody's build.
 import { spawn, execFileSync } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -66,7 +66,11 @@ for (const line of execFileSync(process.execPath, [join(HERE, 'tools', 'web-shot
 }
 const META = join(OUT, 'index.json');
 let meta = {}; try { meta = JSON.parse(readFileSync(META, 'utf8')); } catch { /* the first run */ }
-const said = []; // what did not come out, for the index's head
+// What did not come out, by part, for the index's head (a part taken again replaces its own lines).
+const SAID = join(OUT, 'not-out.json');
+let saidBy = {}; try { saidBy = JSON.parse(readFileSync(SAID, 'utf8')); } catch { /* the first run */ }
+for (const p of [...parts.map((x) => x.name), ...(webOnly ? ['web-only'] : [])]) saidBy[p] = [];
+const say = (part, text) => (saidBy[part] ||= []).push(text);
 
 // ─── Running a step: under the shared lock, with a time limit, its output kept ───
 const LOGS = join(OUT, 'logs'); mkdirSync(LOGS, { recursive: true });
@@ -104,8 +108,9 @@ async function web(part, given) {
   const tmp = join(OUT, `.web-${part}`); rmSync(tmp, { recursive: true, force: true }); mkdirSync(tmp, { recursive: true });
   for (const [size, rows] of Object.entries(bySize)) {
     const r = await run(`${part}-web-${size}`, process.execPath, [join(HERE, 'tools', 'web-shots.mjs'), `http://127.0.0.1:${PORT + 1}`, size, ...rows, '--out', tmp]);
-    for (const m of r.text.matchAll(/^FAIL\s+(\S+): (.*)$/gm)) said.push(`${m[1]}: the web's row failed: ${m[2].slice(0, 160)}`);
-    if (r.code && !/^(ok|FAIL) /m.test(r.text)) said.push(`${part}: web-shots at ${size} did not run (logs/${part}-web-${size}.log)`);
+    for (const m of r.text.matchAll(/^FAIL\s+(\S+): (.*)$/gm)) say(part, `${m[1]}: the web's row failed: ${m[2].slice(0, 160)}`);
+    for (const m of r.text.matchAll(/^ok\s+(\S+)\s+\(the page threw: (.*)\)$/gm)) say(part, `${m[1]}: taken, but the page threw: ${m[2].slice(0, 160)}`);
+    if (r.code && !/^(ok|FAIL) /m.test(r.text)) say(part, `${part}: web-shots at ${size} did not run (logs/${part}-web-${size}.log)`);
   }
   for (const f of readdirSync(tmp)) if (f.endsWith('-web.png')) { renameSync(join(tmp, f), join(OUT, f)); note(f, part); }
   rmSync(tmp, { recursive: true, force: true });
@@ -116,7 +121,7 @@ async function native(p) {
   const target = p.session ? `/tmp/crundi-devtest-${PORT}/session.json` : `http://127.0.0.1:${PORT + 1}`;
   const r = await run(p.name, 'dbus-run-session', ['--', process.execPath, join(HERE, p.script), target],
     { PAIRS_DIR: tmp, CRUNDI_TEST_PORT: String(PORT + 6), NATIVE_BIN: BIN, SMALL: '1' });
-  if (r.code) said.push(`${p.name}: test/${p.script} ended with ${r.code}: ${(r.text.trim().split('\n').filter((l) => /fail|error|never|timed out|stopped/i.test(l)).pop() || r.text.trim().split('\n').pop() || '').slice(0, 200)} (logs/${p.name}.log)`);
+  if (r.code) say(p.name, `${p.name}: test/${p.script} ended with ${r.code}: ${(r.text.trim().split('\n').filter((l) => /fail|error|never|timed out|stopped/i.test(l)).pop() || r.text.trim().split('\n').pop() || '').slice(0, 200)} (logs/${p.name}.log)`);
   const names = [];
   for (const f of readdirSync(tmp)) {
     if (!f.endsWith('-native.png')) continue;
@@ -124,7 +129,7 @@ async function native(p) {
     renameSync(join(tmp, f), join(OUT, `${name}-native.png`)); note(`${name}-native.png`, p.name); names.push(name);
   }
   rmSync(tmp, { recursive: true, force: true });
-  if (!names.length) said.push(`${p.name}: no native picture came out`);
+  if (!names.length) say(p.name, `${p.name}: no native picture came out`);
   return names;
 }
 
@@ -156,6 +161,8 @@ try {
 
 // ─── The index ───
 writeFileSync(META, JSON.stringify(meta, null, 1));
+writeFileSync(SAID, JSON.stringify(saidBy, null, 1));
+const said = Object.values(saidBy).flat();
 const pairs = new Map();
 for (const f of Object.keys(meta)) { const m = /^(.*)-(native|web)\.png$/.exec(f); if (m && existsSync(join(OUT, f))) (pairs.get(m[1]) || pairs.set(m[1], {}).get(m[1]))[m[2]] = f; }
 const list = [...pairs.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([name, h]) => {

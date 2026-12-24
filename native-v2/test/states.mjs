@@ -102,8 +102,8 @@ async function webShot(s, width, file) {
     return { offered: there, page: true, threw: p.errors[0] || '' };
   } finally { await p.close(); }
 }
-/** The web offers a tab: its button is there and not taken from a collaborator (in the bar, or under More). */
-const OFFERED = (sel) => `(() => { const b = document.querySelector(${JSON.stringify(sel)}); return !!b && !b.classList.contains('collab-hide') && getComputedStyle(b).display !== 'none'; })()`;
+/** The web offers a tab: its button is there and not taken from a collaborator (in the bar, or folded under More); the inbox's is shown. */
+const OFFERED = (sel) => `(() => { const b = document.querySelector(${JSON.stringify(sel)}); return !!b && !b.classList.contains('collab-hide') && (${JSON.stringify(sel)} !== '#inbox-btn' || getComputedStyle(b).display !== 'none'); })()`;
 const VISIBLE = (sel) => `[...document.querySelectorAll(${JSON.stringify(sel)})].find((n) => n.getClientRects().length && getComputedStyle(n).visibility !== 'hidden')`;
 
 /** How much of the page under the bars is drawn: pixels not of the ground's colour (a blank page has a few). */
