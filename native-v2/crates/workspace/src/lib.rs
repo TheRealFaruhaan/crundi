@@ -86,24 +86,6 @@ pub(crate) fn open_terminal(cx: &mut App) {
     cx.defer(|cx| chip("terminal", cx));
 }
 
-/// Save what a GET answers to a file the person picks (the system's save
-/// dialog; the driver's "pick-next" in tests).
-pub(crate) fn save_url(url: String, name: String, cx: &mut App) {
-    let Some(api) = crundi_shell::api(cx) else { return };
-    crundi_shell::run(cx, move || -> Option<Result<String, String>> {
-        let path = crundi_core::driver::take_pick().or_else(|| rfd::FileDialog::new().set_title(format!("Save {name}")).set_file_name(&name).save_file())?;
-        Some(match api.get_bytes(&url) {
-            Ok((200, bytes)) => std::fs::write(&path, bytes).map(|_| name.clone()).map_err(|e| e.to_string()),
-            Ok(_) => Err("Could not download".into()),
-            Err(e) => Err(e.to_string()),
-        })
-    }, |r, cx| match r {
-        Some(Ok(n)) => toast(cx, format!("Saved {n}"), w::Toast::Success),
-        Some(Err(e)) => toast(cx, e, w::Toast::Error),
-        None => {}
-    });
-}
-
 /// What the area last put on the clipboard (the driver's "copied": the
 /// test machine may have no clipboard).
 #[derive(Default)]
@@ -213,6 +195,8 @@ pub fn init(cx: &mut App) {
     kept(cx);
     wins::init(cx);
     media::init(cx);
+    // (A PDF, a video or a sound says it cannot be shown here while the browser cannot draw it.)
+    crundi_shell::viewer::set_pages_live(cx, frames::live);
     wb::register_kind(cx, panel_kind("panel:git", "Git", |p, window, cx| git::panel(p, window, cx)));
     wb::register_kind(cx, panel_kind("panel:files", "Files", files_view));
     wb::register_kind(cx, panel_kind("panel:media", "Media", media_view));

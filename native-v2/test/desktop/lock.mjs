@@ -4,6 +4,9 @@
 // the PIN (the keypad or typed), a lock ended from the phone (the server's
 // pc-lock event, no other action), and the auto lock after the PC's idle time.
 
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 export async function run(T, t) {
   const D = T.D;
   const L = (p) => D(p).lock;
@@ -99,6 +102,83 @@ export async function run(T, t) {
   await T.until('Super+Shift+L: the full lock', (p) => L(p).on && L(p).mode === 'full', 15000);
   await T.api.http('POST', '/api/lock/end', {});
   await T.until('…ended', (p) => !L(p).on, 10000);
+
+  for (const mode of ['full', 'visible']) {
+    // Cru's screen with the lock on: her keys, and the PIN box after it.
+    await T.act('tray-pick', `lock-${mode}`);
+    await T.until(`${mode}: locked, Cru to open`, (p) => L(p).on && L(p).mode === mode, 15000);
+    await T.act('cru');
+    await T.until('…Cru opens', (p) => D(p).cru.open && D(p).cru.ui?.w > 0, 8000);
+    await t.sleep(600);
+    await T.key('k', ['ctrl']);
+    await t.sleep(300);
+    p = await T.state();
+    t.check('…Ctrl+K leaves the screen as it is', !p.jump?.open && L(p).on, p.jump);
+    if (p.jump?.open) await T.key('k', ['ctrl']);
+    for (const k of ['Tab', 'Tab', 'Enter']) await T.key(k);
+    await t.sleep(400);
+    p = await T.state();
+    t.check('…so do Tab and Enter', D(p).cru.open && L(p).on && p.tab === 'inbox' && !p.dialog && !p.shellMenu, { cru: D(p).cru.open, tab: p.tab, dialog: p.dialog });
+    if (!D(p).cru.open) await T.act('cru');
+    await T.act('cru-keyboard', 'true');
+    await T.until('…typing to her', (p) => D(p).cru.keyboard, 5000);
+    await t.sleep(300);
+    await T.key('hello');
+    await T.until('…goes into her box', (p) => D(p).cru.ui?.typed === 'hello', 5000);
+    await T.key('a', ['ctrl']);
+    await T.key('Backspace');
+    await T.until('…and Ctrl+A with Backspace empties it', (p) => D(p).cru.ui?.typed === '', 5000);
+    await T.act('cru-keyboard', 'false');
+    await T.act('cru');
+    await T.until('…closed, the PIN box has the keys', (p) => !D(p).cru.open && L(p).pinFocused === true, 8000);
+    await T.api.http('POST', '/api/lock/end', {});
+    await T.until('…ended', (p) => !L(p).on, 10000);
+    // A menu closes when the lock comes.
+    await T.ui('switcher');
+    await T.until(`${mode}: a menu`, (p) => !!p.shellMenu, 5000);
+    await T.act('tray-pick', `lock-${mode}`);
+    await T.until('…closes', (p) => L(p).on && L(p).mode === mode && !p.shellMenu, 5000);
+    p = await T.state();
+    t.check('…and the PIN box has the keys', L(p).pinFocused === true, L(p));
+    await T.api.http('POST', '/api/lock/end', {});
+    await T.until('…ended', (p) => !L(p).on, 10000);
+    if ((await T.state()).shellMenu) await T.key('Escape');
+  }
+
+  // A file window with an edit not saved, under the lock and under kid mode: Ctrl+S, Ctrl+F and Ctrl+K
+  // stay Cru's screen's; unlocked, Ctrl+S saves it again.
+  {
+    const file = join(T.projDir, 'held.txt'), Wn = (p) => p.workspace?.wins || [];
+    writeFileSync(file, 'as it was\n');
+    await T.ui('tab', 'files');
+    await T.ui('workspace:files-open', file);
+    let s = await T.until('a file in a window, its edit not saved', (p) => (p.workspace?.files?.tabs || []).some((x) => x.title === file), 10000);
+    const id = (s?.workspace?.files?.tabs || []).find((x) => x.title === file)?.id;
+    await T.ui('workspace:win-undock', String(id));
+    await T.until('…undocked', (p) => Wn(p).some((x) => x.id === id), 5000);
+    await T.ui('workspace:win-edit', String(id), 'typed, not saved\n');
+    await T.until('…edited', (p) => Wn(p).find((x) => x.id === id)?.dirty, 5000);
+    const win = (p) => Wn(p).find((x) => x.id === id) || {};
+    for (const how of ['lock', 'kid']) {
+      if (how === 'lock') { await T.act('tray-pick', 'lock-full'); await T.until('locked', (p) => L(p).on, 15000); await T.act('cru'); }
+      else await T.act('kid-start', 'tray');
+      await T.until(`${how}: Cru's screen open`, (p) => D(p).cru.open && D(p).cru.ui?.w > 0, 15000);
+      await t.sleep(600);
+      for (const k of ['s', 'f', 'k']) { await T.key(k, ['ctrl']); await t.sleep(300); }
+      p = await T.state();
+      t.check(`…${how}: Ctrl+S, Ctrl+F and Ctrl+K leave the window and the screen as they were`,
+        readFileSync(file, 'utf8').replace(/\r\n/g, '\n') === 'as it was\n' && win(p).dirty && !win(p).find && !p.jump?.open && D(p).cru.open, { win: win(p), jump: p.jump?.open });
+      if (how === 'lock') { await T.act('cru'); await T.api.http('POST', '/api/lock/end', {}); await T.until('…ended', (p) => !L(p).on && !D(p).cru.open, 10000); }
+      else { await T.api.http('POST', '/api/voice/kid/end', {}); await T.act('kid-state', JSON.stringify({ on: false })); await T.until('…ended', (p) => !D(p).kid.on && !D(p).cru.open, 10000); }
+      await t.sleep(300);
+    }
+    await T.key('s', ['ctrl']);
+    await T.until('unlocked, Ctrl+S saves the window again', (p) => !win(p).dirty && readFileSync(file, 'utf8').replace(/\r\n/g, '\n') === 'typed, not saved\n', 8000);
+    await T.ui('workspace:win-close', String(id));
+    await T.until('…closed', (p) => !Wn(p).some((x) => x.id === id), 5000);
+    rmSync(file, { force: true });
+    await T.ui('tab', 'inbox');
+  }
 
   // Auto lock: the setting comes with the server's event; the PC's idle time (as the OS would say it).
   await T.api.http('POST', '/api/lock/auto', { on: true, minutes: 1, mode: 'visible' });

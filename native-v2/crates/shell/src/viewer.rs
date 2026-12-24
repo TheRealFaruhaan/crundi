@@ -66,6 +66,9 @@ pub struct Item {
     pub url: Option<Rc<dyn Fn(&App) -> String>>,
     /// Download; None: no button.
     pub save: Option<Act>,
+    /// Open in the system's program (downloads::open: no sign-in in any
+    /// address), where nothing here shows it; None: no button.
+    pub open: Option<Act>,
 }
 
 impl Item {
@@ -114,6 +117,15 @@ impl Global for Pages {}
 /// Who draws a page: `f(key, url)` fills the box it is put in, keeps its
 /// view by `key` while it is drawn, and lets it go when it no longer is.
 pub fn set_page_host(cx: &mut App, f: impl Fn(&str, &str, &mut Window, &mut App) -> AnyElement + 'static) { cx.set_global(Pages(Rc::new(f))); }
+
+struct PagesLive(fn(&App) -> bool);
+impl Global for PagesLive {}
+
+/// Whether the page host can draw a page now (the browser built in and
+/// able to start). Not live: a PDF, a video or a sound says it cannot be
+/// shown here, with Open and Download, from the first one on. Not set: live.
+pub fn set_pages_live(cx: &mut App, f: fn(&App) -> bool) { cx.set_global(PagesLive(f)); }
+fn pages_live(cx: &App) -> bool { cx.try_global::<PagesLive>().is_none_or(|l| (l.0)(cx)) }
 
 // ─── The viewer ───
 
@@ -202,16 +214,18 @@ pub fn props(cx: &App) -> Value {
     let v = v.read(cx);
     let Some(it) = v.list.get(v.at) else { return Value::Null };
     json!({ "at": v.at, "of": v.list.len(), "name": it.name, "kind": format!("{:?}", it.kind).to_lowercase(), "size": it.size_words(), "linked": it.linked.as_ref().map(|l| l.text.to_string()),
-        "stage": if it.shows() { if it.kind.page() { "page" } else { match v.stage { Stage::Here => "picture", Stage::Cannot => "none", _ => "loading" } } } else { "none" } })
+        "stage": if it.shows() { if it.kind.page() { if pages_live(cx) { "page" } else { "none" } } else { match v.stage { Stage::Here => "picture", Stage::Cannot => "none", _ => "loading" } } } else { "none" },
+        "open": it.open.is_some() })
 }
 
-/// The driver's presses: "next", "previous", "download", "link", "close".
+/// The driver's presses: "next", "previous", "download", "open", "link", "close".
 pub fn act(name: &str, window: &mut Window, cx: &mut App) -> bool {
     let Some(v) = viewer(cx).filter(|v| v.read(cx).open) else { return false };
     match name {
         "next" => v.update(cx, |v, cx| v.step(1, window, cx)),
         "previous" => v.update(cx, |v, cx| v.step(-1, window, cx)),
         "download" => { let save = v.read(cx).now().and_then(|i| i.save.clone()); if let Some(f) = save { f(window, cx) } }
+        "open" => { let open = v.read(cx).now().and_then(|i| i.open.clone()); if let Some(f) = open { f(window, cx) } }
         "link" => follow(window, cx),
         "close" => close(window, cx),
         _ => return false,
@@ -328,7 +342,7 @@ impl Viewer {
             return div().size_full().flex().child(self.zoom.clone())
                 .when(self.stage == Stage::Slow, |d| d.child(div().absolute().inset_0().flex().items_center().justify_center().child(w::spinner(T::SPINNER)))).into_any_element();
         }
-        if let Some(host) = cx.try_global::<Pages>().map(|p| p.0.clone()).filter(|_| it.shows() && it.kind.page()) {
+        if let Some(host) = cx.try_global::<Pages>().map(|p| p.0.clone()).filter(|_| it.shows() && it.kind.page() && pages_live(cx)) {
             let page = host(&format!("viewer-{}", it.key), &self.url, window, cx);
             let area = div().relative().overflow_hidden();
             return match it.kind {
@@ -338,9 +352,10 @@ impl Viewer {
             }.child(page).into_any_element();
         }
         // Nothing here draws it.
-        let why = if it.kind == Kind::Picture && it.shows() { "It is not a picture this client can draw" } else { "" };
+        let why = if it.kind == Kind::Picture && it.shows() { "It is not a picture this client can draw" } else if it.kind.page() && it.shows() { "It opens in the system's program" } else { "" };
         let bits: Vec<String> = [why.to_string(), it.ext.to_string(), it.size_words()].into_iter().filter(|b| !b.is_empty()).collect();
         let e = w::empty_state("This file cannot be shown here").icon(it.kind.icon()).body(bits.join(", "));
+        let e = match it.open.clone() { Some(open) => e.action(w::button("viewer-open", "Open").icon(IconName::ExternalLink).on_click(move |_, window, cx| open(window, cx))), None => e };
         match it.save.clone() { Some(save) => e.action(w::button("viewer-get", "Download").icon(IconName::Download).on_click(move |_, window, cx| save(window, cx))), None => e }.into_any_element()
     }
 }
@@ -387,7 +402,7 @@ mod tests {
     type Waiting = Rc<RefCell<Vec<(SharedString, Done)>>>;
     fn item(name: &str, kind: Kind, wait: &Waiting) -> Item {
         let (name, wait) = (SharedString::from(name.to_string()), wait.clone());
-        Item { key: name.clone(), kind, name: name.clone(), ext: "".into(), size: Some(2048), linked: None, load: Some(Rc::new(move |done, _| wait.borrow_mut().push((name.clone(), done)))), url: Some(Rc::new(|_| "http://127.0.0.1/x".into())), save: None }
+        Item { key: name.clone(), kind, name: name.clone(), ext: "".into(), size: Some(2048), linked: None, load: Some(Rc::new(move |done, _| wait.borrow_mut().push((name.clone(), done)))), url: Some(Rc::new(|_| "http://127.0.0.1/x".into())), save: None, open: None }
     }
     fn a_pic() -> Option<Pic> { Some(Pic { image: Arc::new(RenderImage::new(vec![image::Frame::new(image::RgbaImage::new(2, 2))])), own: None }) }
 
@@ -444,5 +459,24 @@ mod tests {
         cx.update(|_, cx| done(None, cx));
         cx.run_until_parked();
         assert_eq!((at(cx), drawn.borrow().len()), ((Some(1), "none".into()), 0), "the film is drawn no more");
+    }
+
+    /// With no browser to draw it, a PDF says so with Open from the first
+    /// one on: no page is made for it.
+    #[gpui::test]
+    fn with_no_browser_a_page_says_so_with_open_at_once(cx: &mut TestAppContext) {
+        let (_u, wait, cx) = start(cx);
+        let drawn: Rc<RefCell<Vec<String>>> = Rc::default();
+        let (d, opened) = (drawn.clone(), Rc::new(RefCell::new(0)));
+        cx.update(|_, cx| { set_page_host(cx, move |key, _, _, _| { d.borrow_mut().push(key.to_string()); div().into_any_element() }); set_pages_live(cx, |_| false); });
+        let (w2, o) = (wait.clone(), opened.clone());
+        let mut pdf = item("a.pdf", Kind::Pdf, &w2);
+        pdf.open = Some(w::act(move |_, _| *o.borrow_mut() += 1));
+        cx.update(|_, cx| open(vec![pdf], 0, None, cx));
+        cx.run_until_parked();
+        assert_eq!((at(cx), drawn.borrow().len()), ((Some(0), "none".into()), 0));
+        assert!(cx.update(|window, _| crundi_widgets::find::find("Open", window).is_some()), "Open is there on the first one");
+        cx.update(|window, cx| { act("open", window, cx); });
+        assert_eq!(*opened.borrow(), 1);
     }
 }

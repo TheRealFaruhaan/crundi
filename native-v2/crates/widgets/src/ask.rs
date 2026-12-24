@@ -161,6 +161,7 @@ fn layer(cx: &mut App) -> Entity<AskLayer> {
     // a press: F236, DS › Keyboard).
     let weak = e.downgrade();
     cx.intercept_keystrokes(move |ev, window, cx| {
+        if crate::overlay::keys_held() { return; }
         let k = &ev.keystroke;
         if k.modifiers.control || k.modifiers.alt || k.modifiers.platform { return; }
         let Some(l) = weak.upgrade() else { return };

@@ -122,6 +122,8 @@ pub fn init(cx: &mut App) {
     crundi_shell::session::set_window_opener(cx, |cx| if ctx::closed().is_some() { reopen(cx) } else if ctx::hidden() { ctx::raise() });
     // Escape after a press on the page closes floating Cru, as the web's.
     crundi_shell::set_esc_anywhere(cx, |_, _| cru::esc_anywhere());
+    // Cru's live page opens no window while the PC is locked.
+    web::frames::hold_popups(|k| k == cru_screen::FRAME && pclock::on());
     // What a crash left switched off on the desktop (the kid lock's) comes back.
     kidlock::restore_left_over();
     // The kid screen and the PC lock: nobody is there (the shell's presence report).

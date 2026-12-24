@@ -75,6 +75,9 @@ fn main() {
         // browser host is not started here: it starts with the first page.
         crundi_webview::start(&crundi_core::store::config_dir());
         crundi_desktop::init(cx);
+        // The downloads tray, over the viewer (its layer after it); Open's
+        // private folder emptied of what a crash left.
+        crundi_shell::downloads::init(cx);
 
         // Centred on the display when there is one; Xvfb reports none, so a
         // window centred on "nothing" would come out 10x10: place it instead.

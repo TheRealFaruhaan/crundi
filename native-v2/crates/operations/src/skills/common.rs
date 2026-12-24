@@ -228,30 +228,9 @@ pub fn pick_file(filters: bool) -> Option<std::path::PathBuf> {
     })
 }
 
-/// Save what a GET answers to a file the person picks (the system's save
-/// dialog in Downloads; the driver's "pick-next" in tests).
-pub fn download(cx: &mut App, url: String, name: String) {
-    let Some(api) = crundi_shell::api(cx) else { return };
-    crundi_shell::run(cx, move || -> Option<Result<String, String>> {
-        let path = crundi_core::driver::take_pick().or_else(|| {
-            let mut d = rfd::FileDialog::new().set_title(format!("Save {name}")).set_file_name(&name);
-            if let Some(h) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
-                let dl = std::path::PathBuf::from(h).join("Downloads");
-                if dl.is_dir() { d = d.set_directory(dl); }
-            }
-            d.save_file()
-        })?;
-        Some(match api.get_bytes(&url) {
-            Ok((200, bytes)) => std::fs::write(&path, bytes).map(|_| name.clone()).map_err(|e| e.to_string()),
-            Ok((_, text)) => Err(serde_json::from_slice::<Value>(&text).ok().map(|v| err_of(&v, "Could not download")).unwrap_or_else(|| "Could not download".into())),
-            Err(e) => Err(e.to_string()),
-        })
-    }, |r, cx| match r {
-        Some(Ok(name)) => toast(cx, &format!("Saved {name}")),
-        Some(Err(e)) => toast_error(cx, &e),
-        None => {}
-    });
-}
+/// Download (the client's one: where, in the system's dialog, then its row
+/// in the downloads tray; the driver's "pick-next" in tests).
+pub fn download(cx: &mut App, url: String, name: String) { crundi_shell::downloads::save(&url, &name, 0, cx); }
 
 // ─── Fields: text boxes over a screen's state ───
 

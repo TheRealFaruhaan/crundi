@@ -182,6 +182,14 @@ fn clock_words(t: &DateTime<Local>) -> (String, String) { (t.format("%H:%M").to_
 /// From now to the next full minute (a hair into it, as the web's).
 fn to_next_minute(t: &DateTime<Local>) -> Duration { Duration::from_millis((60_000 - t.timestamp_millis().rem_euclid(60_000)) as u64 + 20) }
 
+/// The keys of Cru's screen while it is open here: typing, editing words, push to talk.
+pub(crate) fn hers(k: &Keystroke) -> bool {
+    const EDIT: [&str; 19] = ["a", "c", "v", "x", "z", "y", "backspace", "delete", "left", "right", "up", "down", "home", "end", "enter", "space", "control", "alt", "shift"];
+    let m = &k.modifiers;
+    if k.key == "tab" { return false; }
+    !(m.control || m.platform || m.alt) || EDIT.contains(&k.key.as_str()) || (m.alt && !m.control && !m.platform && k.key_char.is_some())
+}
+
 /// The screen over the window while locked (an overlay under Cru's).
 pub struct PcLockScreen {
     copy: Lock,
@@ -212,7 +220,7 @@ impl PcLockScreen {
 
     /// With the window: the keys stay in the lock (F248; the web drops every key whose target is outside
     /// #pc-lock). The pad keeps them while it has the focus (Tab too); a key with the focus anywhere else
-    /// is the pad's before any binding, and puts the focus back. Cru's screen over the lock keeps its keys.
+    /// is the pad's before any binding, and puts the focus back. Cru's screen over the lock keeps its keys (`hers`).
     pub fn attach(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let win = window.window_handle();
         if self.win == Some(win) { return; }
@@ -220,7 +228,8 @@ impl PcLockScreen {
         self._subs.clear();
         let pad = self.pad.clone();
         self._subs.push(cx.intercept_keystrokes(move |ev, window, cx| {
-            if !on() || window.window_handle() != win || crate::cru::with(|c| c.open) { return; }
+            if !on() || window.window_handle() != win { return; }
+            if crate::cru::with(|c| c.open) { if !hers(&ev.keystroke) { cx.stop_propagation(); } return; }
             let f = pad.read(cx).focus_handle(cx);
             if f.is_focused(window) { return; }
             cx.stop_propagation();
@@ -242,6 +251,7 @@ impl PcLockScreen {
         // The clock starts with the full lock, also where a visible one turned into it.
         let (clock, had) = (now.clock(), self.copy.clock());
         self.copy = now;
+        if turned && self.copy.on { w::menu_close(window, cx); }
         let (err, until) = (self.copy.err.clone(), self.copy.until);
         self.pad.update(cx, |p, cx| {
             p.set_look(look, cx);
@@ -313,11 +323,24 @@ impl PcLockScreen {
 
 #[cfg(test)]
 mod tests {
-    use super::{clock_words, dead_time, to_next_minute, Duration};
+    use super::{clock_words, dead_time, hers, to_next_minute, Duration, Keystroke};
     use chrono::{DateTime, Local};
     use chrono::TimeZone as _;
 
     fn at(h: u32, m: u32, s: u32, ms: u32) -> DateTime<Local> { Local.with_ymd_and_hms(2026, 12, 23, h, m, s).unwrap() + chrono::Duration::milliseconds(ms as i64) }
+
+    #[test]
+    fn the_keys_of_crus_screen() {
+        let k = |s: &'static str| Keystroke::parse(s).unwrap();
+        for own in ["h", "7", "shift-a", "space", "enter", "shift-enter", "escape", "backspace", "up", "ctrl-a", "ctrl-c", "ctrl-v", "ctrl-x", "ctrl-z", "ctrl-shift-z", "ctrl-left", "ctrl-backspace", "ctrl-space"] {
+            assert!(hers(&k(own)), "{own}");
+        }
+        for other in ["tab", "shift-tab", "ctrl-tab", "ctrl-k", "ctrl-s", "ctrl-f", "ctrl-w", "ctrl-1", "ctrl-shift-l", "alt-2", "alt-f4", "super-k"] {
+            assert!(!hers(&k(other)), "{other}");
+        }
+        // A letter that a keyboard writes with Alt is typing.
+        assert!(hers(&Keystroke { key_char: Some("@".into()), ..k("alt-q") }));
+    }
 
     #[test]
     fn the_clock_is_24_h_with_the_date_in_words() {

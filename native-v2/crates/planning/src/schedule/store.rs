@@ -191,7 +191,6 @@ impl Sched {
             let _ = me.update(cx, |s, cx| {
                 s.turning.remove(&id);
                 match r {
-                    Ok(v) if net::waits(&v) => net::toast(cx, net::TO_OWNER.into(), w::Toast::Info),
                     // (Its row says so at once; the list is read again for the rest.)
                     Ok(_) => { if let Some(rows) = &mut s.rows { if let Some(x) = Rc::make_mut(rows).iter_mut().find(|x| ss(x, "id") == id) { x["enabled"] = json!(on); } } s.load(cx); }
                     Err(e) => net::toast(cx, net::why(&e, "Could not switch it"), w::Toast::Error),
@@ -212,9 +211,8 @@ pub fn ask_delete(id: &str, name: &str, window: &mut Window, cx: &mut App) {
         let id = id.clone();
         net::post(json!({ "action": "delete", "id": id }), cx, move |r, cx| match r {
             Err(e) => reply.refused(net::why(&e, "Could not delete it"), None, cx),
-            Ok(v) => cx.defer(move |cx| crate::util::in_window(cx, move |window, cx| {
+            Ok(_) => cx.defer(move |cx| crate::util::in_window(cx, move |window, cx| {
                 reply.done(window, cx);
-                if net::waits(&v) { return w::toast(window, cx, net::TO_OWNER, w::Toast::Info); }
                 if upd(cx, |s, cx| s.page.as_ref().is_some_and(|p| p.read(cx).d.id() == id)) == Some(true) { close(window, cx); }
                 upd(cx, |s, cx| s.load(cx));
             })),

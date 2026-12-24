@@ -231,7 +231,7 @@ fn ready(cx: &mut App) {
         let pin = cru_kid::pin_shown();
         // The pad has them: it takes its own and swallows the rest.
         if pin && pad.read(cx).focus_handle(cx).is_focused(window) { return; }
-        if !pin && !cru_kid::with(|k| k.paused) && ev.keystroke.key != "tab" && home.contains_focused(window, cx) { return; }
+        if !pin && !cru_kid::with(|k| k.paused) && ev.keystroke.key != "tab" && home.contains_focused(window, cx) { if !crate::pclock::hers(&ev.keystroke) { cx.stop_propagation(); } return; }
         cx.stop_propagation();
         if pin { pad.update(cx, |p, cx| { p.take_keys(window, cx); p.stroke(&ev.keystroke, cx); }); } else if !home.contains_focused(window, cx) { window.focus(&home, cx); }
     });

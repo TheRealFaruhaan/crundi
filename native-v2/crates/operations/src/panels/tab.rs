@@ -528,7 +528,7 @@ pub(crate) fn checks(cx: &App) -> impl IntoElement {
     let mut row = div().id("wg-shots").flex().gap(T::S_2).pt(T::S_2).px(T::S_05).pb(T::S_1).overflow_x_scroll();
     let items: Vec<crundi_shell::viewer::Item> = shots.iter().zip(paths.iter()).map(|((cap, _), p)| crundi_shell::viewer::Item {
         key: SharedString::from(p.clone()), kind: crundi_shell::viewer::Kind::Picture, name: SharedString::from(cap.clone()), ext: "png".into(), size: None, linked: None,
-        load: Some(crundi_shell::viewer::from_server(p.clone(), "png".into())), url: None, save: None,
+        load: Some(crundi_shell::viewer::from_server(p.clone(), "png".into())), url: None, save: None, open: None,
     }).collect();
     let items = Rc::new(items);
     for (i, (cap, img)) in shots.into_iter().enumerate() {

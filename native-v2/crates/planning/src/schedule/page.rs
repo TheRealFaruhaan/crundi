@@ -278,7 +278,6 @@ impl Page {
             if r.is_ok() { store::upd(cx, |s, cx| s.load(cx)); }
             with(&me, cx, move |p, window, cx| match r {
                 Err(e) => p.refuse(net::why(&e, "The server did not save it"), cx),
-                Ok(v) if net::waits(&v) => { p.saving = None; p.d.handed_over(sent); p.said = Some((w::Tone::Info, net::TO_OWNER.into())); cx.notify(); }
                 Ok(v) => {
                     p.d.saved(sent, &v["schedule"]);
                     p.lost = false;
@@ -339,8 +338,8 @@ impl Page {
                 Err(e) => reply.refused(net::why(&e, "Could not make a new one"), None, cx),
                 Ok(v) => {
                     // (A page that is gone, or is another's by now, takes nothing.)
-                    if !net::waits(&v) { with(&me, cx, { let v = v.clone(); move |p, window, cx| { p.d.keyed(&v["schedule"]["webhook"]); p.keyed(window, cx); cx.notify(); } }); }
-                    cx.defer(move |cx| crate::util::in_window(cx, move |window, cx| { reply.done(window, cx); if net::waits(&v) { w::toast(window, cx, net::TO_OWNER, w::Toast::Info); } }));
+                    with(&me, cx, move |p, window, cx| { p.d.keyed(&v["schedule"]["webhook"]); p.keyed(window, cx); cx.notify(); });
+                    cx.defer(move |cx| crate::util::in_window(cx, move |window, cx| reply.done(window, cx)));
                 }
             });
         });

@@ -533,6 +533,19 @@ From `~/.cache/crundi-native-logs/builds.tsv` on the PC (`tools/pc-build.sh` wri
 | 24 Dec 20:47, r9 | cfdde39f | client | 6 | 144 s | 2.4 GB | 6.3 GB | 0 |
 | 24 Dec 20:55, r9 | cfdde39f+ | `test -p crundi-workbench` (the close deferred) | 6 | 48 s | 1.6 GB | 7.6 GB | 0 |
 | 24 Dec 20:58, r9 | cfdde39f+ | client (the close deferred: 2ad67d1b) | 6 | 181 s | 2.4 GB | 6.1 GB | 0 |
+| 24 Dec 21:21, r10 | 9eddec87+ | `check --tests` core, shell, workspace, desktop and the rest of the Download's callers | 6 | 75 s | 1.5 GB | 7.7 GB | 0 |
+| 24 Dec 21:23, r10 | 9eddec87+ | `check --tests -p crundi-workspace` | 6 | 42 s | 0.7 GB | 8.5 GB | 0 |
+| 24 Dec 21:30, r10 | 9eddec87+ | `check --tests -p crundi-operations` | 6 | 61 s | 0.7 GB | 8.4 GB | 0 |
+| 24 Dec 21:33, r10 | 9eddec87+ | `test -p crundi-shell -p crundi-core -- download viewer` (refused by the compiler) | 6 | 93 s | 1.6 GB | 7.6 GB | 101 |
+| 24 Dec 21:35, r10 | 9eddec87+ | the same, again | 6 | 91 s | 1.6 GB | 7.5 GB | 0 |
+| 24 Dec 21:39, r10 | 291784e7+ | `check --tests -p crundi-planning` | 6 | 52 s | 0.9 GB | 8.8 GB | 0 |
+| 24 Dec 21:44, r10 | 291784e7+ | `test -p crundi-planning -- schedule` | 6 | 110 s | 2.7 GB | 6.4 GB | 0 |
+| 24 Dec 21:49, r10 | 2251a2d7+ | `check --tests` desktop, webview, widgets, workspace | 6 | 54 s | 0.8 GB | 8.2 GB | 0 |
+| 24 Dec 22:01, r10 | 2251a2d7+ | client (after 20 min in the lock queue) | 6 | 169 s | 2.4 GB | 6.7 GB | 0 |
+| 24 Dec 22:11, r10 | 2251a2d7+ | client, again | 6 | 72 s | 2.4 GB | 5.8 GB | 0 |
+| 24 Dec 22:18, r10 | 2251a2d7+ | `test -p crundi-desktop -- pclock` | 6 | 146 s | 2.4 GB | 6.6 GB | 0 |
+| 24 Dec 22:40, r10 | 9eddec87 | client, the joined tree as it came (a baseline for the cru and inbox parts) | 6 | 153 s | 2.4 GB | 6.1 GB | 0 |
+| 24 Dec 22:53, r10 | 39c79243 | client, back to the head | 6 | 172 s | 2.2 GB | 6.3 GB | 0 |
 **Never on the owner's desktop** (Director, round 8): every program a worker starts on the PC, the client above all, runs through `tools/pc-run.sh`, which unsets Wayland and, unless DISPLAY is an Xvfb already, starts an Xvfb of its own; the suites and picture scripts stop unless DISPLAY is an Xvfb (`test/virtual.mjs`). A client started by hand once opened its windows on the owner's screen (P2, round 7: WAYLAND_DISPLAY inherited).
 
 **The client binary is shared too** (N4, 24 Dec): `~/.cache/crundi-native-target/debug/crundi-v2` is whoever built last; a suite or a shots run right after your build can run another builder's tree (N4's first delivery-2 pictures did). Copy it aside as the build ends (`cp … /tmp/<step>/crundi-v2`) and run with `NATIVE_BIN` on the copy.

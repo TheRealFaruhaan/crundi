@@ -342,6 +342,11 @@ pub(crate) fn on_frame(key: &str, id: u64) {
     if first { changed(); }
 }
 
+static POPUPS_HELD: std::sync::OnceLock<fn(&str) -> bool> = std::sync::OnceLock::new();
+
+/// Which frames open no new window for now (the app's rule, asked at each one; once, at start).
+pub fn hold_popups(held: fn(&str) -> bool) { let _ = POPUPS_HELD.set(held); }
+
 pub(crate) fn on_event(key: &str, id: u64, ev: Ev) {
     if view(key) != Some(id) { return; }
     let set = |f: &mut dyn FnMut(&mut Fv)| with(|s| if let Some(x) = s.frames.get_mut(key) { f(x); });
@@ -374,8 +379,8 @@ pub(crate) fn on_event(key: &str, id: u64, ev: Ev) {
         }
         // A frame downloads nothing (no Save dialog over a chat): cancelled.
         Ev::Download { dl, .. } => client::send_to(id, Cmd::DownloadTo { id, dl, path: String::new() }),
-        // New windows (window.open, target=_blank): the system browser.
-        Ev::Popup { url, .. } => if url.starts_with("http://") || url.starts_with("https://") {
+        // New windows (window.open, target=_blank): the system browser, unless the app holds that frame's (`hold_popups`).
+        Ev::Popup { url, .. } => if (url.starts_with("http://") || url.starts_with("https://")) && !POPUPS_HELD.get().is_some_and(|held| held(key)) {
             with(|s| s.opened = url.clone());
             if std::env::var_os("CRUNDI_TEST_PORT").is_none() { open_system(&url); }
         },
