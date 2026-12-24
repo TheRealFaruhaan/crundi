@@ -490,6 +490,16 @@ From `~/.cache/crundi-native-logs/builds.tsv` on the PC (`tools/pc-build.sh` wri
 | 24 Dec 15:02 to 16:14, N5 | 74c7665a+ | client, six times (part A; one refused: a second `kind_shown`; the parked head in the driver; the composer's height twice; the chat's ground). One started at 6 GB available, under the 8 GB rule, by mistake | 6 | 84 to 161 s | 2.4 GB | 5.1 to 7.6 GB | 0 (1 × 101) |
 | 24 Dec 16:53, N5 | e12be2b2+ (the run branch merged in) | `test --lib` of planning, shell, widgets (`open`, `jump`). Started at 7 GB available: the wait loop timed out with other builders holding the PC at 7 GB | 6 | 132 s | 1.9 GB | 6.6 GB | 0 |
 | 24 Dec 17:11, N5 | a834009f | client (joined AK and AL: open_run at a card, the jump list's icons), after waiting for 8 GB | 6 | 142 s | 2.4 GB | 6.1 GB | 0 |
+| 24 Dec 17:27, N6 | 05a5b7d8 | client, the joined tree | 6 | 161 s | 2.4 GB | 7.7 GB | 0 |
+| 24 Dec 17:31, N6 | 05a5b7d8 | `test --lib` of core, chat, workspace, workbench, widgets (684 passed) | 6 | 95 s | 1.5 GB | 8.2 GB | 0 |
+| 24 Dec 17:37 to 18:07, N6 | 05a5b7d8+, e0ef782a+ | client three times (A; B: widgets in chats, the inline card's margins); `check` of chat, operations, desktop. B's first client started at 7.9 GB available | 6 | 140 s, 141 s, 81 s; 68 s | 2.5 GB | 7.1 GB | 0 |
+| 24 Dec 18:39, N6 | e0ef782a+ | `test -p crundi-chat --lib` (32) | 6 | 52 s | 1.5 GB | 7.3 GB | 0 |
+| 24 Dec 18:56 to 19:39, N6 | 87e03669+ | `check` of widgets, planning, operations, desktop three times (one refused: Ask's new fields); `test -p crundi-widgets --lib` (one refused: a new test's own mistake), then `-- menu:: form::`. The 19:00 check started at 7.6 GB | 6 | 28 to 66 s | 1.4 GB | 5.9 GB | 0 |
+| 24 Dec 19:49, N6 | 87e03669+ | `test --lib` of planning, operations, desktop (kanban, schedule, editor, settings, skills, workers, inbox, ctx: 204). **Started at 7.4 GB**: below the 8 GB rule; least free 4.4 GB | 6 | 161 s (10 min with the lock) | **4.1 GB** | **4.4 GB** | 0 |
+| 24 Dec 19:58 and 20:11, N6 | 809ec4c2 (C, the run branch 1d5644bc merged) | client twice with a band and workbench trace (thrown away) | 6 | 166 s, 110 s | 2.4 GB | 5.9 GB | 0 |
+| 24 Dec 20:23, N6 | 0197f68c | client, the join committed, the traces gone: no warning | 6 | 153 s | 2.4 GB | 5.6 GB | 0 |
+| 24 Dec 20:53 to 21:38, N6 | 7e329b49+ | client four times: a vendored-gpui a11y trace (thrown away: the submenu's ids), the ids, the pane's menu under "…", the cell's Move to, the picture box and the message box | 6 | 104 to 163 s | 2.5 GB | 5.8 GB | 0 |
+| 24 Dec 22:10 and 22:16, N6 | 7e329b49+ (= 4c3500d3) | `test --lib` of widgets, workbench, chat (158); `test -p crundi-operations --lib -- panels` (48) | 6 | 73 s, 135 s | 1.5 GB | 6.6 GB | 0 |
 
 | 24 Dec 12:31, r7 (PC builder 2) | 80b772f3+77c1ca5d | client, the joined tree's first build (A; 24 min in the lock queue behind an 8 GB wait) | 6 | 147 s | 2.4 GB | 6.9 GB | 0 |
 | 24 Dec 12:5x, r7 | 80b772f3+ | `check -p crundi-shell -p crundi-desktop` (Escape anywhere) | 6 | 70 s | 0.8 GB | over 7 GB | 0 |
