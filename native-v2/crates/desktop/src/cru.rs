@@ -752,6 +752,8 @@ pub fn listen() {
     if kit::get().api.is_none() { return; }
     let epoch = with(|c| { c.epoch += 1; c.phase = "waking".into(); c.last_voice = Some(Instant::now()); c.epoch });
     let given = with(|c| c.given.take());
+    // Her tone comes once the socket is ready: the speaker is opened now (it closes 2 s after the last sound).
+    let _ = speaker().send(voiceio::Out::Warm);
     let l = cru_mic::listen(cru_mic::Listen::Mic, given, move |ev| kit::main_thread(move || on_listen(epoch, ev)), |e| kit::main_thread(move || on_event(e)), move |by| kit::main_thread(move || mic_lost(epoch, by)));
     with(|c| c.listen = l);
     render();

@@ -369,6 +369,9 @@ pub enum Out {
     Resume,
     /// Stop the reply being said (and drop the rest).
     Stop,
+    /// A sound is coming (Cru woken): the output opened now, not cold at the
+    /// first tone (redesign-8-3.md 5.4 row 8); closed again if none comes.
+    Warm,
 }
 
 /// The speaker's output while it plays: this PC's (rodio's stream and its
@@ -446,6 +449,7 @@ fn speaker_on(open: impl Fn() -> Option<Opened> + Send + 'static, done: impl Fn(
                     }
                 }
                 Ok(Out::End(id)) => { if let Some(c) = cur.as_mut() { if c.0 == id { c.2 = true; } } }
+                Ok(Out::Warm) => ensure(&mut out, &mut said_none),
                 Ok(Out::Pause) => { paused = true; if let Some(o) = &out { o.reply.pause(); } }
                 Ok(Out::Resume) => { paused = false; if let Some(o) = &out { o.reply.play(); } }
                 Ok(Out::Stop) => {
@@ -497,6 +501,13 @@ mod speaker_tests {
         while speakers_open() > 0 && t.elapsed() < Duration::from_secs(6) { thread::sleep(Duration::from_millis(50)); }
         assert_eq!(speakers_open(), 0, "closed after the last sound");
         assert!(t.elapsed() >= LINGER - Duration::from_millis(300), "not before {LINGER:?}");
+        // Warmed at a trigger, it is open before the first tone, and closes if none comes.
+        sp.send(Out::Warm).unwrap();
+        thread::sleep(Duration::from_millis(100));
+        assert_eq!(speakers_open(), 1, "warm");
+        let t = Instant::now();
+        while speakers_open() > 0 && t.elapsed() < Duration::from_secs(6) { thread::sleep(Duration::from_millis(50)); }
+        assert_eq!(speakers_open(), 0, "nothing came: closed");
         // The next sound opens it again; a stop says the reply is done.
         sp.send(Out::Begin(8, 24_000)).unwrap();
         thread::sleep(Duration::from_millis(100));
