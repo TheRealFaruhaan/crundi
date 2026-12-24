@@ -161,6 +161,27 @@ fn leaving_with_a_change_asks(cx: &mut TestAppContext) {
     assert_eq!(at("/page", cx), "config", "nothing changed: no question");
 }
 
+/// "Hey Cru" being trained on this PC (Desktop's part of Voice assistant):
+/// leaving the page asks first, in the web's words; Stay stays.
+#[gpui::test]
+fn leaving_while_hey_cru_trains_asks(cx: &mut TestAppContext) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static TRAINING: AtomicBool = AtomicBool::new(false);
+    let (f, _) = server(|_, _| None);
+    let cx = opened(cx, &f);
+    cx.update(|_, cx| crate::register_settings_busy(cx, "voice-device", |_| TRAINING.load(Ordering::Relaxed)));
+    ui("settings-open", &["voice"], cx);
+    TRAINING.store(true, Ordering::Relaxed);
+    ui("settings-open", &["config"], cx);
+    let asked = cx.update(|_, cx| crundi_widgets::ask_props(cx));
+    assert_eq!((asked["title"].as_str(), asked["intro"].as_str()), (Some("Leave this page?"), Some("The recording is not finished.")));
+    yes(false, cx);
+    assert_eq!(at("/page", cx), "voice");
+    TRAINING.store(false, Ordering::Relaxed);
+    ui("settings-open", &["config"], cx);
+    assert_eq!(at("/page", cx), "config", "no training: no question");
+}
+
 /// Too long is said and not cut, and is not sent.
 #[gpui::test]
 fn a_prompt_that_is_too_long_is_said(cx: &mut TestAppContext) {
