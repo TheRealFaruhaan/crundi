@@ -47,8 +47,6 @@ import mv.obitech.crundi.api.PlayDay
 import mv.obitech.crundi.api.VoiceSettings
 import mv.obitech.crundi.api.ErrorWords
 import mv.obitech.crundi.api.errorOrUnsupported
-import mv.obitech.crundi.ui.ds.DsAlertLine
-import mv.obitech.crundi.ui.ds.DsAlertTone
 import mv.obitech.crundi.ui.ds.DsButton
 import mv.obitech.crundi.ui.ds.DsButtonVariant
 import mv.obitech.crundi.ui.ds.DsEmpty
@@ -86,6 +84,7 @@ import mv.obitech.crundi.ui.operations.question
 import mv.obitech.crundi.ui.operations.rememberActions
 import mv.obitech.crundi.ui.operations.withNow
 import mv.obitech.crundi.ui.shell.LocalAppServices
+import mv.obitech.crundi.ui.shell.LocalOpenApprovals
 import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.DsDimens
 import mv.obitech.crundi.ui.theme.DsType
@@ -115,6 +114,8 @@ data class KidPageState(
 @Immutable
 class KidEvents(
     val onStart: () -> Unit = {},
+    /** Kid mode is on: "pause", "resume", "time" (15 minutes more) or "end". */
+    val onKid: (String) -> Unit = {},
     val onPin: () -> Unit = {},
     val onChattiness: (String) -> Unit = {},
     val onVoice: (String) -> Unit = {},
@@ -178,6 +179,7 @@ fun KidPageRoute() {
         s.copy(busy = actions.busy, note = actions.note),
         KidEvents(
             onStart = { actions.run("start", "Kid mode is on") { val got = kid.start(); s = s.copy(status = Load.Ready(got)); seq++ } },
+            onKid = { action -> actions.run("kid") { kid.act(action)?.let { got -> s = s.copy(status = Load.Ready(s.status.valueOrNull?.let { was -> got.copy(instructions = got.instructions.ifEmpty { was.instructions }, parentName = got.parentName.ifEmpty { was.parentName }) } ?: got)) } } },
             onPin = { if (pane != null) pane.open(SettingsPage.Pin) else nav.to(SettingsPage.Pin.route) },
             onChattiness = { v -> save { voice.saveKid(kidChattiness = v) } },
             onVoice = { v -> save { voice.saveKid(kidVoice = v) } },
@@ -212,7 +214,11 @@ fun KidPageScreen(s: KidPageState, ev: KidEvents = KidEvents()) {
         SettingsLoaded(s.status, "kid mode", ev.onRetry, SettingsPage.Kid.icon) { k ->
             val on = k.on
             SettingsColumn {
-                if (on) DsAlertLine(DsAlertTone.Warn, "Kid mode is on" + (if (k.since > 0) " since " + SettingsWhen.at(k.since, s.now) else "") + ". On its own screen only the PIN ends it. The card at the top can pause it, add time or end it.", icon = "smile")
+                // The card over the tabs stands here instead while this page is open: said once, with its buttons.
+            if (on) Column(verticalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
+                KidOnPage(k, s.now, LocalOpenApprovals.current, ev.onKid)
+                Text((if (k.since > 0) "Since ${SettingsWhen.at(k.since, s.now)}. " else "") + "On its own screen only the PIN ends it.", style = DsType.Desc)
+            }
                 SettingsPart(note = "A locked full screen where Cru is your child’s friend: learning games, chats and stories, and only the YouTube channels you approve. It has its own conversation and never sees your work. If your child says something worrying, Cru answers kindly, sends them to a grown-up they trust, and sends you a short note. Nothing is recorded. Cru can also start it when you ask.") {
                     SettingsCard {
                         DsSettingRow("Start kid mode on the PC", desc = if (k.pinSet) null else "Set a PIN first: it is the only way out.", enabled = !on && k.pinSet) {

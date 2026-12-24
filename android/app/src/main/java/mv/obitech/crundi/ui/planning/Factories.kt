@@ -117,6 +117,7 @@ import mv.obitech.crundi.ui.ds.DsValueTile
 import mv.obitech.crundi.ui.ds.dsFigures
 import mv.obitech.crundi.ui.nav.LocalNavigator
 import mv.obitech.crundi.ui.shell.LocalAppServices
+import mv.obitech.crundi.ui.shell.projectName
 import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.DsDimens
 import mv.obitech.crundi.ui.theme.DsType
@@ -317,7 +318,7 @@ fun RunRow(
     DsListRow(
         r.factoryName.ifEmpty { "Factory" }, modifier.testTag("fac-run-row"), id = FactoryWords.short(r).ifEmpty { null },
         note = FactoryRunRows.note(r).ifEmpty { null },
-        sub = (if (project && r.project.isNotEmpty()) r.project + " · " else "") + line, subTone = tone,
+        sub = (if (project && r.project.isNotEmpty()) projectName(r.project) + " · " else "") + line, subTone = tone,
         lead = { DsStatusDot(kind, live = pulse, label = FactoryRunRows.statusWord(r)) },
         rt = rt, selected = selected, divider = phone, onClick = onClick,
     )

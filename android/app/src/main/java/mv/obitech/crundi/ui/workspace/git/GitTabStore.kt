@@ -230,7 +230,18 @@ data class GitFilePage(override val repo: String, val file: String, val blame: B
 
 /** A commit's details as read: [patch] only from an older server (today's show), whose diffs are cut from it. */
 @Immutable
-data class GitCommitView(val info: GitCommitInfo? = null, val loading: Boolean = true, val error: String? = null, val patch: String? = null)
+data class GitCommitView(
+    val info: GitCommitInfo? = null, val loading: Boolean = true, val error: String? = null, val patch: String? = null,
+    /** A merge's parent its files are compared with (0: the first), and the files of the others, once read. */
+    val parent: Int = 0, val sides: Map<Int, GitCommitSide> = emptyMap(),
+) {
+    /** What the list shows: the chosen parent's own files; null while they are read. */
+    val shown: GitCommitSide? get() = if (parent == 0) info?.let { GitCommitSide(it.files, it.more) } else sides[parent]
+}
+
+/** A merge's files against one of its parents, and how many more there are past those listed. */
+@Immutable
+data class GitCommitSide(val files: List<GitChangedFile> = emptyList(), val more: Int = 0)
 
 /**
  * The conflicted file in view (G11). [choices]: each conflict's choice by its number (a, b, ab or ba); [base]: the
@@ -818,6 +829,41 @@ class GitTabStore(
         set { it.copy(commits = it.commits + (key to v)) }
     }
 
+    /**
+     * A merge compared with its parent [at]: the files are that parent's own, not the first's. A server that does not
+     * know `against` answers with the first parent's: the compare of the two has them.
+     */
+    fun commitAgainst(repo: String, hash: String, at: Int) {
+        val key = "$repo:$hash"
+        val v = _state.value.commits[key] ?: return
+        val p = v.info?.parents?.getOrNull(at) ?: return
+        fun choose(n: Int) = set { it.copy(commits = it.commits + (key to (it.commits[key] ?: v).copy(parent = n))) }
+        choose(at)
+        if (_state.value.commits[key]?.shown != null) { followSide(repo, hash, at); return }
+        scope.launch {
+            try {
+                val got = api.commitInfo(project, repoArg(repo), hash, against = p)
+                val side = if (got.against == p) GitCommitSide(got.files, got.more)
+                    else api.compare(project, repoArg(repo), p, hash).let { c -> GitCommitSide(c.files, (c.filesCount - c.files.size).coerceAtLeast(0)) }
+                set { s -> s.commits[key]?.let { c -> s.copy(commits = s.commits + (key to c.copy(sides = c.sides + (at to side)))) } ?: s }
+                if (_state.value.commits[key]?.parent == at) followSide(repo, hash, at)
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                if (_state.value.commits[key]?.parent == at) choose(0)
+                _said.tryEmit(errorText(e))
+            }
+        }
+    }
+
+    /** The commit's open file follows the parent chosen: the same file when that side changed it too, else the first of its list. */
+    private fun followSide(repo: String, hash: String, at: Int) {
+        val s = _state.value
+        val d = s.diff?.takeIf { it.repo == repo && it.of.startsWith("commit:$hash") } ?: return
+        val v = s.commits["$repo:$hash"] ?: return
+        val files = v.shown?.files.orEmpty()
+        val f = files.firstOrNull { it.file == d.file } ?: files.firstOrNull() ?: run { closeDiff(); return }
+        openDiff(repo, f.file, "commit:$hash" + if (at > 0) ":" + v.info!!.parents[at] else "", f.from)
+    }
+
     fun chooseLines(sel: DiffSelection) = set { s -> s.diff?.let { s.copy(diff = it.copy(selection = sel)) } ?: s }
 
     /** Whole file or changed parts (O3), remembered on this device. */
@@ -1142,17 +1188,27 @@ class GitTabStore(
 
     // ─── Step B: the acts that join or rewrite history, branches, tags (3.3) ───
 
+    /** The branch checked out in [repo] ("dev"), or null for a commit without one. */
+    fun headBranch(repo: String): String? = _state.value.repos.firstOrNull { it.repo == repo }?.head?.let { h -> h.branch?.takeUnless { h.detached } }
+
+    /** The Merge form for [ref]: the branch it goes into is always said, so another one checked out meanwhile does not take it. */
+    fun mergeForm(repo: String, ref: String, into: String? = null) =
+        openForm(repo, "merge", listOfNotNull("ref" to ref, (into ?: headBranch(repo))?.let { "into" to it }).toMap())
+
     /** Merge [ref] into the head: always a merge commit with [noFf]; [squash] commits nothing by itself. */
     fun merge(repo: String, ref: String, message: String? = null, noFf: Boolean = false, squash: Boolean = false) =
-        act(repo, "merge", mapOf("ref" to ref, "message" to message?.trim()?.ifEmpty { null }, "noFf" to noFf.takeIf { it }, "squash" to squash.takeIf { it }), onDone = { loadRefs(repo) })
+        act(repo, "merge", mapOf("ref" to ref, "into" to headBranch(repo), "message" to message?.trim()?.ifEmpty { null }, "noFf" to noFf.takeIf { it }, "squash" to squash.takeIf { it }), onDone = { loadRefs(repo) })
 
     /** Rebase the head (or [branch]) onto [onto]: the server asks first. */
     fun rebase(repo: String, onto: String, branch: String? = null) = act(repo, "rebase", mapOf("onto" to onto, "branch" to branch), onDone = { loadRefs(repo) })
 
-    /** Cherry-pick [hashes] onto the head, oldest first as the graph has them; [parent] for a merge commit. */
+    /**
+     * Cherry-pick [hashes] onto the head, oldest first as the graph has them; [parent] for a merge commit. `on` says
+     * which branch was asked for: another one checked out meanwhile, the server asks again. Revert the same.
+     */
     fun cherryPick(repo: String, hashes: List<String>, parent: Int? = null) {
         val order = oldestFirst(repo, hashes)
-        act(repo, "cherry-pick", mapOf("hashes" to order, "parent" to parent), onDone = { set { it.copy(picked = emptyList()) } })
+        act(repo, "cherry-pick", mapOf("hashes" to order, "parent" to parent, "on" to headBranch(repo).orEmpty()), onDone = { set { it.copy(picked = emptyList()) } })
     }
 
     /** [hashes] oldest first: the graph lists the newest first, so its order reversed; ones it has not read go first. */
@@ -1166,21 +1222,35 @@ class GitTabStore(
     fun pick(hash: String) = set { s -> s.copy(picked = if (hash in s.picked) s.picked - hash else s.picked + hash) }
     fun clearPicks() = set { it.copy(picked = emptyList()) }
 
-    fun revert(repo: String, hash: String, parent: Int? = null) = act(repo, "revert", mapOf("hash" to hash, "parent" to parent))
+    fun revert(repo: String, hash: String, parent: Int? = null) = act(repo, "revert", mapOf("hash" to hash, "parent" to parent, "on" to headBranch(repo).orEmpty()))
 
     fun tagCreate(repo: String, name: String, at: String, message: String? = null, push: Boolean = false) =
         act(repo, "tag-create", mapOf("name" to name.trim(), "at" to at, "message" to message?.trim()?.ifEmpty { null }, "push" to push.takeIf { it }), onDone = { loadRefs(repo) })
 
+    /** The remote a tag goes to and is deleted from: origin, else the first one. */
+    private fun mainRemote(repo: String) = _state.value.refs[repo]?.remotes.orEmpty().let { rs -> rs.firstOrNull { it.name == "origin" } ?: rs.firstOrNull() }?.name ?: "origin"
+
     /** Delete a tag: the question carries "On origin too". */
-    fun tagDelete(repo: String, name: String) = act(repo, "tag-delete", mapOf("name" to name), option = GitAskOption(ON_ORIGIN_TOO, "remote"), onDone = { loadRefs(repo) })
+    fun tagDelete(repo: String, name: String) = act(repo, "tag-delete", mapOf("name" to name), option = GitAskOption(remoteToo(mainRemote(repo)), "remote"), onDone = { loadRefs(repo) })
 
     fun tagPush(repo: String, name: String) = act(repo, "tag-push", mapOf("name" to name))
 
     fun branchRename(repo: String, name: String, to: String) = act(repo, "branch-rename", mapOf("name" to name, "to" to to.trim()), onDone = { loadRefs(repo) })
 
-    /** Delete a branch; one with an upstream asks with "On origin too" (then: "Delete both"). */
+    /**
+     * Delete a branch; one with an upstream asks with "On origin too", or, where the branch it follows has another name
+     * there, "dev on origin too": that one goes with it (then: "Delete both").
+     */
     fun branchDelete(repo: String, name: String, hasRemote: Boolean = false) =
-        act(repo, "branch-delete", mapOf("name" to name), option = if (hasRemote) GitAskOption(ON_ORIGIN_TOO, "remote") else null, onDone = { loadRefs(repo) })
+        act(repo, "branch-delete", mapOf("name" to name), option = if (hasRemote) GitAskOption(branchToo(repo, name), "remote") else null, onDone = { loadRefs(repo) })
+
+    private fun branchToo(repo: String, name: String): String {
+        val refs = _state.value.refs[repo]
+        val up = refs?.branches?.firstOrNull { it.name == name }?.upstream ?: return remoteToo(mainRemote(repo))
+        // A remote's own name may have a slash in it.
+        val remote = refs.remotes.map { it.name }.filter { up.startsWith("$it/") }.maxByOrNull { it.length } ?: up.substringBefore('/')
+        return remoteToo(remote, up.removePrefix("$remote/").takeIf { it != name })
+    }
 
     fun remoteBranchDelete(repo: String, name: String) = act(repo, "remote-branch-delete", mapOf("name" to name), onDone = { loadRefs(repo) })
 
@@ -1584,7 +1654,8 @@ class GitTabStore(
         /** The most rows one graph page holds (the server's cap). */
         const val GRAPH_PAGE_MAX = 300
         /** The box of the Delete questions (the mockup's words). */
-        const val ON_ORIGIN_TOO = "On origin too"
+        /** The box of a delete's question: "On origin too", or "dev on origin too" for a branch called otherwise there. */
+        fun remoteToo(remote: String, other: String? = null) = if (other != null) "$other on $remote too" else "On $remote too"
         /** A checkout's question when changes are in the way, in the web's words, with the server's list. */
         fun inTheWay(args: Map<String, Any?>, e: GitError) = GitPreview(
             act = "checkout", title = "Check out ${args["ref"] ?: (args["hash"] as? String)?.take(7) ?: ""}?",

@@ -33,6 +33,7 @@ import mv.obitech.crundi.ui.ds.DsOptionTiles
 import mv.obitech.crundi.ui.ds.DsSelect
 import mv.obitech.crundi.ui.ds.dsFieldHeight
 import mv.obitech.crundi.ui.ds.dsPhone
+import mv.obitech.crundi.ui.shell.projectName
 import mv.obitech.crundi.ui.theme.DsDimens
 import mv.obitech.crundi.ui.ds.DsPlanningDimens
 import mv.obitech.crundi.ui.theme.DsType
@@ -145,7 +146,7 @@ fun AddForwardForm(form: ForwardForm, onCancel: () -> Unit, onCreate: suspend (N
         }
         if (form.projects.isNotEmpty()) FormField("Project", desc = "Its outside collaborators can open it.") {
             DsSelect(
-                project, listOf(DsOption("", "None")) + form.projects.map { DsOption(it, form.projectNames[it] ?: it) }, { project = it },
+                project, listOf(DsOption("", "None")) + form.projects.map { DsOption(it, form.projectNames[it] ?: projectName(it)) }, { project = it },
                 Modifier.fillMaxWidth(), label = "Project", height = dsFieldHeight(),
             )
         }

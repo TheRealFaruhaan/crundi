@@ -163,8 +163,8 @@ private fun GitConflictParts(c: GitConflictView, data: GitConflict, rows: List<C
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S1),
             ) {
                 Text("Whole file", style = DsType.Meta, modifier = Modifier.padding(end = DsDimens.S1))
-                DsButton("Use ${data.sides.a.label}’s", { ui.resolve("a") }, small = true, variant = DsButtonVariant.Ghost, enabled = !c.busy)
-                DsButton("Use ${data.sides.b.label}’s", { ui.resolve("b") }, small = true, variant = DsButtonVariant.Ghost, enabled = !c.busy)
+                DsButton("Use ${data.sides.a.label}", { ui.resolve("a") }, small = true, variant = DsButtonVariant.Ghost, enabled = !c.busy)
+                DsButton("Use ${data.sides.b.label}", { ui.resolve("b") }, small = true, variant = DsButtonVariant.Ghost, enabled = !c.busy)
             }
         }
     }
@@ -310,8 +310,8 @@ private fun GitConflictWhole(data: GitConflict, ui: GitUi, w: GitWhere, binary: 
             style = DsType.Control.copy(fontWeight = FontWeight.Medium),
         )
         if (!binary) Text("Keep one side whole, or edit it by hand in Files.", style = DsType.Desc)
-        GitChoiceCard("Use ${data.sides.a.label}’s", data.sides.a.sub ?: if (data.sides.a.yours) "What you have" else "Coming in", !busy) { ui.resolve("a") }
-        GitChoiceCard("Use ${data.sides.b.label}’s", data.sides.b.sub ?: if (data.sides.b.yours) "What you have" else "Coming in", !busy) { ui.resolve("b") }
+        GitChoiceCard("Use ${data.sides.a.label}", data.sides.a.sub ?: if (data.sides.a.yours) "What you have" else "Coming in", !busy) { ui.resolve("a") }
+        GitChoiceCard("Use ${data.sides.b.label}", data.sides.b.sub ?: if (data.sides.b.yours) "What you have" else "Coming in", !busy) { ui.resolve("b") }
     }
 }
 

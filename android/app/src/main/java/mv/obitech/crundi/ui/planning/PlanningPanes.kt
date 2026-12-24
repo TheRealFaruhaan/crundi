@@ -57,6 +57,7 @@ fun PlanningPane(v: PaneView) = PaneScaled {
                     onPages = { wb?.setCellData(v.key, "pageId" to null, "title" to null) },
                     onTitle = { t -> if (data["title"] != t) wb?.setCellData(v.key, "title" to t.ifBlank { "Untitled" }) },
                 ),
+                onMoved = { to -> wb?.setCellData(v.key, "pageId" to to) },
             ) else NotesRoute(
                 pane = NotePickerHooks(
                     busy = { id -> wb?.cells.orEmpty().any { it.kind == PaneKind.Notes && it.key != v.key && it.data["pageId"] == id } },

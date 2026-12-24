@@ -39,6 +39,7 @@ import mv.obitech.crundi.ui.ds.DsWhenKind
 import mv.obitech.crundi.ui.ds.dsFieldHeight
 import mv.obitech.crundi.ui.ds.dsPhone
 import mv.obitech.crundi.ui.theme.DsColors
+import mv.obitech.crundi.ui.shell.projectName
 import mv.obitech.crundi.ui.theme.DsDimens
 import mv.obitech.crundi.ui.theme.DsType
 
@@ -92,8 +93,8 @@ fun HpKeyFormPage(
                 DsSmallField(d.name, { set("name", d.copy(name = it.take(60))) }, Modifier.fillMaxWidth(), placeholder = if (soft) "insta-scraper" else "As the chat or project is called", height = dsFieldHeight())
             }
             if (!soft) {
-                if (d.whoFixed) DsSettingRow("Project", value = d.project.ifEmpty { "None" })
-                else SettingsPickRow("Project", d.project, (projects + listOfNotNull(d.project.ifEmpty { null })).distinct().map { it to it }, { set("project", d.copy(project = it)) }, error = wrong["project"])
+                if (d.whoFixed) DsSettingRow("Project", value = if (d.project.isEmpty()) "None" else projectName(d.project))
+                else SettingsPickRow("Project", d.project, (projects + listOfNotNull(d.project.ifEmpty { null })).distinct().map { it to projectName(it) }, { set("project", d.copy(project = it)) }, error = wrong["project"])
             }
             if (d.kind == "chat") {
                 if (d.whoFixed) DsSettingRow("Chat", value = d.chatId)

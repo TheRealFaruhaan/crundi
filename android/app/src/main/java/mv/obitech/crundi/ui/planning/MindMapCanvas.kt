@@ -286,9 +286,9 @@ fun MindNode.finished(): Boolean {
     return if (li.kind == "todo") li.done else li.status == "done"
 }
 
-/** Does the search find it: its words, its notes, its card's or subtask's words. */
-fun MindNode.matches(q: String): Boolean = q.isNotEmpty() && (text.contains(q, true) || notes.any { it.contains(q, true) } ||
-    linkedTaskInfo?.let { listOf(it.title, it.text, it.taskTitle, it.project).any { s -> s.contains(q, true) } } == true)
+/** Does the search find it: its words, its notes, its card's or subtask's words, that card's project ([name]: its name by its alias). */
+fun MindNode.matches(q: String, name: (String) -> String = { it }): Boolean = q.isNotEmpty() && (text.contains(q, true) || notes.any { it.contains(q, true) } ||
+    linkedTaskInfo?.let { listOf(it.title, it.text, it.taskTitle, it.project, name(it.project)).any { s -> s.contains(q, true) } } == true)
 
 /** Where a dragged idea would land: under [parent] (null = top level), at [index] among its ideas without it (null = last). */
 internal data class MindDrop(val parent: String?, val index: Int?)
@@ -319,8 +319,10 @@ internal fun mindTags(n: MindNode, projectName: (String) -> String): List<MindTa
     val li = n.linkedTaskInfo
     if (n.linkedTask != null) out += when {
         li == null || li.missing -> MindTag("unlink", "removed", DsColors.Bad, DsColors.Bad, "Linked item no longer exists")
+        // In the trash: never drawn as a live card's.
+        li.deleted -> MindTag("unlink", "removed", DsColors.Bad, DsColors.Bad, mindLinkWords(li, projectName))
         li.kind == "todo" -> MindTag(if (li.done) "check-square" else "square", li.text.ifEmpty { li.taskTitle.ifEmpty { "subtask" } }.cut(20), DsColors.Ok, DsColors.T2, "Subtask: ${li.text} · in ${li.taskTitle}")
-        else -> MindTag("kanban", li.title.ifEmpty { li.project.ifEmpty { "task" } }.cut(20), DsColors.Ok, DsColors.T2, "Kanban: ${li.project} · ${li.title} [${kanbanTitle(li.status)}]")
+        else -> MindTag("kanban", li.title.ifEmpty { li.project.ifEmpty { null }?.let(projectName) ?: "task" }.cut(20), DsColors.Ok, DsColors.T2, mindLinkWords(li, projectName))
     } else if (n.project != null) projectName(n.project).let { p -> out += MindTag("folder", p.cut(18), DsColors.T2, DsColors.T2, "Scoped to project “$p” (no task linked)") }
     else if (n.effectiveProject != null) projectName(n.effectiveProject).let { p -> out += MindTag("indent", p.cut(16), DsColors.T3, DsColors.T3, "In project “$p” (from the idea above)") }
     if (n.notes.isNotEmpty()) out += MindTag("file-text", n.notes.size.toString(), DsColors.T2, DsColors.T2, "${n.notes.size} note${if (n.notes.size == 1) "" else "s"}")
@@ -702,7 +704,7 @@ internal fun MindCanvas(
                                     }),
                             ) {
                                 IdeaNode(
-                                    n, root = isRoot(n), hit = searching && n.matches(q), dim = searching && !n.matches(q), selected = n.id == selected,
+                                    n, root = isRoot(n), hit = searching && n.matches(q, projectName), dim = searching && !n.matches(q, projectName), selected = n.id == selected,
                                     open = n.id == opened, deleting = n.id == deleting || n.id == armed,
                                     armedWords = if (n.id == armed) armedWords(descendants(m, n.id).size) else null,
                                     dropTarget = dragId != null && target == n.id, pending = n.id in pending, lifted = dragId == n.id,

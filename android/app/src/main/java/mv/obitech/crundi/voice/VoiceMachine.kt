@@ -122,6 +122,8 @@ sealed interface VoiceEvent {
     /** [live]: the server drops Cru's own words (barge-in with the stream on). */
     data class Ready(val now: Long, val live: Boolean = false) : VoiceEvent
     data class Interim(val text: String, val now: Long) : VoiceEvent
+    /** [text]: a turn that never reached the server, sent again as it was (CruTurns.again). */
+    data class Resend(val text: String, val now: Long) : VoiceEvent
     /** The owner began speaking (Deepgram's speech started), before any words. */
     data class SpeechStarted(val now: Long) : VoiceEvent
     /** [held]: the server ended it while the stream was paused (said just before Cru began speaking). */
@@ -320,6 +322,12 @@ class VoiceMachine(
                 n to (dropped + fx)
             }
             is VoiceEvent.Typed -> if (s.phase == Phase.Ended) s to emptyList() else typed(if (e.tap) s else s.copy(lastTyped = true), e)
+            is VoiceEvent.Resend -> if (s.phase == Phase.Thinking || s.phase == Phase.Ended || (s.phase == Phase.Speaking && s.midTurn)) s to emptyList() else {
+                val (c, stop) = if (s.phase == Phase.Speaking) cutIn(s, e.now) else s to emptyList()
+                // His words again, as asked; the request is the one already made (CruTurns.again), so nothing is asked anew.
+                val (n, fx) = ask(c.copy(pending = "", notice = ""), e.text, e.now)
+                n.copy(pending = c.pending) to (stop + fx.filterNot { it is VoiceEffect.Ask })
+            }
             is VoiceEvent.VoiceOff -> {
                 val n = s.copy(voiceOff = e.on)
                 if (e.on && !s.kid && s.phase == Phase.Speaking) cutIn(n, e.now).let { (c, fx) -> askHeld(c, e.now, fx) } else n to emptyList()

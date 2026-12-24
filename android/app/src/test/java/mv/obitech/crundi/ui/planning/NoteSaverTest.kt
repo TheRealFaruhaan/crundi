@@ -110,4 +110,24 @@ class NoteSaverTest {
         assertFalse(ed.dirty)
         assertEquals(SaveStatus.Saved, ed.status)
     }
+
+    /** The page deleted for good elsewhere: no save lands there any more, so the words become a page of their own, once. */
+    @Test fun wordsOfAPageDeletedForGoodAreSavedAsAPageOfTheirOwn() = runTest {
+        val made = mutableListOf<String>()
+        val saver = NoteSaver(
+            { _, _, v -> if (made.isEmpty()) throw ApiException(404, "Page not found") else NoteSave(v + 1) }, { _, _ -> error("no copy") },
+            { t, b -> made += t; NotePage("p2", t, b, version = 1) },
+        )
+        val ed = NoteEditor(page(3))
+        ed.touched()
+        assertEquals("This page was deleted elsewhere. What you wrote is a page again: “Plan”.", saver.save(ed))
+        assertEquals("p2", saver.moved)
+        assertEquals("p2", ed.id); assertEquals(1, ed.version)
+        assertFalse("nothing is left unsaved", ed.dirty)
+        // What is typed next goes to the new page.
+        ed.touched()
+        assertNull(saver.save(ed))
+        assertEquals(listOf("Plan"), made)
+        assertEquals(2, ed.version)
+    }
 }

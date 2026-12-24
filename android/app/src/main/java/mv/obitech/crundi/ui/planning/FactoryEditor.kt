@@ -1,5 +1,7 @@
 package mv.obitech.crundi.ui.planning
 
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.activity.compose.BackHandler
@@ -80,6 +82,8 @@ import mv.obitech.crundi.api.model.ViewRow
 import mv.obitech.crundi.api.errorText
 import mv.obitech.crundi.ui.ds.DsAlertLine
 import mv.obitech.crundi.ui.ds.DsAlertTone
+import mv.obitech.crundi.ui.ds.DsAsk
+import mv.obitech.crundi.ui.ds.DsAskSpec
 import mv.obitech.crundi.ui.ds.DsBottomSheet
 import mv.obitech.crundi.ui.ds.DsBreadcrumb
 import mv.obitech.crundi.ui.ds.DsButton
@@ -256,8 +260,24 @@ class FactoryEditorState(
         if (save != SaveState.Conflict) save = SaveState.Dirty
     }
 
-    fun undo() { history.undo(factory)?.let { factory = it; rev++; save = SaveState.Dirty } }
-    fun redo() { history.redo(factory)?.let { factory = it; rev++; save = SaveState.Dirty } }
+    // After a conflict "Changed elsewhere" and Reload stay, whatever is done here: nothing can be saved over the other version.
+    fun undo() { history.undo(factory)?.let { factory = it; rev++; if (save != SaveState.Conflict) save = SaveState.Dirty } }
+    fun redo() { history.redo(factory)?.let { factory = it; rev++; if (save != SaveState.Conflict) save = SaveState.Dirty } }
+
+    /** What is not saved is let go of (Leave without saving, a deleted factory). */
+    fun drop() { savedRev = rev }
+
+    /** The question before leaving with something unsaved (the web's and the PC client's words). */
+    fun leaveQuestion(): DsAskSpec {
+        val it = factory.name.let { n -> if (n.isEmpty()) "this factory" else "“$n”" }
+        val why = saveError?.trim().orEmpty().ifEmpty { "The server could not be reached" }
+        return DsAskSpec(
+            "Leave without saving?",
+            if (save == SaveState.Conflict) it.replaceFirstChar { c -> c.uppercaseChar() } + " was changed elsewhere, so your last changes are not saved. Stay to look at them; Reload then shows the other version."
+            else "Your last changes to $it are not saved. $why" + if (why.last() in ".!?") "" else ".",
+            confirm = "Leave without saving", danger = true, cancel = "Stay",
+        )
+    }
 
     /** The server's copy, as Reload after a conflict: history goes. */
     fun reloaded(d: FactoryDetail) {
@@ -299,6 +319,8 @@ class FactoryEditorState(
         val c = connect
         if (c == null) { select(EditSel.Node(id)); return }
         if (id == c.first) { connect = null; return }
+        // Led again to where it already leads: no edit, so its round limit and its note's rule and words stay.
+        if (FactoryEdit.connected(factory, c.first, c.second, id)) { connect = null; return }
         val r = FactoryEdit.connect(factory, c.first, c.second, id, onward)
         if (r == null) { toast = "It cannot lead there"; return }
         mutate { r.first }
@@ -425,6 +447,8 @@ fun FactoryEditRoute(id: String, focus: String = "") {
     var runs by remember { mutableStateOf<List<FactoryRun>>(emptyList()) }
     val lock = remember { Mutex() }
     var leaving by remember { mutableStateOf(false) }
+    /** Where to go once "Leave without saving?" is answered; null: not asked. */
+    var asking by remember { mutableStateOf<(() -> Unit)?>(null) }
     var deleting by remember { mutableStateOf(false) }
     LaunchedEffect(id) {
         load = try {
@@ -467,13 +491,27 @@ fun FactoryEditRoute(id: String, focus: String = "") {
     }
     if (st != null) LaunchedEffect(st.toast) { if (st.toast != null) { delay(4000); st.toast = null } }
 
-    fun back() {
-        val s = st ?: run { nav.back(); return }
-        if (leaving || !s.dirty) { nav.back(); return }
+    /** Everything typed until now is with the server, what was typed while it went too. */
+    suspend fun settle(st: FactoryEditorState): Boolean { while (st.dirty) if (!saveNow(st)) return false; return true }
+
+    // Away by another way (a tab of the app, the screen turned): what is not saved yet goes now, as on the web.
+    if (st != null) DisposableEffect(st) {
+        onDispose { if (st.dirty && st.save != SaveState.Conflict) PlanningScope.launch(kotlinx.coroutines.Dispatchers.Main.immediate) { saveNow(st) } }
+    }
+
+    /** Out of the editor to [to], once everything is saved; when it cannot be, asked first, with why. */
+    fun leave(to: () -> Unit) {
+        val s = st
+        if (s == null || !s.dirty) { to(); return }
+        if (leaving) return
+        leaving = true
         scope.launch {
-            if (saveNow(s)) nav.back() else { leaving = true; s.toast = "Not saved. Go back again to leave without saving." }
+            val ok = settle(s)
+            leaving = false
+            if (ok) to() else asking = to
         }
     }
+    fun back() = leave { nav.back() }
     BackHandler {
         when {
             st?.connect != null -> st.connect = null
@@ -484,9 +522,15 @@ fun FactoryEditRoute(id: String, focus: String = "") {
     }
     val actions = EditorActions(
         runs = runs,
-        onStart = { scope.launch { st?.let { saveNow(it) }; nav.to(FactoryRoutes.start(id)) } },
-        onOpenRun = { nav.to(FactoryRoutes.run(it)) },
-        onDuplicate = { scope.launch { runCatching { api.factories.duplicate(id) }.onSuccess { nav.to(FactoryRoutes.edit(it.factory.id)) }.onFailure { e -> st?.toast = (e as? ApiException)?.let(::errorText) ?: "It could not be copied" } } },
+        // A run starts from what the server has: not before it has this.
+        onStart = {
+            scope.launch {
+                if (st == null || settle(st)) nav.to(FactoryRoutes.start(id))
+                else st.toast = if (st.save == SaveState.Conflict) "Not started: this factory was changed elsewhere. Reload shows the other version." else "Not started: your last changes are not saved."
+            }
+        },
+        onOpenRun = { r -> leave { nav.to(FactoryRoutes.run(r)) } },
+        onDuplicate = { leave { scope.launch { runCatching { api.factories.duplicate(id) }.onSuccess { nav.to(FactoryRoutes.edit(it.factory.id)) }.onFailure { e -> st?.toast = (e as? ApiException)?.let(::errorText) ?: "It could not be copied" } } } },
         onExport = { scope.launch { runCatching { api.factories.export(id) }.onSuccess { FactoryFiles.share(ctx, FactoryFiles.fileName(st?.factory?.name.orEmpty()), FactoryFiles.text(it)) }.onFailure { e -> st?.toast = (e as? ApiException)?.let(::errorText) ?: "It could not be exported" } } },
         onDelete = { deleting = true },
         onSaveNow = { st?.let { s -> s.save = if (s.save == SaveState.Error) SaveState.Dirty else s.save; scope.launch { saveNow(s) } } },
@@ -494,14 +538,17 @@ fun FactoryEditRoute(id: String, focus: String = "") {
     )
     FactoryEditorScreen(
         load, onBack = { back() },
-        onReload = { s -> scope.launch { runCatching { api.factories.get(id) }.onSuccess { s.reloaded(it) } } },
+        onReload = { s ->
+            scope.launch { try { s.reloaded(api.factories.get(id)) } catch (e: ApiException) { s.toast = "Could not reload it: " + errorText(e).ifEmpty { "the server gave no reason" } } }
+        },
         onRetry = { s -> s.save = SaveState.Dirty; scope.launch { saveNow(s) } },
         actions = actions,
     )
+    asking?.let { to -> st?.let { s -> DsAsk(s.leaveQuestion(), onOk = { asking = null; s.drop(); to() }, onCancel = { asking = null }) } }
     if (deleting) DsDialog({ deleting = false }, "Delete “${st?.factory?.name.orEmpty().ifEmpty { "Untitled factory" }}”?", description = "Runs that already started keep their own copy") {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(DsDimens.S2, Alignment.End)) {
             DsButton("Cancel", { deleting = false }, variant = DsButtonVariant.Ghost)
-            DsButton("Delete", { deleting = false; scope.launch { runCatching { api.factories.delete(id) }.onSuccess { nav.back() }.onFailure { e -> st?.toast = (e as? ApiException)?.let(::errorText) ?: "It could not be deleted" } } }, variant = DsButtonVariant.Danger)
+            DsButton("Delete", { deleting = false; scope.launch { runCatching { api.factories.delete(id) }.onSuccess { st?.drop(); nav.back() }.onFailure { e -> st?.toast = (e as? ApiException)?.let(::errorText) ?: "It could not be deleted" } } }, variant = DsButtonVariant.Danger)
         }
     }
 }
@@ -534,7 +581,10 @@ fun FactoryEditorScreen(
             phone -> {
                 st.dsPhoneHint = true
                 if (st.phoneEdit) PhoneEditor(st, onBack = { st.phoneEdit = false; st.selection = null; st.tab = null; st.connect = null }, onReload, onRetry, actions)
-                else ReadView(st, onBack, actions)
+                else {
+                    ReadView(st, onBack, onReload, onRetry, actions)
+                    EditorToast(st, Modifier.align(Alignment.BottomCenter))
+                }
             }
             else -> {
                 st.dsPhoneHint = false
@@ -614,7 +664,8 @@ private fun HLine(modifier: Modifier = Modifier) = Box(modifier.fillMaxWidth().h
  * pill, Undo and Redo, "…" (Tidy, Fit, Dry run, settings, Export, Duplicate, Delete), Save, Start a factory.
  */
 @Composable
-private fun EditorBar(st: FactoryEditorState, onBack: () -> Unit, actions: EditorActions, folds: FrameFolds) {
+private fun EditorBar(st: FactoryEditorState, onBack: () -> Unit, actions: EditorActions, folds: FrameFolds) = BoxWithConstraints {
+    val w = maxWidth
     var more by remember { mutableStateOf(false) }
     val v = st.validation
     val hasFrames = FactoryEdit.departments(st.factory).isNotEmpty()
@@ -628,13 +679,14 @@ private fun EditorBar(st: FactoryEditorState, onBack: () -> Unit, actions: Edito
                 counts = listOf(null, actions.runs.size.toString()),
             )
         },
-        meta = { Text(saveWords(st), style = DsType.Meta.copy(color = DsColors.T3), maxLines = 1, softWrap = false) },
+        // Short of room "Saved" goes; a save that failed or met another's never does.
+        meta = { if (w >= DsPlanningDimens.BarFoldMost || st.save == SaveState.Error || st.save == SaveState.Conflict) Text(saveWords(st), style = DsType.Meta.copy(color = DsColors.T3), maxLines = 1, softWrap = false) },
         actions = {
             if (hasFrames) {
-                DsButton("Open all", { folds.openAll() }, variant = DsButtonVariant.Ghost, small = true, icon = "max")
-                DsButton("Close all", { folds.closeAll(FactoryEdit.departments(st.factory).keys) }, variant = DsButtonVariant.Ghost, small = true, icon = "min")
+                DsButton("Open all", { folds.openAll() }, variant = DsButtonVariant.Ghost, small = true, icon = "max", iconOnly = w < DsPlanningDimens.BarFold)
+                DsButton("Close all", { folds.closeAll(FactoryEdit.departments(st.factory).keys) }, variant = DsButtonVariant.Ghost, small = true, icon = "min", iconOnly = w < DsPlanningDimens.BarFold)
             }
-            DsIssuesPill(v.errors.size, v.warnings.size, { st.side = SideView.Issues; st.tab = EditorTab.Issues })
+            DsIssuesPill(v.errors.size, v.warnings.size, { st.side = SideView.Issues; st.tab = EditorTab.Issues }, words = w >= DsPlanningDimens.BarFoldMore)
             DsIconButton("undo", "Undo", { st.undo() }, enabled = st.rev >= 0 && st.history.canUndo)
             DsIconButton("redo", "Redo", { st.redo() }, enabled = st.rev >= 0 && st.history.canRedo)
             Box {
@@ -652,7 +704,7 @@ private fun EditorBar(st: FactoryEditorState, onBack: () -> Unit, actions: Edito
             }
             DsButton("Save", actions.onSaveNow, small = true, enabled = st.dirty || st.save == SaveState.Error)
             DsButton(
-                "Start a factory", actions.onStart, variant = DsButtonVariant.Primary, small = true, icon = "play", enabled = v.ok,
+                "Start a factory", actions.onStart, variant = DsButtonVariant.Primary, small = true, icon = "play", enabled = v.ok, iconOnly = w < DsPlanningDimens.BarFoldMost,
                 hint = if (v.ok) null else "Fix the ${v.errors.size} error${if (v.errors.size == 1) "" else "s"} first",
             )
         },
@@ -694,7 +746,7 @@ private fun EditorCanvas(st: FactoryEditorState, folds: FrameFolds, modifier: Mo
                 onViewCentre = { st.centre = it },
                 focusNode = st.focusNode, focusKey = st.focusKey,
                 // Each step's first error beside it on the canvas, and the connections with one in --bad.
-                issues = st.validation.errors.mapNotNull { e -> e.nodeId?.ifEmpty { null }?.let { it to e.message } }.distinctBy { it.first }.toMap(),
+                issues = nodeErrors(st.validation),
                 edgeIssues = st.validation.errors.mapNotNull { it.edgeId?.ifEmpty { null } }.toSet(),
                 fitKey = st.fitKey,
                 validation = st.validation,
@@ -705,12 +757,18 @@ private fun EditorCanvas(st: FactoryEditorState, folds: FrameFolds, modifier: Mo
             minimap = overview,
         )
         if (c != null) ConnectBar(st, c, Modifier.align(Alignment.TopCenter))
-        st.toast?.let { t ->
-            Text(
-                t, style = DsType.Desc.copy(color = DsColors.T1),
-                modifier = Modifier.align(Alignment.BottomCenter).padding(DsDimens.S3).background(DsColors.Bg2, DsDimens.ShapeCard).border(DsDimens.Hairline, DsColors.Line2, DsDimens.ShapeCard).padding(horizontal = DsDimens.S3, vertical = DsDimens.S2),
-            )
-        }
+        EditorToast(st, Modifier.align(Alignment.BottomCenter))
+    }
+}
+
+/** What an act here came to, over the foot of the canvas or of the phone's read view. */
+@Composable
+private fun EditorToast(st: FactoryEditorState, modifier: Modifier) {
+    st.toast?.let { t ->
+        Text(
+            t, style = DsType.Desc.copy(color = DsColors.T1),
+            modifier = modifier.padding(DsDimens.S3).background(DsColors.Bg2, DsDimens.ShapeCard).border(DsDimens.Hairline, DsColors.Line2, DsDimens.ShapeCard).padding(horizontal = DsDimens.S3, vertical = DsDimens.S2),
+        )
     }
 }
 
@@ -1187,7 +1245,7 @@ private fun FinishField(st: FactoryEditorState, node: FactoryNode) {
                     val t = f.nodes.firstOrNull { it.id == id } ?: continue
                     ChoiceRow(FactoryEdit.nodeName(f, t), {
                         open = false
-                        FactoryEdit.connect(st.factory, node.id, "finish", id, onward = true)?.let { r -> st.mutate { r.first } }
+                        if (!FactoryEdit.connected(st.factory, node.id, "finish", id)) FactoryEdit.connect(st.factory, node.id, "finish", id, onward = true)?.let { r -> st.mutate { r.first } }
                     }, icon = lookOf(t).icon, ticked = fin?.target == id)
                 }
                 ChoiceRow("Add a step after the Finish", { open = false; st.addAfterFinish(node.id) }, icon = "plus", ticked = false)
@@ -1381,7 +1439,7 @@ private fun WaitFields(st: FactoryEditorState, node: FactoryNode) {
         }
     }
     when (w.kind) {
-        "time" -> Field("Minutes") { NumField("wm:" + node.id, w.minutes.toInt(), 1, 10080) { v -> set("wm:" + node.id) { it.copy(minutes = (if (v == 0) 1 else v).toDouble()) } } }
+        "time" -> Field("Minutes") { NumField("wm:" + node.id, w.minutes.toInt(), 1, 10080, none = 1) { v -> set("wm:" + node.id) { it.copy(minutes = v.toDouble()) } } }
         "until" -> Field("Until (this server's time)", "The next time the clock says this; tomorrow if it has passed today") {
             Line("wa:" + node.id, w.at, { v -> set("wa:" + node.id) { it.copy(at = v) } }, placeholder = "07:30", mono = true, modifier = Modifier.width(ShortFieldW))
         }
@@ -1389,14 +1447,14 @@ private fun WaitFields(st: FactoryEditorState, node: FactoryNode) {
             Field("Command", "Run in the run's worktree; the wait is over when it exits 0. E.g. gh run watch --exit-status, curl -fs localhost:4310/health, npm test.") {
                 Line("wc:" + node.id, w.command, { v -> set("wc:" + node.id) { it.copy(command = v) } }, placeholder = "gh run watch --exit-status", mono = true)
             }
-            Field("Try every (seconds)") { NumField("we:" + node.id, w.every.toInt(), 15, 3600) { v -> set("we:" + node.id) { it.copy(every = (if (v == 0) 60 else v).toDouble()) } } }
+            Field("Try every (seconds)") { NumField("we:" + node.id, w.every.toInt(), 15, 3600, none = 60) { v -> set("we:" + node.id) { it.copy(every = v.toDouble()) } } }
         }
         "signal" -> Field("Waiting for", "Shown on the live graph. Each run gets a secret URL to POST to; you can also end the wait from the run.") {
             Line("ww:" + node.id, w.what, { v -> set("ww:" + node.id) { it.copy(what = v) } }, placeholder = "The staging deploy to finish")
         }
     }
     if (w.kind == "command" || w.kind == "signal") Field("Give up after (minutes)", "Then it goes down Timed out, so the run never waits forever") {
-        NumField("wt:" + node.id, w.timeout.toInt(), 1, 10080) { v -> set("wt:" + node.id) { it.copy(timeout = (if (v == 0) 60 else v).toDouble()) } }
+        NumField("wt:" + node.id, w.timeout.toInt(), 1, 10080, none = 60) { v -> set("wt:" + node.id) { it.copy(timeout = v.toDouble()) } }
     }
     Hint("What came in (the last summary, any note) goes on to whoever is next, with what happened during the wait. Waits survive a restart.")
 }
@@ -1568,8 +1626,8 @@ private fun ColumnScope.SettingsFields(st: FactoryEditorState) {
     }
     Section("Limits") {
         Row(horizontalArrangement = Arrangement.spacedBy(DsDimens.S3)) {
-            Field("Max handoffs", modifier = Modifier.weight(1f)) { NumField("caps1", s.caps.maxHandoffs, 1, 10000) { v -> set("caps1") { it.copy(caps = it.caps.copy(maxHandoffs = if (v == 0) 1 else v)) } } }
-            Field("Max minutes", modifier = Modifier.weight(1f)) { NumField("caps2", s.caps.maxMinutes, 1, 10080) { v -> set("caps2") { it.copy(caps = it.caps.copy(maxMinutes = if (v == 0) 1 else v)) } } }
+            Field("Max handoffs", modifier = Modifier.weight(1f)) { NumField("caps1", s.caps.maxHandoffs, 1, 10000, none = 1) { v -> set("caps1") { it.copy(caps = it.caps.copy(maxHandoffs = v)) } } }
+            Field("Max minutes", modifier = Modifier.weight(1f)) { NumField("caps2", s.caps.maxMinutes, 1, 10080, none = 1) { v -> set("caps2") { it.copy(caps = it.caps.copy(maxMinutes = v)) } } }
         }
         Hint("When a limit is reached the run waits for you; you can let it carry on")
         if (st.has("tickMinutes")) Field(
@@ -1577,12 +1635,12 @@ private fun ColumnScope.SettingsFields(st: FactoryEditorState) {
             if (s.tickMinutes > 0) "A wake-up every ${s.tickMinutes} minutes, only while the Director is idle; skipped otherwise. Each one is a short Director turn."
             else "Blank: the Director chooses at the start of each run (5 minutes to 24 hours). A wake-up only while it is idle, so it can check on things.",
         ) {
-            NumField("tick", s.tickMinutes, 0, 1440, placeholder = "The Director chooses", blankZero = true) { v -> set("tick") { it.copy(tickMinutes = if (v > 0) v.coerceIn(5, 1440) else 0) } }
+            NumField("tick", s.tickMinutes, 0, 1440, placeholder = "The Director chooses", least = 5, blankZero = true) { v -> set("tick") { it.copy(tickMinutes = v) } }
         }
         if (st.has("workerOfflineMinutes")) {
             val off = s.workerOfflineMinutes ?: 30
             Field("PC offline, move to server after (minutes)", if (off == 0) "0: wait for the PC however long it takes" else "When a PC holding steps has been offline this long, you are told and can move its steps to this server") {
-                NumField("pcoff", off, 0, 1440) { v -> set("pcoff") { it.copy(workerOfflineMinutes = v.coerceIn(0, 1440)) } }
+                NumField("pcoff", off, 0, 1440) { v -> set("pcoff") { it.copy(workerOfflineMinutes = v) } }
             }
         }
     }
@@ -1590,13 +1648,13 @@ private fun ColumnScope.SettingsFields(st: FactoryEditorState) {
         Hint("Your Claude usage is shared with your own chats. These keep a run inside what you choose; each can also be changed on a running run.")
         val l = s.limits
         Row(horizontalArrangement = Arrangement.spacedBy(DsDimens.S3)) {
-            Field("5-hour, pause at %", modifier = Modifier.weight(1f)) { NumField("lim1", l.pauseAt5h, 50, 100) { v -> set("lim1") { it.copy(limits = it.limits.copy(pauseAt5h = if (v == 0) 100 else v)) } } }
-            Field("Weekly, pause at %", modifier = Modifier.weight(1f)) { NumField("lim2", l.pauseAtWeek, 50, 100) { v -> set("lim2") { it.copy(limits = it.limits.copy(pauseAtWeek = if (v == 0) 100 else v)) } } }
+            Field("5-hour, pause at %", modifier = Modifier.weight(1f)) { NumField("lim1", l.pauseAt5h, 50, 100, none = 100) { v -> set("lim1") { it.copy(limits = it.limits.copy(pauseAt5h = v)) } } }
+            Field("Weekly, pause at %", modifier = Modifier.weight(1f)) { NumField("lim2", l.pauseAtWeek, 50, 100, none = 100) { v -> set("lim2") { it.copy(limits = it.limits.copy(pauseAtWeek = v)) } } }
         }
         if (st.hasLimit("paceOnly")) DsCheckbox(l.paceOnly == true, { v -> set("lim5") { it.copy(limits = it.limits.copy(paceOnly = v)) } }, label = "Pause only when ahead of pace")
         if (l.paceOnly == true && st.hasLimit("paceOnly")) {
             Row(horizontalArrangement = Arrangement.spacedBy(DsDimens.S3)) {
-                Field("Always pause at %", "The hard ceiling, whatever the pace", modifier = Modifier.weight(1f)) { NumField("lim6", l.paceCeiling ?: 100, 50, 100) { v -> set("lim6") { it.copy(limits = it.limits.copy(paceCeiling = if (v == 0) 100 else v)) } } }
+                Field("Always pause at %", "The hard ceiling, whatever the pace", modifier = Modifier.weight(1f)) { NumField("lim6", l.paceCeiling ?: 100, 50, 100, none = 100) { v -> set("lim6") { it.copy(limits = it.limits.copy(paceCeiling = v)) } } }
                 Field("Resume when behind pace by", "Points. 0: wait for the reset", modifier = Modifier.weight(1f)) { NumField("lim7", l.paceResumeBehind ?: 0, 0, 50) { v -> set("lim7") { it.copy(limits = it.limits.copy(paceResumeBehind = v)) } } }
             }
             Hint("Past the line above, it keeps going while the window's use is behind the time passed in it (say 85% used with 90% of the 5 hours gone), and pauses once it gets ahead. Paused that way, it carries on at the reset, or sooner once it is as many points behind pace as you set.")
@@ -1665,7 +1723,7 @@ private fun ColumnScope.IssuesPanel(v: FactoryValidation, onPick: (FactoryIssue)
 // ═══ The phone: the read view (O1, 3.3.8) ═══
 
 @Composable
-private fun ReadView(st: FactoryEditorState, onBack: () -> Unit, actions: EditorActions) {
+private fun ReadView(st: FactoryEditorState, onBack: () -> Unit, onReload: (FactoryEditorState) -> Unit, onRetry: (FactoryEditorState) -> Unit, actions: EditorActions) {
     val f = st.factory
     var more by remember { mutableStateOf(false) }
     var folds by remember { mutableStateOf(setOf<String>()) }
@@ -1687,6 +1745,7 @@ private fun ReadView(st: FactoryEditorState, onBack: () -> Unit, actions: Editor
             DsIconButton("more", "More", { more = true }, open = more)
             DsIconButton("x", "Close", onBack)
         }
+        SaveBanners(st, onReload, onRetry)
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = DsDimens.S4, vertical = DsDimens.S3), verticalArrangement = Arrangement.spacedBy(DsDimens.S3)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
                 Text(line, style = DsType.Meta.copy(color = DsColors.T3), modifier = Modifier.weight(1f))
@@ -2045,16 +2104,35 @@ private fun Line(key: String, value: String, onChange: (String) -> Unit, modifie
 }
 
 /**
- * A whole number, as the web's Num: kept between [min] and [max]; empty is 0.
- * What is typed stays as typed while it is being typed.
+ * A box whose value is cleaned as it is typed (the web's typed.js): while it is typed in, what was typed stands and
+ * the factory has the clean value; on leaving, the box shows the clean one. A value from elsewhere (undo) shows at once.
  */
+internal object Typed {
+    /** A number box's text as its value: emptied, [none]; else held to [min] to [max], and at least [least] when above 0. */
+    fun number(text: String, min: Int, max: Int, none: Int = 0, least: Int = 0): Int {
+        if (text.isBlank()) return none
+        val n = (text.trim().toIntOrNull() ?: 0).coerceIn(min, max)
+        return if (n > 0) maxOf(least, n) else n
+    }
+    /** One item a line. */
+    fun lines(text: String): List<String> = text.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+}
+
+/** [Typed] as a box's text and its two callbacks. */
 @Composable
-private fun NumField(key: String, value: Int, min: Int, max: Int, placeholder: String = "", blankZero: Boolean = false, onChange: (Int) -> Unit) {
-    var text by remember(key) { mutableStateOf(if (blankZero && value == 0) "" else value.toString()) }
-    val shown = if ((text.toIntOrNull() ?: 0).coerceIn(min, max) == value || text.isEmpty()) text else value.toString()
+private fun <T> typedBox(key: String, value: T, clean: (String) -> T, show: (T) -> String, onChange: (T) -> Unit): Triple<String, (String) -> Unit, Modifier> {
+    var typed by remember(key) { mutableStateOf<String?>(null) }
+    val shown = typed?.takeIf { clean(it) == value } ?: show(value)
+    return Triple(shown, { t -> typed = t; onChange(clean(t)) }, Modifier.onFocusChanged { if (!it.hasFocus) typed = null })
+}
+
+/** A whole number, as the web's Num: [none] is what an emptied box is, [least] the smallest above 0 (0 is "none" there). */
+@Composable
+internal fun NumField(key: String, value: Int, min: Int, max: Int, placeholder: String = "", none: Int = 0, least: Int = 0, blankZero: Boolean = false, onChange: (Int) -> Unit) {
+    val (text, type, leaving) = typedBox(key, value, { Typed.number(it, min, max, none, least) }, { if (blankZero && it == 0) "" else it.toString() }, onChange)
     DsSmallField(
-        shown, { v -> text = v.filter { it.isDigit() }.take(6); onChange(if (text.isEmpty()) 0 else text.toInt().coerceIn(min, max)) },
-        Modifier.width(ShortFieldW), placeholder = placeholder, mono = true, keyboard = KeyboardOptions(keyboardType = KeyboardType.Number), height = DsPlanningDimens.Field32,
+        text, { v -> type(v.filter { it.isDigit() }.take(6)) },
+        leaving.width(ShortFieldW), placeholder = placeholder, mono = true, keyboard = KeyboardOptions(keyboardType = KeyboardType.Number), height = DsPlanningDimens.Field32,
     )
 }
 
@@ -2091,18 +2169,15 @@ private fun RunsOnField(key: String, value: String, workers: List<mv.obitech.cru
 /** A comma separated list (skills, tool rules). */
 @Composable
 private fun TextListField(key: String, value: List<String>, placeholder: String, mono: Boolean = false, stripSlash: Boolean = false, onChange: (List<String>) -> Unit) {
-    var text by remember(key) { mutableStateOf(value.joinToString(", ")) }
-    val shown = if (FactoryEdit.splitList(text, stripSlash) == value) text else value.joinToString(", ")
-    Line(key, shown, { v -> text = v; onChange(FactoryEdit.splitList(v, stripSlash)) }, placeholder = placeholder, mono = mono)
+    val (text, type, leaving) = typedBox(key, value, { FactoryEdit.splitList(it, stripSlash) }, { it.joinToString(", ") }, onChange)
+    Line(key, text, type, leaving.fillMaxWidth(), placeholder = placeholder, mono = mono)
 }
 
 /** One per line (the factory's rules). */
 @Composable
-private fun LinesField(key: String, value: List<String>, onChange: (List<String>) -> Unit) {
-    var text by remember(key) { mutableStateOf(value.joinToString("\n")) }
-    val parse = { v: String -> v.split('\n').map { it.trim() }.filter { it.isNotEmpty() } }
-    val shown = if (parse(text) == value) text else value.joinToString("\n")
-    DsTextArea(shown, { v -> text = v; onChange(parse(v)) }, Modifier.fillMaxWidth(), panel = true, mono = true, minLines = 3)
+internal fun LinesField(key: String, value: List<String>, onChange: (List<String>) -> Unit) {
+    val (text, type, leaving) = typedBox(key, value, Typed::lines, { it.joinToString("\n") }, onChange)
+    DsTextArea(text, type, leaving.fillMaxWidth(), panel = true, mono = true, minLines = 3)
 }
 
 /** Decision options, Ask me replies: a label each, remove (down to [min]), add. */

@@ -93,6 +93,9 @@ import mv.obitech.crundi.ui.ds.dsFigures
 import mv.obitech.crundi.ui.ds.dsPhone
 import mv.obitech.crundi.ui.ds.dsTagInline
 import mv.obitech.crundi.ui.shell.LocalAppServices
+import mv.obitech.crundi.ui.shell.nameOf
+import mv.obitech.crundi.ui.shell.names
+import mv.obitech.crundi.ui.shell.projectName
 import mv.obitech.crundi.ui.shell.LocalHost
 import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.DsDimens
@@ -335,7 +338,7 @@ fun ServicesRoute() {
             onExpose = { s, mode -> actions.run(s.key, after = reload) { actions.orSentToOwner(SENT_TUNNEL) { actions.note = Actions.Note(changeReach(api, s, forwardOf(s), mode), false) } } },
             onRemoveForward = { f -> actions.run(f.host, "Removed ${f.host}", reload) { api.forwards.remove(f.host) } },
             onForwardProject = { f, p ->
-                actions.run(f.host, if (p.isEmpty()) "${f.host} is not linked to a project" else "${f.host} now serves $p", reload) { api.forwards.setProject(f.host, p) }
+                actions.run(f.host, if (p.isEmpty()) "${f.host} is not linked to a project" else "${f.host} now serves ${shell.projects.names().nameOf(p)}", reload) { api.forwards.setProject(f.host, p) }
             },
             onWatchForward = { f, on ->
                 actions.run(f.host, if (on) "You will be warned when ${f.host} goes down" else "No longer watching ${f.host}", reload) { api.forwards.setWatch(f.host, on) }
@@ -411,13 +414,13 @@ fun ServicesScreen(state: ServicesState, events: ServicesEvents = ServicesEvents
                 "Services", phone = phone,
                 left = {
                     state.services.valueOrNull?.let { Text(dsFigures("", state.runningWords.substringBefore(" of"), " of ", state.shown.size.toString(), " running"), style = DsType.Meta, maxLines = 1) }
-                    if (state.project != null && !phone) DsSegmented(listOf(state.project, "All projects"), if (state.allProjects) 1 else 0, { events.onAllProjects(it == 1) })
+                    if (state.project != null && !phone) DsSegmented(listOf(projectName(state.project), "All projects"), if (state.allProjects) 1 else 0, { events.onAllProjects(it == 1) })
                 },
                 actions = { if (!state.collaborator || state.project != null) DsButton("Add", { showRegister = true }, variant = DsButtonVariant.Primary, small = true, icon = "plus", hint = "Register a service") },
             )
             // On the phone the project or All projects goes under the bar, so the bar keeps the tab's name.
             if (phone && state.project != null && !(narrow && open != null)) DsSegmented(
-                listOf(state.project, "All projects"), if (state.allProjects) 1 else 0, { events.onAllProjects(it == 1) },
+                listOf(projectName(state.project), "All projects"), if (state.allProjects) 1 else 0, { events.onAllProjects(it == 1) },
                 Modifier.padding(horizontal = DsDimens.S3, vertical = DsDimens.S2),
             )
             state.note?.let { n ->
@@ -497,7 +500,7 @@ private fun ServicesList(state: ServicesState, events: ServicesEvents, both: Boo
     DsListPage(Modifier.background(if (both) DsColors.Bg1 else DsColors.Bg0), inColumns = both) {
         if (shown.isEmpty()) item(key = "none") {
             DsEmpty(
-                if (state.project != null && !state.allProjects) "No services in ${state.project}" else "No services yet", icon = "server", fill = false,
+                if (state.project != null && !state.allProjects) "No services in ${projectName(state.project)}" else "No services yet", icon = "server", fill = false,
                 body = "Register a dev server, a worker or a compose stack to start, stop and reach it from here.",
                 action = "Register a service", onAction = onRegister,
             )
@@ -534,7 +537,7 @@ private fun ServiceRow(s: Service, state: ServicesState, events: ServicesEvents,
     val figures = s.running && (cpu != null || mem != null)
     DsListRow(
         name,
-        id = if (state.allProjects || state.project == null) s.alias else null,
+        id = if (state.allProjects || state.project == null) projectName(s.alias) else null,
         subRich = monoWords(s.command),
         lead = { DsStatusDot(serviceDot(s)) },
         // Under 560 of the list's width the figures alone; from it each with its line (in [trailing]).
@@ -579,7 +582,7 @@ private fun ForwardRow(f: Forward, state: ServicesState, events: ServicesEvents,
         note = if (f.public) "public" else null,
         sub = if (f.url.isEmpty()) "No address yet" else null, subRich = monoWords(f.url),
         lead = { DsIcon("globe") },
-        rt = listOf(dsFigures("port ", "${f.port}"), AnnotatedString(f.project.ifEmpty { "No project" })),
+        rt = listOf(dsFigures("port ", "${f.port}"), AnnotatedString(if (f.project.isEmpty()) "No project" else projectName(f.project))),
         divider = divider,
         onClick = if (f.url.isNotEmpty()) { { events.onOpen(f.url) } } else null, onLongClick = { menu = true }, onClickLabel = "Open the address",
         trailing = {
@@ -591,7 +594,7 @@ private fun ForwardRow(f: Forward, state: ServicesState, events: ServicesEvents,
                     items = dsActs(
                         listOf(
                             DsActItem("Open", icon = "external-link", why = none) { events.onOpen(f.url) },
-                            DsActItem("Project…", icon = "folder", value = f.project.ifEmpty { "None" }, why = wait ?: if (state.projects.isEmpty()) "No projects on this server" else null) { pick = true },
+                            DsActItem("Project…", icon = "folder", value = if (f.project.isEmpty()) "None" else projectName(f.project), why = wait ?: if (state.projects.isEmpty()) "No projects on this server" else null) { pick = true },
                             DsActItem("Warn me if it goes down", icon = "bell", ticked = f.watch, why = wait) { events.onWatchForward(f, !f.watch) },
                         ),
                         listOf(DsActItem("Remove", icon = "trash", danger = true, why = wait) { asking = true }),
@@ -601,7 +604,7 @@ private fun ForwardRow(f: Forward, state: ServicesState, events: ServicesEvents,
                     pick, { pick = false }, title = "Which project does ${f.host} serve?", alignEnd = true,
                     items = dsActs(
                         listOf(DsActItem("None", icon = "minus", ticked = f.project.isEmpty()) { events.onForwardProject(f, "") }),
-                        state.projects.map { p -> DsActItem(p, icon = "folder", ticked = p.equals(f.project, true), description = "Its outside collaborators can open it") { events.onForwardProject(f, p) } },
+                        state.projects.map { p -> DsActItem(projectName(p), icon = "folder", ticked = p.equals(f.project, true), description = "Its outside collaborators can open it") { events.onForwardProject(f, p) } },
                     ),
                 )
             }
@@ -631,7 +634,7 @@ private fun ServicePage(s: Service, state: ServicesState, events: ServicesEvents
         }
         // 2. What it is.
         DsListCard(null) {
-            if (s.alias.isNotEmpty()) DsKeyValue("Project", s.alias, mono = false)
+            if (s.alias.isNotEmpty()) DsKeyValue("Project", projectName(s.alias), mono = false)
             if (s.command.isNotEmpty()) DsKeyValue("Command", s.command, copy = true)
             if (s.projectPath.isNotEmpty()) DsKeyValue("Folder", s.projectPath, copy = true)
             DsKeyValue("Port", if (s.tunnelPort > 0) "${s.tunnelPort}" else "Not set", mono = s.tunnelPort > 0)
@@ -797,7 +800,7 @@ fun RegisterServiceForm(
                 onRegister(NewService(name.trim(), command.trim(), project, cwd.trim().ifEmpty { null }, stop.trim().ifEmpty { null }, port.toIntOrNull()?.takeIf { it > 0 }))
             }
         },
-        onCancel, send.busy, send.error, okIcon = "check", intro = (if (project != null) "In $project. It" else "It") + " is not started until you start it.",
+        onCancel, send.busy, send.error, okIcon = "check", intro = (if (project != null) "In ${projectName(project)}. It" else "It") + " is not started until you start it.",
     ) {
         SettingsField("Name", error = if (tried && name.isBlank()) "A name is required" else null) { FormInput(name, { name = it }, placeholder = "web", error = if (tried && name.isBlank()) "A name is required" else null) }
         SettingsField("Command", error = if (tried && command.isBlank()) "A command is required" else null) {

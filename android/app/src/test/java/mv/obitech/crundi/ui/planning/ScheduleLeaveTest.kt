@@ -66,4 +66,25 @@ class ScheduleLeaveTest {
         compose.runOnIdle { assertEquals(1, left) }
         assertEquals(0, compose.onAllNodes(hasText(DsLeaveAsk.title)).fetchSemanticsNodes().size)
     }
+
+    /** Another project: the service is picked anew, the conditions stay as they were written. */
+    @Test fun anotherProjectKeepsTheConditions() {
+        val f = ScheduleForm(PlanningFakes.schedules.schedules[1])
+        f.conditions.clear()
+        f.conditions += mv.obitech.crundi.api.model.ScheduleCondition(type = "kanban", taskId = "t1", todoId = "d1")
+        f.serviceKey = "crundi:web"
+        f.moveTo("other")
+        assertEquals("other", f.project); assertEquals("", f.serviceKey)
+        assertEquals("t1", f.conditions.single().taskId); assertEquals("d1", f.conditions.single().todoId)
+        f.moveTo("other")
+        assertEquals("other", f.project)
+    }
+
+    /** What a schedule does not say is said in words, never as a gap: a service without a name goes by its key. */
+    @Test fun whatAScheduleDoesNotSayIsNeverAGap() {
+        assertEquals("Agent · resumes a session", scheduleDoesWords(mv.obitech.crundi.api.model.ScheduleAction(kind = "agent", session = "resume")))
+        assertEquals("a card, no status chosen", conditionSummary(mv.obitech.crundi.api.model.ScheduleCondition(type = "kanban", status = "")))
+        val a = mv.obitech.crundi.api.model.ScheduleAction(kind = "service", serviceKey = "atlas:web", op = "start")
+        assertEquals("Starts web if it is stopped", scheduleDoesWords(a, listOf(mv.obitech.crundi.api.model.ScheduleServiceChoice("atlas:web"))))
+    }
 }

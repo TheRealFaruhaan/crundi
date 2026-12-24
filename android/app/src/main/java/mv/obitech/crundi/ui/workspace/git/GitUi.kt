@@ -60,6 +60,8 @@ interface GitUi {
     fun graphPlace(repo: String, opened: Int): Pair<Int, Int> = 0 to 0
     fun keepGraphPlace(repo: String, opened: Int, index: Int, offset: Int) {}
     fun openCommit(repo: String, hash: String, stash: Boolean = false, over: Boolean = false) {}
+    /** A merge's files compared with its parent number [parent] (0: the first). */
+    fun commitAgainst(repo: String, hash: String, parent: Int) {}
     fun loadRefs(repo: String) {}
     fun loadStashes(repo: String) {}
     fun checkout(repo: String, ref: String? = null, hash: String? = null, changes: String? = null) {}
@@ -174,6 +176,7 @@ class StoreGitUi(private val s: GitTabStore, private val outside: GitOutside) : 
     override fun graphPlace(repo: String, opened: Int) = s.graphPlace(repo, opened)
     override fun keepGraphPlace(repo: String, opened: Int, index: Int, offset: Int) = s.keepGraphPlace(repo, opened, index, offset)
     override fun openCommit(repo: String, hash: String, stash: Boolean, over: Boolean) = s.openCommit(repo, hash, stash, over)
+    override fun commitAgainst(repo: String, hash: String, parent: Int) = s.commitAgainst(repo, hash, parent)
     override fun loadRefs(repo: String) = outside.launch { s.loadRefs(repo) }
     override fun loadStashes(repo: String) = outside.launch { s.loadStashes(repo) }
     override fun checkout(repo: String, ref: String?, hash: String?, changes: String?) = s.checkout(repo, ref, hash, changes)
@@ -181,7 +184,7 @@ class StoreGitUi(private val s: GitTabStore, private val outside: GitOutside) : 
     override fun stashSave(repo: String, message: String, untracked: Boolean) = s.stashSave(repo, message, untracked)
     override fun stash(repo: String, what: String, hash: String) = s.stash(repo, what, hash)
     override fun stashBranch(repo: String, hash: String, name: String) = s.stashBranch(repo, hash, name)
-    override fun merge(repo: String, ref: String, into: String?) = s.openForm(repo, "merge", listOfNotNull("ref" to ref, into?.let { "into" to it }).toMap())
+    override fun merge(repo: String, ref: String, into: String?) = s.mergeForm(repo, ref, into)
     override fun rebase(repo: String, onto: String, branch: String?) = s.rebase(repo, onto, branch)
     override fun cherryPick(repo: String, hashes: List<String>, parent: Int?) = s.cherryPick(repo, hashes, parent)
     override fun pick(hash: String) = s.pick(hash)

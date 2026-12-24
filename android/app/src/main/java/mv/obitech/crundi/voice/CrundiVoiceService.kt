@@ -142,6 +142,7 @@ class CrundiSession(ctx: Context) : VoiceInteractionSession(ctx) {
                         onSay = { c.sayAgain(it) },
                         onStopSaying = { c.stopSaying() },
                         onDropLive = { c.dropLive(it) },
+                        onResend = { c.resendLost(it) },
                         onVoiceOff = { c.setVoiceOff(it) },
                         onHoldStart = { c.holdStart() },
                         onHoldSlide = { c.holdSlide(it) },

@@ -232,13 +232,23 @@ fun noteWhen(iso: String?, now: Long = System.currentTimeMillis(), zone: ZoneId 
  * A page's saves, one at a time (F29): a save asked for while one is under way (leaving the page during an autosave)
  * waits for it, then saves only what is still unsaved, with the version that one brought back, so the page never
  * conflicts with itself. [save] sends the page on its version; [copy] keeps the person's words as a page of their own
- * when someone else saved first.
+ * when someone else saved first. [fresh] makes a page of the words when the page itself was deleted for good elsewhere.
  */
 class NoteSaver(
     private val save: suspend (title: String, blocks: List<NoteBlock>, version: Int) -> NoteSave,
     private val copy: suspend (title: String, blocks: List<NoteBlock>) -> Unit,
+    private val fresh: suspend (title: String, blocks: List<NoteBlock>) -> NotePage? = { _, _ -> null },
 ) {
     private val one = Mutex()
+    /** The page the words are in now, when theirs was deleted for good and they were made a page of their own; else null. */
+    @Volatile var moved: String? = null
+        private set
+    /** What to tell of it. */
+    @Volatile var movedWords: String? = null
+        private set
+    /** The page was deleted for good and its words are not a page yet: nobody can open it to try again. */
+    @Volatile var stranded = false
+        private set
 
     /** [block] alone, and to its end even when whoever asked has gone (a page left mid-save still saves). */
     private suspend fun <T> alone(block: suspend () -> T): T = withContext(NonCancellable) { one.withLock { block() } }
@@ -267,11 +277,31 @@ class NoteSaver(
             ed.load(c)
             return "This page was changed elsewhere. Your version was saved as “$myTitle”."
         } catch (e: ApiException) {
-            ed.status = if (e.offline) SaveStatus.Offline else SaveStatus.Failed
-            ed.error = errorText(e)
-            if (!e.offline) throw e
-            return null
+            // Deleted for good elsewhere: no save can ever land there, so the words become a page of their own.
+            if (gone(e)) try {
+                val page = fresh(ed.title, ed.toBlocks())
+                if (page != null) {
+                    moved = page.id
+                    movedWords = "This page was deleted elsewhere. What you wrote is a page again: “${page.title.ifBlank { "Untitled" }}”."
+                    stranded = false
+                    ed.moveTo(page, mark)
+                    return movedWords
+                }
+            } catch (f: ApiException) {
+                stranded = true
+                return refused(ed, if (f.offline) f else ApiException(404, "it was deleted elsewhere, and what you wrote could not be made a page again: " + errorText(f).trimEnd('.')))
+            }
+            return refused(ed, e)
         }
+    }
+
+    private fun gone(e: ApiException) = e.message.trim().trimEnd('.').equals("Page not found", ignoreCase = true)
+
+    private fun refused(ed: NoteEditor, e: ApiException): String? {
+        ed.status = if (e.offline) SaveStatus.Offline else SaveStatus.Failed
+        ed.error = errorText(e)
+        if (!e.offline) throw e
+        return null
     }
 
     /**
@@ -294,19 +324,26 @@ class NoteSaver(
 class NoteLine internal constructor() {
     @Volatile private var sendFn: suspend (String, List<NoteBlock>, Int) -> NoteSave = { _, _, _ -> throw ApiException(0, "Not connected") }
     @Volatile private var copyFn: suspend (String, List<NoteBlock>) -> Unit = { _, _ -> }
+    @Volatile private var freshFn: suspend (String, List<NoteBlock>) -> NotePage? = { _, _ -> null }
     /** One save at a time for the page, whoever asks (F29). */
-    val saver = NoteSaver({ t, b, v -> sendFn(t, b, v) }, { t, b -> copyFn(t, b) })
+    val saver = NoteSaver({ t, b, v -> sendFn(t, b, v) }, { t, b -> copyFn(t, b) }, { t, b -> freshFn(t, b) })
     /** The words a closed page left unsaved, until they are saved. */
     @Volatile var kept: NoteEditor? = null
         private set
     @Volatile private var open: NoteEditor? = null
 
     /** The server to save on (the page's route, each time it opens: the connection may have changed). */
-    fun bind(save: suspend (String, List<NoteBlock>, Int) -> NoteSave, copy: suspend (String, List<NoteBlock>) -> Unit) { sendFn = save; copyFn = copy }
+    fun bind(save: suspend (String, List<NoteBlock>, Int) -> NoteSave, copy: suspend (String, List<NoteBlock>) -> Unit, fresh: suspend (String, List<NoteBlock>) -> NotePage? = { _, _ -> null }) { sendFn = save; copyFn = copy; freshFn = fresh }
+
+    /** [ed]'s words are this page's now (its own was deleted for good): shown as they are once it opens, with [words] over them. */
+    fun take(ed: NoteEditor, words: String?) { kept = ed; taken = words.orEmpty() }
+    @Volatile private var taken: String? = null
+    /** What to tell of words taken over ([take]), once; null: nothing. */
+    fun takenWords(): String? = taken.also { taken = null }?.ifEmpty { null }
 
     /** The page opens: the words kept from an earlier visit, to show instead of reading the page; null to read it. */
     fun opened(): NoteEditor? {
-        val k = kept?.takeIf { it.dirty && !it.deleted }
+        val k = kept?.takeIf { (it.dirty || taken != null) && !it.deleted }
         if (k == null) kept = null
         return k
     }
@@ -325,21 +362,35 @@ class NoteLine internal constructor() {
         return scope.launch {
             while (open !== ed) {
                 try { saver.save(ed)?.let(say) } catch (e: ApiException) {
-                    say("Could not save “${ed.title.ifBlank { "Untitled" }}”: ${errorText(e)}. What you wrote is kept: open the page to try again")
+                    say("Could not save “${ed.title.ifBlank { "Untitled" }}”: ${errorText(e)}. What you wrote is kept: ${if (saver.stranded) "it is tried again when the notes are read next" else "open the page to try again"}")
                     return@launch
                 }
                 if (!ed.dirty || ed.deleted) { if (kept === ed) kept = null; return@launch }
                 if (ed.status != SaveStatus.Offline) return@launch
                 delay(retryMs)
             }
-        }
+        }.also { job = it }
     }
+    @Volatile private var job: Job? = null
+
+    /** The page is not in the project any more, nor in its trash: nobody can open it, so the words it keeps go now. */
+    internal fun rescue(scope: CoroutineScope, say: (String) -> Unit) {
+        val k = kept ?: return
+        if (open == null && k.dirty && job?.isActive != true) leave(k, scope, say)
+    }
+
+    /** The page was deleted here on purpose: words a refused save kept go with it. */
+    fun forget() { kept = null }
 }
 
 /** The pages' lines, by project and page, for as long as the app runs. */
 object NoteLines {
     private val lines = java.util.concurrent.ConcurrentHashMap<String, NoteLine>()
     fun of(project: String, id: String): NoteLine = lines.getOrPut("$project/$id") { NoteLine() }
+    /** The project's pages, its trash too, are [there]: words waiting for one that is gone are saved as a page again. */
+    fun rescue(project: String, there: Set<String>, scope: CoroutineScope, say: (String) -> Unit) {
+        for ((k, l) in lines) if (k.startsWith("$project/") && k.removePrefix("$project/") !in there) l.rescue(scope, say)
+    }
     /** Tests start with none. */
     internal fun clear() = lines.clear()
 }

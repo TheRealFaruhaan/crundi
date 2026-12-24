@@ -84,6 +84,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import mv.obitech.crundi.api.ApiException
@@ -206,6 +207,11 @@ class NotesListCallbacks(
     val busy: (String) -> Boolean = { false },
 )
 
+/** What a page's saves have to tell once the page is closed. */
+private fun sayLater(ctx: android.content.Context, words: String) {
+    android.os.Handler(android.os.Looper.getMainLooper()).post { android.widget.Toast.makeText(ctx, words, android.widget.Toast.LENGTH_LONG).show() }
+}
+
 @Composable
 fun NotesRoute(pane: NotePickerHooks? = null) = WithProject(Area.Notes) { project ->
     val api = LocalAppServices.current.api
@@ -221,8 +227,10 @@ fun NotesRoute(pane: NotePickerHooks? = null) = WithProject(Area.Notes) { projec
     var open by rememberSaveable(project) { mutableStateOf(if (pane == null) prefs.last(project) else null) }
     var font by remember { mutableIntStateOf(prefs.font) }
     var checked by remember(project) { mutableStateOf(false) }
+    val appCtx = ctx.applicationContext
     LaunchedEffect(loader.load) {
         val l = loader.load as? Load.Ready ?: return@LaunchedEffect
+        NoteLines.rescue(project, l.value.mapTo(HashSet()) { it.id }, PlanningScope) { sayLater(appCtx, it) }
         if (checked) return@LaunchedEffect
         checked = true
         // A last page that has gone since, or went to the trash, is not reopened.
@@ -246,7 +254,7 @@ fun NotesRoute(pane: NotePickerHooks? = null) = WithProject(Area.Notes) { projec
                 actions.run { api.notes.delete(project, s.id) }
             },
             onRestore = { s -> actions.run { api.notes.restore(project, s.id) } },
-            onPurge = { s -> actions.run { api.notes.purge(project, s.id) } },
+            onPurge = { s -> actions.run { api.notes.purge(project, s.id); NoteLines.of(project, s.id).forget() } },
             onRetry = { loader.refresh() },
             busy = { id -> pane?.busy(id) == true },
         )
@@ -256,13 +264,14 @@ fun NotesRoute(pane: NotePickerHooks? = null) = WithProject(Area.Notes) { projec
             if (pane != null) NotesListScreen(loader.load, trash, { trash = it }, search, cb)
             else DsTwoPane(
                 open = open, onBack = { open = null }, listWidth = NtDimens.ListW,
-                none = { DsEmpty("No page open", icon = "note", body = "Open a page from the list, or start one with New page.") },
+                none = { NoPageOpen(loader.load, cb.onNew) },
                 list = { both -> NotesListScreen(loader.load, trash, { trash = it }, search, cb, selected = if (both) open else null, both = both) },
                 detail = { id, both ->
                     NotePageRoute(
                         id, onClose = { open = null }, both = both, font = font,
                         onFont = { font = it; prefs.font = it },
                         onGone = { open = null; prefs.setLast(project, null); loader.refresh() },
+                        onMoved = { to -> show(to); loader.refresh() },
                     )
                 },
             )
@@ -270,6 +279,15 @@ fun NotesRoute(pane: NotePickerHooks? = null) = WithProject(Area.Notes) { projec
         }
     }
 }
+
+/** The page's place with no page open, beside the list. In a project with no pages it says so, once: the list then does not. */
+@Composable
+internal fun NoPageOpen(pages: Load<List<NoteSummary>>, onNew: () -> Unit) =
+    if ((pages as? Load.Ready)?.value?.none { !it.deleted } == true) NoPages(onNew)
+    else DsEmpty("No page open", icon = "note", body = "Open a page from the list, or start one with New page.")
+
+@Composable
+private fun NoPages(onNew: () -> Unit) = DsEmpty("No pages yet", icon = "note", body = "Start this project’s first page.", action = "New page", onAction = onNew)
 
 /**
  * The pages (and the trash): the tab's list on the phone, its left column from 760, and a pane's picker. Search
@@ -323,7 +341,7 @@ fun NotesListScreen(
                     when {
                         list.isEmpty() && q.isNotEmpty() -> DsEmpty("Nothing matches “${search.text}”", icon = "search", body = "Try other words, or clear the search.")
                         list.isEmpty() && trash -> DsEmpty("The trash is empty", icon = "trash", body = "Pages you move to the trash wait here until you delete them for good.")
-                        list.isEmpty() -> DsEmpty("No pages yet", icon = "note", body = "Start one with New page.", action = "New page", onAction = cb.onNew)
+                        list.isEmpty() -> if (!both) NoPages(cb.onNew)
                         else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(if (phone && !both) 0.dp else DsDimens.S2)) {
                             items(list, key = { it.id }) { p ->
                                 if (trash) TrashRow(p, cb, now, divider = phone && !both, onPurge = { purgeFor = p }, phone = phone)
@@ -407,7 +425,7 @@ class NotePageHooks(
 @Composable
 fun NotePageRoute(
     id: String, pane: NotePaneHooks? = null, onClose: (() -> Unit)? = null, both: Boolean = false,
-    font: Int? = null, onFont: ((Int) -> Unit)? = null, onGone: (() -> Unit)? = null,
+    font: Int? = null, onFont: ((Int) -> Unit)? = null, onGone: (() -> Unit)? = null, onMoved: ((String) -> Unit)? = null,
 ) {
     val project = currentProject()
     if (project == null) { WithProject(Area.Notes) {}; return }
@@ -426,9 +444,9 @@ fun NotePageRoute(
     val scope = rememberCoroutineScope()
     // The page's line of saves, outliving this visit: words an earlier one left unsaved are the page (F70).
     val line = remember(project, id) { NoteLines.of(project, id) }
-    line.bind({ t, b, v -> api.notes.save(project, id, t, b, v) }, { t, b -> api.notes.create(project, t, b) })
+    line.bind({ t, b, v -> api.notes.save(project, line.saver.moved ?: id, t, b, v) }, { t, b -> api.notes.create(project, t, b) }, { t, b -> api.notes.create(project, t, b) })
     fun fetch() = scope.launch {
-        line.opened()?.let { load = Load.Ready(it); return@launch }
+        line.opened()?.let { load = Load.Ready(it); line.takenWords()?.let { w -> notice = w }; return@launch }
         load = try { Load.Ready(NoteEditor(api.notes.page(project, id))) } catch (e: ApiException) { Load.Failed(if (e.notFound) "This page could not be opened. It may have been deleted." else errorText(e)) }
     }
     LaunchedEffect(id) { fetch() }
@@ -438,6 +456,10 @@ fun NotePageRoute(
     // One save at a time (F29); a newer version from elsewhere only over nothing unsaved (F30).
     val saver = line.saver
     suspend fun saveNow(ed: NoteEditor) { saver.save(ed)?.let { notice = it } }
+    // Deleted for good elsewhere, its words now a page of their own: that page is the one open, with what was typed since.
+    if (editor != null && onMoved != null) LaunchedEffect(editor) {
+        snapshotFlow { editor.id }.first { it != id }.let { to -> NoteLines.of(project, to).take(editor, saver.movedWords); onMoved(to) }
+    }
 
     if (editor != null) {
         // Autosave: 700 ms after the last change; offline, try again every 4 s.
@@ -470,9 +492,9 @@ fun NotePageRoute(
         DisposableEffect(editor) {
             line.join(editor)
             onDispose {
-                line.leave(editor, PlanningScope, say = { words ->
-                    android.os.Handler(android.os.Looper.getMainLooper()).post { android.widget.Toast.makeText(appCtx, words, android.widget.Toast.LENGTH_LONG).show() }
-                })
+                // Moved to a page of its own: that page's line has them.
+                if (editor.id != id && onMoved != null) return@onDispose
+                line.leave(editor, PlanningScope, say = { words -> sayLater(appCtx, words) })
             }
         }
     }
@@ -487,11 +509,11 @@ fun NotePageRoute(
         load, onBack = back, onRetry = { fetch() },
         onTrash = {
             scope.launch {
-                try { api.notes.delete(project, id); if (onGone != null) onGone() else back() } catch (e: ApiException) { notice = errorText(e) }
+                try { api.notes.delete(project, editor?.id ?: id); if (onGone != null) onGone() else back() } catch (e: ApiException) { notice = errorText(e) }
             }
         },
         onRestore = {
-            scope.launch { try { api.notes.restore(project, id); fetch() } catch (e: ApiException) { notice = errorText(e) } }
+            scope.launch { try { api.notes.restore(project, editor?.id ?: id); fetch() } catch (e: ApiException) { notice = errorText(e) } }
         },
         both = both, font = size, onFont = setFont, hooks = hooks, notice = notice, onNotice = { notice = null },
         // A refused save keeps the words; Retry sends them again (F45).
@@ -558,8 +580,7 @@ fun NotePageScreen(
 @Composable
 private fun SaveWords(s: SaveStatus) {
     val ink = when (s) {
-        SaveStatus.Offline -> DsColors.Warn
-        SaveStatus.Failed -> DsColors.Bad
+        SaveStatus.Offline, SaveStatus.Failed -> DsColors.Bad
         else -> DsColors.T3
     }
     Text(s.label, style = DsType.Meta.copy(color = ink), maxLines = 1, modifier = Modifier.padding(horizontal = DsDimens.S1))

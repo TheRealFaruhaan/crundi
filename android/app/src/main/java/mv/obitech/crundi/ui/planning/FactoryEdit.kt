@@ -267,6 +267,10 @@ object FactoryEdit {
         return true
     }
 
+    /** An output already leads to that very step (a note's: from one person to the other): led there again, it is no edit. */
+    fun connected(f: Factory, source: String, handle: String, target: String): Boolean =
+        f.edges.any { it.source == source && it.target == target && if (handle == "note") it.kind == "note" else it.kind != "note" && it.sourceHandle == handle }
+
     /**
      * Connect, as the web: a flow output leads to one place, so its old
      * connection goes; one that closes a loop gets a round limit of 3 (a loop

@@ -68,6 +68,9 @@ internal object GraphSize {
     /** Words on a line: 20 high, 8 apart (convert.js WORDS_H, WORDS_GAP). */
     const val WORDS_H = 20f
     const val WORDS_GAP = 8f
+    /** An error's card in the editor: 8 right of its step, 148 wide (nodes.jsx IssueMark). */
+    const val ISSUE_GAP = 8f
+    const val ISSUE_W = 148f
 
     /** Width and height of a node (the build spec's 3.3.3). */
     fun of(n: FactoryNode): Pair<Float, Float> = when {
@@ -114,11 +117,19 @@ internal fun nodeIssues(v: FactoryValidation?): Map<String, NodeIssue> {
     return out
 }
 
+/** Each step's first error, which the editor shows in a card beside it (convert.js issuesBy, nodes.jsx IssueMark). */
+internal fun nodeErrors(v: FactoryValidation?): Map<String, String> {
+    val out = LinkedHashMap<String, String>()
+    for (i in v?.errors.orEmpty()) for (id in listOfNotNull(i.nodeId?.ifEmpty { null }) + i.nodeIds) out.putIfAbsent(id, i.message)
+    return out
+}
+
 /**
  * The canvas's geometry for [f] with the departments in [closed] closed, and
  * a node being dragged ([drag]: its id and how far, in dp). [size] is each
  * node's box as drawn. [nodeIssues]: the validation's issues by step (a closed
- * box with one is 22 taller, its warning line). Who holds a step in a Dry run
+ * box with one is 22 taller, its warning line). [errors]: the editor's error cards ([nodeErrors]), which every
+ * connection's words keep clear of. Who holds a step in a Dry run
  * is said in the step itself (F247), so it changes nothing here.
  */
 internal class GraphModel(
@@ -127,6 +138,7 @@ internal class GraphModel(
     private val drag: Pair<String, Offset>? = null,
     private val size: (FactoryNode) -> Pair<Float, Float> = GraphSize::of,
     private val nodeIssues: Map<String, NodeIssue> = emptyMap(),
+    private val errors: Map<String, String> = emptyMap(),
     /** While a step is dragged: the lines as they stood ([lines]), so none is searched for on the way (the web's draft). */
     private val draft: Map<String, List<P>>? = null,
 ) {
@@ -462,6 +474,10 @@ internal class GraphModel(
         for ((home, list) in lanesIn) { val b = boxes[home]; if (b != null && !b.closed) for (v in list) laneFrame[v.e.id] = b }
         val taken = mutableListOf<B>()
         for (r in stepRects) taken.add(B(r.x0 - 4, r.y0 - 4, r.x1 + 4, r.y1 + 4))
+        // An error's card stands right of its step, over the lines: words keep clear of it as of a step.
+        for (r in stepRects) if (!shownClosed(r.id)) errors[r.id]?.let { m ->
+            taken.add(B(r.x1 + GraphSize.ISSUE_GAP - 4, r.y0 - 4, r.x1 + GraphSize.ISSUE_GAP + GraphSize.ISSUE_W + 4, r.y0 + 14 + 16 * ceil(m.length / 17.0) + 4))
+        }
         val open = boxes.values.filter { !it.closed }
         fun across(r: B) = open.any { b -> r.x0 < b.r && r.x1 > b.x && r.y0 < b.b && r.y1 > b.y && !(r.x0 >= b.x + 4 && r.x1 <= b.r - 4 && r.y0 >= b.y + HEAD && r.y1 <= b.b - 4) }
         fun free(r: B) = !across(r) && taken.none { o -> r.x0 < o.x1 && r.x1 > o.x0 && r.y0 < o.y1 && r.y1 > o.y0 }
@@ -509,9 +525,11 @@ internal class GraphModel(
         // The words of every other line, on the line as drawn: where React Flow puts them (the middle of its route) or the
         // nearest free place along the same line; a branch's just over the frame it comes into; else beside the line.
         val entryWords = LinkedHashMap<String, P>()
+        val noteWords = HashMap<String, P>()
         val runs = route.flatMap { (id, p) -> (1 until p.size).map { i -> B(min(p[i].x, p[i - 1].x), min(p[i].y, p[i - 1].y), max(p[i].x, p[i - 1].x), max(p[i].y, p[i - 1].y), id) } }
         val plainList = drawn.filter { it.e.id !in lane && it.e.id !in labelAt }
             .sortedWith { p, q -> (if (roles[q.e.id]?.role == "branch") 1 else 0).compareTo(if (roles[p.e.id]?.role == "branch") 1 else 0).takeIf { it != 0 } ?: collate(p.e.id, q.e.id) }
+        fun clearOf(id: String, o: B) = runs.none { q -> q.id != id && q.x0 < o.x1 && q.x1 > o.x0 && q.y0 < o.y1 && q.y1 > o.y0 }
         for (v in plainList) {
             val r = roles[v.e.id] ?: continue
             val pts = route[v.e.id] ?: continue
@@ -525,14 +543,7 @@ internal class GraphModel(
             // A routed branch's: on its last run across, by the step it goes to, never on the way it shares with others.
             // Along the line, from React Flow's middle outwards, 4 a step; then beside each upright and over each run.
             val mid = if (v.e.id in smoothIds) smoothStep(a, inT, offOf(v)).second else (if (r.role == "branch") lastAcross(pts) else null) ?: middleOf(pts)
-            class Along(val x: Double, val y: Double, val up: Boolean, val toEnd: Double)
-            val along = mutableListOf<Along>()
-            for (i in 1 until pts.size) {
-                val p = pts[i - 1]; val q = pts[i]
-                val n = max(1, floor(jsHypot(q.x - p.x, q.y - p.y) / 4).toInt())
-                for (k in 0..n) along.add(Along(p.x + ((q.x - p.x) * k) / n, p.y + ((q.y - p.y) * k) / n, p.x == q.x, (abs(q.y - p.y) * min(k, n - k)) / n))
-            }
-            val fromMid = along.sortedBy { jsHypot(it.x - mid.x, it.y - mid.y) }
+            val fromMid = alongLine(pts, mid)
             // A routed branch's: every place by its own stretch (40 up or down of it) before any on the shared way.
             val own = r.role == "branch" && v.e.id !in smoothIds
             for (g in if (own) fromMid.partition { abs(it.y - mid.y) <= 40 }.toList() else listOf(fromMid)) {
@@ -542,21 +553,39 @@ internal class GraphModel(
             }
             // Clear of every other line where it may stand (F261); a Finish's first on its own upright, off its corners; a
             // branch's only over the frame it goes into or on its own last run across, else as it was: it stays by its step.
-            fun clear(o: B) = runs.none { q -> q.id != v.e.id && q.x0 < o.x1 && q.x1 > o.x0 && q.y0 < o.y1 && q.y1 > o.y0 }
             val best = when (r.role) {
                 "finish" -> fromMid.filter { it.up && it.toEnd >= half }.map { P(it.x, it.y) } + spots
                 "branch" -> entry + fromMid.filter { !it.up && abs(it.y - mid.y) < 1 }.map { P(it.x, it.y) }
                 else -> spots
             }
-            val at = best.firstOrNull { val o = rect(it.x, it.y); clear(o) && free(o) } ?: spots.firstOrNull { free(rect(it.x, it.y)) } ?: mid
+            val at = best.firstOrNull { val o = rect(it.x, it.y); clearOf(v.e.id, o) && free(o) } ?: spots.firstOrNull { free(rect(it.x, it.y)) } ?: mid
             taken.add(rect(at.x, at.y))
             entryWords[v.e.id] = P(jsRound(at.x), jsRound(at.y))
+        }
+
+        // A note's words on its own dashed line, a smooth step from the left of its source (72% down) to the left of its
+        // target (30%): in its middle, else the nearest free place along it, else beside it.
+        val noteLines = HashMap<String, List<P>>()
+        for (v in visible) {
+            if (v.e.kind != "note" || at(v.s) == null || at(v.t) == null) continue
+            fun left(id: String, down: Double): Pt { val p = at(id)!!; return Pt(p.x - HANDLE_OFF, p.y + zOf(id).second * (if (shownClosed(id)) 0.5 else down), Side.Left) }
+            val (pts, mid) = smoothStep(left(v.s, 0.72), left(v.t, 0.3), NOTE_OFF)
+            noteLines[v.e.id] = pts
+            val words = roles.getValue(v.e.id).label
+            if (words.isEmpty()) continue
+            val w = GraphSize.wordsWidth(words).toDouble()
+            fun rect(p: P) = B(p.x - w / 2 - WORDS_GAP / 2, p.y - half, p.x + w / 2 + WORDS_GAP / 2, p.y + half)
+            val on = alongLine(pts, mid)
+            val spots = listOf(mid) + on.map { P(it.x, it.y) } + on.filter { it.up }.flatMap { listOf(P(it.x - w / 2 - 6, it.y), P(it.x + w / 2 + 6, it.y)) }
+            val at = spots.firstOrNull { val o = rect(it); clearOf(v.e.id, o) && free(o) } ?: spots.firstOrNull { free(rect(it)) } ?: spots.first()
+            taken.add(rect(at))
+            noteWords[v.e.id] = P(jsRound(at.x), jsRound(at.y))
         }
 
         geo = visible.associate { v ->
             val id = v.e.id
             id to EdgeGeo(lane[id], laneRuns[id]?.down?.takeIf { id in lane }, laneRuns[id]?.up?.takeIf { id in lane },
-                labelAt[id]?.x, labelAt[id]?.y, entryWords[id]?.x, entryWords[id]?.y, route[id])
+                labelAt[id]?.x, labelAt[id]?.y, (entryWords[id] ?: noteWords[id])?.x, (entryWords[id] ?: noteWords[id])?.y, route[id])
         }
 
         // What is drawn: the nodes, the frames, the Director's frame round everything.
@@ -606,11 +635,7 @@ internal class GraphModel(
             val pts: List<P>; val words: P
             val path = route[e.id]
             if (path == null) {
-                // A note: from the left of its source to the left of its target (nodes.jsx notes, 72% and 30% down).
-                val s = Pt(sr.x.toDouble(), sr.y + sr.h * (if (shownClosed(v.s)) 0.5 else 0.72), Side.Left)
-                val t = Pt(tr.x.toDouble(), tr.y + tr.h * (if (shownClosed(v.t)) 0.5 else 0.3), Side.Left)
-                val (p, m) = smoothStep(s, t, 16.0)
-                pts = p; words = m
+                pts = noteLines.getValue(e.id); words = noteWords[e.id] ?: middleOf(pts)
             } else {
                 pts = path
                 val la = labelAt[e.id]; val ew = entryWords[e.id]
@@ -641,6 +666,19 @@ internal class GraphModel(
             take(GRect(r.label.x - w / 2, r.label.y - 12, w, 24f))
         }
         if (x0 == Float.MAX_VALUE) GRect(0f, 0f, 0f, 0f) else GRect(x0, y0, x1 - x0, y1 - y0)
+    }
+
+    /** A place along a line: on an upright or not, and how far from that upright's end. */
+    private class Along(val x: Double, val y: Double, val up: Boolean, val toEnd: Double)
+    /** Every 4 along a line's points, the nearest to [mid] first (convert.js alongLine). */
+    private fun alongLine(pts: List<P>, mid: P): List<Along> {
+        val along = mutableListOf<Along>()
+        for (i in 1 until pts.size) {
+            val p = pts[i - 1]; val q = pts[i]
+            val n = max(1, floor(jsHypot(q.x - p.x, q.y - p.y) / 4).toInt())
+            for (k in 0..n) along.add(Along(p.x + ((q.x - p.x) * k) / n, p.y + ((q.y - p.y) * k) / n, p.x == q.x, (abs(q.y - p.y) * min(k, n - k)) / n))
+        }
+        return along.sortedBy { jsHypot(it.x - mid.x, it.y - mid.y) }
     }
 
     private enum class Side(val dx: Int, val dy: Int) { Left(-1, 0), Right(1, 0), Top(0, -1), Bottom(0, 1) }
@@ -736,6 +774,8 @@ internal class GraphModel(
 
         /** How far outside a node's edge a handle's point is (convert.js HANDLE_OFF: React Flow's 8 handle and its border). */
         private const val HANDLE_OFF = 3.0
+        /** How far a note's line runs out before it turns (route.js smoothStep's own). */
+        private const val NOTE_OFF = 16.0
         /** The Director's frame's words (convert.js dirTitle, dirSub): the factory's name with "(Director)" once. */
         private const val DIRECTOR_SUB = "The Director's department, the whole factory"
         private fun directorTitle(name: String) = if (Regex("\\(Director\\)\\s*$").containsMatchIn(name)) name else name.ifEmpty { "Untitled factory" } + " (Director)"

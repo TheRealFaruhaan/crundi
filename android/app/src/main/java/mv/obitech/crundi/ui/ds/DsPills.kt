@@ -528,6 +528,8 @@ fun DsIssuesPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    /** False in a narrow bar: the signs and their counts alone. */
+    words: Boolean = true,
     interactionSource: MutableInteractionSource? = null,
 ) {
     if (errors <= 0 && warnings <= 0) return
@@ -552,8 +554,8 @@ fun DsIssuesPill(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(DsPlanningDimens.IssuesGroupGap),
     ) {
-        if (errors > 0) IssueGroup("alert-circle", errors, dsIssueWord(errors, true), DsColors.Bad)
-        if (warnings > 0) IssueGroup("alert-triangle", warnings, dsIssueWord(warnings, false), DsColors.Warn)
+        if (errors > 0) IssueGroup("alert-circle", errors, if (words) dsIssueWord(errors, true) else "", DsColors.Bad)
+        if (warnings > 0) IssueGroup("alert-triangle", warnings, if (words) dsIssueWord(warnings, false) else "", DsColors.Warn)
     }
 }
 
@@ -562,6 +564,6 @@ private fun IssueGroup(icon: String, n: Int, word: String, colour: Color) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsPlanningDimens.IssuesPartGap)) {
         DsIcon(icon, size = DsPlanningDimens.IssuesIcon, tint = colour)
         Text(n.toString(), style = DsType.Pill.merge(DsType.Figures).copy(fontFamily = DsType.Mono, color = colour), maxLines = 1, softWrap = false)
-        Text(word, style = DsType.Pill.copy(color = colour), maxLines = 1, softWrap = false)
+        if (word.isNotEmpty()) Text(word, style = DsType.Pill.copy(color = colour), maxLines = 1, softWrap = false)
     }
 }

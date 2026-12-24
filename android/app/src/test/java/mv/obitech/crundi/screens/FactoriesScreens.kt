@@ -97,6 +97,8 @@ class FactoriesScreens : ScreenshotTest() {
     // On arrival the first factory is selected, as the web and the mockup (UAT F12).
     @Test @Config(qualifiers = "w1280dp-h800dp") fun listArrival1280() = shoot("factories-list-arrival-1280") { List(null) }
     @Test @Config(qualifiers = "w900dp-h800dp") fun list900() = shoot("factories-list-900") { List() }
+    @Test @Config(qualifiers = "w960dp-h700dp") fun list960() = shoot("factories-list-960") { List() }
+    @Test @Config(qualifiers = "w960dp-h700dp") fun allRuns960() = shoot("factories-allruns-960") { FactoriesScreen(F.data, FactoriesTab.Runs, {}, "crundi") }
     @Test @Config(qualifiers = "w390dp-h844dp") fun triggers390() = shoot("factories-triggers-390") { FactoriesScreen(F.data, FactoriesTab.Triggers, {}, "crundi") }
 
     // ─── New factory ───

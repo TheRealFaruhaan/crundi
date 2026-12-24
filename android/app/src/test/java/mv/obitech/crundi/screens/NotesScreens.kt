@@ -3,9 +3,9 @@ package mv.obitech.crundi.screens
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import mv.obitech.crundi.api.model.NoteBlock
-import mv.obitech.crundi.ui.ds.DsEmpty
 import mv.obitech.crundi.ui.ds.DsTwoPane
 import mv.obitech.crundi.ui.planning.Load
+import mv.obitech.crundi.ui.planning.NoPageOpen
 import mv.obitech.crundi.ui.planning.NoteEditor
 import mv.obitech.crundi.ui.planning.NotePageScreen
 import mv.obitech.crundi.ui.planning.NotesListScreen
@@ -29,8 +29,18 @@ class NotesScreens : ScreenshotTest() {
     @Test @Config(qualifiers = "+w1280dp-h900dp") fun wideNone() = shoot("notes-wide-none") {
         DsTwoPane<String>(
             open = null, onBack = {}, listWidth = NtDimens.ListW,
-            none = { DsEmpty("No page open", icon = "note", body = "Open a page from the list, or start one with New page.") },
+            none = { NoPageOpen(Load.Ready(notes)) {} },
             list = { both -> NotesListScreen(Load.Ready(notes), false, {}, both = both) },
+            detail = { _, _ -> },
+        )
+    }
+
+    /** A project with no pages: said once, in the page's place. */
+    @Test @Config(qualifiers = "+w1280dp-h900dp") fun wideEmpty() = shoot("notes-wide-empty") {
+        DsTwoPane<String>(
+            open = null, onBack = {}, listWidth = NtDimens.ListW,
+            none = { NoPageOpen(Load.Ready(emptyList())) {} },
+            list = { both -> NotesListScreen(Load.Ready(emptyList()), false, {}, both = both) },
             detail = { _, _ -> },
         )
     }

@@ -98,6 +98,7 @@ import mv.obitech.crundi.ui.nav.DeepLinks
 import mv.obitech.crundi.ui.nav.LocalNavigator
 import mv.obitech.crundi.ui.nav.Routes
 import mv.obitech.crundi.ui.shell.LocalAppServices
+import mv.obitech.crundi.ui.shell.projectName
 import mv.obitech.crundi.ui.shell.LocalHost
 import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.DsDimens
@@ -327,10 +328,11 @@ private fun ThreadPicture(kind: String, project: String) {
 @Composable
 private fun ThreadRow(t: InboxThread, current: Boolean, now: Long, events: InboxThreadsEvents, onDelete: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
+    val name = if (t.kind == "project") projectName(t.project.ifEmpty { t.name }) else t.name
     val read = t.unread == 0
     val last = remember(t.last) { InboxText.plain(t.last?.line.orEmpty()).substringBefore('\n') }
     DsListRow(
-        t.name, note = t.subtitle.takeIf { t.kind == "chat" }, sub = last.ifEmpty { " " }, quiet = read, nameTone = if (read && !current) DsColors.T2 else null,
+        name, note = t.subtitle.takeIf { t.kind == "chat" }?.let { projectName(it) }, sub = last.ifEmpty { " " }, quiet = read, nameTone = if (read && !current) DsColors.T2 else null,
         lead = { ThreadPicture(t.kind, t.project) }, selected = current, divider = true,
         onClick = { events.onOpen(t) }, onLongClick = { menu = true }, onClickLabel = "Open",
         trailing = {
@@ -340,12 +342,12 @@ private fun ThreadRow(t: InboxThread, current: Boolean, now: Long, events: Inbox
                 Box(Modifier.height(CountRowH), contentAlignment = Alignment.Center) { DsCountBadge(t.unread) }
             }
             Box {
-                DsIconButton("more", "More for ${t.name}", { menu = true }, row = true)
+                DsIconButton("more", "More for $name", { menu = true }, row = true)
                 DsActionMenu(menu, { menu = false }, buildList {
                     if (t.kind == "chat" && t.chatId.isNotEmpty()) add(DsActItem("Open chat", "message-square") { events.onOpenChat(t) })
                     if (!read) add(DsActItem("Mark read", "check") { events.onMarkRead(t) })
                     add(DsActItem("Delete", "trash", danger = true) { onDelete() })
-                }, title = t.name, alignEnd = true)
+                }, title = name, alignEnd = true)
             }
         },
     )
@@ -563,8 +565,8 @@ fun InboxThreadScreen(ui: InboxThreadUi, events: InboxThreadEvents = InboxThread
 private fun ThreadBar(ui: InboxThreadUi, events: InboxThreadEvents, onDelete: () -> Unit) = BoxWithConstraints(Modifier.fillMaxWidth()) {
     val words = maxWidth >= BarWordsFrom
     DsPageBar(
-        ui.title, onBack = events.onBack, titleLead = { ThreadPicture(ui.kind, ui.project) }, titleAlways = true,
-        left = { if (ui.kind == "chat") ui.subtitle?.let { Text(it, style = DsType.Meta, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+        if (ui.kind == "project") projectName(ui.project.ifEmpty { ui.title }) else ui.title, onBack = events.onBack, titleLead = { ThreadPicture(ui.kind, ui.project) }, titleAlways = true,
+        left = { if (ui.kind == "chat") ui.subtitle?.let { Text(projectName(it), style = DsType.Meta, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
     ) {
         BarButton("Open chat", "message-square", words, events.onOpenChat.takeIf { ui.chatId.isNotEmpty() })
         BarButton("Mark read", "check", words, events.onMarkRead.takeIf { (ui.thread?.unread ?: 0) > 0 })

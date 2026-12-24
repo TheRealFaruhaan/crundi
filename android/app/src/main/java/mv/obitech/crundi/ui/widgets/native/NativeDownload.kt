@@ -142,12 +142,12 @@ internal object NativeDownload {
     }
 
     /**
-     * A file's safe name, a download's and a capture's alike (spec 4.7 item 6, held by safe-names.json): letters and
-     * digits of any script, _ . and - kept, anything else _; cut to 80 keeping its extension (the last ".xxx", up to
+     * A file's safe name, a download's and a capture's alike (spec 4.7 item 6, held by safe-names.json): letters
+     * (with their combining marks) and digits of any script, _ . and - kept, anything else _; cut to 80 keeping its extension (the last ".xxx", up to
      * 16 long, when the name has more before it); empty or all dots is "file".
      */
     fun fileName(n: String): String {
-        val s = n.replace(Regex("[^\\p{L}\\p{N}_.\\-]"), "_")
+        val s = n.replace(Regex("[^\\p{L}\\p{M}\\p{N}_.\\-]"), "_")
         if (s.isEmpty() || s.all { it == '.' }) return "file"
         if (s.length <= 80) return s
         val dot = s.lastIndexOf('.')
