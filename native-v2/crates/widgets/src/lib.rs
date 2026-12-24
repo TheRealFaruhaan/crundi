@@ -609,7 +609,7 @@ pub fn tab(title: impl Into<SharedString>, on: bool) -> Div { tab_with(None, tit
 /// A tab with something before its title (the drawer's network badge), its
 /// title dimmed and in italics while `asleep` (.brd-tab.sleeping .brd-t).
 pub fn tab_with(lead: Option<AnyElement>, title: impl Into<SharedString>, on: bool, asleep: bool) -> Div {
-    let d = div().flex().items_center().gap(T::SP_6).h(T::CONTROL_SM).min_w(T::SP_48 + T::SP_16).max_w(T::DRAWER_W / 2.8).pl(T::SP_10).pr(T::SP_6)
+    let d = div().flex().items_center().gap(T::SP_6).h(T::CONTROL_SM).min_w(T::SP_48 + T::SP_16).max_w(T::DRAWER_TAB_MAX).pl(T::SP_10).pr(T::SP_6)
         .rounded_t(T::R_CONTROL).text_size(T::TEXT_11)
         .when_some(lead, |d, l| d.child(l))
         .child(div().flex_1().min_w_0().truncate().when(asleep, |t| t.opacity(0.5).italic()).child(title.into()));

@@ -702,7 +702,8 @@ impl T {
     pub const COMPOSER_MAX: Pixels = px(180.);
     /// The composer's field at its least (`.cc-input`, min-height 36: one line of 13/1.5 and room).
     pub const COMPOSER_TEXT_MIN: Pixels = px(36.);
-    pub const DRAWER_W: Pixels = px(560.);
+    /// The browser drawer's width (DS › Side panels: "browser drawer (480 default)"; the web's DEFAULT_W).
+    pub const DRAWER_W: Pixels = px(480.);
     pub const DRAWER_MIN: Pixels = px(320.);
     pub const DRAWER_RESERVE: Pixels = px(420.);
     pub const DIVIDER: Pixels = px(5.);
