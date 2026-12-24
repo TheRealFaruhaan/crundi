@@ -417,11 +417,15 @@ mod tests {
             div().w_full().max_w(max_w(cx)).mx_auto().h(px(20. * self.lines as f32))
         }
     }
+    // Where the page starts, as it was last laid out (gpui's `debug_bounds`
+    // are not kept in a release build, which is what CI tests).
+    thread_local! { static PAGE_TOP: std::cell::Cell<Option<Pixels>> = const { std::cell::Cell::new(None) }; }
     /// What the shell puts under the tab bar.
     struct Page(AnyView);
     impl Render for Page {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            div().size_full().flex().flex_col().child(self.0.clone()).child(div().debug_selector(|| "page".into()).flex_1().w_full())
+            div().size_full().flex().flex_col().child(self.0.clone()).child(div().flex_1().w_full()
+                .child(gpui::canvas(|b, _, _| PAGE_TOP.set(Some(b.top())), |_, _, _, _| {}).size_full()))
         }
     }
     fn note(cx: &mut TestAppContext, name: &'static str, order: i32) -> Entity<Note> {
@@ -432,7 +436,7 @@ mod tests {
             e
         })
     }
-    fn top(cx: &mut VisualTestContext) -> Pixels { cx.run_until_parked(); cx.debug_bounds("page").unwrap().top() }
+    fn top(cx: &mut VisualTestContext) -> Pixels { cx.run_until_parked(); PAGE_TOP.get().unwrap() }
     fn drawn(name: &str) -> u64 { crundi_core::driver::renders()[name].as_u64().unwrap_or(0) }
 
     #[gpui::test]
