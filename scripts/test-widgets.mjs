@@ -499,6 +499,16 @@ async function listThatDidNotLoad(headless) {
       const r = await said({ status: 404, body });
       ok(r.tab && [r.tab, r.pick].every((x) => x.empty === 'This server does not support widgets|Update the server to use it.' && !x.alert && !x.buttons), 'not loaded: a server without the route: it says so, and there is no Retry', JSON.stringify(r));
     }
+    // A native widget's copy is given its sources' revisions as it opens, so a rule another copy has heard is not heard again.
+    const revs = await run(`(async () => {
+      let got = null; window.CrundiNative = { mount: (host, o) => { got = o; const el = document.createElement('div'); host.appendChild(el); return { el, data() {}, store() {}, context() {}, destroy() { el.remove(); } }; } };
+      const say = (o) => new Response(JSON.stringify(Object.assign({ ok: true }, o)), { status: 200 }), W = window.CrundiWidgets;
+      W.configure({ apiFetch: async (u) => (/widgets\\/doc/.test(u) ? say({ kind: 'native', view: { type: 'text', text: 'x' }, widget: { id: 'w1', title: 'W' } }) : /widgets\\/data/.test(u) ? say({ data: { s: { value: 1, rev: 7 }, t: { value: 2, rev: 3 } }, store: {} }) : say({ widgets: [] })) });
+      const cell = document.createElement('div'); cell.innerHTML = '<div class="wf-cell"></div>'; document.body.appendChild(cell);
+      const v = W.mountCell(cell, 'w1'); for (let i = 0; i < 40 && !got; i++) await new Promise((r) => setTimeout(r, 25));
+      if (v) v.destroy(); cell.remove(); return JSON.stringify(got && got.revs);
+    })()`);
+    ok(revs === '{"s":7,"t":3}', 'a native view is given its sources\' revisions as it opens', JSON.stringify(revs));
   } finally {
     await headless.handle({ type: 'browserClose', key });
     server.close();
