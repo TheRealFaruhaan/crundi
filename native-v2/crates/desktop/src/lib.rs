@@ -148,6 +148,8 @@ pub fn init(cx: &mut App) {
     crundi_operations::register_settings_part(cx, "new-chats", crundi_chat::settings::part);
     // Settings › This PC as a worker (the PC client only).
     crundi_operations::register_settings_part(cx, "pc-worker", local::worker_part);
+    // Settings › PIN and PC lock: which keys lock this PC.
+    crundi_operations::register_settings_part(cx, "pin-keys", hotkeys::settings_part);
     tray::start(false);
     // The app's own updates (8 s after launch, then daily) and the lock's system-wide keys.
     updater::start();

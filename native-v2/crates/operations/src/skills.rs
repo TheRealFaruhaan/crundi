@@ -9,6 +9,8 @@
 //! what these, Settings and Info share. The state is one Global (`Sk`).
 
 pub mod common;
+pub(crate) mod kit;
+pub(crate) mod sheet;
 mod list;
 mod backup;
 
