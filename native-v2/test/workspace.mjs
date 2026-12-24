@@ -42,67 +42,8 @@ writeFileSync(join(P, 'README.md'), '# Demo\n\nA changed demo project.\n');
 writeFileSync(join(P, 'docs/notes.txt'), 'new notes\n');
 sh('git add README.md');
 
-// ─── Git ───
-await T.ui('tab', 'git');
-let s = await T.until('Git lists the staged and changed files', (s) => {
-  const g = W(s).git;
-  return g.state === 'ok' && g.branch === 'main' && g.staged.some((f) => f.file === 'README.md' && f.code === 'M')
-    && g.changes.some((f) => f.file === 'src/app.js' && f.code === 'M') && g.changes.some((f) => f.file === 'docs/notes.txt' && f.code === '?');
-});
-t.check('the list is STAGED and its file, CHANGES and their two', W(s)?.git.rows === 5, W(s)?.git);
-await snap('git');
-await act('git-stage', 'docs/notes.txt');
-await T.until('Stage moves a file to Staged', (s) => W(s).git.staged.some((f) => f.file === 'docs/notes.txt'));
-await act('git-unstage', 'docs/notes.txt');
-await T.until('Unstage moves it back', (s) => W(s).git.changes.some((f) => f.file === 'docs/notes.txt'));
-await act('git-stage-all');
-await T.until('Stage all stages every change', (s) => W(s).git.changes.length === 0 && W(s).git.staged.length === 3);
-await act('git-unstage-all');
-await T.until('Unstage all unstages them', (s) => W(s).git.staged.length === 0 && W(s).git.changes.length === 3);
-// A refresh that finds nothing new redraws nothing (the 8 s refresh on an idle tab).
-{
-  const r0 = (await T.state()).renders?.git || 0;
-  await act('git-refresh');
-  await t.sleep(1500);
-  const r1 = (await T.state()).renders?.git || 0;
-  t.check('a refresh with nothing new does not redraw Git', r1 === r0, { r0, r1 });
-}
-
-// The diff window: two chunks, stepping, staging one.
-await act('git-diff', 'src/app.js', '0');
-s = await T.until('the diff opens in a window', (s) => W(s).wins.some((w) => w.kind === 'diff' && w.chunks === 2));
-let win = W(s)?.wins.find((w) => w.kind === 'diff');
-if (win) {
-  t.check('the counter starts at —/2', win.counter === '—/2', win);
-  await act('diff-step', String(win.id), '1');
-  await T.until('↓ goes to chunk 1/2', (s) => W(s).wins.find((w) => w.id === win.id)?.counter === '1/2');
-  await snap('git-diff');
-  await act('diff-stage', String(win.id), '0');
-  await T.until('Stage on a chunk stages that chunk', (s) => W(s).wins.find((w) => w.id === win.id)?.staged === 1 && /staged/.test(s.toast));
-  t.check('the file is partly staged', /^MM src\/app.js/m.test(sh('git status --porcelain')), sh('git status --porcelain'));
-  t.check('the diff is a floating file window, not a dialog', !W(s).pointerModal && !s.dialog);
-  await act('win-close', String(win.id));
-  await T.until('Close closes the window', (s) => !W(s).wins.some((w) => w.id === win.id));
-}
-
-// Discard asks first.
-await act('git-discard', 'README.md');
-await T.until('Discard asks first', (s) => s.dialog?.danger && /Discard changes to README.md/.test(s.dialog.message));
-await T.ui('dialog-answer', 'true');
-await t.sleep(1000);
-t.check('README.md is back to HEAD', readFileSync(join(P, 'README.md'), 'utf8') === '# Demo\n\nA demo project.\n');
-
-// Commit: an empty message is refused; then the staged chunk is committed.
-await act('git-commit', '   ');
-await T.until('an empty message is refused', (s) => s.toast === 'Enter a commit message');
-await act('git-commit', 'Greet them');
-await T.until('Commit commits', (s) => s.toast === 'Committed');
-t.check('the commit is in the history', /Greet them/.test(sh('git log --oneline -1')), sh('git log --oneline -1'));
-await act('git-pull');
-await T.until('Pull without a remote says it failed', (s) => /^Pull failed/.test(s.toast));
-await act('git-push');
-await T.until('Push without a remote says it failed', (s) => /^Push failed/.test(s.toast) && !W(s).git.pushing);
-await T.ui('toasts-clear');
+// Git: test/workspace/git.mjs.
+let s;
 
 const scratch = join(T.OUT, 'scratch');
 mkdirSync(scratch, { recursive: true });
