@@ -70,6 +70,7 @@ pub mod nw_names;
 pub mod nw_view;
 pub mod pace;
 pub mod parked;
+pub mod pc_job;
 pub mod plain_text;
 pub mod project;
 pub mod sched_words;

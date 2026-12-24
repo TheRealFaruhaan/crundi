@@ -137,10 +137,9 @@ await T.ui('send', 'ask me something');
 s = await untilLog('a question card, open', (l2) => l2.question?.open, 30000);
 await t.sleep(300);
 await snap('question-open');
-await T.ui('q-pick', '0', '1');
-s = await untilLog('picked: Submit is possible', (l2) => l2.question?.can);
-await T.ui('q-submit');
-s = await untilLog('answered: its tag', (l2) => l2.question?.status === 'allowed' && l2.question?.tags?.includes('SQLite'), 10000);
+// A single choice sends at once (8.3: the web's questionNode); its number picks it.
+await T.ui('q-key', '2');
+s = await untilLog('answered by its number: its tag', (l2) => l2.question?.status === 'allowed' && l2.question?.tags?.includes('SQLite'), 10000);
 await T.until('Claude carries on', (st) => st.entries?.some((e) => e.text === 'Thanks, carrying on.') && st.chatState === 'idle', 30000);
 await snap('question-answered');
 await T.ui('send', 'need permission for this');
@@ -150,6 +149,86 @@ await snap('permission-pending');
 await T.ui('perm-allow');
 await untilLog('allowed', (l2) => l2.rows?.some((r) => r.kind === 'permission' && r.status !== 'pending'), 10000);
 await T.until('it carries on', (st) => st.chatState === 'idle', 30000);
+
+// ─── 8.3: the cards (N5) ───
+// A question of three, one at a time: "1 of 3"; a single choice goes on;
+// Back keeps it; a multi-select and a note wait for Send.
+{
+  await ev({ type: 'entry', entry: { id: 'q3', kind: 'question', status: 'pending', requestId: 'rq-q3', input: { questions: [
+    { header: 'Map', question: 'Where should the lane map go?', options: [{ label: 'Top' }, { label: 'Side' }] },
+    { header: 'Lanes', question: 'Which lanes should it show?', multiSelect: true, options: [{ label: 'Food', description: 'Lanes 1 to 4' }, { label: 'Crafts', description: 'Lanes 5 to 7' }, { label: 'Music', description: 'The square' }] },
+    { question: 'Anything else?', options: [{ label: 'No' }] }] } } });
+  s = await untilLog('a question of three: the first on show', (l) => l.question?.entry === 'q3' && l.question.at === 0 && l.question.questions === 3);
+  await T.ui('q-key', '2');
+  s = await untilLog('a single choice goes on to the next question', (l) => l.question?.at === 1);
+  t.check('  nothing waits for Send yet', s?.log?.question?.send === false, s?.log?.question);
+  await T.ui('q-back');
+  s = await untilLog('Back: the first again, its choice kept', (l) => l.question?.at === 0 && l.question.picks?.[0]?.chosen?.[0] === 'Side');
+  await T.ui('q-next');
+  await untilLog('on again', (l) => l.question?.at === 1);
+  await T.ui('q-pick', '1', '0');
+  s = await untilLog('a multi-select waits for Send', (l) => l.question?.send === true && l.question.picks?.[1]?.chosen?.[0] === 'Food');
+  await T.ui('q-note', '1', '1');
+  await T.ui('q-note-type', '1', 'below it on a phone');
+  s = await untilLog('a note under its choice', (l) => l.question?.picks?.[1]?.noteOpt === 'Crafts' && l.question.picks[1].note === 'below it on a phone');
+  await t.sleep(300);
+  await snap('question-several');
+  await T.ui('q-next');
+  await untilLog('the last question', (l) => l.question?.at === 2);
+  await ev({ type: 'patch', id: 'q3', patch: { status: 'allowed', answeredInput: { answers: { 'Where should the lane map go?': 'Side', 'Which lanes should it show?': 'Food, Crafts', 'Anything else?': 'No' }, annotations: { 'Which lanes should it show?': { notes: 'below it on a phone' } } } } });
+  await untilLog('answered: a line per question', (l) => l.question?.status === 'allowed');
+}
+// A command on a PC: running (its pill, the tail), away, failed, done with files back.
+{
+  const job = { id: 'wj1', kind: 'worker-job', job: 'j1', worker: 'Studio PC', command: 'npm run build -- --lanes all', branch: 'crundi/night-market', commit: '9c2e417ab0', copy: { sent: 40, files: 40 }, running: true, state: 'running', tail: 'lane 1   12 stalls\nlane 2   10 stalls' };
+  await ev({ type: 'entry', entry: job });
+  s = await untilLog('a PC command, running', (l) => l.pc?.entry === 'wj1' && l.pc.word === 'running' && l.pc.dot === 'ok' && l.pc.live && l.pc.cancel);
+  t.check('  its meta line: the branch, the commit, the files sent', s?.log?.pc?.meta === 'crundi/night-market 9c2e417 \u00b7 40 of 40 files sent', s?.log?.pc);
+  await t.sleep(300);
+  await snap('pc-running');
+  await ev({ type: 'patch', id: 'wj1', patch: { offline: true } });
+  s = await untilLog('the PC away', (l) => l.pc?.word === 'PC away' && l.pc.dot === 'warn' && !l.pc.live);
+  await ev({ type: 'patch', id: 'wj1', patch: { offline: false, running: false, state: 'failed', exitCode: 2, durationMs: 131000, tail: 'Error: lane 6 has a stall with no hours' } });
+  s = await untilLog('failed: its exit code, how long, no Cancel', (l) => l.pc?.word === 'failed (exit 2)' && l.pc.dot === 'bad' && !l.pc.cancel && l.pc.meta.endsWith('2 min 11 s'));
+  await ev({ type: 'entry', entry: { id: 'wj2', kind: 'worker-job', job: 'j2', worker: 'Studio PC', command: 'npm run build', running: false, state: 'done', exitCode: 0, durationMs: 152000, artifacts: { count: 3, bytes: 4.6e6, path: 'dist-studio' }, tail: 'built in 2.4 s' } });
+  s = await untilLog('done: the files back and where they were saved', (l) => l.pc?.entry === 'wj2' && l.pc.dot === 'ok' && l.pc.saved === 'dist-studio' && l.pc.meta.includes('3 files back (4.4 MB)'));
+  await t.sleep(300);
+  await snap('pc-failed');
+}
+// A homepool request: its limits, why Approve is held back, answered.
+{
+  await ev({ type: 'entry', entry: { id: 'hp1', kind: 'homepool', requestId: 'rq-hp1', req: { kind: 'chat', reason: 'The shop refuses addresses of a data centre.', networks: ['home'] }, networks: [{ id: 'server', name: 'This server' }, { id: 'home', name: 'Home Wi-Fi' }], status: 'pending' } });
+  s = await untilLog('a homepool card: the networks asked for', (l) => l.hp?.entry === 'hp1' && l.hp.title === 'This chat asks for access' && JSON.stringify(l.hp.networks) === '["home"]' && l.hp.expiry === 'Never');
+  await T.ui('hp-net', '1');
+  s = await untilLog('no network: Approve is held back, and why', (l) => l.hp?.why === 'Pick at least one network');
+  await T.ui('hp-net', '0');
+  await T.ui('hp-cap', '12a');
+  s = await untilLog('a wrong cap: why', (l) => l.hp?.why === 'The daily cap is a number of megabytes');
+  await T.ui('hp-cap', '500');
+  await T.ui('hp-expiry', '7d');
+  await T.ui('hp-fallback');
+  s = await untilLog('the limits set', (l) => l.hp?.why === null && l.hp.expiry === 'In 7 days' && l.hp.fallback === true && l.hp.cap === '500');
+  await t.sleep(300);
+  await snap('homepool-access');
+  await ev({ type: 'patch', id: 'hp1', patch: { status: 'approved', decided: { by: 'settings', key: { networks: ['server'], expiresAt: 0 } } } });
+  s = await untilLog('answered elsewhere: one line', (l) => l.hp?.answered === 'Homepool access approved, through This server, in Settings');
+  await ev({ type: 'entry', entry: { id: 'hp2', kind: 'homepool', requestId: 'rq-hp2', req: { kind: 'browser' }, networks: [], status: 'pending' } });
+  s = await untilLog('the browser kind: For this chat', (l) => l.hp?.entry === 'hp2' && l.hp.scope === 'chat' && l.hp.title.startsWith('This chat asks to browse'));
+  await T.ui('hp-scope', 'project');
+  await untilLog('the whole project', (l) => l.hp?.scope === 'project');
+  await ev({ type: 'patch', id: 'hp2', patch: { status: 'refused', decided: { by: 'approvals' } } });
+  await untilLog('refused elsewhere', (l) => l.hp?.answered === 'Homepool request refused in Things waiting on you');
+}
+// Permission: sent on, sent to the owner, answered (one line each).
+{
+  await ev({ type: 'entry', entry: { id: 'pm1', kind: 'permission', requestId: 'rq-pm1', toolName: 'Bash', input: { command: 'rm -rf dist' }, status: 'pending', escalated: true, routedTo: 'manager' } });
+  await untilLog('sent on to whoever decides', (l) => l.rows?.some((r) => r.id === 'pm1' && r.status === 'pending'));
+  await ev({ type: 'patch', id: 'pm1', patch: { status: 'allowed', answeredBy: 'cru' } });
+  await ev({ type: 'entry', entry: { id: 'pm2', kind: 'permission', requestId: 'rq-pm2', toolName: 'Bash', title: 'Claude wants to delete the build folder', input: { command: 'rm -rf build' }, status: 'unanswered' } });
+  await untilLog('never answered: a line', (l) => l.rows?.some((r) => r.id === 'pm2' && r.status === 'unanswered'));
+  await t.sleep(300);
+  await snap('perm-answered');
+}
 
 // ─── 2.19: the plan; the goal bar ───
 await T.ui('send', 'plan please');

@@ -22,6 +22,9 @@ pub struct Drafts {
     /// crundi_chat_ans_<chat>_<entry>, `{v: picks[], t}`), apart from the
     /// text drafts and their claims.
     answers: HashMap<String, (Value, Option<u64>)>,
+    /// The question on show of a card of several ("ans:<chat>:<entry>" →
+    /// its index; the web's `at`), kept with its picks.
+    answer_at: HashMap<String, usize>,
     /// Chats whose view is a parked chat's: their draft is their own alone
     /// (the web's chatDrafts().parked, F65), in memory only.
     parked: std::collections::HashSet<String>,
@@ -38,7 +41,10 @@ impl Drafts {
             for (k, e) in o {
                 if k.starts_with("ans:") {
                     let v = e.get("v").cloned().unwrap_or(Value::Null);
-                    if v.as_array().is_some_and(|a| !a.is_empty()) { d.answers.insert(k.clone(), (v, e.get("t").and_then(|x| x.as_u64()))); }
+                    if v.as_array().is_some_and(|a| !a.is_empty()) {
+                        d.answers.insert(k.clone(), (v, e.get("t").and_then(|x| x.as_u64())));
+                        if let Some(at) = e.get("at").and_then(|x| x.as_u64()).filter(|a| *a > 0) { d.answer_at.insert(k.clone(), at as usize); }
+                    }
                     continue;
                 }
                 let (text, t) = match e {
@@ -57,7 +63,9 @@ impl Drafts {
             o.insert(k.clone(), match t { Some(t) => json!({ "v": v, "t": t }), None => json!({ "v": v }) });
         }
         for (k, (v, t)) in &self.answers {
-            o.insert(k.clone(), match t { Some(t) => json!({ "v": v, "t": t }), None => json!({ "v": v }) });
+            let mut e = match t { Some(t) => json!({ "v": v, "t": t }), None => json!({ "v": v }) };
+            if let Some(at) = self.answer_at.get(k).filter(|a| **a > 0) { e["at"] = json!(at); }
+            o.insert(k.clone(), e);
         }
         Value::Object(o)
     }
@@ -158,6 +166,8 @@ impl Drafts {
     pub fn prune(&mut self, now: u64) {
         self.entries.retain(|_, (_, t)| t.is_none_or(|t| now.saturating_sub(t) <= TTL_MS));
         self.answers.retain(|_, (_, t)| t.is_none_or(|t| now.saturating_sub(t) <= TTL_MS));
+        let answers = &self.answers;
+        self.answer_at.retain(|k, _| answers.contains_key(k));
     }
 
     /// A question card's saved picks (2.13).
@@ -169,7 +179,20 @@ impl Drafts {
     /// (nothing picked, or answered).
     pub fn set_answer(&mut self, chat: &str, entry: &str, picks: Option<Value>, now: u64) {
         let k = format!("ans:{chat}:{entry}");
-        match picks { Some(v) => { self.answers.insert(k, (v, Some(now))); } None => { self.answers.remove(&k); } }
+        match picks { Some(v) => { self.answers.insert(k, (v, Some(now))); } None => { self.answers.remove(&k); self.answer_at.remove(&k); } }
+    }
+
+    /// The question on show of a card of several (0: the first).
+    pub fn answer_at(&self, chat: &str, entry: &str) -> usize {
+        self.answer_at.get(&format!("ans:{chat}:{entry}")).copied().unwrap_or(0)
+    }
+
+    /// The card's picks and the question on show, together.
+    pub fn set_answer_at(&mut self, chat: &str, entry: &str, picks: Option<Value>, at: usize, now: u64) {
+        let has = picks.is_some();
+        self.set_answer(chat, entry, picks, now);
+        let k = format!("ans:{chat}:{entry}");
+        if has && at > 0 { self.answer_at.insert(k, at); } else { self.answer_at.remove(&k); }
     }
 }
 
@@ -225,6 +248,10 @@ mod tests {
         assert_eq!(back.answer("c", "e2"), Some(&json!([{ "other": "x" }])));
         back.prune(now);
         assert_eq!(back.answer("c", "e1"), None);
+        let mut at = Drafts::default();
+        at.set_answer_at("c", "e3", Some(json!([{ "chosen": ["A"] }, {}])), 1, now);
+        let at = Drafts::from_saved(&at.to_saved());
+        assert_eq!((at.answer_at("c", "e3"), at.answer_at("c", "e2")), (1, 0));
         back.set_answer("c", "e2", None, now);
         assert_eq!(back.answer("c", "e2"), None);
     }

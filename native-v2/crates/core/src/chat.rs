@@ -577,12 +577,13 @@ fn shown(e: &Value) -> Option<Shown> {
                 text: name,
                 detail: s(e, "description"),
                 note: tools::strip_ansi(&s(e, "decisionReason")),
-                args: tools::truncate(&serde_json::to_string_pretty(e.get("input").unwrap_or(&Value::Null)).unwrap_or_default(), 2500),
+                args: permission_input(e.get("input").unwrap_or(&Value::Null)),
                 group_summary: if pending { if !escalated { String::new() } else if s(e, "routedTo") == "manager" { "manager".into() } else { "escalated".into() } } else { tag },
                 group: if closed { raw_title } else if pending && escalated { s(e, "approvalId") } else { String::new() },
                 error: st == "denied" || closed,
                 status: st,
                 request_id: s(e, "requestId"),
+                raw: e.clone(),
                 ..base
             }
         }
@@ -631,26 +632,25 @@ fn shown(e: &Value) -> Option<Shown> {
             let running = e.get("running").and_then(|r| r.as_bool()).unwrap_or(false);
             let st = if running { "running".to_string() } else { s(e, "state") };
             let error = ["failed", "lost", "error", "refused"].contains(&st.as_str());
-            Shown { kind: "worker-job", text: job_line(e, running), title: s(e, "command"), status: st, error, raw: e.clone(), ..base }
+            Shown { kind: "worker-job", text: crate::pc_job::line(e), title: s(e, "command"), status: st, error, raw: e.clone(), ..base }
         }
         _ => return None,
     })
+}
+
+/// What a permission allows, as plainly as it can be shown (the web's
+/// permissionInput): the command, the file, else the whole input.
+pub fn permission_input(i: &Value) -> String {
+    if let Some(c) = i.get("command").and_then(|c| c.as_str()) { return c.to_string(); }
+    let has = |k: &str| i.get(k).is_some_and(|v| v.is_string());
+    if has("file_path") && !has("content") && !has("new_string") { return s(i, "file_path"); }
+    tools::truncate(&serde_json::to_string_pretty(i).unwrap_or_default(), 2500)
 }
 
 /// A homepool card's line until its card is drawn: the web's own stand-in
 /// (claude-chat.js homepoolNode).
 fn homepool_line(status: &str) -> String {
     if status != "pending" { format!("A homepool request, {status}") } else { "A homepool request: answer it in Homepool".into() }
-}
-
-/// A worker job's line, as the web's workerJobNode words it: where, what, and how it stands.
-fn job_line(e: &Value, running: bool) -> String {
-    let pc = { let w = s(e, "worker"); if w.is_empty() { "a PC".to_string() } else { w } };
-    let state = s(e, "state");
-    let word = if running { if e.get("offline").and_then(|o| o.as_bool()).unwrap_or(false) { "PC away".to_string() } else { let p = s(e, "phase"); if !p.is_empty() { p } else if !state.is_empty() { state } else { "starting".into() } } }
-        else if state == "failed" { format!("failed (exit {})", s(e, "exitCode")) } else { state };
-    let cmd = s(e, "command");
-    if cmd.is_empty() { format!("On {pc} · {word}") } else { format!("On {pc}: {cmd} · {word}") }
 }
 
 #[cfg(test)]
@@ -745,6 +745,9 @@ mod tests {
         assert_eq!(v.len(), 2);
         assert_eq!(v[0].title, "Claude wants to use mcp__crundi__browser_open");
         assert!(v[0].args.contains("\"url\": \"https://x\""));
+        assert_eq!(permission_input(&json!({ "command": "npm test", "description": "x" })), "npm test");
+        assert_eq!(permission_input(&json!({ "file_path": "/a/b.rs" })), "/a/b.rs");
+        assert!(permission_input(&json!({ "file_path": "/a/b.rs", "content": "x" })).contains("\"content\""));
         assert_eq!(v[0].group_summary, "");
         assert!(v[0].options.is_empty());
         assert_eq!(v[1].options, vec!["A", "B"]);

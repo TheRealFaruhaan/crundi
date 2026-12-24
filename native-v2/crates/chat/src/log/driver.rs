@@ -58,6 +58,18 @@ fn act(name: &str, args: &[String], window: &mut Window, cx: &mut App) -> Option
             .or_else(|| super::aside::act(name, args, v, cx))
             .or_else(|| super::parked::act(name, args, v, window, cx))
             .or_else(|| super::cards::act(name, args, v, window, cx))
+            .or_else(|| super::homepool::act(name, args, v, window, cx))
+            .or_else(|| match (name, args.first()) {
+                // Cancel on the newest PC command card.
+                ("wj-cancel", _) => {
+                    let job = v.store.read(cx).conv.entries.iter().rev().find(|e| e.get("kind").and_then(|k| k.as_str()) == Some("worker-job")).and_then(|e| e.get("job").and_then(|j| j.as_str()).map(str::to_string)).unwrap_or_default();
+                    super::pc_job::cancel(v, job, cx);
+                    Some(json!({ "ok": true }))
+                }
+                // A waiting question's key ("1" to "9", "escape").
+                ("q-key", Some(k)) => Some(json!({ "ok": super::questions::key(v, k, window, cx) })),
+                _ => None,
+            })
     })
 }
 
@@ -106,6 +118,8 @@ fn state(cx: &mut App) -> Value {
         "asides": super::aside::state(v, cx),
         "parked": super::parked::state(v, cx),
         "fr": super::cards::state(v, cx),
+        "pc": super::pc_job::state(v, cx),
+        "hp": super::homepool::state(v, st, cx),
         "media": super::media::state(&chat, cx),
         "frames": super::frames::live(cx),
         "resume": picker,

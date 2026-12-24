@@ -218,4 +218,16 @@ await t.sleep(3000);
 const idle = T.frames.since(m);
 t.check('idle: no frames for 3 s', idle.frames === 0, idle);
 
+// Still, with cards waiting for an answer (11.1, N4/N5): a question, a
+// permission, a homepool request and a finished PC command draw nothing.
+await ev({ type: 'entry', entry: { id: 'iq', kind: 'question', status: 'pending', requestId: 'rq-iq', input: { questions: [{ question: 'Which one?', options: [{ label: 'A' }, { label: 'B' }] }, { question: 'And?', multiSelect: true, options: [{ label: 'C' }] }] } } });
+await ev({ type: 'entry', entry: { id: 'ip', kind: 'permission', requestId: 'rq-ip', toolName: 'Bash', input: { command: 'npm test' }, status: 'pending' } });
+await ev({ type: 'entry', entry: { id: 'ih', kind: 'homepool', requestId: 'rq-ih', req: { kind: 'chat' }, networks: [{ id: 'home', name: 'Home Wi-Fi' }], status: 'pending' } });
+await ev({ type: 'entry', entry: { id: 'iw', kind: 'worker-job', job: 'jw', worker: 'Studio PC', command: 'make', running: false, state: 'done', durationMs: 4000, tail: 'ok' } });
+await t.sleep(1500);
+const m2 = T.frames.mark();
+await t.sleep(3000);
+const idle2 = T.frames.since(m2);
+t.check('idle with cards waiting for an answer: no frames for 3 s', idle2.frames === 0, idle2);
+
 await T.end();

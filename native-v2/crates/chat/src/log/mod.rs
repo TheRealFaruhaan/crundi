@@ -63,8 +63,11 @@ pub mod parked;
 pub mod driver;
 pub mod tail;
 pub mod activity;
-// The homepool card and the wait line (8.2, 8.3; N4).
+// The homepool card and the wait line (8.2, 8.3; N4); a PC command's card
+// and the cards' shared parts (8.3; N5).
 pub mod homepool;
+pub mod pc_job;
+pub mod kit;
 pub mod wait;
 pub mod days;
 pub mod band;
@@ -139,6 +142,8 @@ pub(crate) struct Ui {
     pub goal: goal::View,
     pub parked: parked::View,
     pub questions: questions::View,
+    pub pc: pc_job::View,
+    pub hp: homepool::View,
     pub md: md::Memo,
     /// Steps the reader closed (the newest to-do list opens by itself).
     pub shut: HashSet<String>,
@@ -523,6 +528,8 @@ impl LogView {
             "question" => questions::row(self, r, fs, window, cx),
             "goal-verdict" => goal::verdict(r, fs),
             "factory-result" => cards::row(self, r, fs, window, cx),
+            "worker-job" => pc_job::card(self, r, fs, cx),
+            "homepool" => homepool::card(self, r, fs, window, cx),
             _ => div().w_full().text_size(T::TEXT_12 * fs).text_color(T::text_secondary()).child(r.text.clone()).into_any_element(),
         };
         div().w_full().px(T::SP_16).pt(above).pb(below).child(el).into_any_element()
@@ -782,9 +789,13 @@ impl Render for LogView {
             .child(lst)
             .child(track)
             .children(over);
-        let key = cx.listener(|this, e: &KeyDownEvent, _, cx| {
+        let key = cx.listener(|this, e: &KeyDownEvent, window, cx| {
             let m = &e.keystroke.modifiers;
             if (m.control || m.platform) && e.keystroke.key == "c" && this.copy(cx) { cx.stop_propagation(); }
+            // A waiting question's keys (a digit picks, Esc skips) while the
+            // log or one of its choices has the keyboard, not a text box.
+            let plain = !(m.control || m.platform || m.alt || m.shift);
+            if plain && (this.focus.is_focused(window) || questions::on_choice(this, window)) && questions::key(this, &e.keystroke.key, window, cx) { cx.stop_propagation(); }
         });
         if !boxed {
             return logbox.track_focus(&self.focus).size_full().min_h_0().bg(T::bg()).on_key_down(key).children(overlay).into_any_element();

@@ -106,6 +106,13 @@ const STATES = [
   ['agent-transcript', chain(head('chat-agents'), async () => { const r = (await state()).headPop?.rows?.[0]; if (r) await ui('agent-open', r.id, 'list'); await sleep(600); }), 'head'],
   ['icon-picker', head('chat-icon'), 'head'], ['icon-none', chain(head('chat-icon'), () => ui('chat-icon-search', 'zebra')), 'head'],
   ['plan-panel', head('chat-plan'), 'plan'],
+  // N5: rows 6 to 10 of 11.2 (8.3, the log's cards).
+  ...['waiting', 'once', 'sent', 'owner', 'answered'].map((n) => [`perm-${n}`, null, `perm-${n}`]),
+  ...['running', 'away', 'failed'].map((n) => [`pc-${n}`, null, `pc-${n}`]),
+  ['factory-ask', chain(() => ui('fr-toggle', 'shot-fr', 'files'), toEnd), 'factory-ask'], ['factory-merged', null, 'factory-merged'],
+  ['question-one', null, 'q-one'], ['question-note', chain(() => ui('q-note', '0', '0'), () => ui('q-note-type', '0', 'below it on a phone')), 'q-several'], ['question-several', () => ui('q-pick', '0', '0'), 'q-several'],
+  ['question-outlived', null, 'q-outlived'], ['question-answered', null, 'q-answered'],
+  ['homepool-access', null, 'hp-access'], ['homepool-browser', null, 'hp-browser'], ['homepool-answered', null, 'hp-answered'],
   ['composer-typed', write('Put the lane map beside the list, and below it on a phone.\nLight the stalls that are open.'), 'chat'],
   ['composer-slash', write('/b'), 'chat'],
   ['composer-working', null, 'working'], ['composer-stop', () => ui('composer-stop'), 'working'],
