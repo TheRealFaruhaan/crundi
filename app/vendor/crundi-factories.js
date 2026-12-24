@@ -872,7 +872,9 @@
   async function openTrigger(ctx, project, t, refresh) {
     refresh = refresh || function () {};
     // The list first (kept from the last fetch when there is one), so the dialog opens drawn, at its size.
-    var lib = await factoriesNow(ctx);
+    var lib = await factoriesNow(ctx), has = function (id) { return (lib.factories || []).some(function (f) { return f.id === id; }); };
+    // Its factory is not in the kept list: asked again before it is said to be gone.
+    if (t && !has(t.factoryId)) lib = await factoryList(ctx);
     var dl = dialog(t ? 'Trigger' : 'New trigger', { wide: true, full: true, cls: 'fac-dlg--trigger' });
     var b = dl.body;
     if (!lib.ok) {
@@ -899,7 +901,8 @@
     var row1 = make('div', 'fac-row2', g1);
     var fName = field(row1, 'Name', 'input'); fName.input.value = cur.name; fName.input.placeholder = 'Cards to the team';
     var fFac = field(row1, 'Factory', 'select', { icon: 'crown', iconCls: 'fac-crown' });
-    fFac.input.setOptions(factories.map(function (f) { return [f.id, f.name]; }), cur.factoryId);
+    // A factory that is gone (deleted, or no longer this server's) stays chosen in those words, and Save asks for another: never the first of the list.
+    fFac.input.setOptions((has(cur.factoryId) ? [] : [[cur.factoryId, 'No longer there']]).concat(factories.map(function (f) { return [f.id, f.name]; })), cur.factoryId);
     var fProj = field(g1, 'Project', 'select', { icon: 'folder' });
     fProj.input.setOptions(projects.map(function (p) { return [p.alias, p.name || p.alias]; }), cur.project || project);
     // An existing trigger keeps its project; a new one asks only when there is more than one.
@@ -1097,6 +1100,7 @@
         webhook: { auth: auth ? auth.value : wh.auth || 'key', signatureHeader: sigH ? sigH.value : wh.signatureHeader, timestampHeader: tsH ? tsH.value : wh.timestampHeader, idempotency: idem ? idem.value : wh.idempotency } };
     }
     save.addEventListener('click', async function () {
+      if (!has(fFac.input.value)) return invalid(ctx, fFac.input, 'This factory is no longer there: pick another');
       save.disabled = true;
       var r = await safe(post(ctx, '/api/factory-triggers', { action: 'save', trigger: collect() }));
       save.disabled = false;
@@ -1676,7 +1680,19 @@
       full.hidden = true; clear(full);
       bar.hidden = false; main.hidden = false;
     }
+    // The editor may hold changes the server refused: it asks before a run (opened from a notice, a chat, the start form)
+    // takes its place. The last one asked for is the one that opens.
+    var wanted = null;
     async function openSub(kind, id) {
+      if (sub && sub.leave) {
+        var asking = !!wanted;
+        wanted = [kind, id];
+        if (asking) return;
+        var go = false;
+        try { go = await sub.leave(); } catch (e) { go = true; }
+        kind = wanted[0]; id = wanted[1]; wanted = null;
+        if (!go) return;
+      }
       closeSub();
       bar.hidden = true; main.hidden = true;
       full.hidden = false;

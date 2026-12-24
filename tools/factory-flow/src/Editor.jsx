@@ -11,7 +11,7 @@ import { PersonPanel, IssuesPanel, LeftColumn, DRAG_TYPE, newEmployee, personaIt
 import { ReadView } from './ReadView.jsx';
 import { DryRun } from './DryRun.jsx';
 import { hhmm } from './live.js';
-import { saver, leaveQuestion } from './saver.js';
+import { saver, leaveQuestion, notWithout, whyNot } from './saver.js';
 import { cx, Btn, IB, Seg, Crumbs, IssuesPill, Alert, useMenu, usePhone, ask } from './ui.jsx';
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -35,7 +35,7 @@ function newNode(kind, position) {
 }
 
 
-function Inner({ apiFetch, factoryId, onClose, onStart = null, onRuns = null, initial, workers = null, branches = null }) {
+function Inner({ apiFetch, factoryId, onClose, onStart = null, onRuns = null, initial, workers = null, branches = null, gate = null }) {
   const rf = useReactFlow();
   const phone = usePhone();
   const [f, setF] = useState(initial.factory);
@@ -169,7 +169,7 @@ function Inner({ apiFetch, factoryId, onClose, onStart = null, onRuns = null, in
   // After a conflict: the server's own factory. Until then the words, and Reload, stay whatever is typed.
   const reload = async () => {
     let j;
-    try { j = await apiFetch('/api/factories/get?id=' + encodeURIComponent(factoryId)).then(r => r.json()); } catch (err) { j = { error: String(err && err.message || err) }; }
+    try { j = await apiFetch('/api/factories/get?id=' + encodeURIComponent(factoryId)).then(r => r.json()); } catch (err) { j = { error: whyNot(err) }; }
     if (!j.ok) { flash('Could not reload it: ' + (j.error || 'the server gave no reason')); return; }
     setSrvTree({ v: j.factory.version, rows: Array.isArray(j.tree) ? j.tree : null }); setF(j.factory); setVersion(j.factory.version); setSavedAt(stamp(j.factory)); past.current = []; future.current = []; saves.current.reset(j.factory.version);
   };
@@ -419,8 +419,15 @@ function Inner({ apiFetch, factoryId, onClose, onStart = null, onRuns = null, in
   const closeAll = () => setClosedKept(allDepartments(f));
   const hasDepts = useMemo(() => departments(f).size > 0, [f]);
   const fit = () => rf.fitView(fitOptions(canvasWidth(), { duration: 300 }));
+  const settled = async (did) => {
+    clearTimeout(saveTimer.current);
+    if (await saves.current.settle()) return true;
+    flash(notWithout(did, saves.current));
+    return false;
+  };
+  // What the server copies or gives out is what it has: these go on once it has this, as Start does.
   const exportIt = async () => {
-    await doSave();
+    if (!(await settled('Not exported'))) return;
     try {
       const j = await apiFetch('/api/factories/export?id=' + encodeURIComponent(factoryId)).then(r => r.json());
       if (!j.ok) { flash(j.error || 'Could not export it'); return; }
@@ -429,14 +436,14 @@ function Inner({ apiFetch, factoryId, onClose, onStart = null, onRuns = null, in
       a.download = (f.name || 'factory').replace(/[^a-z0-9-]+/gi, '-').toLowerCase() + '.factory.json';
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-    } catch (err) { flash('Could not export it: ' + String(err && err.message || err)); }
+    } catch (err) { flash('Could not export it: ' + whyNot(err)); }
   };
   const duplicate = async () => {
-    await doSave();
+    if (!(await settled('Not copied'))) return;
     try {
       const j = await apiFetch('/api/factories', { method: 'POST', body: JSON.stringify({ action: 'duplicate', id: factoryId }) }).then(r => r.json());
       flash(j.ok ? 'Copied as "' + (j.factory && j.factory.name || 'a copy') + '". It is in the Factories list.' : (j.error || 'Could not copy it'));
-    } catch (err) { flash('Could not copy it: ' + String(err && err.message || err)); }
+    } catch (err) { flash('Could not copy it: ' + whyNot(err)); }
   };
   const remove = async () => {
     if (!(await ask({ title: 'Delete "' + (f.name || 'Untitled factory') + '"?', body: 'Runs that already started keep their own copy', yes: 'Delete', danger: true }))) return;
@@ -445,26 +452,26 @@ function Inner({ apiFetch, factoryId, onClose, onStart = null, onRuns = null, in
       if (!j.ok) { flash(j.error || 'Could not delete it'); return; }
       saves.current.drop(); clearTimeout(saveTimer.current);
       if (onClose) onClose();
-    } catch (err) { flash('Could not delete it: ' + String(err && err.message || err)); }
+    } catch (err) { flash('Could not delete it: ' + whyNot(err)); }
   };
   // A run starts from what the server has: not before it has this.
   const start = async () => {
-    if (!onStart) return;
-    clearTimeout(saveTimer.current);
-    if (await saves.current.settle()) onStart(factoryId);
-    else flash(saves.current.state === 'conflict' ? 'Not started: this factory was changed elsewhere. Reload shows the other version.' : 'Not started: your last changes are not saved.');
+    if (onStart && await settled('Not started')) onStart(factoryId);
   };
   // Out of the editor (Back, Runs): once everything is saved. It could not be: why, and Stay or go without it.
   const leaving = useRef(false);
   const leave = async (to) => {
-    if (leaving.current) return;
+    if (leaving.current) return false;
     leaving.current = true;
     clearTimeout(saveTimer.current);
     const s = saves.current;
     const go = (await s.settle()) || await ask(leaveQuestion(fRef.current.name || '', s));
     leaving.current = false;
-    if (go) { s.drop(); to(); }
+    if (go) { s.drop(); if (to) to(); }
+    return !!go;
   };
+  // The host asks the same before it opens something else in the editor's place (a run opened from elsewhere).
+  if (gate) gate.leave = leave;
   const back = () => leave(() => { if (onClose) onClose(); });
   const moreMenu = (el, phoneRead = false) => openMenu(el, {
     title: f.name || 'Untitled factory', label: 'More',

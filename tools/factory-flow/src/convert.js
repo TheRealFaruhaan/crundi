@@ -1,6 +1,7 @@
 // A factory definition <-> what React Flow draws. The factory stays the
 // source of truth; nodes and edges are derived from it on every render.
 import { outputsOf, branchesOf, rosterOfNode, shownName, shownLabel, branchTree, MANAGER_ID } from '../../../src/factory-model.js';
+import { whyNot } from './saver.js';
 import { smoothPoints, smoothLabel, loopPoints, runOk, routeOk, orthoRoute, middleOf, lastAcross, KEEP } from './route.js';
 
 export const AGENTS = new Set(['manager', 'employee']);
@@ -900,7 +901,7 @@ export async function reopenFactory(apiFetch, factoryId) {
     const j = await apiFetch('/api/factories/get?id=' + encodeURIComponent(factoryId)).then(r => r.json());
     return j && j.ok ? { ok: true, initial: j } : { ok: false, error: (j && j.error) || 'Could not open this factory' };
   } catch (err) {
-    return { ok: false, error: 'Could not open this factory: ' + String((err && err.message) || err) };
+    return { ok: false, error: 'Could not open this factory: ' + whyNot(err) };
   }
 }
 

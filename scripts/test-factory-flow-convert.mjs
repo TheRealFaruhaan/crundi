@@ -661,7 +661,7 @@ function threeLevels() {
 
 // The editor's saves (tools/factory-flow/src/saver.js; the bundle itself is driven in test-factory-flow-idle.mjs).
 {
-  const { saver, leaveQuestion } = await import('../tools/factory-flow/src/saver.js');
+  const { saver, leaveQuestion, notWithout, whyNot } = await import('../tools/factory-flow/src/saver.js');
   let have = 3, answers = [], bases = [], said = [];
   const make = () => { have = 3; answers = []; bases = []; said = []; return saver({ version: 3, told: (st) => said.push(st), send: (v) => { bases.push(v); return new Promise((res, rej) => answers.push({ yes: () => (v === have ? res({ ok: true, factory: { version: ++have } }) : res({ ok: false, conflict: true })), no: (r) => res(r), fail: rej })); } }); };
   const turn = () => new Promise(r => setTimeout(r, 0));
@@ -673,13 +673,17 @@ function threeLevels() {
   s.touch(); const all = s.settle(); s.touch(); await turn(); answers[2].yes(); await turn(); answers[3].yes();
   ok((await all) && bases.join() === '3,4,5,6' && !s.dirty, 'saves: leaving waits for what was typed while the save was out');
   s = make(); s.touch(); const bad = s.save(); answers[0].fail(new Error('no line'));
-  ok((await bad) === false && s.dirty && s.state === 'error' && /could not be reached \(no line\)/.test(s.why), 'saves: what was not taken stays unsaved, with why');
+  ok((await bad) === false && s.dirty && s.state === 'error' && s.why === 'no line', 'saves: what was not taken stays unsaved, with why');
   const again = s.save(); answers[1].yes(); ok((await again) && s.state === 'saved', 'saves: and goes with the next one');
   s = make(); have = 9; s.touch(); const c = s.save(); answers[0].yes(); await c;
   s.touch();
   ok(s.state === 'conflict' && s.dirty && !(await s.save(true)) && !(await s.settle()) && bases.length === 1, 'saves: after a conflict the edits stay unsaved, "Changed elsewhere" stays, and nothing more is sent, by hand neither');
   ok(/“Pair” was changed elsewhere/.test(leaveQuestion('Pair', s).body) && leaveQuestion('Pair', s).no === 'Stay', 'saves: leaving then says so');
   s.reset(9); s.touch(); const r = s.save(); answers[1].yes(); ok((await r) && bases.join() === '3,9' && s.state === 'saved', 'saves: reloaded, the next one goes on the version it read');
+  s = make(); s.touch(); const off = s.save(); answers[0].fail(new TypeError('Failed to fetch')); await off;
+  ok(leaveQuestion('Pair', s).body === 'Your last changes to “Pair” are not saved. The server cannot be reached. Check the connection and try again.', 'saves: a server not reached is said in our words, never the browser\'s', leaveQuestion('Pair', s).body);
+  ok(['Failed to fetch', 'NetworkError when attempting to fetch resource.', 'Load failed'].every(m => /^The server cannot be reached\./.test(whyNot(new TypeError(m)))) && whyNot(new Error('The disk is full')) === 'The disk is full', 'whyNot: each browser\'s words; the server\'s own stay');
+  ok(notWithout('Not exported', { state: 'error' }) === 'Not exported: your last changes are not saved.' && /^Not copied: this factory was changed elsewhere/.test(notWithout('Not copied', { state: 'conflict' })), 'saves: what does not go on without them says so');
   const q = leaveQuestion('', { state: 'error', why: 'The disk is full' });
   ok(q.title === 'Leave without saving?' && q.body === 'Your last changes to this factory are not saved. The disk is full.' && q.yes === 'Leave without saving', 'saves: leaving says why it could not be saved');
 }

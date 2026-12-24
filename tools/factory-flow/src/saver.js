@@ -11,6 +11,17 @@
 //   send(version)       posts the factory as it stands now; resolves the server's answer
 //   told(state, more)   'saved' | 'saving' | 'dirty' | 'conflict' | 'error'; more: { factory } or { why }
 
+/** Why a request failed, in words that can be shown: never the browser's own ("Failed to fetch") for a server not reached. */
+export const OFFLINE = 'The server cannot be reached. Check the connection and try again.';
+export function whyNot(err) {
+  const m = String((err && err.message) || err || '');
+  return !m || /failed to fetch|networkerror|load failed/i.test(m) ? OFFLINE : m;
+}
+/** What cannot go on without the last changes (Start, Export, Duplicate), and why they are not saved. did: 'Not started'. */
+export function notWithout(did, s) {
+  return did + (s.state === 'conflict' ? ': this factory was changed elsewhere. Reload shows the other version.' : ': your last changes are not saved.');
+}
+
 export function saver({ version = 0, send, told = () => {} }) {
   let state = 'saved', dirty = false, again = false, out = null, why = '';
   const be = (s, more = {}) => { state = s; told(s, more); };
@@ -19,7 +30,7 @@ export function saver({ version = 0, send, told = () => {} }) {
     dirty = false; again = false;
     be('saving');
     let r;
-    try { r = (await send(version)) || {}; } catch (err) { r = { error: 'The server could not be reached' + (err && err.message ? ' (' + err.message + ')' : '') }; }
+    try { r = (await send(version)) || {}; } catch (err) { r = { error: whyNot(err) }; }
     if (r.ok) {
       version = r.factory.version; why = '';
       be(dirty ? 'dirty' : 'saved', { factory: r.factory });
@@ -63,7 +74,7 @@ export function saver({ version = 0, send, told = () => {} }) {
 /** The question before leaving with something unsaved: the PC client's words. */
 export function leaveQuestion(name, s) {
   const it = name ? '“' + name + '”' : 'this factory';
-  const why = String(s.why || 'The server could not be reached').trim();
+  const why = String(s.why || OFFLINE).trim();
   return {
     title: 'Leave without saving?',
     body: s.state === 'conflict'

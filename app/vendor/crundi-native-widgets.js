@@ -609,6 +609,9 @@
     return b;
   }
   /** The alert line (ds-alert): bad, warn or info; an optional small button. */
+  /** The arrows among a group's items, and its one Tab stop: the shell's own (CrundiDS). */
+  function roving(group, items) { const D = window.CrundiDS; if (D && D.roving) D.roving(group, items); }
+  function tabStop(group) { const D = window.CrundiDS; if (D && D.tabStop) D.tabStop(group); }
   function alertLine(tone, words, actLabel, onAct) {
     const a = h('div', 'ds-alert wv-alert wv-alert--' + (tone || 'bad'), { role: tone === 'info' ? 'status' : 'alert' });
     a.appendChild(icon(tone === 'info' ? 'info' : 'alert-triangle', 'ds-alert__ic'));
@@ -714,7 +717,7 @@
   }
   const words = (e, fallback) => {
     const m = e && (e.error || e.message) ? String(e.error || e.message) : String(fallback || 'it did not work');
-    return /failed to fetch|networkerror|load failed/i.test(m) ? 'the server cannot be reached' : m.replace(/\.$/, '');
+    return /failed to fetch|networkerror|load failed|server cannot be reached/i.test(m) ? 'the server cannot be reached' : m.replace(/\.$/, '');
   };
 
   // ─── The mount ─────────────────────────────────────────────────────────
@@ -1238,7 +1241,7 @@
       const show = (closed) => { setHidden(holder, closed); setAttr(toggle, 'aria-expanded', closed ? 'false' : 'true'); setClass(sec, 'is-collapsed', closed); };
       if (bound) scope.bind((ctx) => truthy(readPath(bound, ctx)), show); else show(local);
       scope.listen(toggle, 'click', () => {
-        if (bound) setKey(scope.M, bound, !truthy(readPath(bound, scope.ctx)));
+        if (bound) keep(scope.M, bound, !truthy(readPath(bound, scope.ctx)), head);
         else { local = !local; show(local); }
       });
     }
@@ -1261,7 +1264,7 @@
     const seg = fits ? h('div', 'ds-seg wv-tabs__seg', { role: 'tablist' }) : null;
     const bodies = [], tabBtns = [], segBtns = [];
     const kenv = Object.assign({}, env, { inGrid: false, inRow: false });
-    const select = (i) => { if (key) setKey(M, key, i); else { local = i; show(i); } };
+    const select = (i) => { if (key) keep(M, key, i, seg || bar); else { local = i; show(i); } };
     items.forEach((it, i) => {
       const b = h('button', 'ds-tab', { type: 'button', role: 'tab', id: id + '-t' + i, 'aria-controls': id + '-p' + i });
       if (it.icon) b.appendChild(icon(it.icon));
@@ -1281,7 +1284,7 @@
       const p = h('div', 'wv-tabs__body', { role: 'tabpanel', id: id + '-p' + i, 'aria-labelledby': id + '-t' + i, hidden: true });
       bodies.push({ el: p, built: false, it });
     });
-    for (const b of [bar, seg]) if (b && window.CrundiDS && window.CrundiDS.roving) { try { window.CrundiDS.roving(b); } catch (e) { /* none */ } }
+    for (const b of [bar, seg]) if (b) roving(b);
     const show = (raw) => {
       const i = clamp(Math.round(num(raw) || 0), 0, Math.max(0, items.length - 1));
       bodies.forEach((b, j) => {
@@ -1364,13 +1367,21 @@
   };
 
   /** A failed action under what was pressed: the alert line, gone on the next press. */
-  function showFailure(el, r) {
+  function showFailure(el, r, again) {
     const next = el.nextElementSibling;
     if (next && next.classList.contains('wv-fail')) next.remove();
     if (!r || r.ok !== false || !el.parentNode) return;
-    const a = alertLine('bad', r.line || 'Could not do that: ' + r.error);
+    const a = alertLine('bad', r.line || 'Could not do that: ' + r.error, again ? 'Retry' : '', again);
     a.classList.add('wv-fail');
     el.parentNode.insertBefore(a, el.nextSibling);
+  }
+  /** A tab, a fold or a calendar's day kept under a key: one that was not saved says so under el, as a field does. */
+  function keep(M, path, value, el) {
+    const mine = el.wvKept = (el.wvKept || 0) + 1;
+    return setKey(M, path, value).then((r) => {
+      if (mine === el.wvKept) showFailure(el, r && r.ok === false ? { ok: false, line: CHECK.notSaved(r.error) } : r, () => keep(M, path, value, el));
+      return r;
+    });
   }
 
   // ─── Lists from data: rows patched by key ──────────────────────────────
@@ -1961,7 +1972,7 @@
   }
   function calendarGrid(scope, { month, marks, selected, min, max, onPick, compact }) {
     const M = scope.M;
-    const el = h('div', 'wv-cal' + (compact ? ' wv-cal--compact' : ''));
+    const el = h('div', 'wv-cal' + (compact ? ' wv-cal--compact' : '') + (onPick ? '' : ' wv-cal--read'));
     const head = h('div', 'wv-cal__head');
     const title = text('span', 'wv-cal__t');
     const prev = iconButton('chevron-left', 'Previous month'), next = iconButton('chevron-right', 'Next month');
@@ -1975,13 +1986,17 @@
       const n = text('span', 'wv-cal__n'); const d = h('span', 'wv-cal__dot');
       b.appendChild(n); b.appendChild(d);
       grid.appendChild(b); cells.push({ b, n, d, key: '' });
-      scope.listen(b, 'click', () => { if (cells[i].key && onPick) onPick(cells[i].key); });
+      scope.listen(b, 'click', () => { if (!cells[i].key || !onPick) return; const k = at = cells[i].key; onPick(k, grid); toDay(k, grid.contains(document.activeElement)); });
     }
     el.appendChild(grid);
-    let shift = 0;
+    // shift: months from the bound one, begun again when that changes (a day chosen in another month is that month now).
+    // at: the day the keys stand on, the grid's one Tab stop.
+    let shift = 0, from = '', at = null;
+    const limits = () => [min ? dayKey(min(scope.ctx), M.utc) : null, max ? dayKey(max(scope.ctx), M.utc) : null];
     const draw = () => {
       const ctx = scope.ctx;
       const base = monthOf(month(ctx), M.utc, ctx.now);
+      if (from !== base.y + '-' + base.mo) { from = base.y + '-' + base.mo; shift = 0; }
       const m0 = new Date(Date.UTC(base.y, base.mo + shift, 1));
       const y = m0.getUTCFullYear(), mo = m0.getUTCMonth();
       setText(title, MONTH_NAMES[mo] + ' ' + y);
@@ -1990,11 +2005,14 @@
       const today = dayKey(ctx.now, M.utc);
       const sel = selected ? dayKey(selected(ctx), M.utc) : null;
       const mk = marks ? marks(ctx) : {};
-      const lo = min ? dayKey(min(ctx), M.utc) : null, hi = max ? dayKey(max(ctx), M.utc) : null;
+      const [lo, hi] = limits();
+      const keyAt = (i) => { const d = new Date(start + i * DAY); return d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1) + '-' + pad2(d.getUTCDate()); };
+      const shown = cells.map((x, i) => keyAt(i)), free = shown.filter((k) => !(lo && k < lo) && !(hi && k > hi));
+      const month1 = y + '-' + pad2(mo + 1), inMonth = (k) => !!k && k.slice(0, 7) === month1 && free.includes(k);
+      const stop = [at, sel, today].find(inMonth) || free.find(inMonth) || free[0];
       cells.forEach((cl, i) => {
         const dd = new Date(start + i * DAY);
-        const key = dd.getUTCFullYear() + '-' + pad2(dd.getUTCMonth() + 1) + '-' + pad2(dd.getUTCDate());
-        cl.key = key;
+        const key = cl.key = shown[i];
         setText(cl.n, String(dd.getUTCDate()));
         setClass(cl.b, 'is-out', dd.getUTCMonth() !== mo);
         setClass(cl.b, 'is-today', key === today);
@@ -2002,12 +2020,36 @@
         setAttr(cl.b, 'aria-label', dd.getUTCDate() + ' ' + MONTH_NAMES[dd.getUTCMonth()] + ' ' + dd.getUTCFullYear());
         const off = (lo && key < lo) || (hi && key > hi) || !onPick;
         cl.b.disabled = !!off && !!onPick;
-        if (!onPick) setAttr(cl.b, 'tabindex', '-1');
+        setAttr(cl.b, 'tabindex', onPick && key === stop ? '0' : '-1');
         const t = mk[key];
         setHidden(cl.d, !t);
         for (const tn of ['default', 'ok', 'warn', 'bad']) setClass(cl.d, 'wv-dot--' + tn, t === tn);
       });
     };
+    // To a day by the keys, in reach, with its month shown: the date picker's own keys (CrundiDS.when).
+    const toDay = (k, focus) => {
+      const [lo, hi] = limits();
+      at = lo && k < lo ? lo : hi && k > hi ? hi : k;
+      const base = monthOf(month(scope.ctx), M.utc, scope.ctx.now);
+      shift = (Number(at.slice(0, 4)) - base.y) * 12 + Number(at.slice(5, 7)) - 1 - base.mo;
+      draw();
+      const c = cells.find((x) => x.key === at);
+      if (c && focus) c.b.focus();
+    };
+    if (onPick) scope.listen(grid, 'keydown', (e) => {
+      const here = cells.find((x) => x.b === e.target);
+      if (!here || e.altKey || e.ctrlKey || e.metaKey) return;
+      const day = (n) => new Date(Date.parse(here.key) + n * DAY).toISOString().slice(0, 10);
+      const mon = (n) => {
+        const [y, m, d] = here.key.split('-').map(Number), last = new Date(Date.UTC(y, m + n, 0)).getUTCDate();
+        return new Date(Date.UTC(y, m - 1 + n, Math.min(d, last))).toISOString().slice(0, 10);
+      };
+      const wd = (new Date(here.key).getUTCDay() + 6) % 7;
+      const to = { ArrowLeft: () => day(-1), ArrowRight: () => day(1), ArrowUp: () => day(-7), ArrowDown: () => day(7), PageUp: () => mon(-1), PageDown: () => mon(1), Home: () => day(-wd), End: () => day(6 - wd) }[e.key];
+      if (!to) return;
+      e.preventDefault();
+      toDay(to(), true);
+    });
     scope.listen(prev, 'click', () => { shift--; draw(); });
     scope.listen(next, 'click', () => { shift++; draw(); });
     scope.bind((ctx) => ({ m: month(ctx), s: selected ? selected(ctx) : null, k: marks ? marks(ctx) : null, lo: min ? min(ctx) : null, hi: max ? max(ctx) : null }), draw);
@@ -2035,7 +2077,7 @@
       selected: bindKey ? (ctx) => readPath(bindKey, ctx) : null,
       min: c.min !== undefined ? (ctx) => evalValue(c.min, ctx) : null,
       max: c.max !== undefined ? (ctx) => evalValue(c.max, ctx) : null,
-      onPick: bindKey ? (k) => setKey(M, bindKey, k) : null,
+      onPick: bindKey ? (k, el) => keep(M, bindKey, k, el) : null,
       compact: scope.M.el && scope.M.el.classList.contains('wv-compact'),
     });
   };
@@ -3022,7 +3064,7 @@
         ctl.value = v;
         F.setError(''); F.setStatus('');
         if (!path) return;
-        if (local) { setKey(M, path, v); return; }
+        if (local) { ctl.sent = keyOf(v); setKey(M, path, v); return; }
         ctl.dirty = true;
         if (form) return;
         clearTimeout(later); later = 0;
@@ -3047,6 +3089,16 @@
           F.setError('');
           F.setStatus(Date.now() - t0 > 400 ? CHECK.saved : '');
           return { ok: true };
+        });
+      },
+      /** The person leaves the field: what they typed is saved; with nothing of theirs left to save it shows what the key
+       *  holds by now (another device may have changed it while they only stood in the field). */
+      left() {
+        ctl.editing = false;
+        return ctl.saveNow().then(() => {
+          if (!path || ctl.dirty || ctl.editing) return;
+          const v = readPath(path, scope.ctx);
+          if (keyOf(v) !== ctl.sent) ctl.put(v);
         });
       },
       check() { const w = checkValue(c, kind, ctl.value); F.setError(w || ''); return w; },
@@ -3200,7 +3252,7 @@
     }, 'input');
     scope.listen(inp, 'focus', () => { ctl.editing = true; });
     scope.listen(inp, 'input', () => { grow(); ctl.set(read(), 'later'); });
-    scope.listen(inp, 'blur', () => { ctl.editing = false; ctl.saveNow(); });
+    scope.listen(inp, 'blur', () => ctl.left());
     scope.listen(inp, 'keydown', (e) => {
       if (e.key !== 'Enter' || multi || e.isComposing) return;
       if (env.form) return; // a form submits on Enter by itself
@@ -3217,7 +3269,7 @@
     const holder = h('div', 'wv-choice');
     F.ctl.appendChild(holder);
     let opts = [], value = c.multiple ? [] : null, disabled = false;
-    let menu = null, trigger = null;
+    let menu = null, trigger = null, group = null;
     const label = (o) => o.label;
     const chosen = (o) => (c.multiple ? toList(value).some((v) => same(v, o.value)) : same(value, o.value));
     let ctl = null;
@@ -3235,7 +3287,8 @@
     };
     const btns = [];
     const paint = () => {
-      for (const [b, o] of btns) { const on = chosen(o); setAttr(b, b.getAttribute('role') === 'radio' ? 'aria-checked' : b.classList.contains('ds-mi') ? 'aria-checked' : 'aria-pressed', on ? 'true' : 'false'); setClass(b, 'is-on', on); if (b.getAttribute('role') === 'radio') setAttr(b, 'tabindex', on || (!value && b === btns[0][0]) ? '0' : '-1'); }
+      for (const [b, o] of btns) { const on = chosen(o); setAttr(b, b.getAttribute('role') === 'radio' ? 'aria-checked' : b.classList.contains('ds-mi') ? 'aria-checked' : 'aria-pressed', on ? 'true' : 'false'); setClass(b, 'is-on', on); }
+      if (group) tabStop(group);
       if (trigger) {
         const t = trigger.querySelector('.wv-choice__v');
         const sel = opts.filter(chosen);
@@ -3244,17 +3297,18 @@
       }
     };
     const draw = () => {
-      empty(holder); btns.length = 0; trigger = null;
+      empty(holder); btns.length = 0; trigger = group = null;
       if (menu) { menu.remove(); M.menus.splice(M.menus.indexOf(menu), 1); menu = null; }
       const st = styleOf();
       if (st === 'seg') {
         const seg = h('div', 'ds-seg wv-choice__seg', { role: 'radiogroup' });
         for (const o of opts) { const b = h('button', 'ds-seg__item', { type: 'button', role: 'radio' }); if (o.icon) b.appendChild(icon(o.icon)); b.appendChild(text('span', '', label(o))); b.addEventListener('click', () => pick(o)); seg.appendChild(b); btns.push([b, o]); }
-        if (window.CrundiDS && window.CrundiDS.roving) { try { window.CrundiDS.roving(seg); } catch (e) { /* none */ } }
+        roving(group = seg);
         holder.appendChild(seg); F.bindControl(seg);
       } else if (st === 'pills') {
         const row = h('div', 'wv-pills', { role: 'group' });
         for (const o of opts) { const b = h('button', 'wv-pill', { type: 'button', 'aria-pressed': 'false' }); b.appendChild(icon('check', 'wv-pill__ck')); if (o.icon) b.appendChild(icon(o.icon)); b.appendChild(text('span', '', label(o))); b.addEventListener('click', () => pick(o)); row.appendChild(b); btns.push([b, o]); }
+        roving(group = row, '.wv-pill');
         holder.appendChild(row); F.bindControl(row);
       } else {
         trigger = h('button', 'ds-pill ds-pill--select wv-choice__pill', { type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': 'false' });
@@ -3285,8 +3339,8 @@
     }, (o) => { opts = o; draw(); });
     ctl = inputCtl(scope, c, env, F, {
       put(v) { value = c.multiple ? toList(v) : v === undefined ? null : v; paint(); },
-      disable(d) { disabled = !!d; for (const [b] of btns) b.disabled = disabled; if (trigger) trigger.disabled = disabled; },
-      focus() { const b = trigger || (btns[0] && btns[0][0]); if (b) b.focus(); },
+      disable(d) { disabled = !!d; for (const [b] of btns) b.disabled = disabled; if (trigger) trigger.disabled = disabled; if (group) tabStop(group); },
+      focus() { const b = trigger || (group && group.querySelector('[tabindex="0"]')) || (btns[0] && btns[0][0]); if (b) b.focus(); },
     }, 'choice');
     scope.on(() => { if (menu) menu.remove(); });
     return F.el;
@@ -3327,7 +3381,8 @@
     const ctl = inputCtl(scope, c, env, F, { put(v) { const n = num(v); const s = String(n === null ? lo : clamp(n, lo, hi)); if (r.value !== s) r.value = s; paint(r.value); }, disable(d) { r.disabled = !!d; }, focus() { r.focus(); } }, 'slider');
     // Editing from the press to the release: a press that moves nothing ends there too, so new values reach it again.
     scope.listen(r, 'pointerdown', () => { ctl.editing = true; });
-    const release = () => { ctl.editing = false; };
+    // A moved slider's own change comes just after the pointer goes: only one that was held and not moved is left to look again.
+    const release = () => { ctl.editing = false; setTimeout(() => { if (!ctl.editing) ctl.left(); }, 300); };
     scope.listen(r, 'pointerup', release); scope.listen(r, 'pointercancel', release); scope.listen(r, 'blur', release);
     scope.listen(r, 'input', () => { paint(r.value); ctl.value = Number(r.value); ctl.dirty = true; });
     scope.listen(r, 'change', () => { ctl.editing = false; ctl.set(Number(r.value), 'now'); });
@@ -3350,7 +3405,7 @@
     scope.listen(plus, 'click', () => by(step));
     scope.listen(inp, 'focus', () => { ctl.editing = true; });
     scope.listen(inp, 'change', () => { ctl.editing = false; const n = num(inp.value); cur = n === null ? null : bound(n); paint(); ctl.set(cur, 'now'); });
-    scope.listen(inp, 'blur', () => { ctl.editing = false; });
+    scope.listen(inp, 'blur', () => ctl.left());
     return F.el;
   };
   B.rating = (c, scope, env) => {
@@ -3364,9 +3419,10 @@
       b.appendChild(icon('star'));
       row.appendChild(b); stars.push(b);
     }
+    roving(row, '.wv-star');
     F.ctl.appendChild(row); F.bindControl(row);
-    const paint = () => stars.forEach((b, i) => { setClass(b, 'is-on', i < cur); setAttr(b, 'aria-checked', i + 1 === cur ? 'true' : 'false'); });
-    const ctl = inputCtl(scope, c, env, F, { put(v) { cur = clamp(Math.round(num(v) || 0), 0, max); paint(); }, disable(d) { for (const b of stars) b.disabled = !!d; }, focus() { (stars[Math.max(0, cur - 1)] || stars[0]).focus(); } }, 'rating');
+    const paint = () => { stars.forEach((b, i) => { setClass(b, 'is-on', i < cur); setAttr(b, 'aria-checked', i + 1 === cur ? 'true' : 'false'); }); tabStop(row); };
+    const ctl = inputCtl(scope, c, env, F, { put(v) { cur = clamp(Math.round(num(v) || 0), 0, max); paint(); }, disable(d) { for (const b of stars) b.disabled = !!d; tabStop(row); }, focus() { (stars[Math.max(0, cur - 1)] || stars[0]).focus(); } }, 'rating');
     stars.forEach((b, i) => scope.listen(b, 'click', () => { cur = i + 1; paint(); ctl.set(cur, 'now'); }));
     return F.el;
   };
@@ -3395,12 +3451,14 @@
       F.ctl.appendChild(row); F.ctl.appendChild(hb);
       scope.listen(other, 'click', () => { setHidden(hb, false); hex.focus(); });
     } else F.ctl.appendChild(row);
+    roving(row, '.wv-sw, .wv-sw__other');
     F.bindControl(row);
     const paint = () => {
       for (const [b, col] of sws) { const on = cur !== null && String(cur).toLowerCase() === col.toLowerCase(); setClass(b, 'is-on', on); setAttr(b, 'aria-checked', on ? 'true' : 'false'); }
+      tabStop(row);
       if (hex && cur && HEX.test(cur) && !sws.some((s) => s[1].toLowerCase() === String(cur).toLowerCase())) { hex.value = cur; hex.parentNode.hidden = false; }
     };
-    const ctl = inputCtl(scope, c, env, F, { put(v) { cur = typeof v === 'string' ? v : null; paint(); }, disable(d) { for (const [b] of sws) b.disabled = !!d; }, focus() { (sws[0] && sws[0][0]).focus(); } }, 'color');
+    const ctl = inputCtl(scope, c, env, F, { put(v) { cur = typeof v === 'string' ? v : null; paint(); }, disable(d) { for (const [b] of sws) b.disabled = !!d; tabStop(row); }, focus() { (row.querySelector('[tabindex="0"]') || sws[0][0]).focus(); } }, 'color');
     for (const [b, col] of sws) scope.listen(b, 'click', () => { cur = col; paint(); ctl.set(col, 'now'); });
     if (hex) scope.listen(hex, 'change', () => { const v = hex.value.trim(); if (HEX.test(v)) { cur = v.toLowerCase(); paint(); ctl.set(cur, 'now'); } else F.setError(CHECK.pattern); });
     return F.el;
@@ -3414,22 +3472,24 @@
     const F = field(scope, c, env, 'wv-fld--date');
     const trig = h('button', 'ds-field wv-field wv-field--date', { type: 'button', 'aria-haspopup': 'dialog', 'aria-expanded': 'false' });
     trig.appendChild(icon(kind === 'time' ? 'clock' : 'calendar'));
-    const shown = text('span', 'wv-date__v'); trig.appendChild(shown);
+    const shown = h('span', 'wv-date__v'), dayEl = text('span', ''), timeEl = text('span', 'wv-mono');
+    shown.appendChild(dayEl); shown.appendChild(timeEl); trig.appendChild(shown);
     F.ctl.appendChild(trig); F.bindControl(trig);
     let cur = null;
-    const label = (v) => {
-      if (!v) return kind === 'time' ? 'Choose a time' : 'Choose a date';
-      const d = typeof v === 'string' ? v : '';
-      const datePart = kind === 'time' ? '' : (/^\d{4}-\d{2}-\d{2}/.test(d) ? Number(d.slice(8, 10)) + ' ' + MONTHS[Number(d.slice(5, 7)) - 1] + ' ' + d.slice(0, 4) : '');
-      const timePart = kind === 'date' ? '' : (/(\d{2}):(\d{2})/.exec(d) || [])[0] || '';
-      return (datePart + (datePart && timePart ? ' ' : '') + timePart) || toText(v);
+    // The date picker's words (design system): "Thu 24 Dec 2026", a time in mono after it, "Not set".
+    const show = () => {
+      const d = typeof cur === 'string' ? cur : '', m = kind === 'time' ? null : /^(\d{4})-(0[1-9]|1[0-2])-(\d{2})/.exec(d);
+      const day = m ? ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(m[0]).getUTCDay()] + ' ' + Number(m[3]) + ' ' + MONTHS[Number(m[2]) - 1] + ' ' + m[1] : '';
+      const time = kind === 'date' ? '' : (/(\d{2}):(\d{2})/.exec(d) || [])[0] || '';
+      setText(dayEl, !cur ? 'Not set' : day || time ? day + (day && time ? ', ' : '') : toText(cur)); setText(timeEl, cur ? time : '');
+      setClass(trig, 'is-placeholder', !cur);
     };
     const pop = h('div', 'ds ds-pop wv-pop wv-pop--date', { role: 'dialog', hidden: true, 'aria-label': kind === 'time' ? 'Choose a time' : 'Choose a date' });
     const pbody = h('div', 'ds-pop__body wv-pop__date');
     pop.appendChild(pbody);
     document.body.appendChild(pop); M.menus.push(pop);
     let hh = null, mm = null;
-    const commit = (v) => { cur = v; setText(shown, label(cur)); setClass(trig, 'is-placeholder', !cur); ctl.set(cur, 'now'); };
+    const commit = (v) => { cur = v; show(); ctl.set(cur, 'now'); };
     const dayPart = () => (typeof cur === 'string' && /^\d{4}-\d{2}-\d{2}/.test(cur) ? cur.slice(0, 10) : null);
     const timePart = () => (hh && mm && /^\d{1,2}$/.test(hh.value) && /^\d{1,2}$/.test(mm.value) ? pad2(clamp(Number(hh.value), 0, 23)) + ':' + pad2(clamp(Number(mm.value), 0, 59)) : null);
     const popScope = scope.child();
@@ -3466,7 +3526,7 @@
     phead.appendChild(clear);
     scope.listen(clear, 'click', () => { commit(null); popScope.rerun(); if (window.CrundiDS) window.CrundiDS.closePop(); });
     const ctl = inputCtl(scope, c, env, F, {
-      put(v) { cur = v === undefined ? null : v; setText(shown, label(cur)); setClass(trig, 'is-placeholder', !cur); const m = /(\d{2}):(\d{2})/.exec(typeof cur === 'string' ? cur : ''); if (hh) { hh.value = m ? m[1] : '09'; mm.value = m ? m[2] : '00'; } popScope.rerun(); },
+      put(v) { cur = v === undefined ? null : v; show(); const m = /(\d{2}):(\d{2})/.exec(typeof cur === 'string' ? cur : ''); if (hh) { hh.value = m ? m[1] : '09'; mm.value = m ? m[2] : '00'; } popScope.rerun(); },
       disable(d) { trig.disabled = !!d; }, focus() { trig.focus(); },
     }, 'date');
     scope.listen(trig, 'click', () => { if (window.CrundiDS) window.CrundiDS.openPop(trig, pop, { align: 'start', sheet: M.ctxInfo.platform === 'mobile' ? true : undefined }); });

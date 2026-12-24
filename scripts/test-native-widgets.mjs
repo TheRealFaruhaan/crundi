@@ -550,6 +550,82 @@ if (noBrowser) {
       ok(!r.thrown && r.at300 === '' && r.at500 === 'Saving…' && r.at800 === 'Saved' && r.at3800 === '', 'a slow save: nothing, then Saving… after 400 ms, then Saved for 3 s', r.thrown || JSON.stringify(r));
       ok(!r.thrown && /^Not saved: the server cannot be reached/.test(r.failed.text) && r.failed.retry && r.failed.on === 'false', 'a failed save is the error line with Retry, and the field keeps the value', JSON.stringify(r.failed));
 
+      // Standing in a field with nothing typed: another device's value shows once the person leaves it.
+      const vS = lv({ type: 'stack', children: [{ type: 'input', id: 'title', label: 'Title' }, { type: 'stepper', id: 'n', label: 'N' }, { type: 'input', id: 'w', label: 'W', kind: 'number' }] });
+      r = await evalJs(key, mountJs(vS, `{ store: { title: 'mine', n: 1, w: 5 } }`) + `
+        const [t, n, w] = host.querySelectorAll('.wv-fld input'), out = {}, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        const leave = async (el) => { el.blur(); if (!document.hasFocus()) el.dispatchEvent(new Event('blur')); await wait(30); };
+        const type = (el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); };
+        t.focus(); t.dispatchEvent(new Event('focus')); m.store({ title: 'theirs', n: 1, w: 5 }); await wait(30);
+        out.standing = t.value; await leave(t); out.left = t.value; out.sent = calls.length;
+        n.focus(); n.dispatchEvent(new Event('focus')); m.store({ title: 'theirs', n: 4, w: 5 }); await wait(30); await leave(n); out.step = n.value;
+        t.focus(); t.dispatchEvent(new Event('focus')); type(t, 'my own'); m.store({ title: 'theirs 2', n: 4, w: 5 }); await wait(30); await leave(t); out.typed = t.value;
+        w.focus(); w.dispatchEvent(new Event('focus')); type(w, '1,000'); await leave(w); out.own = w.value; out.saved = calls.filter((c) => c[0] === 'store.set').map((c) => c[1].value).join();
+        m.destroy(); host.remove(); return out;
+      `);
+      ok(!r.thrown && r.standing === 'mine' && r.left === 'theirs' && r.sent === 0 && r.step === '4', 'a value from elsewhere shows once the person leaves a field he only stood in, and nothing is sent', r.thrown || JSON.stringify(r));
+      ok(!r.thrown && r.typed === 'my own' && r.saved === 'my own,1000' && r.own === '1,000', '  what he typed wins, and stays as he wrote it', r.thrown || JSON.stringify(r));
+
+      // A tab, a fold and a calendar's day kept in the store (the lint keeps a new widget's tab and fold in its state; the
+      // renderer takes either): one that is not saved says so, with Retry.
+      const vK = ({ type: 'stack', children: [
+        { type: 'tabs', selected: 'store.tab', items: [{ label: 'One', view: { type: 'text', text: 'a' } }, { label: 'Two', view: { type: 'text', text: 'b' } }] },
+        { type: 'section', title: 'Fold', collapsible: true, collapsed: 'store.shut', children: [{ type: 'text', text: 'c' }] },
+        { type: 'calendar', select: { bind: 'store.day' } }] });
+      r = await evalJs(key, mountJs(vK, `{ call: (op, args) => { calls.push(args); return Promise.resolve(window.__down ? { ok: false, error: 'the server cannot be reached' } : { ok: true }); } }`) + `
+        const wait = () => new Promise((r) => setTimeout(r, 40)), fails = () => [...host.querySelectorAll('.wv-fail')], out = {};
+        window.__down = true;
+        for (const [k, q] of [['tab', '.wv-tabs [role=tab]:nth-child(2)'], ['fold', '.wv-section__toggle'], ['day', '.wv-cal__day:nth-of-type(12)']]) {
+          window.__down = true; host.querySelector(q).click(); await wait();
+          out[k] = fails().map((f) => f.textContent).join('|'); const n = calls.length;
+          window.__down = false; if (fails()[0]) fails()[0].querySelector('button').click(); await wait();
+          out[k + 'Again'] = [fails().length, calls.length - n, JSON.stringify(calls[n]) === JSON.stringify(calls[n - 1])].join();
+        }
+        m.destroy(); host.remove(); return out;
+      `);
+      ok(!r.thrown && ['tab', 'fold', 'day'].every((k) => r[k] === 'Not saved: the server cannot be reachedRetry' && r[k + 'Again'] === '0,1,true'), 'a kept tab, fold or day that was not saved says so; Retry sends it again and the line goes', r.thrown || JSON.stringify(r));
+
+      // The date field's words (the design system's date and time picker), and icons at the size they are given.
+      const vD = lv({ type: 'stack', children: [{ type: 'date', id: 'd', label: 'D' }, { type: 'date', id: 't', kind: 'time', label: 'T' }, { type: 'date', id: 'b', kind: 'datetime', label: 'B' }, { type: 'date', id: 'z', label: 'Z' },
+        ...[13, 14, 15, 18, 20].map((size) => ({ type: 'icon', name: 'star', size })), { type: 'section', title: 'S', icon: 'star', collapsible: true, children: [{ type: 'text', text: 'c' }] }] });
+      r = await evalJs(key, mountJs(vD, `{ store: { d: '2026-12-24', t: '09:05', b: '2027-02-01T14:00' } }`) + `
+        host.classList.add('ds'); await new Promise((r) => setTimeout(r, 40));
+        const out = { words: [...host.querySelectorAll('.wv-date__v')].map((x) => x.textContent), mono: [...host.querySelectorAll('.wv-date__v .wv-mono')].map((x) => x.textContent), grey: host.querySelectorAll('.is-placeholder').length,
+          icons: [...host.querySelectorAll('.wv-icon')].map((x) => x.getBoundingClientRect().width), section: ['.wv-section__ic', '.wv-chev'].map((q) => host.querySelector(q).getBoundingClientRect().width) };
+        m.destroy(); host.remove(); return out;
+      `);
+      ok(!r.thrown && same(r.words, ['Thu 24 Dec 2026', '09:05', 'Mon 1 Feb 2027, 14:00', 'Not set']) && same(r.mono, ['', '09:05', '14:00', '']) && r.grey === 1, 'a date field says "Thu 24 Dec 2026", the time in mono, "Not set"', r.thrown || JSON.stringify(r));
+      ok(!r.thrown && same(r.icons, [13, 14, 15, 18, 20]) && same(r.section, [13, 13]), 'icons are drawn at the size they are given, inside the design system\'s scope too', r.thrown || JSON.stringify(r));
+
+      // The keys: one Tab stop a group (pills, stars, swatches, segments, the calendar), the arrows inside it.
+      const vA = lv({ type: 'stack', children: [
+        { type: 'choice', id: 'p', label: 'P', multiple: true, options: ['a', 'b', 'c'].map((v) => ({ value: v, label: v })) },
+        { type: 'choice', id: 's', label: 'S', options: ['a', 'b', 'c'].map((v) => ({ value: v, label: v })) },
+        { type: 'rating', id: 'r', label: 'R' }, { type: 'color', id: 'c', label: 'C', colors: ['series-1', 'series-2'], other: true },
+        { type: 'calendar', select: { bind: 'store.day' }, min: '2026-12-03', max: '2027-02-10' }, { type: 'calendar' }] });
+      r = await evalJs(key, mountJs(vA, `{ store: { p: ['b'], s: 'gone', r: 3, day: '2026-12-30' } }`) + `
+        await new Promise((r) => setTimeout(r, 40));
+        const key = (k) => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+        const out = { stops: ['.wv-pills', '.wv-choice__seg', '.wv-rating', '.wv-swatches', '.wv-cal__grid', '.wv-cal--read .wv-cal__grid'].map((q) => [...host.querySelectorAll(q)].pop().querySelectorAll('button:not([tabindex="-1"])').length) };
+        const cal = host.querySelector('.wv-cal__grid'); out.stops[4] = cal.querySelectorAll('button:not([tabindex="-1"])').length;
+        const go = (q, keys) => { host.querySelector(q + ' [tabindex="0"]').focus(); const name = () => document.activeElement.getAttribute('aria-label') || document.activeElement.textContent, seen = [name()]; for (const k of keys) { key(k); seen.push(name()); } return seen.join(); };
+        out.pills = go('.wv-pills', ['ArrowRight', 'ArrowRight', 'End', 'Home']); out.seg = go('.wv-choice__seg', ['ArrowLeft']);
+        out.stars = go('.wv-rating', ['ArrowRight', 'Home']); out.sw = go('.wv-swatches', ['ArrowRight', 'ArrowRight']);
+        out.nothing = calls.length;
+        out.days = go('.wv-cal__grid', ['ArrowRight', 'ArrowRight', 'ArrowDown', 'ArrowUp', 'PageDown', 'PageDown', 'Home', 'PageUp', 'PageUp', 'PageUp', 'End']);
+        out.month = host.querySelector('.wv-cal__t').textContent;
+        document.activeElement.click(); await new Promise((r) => setTimeout(r, 40)); out.took = JSON.stringify(calls.map((c) => c[1])); out.still = document.activeElement.getAttribute('aria-label') + ' ' + document.activeElement.getAttribute('tabindex');
+        // A day of the month after, chosen by hand: its month stays shown.
+        host.querySelectorAll('.wv-cal__head button')[1].click(); [...cal.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === '15 January 2027').click(); await new Promise((r) => setTimeout(r, 40));
+        out.after = host.querySelector('.wv-cal__t').textContent;
+        m.destroy(); host.remove(); return out;
+      `);
+      ok(!r.thrown && same(r.stops, [1, 1, 1, 1, 1, 0]), 'one Tab stop in the pills, the segments (a value not among them too), the stars, the swatches and the calendar; none in one that only shows', r.thrown || JSON.stringify(r));
+      ok(!r.thrown && r.pills === 'b,c,a,c,a' && r.seg === 'a,c' && r.stars === '3 of 5,4 of 5,1 of 5' && r.sw === 'series-1,series-2,Other' && r.nothing === 0, 'the arrows, Home and End move inside a group and choose nothing', r.thrown || JSON.stringify(r));
+      ok(!r.thrown && r.days === '30 December 2026,31 December 2026,1 January 2027,8 January 2027,1 January 2027,1 February 2027,10 February 2027,8 February 2027,8 January 2027,8 December 2026,3 December 2026,6 December 2026' && r.month === 'December 2026',
+        'the calendar\'s keys: a day, a week, a month, the week\'s ends, held to its limits', r.thrown || JSON.stringify(r));
+      ok(!r.thrown && r.took === '[{"key":"day","value":"2026-12-06"}]' && r.still === '6 December 2026 0' && r.after === 'January 2027', 'Enter takes the day and the keys stay on it; a day of the next month keeps that month shown', r.thrown || JSON.stringify(r));
+
       // A form saves once, and refuses with the error words, focusing the first field in error.
       const v7 = lv({ type: 'form', id: 'f', children: [{ type: 'input', id: 'name', label: 'Name', required: true }, { type: 'input', id: 'age', kind: 'number', label: 'Age', min: 0 }], submit: { label: 'Save', action: { kind: 'save' } } });
       r = await evalJs(key, mountJs(v7) + `

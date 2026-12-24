@@ -1462,7 +1462,7 @@ ${TABS_CSS}
           if (appReady) location.reload();
           return res;
         });
-      });
+      }, err => { throw CrundiDS.unreached(err); });
     }
 
     // ─── Auth Check ───

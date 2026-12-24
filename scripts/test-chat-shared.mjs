@@ -138,6 +138,12 @@ const local = (s) => { const m = /^(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d)$/.exec(s)
   ok(DS.uploadError('a.png', 520) === fx.cases[0].line.replace('Screenshot.jpg', 'a.png') && DS.uploadError('a.png', 'File type not allowed. Only pictures.') === 'Could not upload a.png: file type not allowed'
     && DS.uploadError('a.png', Object.assign(new TypeError('Failed to fetch'))) === 'Could not upload a.png: the server cannot be reached. Check the connection and try again',
     'it also takes a bare status, the server\'s words alone, or the Error fetch threw');
+  const gone = DS.unreached(new TypeError('Failed to fetch')), quit = Object.assign(new Error('stopped'), { name: 'AbortError' });
+  ok(gone.name === 'TypeError' && gone.offline === true && gone.message === 'The server cannot be reached. Check the connection and try again.' && DS.unreached(quit) === quit
+    && DS.uploadError('a.png', gone.message) === 'Could not upload a.png: the server cannot be reached. Check the connection and try again',
+    'a fetch that did not reach the server is said in our words, never the browser\'s; one that was stopped stays as it is');
+  ok(/\}, err => \{ throw CrundiDS\.unreached\(err\); \}\);/.test(read('src', 'webapp-html.js')) && /\}, function \(err\) \{ throw window\.CrundiDS\.unreached\(err\); \}\);/.test(read('app', 'vendor', 'crundi-chat-page.js')),
+    'both pages\' apiFetch throw it');
   ok(DS.uploadError('a.png', { ok: false }) === 'Could not upload a.png: the server refused it'
     && DS.uploadError('a.png', { ok: false, status: 400 }) === 'Could not upload a.png: the server refused it (400)'
     && DS.uploadError('a.png', {}) === 'Could not upload a.png: the server cannot be reached. Check the connection and try again',

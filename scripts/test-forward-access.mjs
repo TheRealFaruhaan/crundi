@@ -127,7 +127,7 @@ check('policy opens delete/tunnel routes and the delete tool (ownership enforced
   check('Services tab lists forwards not tied to a service, owner only',
     /function drawForwards\(\) \{\s*if \(!owner\(\) \|\| !st\.list\) return put\(R\.fwds, ''\);/.test(svcTab)
     && /var fs = loose\(st\.forwards, st\.list, p\);/.test(svcTab)
-    && /label: 'Project…', icon: 'folder', value: f\.project \|\| 'None', run: function \(\) \{ forwardProject\(f\); \}/.test(svcTab)
+    && /label: 'Project…', icon: 'folder', value: projName\(f\.project\) \|\| 'None', run: function \(\) \{ forwardProject\(f\); \}/.test(svcTab)
     && /CrundiServices\.mount\(document\.getElementById\('services-panel'\)/.test(html));
 }
 

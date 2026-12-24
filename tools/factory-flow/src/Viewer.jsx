@@ -11,6 +11,7 @@ import { Legend, ZoomStrip, useWidth, NARROW, miniColor, PRO, fitOptions, showsM
 import { liveDecor, timesOf, LIVE, hhmm, dayTime, endWordOf } from './live.js';
 import { Timer, useTick, RunClock, runFigures, clock } from './tick.jsx';
 import { RunDetail } from './Detail.jsx';
+import { whyNot } from './saver.js';
 import { cx, Btn, IB, Seg, Crumbs, Alert, Check, PanelHead, useMenu, ask } from './ui.jsx';
 
 const NO_ISSUES = { ok: true, errors: [], warnings: [] };
@@ -312,7 +313,7 @@ function Inner({ apiFetch, runId, subscribe, openChat, onClose, mode = 'full', o
       } else if (e.ok && e.total < evRef.current.length) {
         evRef.current = []; recs.current = []; fetchAll();
       }
-    } catch (err) { if (!evRef.current.length) setLoadErr(String((err && err.message) || err || 'The server could not be reached')); /* else the next update tries again */ }
+    } catch (err) { if (!evRef.current.length) setLoadErr(whyNot(err)); /* else the next update tries again */ }
   }, [apiFetch, runId]);
 
   useEffect(() => {
@@ -468,7 +469,7 @@ function Inner({ apiFetch, runId, subscribe, openChat, onClose, mode = 'full', o
       const j = await apiFetch('/api/factory-runs', { method: 'POST', body: JSON.stringify({ id: runId, ...body }) }).then(r => r.json());
       if (!j.ok) setErr(j.error || 'That did not work');
       else { setNote(''); fetchAll(); }
-    } catch (e) { setErr(String(e.message || e)); }
+    } catch (e) { setErr(whyNot(e)); }
     setBusy('');
   };
 

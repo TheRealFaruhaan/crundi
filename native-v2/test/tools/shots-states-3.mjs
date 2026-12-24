@@ -221,7 +221,7 @@ export const states = [
   ['cru-steps-open', at('Listening', 'quiet', press('.crv-wk__h[data-wk]'), press('.crv-wk__s:nth-of-type(2)')), cc('cru-steps')], ['cru-details', at('Listening', 'quiet', press('.crv-dt')), cc('cru-steps')], ['cru-details-voice', at('Speaking', 'speak', press('.crv-dt')), cv('cru-speak')],
   // 7
   ['cru-chat', at('Listening', 'quiet', see('.crv-mm img'), (p) => p.quiet(700)), cc('cru-talk', { small: true })], ['cru-chat-top', at('Listening', 'quiet', see('.crv-mm img'), (p) => p.quiet(700), ask(`document.querySelector('.crv-chat').scrollTop = 0`)), cc('cru-talk')],
-  ['cru-lost', at('Listening', 'quiet', see('.crv-again', 40000)), cc('cru-lost', { small: true })],
+  ['cru-lost', chain(open, see('.crv-again', 40000), says('Listening'), frozen('quiet')), cc('cru-lost', { small: true })],
   // 8, 9; 10 is the second of them at 1200 wide
   ['cru-docked', at('Listening', 'quiet', see('.crv-mm img')), { scene: 'cru-talk', store: DOCKED }],
   ['cru-docked-drawer', chain(drawer, at('Listening', 'quiet', see('.crv-mm img'))), K('cru-talk', { store: DOCKED, small: true })],
