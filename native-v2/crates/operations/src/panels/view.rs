@@ -120,7 +120,6 @@ pub(crate) struct PageCopy {
     pub(crate) last_seq: u64,
     pub(crate) faults: u32,
     pub(crate) calls: Vec<Instant>,
-    pub(crate) store_call: Option<Instant>,
     pub(crate) size: (f32, f32),
     pub(crate) seen: Option<Instant>,
     /// Not drawn: its page hidden in the browser host (no frames) until drawn again.
@@ -143,6 +142,10 @@ pub(crate) struct PageCopy {
     pub(crate) data: Value,
     /// The widget's own meta (crundi.meta), until it loads again.
     pub(crate) own_meta: String,
+    /// New data came before the page was ready: sent once it is.
+    pub(crate) missed: bool,
+    /// Messages posted into the page (new data, the store), for the driver.
+    pub(crate) posts: u64,
 }
 
 // ─── Views (the copies on screen) ───
@@ -235,6 +238,7 @@ pub(crate) fn loaded(key: &str, nonce: u64, r: Result<Value, String>, cx: &mut A
                     v.error.clear();
                     v.title = doc.get("widget").map(|x| s(x, "title")).unwrap_or_default();
                     v.ready = false;
+                    v.missed = false;
                     v.stalled = false;
                     v.approved = false;
                     v.own_meta.clear();
@@ -318,8 +322,10 @@ pub(crate) fn read_title(key: &str, cx: &mut App) {
 pub(crate) fn on_message(key: &str, m: &Value, cx: &mut App) {
     match s(m, "t").as_str() {
         "ready" => {
-            with(cx, |st| if let Some(v) = st.views.get_mut(key) { v.ready = true; v.stalled = false; });
+            let missed = with(cx, |st| st.views.get_mut(key).is_some_and(|v| { v.ready = true; v.stalled = false; std::mem::take(&mut v.missed) }));
             bump(cx);
+            // A change that came while it started: catch up now.
+            if missed { send_data(key, "", cx); }
         }
         "meta" => {
             // crundi.meta(text): its own short value beside its title, one line, at most 80.
@@ -346,6 +352,65 @@ pub(crate) fn on_message(key: &str, m: &Value, cx: &mut App) {
         "call" => on_call(key, m, cx),
         _ => {}
     }
+}
+
+/// A message into a copy's page, as the bridge's own (`give`): its runtime
+/// takes it as it takes its first data.
+pub(crate) fn post(key: &str, m: &Value, cx: &mut App) {
+    let Some(i) = rd(cx, |st| st.views.get(key).and_then(|v| v.panel)) else { return };
+    let code = format!("(function(){{var m={};m.crundi=1;m.__in=1;window.postMessage(m,'*');return 1;}})()", script_json(m));
+    crundi_webview::engine::eval(i, &code, Box::new(|_| {}));
+    with(cx, |st| if let Some(v) = st.views.get_mut(key) { v.posts += 1; });
+}
+
+/// The driver's look into a copy's page: the last answer of `eval_in`.
+pub(crate) static EVAL: std::sync::Mutex<Option<Value>> = std::sync::Mutex::new(None);
+
+/// The driver's: run `code` in a copy's page; its answer comes to `EVAL`.
+pub(crate) fn eval_in(key: &str, code: &str, cx: &App) -> bool {
+    let Some(i) = rd(cx, |st| st.views.get(key).and_then(|v| v.panel)) else { return false };
+    if let Ok(mut e) = EVAL.lock() { *e = None; }
+    crundi_webview::engine::eval(i, code, Box::new(|r| if let Ok(mut e) = EVAL.lock() { *e = Some(r.unwrap_or_else(|e| json!({ "error": e }))); }));
+    true
+}
+
+/// New data for a copy (the web's sendData): read from the server and
+/// posted, one message per source. One not ready yet takes it once it is.
+pub(crate) fn send_data(key: &str, source: &str, cx: &mut App) {
+    let Some((alias, id, ready)) = with(cx, |st| st.views.get_mut(key).map(|v| { if !v.ready { v.missed = true; } (v.alias.clone(), v.id.clone(), v.ready) })) else { return };
+    if !ready { return; }
+    let q = format!("/api/widgets/data?project={}&id={}{}", enc(&alias), enc(&id), if source.is_empty() { String::new() } else { format!("&source={}", enc(source)) });
+    let key = key.to_string();
+    crundi_shell::call(cx, move |api| api.get(&q), move |r, cx| {
+        let Ok(d) = r else { return };
+        if !ok_of(&d) { return; }
+        let Some(obj) = d.get("data").and_then(|x| x.as_object()).cloned() else { return };
+        for (name, e) in &obj {
+            post(&key, &json!({ "t": "data", "source": name, "value": e.get("value").cloned().unwrap_or(Value::Null), "error": s(e, "error") }), cx);
+        }
+        // Its data, for the meta beside its title (drawn again only for a widget with one).
+        let changed = with(cx, |st| st.views.get_mut(&key).is_some_and(|v| {
+            if !v.data.is_object() { v.data = json!({}); }
+            let before = v.data.clone();
+            for (name, e) in &obj { v.data[name] = e.clone(); }
+            before != v.data
+        }));
+        if changed && rd(cx, |st| by_id(st, &id).is_some_and(|w| w.get("meta").is_some_and(|m| !m.is_null()))) { bump(cx); }
+    });
+}
+
+/// Another copy (or this one) saved to the store: the whole store, posted.
+pub(crate) fn send_store(key: &str, cx: &mut App) {
+    let Some((alias, id, ready)) = rd(cx, |st| st.views.get(key).map(|v| (v.alias.clone(), v.id.clone(), v.ready))) else { return };
+    if !ready { return; }
+    let q = format!("/api/widgets/data?project={}&id={}&storeOnly=1", enc(&alias), enc(&id));
+    let key = key.to_string();
+    crundi_shell::call(cx, move |api| api.get(&q), move |r, cx| {
+        let Ok(d) = r else { return };
+        if !ok_of(&d) { return; }
+        let store = d.get("store").cloned().filter(|x| x.is_object()).unwrap_or(json!({}));
+        post(&key, &json!({ "t": "store", "store": store }), cx);
+    });
 }
 
 /// Something done inside a panel: toast and openLink here, the rest by the server.
@@ -377,7 +442,6 @@ pub(crate) fn on_call(key: &str, m: &Value, cx: &mut App) {
             with(cx, |st| st.last_call = json!({ "op": op, "url": url }));
         }
         _ => {
-            if op == "store.set" { with(cx, |st| if let Some(v) = st.views.get_mut(key) { v.store_call = Some(Instant::now()); }); }
             let body = json!({ "project": alias, "id": id, "op": op, "args": a });
             let op2 = op.clone();
             crundi_shell::call(cx, move |api| api.post("/api/widgets/call", &body), move |r, cx| {

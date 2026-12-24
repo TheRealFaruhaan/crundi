@@ -402,16 +402,17 @@ fn on_widget_event(d: &Value, cx: &mut App) {
     if !g && project != mine { return; }
     let id = s(d, "id");
     let kind = s(d, "kind");
-    let matching = |skip_store: bool, cx: &App| -> Vec<String> {
-        rd(cx, |st| st.views.iter().filter(|(_, v)| v.id == id && (g || pkey(&v.alias) == project))
-            .filter(|(_, v)| !(skip_store && v.store_call.is_some_and(|t| t.elapsed() < Duration::from_secs(3))))
+    let matching = |cx: &App| -> Vec<String> {
+        rd(cx, |st| st.views.iter().filter(|(_, v)| v.id == id && (g || pkey(&v.alias) == project) && !v.native)
             .map(|(k, _)| k.clone()).collect())
     };
     match kind.as_str() {
         "data" | "store" => {
-            // New values: the page loads again with them.
-            let keys = matching(kind == "store", cx);
-            with(cx, |st| for k in &keys { if let Some(v) = st.views.get_mut(k) { v.reload_at.get_or_insert(Instant::now() + Duration::from_millis(300)); } });
+            // New values are posted to the page (the web's sendData and
+            // takeStore), never a reload: what was typed in it stays.
+            let keys = matching(cx);
+            let source = s(d, "source");
+            for k in &keys { if kind == "data" { send_data(k, &source, cx) } else { send_store(k, cx) } }
             if kind == "data" {
                 let source = s(d, "source");
                 let wv = with(cx, |st| by_id(st, &id));
@@ -423,7 +424,7 @@ fn on_widget_event(d: &Value, cx: &mut App) {
             }
         }
         "doc" => {
-            for k in matching(false, cx) { load(&k, cx); }
+            for k in matching(cx) { load(&k, cx); }
             refresh(cx);
         }
         "render" => { if with(cx, |st| st.pane == "checks" && st.selected == id) { load_shots(cx); } }
@@ -570,6 +571,9 @@ pub fn test_ui(name: &str, args: &[String], window: &mut Window, cx: &mut App) -
         "panels-chip" => { open_pop(&a(0), cx); ok }
         "panels-pop-close" => { close_pop(cx); ok }
         "panels-pop-list" => { open_list(cx); ok }
+        // The driver's look into a copy's page (W7: what was typed stays): its key, the code.
+        "panels-eval" => json!({ "ok": eval_in(&a(0), &a(1), cx) }),
+        "panels-eval-result" => json!({ "ok": true, "value": view::EVAL.lock().ok().and_then(|e| e.clone()) }),
         // A frame's "…" row: the widget, its place ("tab", "cell", "pop", "dock:<chat>", "inline:<chat>"), the row.
         "panels-more" => {
             let at = match a(1).split_once(':') { Some(("dock", c)) => At::Dock(c.into()), Some(("inline", c)) => At::Inline(c.into()), _ => match a(1).as_str() { "tab" => At::Tab, "pop" => At::Pop, _ => At::Cell } };
@@ -608,6 +612,7 @@ pub fn props(_window: &mut Window, cx: &mut App) -> Value {
             (k.clone(), json!({
                 "state": v.state, "error": v.error, "grant": v.grant.is_some() && !v.grant_hidden, "grantItems": v.grant.as_ref().map(|g| g.items.len()).unwrap_or(0),
                 "height": v.height, "measured": v.measured, "chipW": v.chip_w, "title": v.title, "loads": v.nonce, "msgs": v.msgs,
+                "ready": v.ready, "stalled": v.stalled, "approved": v.approved, "native": v.native, "posts": v.posts, "meta": v.own_meta,
                 "live": lv, "painted": pt, "w": v.size.0, "h": v.size.1,
             }))
         }).collect();
