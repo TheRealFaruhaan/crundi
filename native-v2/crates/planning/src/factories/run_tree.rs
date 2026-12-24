@@ -94,7 +94,8 @@ impl Render for WaitingCard {
             let open = self.opened() == Some(&key);
             let full = matches!(item.kind.as_str(), "ask" | "permission");
             let t = live::row_title(item);
-            let sub = if item.kind == "ask" { if item.sub.is_empty() { "Ask me".to_string() } else { item.sub.clone() } } else { item.sub.clone() };
+            // (A question's line says where it is answered, as the web's does.)
+            let sub = if item.kind == "ask" { format!("{}. Answer in the Director’s chat", if item.sub.is_empty() { "Ask me" } else { item.sub.as_str() }) } else { item.sub.clone() };
             let icon = Ico::from_name(live::row_icon(&item.kind)).unwrap_or(Ico::AlertTriangle);
             let mut row = w::card_row(SharedString::from(format!("fw-{key}")), icon, w::words(t.before).mono(t.mono).text(t.after)).sub(sub);
             // Its first answer; a question's are in its card, and an open card has its own.
@@ -111,7 +112,8 @@ impl Render for WaitingCard {
                 }).child(spot(&at));
             }
             if full {
-                act = act.child(div().flex_none().text_color(T::t3()).child(w::ico(if open { Ico::ChevronDown } else { Ico::ChevronRight }, T::IC_CHEV)));
+                // (The arrow on a question alone: a request's row has its Allow once, as on the web.)
+                if item.kind == "ask" { act = act.child(div().flex_none().text_color(T::t3()).child(w::ico(if open { Ico::ChevronDown } else { Ico::ChevronRight }, T::IC_CHEV))); }
                 let (me, k) = (cx.entity().downgrade(), key.clone());
                 // (Out of the click: the card is made with the window.)
                 row = row.on(move |window, cx| { let (me, k) = (me.clone(), k.clone()); window.defer(cx, move |window, cx| { let _ = me.update(cx, |v, cx| v.show(&k, !open, window, cx)); }); });
@@ -133,8 +135,11 @@ pub(super) struct Tiles { run: Entity<Run>, narrow: bool, fit: Fit, _sub: Subscr
 impl Tiles {
     pub(super) fn new(run: &Entity<Run>, cx: &mut App) -> Entity<Tiles> { let (run, p) = (run.clone(), parts(run, cx).figures); cx.new(|cx| Tiles { run, narrow: false, fit: Fit::default(), _sub: cx.observe(&p, |_, _, cx| cx.notify()) }) }
     /// Under 480 the time's limit stands under the time.
-    pub(super) fn set_narrow(&mut self, on: bool) { if self.narrow != on { self.narrow = on; self.fit.changed(); } }
+    /// (Notified: it is placed cached, so a width that crosses 480 alone would leave the old row.)
+    pub(super) fn set_narrow(&mut self, on: bool, cx: &mut Context<Self>) { if self.narrow != on { self.narrow = on; self.fit.changed(); cx.notify(); } }
 }
+#[cfg(test)]
+impl Tiles { pub(super) fn narrow(&self) -> bool { self.narrow } }
 impl Fits for Tiles { fn fit(&mut self) -> &mut Fit { &mut self.fit } }
 impl Render for Tiles {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
