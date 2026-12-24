@@ -140,7 +140,7 @@ pub struct FileRef {
     pub size: Option<u64>,
 }
 
-/// A file a field gives (written by the captures).
+/// A file a field gives (`capture/`).
 pub struct Upload {
     pub name: String,
     pub mime: String,
@@ -148,6 +148,13 @@ pub struct Upload {
     /// Told 0 to 1 while it goes, then what the store keeps.
     pub progress: Box<dyn Fn(f32, &mut App)>,
     pub done: Done,
+}
+/// Files to choose: one or several, with these endings ("pdf"; none: any).
+/// `done` hears which, none when the person left it.
+pub struct Pick {
+    pub many: bool,
+    pub endings: Vec<String>,
+    pub done: Box<dyn FnOnce(Vec<std::path::PathBuf>, &mut App)>,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct UploadId(pub u64);
@@ -209,7 +216,13 @@ pub trait Host: 'static {
     fn store_set(&self, key: &str, v: Value, done: Done, cx: &mut App);
     fn act(&self, a: Action, cx: &mut App);
     fn file(&self, path: &str) -> FileRef;
+    /// Keep a file: `done` with what the server says of it (`{ ref, name,
+    /// size, mime, at }`, or that in `file`), or why not.
     fn upload(&self, f: Upload, cx: &mut App) -> UploadId;
+    /// It is not wanted any more: neither `progress` nor `done` is told then.
+    fn stop_upload(&self, id: UploadId, cx: &mut App);
+    /// Let the person choose files of theirs, in the system's own dialog.
+    fn pick(&self, p: Pick, cx: &mut App);
     /// Play this at once. One sound a widget at a time: it pauses the one
     /// before (which is told), as a `Do::Sound` does.
     fn play(&self, p: Play, cx: &mut App) -> Rc<dyn Player>;

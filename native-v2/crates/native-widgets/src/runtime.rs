@@ -580,6 +580,11 @@ impl Native {
         self.send_drafts(cx);
         let view = self.view.clone();
         let node = &view.nodes[what.node];
+        // What it sends or asks for is still on its way.
+        let mut files = self.named(node.props.get("check").unwrap_or(&Value::Null), row_path(&what.key), cx);
+        files.extend(actions::list(node.props.get("action")).iter().filter_map(|a| a.get("attach")).flat_map(|a| self.files_at(a, cx)));
+        let (again, owner) = (what.clone(), what.owner.clone());
+        if self.wait_for_files(files, &what.key, &owner, move |me, ok, cx| if ok { me.pressed(again, cx) }, cx) { return; }
         // A download is its own action.
         let steps = if node.kind == Kind::Download { vec![json!({ "kind": "download", "from": node.props.get("from"), "name": node.props.get("name").cloned().unwrap_or_default() })] } else { actions::list(node.props.get("action")) };
         self.acts.borrow_mut().failed.remove(&what.key);
@@ -684,9 +689,55 @@ impl Native {
     /// The same for those a press names, its own row's first. One a `show`
     /// hides is not asked for.
     fn check_named(&mut self, ids: &Value, at: &str, cx: &mut Context<Self>) -> bool {
-        let ids: Vec<&str> = match ids { Value::Array(a) => a.iter().filter_map(Value::as_str).collect(), Value::String(s) => vec![s], _ => vec![] };
-        let fields: Vec<_> = ids.into_iter().filter_map(|i| self.rec_of(i, at)).filter(|r| r.stand != Stand::Hidden && r.leaf.read(cx).field.is_some()).map(|r| r.leaf.clone()).collect();
+        let fields = self.named(ids, at, cx);
         self.check_all(&fields, cx)
+    }
+    fn named(&self, ids: &Value, at: &str, cx: &App) -> Vec<Entity<Leaf>> {
+        let ids: Vec<&str> = match ids { Value::Array(a) => a.iter().filter_map(Value::as_str).collect(), Value::String(s) => vec![s], _ => vec![] };
+        ids.into_iter().filter_map(|i| self.rec_of(i, at)).filter(|r| r.stand != Stand::Hidden && r.leaf.read(cx).field.is_some()).map(|r| r.leaf.clone()).collect()
+    }
+    /// The fields that keep what these paths name ("store.photo").
+    fn files_at(&self, paths: &Value, cx: &App) -> Vec<Entity<Leaf>> {
+        let paths: Vec<&str> = match paths { Value::Array(a) => a.iter().filter_map(Value::as_str).collect(), Value::String(s) => vec![s], _ => vec![] };
+        self.leaves().into_iter().filter(|l| matches!(&l.read(cx).model, Model::Field(m) if m.path.as_deref().is_some_and(|p| paths.contains(&p)))).collect()
+    }
+    /// A file of these fields is still on its way: `then` once all are there,
+    /// with whether they got there; the first that did not takes the keys,
+    /// and says why itself. Until then `key` is busy. False: none is.
+    fn wait_for_files(&mut self, fields: Vec<Entity<Leaf>>, key: &SharedString, owner: &SharedString, then: impl FnOnce(&mut Self, bool, &mut Context<Self>) + 'static, cx: &mut Context<Self>) -> bool {
+        let mut fields = fields;
+        fields.retain(|l| l.read(cx).on_its_way());
+        if fields.is_empty() { return false; }
+        self.acts.borrow_mut().busy.insert(key.clone());
+        self.acts.borrow_mut().failed.remove(key);
+        self.show_acts(owner, cx);
+        let (key, owner, me) = (key.clone(), owner.clone(), cx.weak_entity());
+        // How many are still to come, and the first that did not.
+        let left = Rc::new(RefCell::new((fields.len(), None::<Entity<Leaf>>, Some(then))));
+        for l in fields {
+            let (left, key, owner, me, of) = (left.clone(), key.clone(), owner.clone(), me.clone(), l.downgrade());
+            let told = Box::new(move |ok: bool, cx: &mut App| {
+                let (then, bad) = {
+                    let mut a = left.borrow_mut();
+                    a.0 -= 1;
+                    if !ok && a.1.is_none() { a.1 = of.upgrade(); }
+                    if a.0 > 0 { return; }
+                    (a.2.take(), a.1.take())
+                };
+                me.update(cx, |me, cx| {
+                    me.acts.borrow_mut().busy.remove(&key);
+                    me.show_acts(&owner, cx);
+                    if let Some(l) = &bad {
+                        let k = l.read(cx).hand.key.clone();
+                        me.reveal(&k, cx);
+                        l.update(cx, |l, cx| l.go_to(cx));
+                    }
+                    if let Some(t) = then { t(me, bad.is_none(), cx); }
+                }).ok();
+            });
+            l.update(cx, |l, cx| l.when_there(told, cx));
+        }
+        true
     }
 
     /// Send a form: its fields are checked, saved, then its actions run.
@@ -699,6 +750,8 @@ impl Native {
         cx.notify();
         let row = self.forms.get(&form).cloned().flatten();
         let fields = self.fields(&form, cx);
+        let again = form.clone();
+        if self.wait_for_files(fields.clone(), &form, &form, move |me, ok, cx| if ok { me.submit(again, cx) }, cx) { return; }
         if !self.check_all(&fields, cx) { return; }
         self.acts.borrow_mut().busy.insert(form.clone());
         // What it sends: a field typed in while it goes keeps what is typed.

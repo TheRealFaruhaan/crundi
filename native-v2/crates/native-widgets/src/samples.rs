@@ -2,12 +2,15 @@
 //! host kept in memory, for the gallery and the tests: it saves nothing and
 //! asks no server.
 
-use crate::host::{Action, Do, Doc, Done, FileRef, Host, Place, Play, Played, Player, Track, Upload, UploadId};
+use crate::host::{Action, Do, Doc, Done, FileRef, Host, Pick, Place, Play, Played, Player, Track, Upload, UploadId};
 use crate::runtime::Native;
-use gpui::{App, BackgroundExecutor, Entity, Task, WeakEntity};
+use gpui::{App, BackgroundExecutor, Entity, Image, ImageFormat, ImageSource, Task, WeakEntity};
 use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::path::PathBuf;
 use std::rc::{Rc, Weak};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// The components with a sample, in the order the web's page shows them.
@@ -34,16 +37,25 @@ pub struct Memory {
     copies: RefCell<Vec<WeakEntity<Native>>>,
     pub asked: RefCell<Vec<Do>>,
     /// What fails, and with which words: "store", "event", "run", "prompt",
-    /// "sound".
+    /// "sound", "upload".
     fail: RefCell<Option<(String, String)>>,
     /// It fails every time, not once.
     pub keeps_failing: Cell<bool>,
     uploads: Cell<u64>,
+    /// The files it was given, by their refs, and those on their way.
+    pub files: RefCell<HashMap<String, (String, Rc<Vec<u8>>)>>,
+    going: Rc<RefCell<HashMap<u64, Task<()>>>>,
+    /// A file stops at this part of its way and stays there.
+    pub stuck: Cell<Option<f32>>,
+    /// What the person chooses next; none: the driver's answer (`take_pick`).
+    pub picks: RefCell<Vec<PathBuf>>,
+    /// What was asked of the last dialog.
+    pub offered: RefCell<Option<(bool, Vec<String>)>>,
     /// How long a save takes to be answered, in ms.
     pub delay: Cell<u64>,
     /// The sources' revisions: none until `counts` is set.
     pub counts: Cell<bool>,
-    revs: RefCell<std::collections::HashMap<String, u64>>,
+    revs: RefCell<HashMap<String, u64>>,
     /// Its first values were told.
     pub loaded: Cell<bool>,
     /// What was played, and what plays now.
@@ -53,7 +65,7 @@ pub struct Memory {
 
 impl Memory {
     pub fn new(doc: Doc, data: Value, store: Value) -> Rc<Memory> {
-        Rc::new(Memory { doc: Rc::new(doc), data: RefCell::new(data), store: RefCell::new(store), copies: RefCell::default(), asked: RefCell::default(), fail: RefCell::default(), keeps_failing: Cell::new(false), uploads: Cell::new(0), delay: Cell::new(0), counts: Cell::new(false), revs: RefCell::default(), loaded: Cell::new(true), played: RefCell::default(), playing: Slot::default() })
+        Rc::new(Memory { doc: Rc::new(doc), data: RefCell::new(data), store: RefCell::new(store), copies: RefCell::default(), asked: RefCell::default(), fail: RefCell::default(), keeps_failing: Cell::new(false), uploads: Cell::new(0), files: RefCell::default(), going: Rc::default(), stuck: Cell::new(None), picks: RefCell::default(), offered: RefCell::default(), delay: Cell::new(0), counts: Cell::new(false), revs: RefCell::default(), loaded: Cell::new(true), played: RefCell::default(), playing: Slot::default() })
     }
     /// A sample's, at its own time in UTC.
     pub fn sample(name: &str, sample: &Value) -> Rc<Memory> {
@@ -116,11 +128,38 @@ impl Host for Memory {
         self.asked.borrow_mut().push(a.what);
         (a.done)(out, cx)
     }
-    fn file(&self, _: &str) -> FileRef { FileRef::default() }
+    fn file(&self, path: &str) -> FileRef {
+        let files = self.files.borrow();
+        let Some((mime, bytes)) = files.get(path) else { return FileRef::default() };
+        // The same picture each time: what is read of it is kept by its bytes.
+        FileRef { image: ImageFormat::from_mime_type(mime).map(|f| ImageSource::Image(Arc::new(Image::from_bytes(f, bytes.to_vec())))), size: Some(bytes.len() as u64) }
+    }
     fn upload(&self, f: Upload, cx: &mut App) -> UploadId {
         self.uploads.set(self.uploads.get() + 1);
-        (f.done)(Err("the samples keep no files".into()), cx);
-        UploadId(self.uploads.get())
+        let n = self.uploads.get();
+        let to = format!("files/{n}-{}", f.name);
+        let (fails, stuck, going) = (self.failing("upload"), self.stuck.get(), self.going.clone());
+        let out = fails.map_or_else(|| Ok(json!({ "ref": to, "name": f.name, "size": f.bytes.len(), "mime": f.mime, "at": self.doc.now.unwrap_or(0) })), Err);
+        if out.is_ok() && stuck.is_none() { self.files.borrow_mut().insert(to, (f.mime.clone(), f.bytes.clone())); }
+        self.going.borrow_mut().insert(n, cx.spawn(async move |cx| {
+            for i in 1..=UPLOAD.1 {
+                cx.background_executor().timer(UPLOAD.0).await;
+                let part = i as f32 / UPLOAD.1 as f32;
+                if let Some(s) = stuck.filter(|s| part >= *s) { cx.update(|cx| (f.progress)(s, cx)); return; }
+                cx.update(|cx| (f.progress)(part, cx));
+            }
+            let me = going.borrow_mut().remove(&n);
+            cx.update(|cx| (f.done)(out, cx));
+            drop(me);
+        }));
+        UploadId(n)
+    }
+    fn stop_upload(&self, id: UploadId, _: &mut App) { self.going.borrow_mut().remove(&id.0); }
+    fn pick(&self, p: Pick, cx: &mut App) {
+        *self.offered.borrow_mut() = Some((p.many, p.endings));
+        let mut all = self.picks.take();
+        if all.is_empty() { all.extend(crundi_core::driver::take_pick()); }
+        (p.done)(all, cx)
     }
     fn play(&self, p: Play, cx: &mut App) -> Rc<dyn Player> {
         self.played.borrow_mut().push(p.track);
@@ -133,6 +172,8 @@ impl Host for Memory {
     }
 }
 
+/// A file goes in so many steps of so long.
+const UPLOAD: (Duration, u32) = (Duration::from_millis(60), 5);
 /// How long every sound here is, in seconds.
 pub const TONE: f64 = 64.;
 /// The sound that plays, one at a time.
