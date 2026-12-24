@@ -145,7 +145,7 @@ pub fn load(one: Option<w::Asked>, cx: &mut App) {
 }
 
 fn put(d: Value, pc: bool, cx: &mut App) {
-    let pc = if pc { node::node_host(cx).map(|h| h.status()) } else { read(cx, |s| s.pc.clone()) };
+    let pc = if pc { node::node_host(cx).map(|h| h.status()).filter(Value::is_object) } else { read(cx, |s| s.pc.clone()) };
     // (The page that was opened again goes to what waits, also when nothing else changed.)
     if read(cx, |s| s.data.as_ref() == Some(&d) && s.pc == pc && s.error.is_empty() && !s.old && !s.fresh) { return; }
     upd(cx, |s| { (s.data, s.pc, s.old, s.now) = (Some(d), pc, false, w::elapsed::now_ms()); s.error.clear(); });
@@ -153,7 +153,7 @@ fn put(d: Value, pc: bool, cx: &mut App) {
 
 /// This PC's node as it is now.
 pub fn read_pc(cx: &mut App) {
-    let pc = node::node_host(cx).map(|h| h.status());
+    let pc = node::node_host(cx).map(|h| h.status()).filter(Value::is_object);
     if read(cx, |s| s.pc != pc) { upd(cx, |s| (s.pc, s.now) = (pc, w::elapsed::now_ms())); }
 }
 

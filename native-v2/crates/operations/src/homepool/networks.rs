@@ -111,9 +111,8 @@ fn net_card(s: &Store, n: &Net, window: &mut Window, cx: &mut App) -> AnyElement
 // ─── What is done with them ───
 
 fn net_menu(id: &str, name: &str) -> w::RowMenu {
-    let (id, title) = (id.to_string(), name.to_string());
-    w::row_menu(ElementId::Name(format!("hp-net-menu-{id}").into()), name, move |_| vec![
-        w::MenuRow::title(title.clone()),
+    let id = id.to_string();
+    w::row_menu(ElementId::Name(format!("hp-net-menu-{id}").into()), name, |_| vec![
         w::MenuRow::item("rename", "Rename\u{2026}").icon(IconName::Pencil),
         w::MenuRow::item("remove", "Remove\u{2026}").icon(IconName::Trash).danger().sep(),
     ], move |what, window, cx| net_do(&id, &what, window, cx)).tip(format!("More for {name}"))
@@ -139,7 +138,6 @@ pub fn move_row(d: &Value, name: &str, now: &str) -> w::MenuRow {
 fn node_menu(id: &str, name: &str) -> w::RowMenu {
     let (id, id2, title) = (id.to_string(), id.to_string(), name.to_string());
     w::row_menu(ElementId::Name(format!("hp-node-menu-{id}").into()), name, move |cx| store::read(cx, |s| s.one("nodes", &id).map(|n| vec![
-        w::MenuRow::title(title.clone()),
         w::MenuRow::item("rename", "Rename\u{2026}").icon(IconName::Pencil),
         move_row(s.d(), &title, &kit::s(n, "network")),
         w::MenuRow::item("reissue", "New key\u{2026}").icon(IconName::Key).desc("The old one stops working"),

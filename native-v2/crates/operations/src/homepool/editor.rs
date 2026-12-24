@@ -201,7 +201,7 @@ impl Editor {
             w::set_row("hp-e-kind", "For").desc("Software: a scraper, script or container, with a login of its own. Project: every chat of a project. Chat: one chat.")
                 .field(sheet::select("hp-e-kind-pick", "For", &kinds, &self.kind, off, &self.kind_at, put(|e, v| e.kind = v), window))
         });
-        if self.shows_name() { card = card.row(w::set_row("hp-e-name", "Name").stack().error(self.errs.name.clone()).control(w::invalid(w::input(self.at(In::Name)).disabled(off), !self.errs.name.is_empty()))); }
+        if self.shows_name() { card = card.row(w::set_row("hp-e-name", "Name").stack().error(self.errs.name.clone()).field(w::invalid(w::input(self.at(In::Name)).disabled(off), !self.errs.name.is_empty()))); }
         else {
             let named = self.projects.iter().find(|p| p.0 == self.project).map_or("\u{2014}", |p| &p.1).to_string();
             card = card.row(if self.locked() { w::set_row("hp-e-project", "Project").value(named) } else {
@@ -210,7 +210,7 @@ impl Editor {
         }
         if self.kind == "chat" {
             card = card.row(if self.locked() { w::set_row("hp-e-chat", "Chat").value(hp::chat_name(&self.base, true)) } else {
-                w::set_row("hp-e-chat", "Chat id").stack().desc("Easier: let the chat ask with homepool_request, then approve it.").control(w::input(self.at(In::Chat)).disabled(off).font_family(T::MONO_DS))
+                w::set_row("hp-e-chat", "Chat id").stack().desc("Easier: let the chat ask with homepool_request, then approve it.").field(w::input(self.at(In::Chat)).disabled(off).font_family(T::MONO_DS))
             });
         }
         let checks = div().flex().flex_wrap().gap_x(T::S_4).gap_y(T::S_2).children(self.nets.iter().enumerate().map(|(i, (_, name, on))| w::check(("hp-e-net", i), name.clone(), *on, cx.listener(move |e, on: &bool, _, cx| e.set_net(i, *on, cx)))));
@@ -221,7 +221,7 @@ impl Editor {
         let when = { let me = me.clone(); w::when("hp-e-when", w::WhenKind::DateTime, &self.expires, w::WhenOpts { optional: true, ..Default::default() }, move |v, _, cx| { let _ = me.update(cx, |e, cx| e.set_when(v, cx)); }).full() };
         let quick = w::segmented("hp-e-quick", &QUICK.map(|q| q.1), self.quick.unwrap_or(usize::MAX), cx.listener(|e, i: &usize, _, cx| e.set_quick(*i, cx)));
         card = card.row(w::set_row("hp-e-exp", "Expires").stack().error(self.errs.expires.clone()).desc(if t(&self.base, "expiresAt") { "" } else { "Never: until you revoke it." })
-                .control(div().flex().flex_wrap().items_center().gap(T::S_2).w_full().child(div().flex_none().child(quick)).child(div().flex_1().flex_basis(sizes::WHEN_MIN_W).min_w_0().child(when))))
+                .field(div().flex().flex_wrap().items_center().gap(T::S_2).w_full().child(div().flex_none().child(quick)).child(div().flex_1().flex_basis(sizes::WHEN_MIN_W).min_w_0().child(when))))
             .row(w::set_row("hp-e-cap", "Data cap per day").desc("0: no cap").error(self.errs.cap.clone())
                 .field(w::invalid(w::input(self.at(In::Cap)).disabled(off).suffix(div().text_size(T::TX_META).text_color(T::t3()).child("MB a day")), !self.errs.cap.is_empty())))
             .row(w::set_row("hp-e-slots", "Slots").desc("Identities that should each keep one exit (one per account), from 0 to 32").error(self.errs.slots.clone())
@@ -229,7 +229,7 @@ impl Editor {
         if self.software() {
             card = card.row(w::set_row("hp-e-block", "Port block").desc("For software that cannot send a proxy login (Chromium with SOCKS): ports of its own, with no login.")
                 .control(w::switch("hp-e-block-on", self.block, cx.listener(|e, on: &bool, _, cx| { e.block = *on; cx.notify(); }))));
-            if self.block { card = card.row(w::set_row("hp-e-from", "Who may use the ports").stack().desc("Docker network names, loopback, or address ranges. Nothing else can.").control(w::input(self.at(In::From)).disabled(off).font_family(T::MONO_DS))); }
+            if self.block { card = card.row(w::set_row("hp-e-from", "Who may use the ports").stack().desc("Docker network names, loopback, or address ranges. Nothing else can.").field(w::input(self.at(In::From)).disabled(off).font_family(T::MONO_DS))); }
         }
         card
     }

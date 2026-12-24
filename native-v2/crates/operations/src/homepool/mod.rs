@@ -90,7 +90,7 @@ fn bar(s: &Store, window: &mut Window, cx: &mut App) -> Div {
             .on_click(move |e, _, cx| w::open_menu(cx, w::Placement::BelowEnd(a.bounds()), add_rows(), w::MenuOpts { keyboard: e.is_keyboard(), opener: Some("hp-add".into()), ..Default::default() }, |id, window, cx| add(&id, window, cx))))))
 }
 fn add_rows() -> Vec<w::MenuRow> {
-    vec![w::MenuRow::title("Add"),
+    vec![
         w::MenuRow::item("node", "A node").icon(IconName::Monitor).desc("A PC, a phone or a box that lends its connection"),
         w::MenuRow::item("network", "A network").icon(IconName::Network).desc("Where nodes are: Home, Ali\u{2019}s place, Office"),
         w::MenuRow::item("access", "Access").icon(IconName::Key).desc("For a chat, a project or a piece of software")]

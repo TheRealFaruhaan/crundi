@@ -34,8 +34,8 @@ pub fn compose(k: &Value) -> String { strs(&k["use"]["block"], "compose").join("
 /// A row, when there is something in it.
 fn some(name: &str, v: String, how: fn(w::Kv) -> w::Kv) -> Option<w::Kv> { (!v.is_empty()).then(|| how(w::kv_row(name.to_string(), v))) }
 fn list(key: &'static str, rows: Vec<w::Kv>) -> AnyElement { w::list_card().block(w::kv(key, rows)).into_any_element() }
-/// A section under its name, 12 apart (the shared name has 8 under it).
-fn titled(name: impl IntoElement, body: impl IntoElement) -> AnyElement { div().child(name).child(div().mt(T::S_1).child(body)).into_any_element() }
+/// A section under its name, 16 under its words (the shared name has 8 of them).
+fn titled(name: impl IntoElement, body: impl IntoElement) -> AnyElement { div().child(name).child(div().mt(T::S_2).child(body)).into_any_element() }
 
 fn parts(st: &Store, k: &Value, lines: &Entity<w::LogView>) -> Vec<AnyElement> {
     let (id, now, x, u, how, status) = (s(k, "id"), st.now, hp::exit_of(k), &k["usage"], &k["use"], &k["status"]);

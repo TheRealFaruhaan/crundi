@@ -42,8 +42,8 @@ fn menu(is: Pc, known: bool) -> w::RowMenu {
     w::row_menu("hp-pc-menu", "This PC", move |cx| store::read(cx, |s| {
         let stop = w::MenuRow::item("stop", "Stop sharing\u{2026}").icon(IconName::X).danger().sep();
         // Shared with another server: what that one has is not to be moved or read here.
-        if is == Pc::Elsewhere { return vec![w::MenuRow::title("This PC"), stop]; }
-        let mut l = vec![w::MenuRow::title("This PC"), w::MenuRow::item("log", if s.pc_log { "Hide its activity" } else { "Show its activity" }).icon(IconName::Clock)];
+        if is == Pc::Elsewhere { return vec![stop]; }
+        let mut l = vec![w::MenuRow::item("log", if s.pc_log { "Hide its activity" } else { "Show its activity" }).icon(IconName::Clock)];
         if known && let Some(me) = s.me() { l.push(net::move_row(s.d(), &rules::name_of(me), &kit::s(me, "network"))); }
         l.push(stop);
         l

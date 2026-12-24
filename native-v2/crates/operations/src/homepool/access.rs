@@ -33,10 +33,10 @@ fn row(s: &Store, k: &rules::Key, window: &mut Window, cx: &mut App) -> AnyEleme
 
 /// `place`: the row's, or its page's.
 pub fn menu(id: &str, name: &str, place: &str) -> w::RowMenu {
-    let (id, id2, title) = (id.to_string(), id.to_string(), name.to_string());
+    let (id, id2) = (id.to_string(), id.to_string());
     w::row_menu(ElementId::Name(format!("hp-key-menu-{place}-{id}").into()), name, move |cx| store::read(cx, |s| s.one("keys", &id).map(|k| {
         let on = !rules::off(k);
-        let mut l = vec![w::MenuRow::title(title.clone()), w::MenuRow::item("edit", "Edit\u{2026}").icon(IconName::Pencil),
+        let mut l = vec![w::MenuRow::item("edit", "Edit\u{2026}").icon(IconName::Pencil),
             if on { w::MenuRow::item("off", "Switch off").icon(IconName::Pause).desc("Its connections are cut at once") } else { w::MenuRow::item("on", "Switch on").icon(IconName::Play) }];
         if kit::s(k, "kind") == "software" { l.push(w::MenuRow::item("reissue", "New secret\u{2026}").icon(IconName::Key).desc("The old one stops working")); }
         l.push(w::MenuRow::item("remove", "Revoke\u{2026}").icon(IconName::Trash).danger().sep());
