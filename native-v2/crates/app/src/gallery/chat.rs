@@ -95,7 +95,7 @@ impl Gallery {
     }
 
     fn c_ctx(&self, title: &str) -> AnyElement {
-        let c = |t: Option<f64>, win: f64, at: f64| w::Ctx { tokens: t, window: win, compact_at: at };
+        let c = |t: Option<f64>, win: f64, at: f64| w::Ctx { tokens: t, window: win, compact_at: at, raised_from: 0. };
         let m = |n: usize, x: w::Ctx, long: bool| w::ctx_meter(("gc-ctx", n), x, long);
         block(title, "A 40 by 4 bar (48 in a sheet row) on --bg3, filled --t2 (--warn past 100k), a 2 by 10 tick at the auto-compact point, the figure mono 12 --t3. No window known: the figure alone. Nothing in it moves.",
             grid(&["In the bar", "In a sheet row"], T::S_8 * 6., vec![

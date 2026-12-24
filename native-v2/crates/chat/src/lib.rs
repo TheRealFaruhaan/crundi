@@ -141,6 +141,29 @@ pub fn sync(stores: &Stores, cx: &mut App) {
     for id in gone { drop_chat(cx, &id); }
 }
 
+/// "Send to chat" (the browser drawer's BD11; the web's `brdSendToChat`):
+/// `text`, and a picture if one is given (PNG bytes, uploaded as
+/// browser-<ms>.png, its path put in after the text once it is up), into
+/// the composer of the chat that is seen (the Workbench on show, its focused
+/// panel a chat), at the caret, kept apart by a space from what is typed
+/// there; that panel takes the focus. false: no chat is seen (the caller
+/// copies and says so).
+pub fn send_to_chat(text: &str, png: Option<Vec<u8>>, window: &mut Window, cx: &mut App) -> bool {
+    if crundi_shell::stores(cx).nav.read(cx).tab != "workbench" { return false; }
+    let id = focused_chat(cx);
+    if id.is_empty() || find(cx, &id).is_none() { return false; }
+    let comp = pane_view(cx, &id, window).composer.clone();
+    comp.update(cx, |c, cx| c.focus_box(window, cx));
+    // (After this update of the window: the text goes in through it.)
+    let (c1, t) = (comp.clone(), text.trim_end().to_string());
+    let png = png.filter(|b| !b.is_empty());
+    cx.defer(move |cx| {
+        if !t.trim().is_empty() { composer::attach::insert_text(&c1, &t, cx); }
+        if let Some(bytes) = png { composer::attach::upload(&c1, format!("browser-{}.png", crundi_widgets::elapsed::now_ms()), bytes, cx); }
+    });
+    true
+}
+
 /// The chat in the focused pane (else the first).
 pub fn focused_chat(cx: &mut App) -> String {
     wb::workbench(cx).and_then(|w| w.update(cx, |w, _| w.focused_key())).and_then(|k| k.strip_prefix("live:").map(String::from)).unwrap_or_default()
@@ -275,6 +298,8 @@ pub fn init(cx: &mut App) {
                 log.update(cx, |_, cx| cx.notify());
                 Some(json!({ "ok": true }))
             }
+            // "Send to chat" as the browser drawer calls it: whether a chat took it.
+            "send-to-chat" => Some(json!({ "ok": true, "took": send_to_chat(args.first().map(|a| a.as_str()).unwrap_or(""), None, window, cx) })),
             // The composer's own (composer/…): the focused chat's.
             _ => {
                 let id = focused_chat(cx);

@@ -3,13 +3,19 @@
 //! pane head's lock opens for a chat: the secrets pre-authorised for it
 //! (name, how long), Revoke / Revoke all, and pre-authorising more (tick
 //! secrets, type each one's PIN or passphrase, a duration, Pre-authorise:
-//! all or nothing). A press on the scrim, ×, Close or Esc closes it; what was
-//! typed is wiped.
+//! all or nothing). 9.5: a DS popover under the header (its right end, as
+//! the header's menus), the web's `CrundiChatSecrets.open`: a row per grant
+//! (the key, the name, until when, Revoke), "Revoke all" as the head's
+//! action with two or more, "Pre-authorise a secret" opening the form in
+//! place (a switch per secret, its PIN or passphrase, "For how long", Cancel
+//! and Pre-authorise), the closing note. Esc or a press outside closes it,
+//! the key pressed again too; what was typed is wiped.
 //!
 //! v2: the server's capability and every chat's grants are one entity
 //! (`Secrets`, loaded at sign-in and kept live from the `chat-secrets`
 //! event); the head's count reads it (`secrets_count`) and redraws on it
-//! (`secrets_entity`). The dialog is a view of its own in the modal layer.
+//! (`secrets_entity`). The popover is a view of its own, drawn by its chat's
+//! composer (`pop_for`), which hears it open and close (`pop_host`).
 
 use crundi_core::{api::Api, head, live::Event, secrets as rules, time};
 use crundi_shell::Area;
@@ -22,7 +28,10 @@ use std::time::Duration;
 
 const UNSUPPORTED: &str = "This server does not support this yet. Update the server to use it.";
 const DURATIONS: [(&str, &str); 4] = [("15m", "15 minutes"), ("1h", "1 hour"), ("8h", "8 hours"), ("chat", "Until this chat ends")];
-const HINT: &str = "A pre-authorised secret lets this chat run commands with it without asking for the PIN or passphrase. Only to run: its value is never shown, and Claude reading a value still asks you every time. They are kept in the server\u{2019}s memory only, for this chat only.";
+const DESC: &str = "Claude can use these here without asking each time. Values stay hidden.";
+const NOTE: &str = "Only to run: a value is never shown, and Claude reading one still asks you every time. Kept in the server\u{2019}s memory only, for this chat only.";
+/// "For how long" as the segmented control says it.
+const SEG: [&str; 4] = ["15 min", "1 hour", "8 hours", "Until it ends"];
 
 /// The server's capability and every chat's grants.
 #[derive(Default)]
@@ -121,7 +130,7 @@ pub fn init(cx: &mut App) {
         .on_signed_in(|_, cx| load(cx))
         .on_signed_out(|_, cx| {
             secrets_entity(cx).update(cx, |s, cx| { *s = Secrets::default(); cx.notify(); });
-            super::in_window(cx, |window, cx| if dialog(cx).is_some() { w::close_dialog(window, cx); });
+            super::in_window(cx, close);
         })
         .test_ui(|_, name, args, window, cx| test_ui(name, args, window, cx))
         .state(|_, _, cx| state(cx)));
@@ -155,42 +164,63 @@ pub struct SecretsDialog {
     err: String,
     revoking: HashSet<String>,
     unsupported: bool,
+    /// "Pre-authorise a secret" pressed: the form in the popover's body.
+    form: bool,
     focus: FocusHandle,
     _sub: Subscription,
 }
 
-struct Open(WeakEntity<SecretsDialog>);
-impl Global for Open {}
+/// The open popover (its chat's), and the last one closed (the key pressed
+/// on it closed it: that press opens nothing).
+#[derive(Default)]
+pub struct PopHost { open: Option<(String, Entity<SecretsDialog>)>, shut: Option<(String, std::time::Instant)> }
+struct PopHandle(Entity<PopHost>);
+impl Global for PopHandle {}
 
-fn dialog(cx: &App) -> Option<Entity<SecretsDialog>> { cx.try_global::<Open>().and_then(|o| o.0.upgrade()).filter(|_| w::modal_open(cx)) }
+/// The entity the composers hear the popover open and close on.
+pub fn pop_host(cx: &mut App) -> Entity<PopHost> {
+    if let Some(h) = cx.try_global::<PopHandle>() { return h.0.clone(); }
+    let e = cx.new(|_| PopHost::default());
+    cx.set_global(PopHandle(e.clone()));
+    e
+}
 
-/// The head's lock: the dialog for this chat (opening it again replaces
-/// it). The grants known now at once; then the chat's own and the secrets
-/// to pick, from the server.
+/// The chat whose popover is open.
+pub fn pop_chat(cx: &App) -> Option<String> { cx.try_global::<PopHandle>().and_then(|h| h.0.read(cx).open.as_ref().map(|o| o.0.clone())) }
+
+/// This chat's popover, for its composer to draw.
+pub fn pop_for(chat: &str, cx: &App) -> Option<AnyView> {
+    cx.try_global::<PopHandle>().and_then(|h| h.0.read(cx).open.as_ref().filter(|o| o.0 == chat).map(|o| o.1.clone().into()))
+}
+
+fn dialog(cx: &App) -> Option<Entity<SecretsDialog>> { cx.try_global::<PopHandle>().and_then(|h| h.0.read(cx).open.as_ref().map(|o| o.1.clone())) }
+
+/// The head's key: the popover for this chat (pressed again, it closes;
+/// another chat's closes first). The grants known now at once; then the
+/// chat's own and the secrets to pick, from the server.
 pub fn open_secrets(chat: &str, window: &mut Window, cx: &mut App) {
-    if dialog(cx).is_some() { w::close_dialog(window, cx); }
+    let host = pop_host(cx);
+    let (was, shut) = { let h = host.read(cx); (h.open.as_ref().map(|o| o.0.clone()), h.shut.clone()) };
+    if was.is_some() { close(window, cx); }
+    // The key pressed on its own open popover: the press outside closed it, or this one does.
+    if was.as_deref() == Some(chat) || shut.is_some_and(|(c, at)| c == chat && at.elapsed() < Duration::from_millis(300)) { return; }
     let store = secrets_entity(cx);
     let cap = store.read(cx).cap;
     let chat = chat.to_string();
     let d = cx.new(|cx| SecretsDialog {
         chat: chat.clone(), secrets: None, chosen: vec![], fields: HashMap::new(), bad: String::new(), duration: "1h".into(), busy: false,
-        err: if cap { String::new() } else { UNSUPPORTED.into() }, revoking: HashSet::new(), unsupported: !cap, focus: cx.focus_handle(),
+        err: String::new(), revoking: HashSet::new(), unsupported: !cap, form: false, focus: cx.focus_handle(),
         _sub: cx.observe(&store, |_, _, cx| cx.notify()),
     });
-    cx.set_global(Open(d.downgrade()));
     let focus = d.read(cx).focus.clone();
-    let weak = d.downgrade();
-    w::modal(window, cx, T::DIALOG_W_LG, d.clone().into(), move |window, cx| {
-        // Closed: everything typed overwritten.
-        let _ = weak.update(cx, |d, cx| { for f in d.fields.values() { f.input.update(cx, |s, cx| s.set_value("", window, cx)); } d.fields.clear(); });
-        cx.remove_global::<Open>();
-    });
+    host.update(cx, |h, cx| { h.open = Some((chat.clone(), d.clone())); cx.notify(); });
     window.focus(&focus, cx);
     if !cap { return; }
     let (w1, w2) = (d.downgrade(), d.downgrade());
     let id = chat.clone();
     crundi_shell::call(cx, move |api| api.get(&format!("/api/secrets/chat?sessionId={id}")), move |r, cx| match r {
-        Ok(v) if v.get("ok").and_then(|o| o.as_bool()) == Some(false) => { let _ = w1.update(cx, |d, cx| { d.err = s(&v, "error"); cx.notify(); }); }
+        // Refused: the form opens with the server's words (the web's).
+        Ok(v) if v.get("ok").and_then(|o| o.as_bool()) == Some(false) => { let _ = w1.update(cx, |d, cx| { d.form = true; d.err = s(&v, "error"); cx.notify(); }); }
         Ok(v) => set_grants(cx, &chat, v.get("grants").cloned().unwrap_or(Value::Null)),
         Err(e) => { if e != "Not supported by this server" { let _ = w1.update(cx, |d, cx| { d.err = e; cx.notify(); }); } }
     });
@@ -201,7 +231,12 @@ pub fn open_secrets(chat: &str, window: &mut Window, cx: &mut App) {
     });
 }
 
-fn close(window: &mut Window, cx: &mut App) { if dialog(cx).is_some() { w::close_dialog(window, cx); } }
+/// Close the popover: everything typed overwritten.
+fn close(window: &mut Window, cx: &mut App) {
+    let host = pop_host(cx);
+    let Some((_, d)) = host.update(cx, |h, cx| { let o = h.open.take(); if let Some((c, _)) = &o { h.shut = Some((c.clone(), std::time::Instant::now())); cx.notify(); } o }) else { return };
+    d.update(cx, |d, cx| d.wipe(window, cx));
+}
 
 /// The grants of a chat that have not run out, as (id, name, when).
 fn grants_of(chat: &str, cx: &App) -> Vec<(String, String, String)> {
@@ -215,6 +250,23 @@ fn grants_of(chat: &str, cx: &App) -> Vec<(String, String, String)> {
 }
 
 impl SecretsDialog {
+    /// The fields and what was ticked, gone (closed, the form cancelled or done).
+    fn wipe(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        for f in self.fields.values() { f.input.update(cx, |s, cx| s.set_value("", window, cx)); }
+        self.fields.clear();
+        self.chosen.clear();
+        self.bad.clear();
+    }
+
+    /// The form shown or put away (the web's `showForm`).
+    fn show_form(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.form = on;
+        self.err = if on && self.unsupported { UNSUPPORTED.into() } else { String::new() };
+        if !on { self.wipe(window, cx); }
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
     fn lock_of(&self, id: &str) -> String { self.secrets.iter().flatten().find(|x| x.0 == id).map(|x| x.2.clone()).unwrap_or_default() }
 
     /// Tick or untick a secret: its field appears and takes the focus, or
@@ -258,7 +310,7 @@ impl SecretsDialog {
 
     /// The two checks here, then the server (all or nothing).
     fn grant(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.busy || self.unsupported { return; }
+        if self.busy || self.unsupported || !self.form { return; }
         if self.chosen.is_empty() { self.err = "Choose at least one secret.".into(); return cx.notify(); }
         let typed: HashMap<String, String> = self.fields.iter().map(|(k, f)| (k.clone(), f.input.read(cx).value().to_string())).collect();
         let empty = String::new();
@@ -291,11 +343,7 @@ impl SecretsDialog {
                 let mut ok = false;
                 match r {
                     Ok((st, v)) if st < 300 && v.get("ok").and_then(|o| o.as_bool()) == Some(true) => {
-                        for f in d.fields.values() { f.input.update(cx, |s, cx| s.set_value("", window, cx)); }
-                        d.fields.clear();
-                        d.chosen.clear();
-                        d.bad.clear();
-                        window.focus(&d.focus, cx);
+                        d.show_form(false, window, cx);
                         ok = true;
                     }
                     Ok((404, _)) => d.err = UNSUPPORTED.into(),
@@ -307,7 +355,7 @@ impl SecretsDialog {
                                 d.bad = sid;
                                 d.err = format!("{name}: {e}");
                             }
-                            None => d.err = if e.is_empty() { "Nothing could be pre-authorised for this chat.".into() } else { e },
+                            None => d.err = if e.is_empty() { "Could not pre-authorise them.".into() } else { e },
                         }
                     }
                     Err(e) => d.err = e,
@@ -347,7 +395,7 @@ impl SecretsDialog {
         let typed: serde_json::Map<String, Value> = self.secrets.iter().flatten()
             .filter_map(|x| self.fields.get(&x.0).map(|f| (x.1.clone(), json!(f.input.read(cx).value().chars().count())))).collect();
         json!({ "chat": self.chat, "loading": self.secrets.is_none(), "secrets": self.secrets.iter().flatten().map(|x| x.1.clone()).collect::<Vec<_>>(),
-            "chosen": self.chosen, "bad": self.bad, "typed": typed, "duration": self.duration, "busy": self.busy, "err": self.err, "unsupported": self.unsupported,
+            "chosen": self.chosen, "bad": self.bad, "typed": typed, "duration": self.duration, "busy": self.busy, "err": self.err, "unsupported": self.unsupported, "form": self.form,
             "grants": grants_of(&self.chat, cx).into_iter().map(|g| json!({ "name": g.1, "when": g.2 })).collect::<Vec<_>>() })
     }
 
@@ -357,70 +405,80 @@ impl SecretsDialog {
     }
 }
 
-fn label(text: &'static str) -> Div {
-    div().pt(T::SP_4).text_size(T::TEXT_11).font_weight(T::W_SEMIBOLD).text_color(T::text_secondary()).child(text.to_uppercase())
+/// "Nothing is pre-authorised…", "Loading the secrets…" (`.cc-sec-empty`).
+fn empty(text: &'static str) -> Div {
+    div().pt(T::S_1).px(T::S_2).pb(T::S_2).text_size(T::TX_DESC).line_height(relative(T::LH)).text_color(T::t3()).child(text)
 }
 
-fn line(text: impl Into<SharedString>) -> Div { div().text_size(T::TEXT_13).text_color(T::text_muted()).child(text.into()) }
+/// A group's words ("Pre-authorise", "For how long": `.ds-sheet__grp`, 8 in).
+fn group(text: &'static str) -> Div {
+    div().pt(T::S_3).px(T::S_2).pb(T::S_1).text_size(T::TX_META).line_height(relative(T::LH)).text_color(T::t3()).child(text)
+}
 
 impl Render for SecretsDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let grants = grants_of(&self.chat, cx);
-        let mut list = div().flex().flex_col().gap(T::SP_6);
-        if grants.is_empty() { list = list.child(line("Nothing is pre-authorised for this chat.")); }
-        for (i, (id, name, when)) in grants.iter().cloned().enumerate() {
+        // A row per grant: the key, the name and until when (mono), Revoke.
+        let mut list = div().flex().flex_col();
+        if grants.is_empty() { list = list.child(empty("Nothing is pre-authorised for this chat.")); }
+        let raw = cx.try_global::<Handle>().and_then(|h| h.0.read(cx).grants.get(&self.chat).cloned()).unwrap_or(Value::Null);
+        for (i, (id, name, long)) in grants.iter().cloned().enumerate() {
+            let at = raw.as_array().and_then(|g| g.iter().find(|g| s(g, "secretId") == id)).and_then(|g| g.get("expiresAt").and_then(|e| e.as_str()).map(String::from));
             let busy = self.revoking.contains(&id);
-            list = list.child(div().flex().items_center().gap(T::SP_10).py(T::SP_8).px(T::SP_10).rounded(T::R_CONTROL).border_1().border_color(T::border()).bg(T::bg())
-                .child(div().flex().flex_col().flex_1().min_w_0()
-                    .child(div().font_family(T::MONO).text_size(T::TEXT_13).text_color(T::text()).child(name))
-                    .child(div().text_size(T::TEXT_12).text_color(T::text_secondary()).child(when)))
-                .child(w::disabled(w::button(("sec-revoke", i), "Revoke"), busy).on_click(cx.listener(move |this, _, _, cx| this.revoke(Some(id.clone()), cx)))));
+            let shown = if name.is_empty() { "A secret".to_string() } else { name.clone() };
+            list = list.child(w::row(("sec-grant", i), Some(IconName::Key), shown.clone(), "", rules::until(at.as_deref()), false, false).font_family(T::MONO_DS)
+                .tooltip(w::tooltip(format!("{shown}, {long}")))
+                .child(w::disabled(w::row_icon_button(("sec-revoke", i), IconName::X, "Revoke"), busy).on_click(cx.listener(move |this, _, _, cx| this.revoke(Some(id.clone()), cx)))));
         }
-        if grants.len() >= 2 {
-            let busy = self.revoking.contains("*all*");
-            list = list.child(div().flex().justify_end().child(w::disabled(w::button("sec-revoke-all", "Revoke all"), busy).text_color(T::red()).on_click(cx.listener(|this, _, _, cx| this.revoke(None, cx)))));
-        }
-        let pick_line = match &self.secrets { None => Some("Loading the secrets…"), Some(v) if v.is_empty() => Some("There are no secrets yet. Add them under Secrets."), _ => None };
-        let mut pick = div().id("sec-pick").flex().flex_col().gap(T::SP_6).max_h(T::SEC_PICK_MAX_H).overflow_y_scroll();
-        if let Some(l) = pick_line { pick = pick.child(line(l)); }
-        for (i, (id, name, _)) in self.secrets.clone().unwrap_or_default().into_iter().enumerate() {
-            let chosen = self.chosen.contains(&id);
-            let bad = self.bad == id;
-            let field = self.fields.get(&id).map(|f| f.input.clone());
-            let me = cx.entity().downgrade();
-            pick = pick.child(div().flex().items_center().gap(T::SP_8).py(T::SP_4).px(T::SP_2)
-                .child(div().flex_1().min_w_0().font_family(T::MONO).text_size(T::TEXT_13)
-                    .child(w::check(("sec-tick", i), name, chosen, move |_, window, cx| { let _ = me.update(cx, |d, cx| d.tick(&id, window, cx)); })))
-                .when_some(field.filter(|_| chosen), |r, f| r.child(div().flex_none().w(T::SEC_LOCK_FIELD_W).child(w::input(&f).when(bad, |i| i.border_color(T::red()))))));
-        }
-        let mut chips = div().flex().flex_wrap().gap(T::SP_6);
-        for (i, (key, text)) in DURATIONS.iter().enumerate() {
-            chips = chips.child(w::toggle(("sec-dur", i), *text, self.duration == *key).on_click(cx.listener(move |this, _, _, cx| { this.duration = key.to_string(); cx.notify(); })));
-        }
-        div().id("sec-dialog").track_focus(&self.focus).flex().flex_col().w_full()
-            .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| match e.keystroke.key.as_str() {
-                // (Closing wipes the fields, an update of this view: after this one.)
-                "escape" => { window.defer(cx, |window, cx| close(window, cx)); cx.stop_propagation(); }
-                "tab" => if this.next_field(e.keystroke.modifiers.shift, window, cx) { cx.stop_propagation(); },
+        // Esc or a press outside closes it (after this dispatch: closing wipes the fields).
+        let mut pop = w::pop("cc-sec").title("Secrets for this chat").desc(DESC).focus(&self.focus)
+            .on_close(|window, cx| window.defer(cx, close))
+            .when(grants.len() >= 2, |p| p.head_act(w::disabled(w::small_button("sec-revoke-all", "Revoke all", None, w::Kind::Ghost), self.revoking.contains("*all*"))
+                .on_click(cx.listener(|this, _, _, cx| this.revoke(None, cx)))))
+            .row(list);
+        if !self.form {
+            let add = w::disabled(w::small_button("sec-add", "Pre-authorise a secret", Some(IconName::Plus), w::Kind::Default), self.unsupported).w_full()
+                .on_click(cx.listener(|this, _, window, cx| this.show_form(true, window, cx)));
+            let add = if self.unsupported { add.tooltip(UNSUPPORTED) } else { add };
+            pop = pop.row(div().mx(T::S_2).my(T::S_1).child(add));
+        } else {
+            // The secrets to pick: the key, the name (it switches too), the switch; on, its PIN or passphrase under it.
+            let mut pick = div().id("sec-pick").flex().flex_col().max_h(T::SEC_PICK_MAX_H).overflow_y_scroll();
+            match &self.secrets {
+                None => pick = pick.child(empty("Loading the secrets\u{2026}")),
+                Some(v) if v.is_empty() => pick = pick.child(empty("There are no secrets yet. Add them under Secrets.")),
                 _ => {}
-            }))
-            .child(div().flex().flex_col().gap(T::SP_10).p(T::SP_10)
-                .child(div().flex().items_center().gap(T::SP_8)
-                    .child(div().text_size(T::ICON_LG).text_color(T::accent_hover()).child(IconName::Lock))
-                    .child(div().flex_1().text_size(T::TEXT_15).font_weight(T::W_SEMIBOLD).text_color(T::text()).child("Secrets for this chat"))
-                    .child(w::icon_button("sec-x", IconName::X, "Close").on_click(|_, window, cx| close(window, cx))))
-                .child(div().text_size(T::TEXT_12).text_color(T::text_secondary()).line_height(relative(T::LH_CHAT)).child(HINT))
-                .child(label("Pre-authorised now"))
-                .child(list)
-                .child(label("Pre-authorise"))
+            }
+            for (i, (id, name, lock)) in self.secrets.clone().unwrap_or_default().into_iter().enumerate() {
+                let on = self.chosen.contains(&id);
+                let bad = self.bad == id;
+                let (me1, me2, id1, id2) = (cx.entity().downgrade(), cx.entity().downgrade(), id.clone(), id.clone());
+                pick = pick.child(w::row(("sec-pick", i), Some(IconName::Key), name.clone(), "", "", false, false).font_family(T::MONO_DS).cursor_pointer()
+                    .on_click(move |_, window, cx| { let _ = me1.update(cx, |d, cx| d.tick(&id1, window, cx)); })
+                    .child(div().ml_auto().flex_none().child(w::switch(("sec-sw", i), on, move |_, window, cx| { let _ = me2.update(cx, |d, cx| d.tick(&id2, window, cx)); }))));
+                if let Some(f) = self.fields.get(&id).map(|f| f.input.clone()).filter(|_| on) {
+                    let field = w::invalid(w::field(&f).aria_label(format!("{} for {name}", if lock == "pin" { "PIN" } else { "Passphrase" })), bad);
+                    let field = if lock == "pin" { field.font_family(T::MONO_DS) } else { field };
+                    pick = pick.child(div().ml(T::S_2 + T::IC_ROW + T::S_2).mr(T::S_2).mb(T::S_1).child(field));
+                }
+            }
+            let on = DURATIONS.iter().position(|(k, _)| *k == self.duration).unwrap_or(1);
+            let me = cx.entity().downgrade();
+            let durs = div().flex().mx(T::S_2).child(w::segmented_full("sec-dur", &SEG, on, move |i, _, cx| { let _ = me.update(cx, |d, cx| { d.duration = DURATIONS[*i].0.to_string(); cx.notify(); }); }));
+            pop = pop.row(div().flex().flex_col()
+                .child(group("Pre-authorise"))
                 .child(pick)
-                .child(chips))
-            .child(div().flex_none().flex().flex_col().gap(T::SP_8).px(T::SP_10).pb(T::SP_10)
-                .when(!self.err.is_empty(), |f| f.child(div().text_size(T::TEXT_12).text_color(T::red()).child(self.err.clone())))
-                .child(div().flex().justify_end().gap(T::SP_8)
-                    .child(w::button("sec-close", "Close").on_click(|_, window, cx| close(window, cx)))
-                    .child(w::disabled(w::primary("sec-grant", if self.busy { "Checking…" } else { "Pre-authorise" }), self.busy || self.unsupported)
-                        .on_click(cx.listener(|this, _, window, cx| this.grant(window, cx))))))
+                .child(group("For how long"))
+                .child(durs)
+                .when(!self.err.is_empty(), |d| d.child(div().mt(T::S_2).mx(T::S_2).text_size(T::TX_DESC).line_height(relative(T::LH)).text_color(T::bad()).child(self.err.clone())))
+                .child(div().flex().justify_end().gap(T::S_2).mt(T::S_3).mx(T::S_2).mb(T::S_1)
+                    .child(w::small_button("sec-cancel", "Cancel", None, w::Kind::Ghost).on_click(cx.listener(|this, _, window, cx| this.show_form(false, window, cx))))
+                    .child(w::disabled(w::small_button("sec-go", if self.busy { "Checking\u{2026}" } else { "Pre-authorise" }, None, w::Kind::Primary), self.busy || self.unsupported)
+                        .on_click(cx.listener(|this, _, window, cx| this.grant(window, cx))))));
+        }
+        div().id("sec-dialog").w(T::SEC_POP_W)
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| if e.keystroke.key == "tab" && this.next_field(e.keystroke.modifiers.shift, window, cx) { cx.stop_propagation(); }))
+            .child(pop.sep().note(NOTE))
     }
 }
 
@@ -444,7 +502,8 @@ fn test_ui(name: &str, args: &[String], window: &mut Window, cx: &mut App) -> Op
             if let Some(f) = d.fields.get(&id).map(|f| f.input.clone()) { f.update(cx, |s, cx| s.set_value(t, window, cx)); }
         }
         "sec-duration" => { d.duration = arg(0); cx.notify(); }
-        "sec-grant" => d.grant(window, cx),
+        "sec-form" => d.show_form(arg(0) != "off", window, cx),
+        "sec-grant" => { if !d.form { d.show_form(true, window, cx); } d.grant(window, cx) }
         "sec-revoke" => { let id = d.id_by_name(&arg(0), cx); if !id.is_empty() { d.revoke(Some(id), cx); } }
         "sec-revoke-all" => d.revoke(None, cx),
         _ => {}

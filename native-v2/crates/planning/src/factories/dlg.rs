@@ -218,7 +218,7 @@ fn start(anyway: bool, cx: &mut App) {
     let f = cur_factory(cx).unwrap_or(Value::Null);
     let ids: Vec<String> = arr(&f, "secrets").iter().filter_map(|x| x.as_str().map(String::from)).collect();
     if ids.is_empty() { start2(anyway, None, cx); return; }
-    super::caps(cx, move |caps, cx| {
+    parts::caps(cx, move |caps, cx| {
         if !caps.iter().any(|c| c == "factory-secrets") { start2(anyway, None, cx); return; }
         parts::get(cx, "/api/secrets".into(), move |d2, cx| {
             let known = arr(&d2, "secrets").to_vec();
@@ -390,7 +390,7 @@ fn passphrase_ok(t: &str) -> bool { t.chars().count() >= 8 && t.chars().any(|c| 
 
 /// Asked only when the server lists 'secret-upgrade'.
 pub(crate) fn upgrade(q: Vec<(String, String, String, String)>, cx: &mut App) {
-    super::caps(cx, move |caps, cx| {
+    parts::caps(cx, move |caps, cx| {
         if !caps.iter().any(|c| c == "secret-upgrade") { return; }
         let show = with(cx, |d| { let idle = !d.up.open && d.up.queue.is_empty(); d.up.queue.extend(q); idle });
         if show { next_upgrade(cx); }
@@ -568,7 +568,7 @@ fn save_trigger(cx: &mut App) {
         let t = r["trigger"].clone();
         with(cx, |d| d.tr.saved = Some(t.clone()));
         parts::toast_ok(cx, "Saved.");
-        super::show_triggers(cx);
+        super::panel::show_triggers(cx);
         super::panel_load(cx);
         if s(&t, "kind") == "webhook" { render_hook(Some(&t), cx); with(cx, |d| d.tr.title = "Trigger".into()); } else { close_trigger(cx); }
     });
@@ -787,8 +787,8 @@ impl Open { pub fn any(&self) -> bool { self.trigger.is_some() || self.start.is_
 #[derive(Clone, Default, PartialEq, Debug)]
 pub struct Sheet { open: bool, name: String, chat: String, project: String }
 
-/// Put in what the dialogs and the sheet look like now. (Is a dialog open, is the sheet.)
-pub(crate) fn publish(cx: &mut App) -> (bool, bool) {
+/// Put in what the dialogs look like now. (Is one open?)
+pub(super) fn publish_dialogs(cx: &mut App) -> bool {
     let h = store::handles(cx);
     let d = h.dialogs.read(cx);
     let (st, tr) = (&d.st, &d.tr);
@@ -801,13 +801,20 @@ pub(crate) fn publish(cx: &mut App) -> (bool, bool) {
         pin: d.pin.open.then(|| PinForm { name: d.pin.name.clone(), step: d.pin.step.clone(), sub: d.pin.sub.clone(), pass: d.pin.pass, value: d.pin.value.clone(), err: d.pin.err.clone(), busy: d.pin.busy }),
         lock: d.up.open.then(|| { let x = d.up.queue.first().cloned().unwrap_or_default(); LockForm { name: x.1, lock: x.2, a: d.up.a.clone(), b: d.up.b.clone(), err: d.up.err.clone(), busy: d.up.busy } }),
     };
+    let on = open.any();
+    Part::set(&h.shown.dialogs, open, cx);
+    on
+}
+
+/// The same for the transcript's sheet.
+pub(super) fn publish_sheet(cx: &mut App) -> bool {
+    let h = store::handles(cx);
     let f = h.place.read(cx);
     let sheet = if f.chat_open {
         let run = h.run.read(cx).v.project();
         Sheet { open: true, name: f.chat_name.clone(), chat: f.chat.as_ref().map(|c| c.0.clone()).unwrap_or_default(), project: if run.is_empty() { f.panel.project.clone() } else { run } }
     } else { Sheet::default() };
-    let on = (open.any(), sheet.open);
-    Part::set(&h.shown.dialogs, open, cx);
+    let on = sheet.open;
     Part::set(&h.shown.sheet, sheet, cx);
     on
 }
@@ -1039,7 +1046,7 @@ fn trigger_dialog(x: &TriggerForm, p: &mut P, window: &mut Window, cx: &mut Cont
 fn chat_sheet(x: &Sheet, focus: FocusHandle, window: &mut Window, cx: &mut App) -> AnyElement {
     let vp = window.viewport_size();
     // The chat page in the frame (.fx-chatbox iframe): its header, the conversation, the box.
-    let page = super::view::transcript_body(&x.chat, "chat-close", &x.project, window, cx);
+    let page = super::transcript::body(&x.chat, "chat-close", &x.project, window, cx);
     deferred(anchored().position(point(px(0.), px(0.))).child(
         div().id("fx-chat-scrim").occlude().w(vp.width).h(vp.height).bg(T::scrim()).flex().justify_end()
             .on_mouse_down(MouseButton::Left, |_, _, cx| fact("chat-close", "", "", cx))

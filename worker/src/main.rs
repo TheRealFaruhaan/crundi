@@ -19,7 +19,9 @@ Usage:
                                         trade a join code for a key and save it
   crundi-worker --key <cw_...> --server <url> [--work-dir D] --embedded
                                         run with a key from the PC client (not saved);
-                                        JSON status lines on stdout, exits when stdin closes
+                                        JSON status lines on stdout, exits when stdin closes.
+                                        The key may come in CRUNDI_WORKER_KEY instead of
+                                        --key, so other programs cannot read it with ps
   crundi-worker status                  print the config and whether joined
   crundi-worker install-service         Linux: systemd user unit (headless), enabled now
   crundi-worker uninstall-service
@@ -123,7 +125,18 @@ fn attach_console() {
     }
 }
 
+/// The key handed over by the environment (the PC client starts the worker so,
+/// since a command line can be read by any program on the PC). Taken out at once,
+/// before any thread, so no job, terminal or claude the worker starts inherits it.
+fn key_from_env() -> Option<String> {
+    let key = std::env::var(KEY_ENV).ok().filter(|k| !k.is_empty());
+    std::env::remove_var(KEY_ENV);
+    key
+}
+const KEY_ENV: &str = "CRUNDI_WORKER_KEY";
+
 fn main() {
+    let env_key = key_from_env();
     // The chat MCP server: stdio belongs to claude; nothing else may print.
     if std::env::args().nth(1).as_deref() == Some("mcp") {
         let a = parse().unwrap_or_else(|e| fail(e, 64));
@@ -142,7 +155,11 @@ fn main() {
     if let Ok(exe) = std::env::current_exe() {
         crundi_worker::update::cleanup_old(&exe);
     }
-    let a = parse().unwrap_or_else(|e| fail(format!("{e}\n\n{USAGE}"), 64));
+    let mut a = parse().unwrap_or_else(|e| fail(format!("{e}\n\n{USAGE}"), 64));
+    // --key wins: older PC clients start the worker with it.
+    if a.key.is_none() && a.embedded {
+        a.key = env_key;
+    }
     let config_path = a.config.clone().map(|p| absolute(&p)).unwrap_or_else(default_config_path);
     let custom_config = a.config.as_ref().map(|_| config_path.as_path());
 
@@ -237,7 +254,7 @@ fn run(a: Args, config_path: PathBuf) -> i32 {
     // A key given on the command line: run with it, never save it.
     if a.key.is_some() || a.embedded {
         let (Some(key), Some(server)) = (a.key.clone(), a.server.clone()) else {
-            fail("--embedded needs --key and --server", 64)
+            fail("--embedded needs --server and a key (--key or CRUNDI_WORKER_KEY)", 64)
         };
         let saved = Config::load(&config_path).unwrap_or_default();
         let server = crundi_worker::util::normalize_server(&server).unwrap_or_else(|e| fail(e, 64));

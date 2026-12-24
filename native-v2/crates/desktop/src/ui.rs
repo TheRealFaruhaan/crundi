@@ -23,6 +23,7 @@
 //! Every control is the widgets crate's.
 
 use crate::{drawer, passwords, rules};
+use crate::panels::{AnnBar, AnnCopy, BodyCopy, DrawerBody};
 use crundi_core::driver::rendered;
 use crundi_theme::{IconName, T};
 use crundi_webview::{engine as browser, PageView};
@@ -30,17 +31,17 @@ use crundi_widgets as w;
 use gpui::{prelude::FluentBuilder as _, *};
 use gpui_component::button::{Button, ButtonVariants as _};
 
-fn sr() -> StyleRefinement { StyleRefinement::default() }
+pub(crate) fn sr() -> StyleRefinement { StyleRefinement::default() }
 
 /// A leaf whose height is its content's: it measures itself after layout
 /// and the drawer places it at that height (a cached view is laid out from
 /// its style alone).
-trait Measured: 'static + Sized {
+pub(crate) trait Measured: 'static + Sized {
     fn height(&self) -> Pixels;
     fn set_height(&mut self, h: Pixels);
 }
 
-fn measure<V: Measured>(me: Entity<V>) -> impl IntoElement {
+pub(crate) fn measure<V: Measured>(me: Entity<V>) -> impl IntoElement {
     canvas(move |b, _, cx| {
         let h = b.size.height;
         // (After the frame: a notify while drawing would not draw again.)
@@ -49,7 +50,7 @@ fn measure<V: Measured>(me: Entity<V>) -> impl IntoElement {
 }
 
 /// Set a leaf's copy; a notify only when it changed.
-fn set_copy<C: PartialEq, V: 'static>(slot: &mut C, new: C, cx: &mut Context<V>) {
+pub(crate) fn set_copy<C: PartialEq, V: 'static>(slot: &mut C, new: C, cx: &mut Context<V>) {
     if *slot != new { *slot = new; cx.notify(); }
 }
 
@@ -89,7 +90,7 @@ impl BrowserDrawer {
         ];
         BrowserDrawer {
             page,
-            tabs: cx.new(|_| TabsBar { c: TabsCopy::default() }),
+            tabs: cx.new(|cx| TabsBar { c: TabsCopy::default(), focus: cx.focus_handle() }),
             addr,
             pw: cx.new(|cx| PwBar::new(window, cx)),
             ann: cx.new(|_| AnnBar { c: AnnCopy::default(), height: T::DRAWER_BARS_H - T::TABBAR_H }),
@@ -187,12 +188,16 @@ impl Render for BrowserDrawer {
         rendered("drawer");
         let l = self.lay.clone();
         let (addr_h, pw_h, ann_h, note_h, sug_h) = (self.addr.read(cx).height, self.pw.read(cx).height, self.ann.read(cx).height, self.note.read(cx).height, self.suggest.read(cx).height);
-        let body: AnyElement = if l.panel || !l.has_tab {
+        // A panel lies over the page, under the bars (BD5): the page is a
+        // texture, so it keeps its size and is not told; the panel takes
+        // every press over it.
+        let body: AnyElement = if !l.has_tab {
             self.body.clone().cached(sr().w_full().flex_1().min_h_0()).into_any_element()
         } else {
             div().relative().w_full().flex_1().min_h_0()
                 .child(self.page.clone().cached(sr().size_full()))
-                .when_some(l.note_at, |d, (x, y)| d.child(self.note.clone().cached(sr().absolute().left(px(x)).top(px(y) + T::SP_4).w(T::DRAWER_NOTE_W).h(note_h))))
+                .when_some(l.note_at.filter(|_| !l.panel), |d, (x, y)| d.child(self.note.clone().cached(sr().absolute().left(px(x)).top(px(y) + T::SP_4).w(T::DRAWER_NOTE_W).h(note_h))))
+                .when(l.panel, |d| d.child(div().id("drawer-panel-over").absolute().top_0().left_0().size_full().occlude().child(self.body.clone().cached(sr().size_full()))))
                 .into_any_element()
         };
         // The browser starting: over the page's place only (the tabs, address bar and close stay usable), until it is up.
@@ -239,10 +244,36 @@ pub fn boot_drawn() -> &'static str { BOOT_SHOWN.with(|s| *s.borrow()) }
 #[derive(Clone, PartialEq, Default)]
 struct TabsCopy { tabs: Vec<drawer::TabView>, left: bool }
 
-struct TabsBar { c: TabsCopy }
+/// The tabs row. A press on a tab gives the row the keys (BD2, the web's
+/// tablist): Left and Right to the tab beside, Home and End to the first and
+/// last, Delete closes the active one.
+struct TabsBar { c: TabsCopy, focus: FocusHandle }
+
+impl TabsBar {
+    fn key(&mut self, e: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let ids: Vec<String> = self.c.tabs.iter().map(|t| t.id.clone()).collect();
+        let Some(i) = self.c.tabs.iter().position(|t| t.active) else { return };
+        if e.keystroke.key == "delete" {
+            let id = ids[i].clone();
+            browser::defer(move || drawer::close_tab(&id));
+            return cx.stop_propagation();
+        }
+        if let Some(to) = tab_key(&e.keystroke.key, i, ids.len()) {
+            let id = ids[to].clone();
+            browser::defer(move || drawer::activate(&id));
+            cx.stop_propagation();
+        }
+    }
+}
+
+/// Where a key moves from tab `i` of `n` (the web's: no wrap at the ends).
+pub(crate) fn tab_key(key: &str, i: usize, n: usize) -> Option<usize> {
+    let to = match key { "right" => i + 1, "left" => i.checked_sub(1)?, "home" => 0, "end" => n.checked_sub(1)?, _ => return None };
+    (to < n && to != i).then_some(to)
+}
 
 impl Render for TabsBar {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         rendered("drawer-tabs");
         // (w_full: the row spans the drawer, so New tab sits after the tabs and the rest at the right.)
         let mut row = w::tab_row().w_full();
@@ -256,11 +287,13 @@ impl Render for TabsBar {
             row = row.child(w::tip(div().id(("tab", n)).min_w_0().cursor_pointer().rounded_t(T::R_CONTROL)
                 .when(!t.active, |d| d.hover(|s| s.bg(T::bg_tertiary())))
                 .child(tab), t.tip.clone())
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| window.focus(&this.focus, cx)))
                 .on_click(move |_, _, _| { let id = id.clone(); browser::defer(move || drawer::activate(&id)); })
                 // A middle click closes it (the tabs' auxclick).
                 .on_mouse_up(MouseButton::Middle, move |_, _, _| { let id = id3.clone(); browser::defer(move || drawer::close_tab(&id)); }));
         }
         let hide_icon = if self.c.left { IconName::ChevronLeft } else { IconName::ChevronRight };
+        let row = row.track_focus(&self.focus).on_key_down(cx.listener(Self::key));
         w::layer(row.child(w::icon_button("new", IconName::Plus, "New tab").on_click(|_, _, _| {
                 let net = drawer::active_tab().map(|t| t.network).unwrap_or_else(|| "client".into());
                 match drawer::new_tab(&crate::ctx::project(), drawer::START, &net, true, false) { Ok(_) => drawer::show_active(), Err(e) => crate::ctx::toast_error(&e) }
@@ -368,40 +401,6 @@ impl Render for AddressBar {
     }
 }
 
-// ─── The annotation bar ───
-
-#[derive(Clone, PartialEq, Default)]
-struct AnnCopy { tool: String, count: String, css_ok: bool, css_tip: String, shot_ok: bool, shot_tip: String, chats: Vec<String>, chat_on: Option<usize> }
-
-struct AnnBar { c: AnnCopy, height: Pixels }
-
-impl Measured for AnnBar { fn height(&self) -> Pixels { self.height } fn set_height(&mut self, h: Pixels) { self.height = h; } }
-
-impl Render for AnnBar {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        rendered("drawer-ann");
-        let c = &self.c;
-        let tool = c.tool.clone();
-        let t = |id: &'static str, icon: IconName, tip: &'static str| w::icon_toggle(id, icon, tip, tool == id).on_click(move |_, _, _| drawer::set_tool(id));
-        w::layer(div().relative().w_full().child(w::toolbar()
-            .child(t("pick", IconName::Layers, "Select an element and annotate it (its CSS selector goes with the note)"))
-            .child(t("pin", IconName::Pin, "Draw: a pin with a note"))
-            .child(t("box", IconName::Square, "Draw: a box"))
-            .child(t("pen", IconName::Pencil, "Draw: freehand"))
-            .child(div().flex_1().min_w_0().truncate().text_size(T::TEXT_12).text_color(T::text_secondary()).child(c.count.clone()))
-            // The chat to send to: a select showing the chat's title (.brd-chat,
-            // max 110px), "No chat open in this project" when there is none.
-            .child(w::tip(div().id("chat-sel").flex_none().max_w(px(110.)).overflow_hidden().child(w::select("chat", c.chats.iter().map(|t| SharedString::from(t.clone())).collect(), c.chat_on, "No chat open in this project", c.chats.is_empty(),
-                |i, _, _| { let id = drawer::with(|d| d.chats.get(i).map(|x| x.0.clone())); if let Some(id) = id { pick("chat", &id); } })), "Chat to send to"))
-            .child(div().text_size(T::TEXT_12).text_color(T::text_muted()).child("Send"))
-            .child(w::disabled(w::icon_button("send-css", IconName::FileText, c.css_tip.clone()), !c.css_ok).on_click(|_, _, _| drawer::send(false)))
-            .child(w::disabled(w::icon_button("send-shot", IconName::Image, c.shot_tip.clone()), !c.shot_ok).on_click(|_, _, _| drawer::send(true)))
-            .child(w::icon_button("clear-marks", IconName::Trash, "Remove your marks").on_click(|_, _, _| if let Some(i) = drawer::active_tab().and_then(|t| t.panel) { browser::clear_marks(i); }))
-            .child(w::icon_button("done", IconName::Check, "Done annotating").on_click(|_, _, _| drawer::annotate(false))))
-            .child(measure(cx.entity())))
-    }
-}
-
 // ─── The password bar (renderPw): save, update or fill ───
 
 struct PwBar {
@@ -488,246 +487,6 @@ impl Render for PwBar {
     }
 }
 
-// ─── The body: a panel (History, Clear browsing data, Passwords), or the empty state ───
-
-#[derive(Clone, PartialEq, Default)]
-struct BodyCopy {
-    panel: String,
-    has_tab: bool,
-    /// History: (url, title, how long ago), and its empty line.
-    hist: Vec<(String, String, String)>,
-    hist_empty: &'static str,
-    clr: drawer::Clear,
-    /// Passwords: kept here, why not; (id, username, host); the sites never
-    /// offered; the login waiting for the PIN; the shown passwords.
-    pw_ok: bool,
-    pw_reason: String,
-    pw_rows: Vec<(String, String, String)>,
-    pw_never: Vec<String>,
-    pin_for: Option<String>,
-    revealed: Vec<(String, String)>,
-    /// Homepool for this browser.
-    hp: crate::hpdrawer::PanelCopy,
-}
-
-impl BodyCopy {
-    fn take(panel: &str, has_tab: bool) -> Self {
-        let mut c = BodyCopy { panel: panel.to_string(), has_tab, ..Default::default() };
-        match panel {
-            "history" => { let (rows, empty) = drawer::history_rows(); c.hist = rows; c.hist_empty = empty; }
-            "clear" => c.clr = drawer::with(|d| d.clr.clone()),
-            "homepool" => c.hp = crate::hpdrawer::panel(),
-            "passwords" => {
-                (c.pw_ok, c.pw_reason) = passwords::status();
-                (c.pw_rows, c.pw_never) = passwords::panel_rows();
-                c.pin_for = passwords::pin_for();
-                c.revealed = passwords::revealed_all();
-            }
-            _ => {}
-        }
-        c
-    }
-}
-
-struct DrawerBody {
-    c: BodyCopy,
-    hist: Entity<w::InputState>,
-    site: Entity<w::InputState>,
-    pin: Entity<w::InputState>,
-    _subs: Vec<Subscription>,
-}
-
-impl DrawerBody {
-    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let hist = cx.new(|cx| w::InputState::new(window, cx).placeholder("Search history"));
-        let site = cx.new(|cx| w::InputState::new(window, cx).placeholder("example.com"));
-        let pin = cx.new(|cx| w::InputState::new(window, cx).placeholder("PIN").masked(true));
-        let mut subs = vec![
-            cx.subscribe_in(&hist, window, |_, st, ev: &w::InputEvent, _, cx| if let w::InputEvent::Change = ev { drawer::history_query(&st.read(cx).value()); }),
-            cx.subscribe_in(&pin, window, |_, st, ev: &w::InputEvent, window, cx| if let w::InputEvent::PressEnter { .. } = ev {
-                let p = st.read(cx).value().to_string();
-                st.update(cx, |s, cx| s.set_value("", window, cx));
-                passwords::unlock(&p);
-            }),
-            cx.subscribe_in(&site, window, |_, st, ev: &w::InputEvent, _, cx| if let w::InputEvent::Change = ev {
-                let v = st.read(cx).value().to_string();
-                drawer::with(|d| d.clr.site = v);
-            }),
-        ];
-        for e in [&hist, &site, &pin] { let f = e.read(cx).focus_handle(cx); subs.extend(w::watch_focus(&f, window, cx)); }
-        DrawerBody { c: BodyCopy::default(), hist, site, pin, _subs: subs }
-    }
-
-    fn set(&mut self, c: BodyCopy, window: &mut Window, cx: &mut Context<Self>) {
-        if c.panel == "clear" && self.site.read(cx).value() != c.clr.site.as_str() {
-            let s = c.clr.site.clone();
-            self.site.update(cx, |st, cx| st.set_value(s, window, cx));
-        }
-        // History opens with its search empty and focused (showHistory: hq.focus()).
-        if c.panel == "history" && self.c.panel != "history" {
-            self.hist.update(cx, |st, cx| st.set_value("", window, cx));
-            let f = self.hist.read(cx).focus_handle(cx);
-            window.focus(&f, cx);
-        }
-        set_copy(&mut self.c, c, cx);
-    }
-
-    fn panel_el(&self, cx: &mut Context<Self>) -> AnyElement {
-        let which = self.c.panel.as_str();
-        let head = w::toolbar()
-            .child(div().flex_1().text_size(T::TEXT_13).font_weight(T::W_SEMIBOLD).text_color(T::text())
-                .child(match which { "history" => "History", "clear" => "Clear browsing data", "passwords" => "Saved passwords", _ => "Homepool for this browser" }))
-            .when(which == "history", |d| d.child(w::button("to-clear", "Clear browsing data…").on_click(|_, _, _| drawer::open_panel("clear"))))
-            .child(w::icon_button("panel-close", IconName::X, "Close").on_click(|_, _, _| drawer::panel_close()));
-        let scroll = |body: AnyElement| div().id("drawer-panel").flex_1().min_h_0().overflow_y_scroll().child(body).into_any_element();
-        let body: AnyElement = match which {
-            // The history: up to 200 rows, only those on screen drawn.
-            "history" => {
-                let n = self.c.hist.len();
-                div().flex().flex_col().flex_1().min_h_0().gap(T::SP_8).p(T::SP_12).child(w::input(&self.hist))
-                    .child(if n == 0 { w::empty(self.c.hist_empty).into_any_element() } else {
-                        uniform_list("drawer-hist", n, cx.processor(|this, range: std::ops::Range<usize>, _, _| {
-                            range.filter_map(|i| this.c.hist.get(i).cloned().map(|(url, title, ago)| {
-                                let u = url.clone();
-                                div().pb(T::SP_2).child(w::address_row(("hist", i), if title.is_empty() { url.clone() } else { title }, url, ago)
-                                    .on_click(move |_, _, _| { let u = u.clone(); browser::defer(move || drawer::history_open(&u)); })).into_any_element()
-                            })).collect()
-                        })).flex_1().min_h_0().into_any_element()
-                    })
-                    .into_any_element()
-            }
-            "clear" => {
-                let c = &self.c.clr;
-                let set = |f: fn(&mut drawer::Clear, bool)| move |on: bool| { drawer::with(|d| f(&mut d.clr, on)); drawer::render(); };
-                let body = scroll(div().flex().flex_col().px(T::SP_12).py(T::SP_8)
-                    .child(row("clr-all", false, !c.site_only, "Every site", "", |_| { drawer::with(|d| d.clr.site_only = false); drawer::render(); }))
-                    .child(row("clr-site", false, c.site_only, "Only this site", "Its subdomains too", |_| { drawer::with(|d| d.clr.site_only = true); drawer::render(); }))
-                    .child(w::input(&self.site))
-                    .child(row("clr-history", true, c.history, "Browsing history", "Every address visited, and each tab’s back and forward list", set(|c, on| c.history = on)))
-                    .child(row("clr-cookies", true, c.cookies, "Cookies and site data", "Logins, local storage, databases, service workers. Signs you out of sites.", set(|c, on| c.cookies = on)))
-                    .child(row("clr-cache", true, c.cache, "Cached images and files", "Pages load again from the network", set(|c, on| c.cache = on)))
-                    .child(row("clr-passwords", true, c.passwords, "Saved passwords", "Every saved login, on every site (not limited to one site)", set(|c, on| c.passwords = on)))
-                    .child(div().my(T::SP_8).mx(T::SP_2).text_size(T::TEXT_12).text_color(T::text_muted()).child("For this computer’s browser: every tab in every project, on every network. Open tabs stay open. For one site, the back and forward lists are left as they are."))
-                    .into_any_element());
-                div().flex().flex_col().flex_1().min_h_0().child(body)
-                    .child(div().flex().flex_none().justify_end().gap(T::SP_8).px(T::SP_12).py(T::SP_10).border_t_1().border_color(T::border())
-                        .child(w::button("clr-cancel", "Cancel").on_click(|_, _, _| drawer::panel_close()))
-                        .child(w::danger("clr-run", "Clear").on_click(|_, _, _| drawer::clear_run())))
-                    .into_any_element()
-            }
-            "passwords" => {
-                let c = &self.c;
-                let mut d = div().flex().flex_col().gap(T::SP_8).p(T::SP_12);
-                if !c.pw_ok && !c.pw_reason.is_empty() { d = d.child(div().text_size(T::TEXT_12).text_color(T::error_text()).child(c.pw_reason.clone())); }
-                d = d.child(div().text_size(T::TEXT_12).text_color(T::text_muted()).child("Kept on this computer only, encrypted for your account on it, as Chrome keeps them. Filling needs no PIN; showing one does. Chats can never read them."));
-                // The PIN row (.brd-pinrow): under the note, over the list, while a Show waits for it.
-                if c.pin_for.is_some() {
-                    let pin = self.pin.clone();
-                    d = d.child(div().flex().items_center().gap(T::SP_8).my(T::SP_8)
-                        .child(div().flex_none().w(px(140.)).child(w::input(&self.pin)))
-                        .child(w::primary("pw-unlock", "Unlock").on_click(move |_, _, cx| passwords::unlock(&pin.read(cx).value()))));
-                }
-                if c.pw_rows.is_empty() { d = d.child(div().text_size(T::TEXT_12).text_color(T::text_muted()).child("No saved passwords yet. Sign in to a site in a drawer tab and choose Save.")); }
-                for (n, (id, user, host)) in c.pw_rows.iter().enumerate() {
-                    let shown = c.revealed.iter().find(|r| &r.0 == id).map(|r| r.1.clone());
-                    let (i1, i2) = (id.clone(), id.clone());
-                    d = d.child(div().flex().items_center().gap(T::SP_8).py(T::SP_6).px(T::SP_2).border_b_1().border_color(T::border())
-                        .child(div().flex().flex_col().flex_1().min_w_0()
-                            .child(div().truncate().text_size(T::TEXT_13).text_color(T::text()).child(if user.is_empty() { "(no username)".to_string() } else { user.clone() }))
-                            .child(div().truncate().font_family(T::MONO).text_size(T::TEXT_11).text_color(T::text_muted()).child(host.clone())))
-                        .child(div().px(T::SP_6).py(T::SP_2).rounded(T::R_CHIP).bg(T::bg()).font_family(T::MONO).text_size(T::TEXT_12).text_color(T::text()).child(shown.clone().unwrap_or_else(|| "••••••••".into())))
-                        .child(w::button(("pw-show", n), if shown.is_some() { "Hide" } else { "Show" }).on_click(move |_, _, _| passwords::show(&i1)))
-                        .child(w::sized(Button::new(("pw-del", n)), None, Some(IconName::Trash), false, w::Ctl::Normal).tooltip("Delete").on_click(move |_, _, _| passwords::remove(&i2))));
-                }
-                if !c.pw_never.is_empty() {
-                    d = d.child(div().pt(T::SP_8).text_size(T::TEXT_12).text_color(T::text_secondary()).child("Never offered for:"));
-                    for (n, o) in c.pw_never.iter().enumerate() {
-                        let o2 = o.clone();
-                        d = d.child(div().flex().items_center().gap(T::SP_8)
-                            .child(div().flex_1().truncate().text_size(T::TEXT_13).text_color(T::text()).child(o.split("://").nth(1).unwrap_or(o).to_string()))
-                            .child(w::button(("pw-unnever", n), "Remove").on_click(move |_, _, _| passwords::unnever(&o2))));
-                    }
-                }
-                scroll(d.into_any_element())
-            }
-            "homepool" => {
-                use crate::hpdrawer as hp;
-                let c = &self.c.hp;
-                let note = |t: String| div().text_size(T::TEXT_12).text_color(T::text_muted()).child(t);
-                let foot = div().flex().flex_none().justify_end().gap(T::SP_8).px(T::SP_12).py(T::SP_10).border_t_1().border_color(T::border());
-                if !c.available {
-                    scroll(div().p(T::SP_12).child(note("Homepool is not available on this server.".into())).into_any_element())
-                } else {
-                    let nets = |d: Div| c.nets.iter().enumerate().fold(d, |d, (n, (id, name, me, on))| {
-                        let id = id.clone();
-                        d.child(chk_row(("hp-net", n), true, *on, *me, name.clone(), if *me { "This PC is a node of this network, so its browser does not use it" } else { "" }, T::text_muted(), move |_| hp::toggle_net(&id)))
-                    });
-                    let mut d = div().flex().flex_col().px(T::SP_12).py(T::SP_8);
-                    if !c.has_key {
-                        d = d.child(note("Tabs can go out through your homepool networks: your home line, a friend\u{2019}s. This makes the PC browser key: you choose the networks it may use, and switch it off here or in Homepool \u{203a} Access at any time. Chats ask you before they use it.".into()));
-                        d = if c.nets.is_empty() { d.child(note("You have no homepool networks yet: make one in the Homepool tab.".into())) } else { nets(d) };
-                        d = d.child(row("hp-fb", true, c.fallback, "Leave from the server when no exit is up", "Off: with no node up, pages do not load (nothing leaves another way)", |_| hp::toggle_fallback()));
-                        let none = c.nets.is_empty();
-                        div().flex().flex_col().flex_1().min_h_0().child(scroll(d.into_any_element()))
-                            .child(foot.child(w::button("hp-cancel", "Cancel").on_click(|_, _, _| drawer::panel_close()))
-                                .child(w::disabled(w::danger("hp-create", "Make the PC browser key"), none).on_click(|_, _, _| hp::save())))
-                            .into_any_element()
-                    } else {
-                        let refusal = !c.refusal.is_empty();
-                        d = d.child(chk_row("hp-on", true, c.on, false, "PC browser key on", if refusal { c.refusal.clone() } else { "Off: homepool tabs stop loading at once".into() }, if refusal { T::red() } else { T::text_muted() }, |_| hp::toggle_on()));
-                        d = d.child(note("Exits now (each network keeps one line, so its tabs keep one address):".into()));
-                        if c.exits.is_empty() { d = d.child(note("No networks.".into())); }
-                        for (name, text, up) in &c.exits {
-                            d = d.child(div().flex().items_center().gap(T::SP_8).py(T::SP_6).text_size(T::TEXT_13)
-                                .child(div().text_color(T::text()).child(name.clone())).child(div().flex_1())
-                                .child(div().text_size(T::TEXT_12).text_color(if *up { T::green() } else { T::red() }).child(text.clone())));
-                        }
-                        d = d.child(div().mt(T::SP_12).child(note("Networks it may use:".into())));
-                        d = nets(d);
-                        d = d.child(row("hp-fb", true, c.fallback, "Leave from the server when no exit is up", "", |_| hp::toggle_fallback()));
-                        d = d.child(div().mt(T::SP_12).child(note("Chats you approved (others ask you first; their requests are in Homepool \u{203a} Requests):".into())));
-                        if c.approvals.is_empty() { d = d.child(note("None yet.".into())); }
-                        for (n, (chat, project, label, under)) in c.approvals.iter().enumerate() {
-                            let (ch, pr) = (chat.clone(), project.clone());
-                            d = d.child(div().flex().items_center().gap(T::SP_8).py(T::SP_6).text_size(T::TEXT_13)
-                                .child(div().text_color(T::text()).child(label.clone()))
-                                .when(!under.is_empty(), |d| d.child(div().text_size(T::TEXT_11).text_color(T::text_muted()).child(under.clone())))
-                                .child(div().flex_1())
-                                .child(w::button(("hp-rm", n), "Remove").on_click(move |_, _, _| hp::revoke(&ch, &pr))));
-                        }
-                        div().flex().flex_col().flex_1().min_h_0().child(scroll(d.into_any_element()))
-                            .child(foot.child(w::button("hp-close", "Close").on_click(|_, _, _| drawer::panel_close()))
-                                .child(w::danger("hp-save", "Save").on_click(|_, _, _| hp::save())))
-                            .into_any_element()
-                    }
-                }
-            }
-            _ => w::empty("Homepool is not available on this server.").into_any_element(),
-        };
-        div().flex().flex_col().size_full().min_h_0().bg(T::bg_secondary()).child(head).child(body).into_any_element()
-    }
-}
-
-impl Render for DrawerBody {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        rendered("drawer-body");
-        let el: AnyElement = if !self.c.panel.is_empty() {
-            self.panel_el(cx)
-        } else {
-            w::empty("No browser tabs in this project yet.")
-                .size_full()
-                .child(w::button("open", "Open a tab").on_click(|_, _, _| {
-                    match drawer::new_tab(&crate::ctx::project(), drawer::START, "client", true, true) { Ok(_) => drawer::show_active(), Err(e) => crate::ctx::toast_error(&e) }
-                }))
-                .into_any_element()
-        };
-        // In one layer unless one of its text boxes has the focus (its caret).
-        let typing = [&self.hist, &self.site, &self.pin].iter().any(|e| e.read(cx).focus_handle(cx).contains_focused(window, cx));
-        let root = div().size_full().child(el);
-        if typing { root.into_any_element() } else { w::layer(root).into_any_element() }
-    }
-}
-
 // ─── A mark's note field ───
 
 struct NoteBox { note: Entity<w::InputState>, open: bool, height: Pixels, _subs: Vec<Subscription> }
@@ -789,31 +548,12 @@ impl Render for SuggestList {
 }
 
 /// A popover's rows as the widgets crate's pick menu takes them (made when it opens).
-/// A row (.brd-chk): its mark, its label and the line under it; the whole row takes the click.
-fn row(id: impl Into<ElementId>, multi: bool, on: bool, label: impl Into<SharedString>, sub: impl Into<SharedString>, f: impl Fn(bool) + 'static) -> Stateful<Div> {
-    chk_row(id, multi, on, false, label, sub, T::text_muted(), f)
-}
-
-/// A row that may be off (a network this PC is a node of), its line in a tone of its own.
-#[allow(clippy::too_many_arguments)]
-fn chk_row(id: impl Into<ElementId>, multi: bool, on: bool, off: bool, label: impl Into<SharedString>, sub: impl Into<SharedString>, sub_tone: Hsla, f: impl Fn(bool) + 'static) -> Stateful<Div> {
-    let sub: SharedString = sub.into();
-    let label: SharedString = label.into();
-    // (Its mark: found by its words, as the shared controls are.)
-    div().id(id).relative().flex().items_start().gap(T::SP_10).py(T::SP_8).px(T::SP_2).child(w::find::mark(label.clone()))
-        .when(!off, |d| d.cursor_pointer().on_click(move |_, _, _| f(if multi { !on } else { true })))
-        .when(off, |d| d.opacity(0.5))
-        .child(w::choice_mark(multi, on, false))
-        .child(div().flex().flex_col().min_w_0().text_size(T::TEXT_13).text_color(T::text()).child(label)
-            .when(!sub.is_empty(), |d| d.child(div().pt(T::SP_2).text_size(T::TEXT_12).text_color(sub_tone).child(sub))))
-}
-
 fn pick_items(which: &str) -> Vec<w::PickItem> {
     drawer::pop_items(which).1.into_iter().map(|p| w::PickItem { id: p.id, label: p.label.into(), kind: p.kind, on: p.on, icon: p.icon }).collect()
 }
 
 /// A row picked in a popover (the drawer's pop_pick, as its popovers do).
-fn pick(which: &str, id: &str) {
+pub(crate) fn pick(which: &str, id: &str) {
     drawer::with(|d| d.pop = which.to_string());
     let id = id.to_string();
     browser::defer(move || drawer::pop_pick(&id));
@@ -832,4 +572,21 @@ fn popped(which: &'static str, open: bool) {
 /// state: the suite clicks the real button, as a person does).
 fn spot(name: &'static str, el: impl IntoElement) -> Div {
     div().relative().flex_none().child(el).child(canvas(move |b, _, _| drawer::set_spot(name, b), |_, _, _, _| {}).absolute().top_0().left_0().size_full())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tab_key;
+
+    #[test]
+    fn the_tab_keys_move_as_the_webs_and_stop_at_the_ends() {
+        assert_eq!(tab_key("right", 0, 3), Some(1));
+        assert_eq!(tab_key("right", 2, 3), None);
+        assert_eq!(tab_key("left", 0, 3), None);
+        assert_eq!(tab_key("left", 2, 3), Some(1));
+        assert_eq!(tab_key("home", 2, 3), Some(0));
+        assert_eq!(tab_key("end", 0, 3), Some(2));
+        assert_eq!(tab_key("home", 0, 3), None);
+        assert_eq!(tab_key("a", 0, 3), None);
+    }
 }

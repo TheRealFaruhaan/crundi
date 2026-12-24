@@ -10,7 +10,7 @@ use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
 /// The tabs a collaborator has no route to (the web's COLLAB_HIDDEN_TABS;
 /// its "widgets" is the Panels tab).
-pub const COLLAB_HIDDEN_TABS: &[&str] = &["git", "secrets", "schedule", "docker", "homepool", "info", "settings", "panels", "factories"];
+pub const COLLAB_HIDDEN_TABS: &[&str] = &["secrets", "schedule", "docker", "homepool", "workers", "info", "settings", "panels", "factories", "notes"];
 
 /// The tabs the bar has now, in its order (with no project only the global
 /// ones; Docker where installed; fewer for a collaborator): the bar, its fold
@@ -25,6 +25,7 @@ pub fn tab_title(id: &str, label: &'static str) -> &'static str {
         "panels" => "Widgets built by Claude",
         "factories" => "Factories: teams of Claude employees",
         "homepool" => "Homepool: where traffic leaves from",
+        "workers" => "Workers: your PCs that do heavy work for this server",
         _ => label,
     }
 }
@@ -216,7 +217,8 @@ impl Render for ProjectBar {
 
 #[cfg(test)]
 mod tests {
-    use super::available;
+    use super::{available, tab_title, COLLAB_HIDDEN_TABS};
+    use crate::{nav::GLOBAL_TABS, registry::{server_tab, TABS}};
 
     #[test]
     fn the_bars_tabs_in_order_and_scope() {
@@ -227,5 +229,40 @@ mod tests {
         let none = available(false, None, false);
         assert!(!none.contains(&"workbench") && none.contains(&"info"));
         assert!(!available(true, None, true).contains(&"settings"));
+        // Workers after Homepool, with no project too; a collaborator has Git, and neither Notes nor Workers.
+        let at = |t: &str| all.iter().position(|x| *x == t).unwrap();
+        assert_eq!(at("workers"), at("homepool") + 1);
+        assert!(none.contains(&"workers") && server_tab("workers"));
+        let theirs = available(true, None, true);
+        assert!(theirs.contains(&"git") && !theirs.contains(&"notes") && !theirs.contains(&"workers"));
+    }
+
+    fn web() -> String {
+        std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../src/webapp-html.js")).unwrap()
+    }
+
+    /// One of the web's lists of tabs, under our names (its "widgets" is our Panels tab), sorted.
+    fn webs_list(src: &str, name: &str) -> Vec<String> {
+        let (_, rest) = src.split_once(&format!("const {name} = [")).unwrap_or_else(|| panic!("{name} is not in src/webapp-html.js"));
+        let mut l: Vec<String> = rest.split_once(']').unwrap().0.split(',').map(|t| t.trim().trim_matches('\'')).filter(|t| !t.is_empty()).map(|t| if t == "widgets" { "panels" } else { t }.to_string()).collect();
+        l.sort();
+        l
+    }
+
+    #[test]
+    fn the_hidden_and_the_global_tabs_are_the_webs() {
+        let src = web();
+        let sorted = |l: &[&str]| { let mut l: Vec<String> = l.iter().map(|t| t.to_string()).collect(); l.sort(); l };
+        assert_eq!(sorted(COLLAB_HIDDEN_TABS), webs_list(&src, "COLLAB_HIDDEN_TABS"));
+        assert_eq!(sorted(GLOBAL_TABS), webs_list(&src, "GLOBAL_TABS"));
+        for t in COLLAB_HIDDEN_TABS.iter().chain(GLOBAL_TABS) { assert!(TABS.iter().any(|x| x.0 == *t), "{t} is no tab"); }
+    }
+
+    #[test]
+    fn workers_has_the_webs_name_and_tooltip() {
+        let src = web();
+        let line = src.lines().find(|l| l.contains(r#"data-tab="workers""#)).unwrap();
+        assert!(line.contains(&format!("title=\"{}\"", tab_title("workers", ""))) && line.contains(r#"data-grp="server""#) && line.contains(">Workers</span>"), "{line}");
+        assert_eq!(crate::registry::tab_label("workers"), "Workers");
     }
 }

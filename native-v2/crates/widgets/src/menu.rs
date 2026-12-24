@@ -166,6 +166,11 @@ pub enum Placement {
     BelowEnd(Bounds<Pixels>),
     /// Beside a row (a submenu), 4 to its right, its first item level with it.
     Beside(Bounds<Pixels>),
+    /// Over its button, 4 above, its left edge on theirs (a control at the
+    /// window's foot: the composer's pills and Send's chevron).
+    Above(Bounds<Pixels>),
+    /// Over its button, 4 above, its right edge on the button's.
+    AboveEnd(Bounds<Pixels>),
     /// At a point (a right click).
     At(Point<Pixels>),
 }
@@ -177,6 +182,8 @@ impl Placement {
             Placement::Below(b) => point(b.origin.x, b.origin.y + b.size.height + T::S_1),
             Placement::BelowEnd(b) => point(b.right(), b.origin.y + b.size.height + T::S_1),
             Placement::Beside(b) => point(b.origin.x + b.size.width + T::S_1, b.origin.y - px(6.) - px(1.)),
+            Placement::Above(b) => point(b.origin.x, b.origin.y - T::S_1),
+            Placement::AboveEnd(b) => point(b.right(), b.origin.y - T::S_1),
             Placement::At(p) => p,
         }
     }
@@ -343,7 +350,12 @@ pub(crate) fn draw(m: &Open, vp: Size<Pixels>, on_out: impl Fn(&MouseDownEvent, 
         .on_mouse_down_out(on_out)
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .children(rows);
-    let corner = if matches!(m.place, Placement::BelowEnd(_)) { gpui::Anchor::TopRight } else { gpui::Anchor::TopLeft };
+    let corner = match m.place {
+        Placement::BelowEnd(_) => gpui::Anchor::TopRight,
+        Placement::Above(_) => gpui::Anchor::BottomLeft,
+        Placement::AboveEnd(_) => gpui::Anchor::BottomRight,
+        _ => gpui::Anchor::TopLeft,
+    };
     deferred(anchored().anchor(corner).position(m.place.origin()).snap_to_window_with_margin(T::S_2).child(card)).with_priority(2).into_any_element()
 }
 

@@ -485,14 +485,10 @@ impl ChatStore {
     pub fn set_meta(&self, mut m: Meta, cx: &mut App) {
         if m.error.is_empty() { m.alert = None; }
         else if m.alert.as_ref().is_none_or(|a| a.text != m.error) { m.alert = Some(Alert { text: m.error.clone(), retry: None }); }
-        let new_alert = m.alert.as_ref().filter(|a| self.meta.read(cx).0.alert.as_ref() != Some(*a)).map(|a| a.text.clone());
         let (h, c) = self.halves(&m);
         self.meta.update(cx, |x, cx| if x.0 != m { x.0 = m; cx.notify(); });
         self.head.update(cx, |x, cx| if x.0 != h { x.0 = h; cx.notify(); });
         self.composer.update(cx, |x, cx| if x.0 != c { x.0 = c; cx.notify(); });
-        // Until the composer draws the alert line (9.4), a new alert is a
-        // toast: never silent.
-        if let Some(t) = new_alert { crate::composer::toast(cx, &t, true); }
     }
 
     fn halves(&self, m: &Meta) -> (HeadMeta, ComposerMeta) {

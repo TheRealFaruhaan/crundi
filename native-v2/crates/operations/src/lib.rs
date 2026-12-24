@@ -8,6 +8,7 @@
 //! | services | services | services, their forwards and exposure |
 //! | docker | docker | containers, stacks, images, volumes, networks, forwards, system |
 //! | homepool | homepool | networks, nodes, access keys, requests, activity |
+//! | workers | workers | the PCs that work for this server (its place; the screen is to come) |
 //! | info | info | the project, this machine, maintenance, collaborators, server logs |
 //! | vault | secrets | secrets (the unlock flow), access requests |
 //! | settings | settings | every Settings section for the owner |
@@ -31,8 +32,11 @@ pub mod web;
 pub mod services;
 pub mod docker;
 pub mod homepool;
+pub mod workers;
 pub mod info;
 pub mod vault;
+/// The Secrets tab's new screen, file by file (today's is `vault`).
+mod secrets { mod dock; }
 pub mod settings;
 pub mod skills;
 pub mod panels;
@@ -44,10 +48,10 @@ use serde_json::{json, Map, Value};
 
 pub use compat::{register_settings_part, settings_part_changed};
 
-macro_rules! each { ($f:ident ( $($a:expr),* )) => { services::$f($($a),*); docker::$f($($a),*); homepool::$f($($a),*); info::$f($($a),*); vault::$f($($a),*); settings::$f($($a),*); skills::$f($($a),*); panels::$f($($a),*); extras::$f($($a),*); }; }
+macro_rules! each { ($f:ident ( $($a:expr),* )) => { services::$f($($a),*); docker::$f($($a),*); homepool::$f($($a),*); workers::$f($($a),*); info::$f($($a),*); vault::$f($($a),*); settings::$f($($a),*); skills::$f($($a),*); panels::$f($($a),*); extras::$f($($a),*); }; }
 
 /// The operations tabs, in the web's order.
-pub const TABS: [&str; 7] = ["panels", "services", "docker", "homepool", "info", "secrets", "settings"];
+pub const TABS: [&str; 8] = ["panels", "services", "docker", "homepool", "workers", "info", "secrets", "settings"];
 
 /// A tab's view: layout only, its screen placed as a cached leaf
 /// (ARCHITECTURE.md rule 3).
@@ -63,6 +67,7 @@ fn screen(tab: &str, window: &mut Window, cx: &mut App) -> AnyView {
     None.or_else(|| services::view(tab, window, cx))
         .or_else(|| docker::view(tab, window, cx))
         .or_else(|| homepool::view(tab, window, cx))
+        .or_else(|| workers::view(tab, window, cx))
         .or_else(|| info::view(tab, window, cx))
         .or_else(|| vault::view(tab, window, cx))
         .or_else(|| settings::view(tab, window, cx))
@@ -124,6 +129,7 @@ pub fn init(cx: &mut App) {
             o.insert("services".into(), services::props(window, cx));
             o.insert("docker".into(), docker::props(window, cx));
             o.insert("homepool".into(), homepool::props(window, cx));
+            o.insert("workers".into(), workers::props(window, cx));
             o.insert("info".into(), info::props(window, cx));
             o.insert("vault".into(), vault::props(window, cx));
             o.insert("settings".into(), settings::props(window, cx));
@@ -144,6 +150,7 @@ fn test_ui(name: &str, args: &[String], window: &mut Window, cx: &mut App) -> Op
     None.or_else(|| services::test_ui(name, args, window, cx))
         .or_else(|| docker::test_ui(name, args, window, cx))
         .or_else(|| homepool::test_ui(name, args, window, cx))
+        .or_else(|| workers::test_ui(name, args, window, cx))
         .or_else(|| info::test_ui(name, args, window, cx))
         .or_else(|| vault::test_ui(name, args, window, cx))
         .or_else(|| settings::test_ui(name, args, window, cx))
