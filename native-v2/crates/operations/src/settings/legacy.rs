@@ -1,36 +1,19 @@
-//! Settings (the Settings tab, all of it for the owner; Slint:
-//! src/ops/settings.rs + settings/, ui/ops/settings*.slint,
-//! specs/ops/settings.md): the web's renderSettings and organizeSettings,
-//! the update sections, the phone app, the session, Cru's server settings,
-//! and the PC client's own "Desktop App" section. Skills, Usage and Backup &
-//! restore are skills.rs's, placed here in their groups.
-//!
-//! The state is one Global (`St`): the server's answers, which sections are
-//! open, the text boxes' text (`Fields`). The page is a view over it
-//! (`Page`), redrawn when the state changes. Pure rules: settings/rules.rs.
+//! Today's fold bodies, on the new pages until each is built anew
+//! (docs/build/redesign-8-cloud.md, "Settings: two sessions side by side"):
+//! one state (`St`: the server's answers and the text boxes' text), its loads
+//! and buttons, and a `Legacy` page that draws the sections a page has.
+//! Nothing new goes in here; what no page uses any more goes out.
 
-mod kid;
-mod local;
-mod pages;
-mod pin;
-pub mod rules;
-mod speaker;
-mod wakeups;
-
+use super::{local, pages::PageView, rules::*, speaker};
 use crate::skills::common::{self as c, Fields, HasFields};
-use crate::compat::AreaEvent;
 use crundi_theme::{IconName, T};
 use crundi_widgets as w;
 use gpui::{prelude::FluentBuilder as _, *};
-use crate::rows::{parts, slice, Parts, Rows, Want};
-use rules::*;
+use crate::rows::{parts, Parts, Want};
 use serde_json::{json, Map, Value};
-use std::{cell::{Cell, RefCell}, collections::HashMap, rc::Rc, sync::Arc, time::{Duration, Instant}};
+use std::{collections::HashMap, sync::Arc, time::{Duration, Instant}};
 
 // ─── State ───
-
-/// The sections, by key, in the page's order.
-pub const SECTIONS: &[&str] = &["server", "cc", "whatsnew", "chats", "sysprompt", "skills", "usage", "voice", "channels", "notify", "signin", "phone", "session", "config", "terminal", "backup", "pcworker", "desktop"];
 
 /// The text boxes the driver can type into (its names), and the screen's own.
 const FIELDS: &[&str] = &["projects-dir", "web-port", "tunnel-token", "tunnel-url", "data-dir", "sysprompt", "proj-sysprompt",
@@ -68,7 +51,6 @@ pub struct St {
     loaded: bool,
     state: String,
     error: String,
-    open: HashMap<&'static str, bool>,
     data: Value,
     prefs: Map<String, Value>,
     sp_max: usize,
@@ -103,7 +85,9 @@ pub struct St {
     /// The updater's download: under way, finished (the action button's words).
     upd_downloading: bool, upd_downloaded: bool,
     f: Fields,
-    page: Option<Entity<Page>>,
+    /// Each box's text as it was last filled: another one now is not saved.
+    filled: HashMap<&'static str, String>,
+    asked: Option<Instant>,
     /// The signed-in server's address (Session), kept here for drawing.
     server: String,
     /// Waiting for the new push-to-talk shortcut (the page takes the keys).
@@ -112,7 +96,6 @@ pub struct St {
     /// capturing, "Saved on this device" once set, nothing after Esc.
     ptt_status: &'static str,
     ptt_focus: Option<FocusHandle>,
-    scroll_to: Option<&'static str>,
     /// The driver asked to bring the open skill into view (its row's place as last laid out).
     reveal_skill: bool,
 }
@@ -130,7 +113,6 @@ impl Default for St {
         let l = local::load();
         St {
             shown: false, loaded: false, state: "loading".into(), error: String::new(),
-            open: SECTIONS.iter().map(|k| (*k, false)).collect(),
             data: Value::Null, prefs: Map::new(), sp_max: 8000, autopark: 60, autopark_min: 10,
             srv_body: "checking".into(), srv_error: String::new(), srv: ServerView::default(), srv_checked: None, srv_poll: 0, srv_polling: false,
             cc_body: "checking".into(), cc_error: String::new(), cc: ClaudeView::default(),
@@ -153,22 +135,28 @@ impl Default for St {
             upd_status: format!("Up to date \u{2014} v{}", crundi_shell::lifecycle::version()),
             upd_downloading: false, upd_downloaded: false,
             f: Fields::default(),
-            page: None,
+            filled: HashMap::new(),
+            asked: None,
             server: String::new(),
             ptt_capturing: false,
             ptt_status: "",
             ptt_focus: None,
-            scroll_to: None,
             reveal_skill: false,
         }
     }
 }
 
-fn ent(cx: &mut App) -> Entity<St> {
+pub(super) fn ent(cx: &mut App) -> Entity<St> {
     if let Some(h) = cx.try_global::<StH>() { return h.0.clone(); }
     let e = cx.new(|_| St::default());
     cx.set_global(StH(e.clone()));
     e
+}
+
+impl St {
+    /// A box's text from the server (or emptied after a save).
+    fn fill(&mut self, k: &'static str, v: impl Into<String>) { let v = v.into(); self.filled.insert(k, v.clone()); self.f.set(k, v); }
+    fn touched(&self, k: &str) -> bool { self.f.get(k) != self.filled.get(k).cloned().unwrap_or_default() }
 }
 
 fn ensure(cx: &mut App) { ent(cx); }
@@ -182,20 +170,14 @@ fn upd<R>(cx: &mut App, f: impl FnOnce(&mut St) -> R) -> R {
 /// Change what the page does not show (no redraw).
 fn quiet<R>(cx: &mut App, f: impl FnOnce(&mut St) -> R) -> R { let e = ent(cx); e.update(cx, |s, _| f(s)) }
 
-/// The Settings tab's dot in the shell's project bar while an update is available.
-pub(crate) fn register_badge(cx: &mut App) {
-    let e = ent(cx);
-    crundi_shell::register_tab_badge(cx, "settings", &e, |_, cx| get(cx, |s| s.upd_avail).then(|| w::tip(div().id("update-badge").child(w::update_dot()), "Update available").into_any_element()));
-}
-
 fn get<R>(cx: &mut App, f: impl FnOnce(&St) -> R) -> R { let e = ent(cx); f(e.read(cx)) }
 
-/// The state, while the page draws (after `ensure`).
 /// Another area's part (compat::settings_part_changed) changed: redraw, if the page exists.
 pub(crate) fn parts_changed(cx: &mut App) {
     if let Some(e) = cx.try_global::<StH>().map(|h| h.0.clone()) { e.update(cx, |_, cx| cx.notify()); }
 }
 
+/// The state, while the page draws (after `ensure`).
 fn st(cx: &App) -> &St { cx.global::<StH>().0.read(cx) }
 
 fn field(cx: &mut App, k: &str) -> String { get(cx, |s| s.f.get(k)) }
@@ -205,43 +187,10 @@ fn post(cx: &mut App, path: &'static str, body: Value, done: impl FnOnce(Result<
     crundi_shell::call(cx, move |api| api.post(path, &body), done);
 }
 
-/// The pages Settings is getting (the web's ORDER, docs/build/redesign-8-4b.md
-/// 16.2), each with today's section that has what is on it. None: the client
-/// has nothing of it yet.
-const PAGES: &[(&str, Option<&str>)] = &[
-    ("server", Some("server")), ("config", Some("config")), ("backup", Some("backup")), ("chats", None), ("prompt", Some("sysprompt")), ("skills", Some("skills")),
-    ("general", Some("usage")), ("voice", Some("voice")), ("kid", None), ("notifications", Some("notify")), ("signin", Some("signin")), ("pin", None),
-    ("sessions", Some("session")), ("phone", Some("phone")), ("device", Some("desktop")), ("whatsnew", Some("whatsnew")),
-];
-
-/// Settings, on a page: a new page's name (`PAGES`) or an old section's
-/// (`SECTIONS`). The tab comes on show, wherever the person is; a page the
-/// client has nothing of yet is the tab alone. False: no such page.
-pub fn open(page: &str, cx: &mut App) -> bool {
-    let key = match PAGES.iter().find(|p| p.0 == page) {
-        Some(p) => p.1,
-        None => match SECTIONS.iter().find(|k| **k == page) { Some(k) => Some(*k), None => return false },
-    };
-    if let Some(k) = key { upd(cx, |s| { s.open.insert(k, true); s.scroll_to = Some(k); }); }
-    // (No stores: a test with no shell.)
-    if crundi_shell::try_stores(cx).is_some_and(|s| s.nav.read(cx).tab != "settings") { crate::compat::show_tab(cx, "settings"); }
-    true
-}
-
-/// Open or close a section (its fold).
-pub fn set_open(cx: &mut App, key: &str, on: bool) -> bool {
-    let Some(k) = SECTIONS.iter().find(|x| **x == key).copied() else { return false };
-    if on { return open(k, cx); }
-    upd(cx, |s| { s.open.insert(k, false); });
-    true
-}
-
-pub fn is_open(cx: &mut App, key: &str) -> bool { get(cx, |s| s.open.get(key).copied().unwrap_or(false)) }
-
 /// The PC client's own update (the desktop area's updater, Electron's
 /// update:status): the Desktop App section's status row (updStatusRowHtml)
 /// and the Settings tab's dot.
-pub fn set_update_state(cx: &mut App, u: &Value) {
+pub(super) fn set_update_state(cx: &mut App, u: &Value) {
     let b = |k: &str| u.get(k).and_then(|v| v.as_bool()).unwrap_or(false);
     let st = |k: &str| u.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
     let (avail, dl, ready, enabled) = (b("available"), b("downloading"), b("downloaded"), b("enabled"));
@@ -263,43 +212,17 @@ pub fn set_update_state(cx: &mut App, u: &Value) {
     upd(cx, |s| { s.upd_avail = avail; s.upd_downloading = dl; s.upd_downloaded = ready; s.upd_status = status; s.auto_update = enabled; s.upd_channel = chan; });
 }
 
-/// The terminal's newline key ("shift" or "ctrl"), for the terminal panels.
-pub fn newline_key() -> String { local::load().newline_key() }
+// ─── The hooks ───
 
-// ─── The registry ───
+/// Back online after a restart: what the page says may be stale.
+pub(super) fn online(cx: &mut App) { if get(cx, |s| s.shown && s.loaded) { server_update(cx, false); } }
 
-/// This screen's tab: the page.
-pub fn view(tab: &str, _window: &mut Window, cx: &mut App) -> Option<AnyView> {
-    if tab != "settings" { return None; }
-    ensure(cx);
-    let page = match get(cx, |s| s.page.clone()) {
-        Some(p) => p,
-        None => {
-            let (st_e, sk_e) = (ent(cx), crate::skills::ent(cx));
-            let p = cx.new(|cx| Page::new(&st_e, &sk_e, cx));
-            quiet(cx, |s| s.page = Some(p.clone()));
-            p
-        }
-    };
-    Some(page.into())
-}
+pub(super) fn on_project(cx: &mut App) { if get(cx, |s| s.loaded) { show_project(cx); } }
 
-pub fn on_event(e: &AreaEvent, cx: &mut App) {
-    // Back online after a restart: what the page says may be stale.
-    if let AreaEvent::Connected(true) = e {
-        if get(cx, |s| s.shown && s.loaded) { server_update(cx, false); }
-    }
-}
-
-pub fn on_project(_alias: &str, cx: &mut App) {
-    if get(cx, |s| s.loaded) { show_project(cx); }
-}
-
-pub fn on_signed_in(_cx: &mut App) {}
-
-pub fn on_signed_out(cx: &mut App) {
+pub(super) fn on_signed_out(cx: &mut App) {
     upd(cx, |s| {
         s.loaded = false;
+        s.asked = None;
         s.data = Value::Null;
         s.proj_prompts.clear();
         s.srv_poll += 1;
@@ -314,11 +237,7 @@ pub fn on_signed_out(cx: &mut App) {
     });
 }
 
-pub fn on_tab(tab: &str, cx: &mut App) {
-    let on = tab == "settings";
-    upd(cx, |s| s.shown = on);
-    if on { render(cx); }
-}
+pub(super) fn show(on: bool, cx: &mut App) { quiet(cx, |s| s.shown = on); }
 
 // ─── Loading ───
 
@@ -326,6 +245,7 @@ pub fn on_tab(tab: &str, cx: &mut App) {
 /// notifications go; then the sections that load on their own.
 fn render(cx: &mut App) {
     if crundi_shell::api(cx).is_none() { return; }
+    quiet(cx, |s| s.asked = Some(Instant::now()));
     let server = crate::compat::session::get(cx).server;
     if get(cx, |s| s.server != server) { upd(cx, |s| s.server = server); }
     if !get(cx, |s| s.loaded) { upd(cx, |s| s.state = "loading".into()); }
@@ -365,14 +285,14 @@ fn render_done(cx: &mut App, all: Value) {
         s.autopark_min = autopark_min;
         s.env_path = c::s(&data, "envPath");
         for (k, n) in [("projects-dir", "PROJECTS_DIR"), ("web-port", "WEB_PORT"), ("tunnel-token", "CLOUDFLARE_TUNNEL_TOKEN"), ("tunnel-url", "CLOUDFLARE_TUNNEL_URL"), ("data-dir", "DATA_DIR")] {
-            s.f.set(k, c::s(&set, n));
+            s.fill(k, c::s(&set, n));
         }
         s.config_status.clear();
         s.config_tone.clear();
-        s.f.set("sysprompt", c::s(&data, "systemPrompt"));
+        s.fill("sysprompt", c::s(&data, "systemPrompt"));
         s.sp_status.clear();
         s.sp_tone.clear();
-        s.f.set("autopark", autopark.to_string());
+        s.fill("autopark", autopark.to_string());
         s.newline_key = if local::load().newline_key() == "ctrl" { 1 } else { 0 };
         show_channels(s, &chans);
         show_auth(s, &auth);
@@ -398,9 +318,9 @@ fn show_project(cx: &mut App) {
             Some(p) => {
                 let name = c::s(p, "name");
                 s.proj_name = if name.is_empty() { alias.clone() } else { name };
-                s.f.set("proj-sysprompt", over.unwrap_or_else(|| c::s(p, "systemPrompt")));
+                s.fill("proj-sysprompt", over.unwrap_or_else(|| c::s(p, "systemPrompt")));
             }
-            None => { s.proj_name.clear(); s.f.set("proj-sysprompt", ""); }
+            None => { s.proj_name.clear(); s.fill("proj-sysprompt", ""); }
         }
     });
 }
@@ -422,7 +342,7 @@ fn show_channels(s: &mut St, chans: &[Value]) {
             s.tgc_tone = tone.into();
             s.tgc_state = words;
             s.tgc_token_set = c::t(t, "tokenSet");
-            s.f.set("chat-id", c::s(t, "chatId"));
+            s.fill("chat-id", c::s(t, "chatId"));
         }
         rows.push(Chan { id, label: c::s(ch, "label"), hint, enabled: c::t(ch, "enabled"), can_toggle: !always && available, available, telegram: tg });
     }
@@ -432,7 +352,7 @@ fn show_channels(s: &mut St, chans: &[Value]) {
 fn show_auth(s: &mut St, auth: &Value) {
     s.pw_set = c::t(auth, "passwordSet");
     s.pw_on = c::t(auth, "password");
-    s.f.set("new-password", "");
+    s.fill("new-password", "");
     s.tg_on = c::t(auth, "telegram");
     s.tg_can = c::t(auth, "telegramAvailable");
     match auth.get("telegramBot").filter(|b| b.is_object()) {
@@ -441,8 +361,8 @@ fn show_auth(s: &mut St, auth: &Value) {
             s.tg_status = telegram_status(tb);
             s.tg_token_set = c::t(tb, "tokenSet");
             s.tg_restart = c::t(tb, "restartRequired");
-            s.f.set("tg-token", "");
-            s.f.set("tg-user", c::s(tb, "allowedUsername"));
+            s.fill("tg-token", "");
+            s.fill("tg-user", c::s(tb, "allowedUsername"));
         }
         None => s.tg_has = false,
     }
@@ -451,9 +371,9 @@ fn show_auth(s: &mut St, auth: &Value) {
         for k in ["google", "github"] {
             let v = oauth_view(auth, k);
             let (id, sec, al): (&'static str, &'static str, &'static str) = if k == "google" { ("google-id", "google-secret", "google-allowed") } else { ("github-id", "github-secret", "github-allowed") };
-            s.f.set(id, v.client_id.clone());
-            s.f.set(sec, "");
-            s.f.set(al, v.allowed.clone());
+            s.fill(id, v.client_id.clone());
+            s.fill(sec, "");
+            s.fill(al, v.allowed.clone());
             let o = if k == "google" { &mut s.google } else { &mut s.github };
             o.v = v;
         }
@@ -471,7 +391,7 @@ fn save_config(cx: &mut App) {
     post(cx, "/api/settings", json!({ "settings": settings }), |r, cx| match c::ok_or(r, "unknown") {
         Ok(_) => {
             c::toast(cx, "Settings saved. Restart required for changes to take effect.");
-            upd(cx, |s| { s.config_status = "Saved \u{2014} restart required".into(); s.config_tone = "warn".into(); });
+            upd(cx, |s| { stands(s, CONFIG); s.config_status = "Saved \u{2014} restart required".into(); s.config_tone = "warn".into(); });
         }
         Err(e) => {
             c::toast_error(cx, &e);
@@ -510,7 +430,7 @@ fn save_prompts(cx: &mut App) {
                 // Keep the shown text in step until the projects list catches up.
                 if let Some(p) = v.get("project").and_then(|p| p.as_str()) { let t = c::s(&v, "text"); let p = p.to_string(); upd(cx, |s| s.proj_prompts.insert(p, t)); }
                 c::toast_ok(cx, "System prompt saved");
-                upd(cx, |s| { s.sp_status = "Saved \u{2014} applies to new conversations".into(); s.sp_tone.clear(); });
+                upd(cx, |s| { stands(s, PROMPTS); s.sp_status = "Saved \u{2014} applies to new conversations".into(); s.sp_tone.clear(); });
             }
             Err(e) => err(format!("Failed to save: {e}"), cx),
         }
@@ -524,17 +444,17 @@ fn set_newline(cx: &mut App, i: i32) {
 
 fn autopark_commit(cx: &mut App, text: &str) {
     let (cur, min) = get(cx, |s| (s.autopark, s.autopark_min));
-    let n = match rules::autopark(text, min) {
+    let n = match super::rules::autopark(text, min) {
         Ok(n) => n,
-        Err(e) => { c::toast_error(cx, &e); set_field(cx, "autopark", cur.to_string()); return; }
+        Err(e) => { c::toast_error(cx, &e); upd(cx, |s| s.fill("autopark", cur.to_string())); return; }
     };
     if n == cur { return; }
     post(cx, "/api/settings", json!({ "autoParkMinutes": n }), move |r, cx| match c::ok_or(r, "Could not save") {
         Ok(_) => {
-            upd(cx, |s| { s.autopark = n; s.f.set("autopark", n.to_string()); });
+            upd(cx, |s| { s.autopark = n; s.fill("autopark", n.to_string()); });
             c::toast_ok(cx, &if n > 0 { format!("Idle panes close after {n} minutes") } else { "Idle panes stay open".into() });
         }
-        Err(e) => { c::toast_error(cx, &e); set_field(cx, "autopark", cur.to_string()); }
+        Err(e) => { c::toast_error(cx, &e); upd(cx, |s| s.fill("autopark", cur.to_string())); }
     });
 }
 
@@ -599,7 +519,7 @@ fn set_password(cx: &mut App) {
     crundi_shell::call(cx, move |api| api.post("/api/auth/config", &json!({ "action": "set-password", "password": pw })), |r, cx| match c::ok_or(r, "Could not set that") {
         Ok(v) => {
             upd(cx, |s| {
-                s.f.set("new-password", "");
+                s.fill("new-password", "");
                 // A new secret with every password: show it at once.
                 s.enrol = c::s(&v, "totpSecret");
                 s.pw_set = true;
@@ -875,10 +795,10 @@ fn push_load(cx: &mut App) {
             s.push_contact_url = url;
             s.push_error = c::s(&d, "lastError");
             s.push_has_key = has_key;
-            s.f.set("push-key", "");
+            s.fill("push-key", "");
             s.relay_summary = relay_summary(&d);
             s.relay_custom = c::t(&d, "customRelay");
-            s.f.set("relay-url", if s.relay_custom { c::s(&d, "relayUrl") } else { String::new() });
+            s.fill("relay-url", if s.relay_custom { c::s(&d, "relayUrl") } else { String::new() });
             s.push_state = "data".into();
         }),
         _ => upd(cx, |s| s.push_state = "none".into()),
@@ -1147,15 +1067,15 @@ fn voice_show(st: &mut St, s: &Value) {
     v.dkey_set = c::t(s, "deepgramKeySet");
     v.xkey_set = c::t(s, "anthropicAdminKeySet");
     v.shown = true;
-    st.f.set("vs-limit", js_num(f("monthlyLimitUsd").unwrap_or(0.0)));
-    st.f.set("vs-bday", js_num(f("billingDay").filter(|n| *n > 0.0).unwrap_or(1.0)));
-    st.f.set("vs-dlimit", js_num(f("deepgramLimitUsd").unwrap_or(0.0)));
-    st.f.set("vs-dday", js_num(f("deepgramBillingDay").filter(|n| *n > 0.0).unwrap_or(1.0)));
-    for k in ["vs-akey", "vs-dkey", "vs-xkey"] { st.f.set(k, ""); }
+    st.fill("vs-limit", js_num(f("monthlyLimitUsd").unwrap_or(0.0)));
+    st.fill("vs-bday", js_num(f("billingDay").filter(|n| *n > 0.0).unwrap_or(1.0)));
+    st.fill("vs-dlimit", js_num(f("deepgramLimitUsd").unwrap_or(0.0)));
+    st.fill("vs-dday", js_num(f("deepgramBillingDay").filter(|n| *n > 0.0).unwrap_or(1.0)));
+    for k in ["vs-akey", "vs-dkey", "vs-xkey"] { st.fill(k, ""); }
 }
 
 /// The status line under Cru's settings (vsNote('vs-status')).
-fn voice_status(cx: &mut App, text: String, bad: bool) { upd(cx, |s| { s.voice.status = text; s.voice.status_bad = bad; }); }
+pub(super) fn voice_status(cx: &mut App, text: String, bad: bool) { upd(cx, |s| { s.voice.status = text; s.voice.status_bad = bad; }); }
 
 /// Save a part of Cru's settings; the status line says how it went.
 fn voice_save(cx: &mut App, body: Value, note: String, then: impl FnOnce(bool, &mut App) + 'static) {
@@ -1232,7 +1152,7 @@ fn voice_save_spend(cx: &mut App) {
     post(cx, "/api/voice/settings", body, |r, cx| {
         let good = matches!(&r, Ok(v) if v.get("ok") == Some(&Value::Bool(true)));
         let e = match &r { Ok(v) => c::s(v, "error"), Err(_) => String::new() };
-        upd(cx, |s| { s.voice.spend_note = if good { "Saved".into() } else if e.is_empty() { "Not saved".into() } else { e }; s.voice.spend_bad = !good; });
+        upd(cx, |s| { if good { stands(s, &["vs-limit", "vs-bday", "vs-dlimit", "vs-dday"]); } s.voice.spend_note = if good { "Saved".into() } else if e.is_empty() { "Not saved".into() } else { e }; s.voice.spend_bad = !good; });
     });
 }
 
@@ -1333,110 +1253,86 @@ fn on_key(k: &'static str, arg: &str, cx: &mut App) {
 
 // ─── Drawing ───
 
-/// The page: the groups, their sections' heads and each open section's
-/// parts as one virtual list of cached rows (crate::rows; F62): a wheel frame
-/// builds again only the rows the list's edges cut, each a part of a section,
-/// never a whole section. The state's changes lay the rows out again
-/// (`relayout`: which sections are open and how many parts each has) and
-/// remeasure them (`remeasure` keeps the scroll place).
-pub struct Page { list: ListState, rows: Rows, slots: Rc<RefCell<Vec<Slot>>>, stale: Rc<Cell<bool>>, _subs: Vec<Subscription> }
+const CONFIG: &[&str] = &["projects-dir", "web-port", "tunnel-token", "tunnel-url", "data-dir"];
+const PROMPTS: &[&str] = &["sysprompt", "proj-sysprompt"];
 
-/// One row of the page: a group's heading or a section's head (`Item`), or
-/// part `j` of the `n` an open section's body has.
-#[derive(Clone, Copy, PartialEq, Debug)]
-enum Slot { Item(usize), Part(usize, usize, usize) }
-
-impl Page {
-    fn new(st_e: &Entity<St>, sk_e: &Entity<crate::skills::Sk>, cx: &mut Context<Self>) -> Self {
-        let again = |p: &mut Page, cx: &mut Context<Page>| { p.stale.set(true); cx.notify(); };
-        let slots = Rc::new(RefCell::new((0..ITEMS.len()).map(Slot::Item).collect::<Vec<_>>()));
-        let stale = Rc::new(Cell::new(true));
-        Page {
-            list: ListState::new(ITEMS.len(), ListAlignment::Top, T::SP_48 * 8.),
-            rows: Self::make_rows(&slots, &stale, cx),
-            slots, stale,
-            _subs: vec![cx.observe(st_e, move |p, _, cx| again(p, cx)), cx.observe(sk_e, move |p, _, cx| again(p, cx))],
-        }
-    }
-
-    fn make_rows(slots: &Rc<RefCell<Vec<Slot>>>, stale: &Rc<Cell<bool>>, cx: &mut Context<Self>) -> Rows {
-        let n = slots.borrow().len();
-        let (slots, stale, page) = (slots.clone(), stale.clone(), cx.entity_id());
-        Rows::new(n, move |i, window, cx| {
-            let (sl, open) = { let v = slots.borrow(); (v.get(i).copied(), matches!(v.get(i + 1), Some(Slot::Part(..)))) };
-            let Some(sl) = sl else { return div().into_any_element() };
-            let (el, fits) = slot_el(sl, open, window, cx);
-            // A section's parts changed without the state saying so: lay out again.
-            if !fits { stale.set(true); cx.defer(move |cx| cx.notify(page)); }
-            el
-        }, cx)
-    }
-
-    /// Which sections are open and how many parts each has: the list's rows
-    /// (spliced where they changed, so the scroll place stays), built again.
-    fn relayout(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let mut new = vec![];
-        for (i, it) in ITEMS.iter().enumerate() {
-            new.push(Slot::Item(i));
-            if let Item::Fold(k, _) = it {
-                if is_open(cx, k) { let n = body_of(k, Some(usize::MAX), window, cx).len(); new.extend((0..n).map(|j| Slot::Part(i, j, n))); }
-            }
-        }
-        let old = self.slots.borrow().clone();
-        if old != new {
-            let pre = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
-            let most = old.len().min(new.len()) - pre;
-            let suf = old.iter().rev().zip(new.iter().rev()).take(most).take_while(|(a, b)| a == b).count();
-            self.list.splice(pre..old.len() - suf, new.len() - pre - suf);
-            *self.slots.borrow_mut() = new;
-        }
-        if self.rows.len() != self.slots.borrow().len() { self.rows = Self::make_rows(&self.slots, &self.stale, cx); } else { self.rows.changed(cx); }
-        self.list.remeasure();
+/// A section's text boxes (what "Leave this page?" is asked for).
+fn typed_in(section: &str) -> &'static [&'static str] {
+    match section {
+        "config" => CONFIG,
+        "sysprompt" => PROMPTS,
+        "voice" => &["vs-limit", "vs-bday", "vs-dlimit", "vs-dday", "vs-akey", "vs-dkey", "vs-xkey"],
+        "channels" => &["chat-id"],
+        "signin" => &["new-password", "tg-token", "tg-user", "google-id", "google-secret", "google-allowed", "github-id", "github-secret", "github-allowed"],
+        "phone" => &["push-key", "relay-url"],
+        "idle" => &["autopark"],
+        _ => &[],
     }
 }
 
-impl Render for Page {
+/// What these boxes hold is saved.
+fn stands(s: &mut St, keys: &'static [&'static str]) { for k in keys { let v = s.f.get(k); s.filled.insert(k, v); } }
+
+/// A page made of today's sections: (key, its title there).
+pub struct Legacy { sections: &'static [(&'static str, &'static str)], view: Entity<View> }
+
+/// `make` of a page that is not built yet.
+pub fn page(id: &'static str, sections: &'static [(&'static str, &'static str)], cx: &mut App) -> Box<dyn PageView> {
+    let (st_e, sk_e) = (ent(cx), crate::skills::ent(cx));
+    let view = cx.new(|cx| View { id, sections, scroll: ScrollHandle::new(), _subs: vec![cx.observe(&st_e, |_, _, cx| cx.notify()), cx.observe(&sk_e, |_, _, cx| cx.notify())] });
+    Box::new(Legacy { sections, view })
+}
+
+impl Legacy {
+    fn boxes(&self) -> impl Iterator<Item = &'static str> { self.sections.iter().flat_map(|(k, _)| typed_in(k).iter().copied()) }
+}
+
+impl PageView for Legacy {
+    fn view(&self) -> AnyView { self.view.clone().into() }
+    fn opened(&self, cx: &mut App) {
+        let ask = { let s = ent(cx).read(cx); s.asked.is_none_or(|t| t.elapsed() > super::pages::STALE) && !FIELDS.iter().any(|k| s.touched(k)) };
+        if ask { render(cx); }
+    }
+    fn dirty(&self, cx: &App) -> bool { cx.try_global::<StH>().is_some_and(|h| { let s = h.0.read(cx); self.boxes().any(|k| s.touched(k)) }) }
+    fn forget(&self, cx: &mut App) { let keys: Vec<_> = self.boxes().collect(); upd(cx, |s| for k in keys { let v = s.filled.get(k).cloned().unwrap_or_default(); s.f.set(k, v); }); }
+    fn save(&self, _: &mut Window, _: &mut App) {}
+    fn act(&self, _: &str, _: &[String], _: &mut Window, _: &mut App) -> bool { false }
+    fn state(&self, _: &App) -> Value { Value::Null }
+}
+
+#[cfg(test)]
+pub(super) fn type_into(k: &'static str, v: &str, cx: &mut App) { set_field(cx, k, v); }
+#[cfg(test)]
+pub(super) fn typed(k: &'static str, cx: &mut App) -> String { field(cx, k) }
+
+/// The sections under one another, each under its title where there are more.
+pub struct View { id: &'static str, sections: &'static [(&'static str, &'static str)], scroll: ScrollHandle, _subs: Vec<Subscription> }
+
+impl Render for View {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        crundi_core::driver::rendered("settings");
+        crundi_core::driver::rendered("settings-legacy");
         ensure(cx);
         let (state, error) = get(cx, |s| (s.state.clone(), s.error.clone()));
+        if quiet(cx, |s| std::mem::take(&mut s.reveal_skill)) && let Some(y) = crate::skills::open_row_y() {
+            let mut o = self.scroll.offset();
+            o.y -= y - self.scroll.bounds().origin.y - T::S_4;
+            self.scroll.set_offset(o);
+        }
         let body: AnyElement = match state.as_str() {
             "error" => w::page("settings-page").child(w::error_state("settings-retry", error, |_, _, cx| render(cx))).into_any_element(),
             "data" => {
-                if self.stale.replace(false) { self.relayout(window, cx); }
-                // The section just opened comes into view (the web's goto Sign-in scrolls to it).
-                if let Some(k) = quiet(cx, |s| s.scroll_to.take()) {
-                    if let Some(i) = ITEMS.iter().position(|it| matches!(it, Item::Fold(x, _) if *x == k)) {
-                        if let Some(ix) = self.slots.borrow().iter().position(|s| *s == Slot::Item(i)) { self.list.scroll_to(ListOffset { item_ix: ix, offset_in_item: px(0.) }); }
-                    }
+                let mut p = w::view_page(SharedString::from(format!("settings-old-{}", self.id))).form().scroll(&self.scroll);
+                for (k, title) in self.sections {
+                    let body = body_of(k, None, window, cx);
+                    p = p.section(div().flex().flex_col().when(self.sections.len() > 1, |d| d.child(w::sect(SharedString::from(format!("sect-{k}")), *title))).child(body));
                 }
-                if quiet(cx, |s| std::mem::take(&mut s.reveal_skill)) {
-                    if let Some(y) = crate::skills::open_row_y() { self.list.scroll_by(y - self.list.viewport_bounds().origin.y - T::SP_16); }
-                }
-                if self.rows.take_grew() { self.list.remeasure(); }
-                list(self.list.clone(), cx.processor(|p: &mut Page, i: usize, _, _| p.rows.el(i)))
-                    .size_full().p(T::SP_16).bg(T::bg()).into_any_element()
+                p.into_any_element()
             }
             _ => w::page("settings-page").child(w::loading("Loading\u{2026}")).into_any_element(),
         };
         page_with(window, cx, body)
     }
 }
-
-/// The page's rows, in the web's groups (organizeSettings; the Desktop App
-/// under "More", at the end).
-#[derive(Clone, Copy)]
-enum Item { Group(&'static str), Fold(&'static str, &'static str) }
-
-const ITEMS: &[Item] = &[
-    Item::Group("CRUNDI"), Item::Fold("server", "Server"), Item::Fold("cc", "Claude Code"), Item::Fold("whatsnew", "What\u{2019}s new"),
-    Item::Group("CLAUDE"), Item::Fold("chats", "New chats"), Item::Fold("sysprompt", "System prompt"), Item::Fold("skills", "Skills"), Item::Fold("usage", "Usage"),
-    Item::Group("CRU"), Item::Fold("voice", "Voice assistant"),
-    Item::Group("NOTIFICATIONS"), Item::Fold("channels", "Notification Channels"), Item::Fold("notify", "Notification Settings"),
-    Item::Group("ACCESS"), Item::Fold("signin", "Sign-in"), Item::Fold("phone", "Phone app"), Item::Fold("session", "Session"),
-    Item::Group("THIS SERVER"), Item::Fold("config", "Configuration"), Item::Fold("terminal", "Terminal"), Item::Fold("backup", "Backup & restore"),
-    Item::Group("MORE"), Item::Fold("pcworker", "This PC as a worker"), Item::Fold("desktop", "Desktop App"),
-];
 
 /// A section's body (drawn only while it is open), as its parts.
 fn body_of(key: &str, want: Want, window: &mut Window, cx: &mut App) -> Parts {
@@ -1458,38 +1354,15 @@ fn body_of(key: &str, want: Want, window: &mut Window, cx: &mut App) -> Parts {
         "phone" => phone_body(want, window, cx),
         "session" => session_body(want, cx),
         "config" => config_body(want, window, cx),
-        "terminal" => terminal_body(want, window, cx),
+        "terminal" => terminal_body(want, cx),
+        "idle" => idle_body(want, window, cx),
         "backup" => crate::skills::backup_section(want, window, cx),
         // The PC client's own (Desktop's part: local/mod.rs worker_part).
         "pcworker" => { let p = crate::compat::settings_parts(window, cx, "device-worker"); Parts::one(div().flex().flex_col().children(p)) }
-        // Today's rows, then the parts others fill (panels/prefs.rs: widget pages, the warm browser).
-        _ => { let d = desktop_body(want, cx); let w = crate::rows::shift(want, d.len()); d.then(crate::rows::parts(px(0.)).wanting(w).part(|| div().flex().flex_col().gap(T::SP_12).children(crate::compat::settings_parts(window, cx, "device-widgets"))), T::SP_12) }
-    }
-}
-
-/// One row of the page (and the page's gap under it, but the last), and
-/// whether a part's section still has the parts the row was laid out for.
-/// A section's card is drawn in slices: its head the top (or all of it when
-/// closed), each part the sides, the last part the bottom.
-fn slot_el(sl: Slot, open: bool, window: &mut Window, cx: &mut App) -> (AnyElement, bool) {
-    let gap = |i: usize, last: bool, el: AnyElement| div().w_full().when(last && i + 1 < ITEMS.len(), |d| d.pb(T::SP_12)).child(el).into_any_element();
-    match sl {
-        Slot::Item(i) => (match ITEMS.get(i) {
-            Some(Item::Group(t)) => gap(i, true, group(t, i == 0).into_any_element()),
-            Some(Item::Fold(k, title)) if open => gap(i, false, slice(0, 2, T::R_FIELD, T::border(), Some(T::bg_secondary())).flex_none()
-                .child(fold_head(k, title, true)).into_any_element()),
-            Some(Item::Fold(k, title)) => gap(i, true, fold(k, title, is_open(cx, k), || div().into_any_element()).into_any_element()),
-            None => div().into_any_element(),
-        }, true),
-        Slot::Part(i, j, n) => {
-            let Some(Item::Fold(k, _)) = ITEMS.get(i) else { return (div().into_any_element(), true) };
-            let body = body_of(k, Some(j), window, cx);
-            let fits = body.len() == n;
-            let (el, g) = body.take(j).unwrap_or_else(|| (div().into_any_element(), px(0.)));
-            let last = j + 1 == n;
-            (gap(i, last, slice(j + 1, n + 1, T::R_FIELD, T::border(), Some(T::bg_secondary())).px(T::SP_16).pt(g).when(last, |d| d.pb(T::SP_16))
-                .child(el).into_any_element()), fits)
-        }
+        // The parts others fill (panels/prefs.rs: widget pages, the warm browser).
+        "widgets" => { let p = crate::compat::settings_parts(window, cx, "device-widgets"); Parts::one(div().flex().flex_col().gap(T::SP_12).children(p)) }
+        "desktop" => desktop_body(want, cx),
+        _ => Parts::one(div()),
     }
 }
 
@@ -1514,29 +1387,6 @@ fn col(gap: Pixels) -> Div { div().flex().flex_col().gap(gap) }
 fn eid(a: &str, b: &str) -> ElementId { ElementId::Name(format!("{a}-{b}").into()) }
 fn hairline() -> Div { div().h(px(1.)).w_full().bg(T::border()) }
 
-/// A group's heading (.set-group): small, upper case, muted, wide.
-pub fn group(text: &str, first: bool) -> Div {
-    div().pl(T::SP_2).when(!first, |d| d.pt(T::SP_8)).text_size(T::TEXT_11).text_color(T::text_muted()).child(text.to_string())
-}
-
-/// A section folded under its title (.info-section.set-fold): the head (the
-/// title and a chevron, down when open) opens and closes it; the body is
-/// drawn only while open, so its height, arrow and body follow the one flag.
-pub fn fold(key: &'static str, title: &str, open: bool, body: impl FnOnce() -> AnyElement) -> Div {
-    div().flex().flex_col().flex_none().bg(T::bg_secondary()).rounded(T::R_FIELD).border_1().border_color(T::border())
-        .child(fold_head(key, title, open))
-        .when(open, |d| d.child(div().flex().flex_col().gap(T::SP_12).px(T::SP_16).pb(T::SP_16).child(body())))
-}
-
-/// A section's head: the title and a chevron (down when open); a click opens or closes it.
-fn fold_head(key: &'static str, title: &str, open: bool) -> Stateful<Div> {
-    div().id(eid("set-fold", key)).flex().items_center().gap(T::SP_8).px(T::SP_16).py(T::SP_12).cursor_pointer()
-        .text_color(T::text()).hover(|d| d.text_color(T::accent()))
-        .child({ let t: SharedString = title.to_string().into(); div().relative().flex_1().min_w_0().text_size(T::TEXT_14).font_weight(T::W_MEDIUM).child(t.clone()).child(w::find::mark(t)) })
-        .child(w::icon(if open { IconName::ChevronDown } else { IconName::ChevronRight }, T::ICON_SM))
-        .on_click(move |_, _, cx| { let on = !is_open(cx, key); set_open(cx, key, on); })
-}
-
 /// A switch row (.seg-pref-row): the title, its hint and extras on the left, the switch on the right.
 fn toggle_row(id: impl Into<ElementId>, title: &str, mark: Option<&'static [u8]>, hint_text: &str, on: bool, enabled: bool, extra: Option<AnyElement>, toggled: impl Fn(bool, &mut App) + 'static) -> Div {
     let title_row = row().gap(T::SP_6)
@@ -1560,9 +1410,9 @@ fn info_row(title: &str, sub: &str, controls: Vec<AnyElement>) -> Div {
 fn input_box(e: &Entity<w::InputState>) -> AnyElement { w::input(e).into_any_element() }
 fn mono_box(e: &Entity<w::InputState>) -> AnyElement { div().font_family(T::MONO).child(w::input(e)).into_any_element() }
 
-const GOOGLE: &[u8] = include_bytes!("../assets/settings-icons/google.svg");
-const GITHUB: &[u8] = include_bytes!("../assets/settings-icons/github.svg");
-const TELEGRAM: &[u8] = include_bytes!("../assets/settings-icons/telegram.svg");
+const GOOGLE: &[u8] = include_bytes!("../../assets/settings-icons/google.svg");
+const GITHUB: &[u8] = include_bytes!("../../assets/settings-icons/github.svg");
+const TELEGRAM: &[u8] = include_bytes!("../../assets/settings-icons/telegram.svg");
 
 /// Change: the next key pressed with its modifiers becomes the shortcut (the
 /// page has the focus and takes the keys until then; Esc cancels).
@@ -1774,7 +1624,7 @@ fn channels_body(want: Want, window: &mut Window, cx: &mut App) -> Parts {
                     .child(div().text_color(T::text_secondary()).child("Bot:")).child(w::dot(tone))
                     .child(div().text_color(T::text_secondary()).child(s.tgc_state.clone()))
                     .child(div().text_color(T::text_muted()).child(format!("\u{b7} token {},", if s.tgc_token_set { "set" } else { "not set" })))
-                    .child(w::link("goto-signin", if s.tgc_token_set { "edit under Sign-in" } else { "set it up under Sign-in" }).on_click(|_, _, cx| { set_open(cx, "signin", true); })))
+                    .child(w::link("goto-signin", if s.tgc_token_set { "edit under Sign-in" } else { "set it up under Sign-in" }).on_click(|_, _, cx| { super::open("signin", cx); })))
                 .child(row().child(div().w(T::SETTINGS_CHAT_W).child(mono_box(&chat))).child(w::button("chat-save", "Save").on_click(|_, _, cx| chat_save(cx))))
                 .child(hint("Where messages go. Send /start to the bot and it fills itself in, or enter it by hand."))
                 .into_any_element())
@@ -1975,13 +1825,18 @@ fn config_body(want: Want, window: &mut Window, cx: &mut App) -> Parts {
         .part(|| row().child(w::primary("config-save", "Save").on_click(|_, _, cx| save_config(cx))).child(status(s.config_status.clone(), &s.config_tone)))
 }
 
-fn terminal_body(want: Want, window: &mut Window, cx: &mut App) -> Parts {
-    let ap = c::line::<St>(window, cx, "autopark", "", false, Some(on_key));
+fn terminal_body(want: Want, cx: &mut App) -> Parts {
     let s = st(cx);
     parts(T::SP_12).wanting(want)
         .part(|| col(T::SP_4).child(label("New Line Key"))
             .child(row().child(w::segmented("newline-key", &["Shift + Enter", "Ctrl + Enter"], s.newline_key.max(0) as usize, |i, _, cx| set_newline(cx, *i as i32))))
             .child(hint("Inserts a newline in the terminal instead of submitting \u{2014} the other key still submits. Applies instantly to all terminals.")))
+}
+
+fn idle_body(want: Want, window: &mut Window, cx: &mut App) -> Parts {
+    let ap = c::line::<St>(window, cx, "autopark", "", false, Some(on_key));
+    let s = st(cx);
+    parts(T::SP_12).wanting(want)
         .part(|| col(T::SP_4).child(label("Close idle panes after (minutes)"))
             .child(div().w(T::SETTINGS_NUM_W).child(w::input(&ap)))
             .child(hint(format!("A chat or Claude terminal with nothing going on closes once you have also been away this long. It keeps its place, shows what it was, and Resume picks the conversation back up. 0 turns it off; otherwise at least {}. Shells are never closed for being idle. After a restart, every pane that was open comes back the same way.", s.autopark_min))))
@@ -2038,7 +1893,7 @@ fn pair_dialog(window: &mut Window, cx: &mut App) -> Option<AnyElement> {
 // ─── The test driver ───
 
 /// The driver's "ops:settings-*" actions: they call what the controls call.
-pub fn test_ui(name: &str, args: &[String], _window: &mut Window, cx: &mut App) -> Option<Value> {
+pub(super) fn test_ui(name: &str, args: &[String], _window: &mut Window, cx: &mut App) -> Option<Value> {
     let a = |i: usize| args.get(i).cloned().unwrap_or_default();
     if !name.starts_with("settings-") { return None; }
     ensure(cx);
@@ -2046,8 +1901,6 @@ pub fn test_ui(name: &str, args: &[String], _window: &mut Window, cx: &mut App) 
         "settings-reload" => render(cx),
         // Bring the open skill into view (the snapshot of an open skill).
         "settings-reveal-skill" => upd(cx, |s| s.reveal_skill = true),
-        // Open or close a section by its key (server, cc, signin…).
-        "settings-open" => if !set_open(cx, &a(0), a(1) != "false") { return Some(json!({ "ok": false, "error": "no such section" })); },
         // Type into a field, as a person would.
         "settings-field" => match FIELDS.iter().find(|k| **k == a(0)) {
             Some(k) => set_field(cx, k, a(1)),
@@ -2068,7 +1921,7 @@ pub fn test_ui(name: &str, args: &[String], _window: &mut Window, cx: &mut App) 
             "channel-toggle" => channel_toggle(cx, &a(1), a(2) == "true"),
             "chat-save" => chat_save(cx),
             "push-test" => push_test(cx),
-            "goto-signin-telegram" => { set_open(cx, "signin", true); }
+            "goto-signin-telegram" => { super::open("signin", cx); }
             "set-password" => set_password(cx),
             "method-toggle" => method_toggle(cx, &a(1), a(2) == "true"),
             "tg-save" => tg_save(cx),
@@ -2110,14 +1963,13 @@ pub fn test_ui(name: &str, args: &[String], _window: &mut Window, cx: &mut App) 
 
 /// This screen's part of the area's props (under "settings"): the Slint
 /// client's names.
-pub fn props(_window: &mut Window, cx: &mut App) -> Value {
+pub(super) fn props(_window: &mut Window, cx: &mut App) -> Value {
     ensure(cx);
     let s = st(cx);
     let oauth = |o: &OAuth| json!({ "on": o.v.on, "canOn": o.v.can_on, "status": o.v.status, "configured": o.v.configured, "url": o.v.url, "testLine": o.test_line });
     let f = |k: &str| s.f.get(k);
     json!({
         "state": s.state, "error": s.error,
-        "open": SECTIONS.iter().map(|k| (k.to_string(), json!(s.open.get(k).copied().unwrap_or(false)))).collect::<Map<_, _>>(),
         "server": { "body": s.srv_body, "version": s.srv.version, "sub": s.srv.sub, "act": s.srv.act, "channel": s.srv.channel, "canRestart": s.srv.can_restart },
         "claude": { "body": s.cc_body, "version": s.cc.version, "sub": s.cc.sub, "act": s.cc.act, "beyond": s.cc.beyond },
         "config": { "envPath": s.env_path, "projectsDir": f("projects-dir"), "status": s.config_status },
@@ -2143,63 +1995,4 @@ pub fn props(_window: &mut Window, cx: &mut App) -> Value {
         "opened": c::s(&s.data, "opened"),
         "ptt": crate::ptt::label(&crate::ptt::get()), "pttCapturing": s.ptt_capturing,
     })
-}
-
-#[cfg(test)]
-mod gpui_tests {
-    use super::{ent, is_open, quiet, set_open};
-    use std::{cell::Cell, rc::Rc};
-
-    #[gpui::test]
-    fn the_state_notifies_its_page_and_quiet_changes_do_not(cx: &mut gpui::TestAppContext) {
-        let n = Rc::new(Cell::new(0));
-        let n2 = n.clone();
-        let _sub = cx.update(|cx| { let e = ent(cx); cx.observe(&e, move |_, _| n2.set(n2.get() + 1)) });
-        cx.update(|cx| {
-            assert!(set_open(cx, "usage", true));
-            assert!(is_open(cx, "usage"));
-            assert!(!set_open(cx, "nothing-such", true));
-            quiet(cx, |s| s.scroll_to = None);
-        });
-        cx.run_until_parked();
-        assert_eq!(n.get(), 1, "one section opened: one notify; a quiet change none");
-    }
-
-    /// The new pages' names open today's sections; the old names still do, and
-    /// where a name is both it is the same thing.
-    #[gpui::test]
-    fn a_page_opens_by_its_new_and_its_old_name(cx: &mut gpui::TestAppContext) {
-        cx.update(|cx| {
-            for (page, key) in super::PAGES {
-                assert!(super::open(page, cx), "{page}");
-                if let Some(k) = key { assert!(super::SECTIONS.contains(k) && is_open(cx, k), "{page}: {k}"); }
-                if super::SECTIONS.contains(page) { assert_eq!(*key, Some(*page)); }
-            }
-            for k in super::SECTIONS { assert!(set_open(cx, k, false) && !is_open(cx, k)); assert!(super::open(k, cx) && is_open(cx, k), "{k}"); }
-            assert!(!super::open("nothing-such", cx));
-        });
-    }
-
-    /// The pages are the web's, in its order.
-    #[core::prelude::v1::test]
-    fn the_pages_are_the_webs() {
-        let src = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../app/vendor/crundi-settings.js")).unwrap();
-        let list = src.split_once("var ORDER = [").unwrap().1.split_once(']').unwrap().0;
-        let web: Vec<&str> = list.split(',').map(|t| t.trim().trim_matches('\'')).collect();
-        assert_eq!(super::PAGES.iter().map(|p| p.0).collect::<Vec<_>>(), web);
-    }
-
-    /// dabc3906: every section the page shows opens (This PC as a worker was
-    /// on the page but not in SECTIONS, so its head's press did nothing).
-    #[gpui::test]
-    fn every_section_on_the_page_opens(cx: &mut gpui::TestAppContext) {
-        cx.update(|cx| {
-            for it in super::ITEMS {
-                if let super::Item::Fold(k, title) = it {
-                    assert!(set_open(cx, k, true), "{title} ({k}) does not open");
-                    assert!(is_open(cx, k), "{title} ({k})");
-                }
-            }
-        });
-    }
 }
