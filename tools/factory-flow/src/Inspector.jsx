@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { genId, MANAGER_ID, PERMISSION_PRESETS, branchesOf, rosterOfNode, shownName, shownLabel } from '../../../src/factory-model.js';
 import { Field, Text, Num, ListField, Select, Toggle, SkillText, ChoiceList, RunsOnField } from './fields.jsx';
 import { Btn, Sect, Alert, PanelHead, copyJson } from './ui.jsx';
+import { PanelBody } from './held.jsx';
 import { stepName } from './convert.js';
 import { Icon } from './icons.jsx';
 import { handleLabel, isFixed, isManagerNode, makeManager, unmakeManager, cannotUnmanage, managerChoices } from './convert.js';
@@ -28,7 +29,7 @@ export function NodeInspector({ f, node, issues, skills, mutate, remove, openRos
     <div className="ff-pane">
       <PanelHead icon={KIND_ICON[node.type] || 'user'} name={stepName(f, node) || kindOf(node)} role={kindOf(node)} roleTone={node.type === 'manager' ? (node.employeeId ? 'accent' : 'warn') : 'muted'}
         onCopy={() => copyJson(node, flash)} onDelete={isFixed(node) ? null : remove} onClose={onClose} />
-      <div className="ff-pbody">
+      <PanelBody>
       <IssueList issues={issues} />
       <Field label="Label" hint="Shown on the canvas; also how the team refers to this step">
         <Text value={shownLabel(node)} placeholder={kindOf(node)} onChange={v => set(n => { n.label = v; }, 'label:' + node.id)} />
@@ -75,8 +76,8 @@ export function NodeInspector({ f, node, issues, skills, mutate, remove, openRos
             onChange={v => set(n => { n.runsOn = v.slice(0, 80); }, 'ro:' + node.id)} />
         );
       })()}
-      {(node.type === 'employee' || isManagerNode(node)) && node.employeeId && <Btn v="ghost" sm icon="user" onClick={() => openRoster(node.employeeId)}>Edit their persona</Btn>}
-      {node.type === 'manager' && !node.employeeId && <Btn v="ghost" sm icon="crown" onClick={() => openRoster(MANAGER_ID)}>Edit the Director's persona</Btn>}
+      {(node.type === 'employee' || isManagerNode(node)) && node.employeeId && <Btn live v="ghost" sm icon="user" onClick={() => openRoster(node.employeeId)}>Edit their persona</Btn>}
+      {node.type === 'manager' && !node.employeeId && <Btn live v="ghost" sm icon="crown" onClick={() => openRoster(MANAGER_ID)}>Edit the Director's persona</Btn>}
 
       {node.type === 'decision' && (
         <>
@@ -175,7 +176,7 @@ export function NodeInspector({ f, node, issues, skills, mutate, remove, openRos
 
       {node.type === 'start' && <p className="ff-hint">The task you give when starting the factory enters here and goes to the Director</p>}
       {node.type === 'end' && <p className="ff-hint">Only the Director's Finish reaches here. The Director then presents the result and you decide whether to merge it.</p>}
-      </div>
+      </PanelBody>
     </div>
   );
 }
@@ -237,7 +238,7 @@ export function EdgeInspector({ f, edge, issues, mutate, remove, onClose = null,
     <div className="ff-pane">
       <PanelHead icon={note ? 'note' : edge.sourceHandle === 'finish' ? 'flag' : 'arrow-down'} name={note ? 'Note' : edge.sourceHandle === 'finish' ? 'Finish' : 'Connection'} role={note ? 'a message, not control' : ''} roleTone="muted"
         onCopy={() => copyJson(edge, flash)} onDelete={edge.sourceHandle !== 'finish' ? remove : null} onClose={onClose} />
-      <div className="ff-pbody">
+      <PanelBody>
       <p className="ff-hint">{name(src)}{!note && src && edge.sourceHandle !== 'out' ? ` (${handleLabel(src, edge.sourceHandle)})` : ''} → {name(dst)}</p>
       <IssueList issues={issues} />
       {note ? (
@@ -254,7 +255,7 @@ export function EdgeInspector({ f, edge, issues, mutate, remove, onClose = null,
           {edge.requireNote && <Field label="What the note says"><Text value={edge.noteLabel} placeholder="What to change" onChange={v => set(e => { e.noteLabel = v; }, 'nl:' + edge.id)} /></Field>}
         </>
       )}
-      </div>
+      </PanelBody>
     </div>
   );
 }
@@ -297,7 +298,7 @@ export function FactorySettings({ f, mutate, skills, secretList = null, onClose 
   return (
     <div className="ff-pane">
       <PanelHead icon="factory" name={f.name || 'Untitled factory'} role="Factory settings" roleTone="muted" onCopy={() => copyJson(f, flash)} onClose={onClose} />
-      <div className="ff-pbody">
+      <PanelBody>
       {sect('general', 'General', <>
       <Field label="Name"><Text value={f.name} onChange={v => set(d => { d.name = v; }, 'name')} /></Field>
       <Field label="Description" hint="What this factory is for. /skill-name works here too.">
@@ -384,7 +385,7 @@ export function FactorySettings({ f, mutate, skills, secretList = null, onClose 
       </div>
       <p className="ff-hint">Parallel steps beyond the limit wait their turn instead of all running together, which spreads the load. Each person's model is in the Team panel: a cheaper model for routine roles stretches usage too.</p>
       </>)}
-      </div>
+      </PanelBody>
     </div>
   );
 }
