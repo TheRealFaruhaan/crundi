@@ -702,6 +702,7 @@ pub const LUCIDE: &[(&str, Ico)] = &[
     ("icons/video.svg", Ico::Film),
     ("icons/volume-2.svg", Ico::Volume2),
     ("icons/volume-x.svg", Ico::VolumeX),
+    ("icons/waypoints.svg", Ico::Mindmap),
     ("icons/x.svg", Ico::X),
     ("icons/zap.svg", Ico::Zap),
 ];
@@ -854,6 +855,7 @@ mod tests {
         assert_eq!(IconName::Video.path().as_ref(), "icons/video.svg");
         assert_eq!(IconName::Volume2.path().as_ref(), "icons/volume-2.svg");
         assert_eq!(IconName::VolumeX.path().as_ref(), "icons/volume-x.svg");
+        assert_eq!(IconName::Waypoints.path().as_ref(), "icons/waypoints.svg");
         assert_eq!(IconName::X.path().as_ref(), "icons/x.svg");
         assert_eq!(IconName::Zap.path().as_ref(), "icons/zap.svg");
     }
