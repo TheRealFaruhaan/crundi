@@ -208,6 +208,10 @@ impl ParkedPane {
 impl Render for ParkedPane {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let m = model(&self.row);
+        // Its ground (the panel's bg1, full screen bg0): the fade over what was there ends in it.
+        // (Going full screen moves the pane, which draws it again.)
+        let full = crate::workbench(cx).is_some_and(|w| w.read(cx).full() == Some(self.key.as_str()));
+        let ground = if full { T::bg0() } else { T::bg1() };
         let me = cx.entity().downgrade();
         let measure = canvas(move |b, _, cx| {
             let h = f32::from(b.size.height);
@@ -218,10 +222,10 @@ impl Render for ParkedPane {
         let card = w::parked_card(("pk-card", 0usize), &m).height(self.h).busy(self.busy).error(self.error.clone())
             .on_act(move |act, _, cx| { let _ = a.update(cx, |p, cx| p.go(act, cx)); })
             .on_dismiss(move |_, cx| { let _ = d.update(cx, |p, cx| { p.error = None; cx.notify(); }); });
-        let body = div().id("pk-pane").relative().size_full().min_h_0().flex().flex_col().bg(T::bg1())
+        let body = div().id("pk-pane").relative().size_full().min_h_0().flex().flex_col().bg(ground)
             .on_drop(|_: &ExternalPaths, window, cx| { w::toast(window, cx, DROP_PARKED, w::Toast::Info); cx.stop_propagation(); })
             .child(measure)
-            .child(w::parked_behind("pk-behind", self.behind.clone().map(|v| v.into_any_element()), T::bg1()))
+            .child(w::parked_behind("pk-behind", self.behind.clone().map(|v| v.into_any_element()), ground))
             .child(div().flex_none().w_full().px(T::S_2).pb(T::S_2).child(card));
         w::ref_target(body, |_, window, cx| w::toast(window, cx, DROP_PARKED, w::Toast::Info))
     }

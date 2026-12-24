@@ -351,7 +351,7 @@ impl T {
     pub const HP_CAP_W: Pixels = px(240.);
     /// Inline code in Claude's text (`.cc-assistant code`): 1 above and below, 4 either side (radius `R_KEY`).
     pub const CODE_PAD_Y: Pixels = px(1.);
-    pub const CODE_PAD_X: Pixels = px(4.);
+    pub const CODE_PAD_X: Pixels = px(2.);
     /// The pages before the app (sign-in, around.css `ar-`): a column 360 wide.
     pub const AR_COL: Pixels = px(360.);
 

@@ -171,6 +171,10 @@ pub(crate) struct Ui {
 }
 
 impl LogView {
+    /// The ground the log stands on (`.cc-root`): the panel's `bg1`, full
+    /// screen `bg0`. What fades over the log fades into it.
+    pub(crate) fn ground(&self) -> Hsla { if self.full { T::bg0() } else { T::bg1() } }
+
     pub(crate) fn new(store: Entity<ChatStore>, cx: &mut Context<Self>) -> Self {
         let list = store.read(cx).list.clone();
         let projects = crundi_shell::stores(cx).projects.clone();
