@@ -148,8 +148,8 @@ impl Render for KidMic {
         let face = if inp.muted { let g = |c: Hsla| Hsla { s: 0., ..c }; (g(cols.0), g(cols.1)) } else { cols };
         let mic = div().id("kid-mic").relative().flex_none().size(m).cursor_pointer()
             .when(inp.muted, |d| d.opacity(T::KID_MIC_OFF)).when(inp.off, |d| d.opacity(T::O_OFF))
-            .children(MIC_RINGS.map(ring))
-            .child(img(mic_face(face)).absolute().inset_0().size(m))
+            // (The rings lie on the face, as the web's do.)
+            .child(img(mic_face(face)).absolute().inset_0().size(m)).children(MIC_RINGS.map(ring))
             .child(div().absolute().inset_0().flex().items_center().justify_center().text_color(T::white()).child(w::icon(IconName::Mic, T::KID_MIC_IC)))
             .child(w::find::label_mark(tip)).tooltip(w::tooltip(tip))
             .on_click(|_, _, cx| { cx.stop_propagation(); cru::mic() });
