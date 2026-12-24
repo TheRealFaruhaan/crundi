@@ -112,6 +112,8 @@ impl<E: IntoElement + Styled + 'static> RenderOnce for InFocus<E> {
                 });
             }))
             .child(self.el)
+            // Its place among the controls, so the toast does not cover it.
+            .child(crate::find::spot())
             .when(on, |d| d.child(ring_box(radius)))
     }
 }

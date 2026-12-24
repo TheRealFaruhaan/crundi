@@ -37,6 +37,11 @@ pub fn label_mark(text: impl Into<SharedString>) -> MarkEl { MarkEl { text: text
 
 pub struct MarkEl { text: SharedString, label: bool }
 
+/// A control with no words of its own to find it by (a text box): only
+/// where it is, so the toast does not cover it (`controls`). `find` never
+/// returns it.
+pub fn spot() -> MarkEl { MarkEl { text: SharedString::default(), label: true } }
+
 impl IntoElement for MarkEl {
     type Element = Self;
     fn into_element(self) -> Self { self }
@@ -57,10 +62,10 @@ impl Element for MarkEl {
         (window.request_layout(st, None, cx), ())
     }
     fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), window: &mut Window, _: &mut App) {
-        if self.text.is_empty() { return; }
         let seen = bounds.intersect(&window.visible_mask());
         let (text, label) = (self.text.clone(), self.label);
-        window.with_global_id(ElementId::Name(text.clone()), |gid, window| {
+        let key = if text.is_empty() { SharedString::from("find-spot") } else { text.clone() };
+        window.with_global_id(ElementId::Name(key), |gid, window| {
             window.with_element_state::<Rc<Mark>, _>(gid, |st, _| {
                 let m = match st {
                     Some(m) if m.text == text && m.label == label => m,
@@ -190,6 +195,60 @@ pub fn words_at<'a>(key: &'static str, groups: impl IntoIterator<Item = (&'a Wor
     });
 }
 
+// ─── Covers: what lies over the page ───
+
+/// A layer that hides the page under it while it is up (a dialog's card
+/// over its scrim): put it in the card, which it takes the size of.
+/// Zero-cost as a mark: no space, nothing painted.
+pub fn cover() -> CoverEl { CoverEl }
+
+struct Cover { seen: Cell<Bounds<Pixels>>, seq: Cell<u64> }
+
+thread_local! {
+    static COVERS: RefCell<Vec<Weak<Cover>>> = const { RefCell::new(Vec::new()) };
+    static SEQ: Cell<u64> = const { Cell::new(0) };
+}
+
+pub struct CoverEl;
+
+impl IntoElement for CoverEl {
+    type Element = Self;
+    fn into_element(self) -> Self { self }
+}
+
+impl Element for CoverEl {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+    fn id(&self) -> Option<ElementId> { None }
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> { None }
+    fn request_layout(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, window: &mut Window, cx: &mut App) -> (LayoutId, ()) {
+        let mut st = Style::default();
+        st.position = Position::Absolute;
+        st.inset.top = px(0.).into();
+        st.inset.left = px(0.).into();
+        st.size.width = relative(1.).into();
+        st.size.height = relative(1.).into();
+        (window.request_layout(st, None, cx), ())
+    }
+    fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), window: &mut Window, _: &mut App) {
+        // The later laid out is on top (a dialog opened from a dialog).
+        let seq = SEQ.with(|s| { s.set(s.get() + 1); s.get() });
+        window.with_global_id(ElementId::Name("find-cover".into()), |gid, window| {
+            window.with_element_state::<Rc<Cover>, _>(gid, |st, _| {
+                let c = st.unwrap_or_else(|| {
+                    let c = Rc::new(Cover { seen: Cell::new(bounds), seq: Cell::new(seq) });
+                    COVERS.with(|v| { let mut v = v.borrow_mut(); v.retain(|w| w.strong_count() > 0); v.push(Rc::downgrade(&c)); });
+                    c
+                });
+                c.seen.set(bounds);
+                c.seq.set(seq);
+                ((), c)
+            })
+        });
+    }
+    fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, _: Bounds<Pixels>, _: &mut (), _: &mut (), _: &mut Window, _: &mut App) {}
+}
+
 /// Spaces folded, trimmed, lower case (the web's norm).
 pub fn norm(s: &str) -> String { s.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase() }
 
@@ -224,6 +283,21 @@ pub fn find(want: &str, window: &Window) -> Option<Bounds<Pixels>> {
     let live: Vec<Rc<Mark>> = MARKS.with(|v| v.borrow().0.iter().filter_map(|w| w.upgrade()).collect());
     let win = Bounds::new(Point::default(), window.viewport_size());
     best(want, live.iter().map(|m| Found { text: m.text.to_string(), label: m.label, bounds: m.seen.get().intersect(&win) }), window.viewport_size())
+}
+
+/// Where the controls on screen are (window coordinates, within the window):
+/// every mark's box as it was last laid out, words or none (`spot`). While a
+/// dialog is up (`cover`), only what lies in the top one: the rest is under
+/// its scrim (the web's `elementFromPoint` test in crundi-toast.js).
+/// In handlers and in a prepaint after the page's (the toast's).
+pub fn controls(viewport: Size<Pixels>) -> Vec<Bounds<Pixels>> {
+    let win = Bounds::new(Point::default(), viewport);
+    let top = COVERS.with(|v| v.borrow().iter().filter_map(|w| w.upgrade()).filter(|c| c.seen.get().size.width > px(0.)).max_by_key(|c| c.seq.get()).map(|c| c.seen.get()));
+    let live: Vec<Rc<Mark>> = MARKS.with(|v| v.borrow().0.iter().filter_map(|w| w.upgrade()).collect());
+    live.iter().map(|m| m.seen.get().intersect(&win))
+        .filter(|b| b.size.width >= px(2.) && b.size.height >= px(2.))
+        .filter(|b| top.is_none_or(|t| t.contains(&b.center())))
+        .collect()
 }
 
 /// How many marks are on screen (the driver's count).
