@@ -1,40 +1,103 @@
-//! The open conversation: its head, its messages oldest first.
+//! The open conversation: its bar, and its messages, oldest first (`drawHead`, `drawConv`).
 
-use super::{message::message, *};
+use super::{message::message, sizes, store::{self, Row, Store, Talk, Told}, threads::lead};
+use crundi_theme::{Ico, IconName, T};
+use crundi_widgets as w;
+use gpui::{prelude::FluentBuilder as _, *};
 
-pub(super) struct Conversation { pub(super) copy: ConvCopy, pub(super) items: Vec<Item>, pub(super) pinned: u64, pub(super) list: ListState }
+pub struct Conversation { store: Entity<Store>, _subs: [Subscription; 2] }
 
 impl Conversation {
-    fn item(&self, ix: usize) -> AnyElement {
-        match self.items.get(ix) {
-            None => div().into_any_element(),
-            // (.ibx-more: a full-width text button in the accent's light tone.)
-            Some(Item::Older) => div().pt(T::SP_16).px(T::SP_16).child(w::ghost("ibx-older", "Show older").w_full().text_color(T::accent_hover())
-                .on_click(|_, _, _| older())).into_any_element(),
-            Some(Item::Msg(m, last)) => div().w_full().px(T::SP_16).pt(if ix == 0 { T::SP_16 } else { T::SP_12 }).when(*last, |d| d.pb(T::SP_24))
-                .child(message(ix, m)).into_any_element(),
-        }
+    pub fn new(store: Entity<Store>, cx: &mut Context<Self>) -> Self {
+        let projects = crundi_shell::stores(cx).projects.clone();
+        Conversation { _subs: [cx.subscribe(&store, |_, _, t: &Told, cx| if t.has(Told::TALK) { cx.notify() }), cx.observe(&projects, |_, _, cx| cx.notify())], store }
     }
 }
 
+struct Keys(FocusHandle);
+impl Global for Keys {}
+fn keys(cx: &mut App) -> FocusHandle {
+    if !cx.has_global::<Keys>() { let f = cx.focus_handle(); cx.set_global(Keys(f)); }
+    cx.global::<Keys>().0.clone()
+}
+/// The keys go to the messages: the arrows, a page and the ends move them.
+pub fn take_keys(window: &mut Window, cx: &mut App) { let f = keys(cx); window.defer(cx, move |window, cx| f.focus(window, cx)); }
+
+/// How far a key moves them; None: it is not one of theirs.
+fn by_key(k: &Keystroke, page: Pixels) -> Option<Pixels> {
+    if k.modifiers.modified() { return None; }
+    Some(match k.key.as_str() { "down" => sizes::ARROW, "up" => -sizes::ARROW, "pagedown" => page * 0.9, "pageup" => -page * 0.9, "home" => px(-1e7), "end" => px(1e7), _ => return None })
+}
+
+/// Its bar. Alone it has Back, and its buttons keep only their icons.
+fn head(s: &Store, t: &store::Thread, cx: &App) -> Div {
+    let (alone, chat) = (!s.beside, t.is_chat());
+    let button = |id: &'static str, label: &'static str, icon: IconName| if alone { w::icon_button(id, icon, label) } else { w::small_button(id, label, Some(icon), w::Kind::Ghost) };
+    let (k, k2, c, p) = (t.key.clone(), t.key.clone(), t.chat.clone(), t.project.clone());
+    w::page_bar().gap(T::S_2).text_size(T::TX).line_height(relative(T::LH))
+        .when(alone, |d| d.child(w::icon_button("inbox-back", IconName::ArrowLeft, "Back").ml(-T::S_2).on_click(|_, _, cx| { store::back_to_list(cx); })))
+        .child(div().flex_none().text_color(T::t3()).child(lead(t, cx)))
+        .child(div().flex().items_baseline().gap(T::S_2).min_w_0().flex_shrink(1.)
+            .child(div().min_w_0().flex_shrink(1.).truncate().font_weight(T::W_500).child(t.title.clone()))
+            .when(t.kind == "chat" && !t.subtitle.is_empty(), |d| d.child(div().min_w_0().flex_shrink(1000.).truncate().text_size(T::TX_META).text_color(T::t3()).child(t.subtitle.clone()))))
+        .child(w::bar_space())
+        .when(chat, |d| d.child(button("open-chat", "Open chat", IconName::MessageSquare).on_click(move |_, _, _| store::to_chat(&c, &p))))
+        .when(t.unread > 0, |d| d.child(button("mark-read", "Mark read", IconName::Check).on_click(move |_, _, cx| store::read_thread(&k, cx))))
+        .child(button("delete-thread", "Delete", IconName::Trash).text_color(T::bad()).on_click(move |_, window, cx| store::ask_delete_thread(&k2, window, cx)))
+}
+
+/// The thumb of the messages, and what is still to be put in its place once they are laid out.
+fn over(list: &ListState, store: Entity<Store>) -> impl IntoElement {
+    let l = list.clone();
+    canvas(move |b, window, cx| {
+        let me = window.current_view();
+        if store.update(cx, |s, _| s.talk.as_mut().is_some_and(Talk::settle)) { cx.defer(move |cx| cx.notify(me)); }
+        let (len, more, at) = (b.size.height, l.max_offset_for_scrollbar().y, -l.scroll_px_offset_for_scrollbar().y);
+        let to = l.clone();
+        let mut bar = w::scrollbar("inbox-talk-y", true, len.into(), (len + more).into(), at.into(), px(0.), window, cx, move |y, _, cx| { to.set_offset_from_scrollbar(point(px(0.), -px(y))); cx.notify(me); })?;
+        bar.prepaint_as_root(b.origin, b.size.into(), window, cx);
+        Some(bar)
+    }, |_, bar, window, cx| if let Some(mut bar) = bar { bar.paint(window, cx) }).absolute().inset_0()
+}
+
+fn body(store: &Entity<Store>, t: &store::Thread, talk: &Talk, keys: &FocusHandle) -> AnyElement {
+    let whole = |e: AnyElement| div().flex().flex_col().flex_1().min_h_0().p(T::S_4).child(e).into_any_element();
+    if let Some(e) = &talk.error {
+        let (k, m) = (t.key.clone(), talk.mark.clone());
+        return whole(w::not_loaded("inbox-talk-failed", "this conversation", e, Some(w::act(move |_, cx| store::open_talk(&k, &m, cx)))).into_any_element());
+    }
+    if !talk.got || talk.seeking { return whole(div().flex().flex_1().items_center().justify_center().child(w::spinner(T::SPIN)).into_any_element()); }
+    let (from, list_) = (store.clone(), talk.list.clone());
+    div().relative().flex_1().w_full().min_h_0().track_focus(keys)
+        .child(list(list_.clone(), move |i, window, cx| from.update(cx, |s, cx| {
+            let (Some(t), Some(talk)) = (s.open().cloned(), s.talk.as_ref()) else { return div().into_any_element() };
+            let n = talk.rows.len();
+            let e = match talk.rows.get(i) {
+                None => return div().into_any_element(),
+                Some(Row::Older) => div().flex().justify_center().child(w::disabled(w::small_button("inbox-older", "Show older", Some(IconName::ChevronUp), w::Kind::Ghost), talk.older).on_click(|_, _, cx| store::older_now(cx))).into_any_element(),
+                Some(Row::Msg(m)) => message(m, &t, talk.fresh.contains(&m.id), talk.mark == m.id, &s.pics, window, cx),
+            };
+            div().w_full().px(T::S_4).pt(if i == 0 { T::S_4 } else { T::S_3 }).when(i + 1 == n, |d| d.pb(T::S_4)).child(e).into_any_element()
+        })).size_full())
+        .child(over(&list_, store.clone())).into_any_element()
+}
+
 impl Render for Conversation {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered("inbox-conv");
-        let Some(t) = self.copy.head.clone() else {
-            return w::layer(empty(if self.copy.any { "Choose a conversation to read it." } else { "Nothing here yet." }).size_full()).into_any_element();
+        let keys = keys(cx);
+        let s = self.store.read(cx);
+        let (Some(t), Some(talk)) = (s.open(), s.talk.as_ref()) else {
+            return div().flex().size_full().when(!s.threads.is_empty(), |d| d.child(w::empty_state("Choose a conversation to read it").icon(Ico::Mail))).into_any_element();
         };
-        let head = div().flex().flex_none().items_center().gap(T::SP_10).px(T::SP_16).py(T::SP_12).border_b_1().border_color(T::border_subtle())
-            .child(avatar(&t.kind, "", t.pic.as_ref()))
-            .child(div().flex().flex_col().min_w_0()
-                .child(div().truncate().font_weight(T::W_SEMIBOLD).text_size(T::TEXT_15).text_color(T::text()).child(t.title.clone()))
-                .when(!t.sub.is_empty(), |d| d.child(div().truncate().text_size(T::TEXT_12).text_color(T::text_muted()).child(t.sub.clone()))))
-            .child(div().flex_1())
-            .when(t.chat, |d| d.child(w::button("open-chat", "Open chat").icon(IconName::MessageSquare).on_click(|_, _, _| open_chat())))
-            .child(w::button("mark-read", "Mark read").icon(IconName::Check).on_click(|_, _, _| mark_read()))
-            .child(w::danger("delete-thread", "Delete thread").icon(IconName::Trash).on_click(|_, _, _| delete_thread()));
-        div().flex().flex_col().size_full()
-            .child(w::layer(head))
-            .child(div().flex_1().min_h_0().child(w::layer(list(self.list.clone(), cx.processor(|this: &mut Self, ix, _, _| this.item(ix))).size_full())))
-            .into_any_element()
+        let list = talk.list.clone();
+        let mut page = w::view_page(ElementId::Name(format!("inbox-talk-{}", t.key).into())).alone(!s.beside).bar(head(s, t, cx)).body(body(&self.store, t, talk, &keys));
+        if !s.beside { page = page.back(|_, cx| { store::back_to_list(cx); }); }
+        div().size_full().on_key_down(cx.listener(move |_, e: &KeyDownEvent, _, cx| {
+            let Some(by) = by_key(&e.keystroke, list.viewport_bounds().size.height) else { return };
+            cx.stop_propagation();
+            if e.keystroke.key == "end" { list.set_follow_mode(FollowMode::Tail); } else { list.scroll_by(by); }
+            cx.notify();
+        })).child(page).into_any_element()
     }
 }
