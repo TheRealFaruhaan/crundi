@@ -925,6 +925,8 @@ fn put(sheet: Entity<Sheet>, width: Pixels, back: Option<FocusHandle>, window: &
 }
 /// For the driver: the question that is open, or Null.
 pub fn props(cx: &App) -> Value { LAST.with(|l| l.borrow().upgrade()).filter(|s| !s.read(cx).gone).map_or(Value::Null, |s| s.read(cx).props(cx)) }
+/// For the driver: the open question's yes, or the other answer beside it.
+pub fn reply(alt: bool, cx: &mut App) { if let Some(s) = LAST.with(|l| l.borrow().upgrade()).filter(|s| !s.read(cx).gone) { s.update(cx, |s, cx| s.answer(if alt { Answer::Alt } else { Answer::Yes }, cx)); } }
 /// A form that closes at its yes, and then does it.
 pub fn form(at: &At, q: Question, done: impl Fn(&At, &Vals, &mut App) + 'static, cx: &mut App) {
     let (at, what) = (at.clone(), q.title.clone());

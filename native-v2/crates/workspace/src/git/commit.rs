@@ -70,7 +70,7 @@ impl CommitBox {
                 w::InputEvent::Focus | w::InputEvent::Blur => cx.notify(),
                 _ => {}
             }),
-            cx.subscribe_in(&at.store.clone(), window, |b: &mut CommitBox, _, n: &News, window, cx| if n.repo == b.at.repo && matches!(n.kind, Kind::Changes | Kind::Ops) || n.kind == Kind::Repos { b.merging(window, cx); cx.notify() }),
+            cx.subscribe_in(&at.store.clone(), window, |b: &mut CommitBox, _, n: &News, window, cx| if n.repo == b.at.repo && matches!(n.kind, Kind::Changes | Kind::Ops) || n.kind == Kind::Repos { b.merging(window, cx); b.last_moved(cx); cx.notify() }),
         ];
         let mut b = CommitBox { at, input, text, amend: false, amends: String::new(), filled: None, merge: None, busy: false, in_block, width: px(0.), _subs: subs };
         b.merging(window, cx);
@@ -109,18 +109,31 @@ impl CommitBox {
             self.amends.clear();
             return;
         }
+        self.read_last(cx);
+    }
+    /// The last commit became another one while Amend is ticked and nobody wrote here (a commit just made, whose
+    /// reading was still on its way): its message is the one to show. With words of the person's own the old one stays
+    /// expected, and the server says that it changed.
+    fn last_moved(&mut self, cx: &mut Context<Self>) {
+        if !self.amend || self.busy || !self.untouched() { return; }
+        let now = self.at.store.read(cx).repo(&self.at.repo).map(|r| r.head.hash.clone()).unwrap_or_default();
+        if !now.is_empty() && now != self.amends { self.read_last(cx); }
+    }
+    fn untouched(&self) -> bool { self.text.trim().is_empty() || self.filled.as_ref() == Some(&self.text) }
+    /// The last commit's message, for Amend.
+    fn read_last(&mut self, cx: &mut Context<Self>) {
         let s = self.at.store.read(cx);
         self.amends = s.repo(&self.at.repo).map(|r| r.head.hash.clone()).unwrap_or_default();
-        if self.amends.is_empty() || !self.text.trim().is_empty() { return; }
+        if self.amends.is_empty() || !self.untouched() { return; }
         let path = s.route("show", &self.at.repo, &[("hash", self.amends.clone()), ("parts", "1".into())]);
-        let me = cx.weak_entity();
+        let (me, of) = (cx.weak_entity(), self.amends.clone());
         GitStore::get(&self.at.store, path, cx, move |r, cx| {
             let Ok(v) = r else { return };
             let c = if v["commit"].is_object() { &v["commit"] } else { &v };
             let (subject, body) = (c["subject"].as_str().unwrap_or(""), c["body"].as_str().unwrap_or("").trim_end());
             if subject.is_empty() { return; }
             let t = if body.is_empty() { subject.to_string() } else { format!("{subject}\n\n{body}") };
-            crate::with_window(cx, move |window, cx| { let _ = me.update(cx, |b, cx| if b.amend && b.text.trim().is_empty() { b.filled = Some(t.clone()); b.set_text(&t, window, cx); }); });
+            crate::with_window(cx, move |window, cx| { let _ = me.update(cx, |b, cx| if b.amend && b.amends == of && b.untouched() { b.filled = Some(t.clone()); b.set_text(&t, window, cx); }); });
         });
     }
 

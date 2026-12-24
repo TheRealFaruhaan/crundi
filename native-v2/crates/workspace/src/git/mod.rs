@@ -119,8 +119,8 @@ pub fn props(cx: &App) -> Value {
     let mut p = g.props(cx);
     let s = g.store.read(cx);
     let info = s.info(&g.repo);
-    let files = |staged: bool| info.and_then(|v| v["files"].as_array()).into_iter().flatten().filter(|f| (f["staged"] == true) == staged).map(|f| json!({ "file": f["file"], "status": f["status"], "xy": f["xy"], "add": f["add"], "del": f["del"] })).collect::<Vec<_>>();
-    let state = if s.list.is_some() && (info.is_some() || s.repo(&g.repo).is_none()) { "ready" } else if s.error.is_some() { "error" } else { "loading" };
+    let files = |staged: bool| info.and_then(|v| v["files"].as_array()).into_iter().flatten().filter(|f| (f["staged"] == true) == staged).map(|f| json!({ "file": f["file"], "status": f["status"], "xy": f["xy"], "add": f["add"], "del": f["del"], "box": g.changes.read(cx).box_of(f["file"].as_str().unwrap_or(""), staged) })).collect::<Vec<_>>();
+    let state = if s.list.is_some() && (info.is_some() || s.repo(&g.repo).is_none()) { "ok" } else if s.error.is_some() { "error" } else { "loading" };
     let run = |act: &str| s.running(&g.repo).is_some_and(|o| o.act == act);
     for (k, v) in [("state", json!(state)), ("branch", p["head"]["branch"].clone()), ("staged", json!(files(true))), ("changes", json!(files(false))), ("pulling", json!(run("pull"))), ("pushing", json!(run("push"))), ("rows", json!(p["list"]["rows"].as_array().map_or(0, |l| l.iter().filter(|r| matches!(r["k"].as_str(), Some("part" | "Staged" | "Changes" | "Conflicts"))).count()))), ("wins", json!(windows::props(cx)))] { p[k] = v; }
     p

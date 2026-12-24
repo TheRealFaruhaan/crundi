@@ -68,6 +68,7 @@ pub fn act(op: &str, a: &[String], window: &mut Window, cx: &mut App) -> Option<
             let n = s(1).parse().unwrap_or(0);
             t.update(cx, |t, cx| match s(0).as_str() { "press" => t.press(n, window, cx), "menu" => t.menu(n, crundi_widgets::Placement::At(window.viewport_size().center()), true, cx), "view" => t.view(s(1) == "blame", cx), "swap" => t.swap(cx), "side" => t.set_behind(s(1) == "behind", cx), "end" => t.pick_end(s(1) != "to", true, cx), "more" => t.more(cx), _ => {} });
         }
+        "answer" => asks::reply(s(0) == "alt", cx),
         "band" => { let b = g.read(cx).bands.clone(); b.update(cx, |b, cx| b.press(&s(0), cx)) }
         _ => return Some(json!({ "error": format!("no git-{op}") })),
     }

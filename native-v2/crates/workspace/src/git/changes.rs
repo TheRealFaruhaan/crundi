@@ -439,6 +439,12 @@ impl Changes {
     }
 
     /// A file's menu; of several chosen together, what can be done to all of them.
+    /// For the driver: where a file's row stands in the window; none where it is not on screen.
+    pub fn box_of(&self, file: &str, staged: bool) -> Option<[f32; 4]> {
+        let i = self.rows.iter().position(|r| matches!(r, Row::File { f, .. } if f.file.file == file && f.file.staged == staged))?;
+        let b = self.list.bounds_for_item(i)?.intersect(&self.list.viewport_bounds());
+        (b.size.height > px(0.)).then(|| [b.origin.x, b.origin.y, b.size.width, b.size.height].map(f32::from))
+    }
     /// For the driver: the menu of a file's row.
     pub fn menu_of(&mut self, file: &str, cx: &mut Context<Self>) {
         let Some(i) = self.rows.iter().position(|r| matches!(r, Row::File { f, .. } if f.file.file == file && !f.file.staged)) else { return };
