@@ -28,7 +28,9 @@ pub const NET_TRIES_MS: [u64; 3] = [2000, 5000, 10000];
 #[derive(Clone)]
 pub struct Req { pub body: Value, pub typed: bool, pub turn: u64, tries: usize, again: bool, done: bool,
     /// The `update` lines of this turn already taken (each once), and whether any was put in the conversation.
-    had: Vec<String>, shown: bool }
+    had: Vec<String>, shown: bool,
+    /// The turn's steps as they come (voice-step; C10): {tool, what, running, ok, ms} by their number.
+    pub steps: Vec<Value> }
 
 /// An answer waits for him to finish speaking (or a line of the turn to be said), but never longer than this (the web's HELD_MAX_MS).
 pub const HELD_MAX: Duration = Duration::from_millis(8000);
@@ -140,6 +142,16 @@ pub struct Cru {
     pub ui: Value,
     /// The chat view's jump to the newest (T17): shown, its dot, how far from the end.
     pub jump: Value,
+    /// The mic held (C8): "" not held, "held" listening while held, "cancel" slid away (the hint's words).
+    pub hold: &'static str,
+    /// The written detail under the reply opened (a new one starts folded), and the detail it was for.
+    pub detail_open: bool,
+    pub detail_was: String,
+    /// He spoke, typed or tapped (touched), or she opened: the screen's quiet counts from here and from his voice.
+    pub quiet_since: Option<Instant>,
+    /// The Workings rows opened (a turn's key) and the steps whose result is shown ("key:i").
+    pub open_w: std::collections::HashSet<String>,
+    pub open_step: std::collections::HashSet<String>,
 }
 
 thread_local! { static C: RefCell<Cru> = RefCell::new(Cru { chat_view: true, phase: "ended".into(), voice_usable: true, ..Default::default() }); }
@@ -216,6 +228,52 @@ pub fn ptt_up() {
     render();
 }
 
+/// The mic held past 350 ms (holdStart): listening while held, as push to talk. She stops talking; an asleep mic
+/// wakes.
+pub fn hold_start() {
+    touched();
+    with(|c| { c.how = "click".into(); c.leave_at = None; });
+    if with(|c| c.phase == "speak") { stop_saying(); with(|c| c.phase = "listen".into()); }
+    if with(|c| matches!(c.phase.as_str(), "ended" | "offline") && c.unavailable.is_empty()) { with(|c| { c.keyboard = false; c.notice.clear(); }); listen(); }
+    with(|c| { c.ptt = true; c.hold = "held"; });
+    render();
+}
+
+/// The pointer moved while held: further than 80 px from where it was pressed cancels on letting go (holdWords).
+pub fn hold_words(off: bool) {
+    let k = if off { "cancel" } else { "held" };
+    if with(|c| c.hold != k && !c.hold.is_empty()) { with(|c| c.hold = k); render(); }
+}
+
+/// Let go (holdEnd): what was heard goes now; slid away (or Esc, or the window lost), it is dropped.
+pub fn hold_end(cancelled: bool) {
+    if with(|c| c.hold.is_empty()) { return; }
+    with(|c| c.hold = "");
+    if cancelled {
+        with(|c| c.ptt = false);
+        if with(|c| !c.interim.is_empty() && c.phase == "listen") {
+            with(|c| if let Some(l) = &c.listen { l.send(voiceio::Ctl::Discard); });
+            with(|c| c.interim.clear());
+        }
+        render();
+        return;
+    }
+    ptt_up();
+}
+
+/// Stop listening (the bar, stopListening): the mic sleeps until Hey Cru or a tap on it.
+pub fn stop_listening() {
+    if with(|c| c.keyboard || c.phase == "ended" || !c.unavailable.is_empty() || crate::cru_kid::on()) { return; }
+    touched();
+    if with(|c| c.phase == "speak") { stop_saying(); }
+    with(|c| { c.phase = "ended".into(); c.heard.clear(); c.interim.clear(); c.listen = None; });
+    keep_socket();
+    render();
+}
+
+/// The detail under the reply, folded or open (its Details row).
+pub fn detail_toggle() { with(|c| c.detail_open = !c.detail_open); render(); }
+
 /// An opening's road begins (5.4): "hey-cru", "mark", "ptt", "message".
 fn road_start(way: &'static str) {
     with(|c| c.road = Some((Instant::now(), way, vec![])));
@@ -254,7 +312,16 @@ fn due(c: &Cru) -> Option<Instant> {
         let cap = c.held_at.map(|t| t + HELD_MAX);
         [pause, cap].into_iter().flatten().min().unwrap_or_else(Instant::now)
     });
-    [c.leave_at, c.ptt_send_at, services, c.news.due(), quiet, c.rest_at, held].into_iter().flatten().min()
+    [c.leave_at, c.ptt_send_at, services, c.news.due(), quiet, c.rest_at, held, closes_at(c)].into_iter().flatten().min()
+}
+
+/// After his quiet (Settings, screenCloseSeconds, a minute by default) her screen closes itself (C16, the web's tick):
+/// while she listens or sleeps, nothing queued, no live screen up, and not the kid screen. When, or None.
+fn closes_at(c: &Cru) -> Option<Instant> {
+    if !c.open || !matches!(c.phase.as_str(), "ended" | "listen") || !c.pending.is_empty() || crate::cru_kid::on() || crate::cru_screen::with(|s| s.screen.is_some()) { return None; }
+    let secs = c.settings.get("screenCloseSeconds").and_then(|x| x.as_f64()).filter(|x| *x > 0.).unwrap_or(60.);
+    let since = [c.quiet_since, c.last_voice].into_iter().flatten().max()?;
+    Some(since + Duration::from_secs_f64(secs))
 }
 
 /// The timers above, from the main pump.
@@ -272,6 +339,7 @@ pub fn tick() {
     if with(|c| c.open && c.services_at.is_none_or(|t| t.elapsed() >= SERVICES_EVERY)) { load_services(); }
     if with(|c| c.rest_at.is_some_and(|t| now >= t)) { open_rest(); }
     when_quiet();
+    if with(|c| closes_at(c).is_some_and(|t| now >= t)) { close(); return; }
     // Opened only for a message, nobody answered: she closes 8 s after her last word (O5).
     let s = news_now();
     if with(|c| c.news.close_now(now, &s)) { close(); return; }
@@ -323,7 +391,7 @@ fn act(o: cru_news::Out) {
 }
 
 /// He did something in her (spoke, typed, pressed): an ordinary opening (she stays).
-fn touched() { with(|c| c.news.touched()); }
+fn touched() { with(|c| { c.news.touched(); c.quiet_since = Some(Instant::now()); }); }
 
 /// The microphone's socket is the one open (not keyboard mode's).
 fn mic_on(c: &Cru) -> bool { c.listen.as_ref().is_some_and(|l| l.mic()) }
@@ -429,10 +497,52 @@ fn after_line() {
     render();
 }
 
+/// A step of the turn being waited on (the event stream's voice-step, capability cru-workings): its words when it
+/// begins, its end (ok, ms) when it ends (stepEvent). Any other request's steps are not hers to show.
+pub fn step_event(v: &Value) {
+    let rid = kit::s(v, "requestId");
+    let i = v.get("i").and_then(|x| x.as_u64()).unwrap_or(0) as usize;
+    if i > 200 { return; }
+    let took = with(|c| {
+        let Some(r) = c.req.as_mut().filter(|r| !r.done && kit::s(&r.body, "requestId") == rid && !rid.is_empty()) else { return false };
+        if r.steps.len() <= i { r.steps.resize(i + 1, Value::Null); }
+        if let Some(w) = v.get("what").and_then(|w| w.as_str()) { r.steps[i] = json!({ "tool": kit::s(v, "tool"), "what": w, "running": true }); }
+        else if r.steps[i].is_object() { let s = &mut r.steps[i]; s["running"] = json!(false); s["ok"] = json!(v.get("ok") != Some(&json!(false))); s["ms"] = json!(kit::n(v, "ms")); }
+        else { return false; }
+        true
+    });
+    if took { render(); }
+}
+
+/// The turn's steps are over (settleWorkings): his turn keeps them, from the answer's workings, else the steps seen,
+/// none left running.
+fn settle_workings(v: &Value) {
+    with(|c| {
+        let Some(r) = c.req.as_ref() else { return };
+        let key = kit::s(&r.body, "requestId");
+        let w: Vec<Value> = match v.get("workings").and_then(|w| w.as_array()).filter(|w| !w.is_empty()) {
+            Some(w) => w.clone(),
+            None => r.steps.iter().filter(|s| s.is_object()).map(|s| json!({ "tool": s["tool"], "what": s["what"], "ok": s["running"] == json!(true) || s["ok"] != json!(false), "ms": kit::n(s, "ms") })).collect(),
+        };
+        if w.is_empty() { return; }
+        if let Some(t) = c.turns.iter_mut().rev().find(|t| kit::s(t, "key") == key) { t["workings"] = Value::Array(w); }
+    });
+}
+
+/// A Workings row, or a step's result, opened or folded (the conversation stays where it is).
+pub fn toggle_workings(key: &str) { with(|c| if !c.open_w.remove(key) { c.open_w.insert(key.to_string()); }); render(); }
+pub fn toggle_step(key: &str) { with(|c| if !c.open_step.remove(key) { c.open_step.insert(key.to_string()); }); render(); }
+
+/// The steps of the turn under way: its key and steps, while she thinks.
+pub fn running_steps(c: &Cru) -> Option<(String, Vec<Value>)> {
+    c.req.as_ref().filter(|r| !r.done && c.phase == "think" && r.turn == c.turn).map(|r| (kit::s(&r.body, "requestId"), r.steps.clone()))
+}
+
 /// The turn's answer came (`turn`): held while a line of it is said or he
 /// speaks (at most HELD_MAX), lines it brings that never came on the socket
 /// join the conversation first, then it is said or shown.
 fn answer_came(v: Value, typed: bool, turn: u64) {
+    settle_workings(&v);
     if with(|c| c.phase == "speak" && c.mid_turn == turn) { with(|c| c.held = Some((v, typed))); return; }
     drop_upd_q();
     if let Some(us) = v.get("updates").and_then(|x| x.as_array()) {
@@ -489,7 +599,7 @@ pub fn mark() -> (bool, i64) { with(|c| (c.open && c.phase != "ended", c.unread)
 pub fn open(report_only: bool) {
     let p = prefs();
     with(|c| {
-        c.open = true; c.notice.clear(); c.menu = false; c.confirm = false; c.unavailable.clear();
+        c.open = true; c.notice.clear(); c.menu = false; c.confirm = false; c.unavailable.clear(); c.quiet_since = Some(Instant::now());
         if !report_only { c.news.touched(); }
         c.keyboard = p.get("keyboard").and_then(|x| x.as_bool()).unwrap_or(false);
         c.voice_off = p.get("voiceOff").and_then(|x| x.as_bool()).unwrap_or(false);
@@ -797,7 +907,7 @@ pub fn ask(text: &str, typed: bool) {
     let body = json!({ "text": text, "where": wh, "page": "", "locked": crate::pclock::on(), "typed": typed, "attachments": ids, "refs": refs, "requestId": rid, "sayNow": true });
     let mut body = body;
     body["page"] = json!(page_id());
-    with(|c| c.req = Some(Req { body, typed, turn, tries: 0, again: false, done: false, had: vec![], shown: false }));
+    with(|c| c.req = Some(Req { body, typed, turn, tries: 0, again: false, done: false, had: vec![], shown: false, steps: vec![] }));
     send_turn(turn);
 }
 
@@ -958,7 +1068,7 @@ pub fn expand_turns(list: Vec<Value>) -> Vec<Value> {
         let ups: Vec<String> = t.get("updates").and_then(|u| u.as_array()).map(|u| u.iter().map(|x| x.as_str().map(str::to_string).unwrap_or_else(|| kit::s(x, "speak"))).filter(|s| !s.trim().is_empty()).collect()).unwrap_or_default();
         if ups.is_empty() { out.push(t); continue; }
         let at = t.get("at").cloned().unwrap_or(Value::Null);
-        if !kit::s(&t, "said").is_empty() { out.push(json!({ "at": at, "said": kit::s(&t, "said") })); }
+        if !kit::s(&t, "said").is_empty() { out.push(json!({ "at": at, "said": kit::s(&t, "said"), "workings": t.get("workings").cloned().unwrap_or(Value::Null), "key": t.get("key").cloned().unwrap_or(Value::Null) })); }
         for u in ups { out.push(json!({ "at": at, "speak": u.trim() })); }
         out.push(json!({ "at": at, "speak": kit::s(&t, "speak"), "show": kit::s(&t, "show") }));
     }
@@ -1149,53 +1259,27 @@ pub fn words() -> String {
     })
 }
 
-/// Usage and spend under the top row (refreshData): wk %, 5h %, Claude
-/// $spent / $limit (the API brain only), Deepgram $spent / $limit, each
-/// with its colour's name ("wk", "5h", "claude", "deepgram").
-pub fn legend(usage: Option<(Option<f64>, Option<f64>)>) -> Vec<(&'static str, String)> {
-    let mut items = vec![];
-    if let Some((week, five)) = usage {
-        if let Some(w) = week { items.push(("wk", format!("wk {}%", (w * 100.).round()))); }
-        if let Some(f) = five { items.push(("5h", format!("5h {}%", (f * 100.).round()))); }
-    }
+/// What she cost this month, the menu's first line (spendLine): "Claude $1.20 of $50 · Deepgram $0.40 of $200";
+/// Claude's only while she answers through the API (its spend means nothing through Claude Code); "" without numbers.
+pub fn spend_line() -> String {
     with(|c| {
         let s = &c.settings;
-        let Some(sp) = s.get("spend").filter(|x| x.is_object()) else { return };
-        // The Claude API's spend means nothing while Cru answers through Claude Code.
+        let Some(sp) = s.get("spend").filter(|x| x.is_object()) else { return String::new() };
+        let mut parts = vec![];
         let brain = Some(kit::s(s, "brain")).filter(|b| !b.is_empty()).unwrap_or_else(|| "api".into());
-        if brain == "api" { items.push(("claude", format!("Claude ${:.2}{}", kit::n(sp, "claudeUsd"), cap(s.get("monthlyLimitUsd"))))); }
+        if brain == "api" { parts.push(format!("Claude ${:.2}{}", kit::n(sp, "claudeUsd"), cap(s.get("monthlyLimitUsd")))); }
         let dg = s.get("deepgramLimitUsd").filter(|x| x.as_f64().is_some_and(|v| v != 0.0)).cloned().unwrap_or(json!(200));
-        items.push(("deepgram", format!("Deepgram ${:.2}{}", kit::n(sp, "deepgramUsd"), cap(Some(&dg)))));
-    });
-    items
+        parts.push(format!("Deepgram ${:.2}{}", kit::n(sp, "deepgramUsd"), cap(Some(&dg))));
+        parts.join(" · ")
+    })
 }
 
-/// " / $50" after what is used; the most the server takes for a limit is what Settings saves for none.
+/// " of $50" after what is used (whole dollars from 100 or when whole, else cents); the most the server takes for a
+/// limit is what Settings saves for none.
 fn cap(v: Option<&Value>) -> String {
-    if v.and_then(|x| x.as_f64()).is_some_and(|n| n >= 100_000.) { ", no limit".into() } else { format!(" / ${}", js_num(v)) }
-}
-
-/// A number as JavaScript prints it (50, 12.5).
-fn js_num(v: Option<&Value>) -> String {
-    match v.and_then(|x| x.as_f64()) { Some(n) if n.fract() == 0.0 => format!("{}", n as i64), Some(n) => format!("{n}"), None => "undefined".into() }
-}
-
-/// The usage arcs in the disc, 0..1 each with its colour's name (drawField).
-pub fn arcs(usage: Option<(Option<f64>, Option<f64>)>) -> Vec<(&'static str, f32)> {
-    let mut a = vec![];
-    if let Some((week, five)) = usage {
-        if let Some(w) = week { a.push(("wk", w as f32)); }
-        if let Some(f) = five { a.push(("5h", f as f32)); }
-    }
-    with(|c| {
-        let s = &c.settings;
-        let Some(sp) = s.get("spend").filter(|x| x.is_object()) else { return };
-        let lim = kit::n(s, "monthlyLimitUsd");
-        a.push(("claude", if lim > 0. { (kit::n(sp, "claudeUsd") / lim) as f32 } else { 1. }));
-        let dg = Some(kit::n(s, "deepgramLimitUsd")).filter(|x| *x != 0.).unwrap_or(200.);
-        a.push(("deepgram", if dg > 0. { (kit::n(sp, "deepgramUsd") / dg) as f32 } else { 1. }));
-    });
-    a
+    let n = v.and_then(|x| x.as_f64()).unwrap_or(0.);
+    // (As toFixed: a half rounds up.)
+    if n >= 100_000. { ", no limit".into() } else if n >= 100. || n.fract() == 0. { format!(" of ${}", n.round() as i64) } else { format!(" of ${:.2}", (n * 100.).round() / 100.) }
 }
 
 /// One project as a cell (the web's voiceOpts cells): its name, its kind
@@ -1223,21 +1307,24 @@ pub fn cells() -> Vec<Cell> {
 /// The chat view's messages, oldest first: (mine, text, show, at ms, media).
 /// A reply with only media is a message too (its media under no bubble).
 /// `lost`: his message got no answer (Resend under it).
-pub fn turns() -> Vec<(bool, String, String, f64, Vec<Value>, bool)> {
-    with(|c| c.turns.iter().flat_map(|t| {
+pub fn turns() -> Vec<(bool, String, String, f64, Vec<Value>, bool, String, Vec<Value>)> {
+    with(|c| c.turns.iter().enumerate().flat_map(|(i, t)| {
         let mut v = vec![];
         let at = kit::n(t, "at");
-        if !kit::s(t, "said").is_empty() { v.push((true, kit::s(t, "said"), String::new(), at, vec![], kit::truthy(t.get("lost").unwrap_or(&Value::Null)))); }
+        // His turn's key (its Workings row's), and its workings.
+        let key = Some(kit::s(t, "key")).filter(|k| !k.is_empty()).unwrap_or_else(|| format!("t{at}:{i}"));
+        let wk = t.get("workings").and_then(|w| w.as_array()).cloned().unwrap_or_default();
+        if !kit::s(t, "said").is_empty() { v.push((true, kit::s(t, "said"), String::new(), at, vec![], kit::truthy(t.get("lost").unwrap_or(&Value::Null)), key.clone(), wk)); }
         let (sp, sh, mm) = (kit::s(t, "speak"), kit::s(t, "show"), media_of(t.get("media")));
-        if !sp.is_empty() || !sh.is_empty() || !mm.is_empty() { v.push((false, sp, sh, at, mm, false)); }
+        if !sp.is_empty() || !sh.is_empty() || !mm.is_empty() { v.push((false, sp, sh, at, mm, false, key, vec![])); }
         v
     }).collect())
 }
 
-/// A message's time as the web shows it (toLocaleString: "Nov 17, 07:45 AM").
+/// A message's time as the web shows it (clock: "14:02", local).
 pub fn when(at_ms: f64) -> String {
-    use chrono::TimeZone;
-    chrono::Local.timestamp_millis_opt(at_ms as i64).single().map(|d| d.format("%b %-d, %I:%M %p").to_string()).unwrap_or_default()
+    use chrono::{TimeZone, Timelike};
+    chrono::Local.timestamp_millis_opt(at_ms as i64).single().map(|d| format!("{:02}:{:02}", d.hour(), d.minute())).unwrap_or_default()
 }
 
 /// Earlier messages (the chat view's top).
@@ -1263,11 +1350,11 @@ pub fn test_hear(text: &str) {
 
 pub fn props() -> Value {
     let un = with(|c| !c.unavailable.is_empty());
-    let leg: Vec<String> = legend(None).into_iter().map(|(_, s)| s).collect();
+    let spend = spend_line();
     with(|c| json!({
         "open": c.open, "phase": c.phase, "heard": c.heard, "interim": c.interim, "reply": c.reply, "notice": c.notice, "keyboard": c.keyboard, "turns": c.turns.len(),
         "unavailable": c.unavailable, "listening": mic_on(c), "lost": c.lost, "requestId": c.req.as_ref().filter(|r| !r.done).map(|r| kit::s(&r.body, "requestId")), "updAcks": c.upd_acks.iter().map(|(i, h)| json!([i, h])).collect::<Vec<_>>(), "held": c.held.is_some(), "roads": c.roads, "socket": c.listen.as_ref().map(|l| if l.mic() { "mic" } else { "keyboard" }), "newsWaiting": c.news.waiting(), "reportOnly": c.news.report_only(), "chatView": c.chat_view, "menu": c.menu, "confirm": c.confirm, "voiceOff": c.voice_off,
-        "how": c.how, "ptt": c.ptt, "tone": tone(&c.phase, un), "word": status_word(&c.phase, un), "legend": leg, "attachments": c.att.len(), "refs": c.att.iter().filter(|a| !a.r#ref.is_empty()).map(|a| a.r#ref.clone()).collect::<Vec<_>>(), "page": page_id(), "ui": c.ui, "lastAck": c.last_ack, "pending": c.pending, "queued": queued(c), "hearing": hearing(c), "canCancel": can_cancel(c),
+        "how": c.how, "ptt": c.ptt, "tone": tone(&c.phase, un), "word": status_word(&c.phase, un), "spend": spend, "attachments": c.att.len(), "refs": c.att.iter().filter(|a| !a.r#ref.is_empty()).map(|a| a.r#ref.clone()).collect::<Vec<_>>(), "page": page_id(), "ui": c.ui, "lastAck": c.last_ack, "pending": c.pending, "queued": queued(c), "hearing": hearing(c), "canCancel": can_cancel(c),
     }))
 }
 
@@ -1471,8 +1558,29 @@ mod tests {
         assert_eq!(where_text("pc1", "demo", "kanban"), "web (pc1), project demo, kanban tab");
         assert_eq!(where_text("pc1", "", "inbox"), "web (pc1), inbox tab");
         assert!(where_text(&"x".repeat(300), "", "a").chars().count() <= 200);
-        assert_eq!(js_num(Some(&json!(50))), "50");
-        assert_eq!(js_num(Some(&json!(12.5))), "12.5");
+        assert_eq!((cap(Some(&json!(50))), cap(Some(&json!(12.5))), cap(Some(&json!(150.5))), cap(Some(&json!(100000)))), (" of $50".into(), " of $12.50".into(), " of $151".into(), ", no limit".into()));
+    }
+
+    /// C16: her screen closes after his quiet (screenCloseSeconds, a minute by default), never while she thinks or
+    /// speaks, with something queued, or closed.
+    #[test]
+    fn closes_after_his_quiet() {
+        let now = Instant::now();
+        let mut c = Cru { open: true, phase: "listen".into(), quiet_since: Some(now), ..Default::default() };
+        assert_eq!(closes_at(&c), Some(now + Duration::from_secs(60)));
+        c.last_voice = Some(now + Duration::from_secs(5));
+        assert_eq!(closes_at(&c), Some(now + Duration::from_secs(65)));
+        c.settings = json!({ "screenCloseSeconds": 20 });
+        assert_eq!(closes_at(&c), Some(now + Duration::from_secs(25)));
+        c.phase = "ended".into();
+        assert!(closes_at(&c).is_some());
+        for p in ["think", "speak", "waking"] { c.phase = p.into(); assert_eq!(closes_at(&c), None, "{p}"); }
+        c.phase = "listen".into();
+        c.pending = "and then".into();
+        assert_eq!(closes_at(&c), None);
+        c.pending.clear();
+        c.open = false;
+        assert_eq!(closes_at(&c), None);
     }
 
     /// The pump's deadlines: none while closed with nothing pending; a leave or a push-to-talk

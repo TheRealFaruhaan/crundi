@@ -28,6 +28,7 @@ mod browsers;
 mod ctx;
 mod cru;
 mod cru_blocks;
+mod cru_bar;
 mod cru_field;
 mod cru_frame;
 mod cru_kid;
@@ -215,6 +216,8 @@ pub fn init(cx: &mut App) {
                 // Cru's settings changed (5.4 step 4: the last known, for an opening that never waits).
                 Event::Server(t, _) if t == "voice-settings" => cru::keep_settings(),
                 // Cru's unread messages (C15): the dot, read only when her chat view shows them.
+                // A step of the turn she is answering (C10, capability cru-workings): her Workings row moves on.
+                Event::Server(t, v) if t == "voice-step" => cru::step_event(v),
                 Event::Server(t, v) if t == "voice-unread" => cru::set_unread(v.get("count").and_then(|n| n.as_i64()).unwrap_or(0)),
                 Event::Server(t, v) | Event::Ws(t, v) if t == "voice-kid" => cru_kid::state(v),
                 // The PC lock: the event stream's state, the desktop socket's { lock }.
@@ -682,6 +685,9 @@ fn test_ui(name: &str, args: &[String]) -> Option<Value> {
         // A state as the microphone and the server would bring it (the blocked notice cleared).
         "cru-state" => { cru::test_state(&a(0)); ok() }
         "cru-mic" => { cru::mic(); ok() }
+        // A step of the turn under way, as the event stream's voice-step brings it; a Workings row opened or folded.
+        "cru-step" => { cru::step_event(&serde_json::from_str(&a(0)).unwrap_or_default()); ok() }
+        "cru-workings" => { cru::toggle_workings(&a(0)); ok() }
         "cru-attach" => { cru::attach(); ok() }
         // A reference dropped on Cru (a card, a row…), a chip taken off, and a show_in_crundi move for this window.
         "cru-ref" => { cru::add_ref(&a(0)); ok() }
