@@ -97,7 +97,7 @@ const own = join(T.projDir, '.crundi/widgets/probe');
 mkdirSync(own, { recursive: true });
 writeFileSync(join(own, 'widget.json'), JSON.stringify(manifest, null, 2));
 writeFileSync(join(own, 'long.wav'), wav(40));
-writeFileSync(join(own, 'talk.webm'), readFileSync(join(ROOT, 'native-v2/crates/operations/src/panels/host/tones/tone.webm')));
+writeFileSync(join(own, 'talk.webm'), readFileSync(join(ROOT, 'native-v2/crates/workspace/src/media/tones/tone.webm')));
 await show('probe');
 await T.until('it stands at both its places', (s) => stands(s, 'probe'));
 await sleep(500);

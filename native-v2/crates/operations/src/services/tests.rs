@@ -129,6 +129,21 @@ fn a_refused_address_leaves_the_old_one(cx: &mut TestAppContext) {
     assert_eq!((s.hosts(), s.did()), (vec!["web".to_string()], vec![]), "a tunnel refused");
 }
 
+/// Not known whether the server can replace (its handshake not answered):
+/// the same name goes in one step with `replace`, as the web's does; nothing
+/// is taken down first.
+#[gpui::test]
+fn not_known_it_replaces(cx: &mut TestAppContext) {
+    let s = Srv::new(vec![forward("web", "path")]);
+    let cx = testkit::window(cx, &s.fake);
+    ui("services-load", &[], cx);
+    ui("services-expose", &["demo:web", "subdomain"], cx);
+    ui("services-edit-save", &[], cx);
+    let f = s.fake.posts("/api/forwards");
+    assert_eq!((f.len(), &f[0]["replace"], &f[0]["mode"]), (1, &json!(true), &json!("subdomain")));
+    assert!(!s.did().iter().any(|d| d.starts_with("drop")), "nothing taken down first");
+}
+
 /// The new one is there before the old one goes; the same name goes first,
 /// and comes back as it was when it is refused.
 #[gpui::test]
@@ -137,6 +152,8 @@ fn one_address_for_another(cx: &mut TestAppContext) {
     (had["watch"], had["description"]) = (json!(true), json!("The shop"));
     let s = Srv::new(vec![had]);
     let cx = testkit::window(cx, &s.fake);
+    // An older server: it holds one forward of a name, and says it has no `forward-replace`.
+    cx.update(|_, cx| crundi_shell::caps::answered(cx, 0, Some(vec![])));
     ui("services-load", &[], cx);
     s.has.lock().unwrap().no_forward = "No";
     ui("services-expose", &["demo:web", "subdomain"], cx);
@@ -459,7 +476,7 @@ fn a_move_keeps_the_working_address() {
     let (s, did, hosts) = run("200", now, false, to("web", "subdomain", false));
     assert_eq!((did, hosts, s.refused), (vec!["replaced web".to_string()], vec!["web:subdomain".to_string()], None), "changed in one step");
     let (s, did, hosts) = run("202", now, false, to("web", "subdomain", true));
-    assert!(kit::waits(&s.answer));
+    assert!(kit::waits(&s.answer) && s.kept.is_none());
     assert_eq!((did, hosts), (vec!["asked web".to_string()], vec!["web:path".to_string()]), "waiting for the owner: the old one still stands");
     let (s, did, hosts) = run("400", now, false, to("web", "subdomain", false));
     assert_eq!((did, hosts, s.refused.as_deref()), (vec!["refused web".to_string()], vec!["web:path".to_string()], Some("That name is reserved")), "refused: the old one still stands");
@@ -474,6 +491,10 @@ fn a_move_keeps_the_working_address() {
     let (s, did, hosts) = run("202", old, false, to("web", "subdomain", true));
     assert!(kit::waits(&s.answer));
     assert_eq!((did, hosts), (vec!["drop web".to_string(), "asked web".to_string(), "back web".to_string()], vec!["web:path".to_string()]), "put back while the owner decides");
+    // …and the owner's line says that it stands, as the web's does.
+    assert_eq!(s.kept.as_deref(), Some("web"));
+    assert_eq!(reach::owner_asked(s.kept.as_deref()), "Sent to the owner to approve. web stays as it is; if this server then says the name is in use, ask again with another name.");
+    assert_eq!(reach::owner_asked(None), "Sent to the owner to approve: a public address needs their OK.");
     // There, a collaborator's public address for a new public one of its name: not taken down at all.
     let (s, did, hosts) = run("202", How { replace: false, guest: true }, true, to("web", "subdomain", true));
     assert_eq!((did, hosts, s.refused), (vec![], vec!["web:path".to_string()], Some(reach::would_drop("web"))));

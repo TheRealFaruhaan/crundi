@@ -27,7 +27,7 @@ impl Standing {
 /// A forward asked for: the server's answer, or why not; and what went wrong
 /// beside it, to be said too.
 #[derive(Debug, Default)]
-pub struct Sent { pub answer: Value, pub refused: Option<String>, pub said: Vec<String> }
+pub struct Sent { pub answer: Value, pub refused: Option<String>, pub said: Vec<String>, /** Waiting for the owner, the old address that was put back (an older server). */ pub kept: Option<String> }
 
 /// The ways that are, taken down (`clearRoutes`).
 fn clear(api: &Api, at: &Standing, fwd: Option<&Fwd>) -> ApiResult<()> {
@@ -84,7 +84,9 @@ pub fn send(api: &Api, at: Option<&Standing>, body: &Value, watch: bool, how: Ho
     }
     if kit::waits(&out.answer) {
         // Waiting for the owner: the old one stands meanwhile (put back on an older server).
-        if let Some(f) = first && let Err(e) = put_back(api, f) { out.said.push(format!("Could not put {} back: {}", f.host, ended(e)?)); }
+        if let Some(f) = first {
+            match put_back(api, f) { Ok(()) => out.kept = Some(f.host.clone()), Err(e) => out.said.push(format!("Could not put {} back: {}", f.host, ended(e)?)) }
+        }
         return Ok(out);
     }
     let host = out.answer.pointer("/forward/host").and_then(Value::as_str).unwrap_or(&name).to_string();
@@ -132,10 +134,19 @@ fn run(cx: &mut App, work: impl FnOnce(&Api) -> ApiResult + Send + 'static, done
     });
 }
 
+/// The line while the owner is asked for a public address; `kept`: the old
+/// one an older server had to take down and was given back.
+pub fn owner_asked(kept: Option<&str>) -> String {
+    match kept {
+        Some(old) => format!("Sent to the owner to approve. {old} stays as it is; if this server then says the name is in use, ask again with another name."),
+        None => "Sent to the owner to approve: a public address needs their OK.".into(),
+    }
+}
+
 /// A service's address was named: said, or a line until the owner answers.
 fn done(_key: &str) -> forward_form::Done {
     std::rc::Rc::new(move |d, cx| {
-        if d.pending { store::note("Sent to the owner to approve: a public address needs their OK.", Until::Public { host: d.host.clone(), mode: d.mode.clone(), port: d.port }, cx); }
+        if d.pending { store::note(owner_asked(d.kept.as_deref()), Until::Public { host: d.host.clone(), mode: d.mode.clone(), port: d.port }, cx); }
         else { kit::ok(cx, &format!("Reachable at {}", d.url)); }
         store::load(cx);
     })

@@ -88,16 +88,17 @@ pub fn status() -> Value {
 
 /// The status line's words (pcWorkerApply).
 pub fn words(s: &Value) -> String {
-    if !s["available"].as_bool().unwrap_or(false) { return "This build of the app has no worker program in it yet.".into(); }
+    // (The web's words, crundi-settings.js WORKER.)
+    if !s["available"].as_bool().unwrap_or(false) { return "This build of the app has no worker program in it yet".into(); }
     let st = s["state"].as_str().unwrap_or("");
     let w = match st {
         "off" => if s["enabled"].as_bool().unwrap_or(false) { "Starting" } else { "Off" },
-        "starting" => "Starting", "connecting" => "Connecting", "online" => "Online", "offline" => "Offline, retrying", "paused" => "Paused",
+        "starting" => "Starting", "connecting" => "Connecting", "online" => "Online", "offline" => "Offline, trying again", "paused" => "Paused",
         "restarting" => "Restarting", "refused" => "Removed by the server", "replaced" => "Replaced by another copy", "missing" => "Not in this build",
         "error" => "Could not start", "conflict" => "Another worker on this PC is connected", x => x,
     };
     let d = s["detail"].as_str().unwrap_or("");
-    let job = s["job"]["command"].as_str().map(|c| format!(" \u{b7} running: {c}")).unwrap_or_default();
+    let job = s["job"]["command"].as_str().map(|c| format!(", running {c}")).unwrap_or_default();
     format!("{w}{}{job}", if d.is_empty() { String::new() } else { format!(": {d}") })
 }
 
@@ -290,10 +291,11 @@ mod tests {
     use super::*;
     #[test]
     fn the_status_words() {
-        assert_eq!(words(&json!({ "available": false })), "This build of the app has no worker program in it yet.");
+        assert_eq!(words(&json!({ "available": false })), "This build of the app has no worker program in it yet");
         assert_eq!(words(&json!({ "available": true, "state": "online" })), "Online");
         assert_eq!(words(&json!({ "available": true, "state": "off", "enabled": true })), "Starting");
         assert_eq!(words(&json!({ "available": true, "state": "restarting", "detail": "stopped (exit 1); starting again" })), "Restarting: stopped (exit 1); starting again");
-        assert_eq!(words(&json!({ "available": true, "state": "online", "job": { "command": "make" } })), "Online \u{b7} running: make");
+        assert_eq!(words(&json!({ "available": true, "state": "online", "job": { "command": "make" } })), "Online, running make");
+        assert_eq!(words(&json!({ "available": true, "state": "offline" })), "Offline, trying again");
     }
 }

@@ -395,6 +395,8 @@ fn send_up(api: &crundi_core::api::Api, project: &str, dir: &str, name: &str, fi
     };
     drop(bytes);
     let body = serde_json::to_vec(&body).unwrap_or_default();
+    // Called off while it was read and made ready (a large file takes a while): nothing is sent.
+    if way.off.load(Relaxed) { std::panic::resume_unwind(Box::new(Off)); }
     let (way, from) = (way.clone(), std::time::Instant::now());
     let (status, text) = api.post_with_progress(path, &body, &move |done, of| {
         hold(from, done, &way.off);

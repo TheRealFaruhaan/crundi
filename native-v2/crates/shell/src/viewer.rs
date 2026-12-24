@@ -4,7 +4,9 @@
 //! thing is linked, Previous, "2 of 6", Next, Download and Close; under it
 //! the thing itself. A picture is a `w::ZoomView`; a PDF, a video and a
 //! sound are pages of the browser host (`set_page_host`), made when they are
-//! shown and let go when they are passed; anything else says that it cannot
+//! shown and let go when they are passed; a sound is first its card, when
+//! one is set (`set_sound_host`: Media's, the web's `soundCard`), and its
+//! page only when this PC cannot play it; anything else says that it cannot
 //! be shown here.
 //!
 //! Who opens it gives the list, and how each picture is read (`Item::load`):
@@ -126,6 +128,23 @@ impl Global for PagesLive {}
 /// shown here, with Open and Download, from the first one on. Not set: live.
 pub fn set_pages_live(cx: &mut App, f: fn(&App) -> bool) { cx.set_global(PagesLive(f)); }
 fn pages_live(cx: &App) -> bool { cx.try_global::<PagesLive>().is_none_or(|l| (l.0)(cx)) }
+
+// ─── The sounds' host ───
+
+/// What the sound host made of a sound: its card, its page (this PC cannot
+/// play it), or neither (no page either: it says so, with Download).
+pub enum Sounded { Card(AnyElement), Page, Cannot }
+
+type SoundHost = Rc<dyn Fn(&Item, &mut Window, &mut App) -> Sounded>;
+struct Sounds(SoundHost, Rc<dyn Fn(&mut App)>);
+impl Global for Sounds {}
+
+/// Who plays a sound: `draw(item)` gives its card (kept by the item's key
+/// while it is drawn), and `let_go` stops and drops it when the viewer passes
+/// it or closes.
+pub fn set_sound_host(cx: &mut App, draw: impl Fn(&Item, &mut Window, &mut App) -> Sounded + 'static, let_go: impl Fn(&mut App) + 'static) {
+    cx.set_global(Sounds(Rc::new(draw), Rc::new(let_go)));
+}
 
 // ─── The viewer ───
 
@@ -263,6 +282,7 @@ impl Viewer {
     /// The item at `at` on the stage: what was there goes (a page with its sound).
     fn show(&mut self, cx: &mut Context<Self>) {
         cx.notify();
+        if let Some(go) = cx.try_global::<Sounds>().map(|s| s.1.clone()) { go(cx); }
         self.turn += 1;
         self.slow = None;
         self.url.clear();
@@ -342,7 +362,13 @@ impl Viewer {
             return div().size_full().flex().child(self.zoom.clone())
                 .when(self.stage == Stage::Slow, |d| d.child(div().absolute().inset_0().flex().items_center().justify_center().child(w::spinner(T::SPINNER)))).into_any_element();
         }
-        if let Some(host) = cx.try_global::<Pages>().map(|p| p.0.clone()).filter(|_| it.shows() && it.kind.page() && pages_live(cx)) {
+        // A sound's card (`.md-v__aud`), when this PC plays it.
+        let sounded = cx.try_global::<Sounds>().map(|s| s.0.clone()).filter(|_| it.kind == Kind::Sound && it.shows()).map(|f| f(it, window, cx));
+        if let Some(Sounded::Card(card)) = sounded {
+            return div().w(SOUND_W).max_w_full().mx(T::S_4).flex().flex_col().items_center().child(card).into_any_element();
+        }
+        let no_page = matches!(sounded, Some(Sounded::Cannot));
+        if let Some(host) = cx.try_global::<Pages>().map(|p| p.0.clone()).filter(|_| it.shows() && it.kind.page() && !no_page && pages_live(cx)) {
             let page = host(&format!("viewer-{}", it.key), &self.url, window, cx);
             let area = div().relative().overflow_hidden();
             return match it.kind {

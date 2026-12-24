@@ -140,8 +140,14 @@ export async function run(T, t) {
   const cells = await T.act('panels-cells');
   t.check('panels: cell_ids() lists it for the workbench', cells.cells?.includes(ID), cells);
   t.check('panels: "…" of its pane: the frame\'s rows', await rowsAt('cell') === 'move,tab,keep', await rowsAt('cell'));
-  // Still: nothing drawn in 3 s.
-  if (await T.settle()) {
+  // Still: nothing drawn in 3 s. The pane's own copy of the page says "status: …"
+  // in a toast when it is ready (its script above), sometimes after the picture
+  // cleared the toasts: a toast still up leaves within the 3 s (4 frames of the
+  // toast layer), so the screen is still once it is gone.
+  const toastUp = async () => { const p = await T.state(); return !!String(p.toast?.text || p.toast || ''); };
+  let still = false;
+  for (let i = 0; i < 3 && !still; i++) { await T.until('panels: the pane\'s toast is gone', (p) => !String(p.toast?.text || p.toast || ''), 8000); still = (await T.settle()) && !(await toastUp()); }
+  if (still) {
     const m = T.frames.mark(), s0 = await T.state(), r0 = s0.renders || {}, b0 = s0.areas?.desktop || {};
     await t.sleep(3000);
     // What drew, by its name, when anything did; and the page frames the app took meanwhile.
@@ -150,7 +156,7 @@ export async function run(T, t) {
     // And the copies whose page said or drew anything meanwhile.
     const said = Object.entries(mine(s1).views || {}).map(([k, v]) => [k, v, mine(s0).views?.[k] || {}]).filter(([, v, u]) => ['msgs', 'height', 'chipW', 'painted', 'posts', 'w', 'h', 'state'].some((f) => v[f] !== u[f])).map(([k, v, u]) => ({ k, msgs: [u.msgs, v.msgs], height: [u.height, v.height], size: [u.w, u.h, v.w, v.h] }));
     t.check('panels: a widget pane on a still screen draws nothing in 3 s', T.frames.since(m).frames === 0, { ...T.frames.since(m), drew, said, pageFrames: (b1.browserHost?.frames ?? 0) - (b0.browserHost?.frames ?? 0), pumps, why: (b1.pumpWhy || []).slice(-Math.max(1, pumps)) });
-  }
+  } else t.check('panels: a widget pane on a still screen draws nothing in 3 s', false, { why: 'it never came to rest (a toast, or frames, all along)' });
 
   // ── Approval: a command source asks first ──
   const GID = 'disk-gauge';

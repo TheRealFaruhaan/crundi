@@ -2027,7 +2027,6 @@ dependencies = [
  "rfd",
  "serde",
  "serde_json",
- "symphonia",
  "ureq 3.5.2",
 ]
 
@@ -2161,6 +2160,7 @@ dependencies = [
  "log",
  "rfd",
  "serde_json",
+ "symphonia",
  "unicode-width",
 ]
 

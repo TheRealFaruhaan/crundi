@@ -169,7 +169,7 @@ pub fn facts(p: Option<&Project>, tunnel: Option<&Value>, sys: Option<&Value>) -
     let Some(sys) = sys else { return out };
     for i in arr(sys, "interfaces") {
         let a: Vec<String> = arr(i, "addresses").into_iter().map(|x| s(x, "address")).collect();
-        out.push(Fact { copy: a.first().cloned(), ..mono(&format!("Network {}", s(i, "name")), a.join("  ")) });
+        out.push(Fact { copy: a.first().cloned(), ..mono(&format!("Network {}", s(i, "name")), a.join(" ")) });  // one space: the web's two collapse to one on its page
     }
     let h = &sys["host"];
     if !s(h, "hostname").is_empty() {
@@ -404,7 +404,7 @@ mod tests {
         let of = |k: &str| all.iter().find(|f| f.k == k).map(|f| (f.v.as_str(), f.copy.as_deref())).unwrap_or_default();
         assert_eq!((of("Claude"), of("Services"), of("Path")), (("1 chat", None), ("2 of 4 running", None), ("/srv/demo", Some("/srv/demo"))));
         assert_eq!((of("Tunnel").0, of("Address").1, of("Cloudflare service")), ("Connected", Some("https://box.example.com"), ("HTTP \u{2192} 127.0.0.1:8080", Some("127.0.0.1:8080"))));
-        assert_eq!((of("Network eth0"), of("System").0, of("Processor").0, of("Crundi").0), (("192.0.2.4  2001:db8::4", Some("192.0.2.4")), "Linux 6.8 x64", "4 cores, X", "Up 1 h 1 min, 1.0 MB"));
+        assert_eq!((of("Network eth0"), of("System").0, of("Processor").0, of("Crundi").0), (("192.0.2.4 2001:db8::4", Some("192.0.2.4")), "Linux 6.8 x64", "4 cores, X", "Up 1 h 1 min, 1.0 MB"));
         let none = facts(None, Some(&json!({})), None);
         assert_eq!((none.len(), none[0].v.as_str()), (1, "Not set up"));
     }
