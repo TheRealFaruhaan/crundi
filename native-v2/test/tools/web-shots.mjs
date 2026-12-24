@@ -73,7 +73,9 @@ async function browser() {
   writeFileSync(join(dir, '.env'), '');
   const bin = (await import('../../../src/browser-headless.js')).findChrome();
   if (!bin) { rmSync(dir, { recursive: true, force: true }); throw new Error('No Chrome on this machine: set CRUNDI_CHROME'); }
-  const start = (more) => spawn(bin, [...more, '--headless=new', '--disable-gpu', '--remote-debugging-pipe', '--user-data-dir=' + join(dir, 'profile'), '--no-first-run', '--no-default-browser-check', '--disable-dev-shm-usage', '--disable-background-networking', '--disable-extensions', '--mute-audio', '--force-color-profile=srgb', 'about:blank'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
+  // (A desktop's mouse: without it headless Chrome answers (hover: none), and the pages show their
+  // touch layout, every row's "…" at once: not the picture of a desktop.)
+  const start = (more) => spawn(bin, [...more, '--headless=new', '--disable-gpu', '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4', '--remote-debugging-pipe', '--user-data-dir=' + join(dir, 'profile'), '--no-first-run', '--no-default-browser-check', '--disable-dev-shm-usage', '--disable-background-networking', '--disable-extensions', '--mute-audio', '--force-color-profile=srgb', 'about:blank'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
   let proc = null, id = 0, waiting = new Map(), hear = () => {};
   const send = (method, params = {}, sessionId) => new Promise((ok, no) => {
     const n = ++id, t = setTimeout(() => { waiting.delete(n); no(new Error(method + ' timed out')); }, 30000);

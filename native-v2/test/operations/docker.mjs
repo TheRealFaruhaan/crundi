@@ -334,6 +334,9 @@ export async function run(T, t) {
     await T.until('docker: Project asks', (p) => form(p)?.title === `Which project does dk${tag} serve?`);
     await T.key('Escape');
     await T.until('docker: and is left', (p) => !form(p) && dk(p).view === 'forwards');
+    // Copy the address (after Open, as Android's and the web's menu): on this display's own clipboard.
+    await T.act('docker-fwd-act', `dk${tag}`, 'copy');
+    await T.until('docker: Copy the address says Copied', (p) => p.toast === 'Copied', 6000);
     await T.act('docker-fwd-add', '0');
     await T.until('docker: the form for any port', (p) => form(p)?.title === 'Add a forward' && form(p).port === '');
     await T.act('services-edit-port', '1');

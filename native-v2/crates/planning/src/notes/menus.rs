@@ -83,7 +83,8 @@ pub(super) fn choose_slash(t: &str, cx: &mut App) {
 /// The icon of a kind of block in a menu (the kit's set has none for a
 /// heading, a numbered list, a quote or a table: the nearest it has).
 fn kind_icon(t: &str) -> I {
-    match t { "todo" => I::SquareCheck, "bullet" | "number" => I::List, "quote" => I::ChevronRight, "code" => I::CodeXml, "table" => I::Rows2, "divider" => I::Minus, _ => I::Type }
+    // (The web's TYPES icons: the headings have none, so "type".)
+    match t { "todo" => I::SquareCheck, "bullet" => I::List, "number" => I::ListOrdered, "quote" => I::Quote, "code" => I::CodeXml, "table" => I::Table, "divider" => I::Minus, _ => I::Type }
 }
 
 /// The project's chats, for "Send to a chat": each one's id and name.
@@ -109,7 +110,7 @@ pub(super) fn block_rows(key: &str, id: &str, cx: &mut App) -> Vec<w::MenuRow> {
     if doc::nesty(&b.kind) {
         // (Tried on a copy: a greyed one says why.)
         let can_in = with(cx, |s| ed_mut(s, key, |e| { let mut bs = e.blocks.clone(); bs.iter().position(|x| x.id == id).is_some_and(|i| doc::nest_at(&mut bs, i, false)) }).unwrap_or(false));
-        let (inn, out) = (M::item("in", "Indent").icon(I::ChevronRight).key("Tab"), M::item("out", "Outdent").icon(I::ChevronLeft).key("Shift+Tab"));
+        let (inn, out) = (M::item("in", "Indent").icon(I::ListIndentIncrease).key("Tab"), M::item("out", "Outdent").icon(I::ListIndentDecrease).key("Shift+Tab"));
         rows.push(if can_in { inn } else { w::cannot(inn, "Nothing above it to go under") });
         rows.push(if b.level > 0 { out } else { w::cannot(out, "It is not nested") });
     }

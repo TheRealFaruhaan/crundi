@@ -64,7 +64,10 @@ fn one(host: &str, cx: &mut App) -> Option<Value> { store::from(V::Forwards, cx,
 fn menu_rows(f: &Value, cx: &mut App) -> Vec<w::MenuRow> {
     let (host, url, ctr, project) = (ss(f, "host"), ss(f, "url"), ss(&f["container"], "name"), ss(f, "project"));
     let project = if project.is_empty() { "None".into() } else { store::read(cx, |s| store::name_of(&s.projects, &project)) };
-    let mut out = vec![w::MenuRow::item(format!("url:{url}"), format!("Open {host}")).icon(IconName::ExternalLink).desc(url)];
+    let mut out = vec![w::MenuRow::item(format!("url:{url}"), format!("Open {host}")).icon(IconName::ExternalLink).desc(url.clone())];
+    // (Android's Forwards.kt and the web's: the address to paste elsewhere.)
+    let copy = w::MenuRow::item("copy", "Copy the address").icon(IconName::Copy);
+    out.push(if url.is_empty() { copy.unavailable("It has no address yet") } else { copy });
     if !ctr.is_empty() { out.push(w::MenuRow::item(format!("open:{ctr}"), format!("Open {ctr}")).icon(IconName::Container)); }
     out.push(w::MenuRow::item("watch", "Warn me when it goes down").icon(IconName::Bell).on(t(f, "watch")).desc("Its container stops or fails its health check, or nothing answers on the port").sep());
     out.push(w::MenuRow::item("project", "Project…").icon(IconName::Folder).value(project));
@@ -77,6 +80,7 @@ pub fn do_it(host: &str, what: &str, window: &mut Window, cx: &mut App) {
     if rows::opened(what, window, cx) { return; }
     let Some(f) = one(host, cx) else { return };
     match what {
+        "copy" => { let u = ss(&f, "url"); if !u.is_empty() { cx.write_to_clipboard(ClipboardItem::new_string(u)); kit::ok(cx, "Copied"); } }
         "watch" => set_watch(host, !t(&f, "watch"), cx),
         "project" => ask_project(&f, window, cx),
         "remove" => ask_remove(&f, window, cx),

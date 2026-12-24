@@ -1666,6 +1666,8 @@ pub fn code_look() -> std::sync::Arc<gpui_component::highlighter::HighlightTheme
     if !syn.is_object() { *syn = serde_json::json!({}); }
     for (k, c) in look { syn[k] = serde_json::json!({ "color": c }); }
     syn["link_text"] = serde_json::json!({ "color": s(0) });
+    // (The web's `{ tag: t.heading, fontWeight: '500' }`: a Markdown heading is medium too.)
+    syn["title"]["font_weight"] = serde_json::json!(T::W_500.0 as u16);
     let _ = bad;
     serde_json::from_value::<HighlightTheme>(v).map(std::sync::Arc::new).unwrap_or(base)
 }

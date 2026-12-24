@@ -37,84 +37,11 @@ export async function run(T_, t) {
   await sleep(1500);
   t.check('the idle library draws no frames', T.frames.since(still).frames === 0, T.frames.since(still));
 
-  // Use a template: it is copied and opens in the editor.
+  // A factory to run, from its template (the editor itself is checked in factory-editor.mjs).
   await fx('use-template', 'tpl_pair');
-  const ed = await T.until('the template opens in the editor', (p) => F(p)?.sub === 'editor' && E(p)?.state === 'ok' && E(p).nodes.length >= 5 && E(p).pane?.mode === 'settings', 30000);
-  const mgr = E(ed).nodes.find((n) => n.kind === 'manager');
-  t.check('the Manager step has Finish among its outputs', mgr && mgr.outs.some((o) => o.label === 'Finish'), mgr);
-  await sleep(300); await T.snap('planning', 'factories-editor');
-
-  // Select a step and rename it: Unsaved, then Saved; undo.
-  const emp = E(ed).nodes.find((n) => n.kind === 'employee');
-  await T.act('factories-node-click', 'e', emp.id);
-  await T.until('the step inspector', (p) => E(p).pane?.mode === 'node' && E(p).pane.kindLabel === 'Employee' && E(p).sel === 'node:' + emp.id);
-  await fe('ed', 'label', 'Build it');
-  await T.until('the label shows and it is unsaved', (p) => E(p).nodes.find((n) => n.id === emp.id)?.title === 'Build it' && E(p).saveLabel === 'Unsaved' && E(p).canUndo);
-  await T.until('saved after a moment', (p) => E(p).saveLabel === 'Saved', 8000);
-  await fx('e-undo');
-  await T.until('undo puts the name back', (p) => E(p).nodes.find((n) => n.id === emp.id)?.title !== 'Build it' && E(p).canRedo);
-  await fx('e-redo');
-  await T.until('redo again', (p) => E(p).nodes.find((n) => n.id === emp.id)?.title === 'Build it');
-  // Move it on the canvas (snapped to the grid).
-  const before = E(await T.props()).nodes.find((n) => n.id === emp.id);
-  await T.act('factories-node-move', emp.id, '37', '0');
-  await T.until('the step moved by the grid', (p) => { const n = E(p).nodes.find((x) => x.id === emp.id); return n && n.x !== before.x && n.x % 16 === 0; });
-  // The Team pane, a person, the Issues pane.
-  await fx('e-tab', 'team');
-  await T.until('the Team lists the Manager and the people', (p) => E(p).pane?.mode === 'team' && E(p).pane.people.length >= 2);
-  await fx('e-person', 'manager');
-  await T.until('the Manager\'s persona', (p) => E(p).pane?.mode === 'person' && E(p).pane.persona.length > 20);
-  await sleep(300); await T.snap('planning', 'factories-editor-team');
-  await fx('e-tab', 'issues');
-  await T.until('the Issues pane says it can run', (p) => E(p).pane?.mode === 'issues' && E(p).pane.issuesTitle === 'Ready to run');
+  await T.until('the template is copied and opens', (p) => F(p)?.sub === 'editor' && E(p)?.state === 'ok' && E(p).nodes.length >= 5, 30000);
   await fx('e-back');
-  await T.until('Back saves and shows the library', (p) => F(p).sub === '' && F(p).library.factories.length === 1);
-
-  // New factory: a name, the skeleton (Task, Manager, Result); add a person and wire them.
-  await fx('new');
-  await T.until('New factory asks for a name', (p) => DLG(p)?.fields?.[0]?.value === 'New factory');
-  await sleep(300); await T.snap('planning', 'factories-new-prompt');
-  await answer(true, 'Two step');
-  const sk = await T.until('the skeleton opens', (p) => E(p)?.state === 'ok' && E(p).name === 'Two step' && E(p).nodes.length === 3);
-  const skm = E(sk).nodes.find((n) => n.kind === 'manager');
-  await fx('e-add', 'employee:');
-  await T.until('adding someone new opens the Team', (p) => E(p).nodes.length === 4 && E(p).tab === 'team');
-  await fx('e-add-person', 'fullstack');
-  const withDev = await T.until('the new person is on the step', (p) => E(p).people.includes('Developer') && E(p).nodes.some((n) => n.kind === 'employee' && n.title === 'Developer'));
-  const dev = E(withDev).nodes.find((n) => n.kind === 'employee');
-  const c1 = await T.act('factories-connect', skm.id, 'out', dev.id);
-  t.check('the Manager hands work to the developer', c1?.ok, c1);
-  await T.act('factories-connect', dev.id, 'out', skm.id);
-  await T.until('back to the Manager closes a loop: a round limit, said once', (p) => E(p).edges.some((e) => e.label === 'max 3') && /closes a loop/.test(E(p).toast));
-  const bad = await T.act('factories-connect', skm.id, 'out', skm.id);
-  t.check('a step cannot connect to itself', bad?.ok === false, bad);
-  const loop = E(await T.props()).edges.find((e) => e.label === 'max 3');
-  await T.act('factories-edge-click', loop.id);
-  await T.until('the connection inspector', (p) => E(p).pane?.mode === 'edge' && E(p).pane.rounds === '3');
-  await fe('ed', 'rounds', '5');
-  await T.until('the round limit changes', (p) => E(p).edges.some((e) => e.label === 'max 5'));
-  await T.until('it saves and checks out', (p) => E(p).saveLabel === 'Saved' && !E(p).draft, 10000);
-  // The Dry run walks the flow without Claude (the engine, here): the Manager has the work, hands it on.
-  await fx('e-tab', 'dry');
-  await fx('e-dry-start');
-  const dr = await T.until('the dry run starts with someone at work', (p) => E(p).dry?.on && E(p).dry.tokens.length >= 1);
-  await fx('e-dry-handoff', E(dr).dry.tokens[0].id, '');
-  await T.until('a handoff moves it on and is logged', (p) => E(p).dry.log.some((l) => /handed off/.test(l)) && E(p).dry.handoffs >= 1);
-  await fx('e-dry-end');
-  await T.until('End leaves the dry run', (p) => E(p).dry && !E(p).dry.on);
-  // The '/' skills menu in the description (when this machine has skills).
-  await fx('e-settings');
-  await T.until('the factory settings', (p) => E(p).pane?.mode === 'settings');
-  await T.act('factories-slash', 'description', 'Use /');
-  const sl = await T.props();
-  if (E(sl).slash?.items?.length) {
-    const sk = E(sl).slash.items[0];
-    await T.act('factories-slash-pick', sk);
-    await T.until('picking a skill writes its name', (p) => !E(p).slash && E(p).pane?.mode === 'settings');
-  }
-  await sleep(300); await T.snap('planning', 'factories-editor-new');
-  await fx('e-back');
-  const two = await T.until('two factories in the library', (p) => F(p).sub === '' && F(p).library.factories.length === 2);
+  const two = await T.until('…and it is in the library', (p) => F(p).sub === '' && F(p).library.factories.length === 1);
   await sleep(300); await T.snap('planning', 'factories-library');
 
   // Runs: none yet.
@@ -124,7 +51,7 @@ export async function run(T_, t) {
   // ── Start a factory: the change request ──
   writeFileSync(`${projDir}/not-committed.txt`, 'x');
   try { execSync('git init -q -b main && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init', { cwd: projDir }); } catch { /* already a repo */ }
-  const pair = F(two).library.factories.find((f) => f.name !== 'Two step');
+  const pair = F(two).library.factories[0];
   await fx('view', 'library');
   await fx('start-one', pair.id);
   const st = await T.until('the start form: project, factory, the change request, the precheck', (p) => D(p)?.start?.open && !D(p).start.loading && D(p).start.sections.length >= 3

@@ -112,7 +112,7 @@ export async function run(T_, t) {
   await T.act('kanban-todo-menu', c1.id, c1.todos[1].id, '700', '300');
   await T.until('the menu again', (p) => !!menu(p));
   await pick('media');
-  await T.until('Subtask media opens: attached here, nothing yet', (p) => MM(p)?.title === 'Subtask media' && MM(p).attachedHere && MM(p).loaded && MM(p).cards.length === 0 && /No media here yet/.test(MM(p).empty));
+  await T.until('Subtask media opens: attached here, nothing yet', (p) => MM(p)?.title === 'Subtask media' && MM(p).attachedHere && MM(p).loaded && MM(p).cards.length === 0 && MM(p).empty === 'Nothing attached here yet');
   await T.ui('workspace:pick-next', png);
   await T.act('media-modal-upload');
   await T.until('Upload links it to the subtask', (p) => MM(p)?.cards.length === 1 && MM(p).cards[0].link?.type === 'todo' && MM(p).cards[0].link.todoId === c1.todos[1].id && p.toast === 'Uploaded 1 file');
