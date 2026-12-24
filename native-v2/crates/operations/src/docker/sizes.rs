@@ -42,5 +42,3 @@ pub const LEG_H: Pixels = px(1.5);
 pub const OVERDRAW: Pixels = px(200.);
 /// A ring round a control with a fill: 2 out (ds.css `:focus-visible`).
 pub const RING: Pixels = px(2.);
-/// Between a check and its words (`.ds-check`: 10).
-pub const CHECK_GAP: Pixels = px(10.);

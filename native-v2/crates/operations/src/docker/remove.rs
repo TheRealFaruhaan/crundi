@@ -35,10 +35,10 @@ pub fn ask(c: &Value, window: &mut Window, cx: &mut App) {
 /// On the shared layer. Nothing closes one that works: a press outside puts it back.
 fn lay(sheet: Entity<Sheet>, back: Option<FocusHandle>, window: &mut Window, cx: &mut App) {
     let (me, seen) = (sheet.downgrade(), sheet.downgrade());
-    w::modal_pinned(window, cx, T::ASK_W, sheet.into(), move |window, cx| {
+    w::modal_pinned(window, cx, T::FORM_W, sheet.into(), move |window, cx| {
         if let Some(s) = me.upgrade().filter(|s| s.read(cx).busy && crundi_shell::api(cx).is_some()) { return lay(s, back.clone(), window, cx); }
         let _ = me.update(cx, |s, _| s.gone = true);
-        if let Some(b) = &back { window.focus(b, cx); }
+        if let Some(b) = &back { detail::home(b, window, cx); }
     });
     w::modal_asks(cx, move |cx| seen.upgrade().map(|s| { let s = s.read(cx); w::Dirty { changed: s.volumes as usize + (s.live && !s.force) as usize, of: 2 } }).unwrap_or_default());
 }
@@ -68,9 +68,9 @@ impl Sheet {
         div().id(label).relative().flex().flex_col().rounded(T::R_CTL).cursor_pointer().role(Role::CheckBox).aria_label(label).aria_toggled(if on { Toggled::True } else { Toggled::False }).track_focus(at)
             .on_click(cx.listener(move |s, _, _, cx| s.flip(i, cx)))
             .when(w::looks::key_focused(at, window), |d| d.child(div().absolute().top(-sizes::RING).left(-sizes::RING).right(-sizes::RING).bottom(-sizes::RING).rounded(T::R_CTL).border_2().border_color(T::accent())))
-            .child(div().flex().items_center().gap(sizes::CHECK_GAP).child(w::check((label, 1usize), "", on, |_, _, _| {})).child(w::find::mark(label))
+            .child(div().flex().items_center().gap(T::S_2).child(w::check((label, 1usize), "", on, |_, _, _| {})).child(w::find::mark(label))
                 .child(div().min_w_0().text_size(T::TX_DESC).line_height(relative(1.5)).text_color(T::t2()).child(label)))
-            .when(!desc.is_empty(), |d| d.child(div().mt(T::S_2).pl(T::CHECKBOX + sizes::CHECK_GAP).text_size(T::TX_META).line_height(relative(1.45)).text_color(T::t3()).child(desc)))
+            .when(!desc.is_empty(), |d| d.child(div().mt(T::S_2).pl(T::CHECKBOX + T::S_2).text_size(T::TX_META).line_height(relative(1.45)).text_color(T::t3()).child(desc)))
     }
 }
 

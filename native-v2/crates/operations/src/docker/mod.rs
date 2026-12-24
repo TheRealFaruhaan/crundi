@@ -78,12 +78,14 @@ impl Render for Screen {
         crundi_core::driver::rendered("docker");
         let s = self.hub.read(cx);
         let full = || StyleRefinement::default().size_full();
+        // (The web's stands at the tab's top.)
+        let gate = |e: AnyElement| div().flex().flex_col().flex_1().min_w_0().min_h_0().pt(T::S_4).child(e);
         let place = |e: AnyElement| div().flex().flex_col().flex_1().min_w_0().min_h_0().justify_center().child(e);
         let root = div().relative().flex().flex_col().size_full().bg(T::bg0())
             // How wide it stands, told once it is laid out.
             .child(canvas(|b, _, cx| { let px = b.size.width; cx.defer(move |cx| store::set_width(px, cx)); }, |_, _, _, _| {}).absolute().size_full());
         let root = if let Some(e) = Self::gate(s.gate()) {
-            root.child(place(e))
+            root.child(gate(e))
         } else if let Some(p) = &s.page {
             root.child(place(p.clone().cached(full()).into_any_element()))
         } else {

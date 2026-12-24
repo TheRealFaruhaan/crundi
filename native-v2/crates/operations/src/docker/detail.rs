@@ -229,6 +229,17 @@ pub fn hold(window: &mut Window, cx: &mut App) {
     });
 }
 
+/// A sheet over the page is gone: `back` has the keys again, or the page where
+/// that is not drawn any more (a shell that opened just before the sheet did).
+pub fn home(back: &FocusHandle, window: &mut Window, cx: &mut App) {
+    back.focus(window, cx);
+    let Some(p) = store::read(cx, |s| s.page.clone()).and_then(|p| p.downcast::<Page>().ok()) else { return };
+    window.on_next_frame(move |window, cx| {
+        let to = p.read(cx).focus.clone();
+        if !w::modal_open(cx) && !to.contains_focused(window, cx) { to.focus(window, cx); }
+    });
+}
+
 /// The verbs that stand in the bar; the others are behind its "…".
 fn shown(c: &Value, wide: bool) -> &'static [&'static str] {
     match (ss(c, "state").as_str(), wide) { ("running", true) => &["stop", "restart", "pause"], ("running", _) => &["stop"], ("paused", true) => &["unpause", "stop"], ("paused", _) => &["unpause"], _ => &["start"] }

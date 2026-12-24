@@ -48,14 +48,14 @@ pub fn runs(o: &Value) -> Vec<Fact> {
 pub fn networks(o: &Value) -> Vec<Fact> {
     arr(o, "networks").into_iter().map(|n| {
         let (ip, gw) = (ss(n, "ip"), ss(n, "gateway"));
-        mono(&ss(n, "name"), format!("{}{}", if ip.is_empty() { "no address".into() } else { ip }, if gw.is_empty() { String::new() } else { format!("  via {gw}") }))
+        mono(&ss(n, "name"), format!("{}{}", if ip.is_empty() { "no address".into() } else { ip }, if gw.is_empty() { String::new() } else { format!(" via {gw}") }))
     }).collect()
 }
 pub fn mounts(o: &Value) -> Vec<Fact> {
     arr(o, "mounts").into_iter().map(|m| {
         let name = ss(m, "name");
         let what = match ss(m, "type").as_str() { "volume" if name.chars().count() > 40 => format!("volume {}…", name.chars().take(12).collect::<String>()), "volume" => format!("volume {name}"), _ => ss(m, "source") };
-        mono(&ss(m, "destination"), format!("{what}{}", if t(m, "rw") { "" } else { "  (read-only)" }))
+        mono(&ss(m, "destination"), format!("{what}{}", if t(m, "rw") { "" } else { " (read-only)" }))
     }).collect()
 }
 /// What looks like a secret is "hidden", in words.

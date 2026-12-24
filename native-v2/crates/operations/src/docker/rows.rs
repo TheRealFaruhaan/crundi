@@ -97,7 +97,7 @@ pub fn opened(id: &str, window: &mut Window, cx: &mut App) -> bool {
 /// The shared form; what had the keys has them again after it.
 pub fn form(window: &mut Window, cx: &mut App, f: w::form::Form, submit: impl Fn(Vec<(String, String)>, w::form::FormReply, &mut Window, &mut App) + 'static) {
     let back = window.focused(cx);
-    w::form(window, cx, f, submit, move |_, window, cx| if let Some(b) = &back { b.focus(window, cx); super::detail::hold(window, cx); });
+    w::form(window, cx, f, submit, move |_, window, cx| if let Some(b) = &back { super::detail::home(b, window, cx); });
 }
 
 /// Asked first, with what it means. Refused, the question says why and stays.

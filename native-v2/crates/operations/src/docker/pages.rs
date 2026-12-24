@@ -103,7 +103,8 @@ fn sum_line(h: &Held) -> Option<Div> {
 fn group(g: &'static Group, n: usize, first: bool) -> Div {
     let s = w::sect(g.state, g.title).n(n);
     let s = if g.state == "orphaned" { s.right(w::small_button("docker-orphans", "Remove all", Some(IconName::Trash), w::Kind::Ghost).text_color(T::bad()).on_click(|_, window, cx| forwards::ask_remove_orphans(window, cx))) } else { s };
-    div().when(!first, |d| d.pt(T::S_4)).pb(T::S_1).child(s)
+    // (`.dk-group`: 4 under the head, whose own margin is 8.)
+    div().when(!first, |d| d.pt(T::S_4)).child(div().mb(-T::S_1).child(s))
         .when(!g.help.is_empty(), |d| d.child(div().mb(T::S_1).text_size(T::TX_DESC).line_height(relative(1.5)).text_color(T::t2()).child(g.help)))
 }
 
