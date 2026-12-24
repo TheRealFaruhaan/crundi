@@ -178,6 +178,8 @@ pub fn init(cx: &mut App) {
         // The project bar's Browser button: the drawer's own open (page and host).
         .action("browser", |_, _, _| { if ctx::project().is_empty() { ctx::toast_error("Select a project first") } else { drawer::open() } })
         .action("cru", |_, _, _| cru::click())
+        // Settings, Kid mode started it: its screen opens on this PC.
+        .action("kid-here", |_, _, _| { cru_kid::test_mark(true); cru_kid::load(); })
         // The window's × (crundi_shell::close_window, F113): kept while the kid
         // screen is locked; hidden to the tray while it is up; else quit.
         .action("window-close", |_, window, cx| {

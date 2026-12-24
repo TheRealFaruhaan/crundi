@@ -3,7 +3,7 @@
 //! there once the server has given a good answer; the server says in its own
 //! words when each one is due (`summary`).
 
-use crate::skills::kit::{self, arr, n, s, Held, Hold};
+use crate::skills::kit::{self, arr, n, s, t, Held, Hold};
 use crundi_theme::Ico;
 use crundi_widgets::{self as w, IconName};
 use gpui::*;
@@ -41,7 +41,7 @@ pub fn load(me: &Entity<Wakes>, cx: &mut App) {
 
 /// "Every weekday at 07:30 · A morning briefing · Last woke Cru 14:02, 3 in all. Made by you."
 fn line(x: &Value) -> String {
-    let last = kit::at(&x["lastFiredAt"]);
+    let last = if t(x, "lastFiredAt") { kit::at(&x["lastFiredAt"]) } else { String::new() };
     let fires = n(x, "fires");
     let woke = format!("Last woke Cru {}{}. Made by {}", if last.is_empty() { "never" } else { &last }, if fires > 0. { format!(", {} in all", kit::num(fires)) } else { String::new() }, if x["createdBy"] == "owner" { "you." } else { "Cru." });
     [s(x, "summary"), s(x, "purpose"), woke].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" \u{b7} ")
@@ -100,7 +100,7 @@ mod tests {
 
     fn some() -> Value {
         json!({ "ok": true, "limits": { "perHour": 12, "firedLastHour": 2 },
-            "tickers": [{ "id": "heartbeat", "name": "Heartbeat", "builtin": true, "enabled": true, "summary": "every 30 minutes", "purpose": "", "fires": 0 },
+            "tickers": [{ "id": "heartbeat", "name": "Heartbeat", "builtin": true, "enabled": true, "summary": "every 30 minutes", "purpose": "", "fires": 0, "lastFiredAt": 0 },
                 { "id": "tk1", "name": "Morning", "enabled": true, "summary": "at 07:30 on weekdays", "purpose": "A briefing", "createdBy": "owner", "fires": 3 }],
             "triggers": [{ "id": "tr1", "name": "Tides down", "enabled": false, "summary": "when tides stops", "purpose": "Tell me", "createdBy": "cru", "fires": 1 }] })
     }

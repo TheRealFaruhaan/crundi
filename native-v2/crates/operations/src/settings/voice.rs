@@ -304,7 +304,7 @@ impl Voice {
 
     fn keys(&self, cx: &Context<Self>) -> kit::Part {
         let mut card = w::list_card();
-        for (i, k) in KEYS.iter().enumerate() { card = card.row(w::set_row(("key", i), k.2).desc(k.3).stack().control(w::secret_field(&self.keys[i]).font_family(T::MONO_DS))); }
+        for (i, k) in KEYS.iter().enumerate() { card = card.row(w::set_row(("key", i), k.2).desc(k.3).stack().field(w::secret_field(&self.keys[i]).font_family(T::MONO_DS))); }
         kit::part("st-keys", "Keys").child(card).some(said(self.hold.wrong("save-keys"))).child(kit::acts().justify_end().child(kit::button(self, cx, "save-keys", "Save keys", w::Kind::Default, false, None, false)))
     }
 

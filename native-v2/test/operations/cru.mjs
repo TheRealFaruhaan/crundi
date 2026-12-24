@@ -138,4 +138,104 @@ export async function run(T, t) {
   await set('ptt-usual');
   await T.until('cru: and the usual ones again', (p) => V(p).ptt === 'Ctrl+Space');
   await still('Cru\'s page once used');
+
+  await kid(T, t, still);
+}
+
+/** Kid mode's page. Its own screen over the window is desktop/kid.mjs's. */
+async function kid(T, t, still) {
+  const api = T.api.http;
+  const K = (p) => (p.areas.ops.settings.pages || {}).kid || {};
+  const set = (n, ...a) => T.act('settings-do', n, ...a);
+  const saved = async () => (await api('GET', '/api/voice/settings')).body;
+  const tells = async () => (await api('GET', '/api/voice/kid')).body;
+  const idle = (p) => K(p).hold?.busy.length === 0;
+
+  // ─── No PIN: it cannot start, and its page opens the PIN's ───
+  await api('POST', '/api/voice/kid/pin', { remove: true });
+  await T.act('settings-open', 'kid');
+  let p = await T.until('kid: the page opens alone and is read', (p) => K(p).hold?.read === 'ready' && K(p).progress.hold.read === 'ready' && K(p).games.shown);
+  if (!p) return;
+  t.check('kid: no PIN yet', K(p).pinSet === false && K(p).on === false, K(p));
+  await set('start');
+  await t.sleep(400);
+  t.check('kid: without a PIN it does not start', (await tells()).on === false);
+  await T.snap('settings-kid-no-pin');
+  await set('pin');
+  await T.until('kid: "Uses your PIN" opens the PIN\'s page', (p) => p.areas.ops.settings.page === 'pin');
+  await set('pin');
+  await set('form', 'pin', '2468');
+  await set('form', 'ok');
+  await T.until('kid: a PIN is set there', (p) => (p.areas.ops.settings.pages.pin || {}).set === true && !p.dialog);
+  await T.act('settings-open', 'kid');
+  await T.until('kid: and known here', (p) => K(p).pinSet === true);
+
+  // ─── Its rows save at once ───
+  await set('kidChattiness', 'chatty');
+  await set('kidVoice', 'flux-cole-en');
+  await set('kidPauseMs', '4000');
+  await set('kidReflex', 'false');
+  await set('from', '02:30');
+  await set('to', '06:00');
+  await set('improve', 'false');
+  p = await T.until('kid: seven choices at once, all kept', (p) => idle(p) && K(p).chattiness === 'chatty' && K(p).voice === 'flux-cole-en' && K(p).pause === '4000' && K(p).reflex === false && K(p).from === '02:30' && K(p).to === '06:00' && K(p).improve === false);
+  let now = await saved();
+  t.check('kid: the server keeps them', now.kidChattiness === 'chatty' && now.kidVoice === 'flux-cole-en' && now.kidPauseMs === 4000 && now.kidReflex === false && now.kidGames.from === '02:30' && now.kidGames.to === '06:00' && now.kidGames.improve === false, now.kidGames);
+
+  // ─── The parent's name, the notebook, progress and the games ───
+  await set('name');
+  await set('form', 'name', 'x'.repeat(61));
+  await set('form', 'ok');
+  p = await T.until('kid: a name too long is said', (p) => JSON.stringify(K(p).form || '').includes('At most 60 letters'));
+  await set('form', 'name', 'Baba');
+  await set('form', 'ok');
+  await T.until('kid: the name is kept, and stands in the instructions', (p) => K(p).name === 'Baba' && /What the child calls you: Baba/.test(K(p).told));
+  await set('progress', 'range', 'week');
+  await T.until('kid: progress over a week', (p) => K(p).progress.range === 'week' && K(p).progress.hold.read === 'ready');
+  await set('progress', 'reset');
+  await T.until('kid: Reset asks', (p) => p.dialog?.title === 'Reset the progress?');
+  await T.dialog(true);
+  await T.until('kid: …and is done', (p) => !p.dialog && /Progress reset/.test(p.toast || ''));
+  const game = K(p).games.rows[0];
+  if (game) {
+    await set('game', game.id, String(!game.on));
+    await T.until('kid: a game switched', (p) => K(p).games.rows[0].on === !game.on && K(p).games.hold.busy.length === 0);
+    t.check('kid: the server has it', (await api('GET', '/api/voice/kid/games')).body.games.find((g) => g.id === game.id).enabled === !game.on);
+    await set('game', game.id, String(game.on));
+  } else t.check('kid: the server has games', false, K(p).games);
+  await set('clear');
+  await T.until('kid: Clear asks', (p) => p.dialog?.title === 'Clear what kid Cru remembers?');
+  await T.dialog(true);
+  await T.until('kid: …and clears', (p) => !p.dialog && K(p).remembers === 'Nothing yet');
+  await still('Kid mode\'s page');
+  await T.snap('settings-kid');
+
+  // ─── On, on another screen: the note, and the rest off ───
+  await api('POST', '/api/voice/kid/start', { by: 'screen' });
+  p = await T.until('kid: started elsewhere, its note is here', (p) => K(p).on === true && /^0 min/.test(K(p).note?.line || ''));
+  t.check('kid: this window is not the kid screen', p && p.areas.desktop.kid.on === false, p && p.areas.desktop.kid);
+  await set('kidVoice', '');
+  await set('game', game?.id, 'false');
+  await set('name');
+  p = await T.until('kid: what the server refuses then is off, and the name says why', (p) => /End kid mode first/.test(p.toast || '') && K(p).voice === 'flux-cole-en' && idle(p) && !p.dialog);
+  t.check('kid: what was read of the child stays', p && K(p).name === 'Baba' && /Baba/.test(K(p).told), p && K(p).name);
+  await set('note', 'pause');
+  await T.until('kid: Pause', (p) => K(p).note?.paused === true && / · paused$/.test(K(p).note.line) && !K(p).note.going);
+  await set('note', 'pause');
+  await T.until('kid: Resume', (p) => K(p).note?.paused === false && !K(p).note.going);
+  await set('note', 'time');
+  await set('note', 'time');
+  await T.until('kid: two quick presses of Add 15 min are 15', (p) => /\+15 added/.test(K(p).note?.line || '') && !K(p).note.going);
+  t.check('kid: …at the server too', (await tells()).extraMinutes === 15);
+  await T.snap('settings-kid-running');
+  await set('note', 'end');
+  await T.until('kid: End asks', (p) => /End kid mode on the kid screen now/.test(p.dialog?.title || ''));
+  await T.dialog(true);
+  await T.until('kid: ended, the note gone', (p) => K(p).on === false && !K(p).note && !p.dialog);
+
+  // ─── Started here: the kid screen is this window ───
+  await set('start');
+  await T.until('kid: Start opens the kid screen here', (p) => p.areas.desktop.kid.on === true);
+  await api('POST', '/api/voice/kid/end', {});
+  await T.until('kid: ended from the phone, the window is back on the page', (p) => p.areas.desktop.kid.on === false && K(p).on === false && p.areas.ops.settings.page === 'kid');
 }
