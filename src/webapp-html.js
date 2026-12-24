@@ -7870,6 +7870,8 @@ ${TABS_CSS}
         for (const [, c] of chatViews) { try { c.resubscribe(); } catch { /* ignore */ } }
         fitAllTerms();
         if (window.CrundiDocker) window.CrundiDocker.onReconnect();
+        // Cru's own socket comes back with the page's (crundi-voice.js).
+        try { window.dispatchEvent(new CustomEvent('crundi-connected')); } catch { /* an old browser: Cru tries on its own */ }
         if (infoView && currentTab === 'info') infoView.live();
         reportPresence(true); // re-assert presence on a fresh socket
       };

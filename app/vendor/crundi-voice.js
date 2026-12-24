@@ -562,6 +562,8 @@
       mic: 0, voice: 0, lvl: 0, t: 0, spin: 0, lastMs: 0,
       noise: 0.01, echo: 0.6, loudFor: 0, spokeFor: 0, recent: [0, 0, 0, 0], settings: null, caps: {},
       cells: [], usage: null, raf: 0, timer: 0,
+      // The socket to the server (openLink): tries since it was lost, the one timer, down (lost), miss (news may have been missed).
+      lk: { n: 0, timer: 0, down: false, miss: false, lostAt: 0, upAt: 0, at: 0, heardAt: 0 }, openedAt: Date.now(),
       // How it was opened: 'click' (stays), 'hover' (goes when the pointer leaves, if idle), 'ptt' (push to talk).
       how: opts.how || 'click', ptt: opts.how === 'ptt',
       // Kid mode: the child's screen (locked; only the PIN leaves it). screen: Cru's live panel.
@@ -740,8 +742,10 @@
     S.onUsage = function () { if (S) refreshData(); };
     window.addEventListener('crundi-usage', S.onUsage);
     // The network back: the answer being waited on is asked for again (resendTurn), in case its response was lost.
-    S.onOnline = function () { resendTurn(); };
+    // The page says when its own connection to the server is back ('crundi-connected'): Cru's comes back then too.
+    S.onOnline = function () { resendTurn(); relinkNow(true); };
     window.addEventListener('online', S.onOnline);
+    window.addEventListener('crundi-connected', S.onOnline);
     if (S.kid) kidSetup();
     loadScreen();
     refreshData();
@@ -906,7 +910,8 @@
     if (!S.onVis) {
       S.onVis = function () {
         if (!S) return;
-        if (document.visibilityState === 'visible') { if (!S.wake || S.wake.released) keepAwake(); kick(); resendTurn(); }
+        if (document.visibilityState === 'visible') { if (!S.wake || S.wake.released) keepAwake(); kick(); resendTurn(); relinkNow(false); }
+        else if (S.lk.down && !S.ws) clearTimeout(S.lk.timer);   // hidden: no tries until it is shown again
       };
       document.addEventListener('visibilitychange', S.onVis);
     }
@@ -921,7 +926,8 @@
     if (s.host) { delete s.host.dataset.screen; delete s.host.dataset.form; delete s.host.dataset.why; }
     if (s.onUsage) window.removeEventListener('crundi-usage', s.onUsage);
     if (s.noteOff) { try { s.noteOff(); } catch (e) { /* the page's own */ } }
-    if (s.onOnline) window.removeEventListener('online', s.onOnline);
+    if (s.onOnline) { window.removeEventListener('online', s.onOnline); window.removeEventListener('crundi-connected', s.onOnline); }
+    clearTimeout(s.lk.timer);
     try { if (s.wake) s.wake.release(); } catch (e) { /* gone */ }
     if (s.onVis) document.removeEventListener('visibilitychange', s.onVis);
     cancelAnimationFrame(s.raf); s.raf = 0; clearTimeout(s.timer);
@@ -1011,9 +1017,14 @@
   }
 
   function start() {
-    post('/api/voice/warm');
+    var me = S;
+    me.starting = true;
+    post('/api/voice/warm').catch(function () { /* only a head start */ });
     api('/api/voice/settings').then(function (s) {
-      if (!S) return;
+      if (S !== me) return;
+      me.starting = false;
+      if (s && s.ok === false && lostOnWay({ message: s.error })) { startLost(me); return; }
+      if (me.startLost) { me.startLost = false; me.wsLost = false; me.lk.down = false; }
       if (!s || s.ok === false) { block(s && s.error ? s.error : 'The voice assistant is not available on this server.'); return; }
       S.settings = s; applyVolume(); refreshData();
       // The Claude Code brain needs no key: it runs on the subscription.
@@ -1022,17 +1033,23 @@
       // (Text typed and not sent, the draft, opens in keyboard mode too.)
       if (!voiceUsable(s) || (S.kb && !S.kid)) keyboard(true, false); else openMic();
       if (S.kid) setTimeout(function () { if (S && S.kid && !S.greeted) { S.greeted = true; ask('[Your friend is here: the kid screen just opened, fresh: whatever was on it before (a game, a drawing, a video) is over. Say hello.]', false, true, true); } }, 900);
-    }).catch(function (e) { block(e.message || 'Could not reach the server'); });
+    }).catch(function (e) {
+      if (S !== me) return;
+      me.starting = false;
+      if (lostOnWay(e)) startLost(me); else block((e && e.message) || LOST);
+    });
   }
+  /** Opened while the server cannot be reached: tried again as a lost socket is, and Cru starts then. */
+  function startLost(s) { s.startLost = true; linkLost(); }
 
   function block(why) { if (!S) return; S.phase = 'ended'; S.notice = why; S.blockedWhy = why; render(); }
 
   // ─── the microphone: 16 kHz PCM to the server, and the level ───
   function openMic() {
     navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }).then(function (stream) {
-      // Closed, or switched to typing (or muted) while the microphone was starting: let it go at once.
+      // Closed, asleep, or switched to typing (or muted) while the microphone was starting: let it go at once.
       if (S) S.needsMic = false;
-      if (!S || S.kb || S.muted) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
+      if (!S || S.kb || S.muted || S.micOff) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
       S.stream = stream;
       // The context Cru already plays in, if it is open (keyboard mode, the kid mute, a retry): one context, one output chain.
       var ctx = audioCtx();
@@ -1074,18 +1091,9 @@
         if (S.streaming && S.ws && S.ws.readyState === 1) S.ws.send(out.buffer);
       };
       src.connect(proc); proc.connect(ctx.destination);
-      var proto = location.protocol === 'https:' ? 'wss' : 'ws';
-      var ws = new WebSocket(proto + '://' + location.host + '/api/voice/listen?encoding=linear16&sample_rate=16000&token=' + encodeURIComponent(S.opts.token ? S.opts.token() : ''));
-      ws.binaryType = 'arraybuffer';
-      S.ws = ws;
-      ws.onmessage = function (m) { var e; try { e = JSON.parse(m.data); } catch (x) { return; } heard(e); };
-      ws.onclose = function () {
-        if (!S || S.ws !== ws || S.phase === 'ended') return;
-        // Kid mode: never a bare error; a friendly line, and listening again in a moment.
-        if (S.kid) { S.notice = 'Hold on, I am getting ready again!'; render(); var s = S; setTimeout(function () { if (S === s && S.kid && !S.paused) { S.notice = ''; stopMic(); S.phase = 'start'; openMic(); } }, 3000); return; }
-        // No notice line (statuses take no space, the owner, 11 Nov): the blob turns amber and the word says Offline.
-        S.wsLost = true; render();
-      };
+      // A fresh microphone is heard at once (one let go for typing or the kid mute left the stream off).
+      if (!S.speaking && !S.cue && !(S.video && S.video.playing)) S.streaming = true;
+      openLink();
     }).catch(function () {
       if (!S) return;
       // The real state (as the phone's needsMic): Unavailable in the header and the mic shown unavailable; typing works meanwhile.
@@ -1145,6 +1153,8 @@
   }
   function closeSocket() {
     var ws = S.ws; S.ws = null;
+    clearTimeout(S.lk.timer);
+    if (ws) S.lk.miss = true;
     try { if (ws) { ws.send(JSON.stringify({ type: 'stop' })); ws.close(); } } catch (e) { /* gone */ }
   }
   /**
@@ -1162,16 +1172,218 @@
     return ui ? (w + ', ' + ui).slice(0, 200) : w;
   }
   /** Keyboard mode's line to the server: Cru's reports and settings changes, no audio. */
-  function reportSocket() {
-    var proto = location.protocol === 'https:' ? 'wss' : 'ws';
-    var ws = new WebSocket(proto + '://' + location.host + '/api/voice/listen?keyboard=1&token=' + encodeURIComponent(S.opts.token ? S.opts.token() : ''));
-    S.ws = ws;
-    ws.onmessage = function (m) { var e; try { e = JSON.parse(m.data); } catch (x) { return; } if (e.type === 'ready') return; heard(e); };
+  function reportSocket() { openLink(); }
+
+  // ─── The one socket (the microphone's or keyboard mode's): brought back whenever it is lost ───
+  // At once, then after 1, 2, 4 and 8 s, then every 15 s, each a little earlier or later (many pages come back
+  // together after a restart); at once when the page's own connection is back or the page is shown again; never while
+  // the page is hidden or Cru is closed. The PC client's rule is the same.
+  var LINK_STEPS = [0, 1000, 2000, 4000, 8000, 15000];
+  /** Up this long, the next loss starts from the first step again. */
+  var LINK_STEADY_MS = 10000;
+  /** Not ready by then: a failed try (a dead network can leave it hanging). A try this long says Offline, a blip does not. */
+  var LINK_OPEN_MS = 15000, LINK_BLIP_MS = 1200;
+  function linkWait(n, rnd) { return Math.round(LINK_STEPS[Math.min(n, LINK_STEPS.length - 1)] * (0.9 + 0.2 * (rnd || Math.random)())); }
+  /** What the socket is for now: '' (none: asleep, paused, blocked), 'start' (never reached yet), 'kb' or 'mic'. */
+  function linkKind(s) {
+    if (!s || s.paused || s.blockedWhy) return '';
+    if (s.startLost) return 'start';
+    if (s.kb || s.muted) return 'kb';
+    return s.micOff || !s.proc ? '' : 'mic';
+  }
+  function openLink() {
+    var s = S, lk = s && s.lk, kind = linkKind(s);
+    if (!kind) return;
+    clearTimeout(lk.timer);
+    lk.at = Date.now(); lk.upAt = 0;
+    if (kind === 'start') { if (!s.starting) start(); return; }
+    var tok = s.opts.token ? s.opts.token() : '';
+    if (!tok && s.opts.token) { linkLost(); return; }
+    var ws;
+    try { ws = new WebSocket((location.protocol === 'https:' ? 'wss' : 'ws') + '://' + location.host + '/api/voice/listen?' + (kind === 'kb' ? 'keyboard=1' : 'encoding=linear16&sample_rate=16000') + '&token=' + encodeURIComponent(tok)); }
+    catch (e) { linkLost(); return; }
+    ws.binaryType = 'arraybuffer';
+    s.ws = ws;
+    var mine = function () { return S === s && s.ws === ws; };
+    ws.onopen = function () { if (mine() && kind === 'kb') linkUp(); };
+    ws.onmessage = function (m) {
+      if (!mine()) return;
+      var e; try { e = JSON.parse(m.data); } catch (x) { return; }
+      lk.heardAt = Date.now();
+      if (e.type === 'ready') { if (kind === 'kb') return; linkUp(); }
+      heard(e);
+    };
+    ws.onclose = function () { if (mine()) linkLost(); };
+    var late = function () { if (mine()) { var w = s.ws; linkLost(); try { w.close(); } catch (e) { /* gone */ } } };
+    lk.timer = lk.down ? setTimeout(function () { if (!mine()) return; linkSay(); lk.timer = setTimeout(late, LINK_OPEN_MS - LINK_BLIP_MS); }, LINK_BLIP_MS) : setTimeout(late, LINK_OPEN_MS);
+  }
+  /** The socket is lost (or a try failed): one timer to the next try, nothing drawn while it waits. */
+  function linkLost() {
+    var s = S, lk = s.lk, now = Date.now();
+    clearTimeout(lk.timer);
+    s.ws = null;
+    if (lk.upAt && now - lk.upAt >= LINK_STEADY_MS) lk.n = 0;
+    lk.upAt = 0;
+    if (!lk.down) lk.lostAt = now;
+    lk.down = true; lk.miss = true;
+    // The first try goes at once: only when that fails too is it said.
+    if (lk.n) linkSay();
+    if (document.visibilityState === 'hidden') return;
+    lk.timer = setTimeout(function () { if (S === s) openLink(); }, linkWait(lk.n++));
+  }
+  var KID_LOST = 'Hold on, I am getting ready again!';
+  /** Lost, said: the word Offline and its colour (no notice line: statuses take no space, the owner, 11 Nov); kid mode, a friendly line, never a bare error. */
+  function linkSay() {
+    if (S.kid) { if (S.notice !== KID_LOST) { S.notice = KID_LOST; render(); } return; }
+    if (!S.wsLost) { S.wsLost = true; render(); }
+  }
+  /** Up (the server is ready): what came meanwhile is asked for, once. */
+  function linkUp() {
+    var s = S, lk = s.lk, was = lk.down, miss = lk.miss, said = s.wsLost || s.notice === KID_LOST;
+    if (lk.upAt) return;
+    clearTimeout(lk.timer);
+    lk.upAt = lk.heardAt = Date.now(); lk.down = false; lk.miss = false;
+    s.wsLost = false;
+    if (s.notice === KID_LOST) s.notice = '';
+    // Words half heard when it was lost have no end to come: a new stream begins.
+    if (was && s.phase === 'listen' && !s.kb) s.heard = '';
+    if (said) render();
+    if (was) resendTurn();
+    if (miss) catchUp();
+  }
+  /**
+   * Try now: the page is shown again, or (page) the page's own connection to the server is back. The latter ends a try
+   * under way on the old network, and a socket that still looks open but was silent since: it is dead without knowing it.
+   */
+  function relinkNow(page) {
+    var s = S, lk = s && s.lk;
+    if (!s || !linkKind(s) || document.visibilityState === 'hidden') return;
+    if (lk.down) {
+      if (s.ws && (!page || Date.now() - lk.at < 1000)) return;
+      closeSocket(); lk.n = 1; openLink();
+    } else if (page && s.ws && lk.upAt && Date.now() - lk.heardAt > 3000) {
+      closeSocket(); lk.upAt = 0; lk.down = true; lk.lostAt = Date.now(); lk.n = 1; openLink();
+    }
+  }
+
+  // ─── What came while the socket was away ───
+  function norm(t) { return String(t == null ? '' : t).replace(/\s+/g, ' ').trim(); }
+  function sameKey(m) {
+    var out = norm((m.speak || '') + ' ' + (m.show || ''));
+    return norm(m.said) + '\u0001' + out + (out || m.said ? '' : '\u0001' + mediaOf(m.media).map(function (x) { return x.kind + ':' + (x.id || x.url || x.title || x.name || ''); }).join(','));
+  }
+  /**
+   * The conversation on this screen [have] with the server's last turns [raw] put in: each message once. One the
+   * screen has already stays as it is (the same object: its workings, its pictures), one it never got comes in its
+   * place. [mine] (his message of the turn still being answered) is left to its own answer, and news waiting to be
+   * told ([waiting]: { speak, show }) to its telling. Gives { msgs, added, filled }.
+   */
+  function mergeTurns(have, raw, mine, waiting) {
+    have = have || []; raw = (raw || []).slice();
+    var mineSaid = norm(mine && mine.said);
+    if (mineSaid) for (var a = raw.length - 1; a >= 0; a--) {
+      var q = norm(raw[a].said);
+      if (q && (q === mineSaid || q.indexOf(mineSaid) >= 0 || isEcho(q, mineSaid))) { raw.splice(a, 1); break; }
+    }
+    var got = expandTurns(raw).filter(function (m) { return norm(m.said) || norm(m.speak) || norm(m.show) || mediaOf(m.media).length; });
+    (waiting || []).forEach(function (w) {
+      var wk = sameKey({ speak: w.speak, show: w.show, media: w.media });
+      for (var i = got.length - 1; i >= 0; i--) if (sameKey(got[i]) === wk) { got.splice(i, 1); break; }
+    });
+    var res = got.slice(), used = have.map(function () { return false; }), had = got.map(function () { return false; });
+    // Newest first, each once: the same words said twice are two messages.
+    var pass = function (same) {
+      for (var g = got.length - 1; g >= 0; g--) {
+        if (had[g]) continue;
+        for (var h = have.length - 1; h >= 0; h--) if (!used[h] && have[h] !== mine && same(have[h], got[g])) { used[h] = had[g] = true; res[g] = have[h]; have[h].srv = got[g].at; break; }
+      }
+    };
+    pass(function (h, g) { return sameKey(h) === sameKey(g); });
+    // His words put right by the server (misheard names), the answer the same.
+    pass(function (h, g) { var o = norm((h.speak || '') + ' ' + (h.show || '')); return h.live && h.said && g.said && o && o === norm((g.speak || '') + ' ' + (g.show || '')); });
+    // His words without the answer (it was lost on the way): the answer comes in under them.
+    var filled = 0;
+    for (var g = got.length - 1; g >= 0; g--) {
+      if (had[g] || !got[g].said) continue;
+      for (var h = have.length - 1; h >= 0; h--) {
+        var m = have[h];
+        if (used[h] || !m.live || m === mine || m.speak || m.show || !(norm(m.said) === norm(got[g].said) || (m.lost && isEcho(got[g].said, m.said)))) continue;
+        m.speak = got[g].speak || ''; m.show = got[g].show || ''; m.media = mediaOf(got[g].media); m.workings = m.workings || got[g].workings; m.lost = null; m.srv = got[g].at;
+        used[h] = had[g] = true; res[g] = m; filled++; break;
+      }
+    }
+    var added = got.filter(function (x, i) { return !had[i]; });
+    // What only this screen has (older ones paged in, the turn being answered) stays after what it came after.
+    var pos = -1;
+    have.forEach(function (m, i) {
+      if (used[i]) { pos = res.indexOf(m); return; }
+      pos++;
+      while (pos < res.length && added.indexOf(res[pos]) >= 0 && res[pos].at <= m.at) pos++;
+      res.splice(pos, 0, m);
+    });
+    return { msgs: res, added: added, filled: filled };
+  }
+  /** The server's last turns [raw] into the conversation; gives what came of it (mergeTurns). */
+  function takeTurns(s, raw) {
+    var rq = s.req, r = mergeTurns(s.msgs, raw, rq && !rq.done ? rq.mine : null, s.reports);
+    s.msgs = r.msgs;
+    if (s.lost && s.lost.mine && !s.lost.mine.lost) { if (s.notice === LOST) s.notice = ''; s.lost = null; }
+    return r;
+  }
+  /**
+   * The socket is back (or news came with none open): the conversation, the live screen and the settings are read once
+   * more. News not seen yet is shown, never said: its moment is gone. Read again if the reading itself fails.
+   */
+  function catchUp(n) {
+    var s = S;
+    if (!s) return;
+    if (s.kid) { loadScreen(); api('/api/voice/kid').then(function (r) { if (S === s && r && r.ok && kidHook) kidHook(r); }).catch(function () { /* the page hears of it too */ }); return; }
+    if (s.catching) { s.catchMore = true; return; }
+    s.catching = true;
+    var since = Math.max(s.openedAt, (s.lk.lostAt || Date.now()) - 120000);
+    if (!n) { loadScreen(); readSettings(); }
+    var ended = function () { s.catching = false; if (s.catchMore) { s.catchMore = false; if (S === s) catchUp(1); } };
+    api('/api/voice/history?limit=40').then(function (r) {
+      if (S !== s) return;
+      if (!r || r.ok === false) throw new Error((r && r.error) || LOST);
+      var first = !s.msgs, got = takeTurns(s, r.turns || []), added = got.added;
+      if (first) s.moreChat = !!r.more;
+      // The voice view shows the newest of it, as when it is told.
+      var news = added.filter(function (m) { return !m.said && (m.speak || m.show) && m.at >= since; });
+      s.caught = { at: Date.now(), keys: news.map(sameKey) };
+      var last = news[news.length - 1];
+      if (last && canTell(s)) { s.reply = last.speak || ''; s.detail = last.show || ''; s.notice = ''; s.question = ''; s.quietSince = Date.now(); }
+      if (added.length || got.filled) render();
+      if (chatOn() && shownNow()) markSeen();
+      ended();
+    }).catch(function () {
+      if (S !== s) return;
+      s.catching = false; s.catchMore = false;
+      // The line went again: its return asks. Else a little later, a few times.
+      if ((n || 0) < 3 && s.ws && !s.lk.down) setTimeout(function () { if (S === s && !s.lk.down) catchUp((n || 0) + 1); }, 2000);
+      else s.lk.miss = true;
+    });
+  }
+  /** News that was fetched just now and comes down the socket too: it is in the conversation already. */
+  function caughtAlready(say, show, media) {
+    var c = S.caught, k = c && Date.now() - c.at < 10000 ? c.keys.indexOf(sameKey({ speak: say, show: show, media: media })) : -1;
+    if (k < 0) return false;
+    c.keys.splice(k, 1);
+    return true;
+  }
+  /** The settings as they are now, drawn only when they changed. */
+  function readSettings() {
+    var s = S;
+    api('/api/voice/settings').then(function (r) { if (S !== s || !r || r.ok === false || JSON.stringify(r) === JSON.stringify(s.settings)) return; s.settings = r; applyVolume(); render(); }).catch(function () { /* next time */ });
   }
 
   function heard(e) {
     if (!S) return;
-    if (e.type === 'ready') { if (S.wsLost) resendTurn(); S.wsLost = false; S.live = !!e.echoFilter; if (S.phase === 'start') { tone('listen'); S.phase = 'listen'; S.quietSince = Date.now(); if (S.reports.length) { var q = S.reports.shift(); tell(q.speak, q.show, q.media); } } }
+    if (e.type === 'ready') { S.live = !!e.echoFilter;
+      // A new stream knows nothing of what is being said now: told again, so Cru's own words are dropped and the mic held.
+      if (S.live && (S.speaking || S.cue)) { wsSend({ type: 'saying', text: S.cue ? S.cue.text : S.lastSaid }); hold(); }
+      else if (S.held || !S.streaming) wsSend({ type: 'pause' });
+      if (S.phase === 'start') { tone('listen'); S.phase = 'listen'; S.quietSince = Date.now(); if (S.reports.length) { var q = S.reports.shift(); tell(q.speak, q.show, q.media); } } }
     else if (e.type === 'update') { sayUpdate(e); return; }
     else if (e.type === 'report') { if (e.kid && typeof e.expressivity === 'number') S.nextExpr = e.expressivity; tell(e.speak || '', e.show || '', e.media); }
     // Cru changed the live screen; kid mode switched; a command for the game on screen.
@@ -1203,7 +1415,7 @@
     else if (e.type === 'utterance') { if (S.phase === 'listen') S.pttSent = true; utter(e.text, false); }
     else if (e.type === 'error') { S.notice = e.error; }
     // A setting changed on the server (Cru's volume, say): picked up at once.
-    else if (e.type === 'settings') { api('/api/voice/settings').then(function (s) { if (S && s && s.ok !== false) { S.settings = s; applyVolume(); render(); } }); return; }
+    else if (e.type === 'settings') { readSettings(); return; }
     render();
   }
 
@@ -1273,18 +1485,14 @@
   }
   function loadChat(older) {
     if (!S) return;
-    var s = S, before = older && s.msgs && s.msgs.length ? s.msgs[0].at : 0;
+    var s = S, before = older && s.msgs && s.msgs.length ? s.msgs[0].srv || s.msgs[0].at : 0;
     api('/api/voice/history?limit=40' + (before ? '&before=' + before : '')).then(function (r) {
       if (S !== s || !r || r.ok === false) return;
       var raw = r.turns || [];
-      var recent = raw.slice(-3).map(function (m) { return String(m.said || '').trim(); });
-      // Lines said during a turn that is in the history now: not kept twice.
-      var said3 = [].concat.apply([], raw.slice(-3).map(function (m) { return (m.updates || []).concat(m.updates && m.updates.length ? [String(m.speak || '').trim()] : []); }));
-      var got = expandTurns(raw);
-      s.msgs = older ? got.concat(s.msgs || []) : got.concat((s.msgs || []).filter(function (m) { return m.live && !(!m.speak && !m.show && !(m.media && m.media.length) && recent.indexOf(String(m.said || '').trim()) >= 0) && !(!m.said && said3.indexOf(String(m.speak || '').trim()) >= 0); }));
+      if (older) s.msgs = expandTurns(raw).concat(s.msgs || []); else takeTurns(s, raw);
       s.moreChat = !!r.more;
       renderChat(!older);
-    });
+    }).catch(function () { s.lk.miss = true; /* the socket back asks again (catchUp) */ });
   }
   /**
    * A turn from the history with lines said during it (say_now): his words, each line, then the answer, each its
@@ -1539,7 +1747,7 @@
     if (!S) return;
     if (!canTell(S)) { S.reports.push({ speak: say, show: show, media: media }); if (talking(S)) whenQuiet(); return; }
     S.reply = say; S.detail = show; S.heard = ''; S.notice = ''; S.question = ''; S.quietSince = Date.now();
-    chatAdd('', say, show, media);
+    if (!caughtAlready(say, show, media)) chatAdd('', say, show, media);
     // Unprompted: said only while the owner is talking to Cru (his last message spoken) and its voice is on.
     if (say && speaks(S, 'unprompted')) speak(say); else afterSpeech();
     render();
@@ -2301,8 +2509,10 @@
   function sleepMic() {
     if (!S || S.micOff) return;
     S.micOff = true;
-    try { if (S.ws) { S.ws.send(JSON.stringify({ type: 'stop' })); S.ws.close(); } } catch (e) { /* gone */ }
-    S.ws = null; S.live = false; S.streaming = false;
+    closeSocket();
+    // Asleep on purpose: not Offline. What comes meanwhile is fetched on waking.
+    S.wsLost = false; S.lk.down = false; S.lk.miss = true;
+    S.live = false; S.streaming = false;
     try { if (S.src) S.src.disconnect(); if (S.proc) S.proc.disconnect(); } catch (e) { /* gone */ }
     try { if (S.stream) S.stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) { /* gone */ }
     S.stream = null; S.src = null; S.proc = null;
@@ -2317,7 +2527,10 @@
     dropOutput(S);
     try { if (S.ctx) S.ctx.close(); } catch (e) { /* gone */ }
     S.ctx = null;
-    S.phase = 'start'; S.notice = ''; S.heard = ''; S.streaming = true; S.quietSince = Date.now();
+    S.notice = ''; S.heard = ''; S.streaming = true; S.quietSince = Date.now();
+    // Typing, or the kid screen muted (paused and gone on): no microphone to open, only the socket.
+    if (S.kb || S.muted) { S.phase = 'listen'; try { audioCtx(); outNode(); } catch (e) { /* silent then */ } reportSocket(); render(); return; }
+    S.phase = 'start';
     render();
     openMic();
   }
@@ -2442,7 +2655,7 @@
   // ─── The live screen (capability 'voice-screen'): Cru's own panel ───
   function loadScreen() {
     var s = S;
-    api('/api/voice/screen').then(function (r) { if (S === s && r && r.ok !== false && r.screen !== undefined) showScreen(r.screen); }).catch(function () { /* an older server: no panel */ });
+    api('/api/voice/screen').then(function (r) { if (S === s && r && r.ok !== false && r.screen !== undefined && JSON.stringify(r.screen || null) !== JSON.stringify(s.screen || null)) showScreen(r.screen); }).catch(function () { /* an older server: no panel */ });
   }
   var CHIP_TONES = { ok: 1, warn: 1, bad: 1, info: 1, muted: 1 };
   /** Cru's blocks, drawn here in Crundi's style; every text escaped. */
@@ -3204,7 +3417,8 @@
     cruButtons.forEach(function (b) { b.classList.toggle('cru-unread', unread > 0); });
     if (S) {
       // Docked with the conversation showing, or in the chat view: a report that arrives is seen there.
-      if (unread && chatOn() && shownNow()) { markSeen(); return; }
+      // (Kept unread: no socket of hers took it, asleep or lost, so it is fetched.)
+      if (unread && chatOn() && shownNow()) { if (S.msgs) catchUp(1); markSeen(); return; }
       var mb = S.ov.querySelector('.crv-menub'); if (mb) mb.classList.toggle('is-new', unread > 0 && !chatOn());
     }
   }
@@ -3363,7 +3577,7 @@
     tell(say, show, media);
   }
 
-  window.CrundiVoice = { _test: { isEcho: isEcho, talksOver: talksOver, pickCue: pickCue, CUE_TEXTS: CUE_TEXTS, voicedShare: voicedShare, createGate: createGate, createPreroll: createPreroll, createVad: createVad, parseVad: parseVad, shownLevel: shownLevel, SPEECH_MS: SPEECH_MS, VAD_WARM: VAD_WARM, makeLoopback: makeLoopback, richOpus: richOpus, isDiscard: isDiscard, cancelledNotice: cancelledNotice, canCancel: canCancel, createVideoGate: createVideoGate, blocksHtml: blocksHtml, replyMediaHtml: replyMediaHtml, mediaOf: mediaOf, isCalling: isCalling, speakingIndex: speakingIndex, speaks: speaks, staleOutput: staleOutput, speechOver: speechOver, idleSince: idleSince, SILENCE_MS: SILENCE_MS, queuedOf: queuedOf, hearingOf: hearingOf, dropLive: dropLive, canTell: canTell, nextReport: nextReport, holdUtterance: holdUtterance, talking: talking, speechSign: speechSign, expandTurns: expandTurns, usageSides: usageSides, nextDue: nextDue, stepValue: stepValue, letters: letters, DRAFT_KEY: DRAFT_KEY, draftGet: draftGet, draftPut: draftPut, formOf: formOf, peek: function () { return S; }, micTone: micTone, whenQuiet: whenQuiet, afterSpeech: function () { afterSpeech(); }, render: function () { render(); }, detailCount: detailCount, NET_TRIES_MS: NET_TRIES_MS, HELD_MAX_MS: HELD_MAX_MS, stepIcon: stepIcon, compactField: compactField, contourCount: contourCount, ringGap: ringGap, resendLost: resendLost, voiceOff: voiceOff }, open: open, close: function () { close(); },
+  window.CrundiVoice = { _test: { isEcho: isEcho, talksOver: talksOver, pickCue: pickCue, CUE_TEXTS: CUE_TEXTS, voicedShare: voicedShare, createGate: createGate, createPreroll: createPreroll, createVad: createVad, parseVad: parseVad, shownLevel: shownLevel, SPEECH_MS: SPEECH_MS, VAD_WARM: VAD_WARM, makeLoopback: makeLoopback, richOpus: richOpus, isDiscard: isDiscard, cancelledNotice: cancelledNotice, canCancel: canCancel, createVideoGate: createVideoGate, blocksHtml: blocksHtml, replyMediaHtml: replyMediaHtml, mediaOf: mediaOf, isCalling: isCalling, speakingIndex: speakingIndex, speaks: speaks, staleOutput: staleOutput, speechOver: speechOver, idleSince: idleSince, SILENCE_MS: SILENCE_MS, queuedOf: queuedOf, hearingOf: hearingOf, dropLive: dropLive, canTell: canTell, nextReport: nextReport, holdUtterance: holdUtterance, talking: talking, speechSign: speechSign, expandTurns: expandTurns, mergeTurns: mergeTurns, linkWait: linkWait, linkKind: linkKind, usageSides: usageSides, nextDue: nextDue, stepValue: stepValue, letters: letters, DRAFT_KEY: DRAFT_KEY, draftGet: draftGet, draftPut: draftPut, formOf: formOf, peek: function () { return S; }, micTone: micTone, whenQuiet: whenQuiet, afterSpeech: function () { afterSpeech(); }, render: function () { render(); }, detailCount: detailCount, NET_TRIES_MS: NET_TRIES_MS, HELD_MAX_MS: HELD_MAX_MS, stepIcon: stepIcon, compactField: compactField, contourCount: contourCount, ringGap: ringGap, resendLost: resendLost, voiceOff: voiceOff }, open: open, close: function () { close(); },
     /** Kid mode from the page: { on, ... } (GET /api/voice/kid, SSE 'voice-kid'); opts as for open(). */
     kidMode: kidMode, get isKid() { return !!(S && S.kid); }, kidPaused: function (on) { kidPaused(on); }, attach: attach, tone: tone, setUnread: setUnread, get unread() { return unread; }, report: report,
     /** A reference dragged from Crundi (a kanban card, a file row...): into the typing box when typing, else a chip for the next turn. */

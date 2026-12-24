@@ -55,13 +55,17 @@ let doc = null;
  *   reduced     prefers-reduced-motion: reduce
  *   seed        localStorage to start from (the chat view is on unless seed says otherwise)
  *   settings    fields over the stand-in server's voice settings (deepgramLimitReached, say)
+ *   history     the server's last turns (GET /api/voice/history): a list, or a function giving one (or a rejection)
+ *   wire        what becomes of a new socket: wire(ws, n) instead of its opening after 1 ms (test-cru-link)
+ *   env         stand-ins for the page's globals (a clock: setTimeout, clearTimeout, Date)
  *   ds          the page's shared script (crundi-ds.js: CrundiDS.cruRings and the rest) loaded first
  * Gives { win, V, posts, sockets, frames, drawn, apiFetch, store, doc, fieldVisible(on), hide(), show(), micLevel(l) }.
  */
-export function page({ turn = () => new Promise(() => {}), voice = false, reduced = false, seed = {}, settings = {}, ds = false } = {}) {
+export function page({ turn = () => new Promise(() => {}), voice = false, reduced = false, seed = {}, settings = {}, ds = false, history = [], wire = null, env = {} } = {}) {
   const store = new Map(Object.entries(Object.assign({ crundi_cru_chat_view: '1' }, seed)));
   const raf = [];
   const posts = [];
+  const gets = [];
   const sockets = [];
   const ios = [];
   let drawn = 0;
@@ -74,14 +78,15 @@ export function page({ turn = () => new Promise(() => {}), voice = false, reduce
   };
   class IO { constructor(cb) { this.cb = cb; this.ts = []; ios.push(this); } observe(t) { this.ts.push(t); this.cb([{ isIntersecting: true, target: t }], this); } unobserve() {} disconnect() { this.off = true; } }
   class RO { constructor(cb) { this.cb = cb; } observe(t) { try { this.cb([{ target: t, contentRect: { width: 400, height: 300 } }], this); } catch { /* not this one's */ } } unobserve() {} disconnect() {} }
-  class WebSocket { constructor(url) { this.url = url; this.readyState = 1; sockets.push(this); setTimeout(() => this.onopen && this.onopen(), 1); } send() {} close() { this.readyState = 3; } }
+  class WebSocket { constructor(url) { this.url = url; this.readyState = 1; sockets.push(this); if (wire) { this.readyState = 0; wire(this, sockets.length); } else setTimeout(() => this.onopen && this.onopen(), 1); } send() {} close() { this.readyState = 3; } }
   const res = (j) => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(j), text: () => Promise.resolve(JSON.stringify(j)), headers: { get: () => 'application/json' } });
   const apiFetch = (path, init) => {
     const b = init && init.body ? JSON.parse(init.body) : null;
+    gets.push(path);
     if (init && init.method === 'POST') posts.push({ path, body: b });
     if (path === '/api/voice/settings') return res(Object.assign({ ok: true, brain: 'claude-code', anthropicKeySet: false, deepgramKeySet: !!voice, pauseMs: 2000, ttsVoice: '' }, settings));
     if (path === '/api/voice/turn') return turn(b).then((j) => res(j), (e) => Promise.reject(e instanceof Error ? e : new Error('Could not reach the server')));
-    if (path.startsWith('/api/voice/history')) return res({ ok: true, turns: [] });
+    if (path.startsWith('/api/voice/history')) return Promise.resolve().then(() => (typeof history === 'function' ? history() : history)).then((turns) => res({ ok: true, turns }));
     return res({ ok: true });
   };
   const listeners = {};
@@ -97,6 +102,7 @@ export function page({ turn = () => new Promise(() => {}), voice = false, reduce
     Audio: function () { return { play: () => Promise.resolve(), pause() {}, addEventListener() {} }; },
     setTimeout, clearTimeout, Date, Math, JSON, Promise, Uint8Array, Int16Array, Float32Array, devicePixelRatio: 1, innerWidth: 1440, innerHeight: 900, performance: { now: () => Date.now() },
   };
+  Object.assign(win, env);
   win.window = win; win.self = win;
   const ctx = vm.createContext(win);
   if (ds) vm.runInContext(DS_SRC, ctx);
@@ -120,7 +126,7 @@ export function page({ turn = () => new Promise(() => {}), voice = false, reduce
   const setVis = (v) => { document.visibilityState = v; document.hidden = v === 'hidden'; (document.listeners.visibilitychange || []).slice().forEach((f) => f()); };
   /** The voice socket says something (Deepgram's events as the server passes them on). */
   const say = (e) => sockets.forEach((w) => w.readyState === 1 && w.onmessage && w.onmessage({ data: JSON.stringify(e) }));
-  return { win, V, posts, sockets, frames, drawn: () => drawn, pending: () => raf.filter(Boolean).length, apiFetch, store, doc: document, listeners, fieldVisible, hide: () => setVis('hidden'), show: () => setVis('visible'), say };
+  return { win, V, posts, gets, sockets, frames, drawn: () => drawn, pending: () => raf.filter(Boolean).length, apiFetch, store, doc: document, listeners, fieldVisible, hide: () => setVis('hidden'), show: () => setVis('visible'), say };
 }
 
 /** A turn the test answers by hand: resolve(answer), or reject(error) for a lost response. */
