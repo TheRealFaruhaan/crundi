@@ -15,7 +15,4 @@ pub const TILES_STACK: f32 = 480.;
 /// The first words of the page with no run going: 12.5/1.55, 46 letters wide.
 pub const LEDE_TX: Pixels = px(12.5);
 pub const LEDE_LH: f32 = 1.55;
-pub const LEDE_W: Pixels = px(290.);
-/// The ring of a wait line, and the dot in it.
-#[allow(dead_code)]
-pub const RING: Pixels = px(14.);
+pub const LEDE_W: Pixels = px(380.);
