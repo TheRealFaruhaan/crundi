@@ -289,6 +289,8 @@ if (only !== 'small') {
   await act('conflict', 'text', '# Git try\n\nBoth say this.\n');
   await press('Mark resolved');
   await until('it is resolved as it was written', () => readFileSync(join(P, 'README.md'), 'utf8') === '# Git try\n\nBoth say this.\n' && !/^(UU|AA) /m.test(git(P, 'status', '--porcelain')));
+  // (The word is on the band while Continue is still off: a press then is lost.)
+  await until('…and the band\'s Continue is on: no file left in conflict', (s) => G(s).bands.doing?.go === true);
   await press('Continue');
   await until('Continue commits the merge', (s) => !G(s).bands.doing && git(P, 'rev-list', '--parents', '-1', 'HEAD').split(' ').length === 3);
 

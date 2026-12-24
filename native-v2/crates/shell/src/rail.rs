@@ -187,12 +187,15 @@ impl Render for Sidebar {
         list = list.child(add);
         let count = (ib.unread > 0).then(|| SharedString::from(if ib.unread > 99 { "99+".to_string() } else { ib.unread.to_string() }));
         let foot = w::rail_foot_box().when(wide, |d| d.flex_row().justify_start().w_full())
-            .child(w::rail_foot("app-settings", IconName::Settings, None).tooltip(w::tooltip("App settings"))
+            .child(w::rail_foot("app-settings", IconName::Settings, None).child(w::find::label_mark("App settings")).tooltip(w::tooltip("App settings"))
                 .on_click(move |_, _, cx| s3.nav.update(cx, |n, cx| n.show_tab("settings", cx))))
             .child(w::rail_foot("names", if wide { IconName::ChevronsLeft } else { IconName::ChevronsRight }, None)
+                .child(w::find::label_mark(if wide { "Hide project names" } else { "Show project names" }))
                 .tooltip(w::tooltip(if wide { "Hide project names" } else { "Show project names" }))
                 .on_click(move |_, _, cx| nav.update(cx, |n, cx| n.toggle_fold(cx))))
             .when(ib.supported, |d| d.child(w::rail_foot("inbox", IconName::Mail, count)
+                // (Its tip is its name, as the shared icon buttons': what finds it by its words.)
+                .child(w::find::label_mark("Inbox"))
                 .tooltip(w::tooltip(if ib.unread > 0 { format!("Inbox, {} new", ib.unread) } else { "Inbox".to_string() }))
                 .on_click(move |_, _, cx| s2.nav.update(cx, |n, cx| n.show_tab("inbox", cx)))));
         // One paint layer (w::layer): the rail is replayed every frame.
