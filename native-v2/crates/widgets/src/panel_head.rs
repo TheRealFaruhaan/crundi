@@ -34,7 +34,7 @@ pub fn panel_head(id: impl Into<ElementId>, icon: IconName, title: impl Into<Sha
     PanelHead {
         id: id.into(), icon, title: title.into(), mark: false, kind: None, state: None, tools: Vec::new(), width: None,
         full: false, armed: false, pinned: false, title_focus: None, title_ring: false, on_title: None, on_more: None, on_pin: None,
-        on_full: None, on_close: None, on_icon_down: None, more_open: false,
+        on_full: None, on_close: None, on_icon_down: None, more_open: false, more_at: None,
         title_el: None, fold: None, since: None, live: false, icon_tip: None, icon_el: None, chip: None, state_tip: None, close_tip: None,
     }
 }
@@ -61,6 +61,8 @@ pub struct PanelHead {
     on_close: Option<Click>,
     on_icon_down: Option<Rc<dyn Fn(&MouseDownEvent, &mut Window, &mut App)>>,
     more_open: bool,
+    /// Where its "…" is drawn, kept as it is drawn (its menu's right edge goes on it).
+    more_at: Option<crate::Anchor>,
     title_el: Option<AnyElement>,
     fold: Option<(bool, bool)>,
     since: Option<i64>,
@@ -116,6 +118,8 @@ impl PanelHead {
     pub fn pinned(mut self, on: bool) -> Self { self.pinned = on; self }
     /// The "…" menu is open.
     pub fn more_open(mut self, on: bool) -> Self { self.more_open = on; self }
+    /// Keep where "…" is drawn in `a` (as it is drawn: nothing drawn again for it).
+    pub fn more_at(mut self, a: crate::Anchor) -> Self { self.more_at = Some(a); self }
     /// The title's focus, for the ring after a key.
     pub fn title_focus(mut self, f: FocusHandle) -> Self { self.title_focus = Some(f); self }
     /// The title's ring drawn still (a picture of its focus: the gallery).
@@ -163,6 +167,7 @@ impl RenderOnce for PanelHead {
             .when_some(self.icon_tip.clone(), |d, t| d.tooltip(crate::tooltip(t)));
         let more = with(icon_button(sub(&id, "more"), IconName::Ellipsis, "More"), &self.on_more);
         let more = if self.more_open { looks::look(more, Kind::Open) } else { more };
+        let more = div().relative().flex().child(more).children(self.more_at.as_ref().map(|a| a.measure()));
         let pin = with(icon_toggle(sub(&id, "pin"), IconName::Pin, "Pin size and position", self.pinned), &self.on_pin);
         let full = with(if self.full { ico_button(sub(&id, "full"), Ico::Minimize, "Leave full screen") } else { icon_button(sub(&id, "full"), IconName::Maximize, "Full screen") }, &self.on_full);
         let close = if self.armed {

@@ -418,8 +418,9 @@ async function byKeys(t) {
   if (!o) return;
   for (let i = 0; i < 6 && menu(await T.props())?.hi !== 'move'; i++) await T.key('Down');
   await T.key('Return');
-  await T.until('Move to opens', (p) => menu(p)?.items.some((i) => i.id === 'to:done'));
-  for (let i = 0; i < 6 && menu(await T.props())?.hi !== 'to:done'; i++) await T.key('Down');
+  // (Its rows open beside the menu, the keys in them.)
+  await T.until('Move to opens', (p) => menu(p)?.side?.items.some((i) => i.id === 'to:done') && menu(p).side.ring);
+  for (let i = 0; i < 6 && menu(await T.props())?.side?.hi !== 'to:done'; i++) await T.key('Down');
   await T.key('Return');
   await T.until('Enter on Done moves the card there', (p) => cardBy(p, 'Write the plan')?.status === 'done' && !menu(p));
   await kpost({ action: 'moveTask', taskId: c.id, status: 'in_progress', index: 0 });

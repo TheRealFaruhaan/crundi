@@ -214,6 +214,8 @@ pub struct PaneHead {
     /// "…" or "Aa" open (drawn open while its menu shows).
     more_open: bool,
     size_open: bool,
+    /// Where its "…" is drawn (its menu's right edge on it, as the web's `align: 'end'`).
+    more_at: w::Anchor,
     /// Close armed ("Sure?"), and the arming's number (its 3 s timer).
     armed: bool,
     arm_gen: u64,
@@ -263,7 +265,7 @@ impl PaneHead {
         cx.on_release(|this: &mut PaneHead, cx| if cx.has_global::<Spots>() { let sp = cx.global_mut::<Spots>();
             if sp.0.get(&this.key).is_some_and(|s| Rc::ptr_eq(&s.head, &this.bounds)) { sp.0.remove(&this.key); }
         }).detach();
-        PaneHead { key, chat, zoom, info, kind, projects, host, frame: Frame::default(), last: None, more_open: false, size_open: false, armed: false, arm_gen: 0,
+        PaneHead { key, chat, zoom, info, kind, projects, host, frame: Frame::default(), last: None, more_open: false, size_open: false, more_at: w::Anchor::default(), armed: false, arm_gen: 0,
             renaming: None, renamed: None, bounds: Rc::default(), _subs: subs }
     }
 
@@ -405,6 +407,13 @@ impl PaneHead {
     }
 
     /// Where the header's menus open: under its right end.
+    /// "…"'s menu: under it, its right edge on the button's (the header's
+    /// right end until the button is drawn).
+    fn more_place(&self) -> w::Placement {
+        let b = self.more_at.bounds();
+        if b.size.width > px(0.) { w::Placement::BelowEnd(b) } else { self.menu_place() }
+    }
+
     fn menu_place(&self) -> w::Placement {
         let b = self.bounds.get();
         let x = (b.right() - T::S_1 - T::MENU_W).max(b.left());
@@ -426,7 +435,8 @@ impl PaneHead {
             let base = if r.id == "pin" { base.switch(self.frame.pinned) } else { base };
             if r.sep { base.sep() } else { base }
         }).collect();
-        let own_ids: Vec<String> = own.iter().chain(top.iter()).map(|o| o.id.clone()).collect();
+        // (With the rows a kind's row opens beside the menu: picked, they are the kind's too.)
+        let own_ids: Vec<String> = own.iter().chain(top.iter()).flat_map(|o| std::iter::once(o.id.clone()).chain(o.kids.iter().filter(|_| o.beside).map(|k| k.id.clone()))).collect();
         (menu, rows, own_ids)
     }
 
@@ -440,7 +450,7 @@ impl PaneHead {
         let closed = { let (me, o) = (me.clone(), opener.clone()); Rc::new(move |_: &mut Window, cx: &mut App| { let still = w::menu_opener(cx).as_ref() == Some(&o); let _ = me.update(cx, |h, cx| if h.more_open && !still { h.more_open = false; cx.notify(); }); }) as Rc<dyn Fn(&mut Window, &mut App)> };
         let model = { let me = me.clone(); Rc::new(move |cx: &App| me.upgrade().map(|h| h.read(cx).menu_now(cx).0).unwrap_or_default()) };
         let picked_rows = rows.clone();
-        let place = self.menu_place();
+        let place = self.more_place();
         // Opened after this update: the menu reads its rows from the model,
         // which reads this head (read while updated, it would panic).
         cx.defer(move |cx| {
@@ -570,7 +580,7 @@ impl Render for PaneHead {
         let (title, _) = rules::title_shown(&shown, if self.renamed.is_some() { "" } else { &info.long }, f.w);
         let icon = self.kind.as_ref().and_then(|k| k.icon).unwrap_or_else(|| icon_by_key(&self.key));
         let mut head = w::panel_head(id.clone(), icon, title).width(px(f.w)).fold(fo.kind, fo.controls)
-            .full(f.full).armed(self.armed).pinned(f.pinned).more_open(self.more_open)
+            .full(f.full).armed(self.armed).pinned(f.pinned).more_open(self.more_open).more_at(self.more_at.clone())
             .icon_tip("Drag to move").on_icon_down(|_, _, _| {});
         // Its own icon at 15, in the words' colour (else the kind's).
         if let Some(n) = e.icon.as_deref().filter(|n| crundi_theme::Ico::from_name(n).is_some()) { head = head.icon_el(w::chat_icon(n, "", 15)); }

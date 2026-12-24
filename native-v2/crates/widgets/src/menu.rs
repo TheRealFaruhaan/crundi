@@ -403,7 +403,8 @@ fn card(m: &Open, vp: Size<Pixels>, other: Option<Rc<std::cell::Cell<Bounds<Pixe
         (true, _) => px(160.),
         _ => T::MENU_W,
     };
-    let card = div().id("ask-menu-card").occlude().min_w(min_w).max_w(vp.width - T::S_4).max_h(max_h)
+    // (A submenu's card and rows have ids of their own: drawn beside the menu's, the same ids would be one element twice.)
+    let card = div().id(if m.is_side { "ask-menu-side" } else { "ask-menu-card" }).occlude().min_w(min_w).max_w(vp.width - T::S_4).max_h(max_h)
         .flex().flex_col().p(px(6.)).overflow_y_scroll().track_scroll(&m.scroll)
         .bg(T::bg2()).border_1().border_color(T::line_2()).rounded(T::R_CARD).shadow(T::shadow_float())
         .on_mouse_down_out(move |e, w, cx| if !other.as_ref().is_some_and(|o| o.get().contains(&e.position)) { on_out(e, w, cx) })
@@ -490,7 +491,7 @@ fn item(i: usize, r: &MenuRow, ticks: bool, hi: bool, ring: bool, live: bool, si
     let role = if r.switch.is_some() { gpui::Role::MenuItemCheckBox } else if ticks && r.kids.is_empty() { gpui::Role::MenuItemRadio } else { gpui::Role::MenuItem };
     let checked = r.switch.or((role == gpui::Role::MenuItemRadio).then_some(r.on));
     let name: SharedString = if r.value.is_empty() { r.label.clone() } else { format!("{}: {}", r.label, r.value).into() };
-    div().id(("ask-menu", i)).role(role).aria_label(name).when(!r.desc.is_empty(), |d| d.aria_description(r.desc.clone()))
+    div().id((if side { "ask-side" } else { "ask-menu" }, i)).role(role).aria_label(name).when(!r.desc.is_empty(), |d| d.aria_description(r.desc.clone()))
         .when_some(checked, |d, on| d.aria_toggled(if on { gpui::Toggled::True } else { gpui::Toggled::False }))
         .when(!r.kids.is_empty(), |d| d.aria_expanded(false))
         .when(!r.key.is_empty(), |d| d.aria_keyshortcuts(r.key.clone()))

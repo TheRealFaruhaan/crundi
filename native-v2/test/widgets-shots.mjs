@@ -121,6 +121,8 @@ const STATES = [
 /** Back to nothing open: no menu, no dialog, no popover, no pane of the tab's. */
 async function reset() {
   await d.send({ cmd: 'key', text: 'Escape' }); await sleep(150);
+  // (A submenu takes the first Esc alone, as the web's: the menu takes a second.)
+  if ((await d.send({ cmd: 'state' })).state?.shellMenu) { await d.send({ cmd: 'key', text: 'Escape' }); await sleep(150); }
   await ui('dialog-answer', 'false');
   await ui('panels-pop-close'); await ui('panels-pane', ''); await ui('add-menu', 'false');
 }
