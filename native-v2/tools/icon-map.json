@@ -17,7 +17,7 @@
   "LayoutPanelTop": "split-down", "Link": "link", "List": "list", "Lock": "lock", "Mail": "mail",
   "Maximize": "maximize", "Maximize2": "max", "Menu": "menu", "MessageCircle": "message-circle",
   "MessageCircleQuestionMark": "ask", "MessageSquare": "message-square", "Mic": "mic", "MicOff": "mic-off",
-  "Minus": "minus", "MousePointer2": null, "MoveHorizontal": "move", "Music": "music", "Network": "network",
+  "Minus": "minus", "Monitor": "workers", "MousePointer2": null, "MoveHorizontal": "move", "Music": "music", "Network": "network",
   "Paperclip": "paperclip", "Pause": "pause", "Pencil": "pencil", "PenLine": "pencil", "Pin": "pin", "PinOff": "pin",
   "Play": "play", "Plus": "plus", "Redo2": "redo", "RefreshCw": "refresh", "Repeat": "loop", "RotateCcw": "rotate-ccw",
   "Route": "route", "Rows2": "rows", "Scissors": "scissors", "Search": "search", "Send": "send", "Server": "server", "Settings": "settings",

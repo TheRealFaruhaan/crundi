@@ -28,7 +28,7 @@ impl Default for Nav {
 
 /// The tabs that mean something with no project open (the web's
 /// GLOBAL_TABS; its "widgets" is the Panels tab): the others are hidden then.
-pub const GLOBAL_TABS: &[&str] = &["media", "mindmap", "panels", "docker", "homepool", "info", "secrets", "settings"];
+pub const GLOBAL_TABS: &[&str] = &["media", "mindmap", "panels", "docker", "homepool", "workers", "info", "secrets", "settings"];
 
 /// Whether the tab bar shows `tab` (the web's syncTabScope and
 /// checkDockerPresence): with no project, only the global tabs; Docker only
@@ -120,6 +120,7 @@ mod tests {
         assert!(tab_shown("info", false, None));
         assert!(tab_shown("panels", false, None));
         assert!(!tab_shown("browsers", false, None));
+        assert!(tab_shown("workers", false, None));
         assert!(tab_shown("docker", true, None));
         assert!(tab_shown("docker", false, Some(true)));
         assert!(!tab_shown("docker", true, Some(false)));
