@@ -94,6 +94,8 @@ pub struct Save {
     pub agreed: Option<Disk>,
 }
 
+impl Save { pub fn bytes(&self) -> usize { self.content.len() } }
+
 /// What came of it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Step {
