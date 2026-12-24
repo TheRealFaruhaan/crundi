@@ -22,8 +22,9 @@ const DRAWER_STUB = 'window.api = Object.assign(window.api || {}, { wbrowser: { 
 const IDLE_PROBE = 'window.__raf = 0; (function () { var r = window.requestAnimationFrame.bind(window); window.requestAnimationFrame = function (f) { return r(function (t) { window.__raf++; f(t); }); }; })();';
 // A stand-in microphone (a silent stream), voice settings that say voice works and a listening stream that stays open,
 // so Cru opens listening (out of keyboard mode, not Unavailable or Offline) on a machine with no microphone and no
-// Deepgram or Claude key (this server's headless browser).
-const VOICE_STUB = '(function () { var md = navigator.mediaDevices || (navigator.mediaDevices = {}); md.getUserMedia = function () { var C = window.AudioContext || window.webkitAudioContext; return Promise.resolve(new C().createMediaStreamDestination().stream); }; var f = window.fetch.bind(window); window.fetch = function (u, o) { var p = f(u, o); if (!/\\/api\\/voice\\/settings$/.test(String(u && u.url || u)) || (o && o.method && o.method !== "GET")) return p; return p.then(function (r) { return r.clone().json().then(function (j) { if (j && typeof j === "object") { j.deepgramKeySet = true; j.anthropicKeySet = true; } return new Response(JSON.stringify(j), { status: r.status, headers: { "Content-Type": "application/json" } }); }, function () { return r; }); }); }; var W = window.WebSocket; window.WebSocket = function (u, pr) { if (!/\\/api\\/voice\\/listen/.test(String(u))) return pr === undefined ? new W(u) : new W(u, pr); return { url: String(u), readyState: 1, binaryType: "arraybuffer", send: function () {}, close: function () { this.readyState = 3; }, addEventListener: function () {}, removeEventListener: function () {} }; }; window.WebSocket.prototype = W.prototype; window.WebSocket.OPEN = 1; window.WebSocket.CLOSED = 3; window.WebSocket.CONNECTING = 0; window.WebSocket.CLOSING = 2; })();';
+// Deepgram or Claude key (this server's headless browser). window.__cut: every new stream fails; __realVoice: keyboard
+// mode's socket goes to the server itself.
+const VOICE_STUB = '(function () { var md = navigator.mediaDevices || (navigator.mediaDevices = {}); md.getUserMedia = function () { var C = window.AudioContext || window.webkitAudioContext; return Promise.resolve(new C().createMediaStreamDestination().stream); }; var f = window.fetch.bind(window); window.fetch = function (u, o) { var p = f(u, o); if (!/\\/api\\/voice\\/settings$/.test(String(u && u.url || u)) || (o && o.method && o.method !== "GET")) return p; return p.then(function (r) { return r.clone().json().then(function (j) { if (j && typeof j === "object") { j.deepgramKeySet = true; j.anthropicKeySet = true; } return new Response(JSON.stringify(j), { status: r.status, headers: { "Content-Type": "application/json" } }); }, function () { return r; }); }); }; var W = window.WebSocket; window.WebSocket = function (u, pr) { if (!/\\/api\\/voice\\/listen/.test(String(u)) || (window.__realVoice && !window.__cut)) return pr === undefined ? new W(u) : new W(u, pr); var w = { url: String(u), readyState: 0, binaryType: "arraybuffer", send: function () {}, close: function () { this.readyState = 3; }, addEventListener: function () {}, removeEventListener: function () {} }; (window.__voiceWs = window.__voiceWs || []).push(w); setTimeout(function () { if (w.readyState) return; if (window.__cut) { w.readyState = 3; if (w.onclose) w.onclose(); return; } w.readyState = 1; if (w.onopen) w.onopen(); if (w.onmessage) w.onmessage({ data: JSON.stringify({ type: "ready", echoFilter: true }) }); }, 5); return w; }; window.WebSocket.prototype = W.prototype; window.WebSocket.OPEN = 1; window.WebSocket.CLOSED = 3; window.WebSocket.CONNECTING = 0; window.WebSocket.CLOSING = 2; })();';
 // Cru's live screen without a voice server: what window.__screen holds is what GET /api/voice/screen answers.
 const SCREEN_STUB = 'window.__screen = null; (function () { var f = window.fetch.bind(window); window.fetch = function (u, o) { var p = String(u && u.url || u); if (/\\/api\\/voice\\/screen(\\/|$)/.test(p)) { (window.__screenPosts = window.__screenPosts || []).push(p.replace(/^.*screen/, "")); return Promise.resolve(new Response(JSON.stringify({ ok: true, screen: window.__screen }), { status: 200, headers: { "Content-Type": "application/json" } })); } return f(u, o); }; })();';
 // Counts Cru's opens and setForm's moves, so a dock or float is seen to move the live session, not reopen it.
@@ -314,6 +315,31 @@ export async function runCruSet({ h, base, apiKey, project, out = '' }) {
       await openCru(ev); await ev('window.openUsageModal ? window.openUsageModal() : document.querySelector("[data-action=usage-open]").click(); "ok"'); await sleep(300);
       const um = await ev('({ shown: document.getElementById("usage-modal").classList.contains("visible"), cru: window.CrundiVoice.isOpen === true, hers: document.getElementById("usage-modal").classList.contains("is-over-cru") })');
       push('  the usage opened from the top bar is under her', um.shown && um.cru && !um.hers && (await top('#shl-cru-float .crv-menub')) === true, JSON.stringify([um, await top('#shl-cru-float .crv-menub')]));
+    });
+  }
+
+  // ─── Her socket lost and back (round 10) ───
+  for (const w of [1440, 390]) {
+    await page(w, w === 390 ? 844 : 900, {}, async ({ ev, k, until }) => {
+      const at = w + ': ';
+      await openCru(ev); await sleep(500);
+      const word = '(document.querySelector(".shl-cru:not([hidden]) .crv-st") || {}).textContent', up = '(window.CrundiVoice._test.peek().ws || {}).readyState === 1';
+      push(at + 'Cru listens on her socket', (await ev(word)) === 'Listening' && (await ev(up)) === true, String(await ev(word)));
+      await ev('window.__cut = true; (function (x) { x.readyState = 3; x.onclose(); })(window.CrundiVoice._test.peek().ws); "ok"');
+      await until(word + ' === "Offline"', 'Offline', 5000);
+      push('  lost: Offline, no notice line', (await ev('window.CrundiVoice._test.peek().notice')) === '');
+      await shot(k, 'cru-socket-lost-' + w + '.png');
+      const i = await idle(ev), tries = await ev('window.__voiceWs.length');
+      push('  nothing drawn while it waits and tries', i.frames === 0 && !i.anims && tries >= 3 && tries <= 6, JSON.stringify([i, tries]));
+      await ev('window.__cut = false; window.dispatchEvent(new Event("crundi-connected")); "ok"'); await sleep(400);
+      push('  the page\'s connection back: hers too, at once', (await ev(up)) === true && (await ev(word)) !== 'Offline', String(await ev(word)));
+      // Keyboard mode, on the server's own socket: closed, and open again by itself.
+      await ev('window.__realVoice = true; document.querySelector(".shl-cru:not([hidden]) .crv-kbb").click(); "ok"');
+      await until(up, 'the keyboard socket', 5000); await sleep(200);
+      await ev('window.__was = window.CrundiVoice._test.peek().ws; window.__was.close(); "ok"');
+      await until('window.CrundiVoice._test.peek().ws !== window.__was && ' + up, 'the keyboard socket back', 6000);
+      push('  typing: the server\'s own socket, closed, is open again', (await ev(word)) === 'Ready', String(await ev(word)));
+      await shot(k, 'cru-socket-back-' + w + '.png');
     });
   }
 
