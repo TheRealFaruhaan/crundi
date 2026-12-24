@@ -78,7 +78,7 @@ impl Page {
             V::Containers => e("No containers", "Nothing has been created on this machine yet.").icon(Ico::Docker),
             V::Stacks => e("No Compose projects", "Projects started with docker compose show here, with their services.").icon(Ico::Layers),
             V::Images => e("No images", "Pull one, or build one, and it shows here.").icon(Ico::Archive)
-                .action(w::primary("docker-pull", "Pull an image").icon(IconName::Download).on_click(|_, window, cx| things::ask_pull(window, cx))),
+                .action(w::primary("docker-pull", "Pull an image").icon(IconName::Download).on_click(|_, window, cx| things::ask_pull("", window, cx))),
             V::Volumes => e("No volumes", "").icon(Ico::HardDrive),
             V::Networks => e("No networks", "").icon(Ico::Network),
             V::Forwards => e("No forwards", "A forward reaches a port on this machine through Crundi, by name: for a container, or for anything else listening here.").icon(Ico::Globe)

@@ -85,6 +85,15 @@ fn hay(v: V, x: &Value, projects: &[(String, String)]) -> Vec<String> {
 
 fn load_error(e: &ApiError) -> w::LoadError { if kit::missing(e) { w::LoadError::Missing } else { w::LoadError::Said(kit::why(e).into()) } }
 
+/// Does it show the same? A container's figures count as they are read ("2.4%",
+/// "24 MB"), not when they were measured.
+fn same(v: V, a: &[Value], b: &[Value]) -> bool {
+    if v != V::Containers { return a == b; }
+    let figures = |x: &Value| x.get("stats").filter(|s| !s.is_null()).map(|s| (fmt::pct(fmt::num(s, "cpuPct")), fmt::bytes(fmt::num(s, "memory"))));
+    let rest = |x: &Value| x.as_object().map(|o| o.iter().filter(|(k, _)| *k != "stats").map(|(k, v)| (k.clone(), v.clone())).collect::<Vec<_>>());
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x == y || (figures(x) == figures(y) && rest(x) == rest(y)))
+}
+
 impl Held {
     fn sift(&mut self, projects: &[(String, String)]) {
         self.shown = self.rows.iter().flatten().enumerate().filter(|(_, x)| fmt::matches(&self.filter, &hay(self.v, x, projects))).map(|(i, _)| i).collect();
@@ -96,7 +105,7 @@ impl Held {
             Err(e) => { let new = self.err.as_ref() != Some(&e); self.err = Some(e); new }
             Ok(rows) => {
                 let failed = self.err.take().is_some();
-                if self.rows.as_ref() == Some(&rows) { return failed; }
+                if self.rows.as_ref().is_some_and(|old| same(self.v, old, &rows)) { return failed; }
                 self.keys.retain(|k, _| rows.iter().any(|x| key_of(self.v, x) == *k));
                 for x in &rows { self.keys.entry(key_of(self.v, x)).or_insert_with(&mut key); }
                 self.rows = Some(rows);

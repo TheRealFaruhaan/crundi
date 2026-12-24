@@ -101,9 +101,9 @@ fn ask_remove(v: V, x: &Value, window: &mut Window, cx: &mut App) {
 }
 
 /// Pull an image: a job, whose output comes in the drawer. Refused, the form
-/// keeps the name and says why under it.
-pub fn ask_pull(window: &mut Window, cx: &mut App) {
-    let f = w::form::Form { title: "Pull an image".into(), fields: vec![w::FormField::new("reference", "Image", "").placeholder("nginx:alpine").required().mono()], ok: "Pull".into(), ..Default::default() };
+/// keeps the name and says why under it. (`name`: there already, the driver's.)
+pub fn ask_pull(name: &str, window: &mut Window, cx: &mut App) {
+    let f = w::form::Form { title: "Pull an image".into(), fields: vec![w::FormField::new("reference", "Image", name).placeholder("nginx:alpine").required().mono()], ok: "Pull".into(), ..Default::default() };
     rows::form(window, cx, f, |values, reply, _, cx| {
         let name = values.iter().find(|v| v.0 == "reference").map(|v| v.1.trim().to_string()).unwrap_or_default();
         let body = json!({ "reference": name });

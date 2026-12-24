@@ -93,6 +93,10 @@ fn what_an_answer_changes(cx: &mut TestAppContext) {
     assert!(take(&mut h, Ok(list)), "the failure is over");
     assert!(h.err.is_none());
     assert!(take(&mut h, Ok(vec![ctr("db", "exited")])));
+    // Its figures as they are read: 2.41% a second later is still 2.4%.
+    let with = |cpu: f64, at: i64| { let mut c = ctr("db", "running"); c["stats"] = json!({ "at": at, "cpuPct": cpu, "memory": 1024 }); Ok(vec![c]) };
+    let mut on = Held { v: V::Containers, ..Default::default() };
+    assert!(take(&mut on, with(2.4, 1)) && !take(&mut on, with(2.41, 2)) && take(&mut on, with(2.6, 3)));
     assert_eq!((h.shown.len(), h.keys.len()), (0, 1));
 }
 

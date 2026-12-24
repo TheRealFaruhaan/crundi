@@ -155,8 +155,8 @@ pub fn test_ui(name: &str, args: &[String], window: &mut Window, cx: &mut App) -
         "shell-again" => shell::open(cx),
         // name, up | pull | start | stop | restart | down.
         "stack" => stacks::do_it(a, b, window, cx),
-        // Asked; the name goes in with the dialog's own fields.
-        "pull" => things::ask_pull(window, cx),
+        // The form, with a name in it.
+        "pull" => things::ask_pull(a, window, cx),
         "prune" => system::ask_prune(a, window, cx),
         // images | volumes | networks, its key.
         "rm" => things::do_it(V::of(a)?, b, "remove", window, cx),

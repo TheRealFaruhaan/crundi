@@ -51,7 +51,7 @@ impl Bar {
 fn primary(l: &Look) -> Option<(&'static str, IconName)> {
     match l.view { V::Images => Some(("Pull", IconName::Download)), V::Forwards if l.adds => Some(("Add forward", IconName::Plus)), _ => None }
 }
-fn press(v: V, window: &mut Window, cx: &mut App) { if v == V::Images { things::ask_pull(window, cx) } else { forwards::ask_add(0, None, String::new(), window, cx) } }
+fn press(v: V, window: &mut Window, cx: &mut App) { if v == V::Images { things::ask_pull("", window, cx) } else { forwards::ask_add(0, None, String::new(), window, cx) } }
 
 /// What is behind the bar's "…".
 pub fn menu_rows(cx: &mut App) -> Vec<w::MenuRow> {
