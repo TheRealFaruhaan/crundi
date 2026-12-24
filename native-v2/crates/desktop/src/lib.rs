@@ -109,13 +109,13 @@ fn views(cx: &App) -> Option<Views> { cx.try_global::<ViewsHandle>().map(|v| v.0
 /// The pump's channel's sending half (`crundi_webview::wake` sends on it).
 static WAKE: std::sync::OnceLock<futures::channel::mpsc::UnboundedSender<()>> = std::sync::OnceLock::new();
 
-/// Register the area (before the window opens): its tabs, the shell's
-/// actions, the live events it hears, the driver's actions and state.
 thread_local! {
     /// The microphone a test took (mic-take): kept until it gives it back.
     static TEST_MIC: std::cell::RefCell<Option<crundi_core::voiceio::mic::Hold>> = const { std::cell::RefCell::new(None) };
 }
 
+/// Register the area (before the window opens): its tabs, the shell's
+/// actions, the live events it hears, the driver's actions and state.
 pub fn init(cx: &mut App) {
     // Leaving asks in the window: shown first if it is hidden to the tray,
     // opened again if it was closed to it (B12).
