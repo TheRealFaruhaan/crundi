@@ -59,7 +59,7 @@ impl Render for WaitLine {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let Some(wt) = self.shown.clone() else { return div().into_any_element() };
         let store = self.store.clone();
-        div().id("wait").w_full().flex_none().px(T::S_2)
+        div().id("wait").w_full().max_w(T::FULL_CHAT_W + T::S_2 * 2.).mx_auto().flex_none().px(T::S_2)
             .tooltip(w::tooltip(tip_of(&wt)))
             .child(w::wait_line("wait-line", words_of(&wt)).on(move |window, cx| go(&store, window, cx)))
             .into_any_element()

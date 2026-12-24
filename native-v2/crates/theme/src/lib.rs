@@ -328,6 +328,9 @@ impl T {
     pub const PH_CHAT_FOLD_SECRETS: f32 = 439.;
     /// Full screen: a chat's column at most 820, centred (Panels).
     pub const FULL_CHAT_W: Pixels = px(820.);
+    /// The log's column (the web's `.cc-log` rows): 820 of text and the
+    /// rows' 16 either side, centred in a wider pane.
+    pub const LOG_COL_W: Pixels = px(852.);
     /// The pages before the app (sign-in, around.css `ar-`): a column 360 wide.
     pub const AR_COL: Pixels = px(360.);
 

@@ -427,15 +427,21 @@ impl PaneHead {
         let closed = { let (me, o) = (me.clone(), opener.clone()); Rc::new(move |_: &mut Window, cx: &mut App| { let still = w::menu_opener(cx).as_ref() == Some(&o); let _ = me.update(cx, |h, cx| if h.more_open && !still { h.more_open = false; cx.notify(); }); }) as Rc<dyn Fn(&mut Window, &mut App)> };
         let model = { let me = me.clone(); Rc::new(move |cx: &App| me.upgrade().map(|h| h.read(cx).menu_now(cx).0).unwrap_or_default()) };
         let picked_rows = rows.clone();
-        w::open_menu(cx, self.menu_place(), menu, w::MenuOpts { opener: Some(opener.clone()), closed: Some(closed), model: Some(model), ..Default::default() }, move |id, window, cx| {
-            let Some(h) = me.upgrade() else { return };
-            // A kind's own row: its id is the kind's.
-            let own_pick = own_ids.iter().any(|o| *o == id) && !picked_rows.iter().any(|r| r.id == id);
-            h.update(cx, |h, cx| h.more_pick(&id, own_pick, window, cx));
+        let place = self.menu_place();
+        // Opened after this update: the menu reads its rows from the model,
+        // which reads this head (read while updated, it would panic).
+        cx.defer(move |cx| {
+            let me2 = me.clone();
+            w::open_menu(cx, place, menu, w::MenuOpts { opener: Some(opener.clone()), closed: Some(closed), model: Some(model), ..Default::default() }, move |id, window, cx| {
+                let Some(h) = me2.upgrade() else { return };
+                // A kind's own row: its id is the kind's.
+                let own_pick = own_ids.iter().any(|o| *o == id) && !picked_rows.iter().any(|r| r.id == id);
+                h.update(cx, |h, cx| h.more_pick(&id, own_pick, window, cx));
+            });
+            // (A press on "…" just after its menu shut opens nothing.)
+            let open = w::menu_opener(cx).as_ref() == Some(&opener);
+            let _ = me.update(cx, |h, cx| { h.more_open = open; cx.notify(); });
         });
-        // (A press on "…" just after its menu shut opens nothing.)
-        self.more_open = w::menu_opener(cx).as_ref() == Some(&opener);
-        cx.notify();
     }
 
     fn more_pick(&mut self, id: &str, own: bool, window: &mut Window, cx: &mut Context<Self>) {

@@ -25,6 +25,7 @@
 use super::{prose, LogView};
 use crate::store::Touch;
 use crundi_core::webmd::Kind;
+use crundi_theme::T;
 use crundi_widgets as w;
 use gpui::*;
 use std::{cell::Cell, rc::Rc};
@@ -175,7 +176,7 @@ pub(crate) fn measure(v: &LogView, cx: &App) -> impl FnOnce(Bounds<Pixels>, &mut
     move |_, _, _| {
         // (The list's own bounds: the log's, the row's width.)
         let log = list.viewport_bounds();
-        let width = log.size.width;
+        let width = log.size.width.min(T::LOG_COL_W);
         let seen = (f32::from(log.bottom()), foot.get().map_or(-1., |b| f32::from(b.bottom())), f32::from(room));
         let g = match foot.get() {
             // At the foot: following the end, the last row's bottom on the
@@ -261,6 +262,6 @@ impl Render for TailView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered("log-tail");
         let el = self.log.upgrade().and_then(|l| l.update(cx, |l, cx| l.tail_el(window, cx)));
-        div().size_full().flex().flex_col().children(el)
+        div().size_full().max_w(T::LOG_COL_W).mx_auto().flex().flex_col().children(el)
     }
 }

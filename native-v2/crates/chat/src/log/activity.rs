@@ -110,7 +110,7 @@ impl Render for ActivityView {
             if l.activity(cx) != Some(true) { return None; }
             Some(row(l, cx))
         }));
-        div().size_full().children(el)
+        div().size_full().max_w(T::LOG_COL_W).mx_auto().children(el)
     }
 }
 

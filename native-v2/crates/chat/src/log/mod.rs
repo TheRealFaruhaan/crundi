@@ -473,6 +473,8 @@ impl LogView {
         }
         // Claude itself ended: the ended line under it all.
         if ix + 1 == n { if let Some(code) = self.ui.ended { el = div().flex().flex_col().w_full().child(el).child(activity::ended_row(code, self.fs())).into_any_element(); } }
+        // At most the column's width, centred (the web's 820 of text).
+        let el = div().w_full().max_w(T::LOG_COL_W).mx_auto().child(el).into_any_element();
         tail::mark_last(self, ix, n, el)
     }
 

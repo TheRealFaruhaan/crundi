@@ -223,7 +223,8 @@ pub fn register(cx: &mut App) {
             if let Some(st) = crate::find(cx, id) {
                 let st = st.read(cx);
                 let h = &st.head.read(cx).0;
-                e.icon = h.icon.clone().filter(|i| !i.is_empty());
+                // The chat's own (its meta's), else the list's ({ name, color } or a name).
+                e.icon = h.icon.clone().filter(|i| !i.is_empty()).or_else(|| listed.and_then(|t| t.get("icon")).and_then(|i| i.as_str().or_else(|| i.get("name").and_then(|n| n.as_str()))).filter(|i| !i.is_empty()).map(str::to_string));
                 e.waiting = h.waiting_on.as_ref().filter(|w| !w.words.is_empty()).map(|w| (w.kind != "task" && w.kind != "limit", crate::log::wait::tip_of(w)));
                 let open = pops_read(cx).and_then(|p| p.open.clone());
                 e.counts = vec![
@@ -292,7 +293,8 @@ fn stop(id: &str, cx: &mut App) {
     let armed = p.read(cx).stop.as_ref().is_some_and(|(c, _)| c == id);
     if armed {
         p.update(cx, |p, cx| { p.stop = None; cx.notify(); });
-        w::menu_refresh(cx);
+        // (After the pick: the menu's model reads the head it came from.)
+        cx.defer(w::menu_refresh);
         let path = format!("/api/ui-sessions/{id}/interrupt");
         crundi_shell::call(cx, move |api| api.post(&path, &json!({})), |r, cx| match r {
             Ok(d) if d.get("ok").and_then(|o| o.as_bool()) == Some(false) => crundi_shell::toast(cx, d.get("error").and_then(|e| e.as_str()).unwrap_or("Could not stop Claude").to_string(), w::Toast::Error),
@@ -302,7 +304,7 @@ fn stop(id: &str, cx: &mut App) {
         return;
     }
     let g = p.update(cx, |p, cx| { p.n += 1; p.stop = Some((id.to_string(), p.n)); cx.notify(); p.n });
-    w::menu_refresh(cx);
+    cx.defer(w::menu_refresh);
     let p2 = p.downgrade();
     cx.spawn(async move |cx: &mut AsyncApp| {
         cx.background_executor().timer(Duration::from_millis(3000)).await;
