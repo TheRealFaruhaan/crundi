@@ -95,9 +95,10 @@ fn who(s: &Store, x: &Svc) -> String {
 }
 
 /// Its dot, its word, since when, and who added it.
-fn head(s: &Store, x: &Svc) -> Div {
+fn head(s: &Store, x: &Svc, told: bool) -> Div {
     let (dot, word) = state_of(x, s.act(&x.key));
-    let who = who(s, x);
+    // (`told`: an older server does not say who added it, and then neither do we.)
+    let who = if told { who(s, x) } else { String::new() };
     let since = s.since.get(&x.key).filter(|_| x.running() && s.act(&x.key).is_none()).copied();
     let said = match since { Some(_) => format!("{word}, up "), None if x.failed() && s.act(&x.key).is_none() => format!("{word}: it ended with an error. Its log says why."), None => word.into() };
     div().flex().items_center().gap(T::S_3).min_w_0().child(w::status_dot(dot, false))
@@ -128,6 +129,7 @@ impl Render for Page {
         crundi_core::driver::rendered("services-page");
         let store = self.store.clone();
         let me = cx.weak_entity();
+        let told = crundi_shell::caps::has(cx, "service-created-by") != Some(false);
         store.update(cx, |s, cx| {
             let Some(x) = s.open().cloned() else { return div().into_any_element() };
             if std::mem::take(&mut s.to_log) {
@@ -143,7 +145,7 @@ impl Render for Page {
             let measured = u.measured();
             if on && !measured.is_empty() { let r = w::kv_row("Measured", measured); facts.push(if u.ctrs.is_some() { r.words() } else { r }); }
             let mut page = w::view_page("services-page").scroll(&s.page_scroll).alone(!s.wide).bar(bar(s, &x, window, cx))
-                .section(head(s, &x)).section(w::list_card().block(w::kv("services-facts", facts)));
+                .section(head(s, &x, told)).section(w::list_card().block(w::kv("services-facts", facts)));
             if !s.wide { page = page.back(|_, cx| store::back(cx)); }
             let figs = s.figs.get(&x.key).cloned();
             if let Some(f) = &figs {

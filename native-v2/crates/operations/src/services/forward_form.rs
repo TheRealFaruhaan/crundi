@@ -322,7 +322,7 @@ fn send(me: WeakEntity<Sheet>, cx: &mut App) {
 fn small(t: impl Into<SharedString>, c: Hsla) -> Div { div().text_size(T::TX_META).line_height(relative(1.45)).text_color(c).child(t.into()) }
 fn words(t: impl Into<SharedString>) -> Div { div().text_size(T::TX_DESC).line_height(relative(T::LH_DESC)).text_color(T::t2()).child(t.into()) }
 fn labelled(t: &'static str, d: impl IntoElement) -> Div { div().flex().flex_col().min_w_0().child(div().mb(T::S_2).text_size(T::TX_META).line_height(relative(1.5)).text_color(T::t2()).child(t)).child(d) }
-fn ring(radius: Pixels) -> Div { let o = -sizes::RING; div().absolute().top(o).left(o).right(o).bottom(o).rounded(radius + sizes::RING).border_2().border_color(T::accent()) }
+fn ring(radius: Pixels, gap: Pixels) -> Div { let o = -sizes::RING - gap; div().absolute().top(o).left(o).right(o).bottom(o).rounded(radius - o).border_2().border_color(T::accent()) }
 
 impl Sheet {
     fn text(&self, id: Id, label: &'static str, e: &Entity<w::InputState>, cx: &App) -> Div {
@@ -348,7 +348,7 @@ impl Sheet {
                 div().id(mode).relative().min_w_0().flex().flex_col().justify_center().gap(T::S_05).min_h(sizes::TILE_MIN_H).py(T::S_2).px(T::S_3).rounded(T::R_CTL).border_1().role(Role::RadioButton).aria_label(title).aria_selected(on)
                     .border_color(if on { T::accent() } else { T::line_2() }).bg(if on { T::bg3() } else { T::bg2() })
                     .map(|d| if off { d.opacity(T::O_OFF) } else { d.cursor_pointer().hover(|d| d.bg(T::bg3())).on_click(cx.listener(move |s, _, _, cx| s.set(Id::Mode, mode, cx))) })
-                    .when(keyed && on, |d| d.child(ring(T::R_CTL)))
+                    .when(keyed && on, |d| d.child(ring(T::R_CTL, px(0.))))
                     .child(w::find::mark(title)).child(div().text_size(T::TX).line_height(relative(1.3)).font_weight(T::W_500).text_color(T::t1()).child(title))
                     .child(div().text_size(T::TX_META).line_height(relative(1.4)).text_color(T::t2()).child(desc))
             })))
@@ -366,15 +366,16 @@ impl Sheet {
                 cx.stop_propagation();
                 s.set(Id::Project, &keys[to], cx);
             }))
-            .when(w::looks::key_focused(&self.project_at, window), |d| d.child(ring(T::R_CTL))).child(list)
+            .when(w::looks::key_focused(&self.project_at, window), |d| d.child(ring(T::R_CTL, px(0.)))).child(list)
     }
     /// The whole row is the control: a press, or Space on it.
     fn check(&self, id: Id, name: &'static str, label: &'static str, desc: &'static str, on: bool, at: &FocusHandle, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let why = self.why(id, cx);
         div().id(name).relative().flex().flex_col().rounded(T::R_CTL).cursor_pointer().role(Role::CheckBox).aria_label(label).aria_toggled(if on { Toggled::True } else { Toggled::False }).track_focus(at)
             .on_click(cx.listener(move |s, _, _, cx| s.set(id, if on { "false" } else { "true" }, cx)))
-            .when(w::looks::key_focused(at, window), |d| d.child(ring(T::R_CTL)))
-            .child(div().flex().items_center().gap(T::CHECK_GAP).child(w::check((name, 1usize), "", on, |_, _, _| {})).child(w::find::mark(label)).child(div().min_w_0().text_size(T::TX_DESC).line_height(relative(1.5)).text_color(T::t2()).child(label)))
+            .child(div().flex().items_center().gap(T::CHECK_GAP)
+                .child(div().relative().flex_none().when(w::looks::key_focused(at, window), |d| d.child(ring(T::R_KEY, sizes::RING))).child(w::check((name, 1usize), "", on, |_, _, _| {})))
+                .child(w::find::mark(label)).child(div().min_w_0().text_size(T::TX_DESC).line_height(relative(1.5)).text_color(T::t2()).child(label)))
             // (Its reason takes the place of its line.)
             .map(|d| if !why.is_empty() { d.child(small(why, T::bad()).mt(T::S_2)) } else if desc.is_empty() { d } else { d.child(small(desc, T::t3()).mt(T::S_2).pl(T::CHECKBOX + T::CHECK_GAP)) })
     }
