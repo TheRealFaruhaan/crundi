@@ -135,9 +135,8 @@ fn state(s: &Store) -> Option<AnyElement> {
     let again = || w::act(|_, cx| store::load(cx));
     if let Some(e) = &s.error {
         let there = s.list.is_some();
-        // (Once a list was there, a server without it is only one that fails now.)
-        let e = match e { w::LoadError::Missing if there => w::LoadError::Said("Not found".into()), e => e.clone() };
-        return Some(w::not_loaded("vault-failed", "the secrets", &e, Some(again())).name("secrets").icon(Ico::Key).again(there).into_any_element());
+        // (A server without secrets says so, read before or not, as the web's.)
+        return Some(w::not_loaded("vault-failed", "the secrets", e, Some(again())).name("secrets").icon(Ico::Key).again(there).into_any_element());
     }
     let Some(list) = &s.list else { return Some(div().id("vault-loading").flex().items_center().justify_center().py(T::S_6).role(Role::Status).aria_label("Loading the secrets").child(w::spinner(T::SPIN)).into_any_element()) };
     if list.is_empty() {
