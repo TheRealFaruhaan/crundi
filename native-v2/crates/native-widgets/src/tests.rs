@@ -317,9 +317,10 @@ fn a_chart_says_what_is_under_the_pointer(cx: &mut TestAppContext) {
     let (_, cx) = mount(&host, 560., cx);
     let one = |s: &str| (s.to_string(), 1);
     let go = |x: f32, y: f32| move |cx: &mut VisualTestContext| cx.simulate_mouse_move(point(px(x), px(y)), None, Modifiers::default());
-    assert_eq!(drawn(cx, go(150., 80.)), [one("nw:chart")], "over it, it alone");
+    assert_eq!(drawn(cx, go(150., 80.)), [one("nw:tip")], "over it, what is said over it alone");
+    assert_eq!(drawn(cx, go(151., 90.)), [], "the same bar");
     assert_eq!(drawn(cx, go(150., 80.)), [], "the same place again");
-    assert_eq!(drawn(cx, go(150., 900.)), [one("nw:chart")], "and away");
+    assert_eq!(drawn(cx, go(150., 900.)), [one("nw:tip")], "and away");
     assert_eq!(drawn(cx, go(160., 900.)), []);
     assert_eq!(drawn(cx, |cx| cx.update(|_, cx| host.push("run", json!({ "up": 1, "rows": rows(5) }), cx))), [one("nw:chart")]);
 }

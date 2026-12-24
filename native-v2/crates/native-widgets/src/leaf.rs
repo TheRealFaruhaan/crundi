@@ -146,12 +146,15 @@ pub struct Leaf {
     day: Option<chrono::NaiveDate>,
     pub days: FocusHandle,
     heat: Rc<Cell<Option<(usize, usize)>>>,
-    /// A chart as drawn at a width, where the pointer is over it, and where it stands.
+    /// A chart as drawn at a width.
     plot: Option<Rc<Plot>>,
     /// An svg as drawn at a width: read once while nothing changes.
     svg: Option<(f32, Option<svg::Drawn>)>,
+    /// Where the pointer is over a chart's drawing, where that stands, and
+    /// what lies over it for the point under the pointer.
     over: Option<(f32, f32)>,
     plot_at: Rc<Cell<Bounds<Pixels>>>,
+    pub tip: Option<Entity<chart::tip::Tip>>,
     tick: Option<(i64, Task<()>)>,
     /// A download just handed over says so for a moment.
     saved: Option<Task<()>>,
@@ -168,7 +171,9 @@ fn counted(k: Kind) -> &'static str {
 impl Leaf {
     pub fn new(host: Rc<dyn Host>, kind: Kind, model: Model, env: Env, hand: Hand, seen: bool, cx: &mut Context<Self>) -> Leaf {
         let field = match &model { Model::Field(m) => Some(Box::new(Field::new(m, cx))), _ => None };
-        Leaf { field, at: Rc::default(), bring: false, native: hand.native.clone(), host, kind, model, env, hand, room: 0., memo: vec![], table: Default::default(), open: false, shift: 0, day: None, days: cx.focus_handle().tab_stop(true), heat: Rc::default(), plot: None, svg: None, over: None, plot_at: Rc::default(), tick: None, saved: None, seen }
+        let (at, plot_at) = (Rc::<Cell<Bounds<Pixels>>>::default(), Rc::<Cell<Bounds<Pixels>>>::default());
+        let tip = (kind == Kind::Chart).then(|| cx.new(|_| chart::tip::Tip::new(at.clone(), plot_at.clone())));
+        Leaf { field, at, bring: false, native: hand.native.clone(), host, kind, model, env, hand, room: 0., memo: vec![], table: Default::default(), open: false, shift: 0, day: None, days: cx.focus_handle().tab_stop(true), heat: Rc::default(), plot: None, svg: None, over: None, plot_at, tip, tick: None, saved: None, seen }
     }
 
     /// What it shows now; the same again draws nothing.
@@ -286,23 +291,41 @@ impl Leaf {
         }
     }
 
-    /// A chart: its legend, the drawing kept while nothing changes, and what
-    /// is under the pointer over it.
+    /// The pointer is here over the chart's drawing (None: nowhere): what it
+    /// hits there is said over it.
+    fn point(&mut self, p: Option<(f32, f32)>, cx: &mut Context<Self>) {
+        self.over = p;
+        let hit = p.and_then(|(x, y)| self.plot.as_ref()?.pick(x, y));
+        if let Some(t) = &self.tip { t.update(cx, |t, cx| t.set(hit, p.unwrap_or_default(), cx)); }
+    }
+
+    /// A chart: its legend, and the drawing kept while nothing changes. What
+    /// is under the pointer is `Tip`'s, over it (`Seat`).
     fn draw_chart(&mut self, c: &Rc<Chart>, room: f32, ground: Hsla, cx: &mut Context<Self>) -> AnyElement {
         let w = room.floor();
         let col = div().w_full().flex().flex_col().gap(T::S_2);
-        if c.is_empty() { return col.child(div().w_full().h(px(c.high(w))).flex().items_center().justify_center().child(look::none(c.empty.clone()))).into_any_element(); }
-        let plot = match &self.plot { Some(p) if p.w == w => p.clone(), _ => { let p = Rc::new(c.plot(w, ground)); self.plot = Some(p.clone()); p } };
-        let hit = self.over.and_then(|(x, y)| Some((plot.pick(x, y)?, (x, y))));
+        if c.is_empty() {
+            if self.over.is_some() { let me = cx.weak_entity(); cx.defer(move |cx| { me.update(cx, |me, cx| me.point(None, cx)).ok(); }); }
+            return col.child(div().w_full().h(px(c.high(w))).flex().items_center().justify_center().child(look::none(c.empty.clone()))).into_any_element();
+        }
+        let plot = match &self.plot {
+            Some(p) if p.w == w => p.clone(),
+            _ => {
+                let p = Rc::new(c.plot(w, ground));
+                self.plot = Some(p.clone());
+                // Another drawing under a resting pointer: what it hits now.
+                if self.over.is_some() { let me = cx.weak_entity(); cx.defer(move |cx| { me.update(cx, |me, cx| me.point(me.over, cx)).ok(); }); }
+                p
+            }
+        };
         let at = self.plot_at.clone();
         let drawn = div().id("plot").relative().w(px(w)).h(px(plot.h)).child(chart::plot::lines(&plot, at))
             .on_mouse_move(cx.listener(|me, e: &MouseMoveEvent, _, cx| {
                 let b = me.plot_at.get();
                 let p = (f32::from(e.position.x - b.left()), f32::from(e.position.y - b.top()));
-                if me.over != Some(p) { me.over = Some(p); cx.notify(); }
+                if me.over != Some(p) { me.point(Some(p), cx); }
             }))
-            .on_hover(cx.listener(|me, on: &bool, _, cx| if !on && me.over.take().is_some() { cx.notify(); }))
-            .when_some(hit, |d, (h, p)| d.child(crate::draw::drawing(Rc::new(h.marks.clone()), w, plot.h).absolute().top_0().left_0()).child(chart::tip::tip(&h, p)));
+            .on_hover(cx.listener(|me, on: &bool, _, cx| if !on { me.point(None, cx); }));
         let legend = chart::legend::legend(c.entries());
         if c.legend == "bottom" { col.child(drawn).children(legend) } else { col.children(legend).child(drawn) }.into_any_element()
     }
@@ -374,7 +397,11 @@ impl Element for Seat {
     fn source_location(&self) -> Option<&'static std::panic::Location<'static>> { None }
     fn request_layout(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, window: &mut Window, cx: &mut App) -> (LayoutId, AnyElement) {
         let s = self.leaf.update(cx, |l, cx| l.size_for(self.fit, self.base, window, cx));
-        let mut e = AnyView::from(self.leaf.clone()).cached(StyleRefinement::default().w(s.width).h(s.height).flex_none()).into_any_element();
+        let part = AnyView::from(self.leaf.clone()).cached(StyleRefinement::default().w(s.width).h(s.height).flex_none());
+        let mut e = match self.leaf.read(cx).tip.clone() {
+            Some(tip) => div().relative().w(s.width).h(s.height).flex_none().child(part).child(AnyView::from(tip).cached(StyleRefinement::default().absolute().top_0().left_0().w(s.width).h(s.height))).into_any_element(),
+            None => part.into_any_element(),
+        };
         (e.request_layout(window, cx), e)
     }
     fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, b: Bounds<Pixels>, e: &mut AnyElement, window: &mut Window, cx: &mut App) {

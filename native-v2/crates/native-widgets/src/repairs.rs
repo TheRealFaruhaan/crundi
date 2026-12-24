@@ -526,3 +526,27 @@ fn i18_a_second_save_waits_for_the_one_under_way(cx: &mut TestAppContext) {
         if fails { assert_eq!((runs(&host).len(), said), (0, vec!["Could not do that: it is away".to_string()])); } else { assert_eq!((runs(&host).len(), said.len()), (1, 0)); }
     }
 }
+
+#[gpui::test]
+fn i15_the_pointer_draws_no_chart_again(cx: &mut TestAppContext) {
+    let _g = alone();
+    init(cx);
+    let rows = |last: i64| json!([{ "d": "Mon", "a": 4 }, { "d": "Tue", "a": 8 }, { "d": "Wed", "a": last }]);
+    let view = json!({ "type": "chart", "id": "c", "kind": "line", "items": "run.rows", "x": "d", "series": [{ "name": "In", "y": "a" }] });
+    let host = widget(view, json!({ "run": { "rows": rows(3) } }), json!({}));
+    let (native, cx) = mount(&host, 560., cx);
+    let go = |x: f32| move |cx: &mut VisualTestContext| cx.simulate_mouse_move(point(px(x), px(80.)), None, Modifiers::default());
+    let says = |cx: &mut VisualTestContext| native.update(cx, |n, cx| n.leaf_of("c", "").unwrap().read(cx).tip.as_ref().unwrap().read(cx).says());
+    let tip = [("nw:tip".to_string(), 1)];
+    assert_eq!(drawn(cx, go(530.)), tip);
+    assert_eq!(says(cx).as_deref(), Some("In 3"));
+    assert_eq!(drawn(cx, go(520.)), [], "the same point");
+    assert_eq!(drawn(cx, go(60.)), tip, "another");
+    assert_eq!(says(cx).as_deref(), Some("In 4"));
+    go(530.)(cx);
+    // New data under a resting pointer: what it says is of the new.
+    push(&host, "run", json!({ "rows": rows(5) }), cx);
+    assert_eq!(says(cx).as_deref(), Some("In 5"));
+    push(&host, "run", json!({ "rows": [] }), cx);
+    assert_eq!(says(cx), None);
+}
