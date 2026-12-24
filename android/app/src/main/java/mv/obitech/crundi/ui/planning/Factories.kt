@@ -266,6 +266,7 @@ object FactoryRunRows {
     private val zone: ZoneId get() = ZoneId.systemDefault()
     private val HM = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
     private val DM = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
+    private val DAY_HM = DateTimeFormatter.ofPattern("EEE HH:mm", Locale.ENGLISH)
 
     fun hm(ms: Long): String = HM.withZone(zone).format(Instant.ofEpochMilli(ms))
 
@@ -277,6 +278,13 @@ object FactoryRunRows {
             ms >= start - 86_400_000L -> "Yesterday"
             else -> DM.withZone(zone).format(Instant.ofEpochMilli(ms))
         }
+    }
+
+    /** A time to come within the week: "02:00" today, else with its day, "Fri 02:00". */
+    fun nextTime(ms: Long, now: Long): String {
+        val d = ZonedDateTime.ofInstant(Instant.ofEpochMilli(ms), zone)
+        val today = ZonedDateTime.ofInstant(Instant.ofEpochMilli(now), zone).toLocalDate()
+        return (if (d.toLocalDate() == today) HM else DAY_HM).format(d)
     }
 
     /** "Today 19:42" / "12 Dec 03:10" (empty for no time). */
@@ -361,11 +369,11 @@ object TriggerRows {
         return null
     }
 
-    /** "Paused", "Next 02:00" (or "Next Tomorrow"), "Last 08:06", or "Never fired". */
+    /** "Paused", "Next 02:00" (on another day "Next Fri 02:00"), "Last 08:06" (or its day), or "Never fired". */
     fun right(t: FactoryTrigger, now: Long): AnnotatedString {
         if (!t.enabled) return AnnotatedString("Paused")
         fun day(ms: Long) = FactoryRunRows.dayWord(ms, now).let { if (it == "Today") FactoryRunRows.hm(ms) else it }
-        nextAt(t, now)?.let { return dsFigures("Next ", day(it)) }
+        nextAt(t, now)?.let { return dsFigures("Next ", FactoryRunRows.nextTime(it, now)) }
         val last = t.history.firstOrNull()?.let { jsonMs(it.at) }?.takeIf { it > 0 }
         if (last != null) return dsFigures("Last ", day(last))
         return AnnotatedString("Never fired")
