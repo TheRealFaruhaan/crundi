@@ -42,3 +42,6 @@ pub const ZOOM_BY: f32 = 1.2;
 pub const DASH: f32 = 0.4;
 /// .ff-choice-pill:disabled.
 pub const STILL_OUT: f32 = 0.5;
+
+/// What a text area's padding of 12 is short of, over the kit's own inside it (10 at the sides, 8 above and below).
+pub const AREA_PAD: (Pixels, Pixels) = (px(2.), px(4.));

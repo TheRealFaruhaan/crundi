@@ -140,7 +140,7 @@ pub(super) fn area(p: &mut Fields, key: &str, value: &str, placeholder: &str, ro
             .capture_action(move |_: &Enter, window, cx| { slash_pick(&k3, None, window, cx); cx.stop_propagation(); })
             .capture_action(move |_: &IndentInline, window, cx| { slash_pick(&k4, None, window, cx); cx.stop_propagation(); })
             .capture_action(move |_: &Escape, _, cx| { close_slash(&k5, cx); cx.stop_propagation(); }))
-        .child(w::textarea(&e)).child(again(key, window, cx));
+        .child(w::textarea(&e).px(z::AREA_PAD.0).py(z::AREA_PAD.1)).child(again(key, window, cx));
     if let Some(m) = menu {
         let mut panel = w::menu_panel("ed-slash").min_w(z::SLASH_W);
         for (i, (name, desc)) in m.items.iter().enumerate() {

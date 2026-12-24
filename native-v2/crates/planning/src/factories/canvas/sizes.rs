@@ -40,6 +40,8 @@ pub const STATE_AT: (f32, f32) = (8.0, 6.0);
 pub const STATE_GAP: f32 = 2.0;
 pub const CLOCK: (f32, f32) = (11.0, 14.0);
 pub const DOT: f32 = 6.0;
+/// The dot's pulse, in pictures a second.
+pub const DOT_FPS: f32 = 24.0;
 /// .ff-warnmark.
 pub const WARN_ICON: f32 = 12.0;
 pub const WARN_OUT: f32 = 7.0;

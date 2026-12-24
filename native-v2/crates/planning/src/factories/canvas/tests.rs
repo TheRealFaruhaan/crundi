@@ -725,3 +725,19 @@ fn the_dry_run_is_the_same_canvas(cx: &mut TestAppContext) {
     b.drag(at, at + point(px(120.), px(0.))); b.let_go(at + point(px(120.), px(0.)));
     assert_ne!(b.factory(), was);
 }
+/// A glide takes its time by the clock, and ends where it was going.
+#[gpui::test]
+fn a_glide_is_over_in_its_time(cx: &mut TestAppContext) {
+    let f = example();
+    let id = first_person(&f);
+    let mut b = Bench::new(Source::of_factory(f), Mode::Edit, cx);
+    let zoom = |b: &mut Bench| b.state()["zoom"].as_f64().unwrap();
+    let was = zoom(&mut b);
+    b.act(|c, _, cx| c.go_to(&id, cx));
+    let wait = |b: &mut Bench, ms| { b.cx.run_until_parked(); b.cx.executor().advance_clock(Duration::from_millis(ms)); b.cx.run_until_parked(); };
+    wait(&mut b, 150);
+    let mid = zoom(&mut b);
+    wait(&mut b, 170);
+    let to = super::sizes::GO_TO_ZOOM as f64;
+    assert!(was < mid && mid < to && (zoom(&mut b) - to).abs() < 1e-6, "{was} {mid}");
+}

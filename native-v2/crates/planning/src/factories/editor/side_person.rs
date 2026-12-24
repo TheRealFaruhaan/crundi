@@ -176,7 +176,7 @@ pub(super) fn presets_of(d: &Value) -> Vec<(String, String)> { arr(d, "presets")
 fn branches(d: &Side, n: &Value, p: &mut Fields, window: &mut Window, cx: &mut App) -> Div {
     let l = team::branch_rows(&d.f, tree::node_id(n), &d.v);
     let mut o = div().w_full().flex().flex_col().gap(z::FIELD_GAP)
-        .child(div().flex().items_center().gap(T::S_1).child(w::field_label("Branches")).child(div().font_family(T::MONO_DS).text_size(T::TX_META).text_color(T::t3()).child(l.len().to_string())));
+        .child(div().flex().items_center().gap(T::S_1).pb(T::S_2).child(w::field_label("Branches").line_height(relative(T::LH))).child(div().font_family(T::MONO_DS).text_size(T::TX_META).text_color(T::t3()).child(l.len().to_string())));
     if l.is_empty() { o = o.child(hint("None: this node has one way out. Add branches to run several lines of work at the same time, each coming back here.")); }
     let mut list = div().w_full().flex().flex_col().when(!l.is_empty(), |d| d.border_t_1().border_color(T::line()));
     for (i, b) in l.iter().enumerate() {

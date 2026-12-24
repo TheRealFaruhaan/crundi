@@ -166,10 +166,12 @@ pub(super) fn copy_json(cx: &mut App) {
 
 /// A line that explains (.ff-hint).
 pub(super) fn hint(t: impl Into<SharedString>) -> Div { div().w_full().text_size(T::TX_META).line_height(relative(z::HINT_LH)).text_color(T::t3()).child(t.into()) }
+/// A field's label (.ds-label: 18 high, 8 under it).
+pub(super) fn label(t: impl Into<SharedString>) -> Div { w::field_label(t).line_height(relative(T::LH)).pb(T::S_2) }
 /// A field: its label, itself, and what explains it ("" for nothing).
 pub(super) fn field(label: impl Into<SharedString>, el: impl IntoElement, explains: impl Into<SharedString>) -> Div {
     let explains: SharedString = explains.into();
-    div().w_full().min_w_0().flex().flex_col().gap(z::FIELD_GAP).child(w::field_label(label)).child(el).when(!explains.is_empty(), |d| d.child(hint(explains)))
+    div().w_full().min_w_0().flex().flex_col().gap(z::FIELD_GAP).child(self::label(label)).child(el).when(!explains.is_empty(), |d| d.child(hint(explains)))
 }
 /// Two fields side by side (.ff-grid2).
 pub(super) fn pair(a: impl IntoElement, b: impl IntoElement) -> Div { div().w_full().flex().items_start().gap(T::S_2).child(div().flex_1().min_w_0().child(a)).child(div().flex_1().min_w_0().child(b)) }
@@ -253,10 +255,11 @@ pub(super) fn opener(key: impl Into<SharedString>, rows: Vec<w::MenuRow>, end: b
 
 /// A select field's face with any value in it (the web's MenuField).
 fn face(id: &'static str, value: String, mono: bool, icon: Option<Ico>, open: bool, off: bool) -> Stateful<Div> {
-    div().id(id).relative().w_full().flex().flex_none().items_center().gap(T::S_2).h(T::INPUT_H).px(T::INPUT_PAD_X).rounded(T::R_CTL)
+    div().id(id).relative().w_full().flex().flex_none().items_center().gap(T::S_2).h(T::H_CTL).px(T::S_3).rounded(T::R_CTL)
         .bg(if open { T::bg3() } else { T::bg2() }).border_1().border_color(T::line_2()).text_size(T::TX).text_color(T::t1())
         .when(off, |d| d.opacity(T::O_OFF))
         .when_some(icon, |d, i| d.child(div().flex().flex_none().text_color(T::t3()).child(w::ico(i, T::IC))))
+        .child(w::find::mark(value.clone()))
         .child(div().flex_1().min_w_0().truncate().when(mono, |d| d.font_family(T::MONO_DS)).child(value))
         .child(div().flex().flex_none().text_color(T::t3()).child(w::ico(Ico::ChevronDown, T::IC_CHEV)))
 }

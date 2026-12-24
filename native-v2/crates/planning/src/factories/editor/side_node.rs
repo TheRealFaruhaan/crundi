@@ -86,7 +86,7 @@ fn choices(p: &mut Fields, key: &'static str, l: &[(String, String)], min: usize
             .child(div().flex_1().min_w_0().child(line(p, &format!("{key}-label:{id}"), label, &format!("Choice {}", i + 1), PLAIN, window, cx)))
             .child(w::disabled(w::icon_button((key, i), IconName::X, "Remove"), l.len() <= min).on_click(move |_, _, cx| set(&format!("{key}-remove"), &gone, cx))));
     }
-    d.child(div().child(w::small_button((key, 999usize), add, Some(IconName::Plus), w::Kind::Ghost).on_click(move |_, _, cx| set(&format!("{key}-add"), "", cx))))
+    d.child(div().flex().child(w::small_button((key, 999usize), add, Some(IconName::Plus), w::Kind::Ghost).on_click(move |_, _, cx| set(&format!("{key}-add"), "", cx))))
 }
 
 const WAITS: [(&str, &str); 4] = [("0", "A command to succeed (CI, a deploy, a health check)"), ("1", "A signal (a URL called by CI or a hook, or you)"), ("2", "A length of time"), ("3", "A time of day")];

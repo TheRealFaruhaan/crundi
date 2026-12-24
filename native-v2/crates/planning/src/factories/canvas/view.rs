@@ -472,18 +472,20 @@ impl CanvasView {
         if cx.reduce_motion() { self.look(zoom, pan, cx); return; }
         let mid = |z: f32, p: (f32, f32)| ((w_ / 2.0 - p.0) / z, (h / 2.0 - p.1) / z);
         let (a, b) = (mid(z0, p0), mid(zoom, pan));
-        let n = (ms / 16).max(1) as i32;
+        // (By the clock: a PC that draws slowly takes fewer steps, not a longer way.)
+        let from = cx.background_executor().now();
         self.glide = Some(cx.spawn(async move |me, cx| {
-            for i in 1..=n {
+            loop {
                 cx.background_executor().timer(Duration::from_millis(16)).await;
-                let t = i as f32 / n as f32;
+                let t = ((cx.background_executor().now() - from).as_secs_f32() * 1000.0 / ms.max(1) as f32).min(1.0);
+                let over = t >= 1.0;
                 let t = t * t * (3.0 - 2.0 * t);
                 let go = me.update(cx, |v, cx| {
                     let zt = z0 * (zoom / z0).powf(t);
                     let (x, y) = (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
-                    if i == n { v.look(zoom, pan, cx); } else { v.look(zt, (w_ / 2.0 - x * zt, h / 2.0 - y * zt), cx); }
+                    if over { v.look(zoom, pan, cx); } else { v.look(zt, (w_ / 2.0 - x * zt, h / 2.0 - y * zt), cx); }
                 });
-                if go.is_err() { return; }
+                if over || go.is_err() { return; }
             }
         }));
     }

@@ -143,11 +143,11 @@ pub(super) fn dry(d: &Side, p: &mut Fields, window: &mut Window, cx: &mut App) -
         let start = w::disabled(w::small_button("ed-dry-start", "Start a dry run", Some(IconName::Play), w::Kind::Default), off || d.draft || d.dry_busy).on_click(a("e-dry-start", ""));
         return (head, body().child(hint("Walk through the flow by hand, answering for each person, before spending anything on Claude. The canvas shows where the work is and how many rounds each loop has used."))
             .when(d.draft, |o| o.child(w::notice("ed-dry-draft", w::Tone::Bad, "Fix the problems first: a factory that cannot run cannot be walked either").icon(Ico::AlertCircle)))
-            .child(div().child(start)).when(off, |o| o.child(hint(UNSUPPORTED))).children(err));
+            .child(div().flex().child(start)).when(off, |o| o.child(hint(UNSUPPORTED))).children(err));
     };
     let status = s(&run.state, "status");
     let head = Head::new(Ico::Flask, "Dry run", format!("Handoffs {}{}", int(&run.state, "handoffs"), if status == "waiting" { ", waiting for you" } else { "" })).tone(T::t3(), T::t3()).no_copy().el();
-    let mut o = body().child(div().child(w::small_button("ed-dry-end", "End the dry run", Some(IconName::X), w::Kind::Ghost).on_click(a("e-dry-end", ""))));
+    let mut o = body().child(div().flex().child(w::small_button("ed-dry-end", "End the dry run", Some(IconName::X), w::Kind::Ghost).on_click(a("e-dry-end", ""))));
     if status == "finishing" { o = o.child(w::notice("ed-dry-done", w::Tone::Done, "Finished: the Director would now present the result")); }
     for (i, t) in run.needs.iter().enumerate() { o = o.child(actor(d, run, i, t, p, window, cx)); }
     o = o.children(err);

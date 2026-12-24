@@ -70,8 +70,7 @@ pub(super) fn settings(d: &Side, p: &mut Fields, window: &mut Window, cx: &mut A
         let h = w::sect(SharedString::from(format!("ed-sect-{id}")), title).folds(open, move |_, cx| fact("e-sect", id, "", cx));
         let h = if n > 0 { h.n(n) } else { h };
         let up = !std::mem::replace(&mut first, false);
-        // (The head keeps 8 under it, which is the open part's own room above.)
-        o.child(div().w_full().when(up, |d| d.mt(z::SECT_UP)).child(h).when(open, |d| d.child(inside().pb(T::S_4))))
+        o.child(div().w_full().when(up, |d| d.mt(z::SECT_UP)).child(h).when(open, |d| d.child(inside().pt(T::S_2).pb(T::S_4))))
     };
     o = sect(o, "general", "General", 0, &mut || body()
         .child(field("Name", line(p, "name", &name, "", PLAIN, window, cx), ""))

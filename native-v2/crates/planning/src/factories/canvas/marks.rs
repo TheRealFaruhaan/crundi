@@ -21,7 +21,7 @@ impl Render for Pulse {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         rendered("canvas-dot");
         div().size(px(z::DOT * self.zoom)).rounded_full().bg(T::ok())
-            .with_animation("canvas-dot", Animation::new(Duration::from_millis(T::LIVE_MS)).repeat().with_max_fps(T::ANIM_FPS), |d, t| {
+            .with_animation("canvas-dot", Animation::new(Duration::from_millis(T::LIVE_MS)).repeat().with_max_fps(z::DOT_FPS), |d, t| {
                 let k = (1.0 - (std::f32::consts::TAU * t).cos()) / 2.0;
                 d.opacity(1.0 - 0.65 * k)
             })
