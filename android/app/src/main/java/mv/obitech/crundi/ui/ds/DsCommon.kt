@@ -12,6 +12,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import android.content.res.Configuration
 import android.graphics.BlurMaskFilter
 import android.os.Build
 import androidx.compose.ui.draw.drawWithCache
@@ -121,6 +122,10 @@ internal fun dsFade(enabled: Boolean): Float = if ((enabled && !LocalDsReadOnly.
 internal fun dsGuard(able: Boolean, action: () -> Unit): () -> Unit = if (able) action else NoAction
 
 private val NoAction: () -> Unit = {}
+
+/** Is a keyboard with letters attached and open (a tablet's, a phone's over Bluetooth)? A search that opens with a dialog takes the keys then. */
+@Composable
+internal fun dsHardKeyboard(): Boolean = LocalConfiguration.current.let { it.keyboard == Configuration.KEYBOARD_QWERTY && it.hardKeyboardHidden != Configuration.HARDKEYBOARDHIDDEN_YES }
 
 /** Is the screen a phone's (at most 640 wide, the web's breakpoint)? */
 @Composable
