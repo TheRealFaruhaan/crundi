@@ -68,6 +68,8 @@ pub struct Msg {
     /// The same as they are drawn.
     pub head: SharedString,
     pub words: SharedString,
+    /// The title and the words with no marks: what is found on the screen.
+    pub said: [SharedString; 2],
     pub at: i64,
     pub link: String,
     pub project: String,
@@ -79,7 +81,8 @@ impl Msg {
     pub fn of(v: &Value) -> Msg {
         let s = |k| kit::s(v, k);
         let (title, text) = (s("title"), s("text"));
-        Msg { id: s("id"), kind: s("kind"), head: text::literal(&plain_text::plain(&title)).into(), words: text::shown(&text).into(), title, text, at: kit::n(v, "at") as i64, link: s("link"), project: s("project"),
+        let said = [plain_text::plain(&title), plain_text::plain(&text)].map(SharedString::from);
+        Msg { id: s("id"), kind: s("kind"), head: text::literal(&said[0]).into(), words: text::shown(&text).into(), said, title, text, at: kit::n(v, "at") as i64, link: s("link"), project: s("project"),
             files: v["media"].as_array().into_iter().flatten().map(|m| File { name: kit::s(m, "name"), mime: kit::s(m, "mime"), size: kit::n(m, "size") as i64, url: kit::s(m, "url") }).collect(),
             read: v["read"].as_bool().unwrap_or(false) }
     }
@@ -116,6 +119,8 @@ pub struct Talk {
     pub rows: Vec<Row>,
     pub list: ListState,
     settle: Option<Settle>,
+    /// The rows and the width that had their heights guessed.
+    guessed: (usize, Pixels),
     /// It was read once; until then why not, or nothing yet.
     pub got: bool,
     pub error: Option<w::LoadError>,
@@ -361,7 +366,7 @@ impl Talk {
     pub(super) fn new(key: &str, mark: &str, id: u64) -> Talk {
         let list = ListState::new(0, ListAlignment::Top, super::sizes::OVERDRAW);
         list.set_follow_mode(FollowMode::Tail);
-        Talk { key: key.into(), id, turn: 0, msgs: vec![], rows: vec![], list, settle: None, got: false, error: None, more: false, older: false, fresh: HashSet::new(), mark: mark.into(), seeking: !mark.is_empty(), owed: false }
+        Talk { key: key.into(), id, turn: 0, msgs: vec![], rows: vec![], list, settle: None, guessed: (0, px(0.)), got: false, error: None, more: false, older: false, fresh: HashSet::new(), mark: mark.into(), seeking: !mark.is_empty(), owed: false }
     }
     fn row_of(&self, id: &str) -> Option<usize> { self.rows.iter().position(|r| matches!(r, Row::Msg(m) if m.id == id)) }
 
@@ -385,8 +390,17 @@ impl Talk {
         if let Some(i) = self.row_of(&id) { self.list.scroll_to(ListOffset { item_ix: i, offset_in_item: px(0.) }); self.settle = Some(Settle::At(i, top)); }
     }
 
-    /// The rows were laid out: what is still to be put in its place moves there. True when it moved.
+    /// The rows were laid out: what is still to be put in its place moves there. True when it is to be drawn once more.
     pub fn settle(&mut self) -> bool {
+        let moved = self.place();
+        // Those not drawn yet have a height too, for the thumb and a long scroll (the list forgets it at another width).
+        let now = (self.rows.len(), self.list.viewport_bounds().size.width);
+        if self.guessed == now { return moved; }
+        self.guessed = now;
+        self.list.clone().with_uniform_item_height(super::sizes::MSG_H);
+        true
+    }
+    fn place(&mut self) -> bool {
         let (i, to) = match &self.settle { None => return false, Some(Settle::At(i, top)) => (*i, Some(*top)), Some(Settle::Middle(i)) => (*i, None) };
         let (Some(b), v) = (self.list.bounds_for_item(i), self.list.viewport_bounds()) else { return false };
         self.settle = None;

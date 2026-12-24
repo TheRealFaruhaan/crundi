@@ -56,8 +56,12 @@ async function picture(file, soon) {
 }
 
 
+// What loaded once stays when a later answer fails: a list that cannot be read
+// is seen in a run of its own, with that scene from the sign-in on.
+const FAILS = '4b-inbox-gone';
+let now = only.join() === 'inbox-could-not-load' ? FAILS : '4b-plain';
 await d.send({ cmd: 'resize', w: 1440, h: 900 });
-await scene('4b-plain');
+await scene(now);
 await ui('check-server', FRONT);
 await until('the login step', (s) => s.signinStep === 'Login');
 await ui('sign-in-password', FRONT, seed.password, totpNow(seed.secret));
@@ -97,16 +101,50 @@ async function openSecrets() {
   await until('the secrets', (s) => vault(s).loaded);
 }
 
-const STATES = [...secrets.map((x) => [...x, openSecrets])];
-let now = '4b-plain';
+// (The Inbox: the bars' buttons are pressed as one would, the rest by its own names.)
+const box = (s) => s?.areas?.desktop?.inbox || {};
+const mouse = (kind, x, y, o = {}) => d.send({ cmd: 'mouse', kind, x, y, ...o });
+/** The conversation with these words in its row, open. */
+const talk = (words) => async () => {
+  const is = (t) => t.title === words || t.last === words;
+  const t = box(await until(words, (s) => box(s).threads?.some(is)) || {}).threads?.find(is);
+  await ui('desktop:inbox-open', t?.key || '');
+  await until('its messages', (s) => box(s).open === t?.key && box(s).got);
+  await sleep(500);
+};
+/** The words in it that have this, chosen from their first to their last. */
+const choose = (words) => async () => { const f = await ui('find', words); if (!f?.ok) return console.log(`(not found: ${words})`); await mouse('drag', f.x + 1, f.y + 4, { toX: f.x + f.w - 1, toY: f.y + f.h - 4 }); };
+const SEED = talk('Seed the try');
+const inbox = [
+  ['inbox', null, { small: true }],
+  ['inbox-conversation', talk('A service stopped'), { small: true }],
+  ['inbox-chat', SEED],
+  ['inbox-chosen', chain(SEED, choose('Open the Notes tab: five pages'))],
+  ['inbox-copied', chain(SEED, async () => { const f = await ui('find', 'npm install in the try'); await mouse('click', f.x + f.w - 38, f.y - 16); }), { soon: true }],
+  ['inbox-delete', chain(SEED, () => ui('desktop:inbox-delete-thread'), () => until('the question', (s) => s.dialog)), { undo: () => ui('dialog-answer', 'false', '') }],
+  ['inbox-narrow', null, { w: 700 }],
+  ['inbox-narrow-page', SEED, { w: 700 }],
+  ['inbox-empty', null, { scene: '4b-no-messages' }],
+  ['inbox-could-not-load', null, { scene: FAILS }],
+];
+async function openInbox(o) {
+  await ui('tab', 'workbench');
+  await until('connected', (s) => s.online, 20000);
+  await ui('tab', 'inbox');
+  await until('the inbox', (s) => box(s).state === (o.scene === FAILS ? 'error' : 'ok'));
+  await sleep(400);
+}
+
+const STATES = [...secrets.map((x) => [...x, openSecrets]), ...inbox.map((x) => [...x, openInbox])];
 for (const row of STATES) {
   const [name, how, o, open] = [row[0], row[1], row.length === 4 ? row[2] : {}, row[row.length - 1]];
   if (only.length && !only.some((q) => (q.endsWith('*') ? name.startsWith(q.slice(0, -1)) : q === name))) continue;
   const sc = o.scene || '4b-plain';
+  if (sc === FAILS && now !== FAILS) { console.log(`(${name}: ask for it alone)`); continue; }
   if (sc !== now) { await scene(sc); now = sc; await sleep(800); }
   for (const size of o.w ? [[o.w, 900]] : o.small ? [[1440, 900], [1024, 700]] : [[1440, 900]]) {
     await d.send({ cmd: 'resize', w: size[0], h: size[1] });
-    await open();
+    await open(o);
     await sleep(700);
     // (The pointer off the page.)
     await d.send({ cmd: 'mouse', kind: 'move', x: 5, y: size[1] - 5 });

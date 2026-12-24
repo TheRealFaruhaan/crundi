@@ -26,7 +26,7 @@ pub fn take_keys(window: &mut Window, cx: &mut App) { let f = keys(cx); window.d
 /// How far a key moves them; None: it is not one of theirs.
 fn by_key(k: &Keystroke, page: Pixels) -> Option<Pixels> {
     if k.modifiers.modified() { return None; }
-    Some(match k.key.as_str() { "down" => sizes::ARROW, "up" => -sizes::ARROW, "pagedown" => page * 0.9, "pageup" => -page * 0.9, "home" => px(-1e7), "end" => px(1e7), _ => return None })
+    Some(match k.key.as_str() { "down" => sizes::ARROW, "up" => -sizes::ARROW, "pagedown" => page * 0.9, "pageup" => -page * 0.9, "home" | "end" => px(0.), _ => return None })
 }
 
 /// Its bar. Alone it has Back, and its buttons keep only their icons.
@@ -60,7 +60,7 @@ fn over(list: &ListState, store: Entity<Store>) -> impl IntoElement {
     }, |_, bar, window, cx| if let Some(mut bar) = bar { bar.paint(window, cx) }).absolute().inset_0()
 }
 
-fn body(store: &Entity<Store>, t: &store::Thread, talk: &Talk, keys: &FocusHandle) -> AnyElement {
+fn body(store: &Entity<Store>, t: &store::Thread, talk: &Talk) -> AnyElement {
     let whole = |e: AnyElement| div().flex().flex_col().flex_1().min_h_0().p(T::S_4).child(e).into_any_element();
     if let Some(e) = &talk.error {
         let (k, m) = (t.key.clone(), talk.mark.clone());
@@ -68,7 +68,7 @@ fn body(store: &Entity<Store>, t: &store::Thread, talk: &Talk, keys: &FocusHandl
     }
     if !talk.got || talk.seeking { return whole(div().flex().flex_1().items_center().justify_center().child(w::spinner(T::SPIN)).into_any_element()); }
     let (from, list_) = (store.clone(), talk.list.clone());
-    div().relative().flex_1().w_full().min_h_0().track_focus(keys)
+    div().relative().flex_1().w_full().min_h_0()
         .child(list(list_.clone(), move |i, window, cx| from.update(cx, |s, cx| {
             let (Some(t), Some(talk)) = (s.open().cloned(), s.talk.as_ref()) else { return div().into_any_element() };
             let n = talk.rows.len();
@@ -91,12 +91,16 @@ impl Render for Conversation {
             return div().flex().size_full().when(!s.threads.is_empty(), |d| d.child(w::empty_state("Choose a conversation to read it").icon(Ico::Mail))).into_any_element();
         };
         let list = talk.list.clone();
-        let mut page = w::view_page(ElementId::Name(format!("inbox-talk-{}", t.key).into())).alone(!s.beside).bar(head(s, t, cx)).body(body(&self.store, t, talk, &keys));
+        let mut page = w::view_page(ElementId::Name(format!("inbox-talk-{}", t.key).into())).alone(!s.beside).bar(head(s, t, cx)).body(body(&self.store, t, talk));
         if !s.beside { page = page.back(|_, cx| { store::back_to_list(cx); }); }
-        div().size_full().on_key_down(cx.listener(move |_, e: &KeyDownEvent, _, cx| {
+        div().size_full().track_focus(&keys).on_key_down(cx.listener(move |_, e: &KeyDownEvent, _, cx| {
             let Some(by) = by_key(&e.keystroke, list.viewport_bounds().size.height) else { return };
             cx.stop_propagation();
-            if e.keystroke.key == "end" { list.set_follow_mode(FollowMode::Tail); } else { list.scroll_by(by); }
+            match e.keystroke.key.as_str() {
+                "end" => list.set_follow_mode(FollowMode::Tail),
+                "home" => list.scroll_to(ListOffset::default()),
+                _ => list.scroll_by(by),
+            }
             cx.notify();
         })).child(page).into_any_element()
     }

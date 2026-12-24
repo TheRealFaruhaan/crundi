@@ -24,13 +24,13 @@ fn warns(k: &str) -> bool { matches!(k, "alert" | "question" | "permission") }
 fn named(what: &str, m: &Msg) -> ElementId { ElementId::Name(format!("inbox-{what}-{}", m.id).into()) }
 
 /// The words of `ds-md`, by the kit's Markdown: 13 at 1.55, headings 14/600, code 12 on `bg3`, a block of it on `bg1`.
-fn words(m: &Msg) -> TextView {
+fn words(m: &Msg, window: &Window) -> TextView {
     let mut code = StyleRefinement::default().bg(T::bg1()).p(T::S_2).rounded(T::R_CTL).font_family(T::MONO_DS).text_size(T::TX_META).line_height(relative(T::LH));
     code.overflow.x = Some(Overflow::Scroll);
     let mut table = StyleRefinement::default().rounded(px(0.)).text_size(T::TX_DESC);
     table.overflow.x = Some(Overflow::Scroll);
     let style = TextViewStyle { heading_font_size: Some(std::sync::Arc::new(|_, _| T::TX_TITLE)), ..Default::default() }
-        .paragraph_gap(rems(0.5)).code_block(code).table(table).table_head(StyleRefinement::default().bg(transparent_black()).text_color(T::t1()).font_weight(T::W_500)).table_cell(StyleRefinement::default().px(T::S_2).py(T::S_1))
+        .paragraph_gap(rems(T::S_2 / window.rem_size())).code_block(code).table(table).table_head(StyleRefinement::default().bg(transparent_black()).text_color(T::t1()).font_weight(T::W_500)).table_cell(StyleRefinement::default().px(T::S_2).py(T::S_1))
         .inline_code(HighlightStyle { background_color: Some(T::bg3()), ..Default::default() });
     w::markdown(named("text", m), m.words.clone(), |url, _, cx| store::to_web(url, cx)).style(style)
         .inline_code_style(StyleRefinement::default().font_family(T::MONO_DS).text_size(T::TX_META).bg(T::bg3()).text_color(T::t1()).px(T::S_1).rounded(sizes::CODE_R))
@@ -42,7 +42,7 @@ fn head(m: &Rc<Msg>, fresh: bool) -> Div {
     let (copy, id) = (m.clone(), m.id.clone());
     div().flex().items_start().gap(T::S_2)
         .child(w::tip(div().id(named("kind", m)), what).flex_none().flex().items_center().h(sizes::HEAD_H).text_color(if warns(&m.kind) { T::warn() } else { T::t3() }).role(Role::Image).aria_label(what).child(w::ico(icon, T::IC)))
-        .child(div().flex_1().min_w_0().font_weight(T::W_500).child(w::markdown(named("title", m), m.head.clone(), |_, _, _| {})))
+        .child(div().flex_1().min_w_0().font_weight(T::W_500).relative().child(w::markdown(named("title", m), m.head.clone(), |_, _, _| {})).child(w::find::own_mark(m.said[0].clone())))
         .when(fresh, |d| d.child(w::tip(div().id(named("new", m)), "New").flex_none().mt(sizes::DOT_MT).size(T::DOT_DS).rounded_full().bg(T::accent())))
         .child(div().flex_none().text_size(T::TX_META).line_height(sizes::HEAD_H).text_color(T::t3()).whitespace_nowrap().child(store::full(m.at)))
         .child(w::row_icon_button(named("copy", m), IconName::Copy, "Copy").my(sizes::BTN_MY).on_click(move |_, _, cx| w::copy_text(plain_text::whole(&copy.title, &copy.text), "", cx)))
@@ -53,12 +53,13 @@ fn head(m: &Rc<Msg>, fresh: bool) -> Div {
 fn picture(m: &Msg, i: usize, f: &File, img: std::sync::Arc<RenderImage>, window: &Window) -> AnyElement {
     let s = img.size(0);
     let (wide, high) = (i32::from(s.width) as f32, i32::from(s.height).max(1) as f32);
-    let wide = wide.min(f32::from(window.viewport_size().height) * sizes::PIC_MAX * wide / high);
+    let ratio = wide / high;
+    let wide = wide.min(f32::from(window.viewport_size().height) * sizes::PIC_MAX * ratio);
     let of = f.clone();
     let press = move |cx: &mut App| store::view(&of, cx);
-    div().id(ElementId::from((named("pic", m), i.to_string()))).max_w_full().w(px(wide)).rounded(T::R_CTL).cursor_pointer().tab_index(0).role(Role::Button).aria_label(f.name.clone())
+    div().id(ElementId::from((named("pic", m), i.to_string()))).max_w_full().w(px(wide)).aspect_ratio(ratio).rounded(T::R_CTL).cursor_pointer().tab_index(0).role(Role::Button).aria_label(f.name.clone())
         .focus_visible(|s| s.shadow(w::looks::ring(T::bg2()))).on_click(move |_, _, cx| press(cx))
-        .child(gpui::img(ImageSource::Render(img)).w_full().rounded(T::R_CTL).object_fit(ObjectFit::Contain).with_fallback(|| div().into_any_element())).into_any_element()
+        .child(gpui::img(ImageSource::Render(img)).size_full().rounded(T::R_CTL).object_fit(ObjectFit::Contain).with_fallback(|| div().into_any_element())).into_any_element()
 }
 
 /// A file 40 high with its size, downloaded by a press; one the server did not keep only says so.
@@ -94,7 +95,7 @@ pub fn message(m: &Rc<Msg>, thread: &Thread, fresh: bool, marked: bool, pics: &H
     });
     div().id(named("msg", m)).w_full().max_w(sizes::MSG_W).p(T::S_3).border_1().border_color(if marked { T::accent() } else { T::line() }).rounded(T::R_CARD).bg(T::bg2()).text_size(T::TX).line_height(relative(T::LH)).text_color(T::t1())
         .child(head(m, fresh))
-        .when(!m.words.is_empty(), |d| d.child(div().mt(sizes::TEXT_MT).line_height(relative(sizes::TEXT_LH)).child(words(m))))
+        .when(!m.words.is_empty(), |d| d.child(div().mt(sizes::TEXT_MT).line_height(relative(sizes::TEXT_LH)).relative().child(words(m, window)).child(w::find::own_mark(m.said[1].clone()))))
         .when(!files.is_empty(), |d| d.child(div().flex().flex_col().items_start().gap(T::S_2).mt(T::S_3).children(files)))
         .children(leads).into_any_element()
 }

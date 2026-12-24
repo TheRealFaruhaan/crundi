@@ -29,3 +29,5 @@ pub const CODE_R: Pixels = px(4.);
 pub const OVERDRAW: Pixels = px(800.);
 /// A press of an arrow key, as the browser scrolls.
 pub const ARROW: Pixels = px(40.);
+/// A message with a title and one line of words, over its gap: what one not drawn yet is taken for.
+pub const MSG_H: Pixels = px(84.);
