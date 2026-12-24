@@ -30,6 +30,7 @@ use crundi_core::attach as rules;
 use crundi_theme::{IconName, T};
 use crundi_widgets as w;
 use gpui::{prelude::FluentBuilder as _, *};
+use gpui_component::Sizable as _;
 use serde_json::{json, Value};
 use std::{cell::Cell as StdCell, collections::HashMap, rc::Rc, sync::{Arc, Mutex}, time::Duration};
 
@@ -1095,8 +1096,11 @@ impl Render for TermInput {
         let f = self.input.focus_handle(cx);
         let focused = f.contains_focused(window, cx);
         // The field: no look of its own (the box is the look), mono 12/1.5.
+        // (XSmall: the kit pads a multi-line field by its size, 4 px at the
+        // sides and none above and below at this one; the box's S_2 and these
+        // 4 put the text the web's s-3 in.)
         let field = gpui_component::input::Textarea::new(&self.input).appearance(false).bordered(false)
-            .p_0().font_family(T::MONO_DS).text_size(T::TX_META * fs).line_height(relative(1.5)).text_color(T::t1())
+            .with_size(gpui_component::Size::XSmall).p_0().font_family(T::MONO_DS).text_size(T::TX_META * fs).line_height(relative(1.5)).text_color(T::t1())
             .on_paste(Self::paste_handler(cx));
         let field = if focused { field.into_any_element() } else { w::text_box(&f, field, window, cx) };
         let hint = div().flex().flex_none().items_center().gap(T::S_05).text_size(T::TX_META).text_color(T::t3()).whitespace_nowrap()
@@ -1109,10 +1113,10 @@ impl Render for TermInput {
             .on_main(cx.listener(|this, _, window, cx| this.send_box(window, cx)));
         // A press anywhere in the box puts the caret in the field.
         let fh = f.clone();
-        let boxed = div().relative().flex().flex_col().pt(T::S_2).pr(T::S_1).pb(T::S_1).pl(T::S_3)
+        let boxed = div().relative().flex().flex_col().pt(T::S_2).pr(T::S_1).pb(T::S_1).pl(T::S_2)
             .rounded(T::R_CARD).border_1().border_color(T::line_2()).bg(T::bg2())
             .on_mouse_down(MouseButton::Left, move |_, window, cx| if !fh.contains_focused(window, cx) { window.focus(&fh, cx); })
-            .child(div().w_full().min_h(px(LINE)).mb(T::S_1).child(field))
+            .child(div().w_full().min_h(T::S_5).mb(T::S_1).child(field))
             .child(div().flex().items_center().gap(T::SP_6)
                 .child(w::layer(attach))
                 .child(div().flex_1().min_w_0())
