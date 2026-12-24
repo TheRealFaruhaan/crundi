@@ -13,7 +13,8 @@ fn s(v: &Value, k: &str) -> String { v.get(k).map(|x| match x { Value::String(s)
 
 /// A tone's colour (TONE_COLOURS).
 pub fn tone(t: &str) -> Hsla {
-    match t { "ok" => T::green(), "warn" => T::yellow(), "bad" => T::red(), "muted" => T::text_muted(), _ => T::sky() }
+    // (.crv-b-ch: ok, warn, bad, muted t3, else info in Cru's listening colour.)
+    match t { "ok" => T::ok(), "warn" => T::warn(), "bad" => T::bad(), "muted" => T::t3(), _ => T::cru_listen() }
 }
 
 thread_local! {
@@ -99,7 +100,8 @@ pub fn blocks(list: &[Value], kid: bool) -> Div {
                 let mut r = div().flex().flex_wrap().gap(T::SP_6);
                 for c in b.get("items").and_then(|x| x.as_array()).cloned().unwrap_or_default() {
                     let col = tone(&s(&c, "tone"));
-                    r = r.child(div().px(T::SP_8).py(T::SP_2).rounded(T::R_PILL).border_1().border_color(col.opacity(T::CHIP_EDGE)).bg(col.opacity(T::CHIP_FILL)).text_color(col).text_size(T::TEXT_12).child(s(&c, "text")));
+                    // (.crv-b-ch span: the tone in the words alone, on a line-2 edge, radius 6.)
+                    r = r.child(div().px(T::S_2).py(px(2.)).rounded(T::CRV_CELL_R).border_1().border_color(T::line_2()).text_color(col).text_size(T::TEXT_12).child(s(&c, "text")));
                 }
                 Some(r.into_any_element())
             }
