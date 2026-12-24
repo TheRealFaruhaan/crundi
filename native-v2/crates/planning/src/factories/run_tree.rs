@@ -2,7 +2,8 @@
 //! person over it and what stands still under it (10.2; the web's
 //! `treeBody`): one view for each part of the run (`run_store::RunParts`), so
 //! a change draws its own part. The clocks and the live dots are the shared
-//! ones, and only those of rows in view move.
+//! ones, and only those of rows in view move. Each part is placed cached
+//! (`panel::fit`): a tick in one replays the others.
 //!
 //! - `WaitingCard`, "Waiting for you": a row a thing, with its first answer;
 //!   a permission's and a question's row opens its whole card under it
@@ -128,12 +129,13 @@ impl Render for WaitingCard {
 
 // ─── Time, Handoffs, Cost ───
 
-pub(super) struct Tiles { run: Entity<Run>, narrow: bool, _sub: Subscription }
+pub(super) struct Tiles { run: Entity<Run>, narrow: bool, fit: Fit, _sub: Subscription }
 impl Tiles {
-    pub(super) fn new(run: &Entity<Run>, cx: &mut App) -> Entity<Tiles> { let (run, p) = (run.clone(), parts(run, cx).figures); cx.new(|cx| Tiles { run, narrow: false, _sub: cx.observe(&p, |_, _, cx| cx.notify()) }) }
+    pub(super) fn new(run: &Entity<Run>, cx: &mut App) -> Entity<Tiles> { let (run, p) = (run.clone(), parts(run, cx).figures); cx.new(|cx| Tiles { run, narrow: false, fit: Fit::default(), _sub: cx.observe(&p, |_, _, cx| cx.notify()) }) }
     /// Under 480 the time's limit stands under the time.
-    pub(super) fn set_narrow(&mut self, on: bool) { self.narrow = on; }
+    pub(super) fn set_narrow(&mut self, on: bool) { if self.narrow != on { self.narrow = on; self.fit.changed(); } }
 }
+impl Fits for Tiles { fn fit(&mut self) -> &mut Fit { &mut self.fit } }
 impl Render for Tiles {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered("factory-tiles");
@@ -141,13 +143,13 @@ impl Render for Tiles {
         let x = live::figures(&f, w::elapsed::now_ms());
         let time = w::stat("Time", x.time).of(x.time_of);
         let time = match f.since { Some(s) => time.since(s), None => time };
-        div().w_full().flex_none().pb(T::S_3).child(w::stats([if self.narrow { time.stack() } else { time }, w::stat("Handoffs", x.handoffs).of(x.handoffs_of), w::stat("Cost", x.cost)]))
+        fit::frame(div().w_full().pb(T::S_3).child(w::stats([if self.narrow { time.stack() } else { time }, w::stat("Handoffs", x.handoffs).of(x.handoffs_of), w::stat("Cost", x.cost)])), cx)
     }
 }
 
 // ─── Departments and branches ───
 
-pub(super) struct RunTree { run: Entity<Run>, tree: Entity<w::Tree>, _sub: Subscription }
+pub(super) struct RunTree { run: Entity<Run>, tree: Entity<w::Tree>, fit: Fit, _subs: [Subscription; 2] }
 impl RunTree {
     pub(super) fn new(run: &Entity<Run>, scroll: &ScrollHandle, cx: &mut App) -> Entity<RunTree> {
         let id = run.read(cx).id.clone();
@@ -156,7 +158,11 @@ impl RunTree {
             .on_fold({ let id = id.clone(); move |row, open, _, cx| { store::handles(cx).folds.update(cx, |f, cx| f.set_row(&id, row, open, cx)); } })
             .on_pick(move |row, window, cx| if let Some(run) = r2.upgrade() { pick(&run, &row.id, window, cx); }));
         let (run, p) = (run.clone(), parts(run, cx).tree);
-        let t = cx.new(|cx| RunTree { run, tree, _sub: cx.observe(&p, |v: &mut RunTree, _, cx| { v.lay(cx); cx.notify(); }) });
+        let t = cx.new(|cx| RunTree { _subs: [
+            cx.observe(&p, |v: &mut RunTree, _, cx| { v.lay(cx); cx.notify(); }),
+            // (Folded or opened by hand: as high as its rows are now.)
+            cx.observe(&tree, |v: &mut RunTree, _, cx| { v.fit.changed(); cx.notify(); }),
+        ], run, tree, fit: Fit::default() });
         t.update(cx, |t, cx| t.lay(cx));
         t
     }
@@ -207,13 +213,15 @@ pub(super) fn pick(run: &Entity<Run>, id: &str, window: &mut Window, cx: &mut Ap
     if !t.node_id.is_empty() { panel::show_step(&project, &t.node_id, cx); }
 }
 
+impl Fits for RunTree { fn fit(&mut self) -> &mut Fit { &mut self.fit } }
 impl Render for RunTree {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crundi_core::driver::rendered("factory-tree");
         // (No count of its own: a row's clock or dot draws it, the rows count nothing.)
         let n = live::dept_count(&parts(&self.run, cx).tree.read(cx).get());
         let tool = |id: &'static str, icon: Ico, words: &'static str, open: bool, cx: &mut Context<Self>| w::ico_button(id, icon, words).size(T::H_PILL).on_click(cx.listener(move |t, _, _, cx| t.all(open, cx)));
         let tools = div().flex().items_center().gap(T::S_05).child(tool("ft-open", Ico::Max, "Open all", true, cx)).child(tool("ft-close", Ico::Min, "Close all", false, cx));
-        div().w_full().min_w_0().flex_none().flex().flex_col().child(w::sect("ft-head", "Departments and branches").n(n).right(tools)).child(self.tree.clone())
+        fit::frame(div().w_full().min_w_0().flex().flex_col().child(w::sect("ft-head", "Departments and branches").n(n).right(tools)).child(self.tree.clone()), cx)
     }
 }
 

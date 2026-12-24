@@ -91,7 +91,7 @@ struct Drawn { source: Entity<Source>, view: Entity<CanvasView>, _sub: Subscript
 pub(in super::super) struct LiveView {
     bench: Entity<Bench>,
     pub(super) run: Entity<Run>,
-    waiting: Entity<WaitingCard>,
+    pub(super) waiting: Entity<WaitingCard>,
     tiles: Entity<Tiles>,
     tree: Entity<RunTree>,
     extra: Entity<Extra>,
@@ -250,7 +250,7 @@ impl LiveView {
             .child(div().relative().w_full().min_w_0().flex().flex_col().p(T::S_3)
                 // (Its width, for the tiles: the layout is drawn again only when it crosses the step.)
                 .child(canvas(move |b, _, cx| { let narrow = b.size.width - T::S_3 * 2. < px(z::TILES_STACK); if narrow != was { let me = me.clone(); cx.defer(move |cx| { let _ = me.update(cx, |v, cx| { v.narrow = narrow; cx.notify(); }); }); } }, |_, _, _, _| {}).absolute().inset_0())
-                .child(fit::place(&self.waiting, cx)).child(self.tiles.clone()).child(self.tree.clone()).child(fit::place(&self.extra, cx)))
+                .child(fit::place(&self.waiting, cx)).child(fit::place(&self.tiles, cx)).child(fit::place(&self.tree, cx)).child(fit::place(&self.extra, cx)))
             .into_any_element()
     }
 }

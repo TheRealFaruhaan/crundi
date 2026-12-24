@@ -228,8 +228,8 @@ impl Cards {
             let cap = div().flex_none().flex().items_center().justify_center().size(KEYCAP).rounded(T::R_CTL).border_1().border_color(if on { T::accent() } else { transparent_black() }).bg(T::bg3())
                 .text_color(if on { T::accent() } else { T::t2() }).font_family(T::MONO_DS).text_size(T::TX_TITLE).font_weight(T::W_500)
                 .map(|d| if busy { d.child(w::spinner(T::SPIN)) } else if on { d.child(w::icon(IconName::Check, T::IC)) } else { d.when(i < 9, |d| d.child((i + 1).to_string())) });
-            let row = div().id(("fc-reply", i)).role(Role::Button).aria_label(r.label.clone()).flex_1().min_w_0().flex().items_center().gap(T::S_3).min_h(REPLY_H).py(T::S_2).rounded(T::R_CTL)
-                .child(cap)
+            let row = div().id(("fc-reply", i)).role(Role::Button).aria_label(r.label.clone()).flex_1().min_w_0().flex().items_center().gap(T::S_3).min_h(REPLY_H).py(T::S_2).rounded(T::R_CTL).relative()
+                .child(w::find::mark(r.label.clone())).child(cap)
                 .child(div().flex_1().min_w_0().flex().flex_col()
                     .child(div().text_size(TX_REPLY).font_weight(T::W_500).line_height(relative(1.4)).child(if busy { live::busy("").to_string() } else { r.label.clone() }))
                     .when(!r.hint.is_empty(), |d| d.child(div().text_size(T::TX_TITLE).line_height(relative(1.45)).text_color(T::t2()).child(r.hint.clone()))))

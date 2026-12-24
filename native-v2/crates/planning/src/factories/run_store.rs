@@ -131,10 +131,13 @@ pub struct Run {
     out: bool,
     again: bool,
     /// Something happened to it that no read has seen yet.
-    due: bool,
+    pub(super) due: bool,
     /// The minute's read holds its turn until the answer.
     turn: Option<w::Asked>,
     said: HashMap<String, Said>,
+    /// Refused since the last answer of the run: an item gone in the next one takes its card along, so its words are
+    /// told then ("That request is no longer waiting: it was denied").
+    late: Vec<String>,
     /// Who shows it, and whether it can be seen there now.
     places: Vec<(String, Looks)>,
     pub parts: RunParts,
@@ -154,7 +157,7 @@ pub fn open(id: &str, project: &str, cx: &mut App) -> Entity<Run> {
     if let Some(r) = cx.default_global::<Runs>().all.iter().find(|(i, _)| i == id).and_then(|(_, r)| r.upgrade()) { return r; }
     let parts = RunParts { bar: Part::new(cx), figures: Part::new(cx), tree: Part::new(cx), waiting: Part::new(cx), ctl: Part::new(cx), extra: Part::new(cx), graph: Part::new(cx), said: Part::new(cx), first: Part::new(cx) };
     Part::set(&parts.first, Some(String::new()), cx);
-    let r = cx.new(|_| Run { id: id.into(), project: project.to_lowercase(), run: None, events: vec![], gn: 0, out: false, again: false, due: false, turn: None, said: HashMap::new(), places: vec![], parts });
+    let r = cx.new(|_| Run { id: id.into(), project: project.to_lowercase(), run: None, events: vec![], gn: 0, out: false, again: false, due: false, turn: None, said: HashMap::new(), late: vec![], places: vec![], parts });
     let runs = cx.default_global::<Runs>();
     runs.all.retain(|(_, r)| r.upgrade().is_some());
     runs.all.push((id.into(), r.downgrade()));
@@ -249,8 +252,10 @@ fn answered(run: &Entity<Run>, ask: &Asked, x: &Value, cx: &mut App) -> bool {
     Part::set(&parts.first, first, cx);
     // (The words of a Wait turn by themselves: worked out again at each answer.)
     if came && (changed || !parts.extra.read(cx).get().waits.is_empty()) { put(run, cx); }
+    // (A refusal this answer leaves standing is its card's from now on.)
+    if came { run.update(cx, |r, _| r.late.clear()); }
     // Of a run that ended nothing more comes: what was asked during the read is still read once.
-    again &= seen(run, cx) || { run.update(cx, |r, _| r.due = true); false };
+    if again && !seen(run, cx) { run.update(cx, |r, _| r.due = true); again = false; }
     again
 }
 
@@ -311,8 +316,14 @@ fn put(run: &Entity<Run>, cx: &mut App) {
     Part::set(&parts.extra, extra_of(&v, now, &base), cx);
     if let Some(g) = graph { Part::set(&parts.graph, g, cx); }
     // What is not asked any more has no answer to show.
-    let said = run.update(cx, |r, _| { for k in &gone { r.said.remove(k); } r.said.clone() });
+    let (said, late) = run.update(cx, |r, _| {
+        let late = std::mem::take(&mut r.late);
+        let mut why = None;
+        for k in &gone { if let Some(Said::Refused(w)) = r.said.remove(k) && late.contains(k) { why = Some(w); } }
+        (r.said.clone(), why)
+    });
     Part::set(&parts.said, said, cx);
+    if let Some(why) = late { toast(cx, &why, w::Toast::Error); }
 }
 
 /// The header's words (the web's `head()`).
@@ -437,8 +448,13 @@ pub fn answer(run: &Entity<Run>, item: &WaitItem, a: Answer, cx: &mut App) {
     let id = run.read(cx).id.clone();
     match body_of(&id, item, &a, crundi_shell::caps::has(cx, "factory-person-permission")) {
         Err(why) => say(run, &key, Some(Said::Refused(why.into())), cx),
-        Ok(body) => { say(run, &key, Some(Said::Busy(a.key())), cx); send(run, body, cx, move |run, r, cx| say(run, &key, Some(match r { Ok(()) => Said::Done, Err(e) => Said::Refused(if e.is_empty() { TRY_AGAIN.into() } else { e }) }), cx)); }
+        Ok(body) => { say(run, &key, Some(Said::Busy(a.key())), cx); send(run, body, cx, move |run, r, cx| match r { Ok(()) => say(run, &key, Some(Said::Done), cx), Err(e) => refused(run, &key, e, cx) }); }
     }
+}
+/// The server did not take it: its card is back, with the server's words.
+fn refused(run: &Entity<Run>, key: &str, why: String, cx: &mut App) {
+    run.update(cx, |r, _| r.late.push(key.into()));
+    say(run, key, Some(Said::Refused(if why.is_empty() { TRY_AGAIN.into() } else { why })), cx);
 }
 
 /// What a waiting item's (or a control's, "ctl:pause") answer is at; None: nothing any more.
@@ -634,7 +650,10 @@ pub(super) mod tests {
             assert_eq!(sent(), [json!({ "action": "permission", "id": "p7", "runId": "r7", "allow": true, "scope": "run" }), json!({ "action": "ask", "id": "r7", "tokenId": "t4", "replyId": "r2", "note": "soon" })]);
             assert_eq!(said(&run, &perm.key(), cx), Some(Said::Busy("allow-run".into())));
             // Refused: its words, and it can be answered again.
-            say(&run, &perm.key(), Some(Said::Refused("Already answered".into())), cx);
+            refused(&run, &perm.key(), "Already answered".into(), cx);
+            assert_eq!(said(&run, &perm.key(), cx), Some(Said::Refused("Already answered".into())));
+            give(&run, of("waiting-kinds"), &[], cx);
+            assert!(run.read(cx).late.is_empty() && said(&run, &perm.key(), cx).is_some(), "still asked: its card says why");
             answer(&run, perm, Answer::Deny, cx);
             assert_eq!(sent()[0]["allow"], false);
             // Answered elsewhere: gone with the run's next answer, and so is what was said of it; the ask stands.

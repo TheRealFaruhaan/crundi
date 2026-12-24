@@ -68,7 +68,7 @@ const STATES = [
   // No pair in the web's set: the card open, Pause's popover, a person's transcript.
   ['bench-card', 'kiln', 560, null, async () => { const s = await until('what waits', (x) => run(x) && P(x).run.waiting.length); if (s) { await panel('tree'); await panel('card', P(s).run.waiting[0].key); await sleep(500); } }],
   ['bench-pause', ...bench('tree', 560, async () => { await panel('pause'); await sleep(500); })],
-  ['bench-over', ...bench('tree', 560, async () => { for (const r of P(await state()).run.rows) { await panel('row', r); await sleep(250); if (P(await state()).over) break; } await sleep(1500); })],
+  ['bench-over', ...bench('tree', 560, async () => { for (const r of P(await state()).run.rows) { await panel('tree'); await panel('row', r); await sleep(250); if (P(await state()).over) break; } await sleep(1500); })],
 ];
 
 try {

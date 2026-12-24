@@ -42,11 +42,15 @@ fn of(bench: &Entity<Bench>, cx: &mut App) -> KindHead {
         .on_action(move |_, a, _, cx| { let (a, b) = (a.to_string(), act.clone()); cx.defer(move |cx| if let Some(b) = b.upgrade() { pressed(&a, &b, cx) }); })
         .parts(move |width, cx| {
             if !matches!(title.read(cx).bench.read(cx).show, Show::Live(_)) { return (None, None); }
-            title.update(cx, |n, _| n.wide = width >= z::FOLD_CLOCK);
-            seg.update(cx, |s, _| s.words = width >= z::FOLD_SEG);
+            let (clock, words) = folds(width);
+            title.update(cx, |n, _| n.wide = clock);
+            seg.update(cx, |s, _| s.words = words);
             (Some(title.clone().into_any_element()), Some(seg.clone().into_any_element()))
         })
 }
+
+/// What a header this wide has room for: "Factory" and the clock, the words of Tree and Canvas.
+pub(super) fn folds(width: f32) -> (bool, bool) { (width >= z::FOLD_CLOCK, width >= z::FOLD_SEG) }
 
 fn pressed(a: &str, b: &Entity<Bench>, cx: &mut App) {
     match a {
