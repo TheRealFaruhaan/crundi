@@ -19,6 +19,7 @@ import { totpNow } from '../../src/auth-password.js';
 import { PASSPHRASE } from '../../scripts/seed-tabs-try.mjs';
 import { driver, sleep } from './lib.mjs';
 import { virtualOnly } from './virtual.mjs';
+import { grabAt } from './tools/xwin.mjs';
 
 const [FRONT, ...only] = process.argv.slice(2);
 const PORT = Number(process.env.CRUNDI_TEST_PORT || 0), BIN = process.env.NATIVE_BIN;
@@ -52,7 +53,7 @@ async function until(what, test, ms = 15000) {
 async function picture(file, soon) {
   if (!soon) { await ui('toasts-clear'); await sleep(400); }
   const st = await state(), w = st.window;
-  execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'x11grab', '-draw_mouse', '0', '-video_size', `${w.w}x${w.h}`, '-i', `${process.env.DISPLAY}+${w.x},${w.y}`, '-frames:v', '1', join(DIR, `${file}.png`)]);
+  execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'x11grab', '-draw_mouse', '0', '-video_size', `${w.w}x${w.h}`, '-i', `${process.env.DISPLAY}+${grabAt(w)}`, '-frames:v', '1', join(DIR, `${file}.png`)]);
   console.log(`ok    ${file}.png (${w.w}x${w.h})`);
 }
 
