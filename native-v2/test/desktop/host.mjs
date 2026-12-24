@@ -49,6 +49,8 @@ export async function run(T, t) {
   t.check('browser_screenshot', r.ok && (r.data || '').length > 1000, r.error);
   await T.act('activate', tab);
   await T.until('the tab shown', (p) => T.D(p).drawerActive === panelOf(T, p, tab));
+  // (Loaded and drawn too: its title and the end of its loading redraw the tabs row and the address.)
+  await T.until('…its page loaded and drawn', (p) => { const x = D(p).tabs.find((x) => x.id === tab); return x?.title === 'page /host' && !x.loading && x.frames > 0; }, 20000);
   // Settled first: showing the tab redraws its bars (the address follows it;
   // on the CPU path the page's first frame after it was hidden can come past
   // 500 ms). The check below is about the pin alone.
