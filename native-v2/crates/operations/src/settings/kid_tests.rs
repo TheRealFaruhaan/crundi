@@ -47,3 +47,20 @@ fn while_it_runs(cx: &mut TestAppContext) {
     assert!(cx.update(|window, cx| v.act("note", &["end".to_string()], window, cx)));
     assert!(cx.update(|window, cx| w::ask_answer(false, None, window, cx)));
 }
+
+/// Choices made one right after the other come to the server in that order, whichever thread is quicker: the night's go whole, so an older one coming last would undo the rest.
+#[gpui::test(iterations = 12)]
+fn quick_choices_keep_their_order(cx: &mut TestAppContext) {
+    use crate::homepool::testkit::{window, Fake};
+    let fake = Fake::start(|_, body| if body["kidChattiness"] == "quiet" { json!({ "ok": false, "error": "Not that one" }) } else { some(false)["set"].clone() });
+    let cx = window(cx, &fake);
+    let e = cx.update(|_, cx| cx.new(Kid::new));
+    read(&e, false, cx);
+    let v = View(e);
+    cx.update(|window, cx| for (name, a) in [("from", "02:30"), ("kidChattiness", "quiet"), ("to", "06:00"), ("improve", "false"), ("kidReflex", "true")] { assert!(v.act(name, &[a.to_string()], window, cx)); });
+    cx.run_until_parked();
+    let night = |improve: bool, from: &str, to: &str| json!({ "kidGames": { "improve": improve, "from": from, "to": to } });
+    assert_eq!(fake.posts("/api/voice/settings"), [night(true, "02:30", "04:30"), json!({ "kidChattiness": "quiet" }), night(true, "02:30", "06:00"), night(false, "02:30", "06:00"), json!({ "kidReflex": true })]);
+    let st = cx.update(|_, cx| v.state(cx));
+    assert_eq!((&st["hold"]["busy"], &st["hold"]["errors"]), (&json!([]), &json!({ "kidChattiness": "Not that one" })), "one refused does not stop the rest");
+}

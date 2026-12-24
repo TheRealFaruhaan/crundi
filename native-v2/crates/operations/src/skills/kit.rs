@@ -13,7 +13,7 @@ use crundi_widgets as w;
 use gpui::{prelude::FluentBuilder as _, *};
 use gpui_component::Disableable as _;
 use serde_json::{json, Value};
-use std::{collections::HashMap, sync::Arc, time::{Duration, Instant}};
+use std::{cell::RefCell, collections::{HashMap, VecDeque}, rc::Rc, sync::Arc, time::{Duration, Instant}};
 
 // ─── The parts of a page ───
 
@@ -113,10 +113,35 @@ pub struct Hold {
     asked: HashMap<SharedString, (u64, Value)>,
     wrong: HashMap<SharedString, SharedString>,
     n: u64,
+    line: Line,
+}
+
+type Job = Box<dyn FnOnce(&mut App)>;
+
+/// A page's saves, one after the other as they were chosen: two at once can
+/// come to the server the other way round, and the older choice would stay.
+/// It is not the page's own, so what was chosen is still sent once that is closed.
+#[derive(Clone, Default)]
+pub struct Line(Rc<RefCell<(bool, VecDeque<Job>)>>);
+
+impl Line {
+    /// Run `job` now, or once those before it are through. It ends with `next`.
+    pub fn add(&self, job: impl FnOnce(&mut App) + 'static, cx: &mut App) {
+        {
+            let mut l = self.0.borrow_mut();
+            if l.0 { l.1.push_back(Box::new(job)); return; }
+            l.0 = true;
+        }
+        job(cx);
+    }
+    pub fn next(&self, cx: &mut App) {
+        let job = { let mut l = self.0.borrow_mut(); let job = l.1.pop_front(); l.0 = job.is_some(); job };
+        if let Some(job) = job { job(cx); }
+    }
 }
 
 impl Hold {
-    pub fn new(what: &'static str) -> Self { Hold { read: Read::Wait, scroll: ScrollHandle::new(), what, slow: false, at: None, turn: 0, asked: HashMap::new(), wrong: HashMap::new(), n: 0 } }
+    pub fn new(what: &'static str) -> Self { Hold { read: Read::Wait, scroll: ScrollHandle::new(), what, slow: false, at: None, turn: 0, asked: HashMap::new(), wrong: HashMap::new(), n: 0, line: Line::default() } }
     /// It was read long enough ago to be read again as it is opened.
     pub fn stale(&self) -> bool { self.at.is_none_or(|t| t.elapsed() > STALE) }
     pub fn ready(&self) -> bool { self.read == Read::Ready }
@@ -197,26 +222,32 @@ pub fn waiting<P: Held>(p: &P, icon: Ico, again: impl Fn(&mut Window, &mut App) 
 
 /// Save a row at once: it shows `shown` while the server is asked. Refused,
 /// it goes back, with the reason under it; taken, `done` puts it in the state.
+/// Saves of one page wait for each other (`Line`).
 pub fn save<P: Held>(me: &Entity<P>, row: impl Into<SharedString>, shown: Value, work: impl FnOnce(&Api) -> ApiResult + Send + 'static, done: impl FnOnce(&mut P, Value, &mut Context<P>) + 'static, cx: &mut App) {
     let row = row.into();
-    let n = me.update(cx, |p, cx| {
+    let (n, line) = me.update(cx, |p, cx| {
         let h = p.hold_mut();
         h.n += 1;
         h.asked.insert(row.clone(), (h.n, shown));
         h.wrong.remove(&row);
         cx.notify();
-        h.n
+        (h.n, h.line.clone())
     });
-    let me = me.downgrade();
-    net::go(cx, work, move |r, cx| {
-        let _ = me.update(cx, |p, cx| {
-            let h = p.hold_mut();
-            // (A later choice in the same row shows on.)
-            if h.asked.get(&row).is_some_and(|a| a.0 == n) { h.asked.remove(&row); }
-            match net::meant(r) { Ok(v) => done(p, v, cx), Err(e) => p.hold_mut().say(row, why(&e)) }
-            cx.notify();
+    let (me, then) = (me.downgrade(), line.clone());
+    line.add(move |cx| {
+        // (Signed out meanwhile: nothing to ask, and nobody answers.)
+        if crundi_shell::api(cx).is_none() { return then.next(cx); }
+        net::go(cx, work, move |r, cx| {
+            let _ = me.update(cx, |p, cx| {
+                let h = p.hold_mut();
+                // (A later choice in the same row shows on.)
+                if h.asked.get(&row).is_some_and(|a| a.0 == n) { h.asked.remove(&row); }
+                match net::meant(r) { Ok(v) => done(p, v, cx), Err(e) => p.hold_mut().say(row, why(&e)) }
+                cx.notify();
+            });
+            then.next(cx);
         });
-    });
+    }, cx);
 }
 
 /// Work a button `name` waits for (it spins meanwhile), and what it came to.
