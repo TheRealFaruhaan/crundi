@@ -102,6 +102,15 @@ fn agent(timeout: Option<Duration>) -> ureq::Agent {
         .into()
 }
 
+/// For what may take long: a file up or down, speech as it is made. The
+/// connect and the answer's head are bounded, the bytes are not cut at a
+/// minute (an hour bounds a link that died in the middle).
+fn long_agent() -> ureq::Agent {
+    ureq::Agent::config_builder().http_status_as_error(false).user_agent(USER_AGENT).middleware(tagged)
+        .timeout_global(Some(Duration::from_secs(3600)))
+        .timeout_connect(Some(Duration::from_secs(10))).timeout_recv_response(Some(Duration::from_secs(120))).build().into()
+}
+
 /// The server's base URL, tidied: a scheme, no trailing slash, no path.
 pub fn normalize_base(input: &str) -> String {
     let t = input.trim().trim_end_matches('/');
@@ -277,6 +286,8 @@ impl std::io::Read for Counting<'_> {
 struct Inner {
     base: String,
     agent: ureq::Agent,
+    /// Files and speech (`long_agent`).
+    long: ureq::Agent,
     tokens: Mutex<Tokens>,
     /// One refresh at a time (a refresh token is spent by its use).
     refresh_lock: Mutex<()>,
@@ -292,6 +303,7 @@ impl Api {
         Api(Arc::new(Inner {
             base: base.to_string(),
             agent: agent(Some(Duration::from_secs(60))),
+            long: long_agent(),
             tokens: Mutex::new(tokens),
             refresh_lock: Mutex::new(()),
             on_tokens: Box::new(on_tokens),
@@ -396,7 +408,7 @@ impl Api {
         let mut access = self.access();
         for attempt in 0..2 {
             let mut reader = Counting { data: body, at: 0, progress };
-            let r = self.0.agent.post(&url)
+            let r = self.0.long.post(&url)
                 .header("Authorization", &format!("Bearer {access}"))
                 .header("Content-Type", "application/json")
                 .header("Content-Length", &body.len().to_string())
@@ -427,8 +439,8 @@ impl Api {
             let auth = format!("Bearer {access}");
             let r = match method {
                 "DELETE" => self.0.agent.delete(&url).header("Authorization", &auth).call(),
-                "POST" => self.0.agent.post(&url).header("Authorization", &auth).header("Content-Type", content_type).send(body),
-                _ => self.0.agent.put(&url).header("Authorization", &auth).header("Content-Type", content_type).send(body),
+                "POST" => self.0.long.post(&url).header("Authorization", &auth).header("Content-Type", content_type).send(body),
+                _ => self.0.long.put(&url).header("Authorization", &auth).header("Content-Type", content_type).send(body),
             };
             let (status, text) = match r {
                 Ok(mut resp) => (resp.status().as_u16(), resp.body_mut().with_config().limit(16 * 1024 * 1024).read_to_string().unwrap_or_default()),
@@ -453,7 +465,7 @@ impl Api {
         let url = format!("{}{}", self.0.base, path);
         let mut access = self.access();
         for attempt in 0..2 {
-            let r = self.0.agent.get(&url).header("Authorization", &format!("Bearer {access}")).call();
+            let r = self.0.long.get(&url).header("Authorization", &format!("Bearer {access}")).call();
             let mut resp = match r { Ok(resp) => resp, Err(e) => return Err(crate::reach::net(e)) };
             let status = resp.status().as_u16();
             if status == 401 && attempt == 0 { self.refresh_after(&access)?; access = self.access(); continue; }
@@ -481,7 +493,7 @@ impl Api {
         let bytes = serde_json::to_vec(body).unwrap_or_default();
         let mut access = self.access();
         for attempt in 0..2 {
-            let r = self.0.agent.post(&url)
+            let r = self.0.long.post(&url)
                 .header("Authorization", &format!("Bearer {access}"))
                 .header("Content-Type", "application/json")
                 .header("Accept", accept)
