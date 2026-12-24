@@ -24,6 +24,8 @@ async function server(t, what, test, ms = 15000) {
   return null;
 }
 
+/** Its tag of a kind: 'link' (a card), '' (its own project, its notes), 'above' (the project of the idea above). */
+const tag = (n, tone) => n?.tags?.find((g) => g.tone === tone)?.text;
 const centre = (n) => [n.box.x + n.box.w / 2, n.box.y + n.box.h / 2];
 
 export async function run(T_, t) {
@@ -45,7 +47,7 @@ export async function run(T_, t) {
   await T.until('Ctrl+Enter keeps it and opens the next at its level', (p) => node(p, 'Flights') && M(p).draft?.after === node(p, 'Flights').id);
   await T.key('Hotel');
   await T.key('Return');
-  const typed = await T.until('Enter keeps it and stops; the ring is on it', (p) => !M(p).draft && node(p, 'Hotel') && M(p).sel === node(p, 'Hotel').id && M(p).ring && M(p).saving === 0 && !node(p, 'Hotel').pending);
+  const typed = await T.until('Enter keeps it and stops; it stays chosen', (p) => !M(p).draft && node(p, 'Hotel') && M(p).sel === node(p, 'Hotel').id && M(p).ring && M(p).saving === 0 && !node(p, 'Hotel').pending);
   await server(t, 'the server has the three, in order', (ns) => {
     const trip = ns.find((n) => n.text === 'Trip');
     const kids = ns.filter((n) => n.parentId === trip.id).map((n) => n.text);
@@ -56,7 +58,7 @@ export async function run(T_, t) {
     t.check('columns by depth', node(p, 'Flights').x > node(p, 'Trip').x && node(p, 'Flights').x === node(p, 'Hotel').x, M(p).nodes);
     t.check('a parent sits between its children', node(p, 'Trip').y > node(p, 'Flights').y && node(p, 'Trip').y < node(p, 'Hotel').y);
     t.check('"add idea" boxes under each idea', M(p).nodes.filter((n) => n.kind === 'ghost').length === 3);
-    t.check('links drawn', (M(p).edges.match(/C/g) || []).length === 2, M(p).edges);
+    t.check('links drawn', M(p).edges[0] === 2, M(p).edges);
   }
 
   // ── The keyboard: walk, fold, edit ──
@@ -69,7 +71,7 @@ export async function run(T_, t) {
   await T.key('+');
   await T.until('+ unfolds it', (p) => node(p, 'Flights') && !node(p, 'Trip').collapsed);
   await T.key('Return');
-  await T.until('Enter edits it in place', (p) => M(p).edit?.on && M(p).edit.text === 'Trip');
+  await T.until('Enter edits it in place', (p) => M(p).edit?.text === 'Trip');
   await T.key(' 2026');
   await T.key('Return');
   await server(t, 'Enter saves the edit', (ns) => ns.some((n) => n.text === 'Trip 2026'));
@@ -87,32 +89,45 @@ export async function run(T_, t) {
   await mpost({ action: 'addNode', text: 'Socks', parentId: pack?.node?.id });
   const hotel = (await mm()).find((n) => n.text === 'Hotel');
   await mpost({ action: 'updateNode', id: hotel.id, notes: ['Near the beach'] });
-  const live = await T.until('changes from elsewhere arrive live', (p) => node(p, 'Packing list')?.linked && node(p, 'Socks')?.chip === 'inherited' && node(p, 'Hotel')?.notes === 1);
+  const live = await T.until('changes from elsewhere arrive live', (p) => tag(node(p, 'Packing list'), 'link') && tag(node(p, 'Socks'), 'above') === 'Demo' && node(p, 'Hotel')?.tags.some((g) => g.tip === '1 note'));
   if (live) {
-    t.check('a linked idea shows its task', node(live, 'Packing list').chip === 'link' && node(live, 'Packing list').chipText === 'Book flights', node(live, 'Packing list'));
-    t.check('the project bar: Demo, then General', M(live).bar && M(live).chips.map((c) => c.label).join() === 'Demo,General', M(live).chips);
+    t.check('a linked idea shows its task', tag(node(live, 'Packing list'), 'link') === 'Book flights', node(live, 'Packing list'));
+    t.check('the projects of the map: Demo, then General', M(live).projects.map((c) => c.name).join() === 'Demo,General', M(live).projects);
   }
   await T.act('mindmap-select', 'Hotel');
   await sleep(300); await T.snap('planning', 'mindmap-map');
 
-  // The filter lights up matches, dims the rest, hides the "add idea" boxes.
+  // The filter lights up matches, dims the rest (the "add idea" boxes too), and says how many.
   await T.act('mindmap-search', 'beach');
-  await T.until('Filter ideas: a note matches', (p) => node(p, 'Hotel').hit && node(p, 'Flights').dim && M(p).nodes.filter((n) => n.kind === 'ghost').every((n) => n.hidden));
+  await T.until('Filter ideas: a note matches', (p) => node(p, 'Hotel').hit && node(p, 'Flights').dim && M(p).nodes.filter((n) => n.kind === 'ghost').every((n) => n.dim) && M(p).found === '1 idea');
   await T.act('mindmap-search', '');
   await T.until('cleared, all as before', (p) => !node(p, 'Flights').dim && !node(p, 'Hotel').hit);
 
-  // A project chip off hides its ideas.
-  await T.act('mindmap-act', 'chip', '');
-  await T.until('General off: its ideas hide, the bar says so', (p) => !node(p, 'Hotel') && node(p, 'Packing list') && M(p).hiddenCount === 1 && M(p).chips.find((c) => c.key === '').off);
-  await T.act('mindmap-act', 'chip-all');
+  // The projects' menu, by the button; a project off hides its ideas.
+  await T.act('mindmap-act', 'project', '');
+  await T.until('General off: its ideas hide, the bar says so', (p) => !node(p, 'Hotel') && node(p, 'Packing list') && M(p).hiddenCount === 3 && M(p).projects.find((c) => c.key === '').off);
+  await T.act('mindmap-act', 'show-all');
   await T.until('Show all', (p) => node(p, 'Hotel') && M(p).hiddenCount === 0);
 
-  // ── The idea dialog: a double click ──
+  // Show finished off: the idea of a card in Done goes, with what is under it.
+  await T.api.http('POST', '/api/kanban', { project: 'demo', action: 'moveTask', taskId, status: 'done' });
+  // (A card's column is read with the map: a change on the board says nothing here.)
+  await T.act('mindmap-reload');
+  await T.until('its card is in Done', (p) => node(p, 'Packing list')?.done, 10000);
+  await T.act('mindmap-act', 'finished');
+  await T.until('Show finished off: it is out of view, and Socks under it', (p) => !node(p, 'Packing list') && !node(p, 'Socks') && M(p).hiddenCount === 2 && !M(p).finished);
+  await T.act('mindmap-act', 'show-all');
+  await T.until('Show all turns it on again', (p) => M(p).finished && node(p, 'Socks') && M(p).hiddenCount === 0);
+  await T.api.http('POST', '/api/kanban', { project: 'demo', action: 'moveTask', taskId, status: 'todo' });
+  await T.act('mindmap-reload');
+  await T.until('back in To do', (p) => !node(p, 'Packing list')?.done, 10000);
+
+  // ── The details beside the map: a double click ──
   await T.act('mindmap-measure');
   let mp = await T.until('the canvas is measured', (p) => M(p).canvas[1] > 0 && node(p, 'Hotel')?.box);
   const [hx, hy] = centre(node(mp, 'Hotel'));
   await T.mouse('dblclick', hx, hy);
-  await T.until('a double click opens its details', (p) => M(p).detail?.title === 'Hotel' && M(p).detail.notes.join() === 'Near the beach' && M(p).detail.linkLabel === 'Link / scope' && modal(p));
+  await T.until('a double click opens its details', (p) => M(p).detail?.title === 'Hotel' && M(p).detail.notes.join() === 'Near the beach' && !M(p).detail.unlink && !M(p).detail.sheet && !modal(p));
   await sleep(300); await T.snap('planning', 'mindmap-detail');
   await T.act('mindmap-d-act', 'edit');
   await T.until('Edit: the words and the notes as boxes', (p) => M(p).detail?.editing && M(p).detail.text === 'Hotel' && M(p).detail.editNotes.join() === 'Near the beach');
@@ -120,7 +135,7 @@ export async function run(T_, t) {
   await T.act('mindmap-d-note', '1', 'Two towels');
   await T.act('mindmap-d-act', 'save');
   await server(t, 'Save keeps the notes', (ns) => ns.find((n) => n.text === 'Hotel')?.notes?.join('|') === 'Near the beach|Two towels');
-  await T.until('and closes', (p) => !M(p).detail && node(p, 'Hotel').notes === 2 && !modal(p));
+  await T.until('and shows the idea as saved', (p) => M(p).detail && !M(p).detail.editing && M(p).detail.notes.length === 2 && node(p, 'Hotel').tags.some((g) => g.tip === '2 notes'));
 
   // Esc on typed words asks first (A8): Stay keeps them, Leave drops them.
   await T.act('mindmap-detail', 'Hotel');
@@ -128,7 +143,7 @@ export async function run(T_, t) {
   await T.until('editing again', (p) => M(p).detail?.editing && M(p).detail.text === 'Hotel');
   await T.act('mindmap-d-text', 'Hotel by the sea');
   await T.key('Escape');
-  await T.until('A8: Esc with typed words asks first', (p) => p.dialog?.title === 'Leave this page?' && p.dialog.message === 'What you changed here is not saved.' && JSON.stringify(p.dialog.buttons) === '["Leave","Stay"]');
+  await T.until('A8: Esc with typed words asks first', (p) => p.dialog?.title === 'Leave this page?' && p.dialog.intro === 'What you changed here is not saved.' && p.dialog.ok === 'Leave' && p.dialog.cancel === 'Stay');
   await T.ui('dialog-answer', 'false');
   await T.until('A8: Stay: the words are still there', (p) => !p.dialog && M(p).detail?.editing && M(p).detail.text === 'Hotel by the sea');
   await T.key('Escape');
@@ -140,21 +155,34 @@ export async function run(T_, t) {
   // Link / scope: the picker, scope to the project.
   await T.act('mindmap-detail', 'Hotel');
   await T.act('mindmap-d-act', 'link');
-  await T.until('Link / scope opens the picker with the board', (p) => M(p).link && !M(p).link.loading && M(p).link.names.includes('Demo') && M(p).link.rows.some((r) => r.text === 'Book flights' && r.status === 'todo') && M(p).link.scope === 'Scope to “Demo” (no task)');
+  await T.until('Link / scope opens the picker with the board', (p) => M(p).link && !M(p).link.loading && M(p).link.names.includes('Demo') && M(p).link.rows.some((r) => r.text === 'Book flights' && r.status === 'To do') && M(p).link.scope === 'Scope to “Demo” (no task)');
   await T.act('mindmap-l-search', 'zzz');
   await T.until('the search finds nothing', (p) => M(p).link.rows.length === 0);
   await T.act('mindmap-l-act', 'scope');
-  await T.until('scoped to the project', (p) => !M(p).link && node(p, 'Hotel')?.scoped && node(p, 'Hotel').chip === 'scope');
+  await T.until('scoped to the project', (p) => !M(p).link && tag(node(p, 'Hotel'), '') === 'Demo');
   // A child keeps its parent's project: the picker is locked to it.
   await T.act('mindmap-detail', 'Socks');
   await T.act('mindmap-d-act', 'link');
-  await T.until('a child is locked to its branch\'s project', (p) => M(p).link?.locked && M(p).link.lockedText.startsWith('Scoped to “Demo” (inherited from parent)'));
+  await T.until('a child is locked to its branch\'s project', (p) => M(p).link?.locked && M(p).link.lockedText.startsWith('Scoped to “Demo” (inherited from the idea above)'));
   await T.act('mindmap-l-act', 'pick', taskId, '');
-  await T.until('linking a task', (p) => !M(p).link && node(p, 'Socks')?.linked);
+  await T.until('linking a task', (p) => !M(p).link && tag(node(p, 'Socks'), 'link'));
   await T.act('mindmap-detail', 'Socks');
-  await T.until('the dialog shows the link and offers Unlink', (p) => M(p).detail?.linkKind === 'link' && M(p).detail.linkMain === 'Kanban: demo · Book flights' && M(p).detail.linkLabel === 'Unlink');
+  await T.until('the details show the link, Open and Unlink', (p) => M(p).detail?.line?.words === 'Kanban: Demo · Book flights [To do]' && M(p).detail.line.open && M(p).detail.unlink);
   await T.act('mindmap-d-act', 'link');
-  await T.until('Unlink', (p) => !node(p, 'Socks')?.linked && node(p, 'Socks')?.chip === 'inherited');
+  await T.until('Unlink', (p) => !tag(node(p, 'Socks'), 'link') && tag(node(p, 'Socks'), 'above') === 'Demo');
+
+  // Move: under another idea, one level at a time, back again.
+  await T.act('mindmap-d-act', 'move');
+  const mv = await T.until('Move says what it moves, and where it can go', (p) => M(p).move?.title === 'Move “Socks”' && M(p).move.top && !M(p).move.up && !M(p).move.rows.includes(node(p, 'Packing list').id) && M(p).move.rows.includes(node(p, 'Hotel').id));
+  if (mv) {
+    await T.act('mindmap-m-act', 'under', node(mv, 'Hotel').id);
+    await server(t, 'moved under Hotel', (ns) => ns.find((n) => n.text === 'Socks').parentId === ns.find((n) => n.text === 'Hotel').id);
+    await T.until('and the dialog closes', (p) => !M(p).move && !modal(p));
+    await mpost({ action: 'moveNode', id: node(mv, 'Socks').id, parentId: node(mv, 'Packing list').id });
+    await T.until('put back', (p) => node(p, 'Socks')?.parent === node(p, 'Packing list')?.id);
+  }
+  await T.act('mindmap-d-act', 'close');
+  await T.until('the details close', (p) => !M(p).detail);
 
   // ── Drag to rearrange: Flights onto the middle of Hotel ──
   await T.act('mindmap-measure');
@@ -199,7 +227,7 @@ export async function run(T_, t) {
   // ── A press outside the map lets go of the ring (the web's document pointerdown) ──
   await T.act('mindmap-select', 'Hotel');
   await T.until('the ring on Hotel', (p) => M(p).sel === node(p, 'Hotel')?.id);
-  await T.mouse('click', 140, 500);
+  await T.mouse('click', 25, 500);
   await T.until('a press outside the map (the sidebar) lets go of the ring', (p) => !M(p).sel);
 
   // ── A drag let go outside the map ends there, and nothing moves ──
@@ -209,9 +237,9 @@ export async function run(T_, t) {
   const [ox, oy] = centre(node(mp, 'Hotel'));
   await T.mouse('move', ox, oy);
   await T.mouse('down', ox, oy);
-  for (const [x, y] of [[ox + 20, oy + 20], [ox + 60, oy + 40], [600, 500], [140, 500]]) { await T.mouse('move', x, y); await sleep(60); }
+  for (const [x, y] of [[ox + 20, oy + 20], [ox + 60, oy + 40], [600, 500], [25, 500]]) { await T.mouse('move', x, y); await sleep(60); }
   await T.until('the drag follows the pointer out of the map', (p) => M(p).drag);
-  await T.mouse('up', 140, 500);
+  await T.mouse('up', 25, 500);
   await T.until('let go outside the map: the drag ends', (p) => !M(p).drag);
   await sleep(400);
   t.check('…and nothing moved', (await mm()).find((n) => n.text === 'Hotel')?.parentId === hotelParent);
@@ -226,7 +254,7 @@ export async function run(T_, t) {
 
   // ── The shortcut sheet ──
   await T.act('mindmap-act', 'help');
-  const hp = await T.until('Shortcuts opens the sheet', (p) => M(p).help?.rows.length > 30 && M(p).help.rows[0].head === 'ADDING IDEAS' && modal(p));
+  const hp = await T.until('Shortcuts opens the sheet', (p) => M(p).help?.rows.length > 30 && M(p).help.rows[0].head === 'Adding ideas' && M(p).help.rows.some((r) => r.head === 'Touch') && modal(p));
   if (hp) {
     const i = M(hp).help.rows.findIndex((r) => r.dia);
     await T.act('mindmap-h-toggle', String(i));
@@ -238,11 +266,15 @@ export async function run(T_, t) {
   // A press outside the sheet (on the scrim) closes it, as the web's.
   await T.mouse('click', 300, 500);
   await T.until('a press outside the sheet closes it', (p) => !M(p).help && !modal(p));
-  // …and the idea dialog the same way.
+  // …and the details close by Esc.
   await T.act('mindmap-detail', 'Hotel');
-  await T.until('the idea dialog again', (p) => M(p).detail?.title === 'Hotel' && modal(p));
-  await T.mouse('click', 300, 500);
-  await T.until('a press outside the idea dialog closes it', (p) => !M(p).detail && !modal(p));
+  await sleep(400);
+  const op = await T.until('the details again', (p) => M(p).detail?.title === 'Hotel' && !modal(p));
+  if (op) {
+    await T.mouse('click', M(op).canvas[0] + M(op).view[0] + 160, M(op).canvas[1] + 60);
+    await T.key('Escape');
+    await T.until('Esc in them closes them', (p) => !M(p).detail);
+  }
 
   // ── A failed load over a map that is there keeps it (B6: an idea being
   // typed and words not saved are on no server) ──
@@ -250,8 +282,21 @@ export async function run(T_, t) {
   await sleep(1500);
   let fl = await T.props();
   t.check('B6: a failed load keeps the map that was loaded', M(fl).state === 'ok' && !!node(fl, 'Hotel'), { state: M(fl).state, error: M(fl).error });
+  t.check('and a line over it says so', M(fl).again, M(fl).again);
   await T.act('mindmap-reload');
   await T.until('and a reload is as before', (p) => M(p).state === 'ok' && node(p, 'Hotel'));
+
+  // ── A glide: a fold moves the ideas once, then nothing draws ──
+  await T.act('mindmap-act', 'toggle', node(await T.props(), 'Packing list').id);
+  await sleep(500);
+  {
+    const p0 = await T.props(), f0 = T.frames.mark();
+    await sleep(3000);
+    const p1 = await T.props(), f = T.frames.since(f0);
+    const more = Object.keys(p1.renders).filter((k) => /^(mindmap|media)/.test(k) && p1.renders[k] !== (p0.renders[k] ?? 0));
+    t.check('still for 3 s after a glide: no frame, nothing drawn again', f.frames === 0 && !more.length && !M(p1).gliding, { frames: f, more });
+  }
+  await T.act('mindmap-act', 'toggle', node(await T.props(), 'Packing list').id);
 
   // ── v2: a big map draws only what is on screen; a pan redraws the map alone ──
   const root = (await mpost({ action: 'addNode', text: 'Big' }))?.node?.id;
@@ -275,7 +320,7 @@ export async function run(T_, t) {
   bp = await T.props();
   console.log(`  mindmap pan frames: ${JSON.stringify(T.frames.since(fm))}`);
   t.check('the wheel pans the map', M(bp).scroll[1] < -100, M(bp).scroll);
-  t.check('a pan redraws the map alone (no toolbar, no dots)', (bp.renders['mindmap-toolbar'] ?? 0) === (b0['mindmap-toolbar'] ?? 0) && (bp.renders['mindmap-dots'] ?? 0) === (b0['mindmap-dots'] ?? 0), { b0, b1: bp.renders });
+  t.check('a pan redraws the map alone (no toolbar)', (bp.renders['mindmap-toolbar'] ?? 0) === (b0['mindmap-toolbar'] ?? 0), { b0, b1: bp.renders });
   // (The pan's or the load's last frames land first: F105/F122.)
   await T.settle(500, 6000);
   const idle = T.frames.mark();
@@ -311,8 +356,8 @@ export async function run(T_, t) {
     await T.mouse('down', x0, y0);
     for (const dx of [5, 10, 16]) await T.mouse('move', x0 + Math.min(dx, r.box.w - 8), y0, { buttons: ['left'] });
     await T.until(`a press on an idea, moved within it, starts its drag (F256, ${when})`, (p) => M(p).drag?.id === r.id, 3000);
-    await T.mouse('move', 140, 500, { buttons: ['left'] });
-    await T.mouse('up', 140, 500);
+    await T.mouse('move', 25, 500, { buttons: ['left'] });
+    await T.mouse('up', 25, 500);
     await T.until('…let go outside the map, the drag ends', (p) => !M(p).drag, 3000);
     await sleep(400);
   }
@@ -322,7 +367,14 @@ export async function run(T_, t) {
   // ── The panel in a workbench pane ──
   await T.act('open-pane', 'mindmap');
   await T.ui('tab', 'workbench');
-  await T.until('the workbench shows it', (p) => p.tab === 'workbench' && p.panes?.includes('panel:mindmap') && M(p).state === 'ok');
+  const wp = await T.until('the workbench shows it, a view of its own', (p) => p.tab === 'workbench' && p.panes?.includes('panel:mindmap') && M(p).state === 'ok' && M(p).panel === 'demo' && !M(p).sel);
   await sleep(300); await T.snap('planning', 'mindmap-panel');
+  if (wp) {
+    await T.act('mindmap-select', 'Hotel');
+    await T.act('mindmap-zoom', '0.5');
+    await T.until('chosen and zoomed in the panel', (p) => M(p).sel && Math.abs(M(p).zoom - 0.5) < 0.001);
+    await T.ui('tab', 'mindmap');
+    await T.until('the tab has its own zoom and nothing chosen', (p) => p.tab === 'mindmap' && M(p).panel === null && !M(p).sel && Math.abs(M(p).zoom - 0.5) > 0.001);
+  }
   await T.ui('tab', 'mindmap');
 }

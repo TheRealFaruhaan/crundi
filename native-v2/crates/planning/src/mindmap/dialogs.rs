@@ -55,6 +55,7 @@ pub(super) fn delete_words(under: usize) -> String { if under > 0 { format!("Del
 pub(super) fn ask_delete(at: &At, id: &str, window: &mut Window, cx: &mut App) {
     let Some(n) = node(id, cx) else { return };
     let under = of(cx, |d| tree::under(&d.nodes, id));
+    let (keys, map) = (window.focused(cx), at.clone());
     let (at, id) = (at.downgrade(), id.to_string());
     let f = w::Form { title: "Delete idea".into(), intro: delete_words(under).into(), ok: "Delete".into(), danger: true, ..Default::default() };
     w::form(window, cx, f, move |_, reply, window, cx| {
@@ -72,7 +73,7 @@ pub(super) fn ask_delete(at: &At, id: &str, window: &mut Window, cx: &mut App) {
             Ok(_) => { let _ = cx.update_window(win, |_, window, cx| reply.done(window, cx)); gone(cx); }
             Err(why) => reply.refused(if why.is_empty() { "It was not deleted".to_string() } else { why }, None, cx),
         });
-    }, |_, _, _| {});
+    }, move |done, window, cx| if done { focus_canvas(&map, window, cx) } else if let Some(k) = &keys { k.focus(window, cx) });
 }
 
 // ─── A list to pick from ───
@@ -177,7 +178,7 @@ impl Render for MoveTo {
             .when(self.top, |d| d.child(todo_row("mmm-top", Ico::ArrowUp, "Make it a top-level idea", false, top)));
         let body = div().flex().flex_col().gap(T::S_3).px(T::S_5).py(T::S_1)
             .when(self.up || self.down || self.top, |d| d.child(rows))
-            .child(w::field_label("Put it under").mt(T::S_1)).child(w::search_field(&self.pick.q).h(T::H_SM)).child(self.pick.list("mmm-list", window))
+            .child(w::field_label("Put it under").mt(T::S_1).mb(T::S_2)).child(w::search_field(&self.pick.q).h(T::H_SM)).child(self.pick.list("mmm-list", window))
             .when(self.rows.is_empty(), |d| d.child(quiet_line("No other idea to put it under")))
             .when(!self.why.is_empty(), |d| d.child(w::alert_line(self.why.clone())));
         w::dialog("mmm-body", dialog_head(self.title.clone(), None), body, Some(dialog_foot().child(w::button("mmm-cancel", "Cancel").on_click(|_, window, cx| close_dialog(window, cx))).into_any_element()))
@@ -309,7 +310,7 @@ impl Render for LinkTo {
         let body = div().flex().flex_col().gap(T::S_3).px(T::S_5).py(T::S_1)
             .map(|d| if self.locked { d.child(div().px(T::S_3).py(T::S_2).rounded(T::R_CTL).bg(T::bg3()).text_size(LINK_TEXT).line_height(relative(LINK_LH)).text_color(T::t2()).child(self.locked_words())) } else {
                 let names = self.projects.iter().map(|p| p.1.clone().into()).collect();
-                d.child(w::field_label("Project")).child(w::select("mml-project", names, (!self.projects.is_empty()).then_some(self.on), "No project", self.projects.is_empty(), move |i, _, cx| m1.update(cx, |l, cx| l.choose(i, cx))))
+                d.child(w::field_label("Project").mb(T::S_2)).child(w::select("mml-project", names, (!self.projects.is_empty()).then_some(self.on), "No project", self.projects.is_empty(), move |i, _, cx| m1.update(cx, |l, cx| l.choose(i, cx))))
             })
             .child(w::small_button("mml-scope", self.scope_words(), Some(IconName::Folder), Kind::Default).w_full().on_click(cx.listener(|l, _, _, cx| l.scope(cx))))
             .child(div().flex().justify_center().text_size(T::TX_META).text_color(T::t3()).child("or link a specific task"))

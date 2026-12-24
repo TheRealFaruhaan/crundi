@@ -189,7 +189,7 @@ impl Render for Sheet {
         let mut body = div().flex().flex_col().gap(T::S_4).px(T::S_5).py(T::S_1);
         let mut i = 0;
         for g in TABLE {
-            let mut group = div().flex().flex_col().gap(T::S_05).child(w::field_label(g.name));
+            let mut group = div().flex().flex_col().gap(T::S_05).child(w::field_label(g.name).mb(T::S_2));
             for r in g.rows {
                 let (n, open) = (i, self.open.contains(&i));
                 i += 1;
@@ -208,7 +208,7 @@ impl Render for Sheet {
         }
         let all = w::small_button("mmh-all", if self.all() { "Hide all pictures" } else { "Show all pictures" }, None, Kind::Ghost).on_click(cx.listener(|s, _, _, cx| s.toggle_all(cx)));
         let foot = dialog_foot().child(w::button("mmh-close", "Close").on_click(|_, window, cx| close_dialog(window, cx)));
-        div().track_focus(&self.scroll).size_full().min_h_0().child(w::dialog("mmh-body", dialog_head("Mindmap shortcuts", Some(all.into_any_element())), body, Some(foot.into_any_element())))
+        div().track_focus(&self.scroll).flex().flex_col().w_full().min_h_0().max_h_full().child(w::dialog("mmh-body", dialog_head("Mindmap shortcuts", Some(all.into_any_element())), body, Some(foot.into_any_element())))
     }
 }
 

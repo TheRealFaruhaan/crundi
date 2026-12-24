@@ -127,6 +127,8 @@ pub(super) fn map_key(at: &At, k: &Key, window: &mut Window, cx: &mut App) -> bo
     if k.del() && !k.alt && !k.ctrl && !typing && !sel.is_empty() { delete_key(at, window, cx); return true; }
     disarm(at, cx);
     if k.esc() && !typing && !sel.is_empty() { clear_sel(at, cx); return true; }
+    // One Esc, one layer: nothing chosen, the details beside the map go.
+    if k.esc() && !typing && detail_of(at, cx).is_some() { shut_detail(at, window, cx); return true; }
     if let Some(plus) = k.zoom() { zoom_step(at, plus, cx); return true; }
     if typing || sel.is_empty() || k.alt { return false; }
     let Some(n) = node(&sel, cx) else { return false };

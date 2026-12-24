@@ -278,6 +278,12 @@ fn the_details_are_beside_the_map_or_over_it(cx: &mut TestAppContext) {
     srv.set(|m| m.nodes[0]["text"] = json!("A long trip"));
     at(cx, |_, cx| load(cx));
     assert_eq!(st(cx)["detail"]["title"], "A long trip");
+    // One Esc lets go of the idea, the next closes the details.
+    press(cx, "escape");
+    assert_eq!((chosen(cx).as_str(), st(cx)["detail"].is_null()), ("", false));
+    press(cx, "escape");
+    assert!(st(cx)["detail"].is_null());
+    at(cx, |window, cx| open_detail("trip", window, cx));
     // Too narrow for both: over the map, what is typed with it.
     at(cx, |window, cx| { d_act("edit", window, cx); write(Area::Detail, "Longer", window, cx); });
     cx.simulate_resize(gpui::size(gpui::px(420.), gpui::px(700.)));

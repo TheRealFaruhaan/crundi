@@ -8,7 +8,7 @@ use crundi_core::{day, driver::rendered, time};
 use crundi_theme::{Ico, T};
 use crundi_widgets::{self as w, IconName, Kind};
 use gpui::{prelude::FluentBuilder as _, *};
-use gpui_component::input::Escape;
+use gpui_component::{input::Escape, Sizable as _};
 use crundi_workspace::media::{self, Strip};
 use serde_json::json;
 use std::rc::Rc;
@@ -137,7 +137,10 @@ pub(super) fn close_detail(at: &At, cx: &mut App) {
 /// Go on from the details: words typed there and not saved ask first (A8).
 pub(super) fn leave_detail(at: &At, window: &mut Window, cx: &mut App, go: impl Fn(&mut Window, &mut App) + 'static) {
     let edited = detail_of(at, cx).is_some_and(|d| d.read(cx).edited(cx));
-    w::leave_if(edited, window, cx, Rc::new(go));
+    if !edited { return go(window, cx); }
+    // (Stay: the keys go back to the box they were in; the question takes them.)
+    let keys = window.focused(cx);
+    w::leave(window, cx, None, move |yes, window, cx| if yes { go(window, cx) } else if let Some(k) = &keys { k.focus(window, cx) });
 }
 
 /// Esc, ×: closed, the keys back on the map.
@@ -243,6 +246,9 @@ impl Details {
         let boxes = notes.iter().map(|t| note_box(t, window, cx)).collect();
         e.update(cx, |e, cx| e.focus(window, cx));
         self.editor = Some(Editor { text: e, notes: boxes, was: words(&text, notes), none: false, why: String::new(), saving: false, _subs: vec![sub] });
+        // A box knows how many lines its words take once it was drawn, and
+        // is as high as that from the next drawing on.
+        cx.on_next_frame(window, |_, window, cx| cx.on_next_frame(window, |_, _, cx| cx.notify()));
         cx.notify();
     }
     fn add_note(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -287,10 +293,16 @@ pub(super) fn todo_row(id: &'static str, icon: Ico, words: impl Into<SharedStrin
         .on_click(go)
 }
 
+/// A box of words of the editor. The kit puts padding of its own inside the
+/// shared text area's: at its smallest that is 4 at the sides, taken off here.
+fn words_box(e: &Entity<w::TextareaState>, name: &'static str) -> impl IntoElement {
+    w::textarea(e).aria_label(name).with_size(KIT).px(T::S_3 - KIT.input_px()).min_h(AREA_MIN).items_start()
+}
+
 impl Details {
     fn view(&self) -> Div {
         let s = &self.said;
-        let part = |t: &'static str| div().flex().flex_col().gap(T::S_2).child(w::field_label(t));
+        let part = |t: &'static str| div().flex().flex_col().gap(T::S_4).child(w::field_label(t));
         let quiet = |t: String| div().text_size(T::TX_META).line_height(relative(T::LH)).text_color(T::t3()).child(t);
         let mut col = div().flex().flex_col().gap(T::S_4).child(div().text_size(SIDE_TEXT).line_height(relative(T::LH)).text_color(T::t1()).child(s.text.clone()));
         if let Some(l) = &s.line {
@@ -321,13 +333,13 @@ impl Details {
     }
 
     fn editor(&self, e: &Editor, cx: &mut Context<Self>) -> Div {
-        let mut notes = div().flex().flex_col().gap(T::S_2).child(w::field_label("Notes"));
+        let mut notes = div().flex().flex_col().gap(T::S_2).child(w::field_label("Notes").mb(T::S_2));
         for (i, n) in e.notes.iter().enumerate() {
-            notes = notes.child(div().flex().items_start().gap(T::S_1).child(div().flex_1().min_w_0().child(w::textarea(n).aria_label("Note")))
+            notes = notes.child(div().flex().items_start().gap(T::S_1).child(div().flex_1().min_w_0().child(words_box(n, "Note")))
                 .child(w::icon_button(("mmd-note-del", i), IconName::X, "Remove note").on_click(cx.listener(move |d, _, _, cx| d.drop_note(i, cx)))));
         }
         div().flex().flex_col().gap(T::S_4)
-            .child(div().flex().flex_col().gap(T::S_2).child(w::field_label("Idea")).child(w::textarea(&e.text).aria_label("Idea")).when(e.none, |d| d.child(w::field_msg("mmd-none", "Idea text is required"))))
+            .child(div().flex().flex_col().gap(T::S_2).child(words_box(&e.text, "Idea")).when(e.none, |d| d.child(w::field_msg("mmd-none", "Idea text is required"))))
             .child(notes.child(div().flex().justify_center().child(w::small_button("mmd-add-note", "Add note", Some(IconName::Plus), Kind::Ghost).on_click(self.go("add-note")))))
             .when(!e.why.is_empty(), |d| d.child(w::alert_line(e.why.clone())))
     }
@@ -350,12 +362,12 @@ impl Render for Details {
         // Esc closes it (a text box's own too), asking first when something
         // typed is not saved; over the map that is the dialog layer's.
         let (a1, a2, sheet) = (self.at.clone(), self.at.clone(), self.sheet);
-        let root = div().track_focus(&self.focus).size_full().min_h_0().text_color(T::t1());
+        let root = div().track_focus(&self.focus).min_h_0().text_color(T::t1());
         let root = if sheet {
-            root.child(w::dialog("mmd-body", dialog_head(title, None), div().px(T::S_5).py(T::S_1).child(body),
+            root.flex().flex_col().w_full().max_h_full().child(w::dialog("mmd-body", dialog_head(title, None), div().px(T::S_5).py(T::S_1).child(body),
                 Some(dialog_foot().children(answers.unwrap_or_else(|| vec![w::button("mmd-close", "Close").on_click(self.go("close")).into_any_element()])).into_any_element())))
         } else {
-            root.flex().flex_col().bg(T::bg1()).border_l_1().border_color(T::line())
+            root.size_full().flex().flex_col().bg(T::bg1()).border_l_1().border_color(T::line())
                 .capture_action(move |_: &Escape, window, cx| if let Some(at) = a1.upgrade() { cx.stop_propagation(); shut_detail(&at, window, cx) })
                 .on_key_down(move |e, window, cx| if e.keystroke.key == "escape" { if let Some(at) = a2.upgrade() { cx.stop_propagation(); shut_detail(&at, window, cx) } })
                 .child(div().flex().flex_none().items_center().gap(T::S_2).h(T::H_ROW).pl(T::S_4).pr(T::S_2).border_b_1().border_color(T::line())

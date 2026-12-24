@@ -52,7 +52,8 @@ pub fn test_ui(_: &Stores, name: &str, args: &[String], window: &mut Window, cx:
         "l-search" => { let Some(Dlg::Link(l)) = of(cx, |d| d.dialog.clone()) else { return Some(json!({ "ok": false })) }; let q = l.read(cx).search(); q.update(cx, |q, cx| q.set_value(a(0), window, cx)); l.update(cx, |l, cx| l.narrow(cx)); ok }
         "h-toggle" | "h-act" => {
             let Some(Dlg::Help(h)) = of(cx, |d| d.dialog.clone()) else { return Some(json!({ "ok": false })) };
-            match (name, a(0).as_str()) { ("h-act", "all") => h.update(cx, |h, cx| h.toggle_all(cx)), ("h-act", _) => close_dialog(window, cx), _ => h.update(cx, |h, cx| h.toggle(n(0) as usize, cx)) }
+            match (name, a(0).as_str()) { ("h-act", "all") => h.update(cx, |h, cx| h.toggle_all(cx)), ("h-act", _) => close_dialog(window, cx), // (Its place in the state's rows, the groups' names among them.)
+                _ => h.update(cx, |h, cx| { let i = help::TABLE.iter().flat_map(|g| std::iter::once(None).chain(g.rows.iter().map(Some))).take(n(0) as usize).flatten().count(); h.toggle(i, cx) }) }
             ok
         }
         "zoom" => { let (w, h) = { let m = at.read(cx); (m.view_w, m.view_h) }; set_zoom(at, a(0).parse().unwrap_or(1.), w / 2., h / 2., cx); ok }
@@ -81,7 +82,8 @@ pub fn state(_: &Stores, window: &mut Window, cx: &mut App) -> Value {
     if cx.try_global::<Handle>().is_none() { return json!({}); }
     let at = &front(window, cx);
     if at.read(cx).stale { render_still(at, window, cx); }
-    let (st, dt, et) = (state_of(at, cx), draft_text(at, cx), edit_text(at, cx));
+    // (A map that is there is "ok", as in the other tabs.)
+    let (st, dt, et) = (match state_of(at, cx) { "map" => "ok", s => s }, draft_text(at, cx), edit_text(at, cx));
     let detail = detail_of(at, cx).map(|d| detail_json(d.read(cx), cx)).unwrap_or(Value::Null);
     let dialog = of(cx, |d| d.dialog.clone());
     let (mut mv, mut link, mut help) = (Value::Null, Value::Null, Value::Null);
@@ -108,7 +110,7 @@ pub fn state(_: &Stores, window: &mut Window, cx: &mut App) -> Value {
         if let Some((_, l)) = m.ideas.borrow().get(&r.id) {
             let (x, y) = (m.canvas_x + sx + rx * z, m.canvas_y + sy + f32::from(top_of(ry, l.h, z)));
             let at = |b: &Bounds<Pixels>| json!({ "x": x + f32::from(b.origin.x), "y": y + f32::from(b.origin.y), "w": f32::from(b.size.width), "h": f32::from(b.size.height) });
-            for (i, t) in l.tags.iter().enumerate() { v["tags"][i]["box"] = at(&t.0); }
+            for (t, v) in l.tags.iter().zip(v["tags"].as_array_mut().into_iter().flatten()) { v["box"] = at(&t.0); }
             if let Some(f) = &l.fold { v["fold"] = at(f); }
         }
         v

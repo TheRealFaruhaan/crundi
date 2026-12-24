@@ -18,6 +18,7 @@ use crundi_core::driver::rendered;
 use crundi_theme::{Ico, T};
 use crundi_widgets as w;
 use gpui::{prelude::FluentBuilder as _, *};
+use gpui_component::Sizable as _;
 use std::{collections::HashMap, rc::Rc};
 
 // ─── The host ───
@@ -177,7 +178,7 @@ fn measure(at: &At, id: String, z: f32) -> impl IntoElement {
 fn typing_box(at: &At, id: &str, x: f32, y: f32, z: f32, area: &Entity<w::TextareaState>, root: bool) -> (Div, Div) {
     let s = |v: f32| px(v * z);
     let bw = idea_el::line(EDGE, z);
-    let words = w::textarea(area).appearance(false).border_0().rounded(px(0.)).bg(transparent_black()).p_0().text_size(s(TEXT)).line_height(relative(LH)).font_weight(if root { T::W_500 } else { T::W_400 }).text_color(T::t1());
+    let words = w::textarea(area).appearance(false).border_0().rounded(px(0.)).bg(transparent_black()).p_0().mx(-KIT.input_px()).with_size(KIT).text_size(s(TEXT)).line_height(relative(LH)).font_weight(if root { T::W_500 } else { T::W_400 }).text_color(T::t1());
     let card = div().relative().my_auto().w_full().flex_none().flex().flex_col().px(s(IN_X)).py(s(IN_Y)).rounded(s(R)).border(bw).bg(T::bg2()).cursor_text()
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(measure(at, id.to_string(), z))
@@ -274,7 +275,7 @@ fn margin_now(fast: bool, vw: f32, vh: f32) -> (f32, f32) { if fast { (0., 0.) }
 /// goes past the margin it last rendered with; a pan within it replays it
 /// moved. While ideas are on their way to new places it asks for each next
 /// frame, and for none once they are there (MM20).
-pub struct MapContent { at: At, pan: Entity<Pan>, edges: Option<Edges>, hot: Option<Hot>, fast: Rc<std::cell::Cell<bool>>, adds: Option<(u32, [Rc<Laid>; 2])>, _sub: Subscription }
+pub struct MapContent { at: At, pan: Entity<Pan>, edges: Option<Edges>, hot: Option<Hot>, fast: Rc<std::cell::Cell<bool>>, adds: Option<(u32, [Rc<Laid>; 3])>, _sub: Subscription }
 
 impl MapContent {
     fn new(at: At, pan: Entity<Pan>, fast: Rc<std::cell::Cell<bool>>, cx: &mut Context<Self>) -> Self {
@@ -318,12 +319,15 @@ impl MapContent {
         let view = [(panx - mx) / z - NODE, (pany - my) / z - NODE, (panx + vw.max(1.) + mx) / z + PAD, (pany + vh.max(1.) + my) / z + NODE];
         let seen = |x: f32, y: f32, h: f32| x + NODE >= view[0] && x <= view[2] && y + h / 2. >= view[1] && y - h / 2. <= view[3];
         let (solid, dashed) = (self.lines(&lines, false, z, view), self.lines(&dashes, true, z, view));
+        // Mixed with the ground: see-through lines that share a stretch
+        // would come out brighter there.
+        let ink = T::bg0().blend(T::line_2());
         let edges = canvas(|_, _, _| {}, move |b, _, window, _| for mut p in solid.into_iter().chain(dashed) {
             for v in p.vertices.iter_mut() { v.xy_position = v.xy_position + b.origin; }
             p.bounds.origin = p.bounds.origin + b.origin;
-            window.paint_path(p, T::line_2());
+            window.paint_path(p, ink);
         }).absolute().top_0().left_0().w(px(base.0 * z)).h(px(base.1 * z));
-        if self.adds.as_ref().is_none_or(|a| a.0 != z.to_bits()) { self.adds = Some((z.to_bits(), [Rc::new(add_box(z, false, window, cx)), Rc::new(add_box(z, true, window, cx))])); }
+        if self.adds.as_ref().is_none_or(|a| a.0 != z.to_bits()) { self.adds = Some((z.to_bits(), [Some(O_ADD), Some(O_DIM), None].map(|o| Rc::new(add_box(z, o, window, cx))))); }
         let hot = self.hot.clone().filter(|_| still_there);
         let on = match &hot { Some(Hot::Node(i)) | Some(Hot::Retry(i)) => Some((i.clone(), false)), Some(Hot::Fold(i)) => Some((i.clone(), true)), _ => None };
         // The ideas and the "add idea" boxes at rest: one element paints them
@@ -351,7 +355,7 @@ impl MapContent {
                 "ghost" => {
                     let lit = matches!(&hot, Some(Hot::Ghost(i, _)) if *i == r.id);
                     let Some((_, a)) = &self.adds else { continue };
-                    rest.push(Item { id: r.id.clone(), at: point(left, crate::paint::r(px((y - r.h / 2.) * z))), laid: a[lit as usize].clone(), tells: false });
+                    rest.push(Item { id: r.id.clone(), at: point(left, crate::paint::r(px((y - r.h / 2.) * z))), laid: a[if lit { 2 } else { r.dim as usize }].clone(), tells: false });
                 }
                 "drop" => boxes.push(drop_box(r, z)),
                 _ => {}
@@ -492,7 +496,7 @@ impl Render for MapView {
         let (a1, a2) = (at.clone(), at.clone());
         let vbar = w::scrollbar("mm-vbar", true, vh, ch, pany, corner, window, cx, move |y, _, cx| { let x = scroll_now(&a1, cx).0; set_scroll(&a1, x, y, cx); });
         let hbar = w::scrollbar("mm-hbar", false, vw, cw, panx, corner, window, cx, move |x, _, cx| { let y = scroll_now(&a2, cx).1; set_scroll(&a2, x, y, cx); });
-        let tab = |back: bool| { let at = at.clone(); move |window: &mut Window, cx: &mut App| { key(&at, &super::Key { key: "tab", ctrl: false, shift: back, alt: false }, window, cx); } };
+        let tab = |back: bool| { let at = at.clone(); move |window: &mut Window, cx: &mut App| { if !key(&at, &super::Key { key: "tab", ctrl: false, shift: back, alt: false }, window, cx) { cx.propagate(); } } };
         let (forth, back) = (tab(false), tab(true));
         let (on_key, on_scroll, on_pinch, on_out, on_lay, on_moves) = (at.clone(), at.clone(), at.clone(), at.clone(), at.clone(), at.clone());
         // Where the canvas is in the window, for a point of an event.

@@ -60,8 +60,9 @@ fn tag(l: &mut Laid, x: Pixels, y: Pixels, t: &Tag, room: Pixels, z: f32, window
     let bw = line(EDGE, z);
     let (padx, pady, gap, ic) = (s(TAG_X), s(TAG_Y), s(TAG_GAP), s(TAG_IC));
     let rest = bw * 2. + padx * 2. + ic + gap;
-    let mut txt = Txt::shape_in(T::MONO_DS, &t.text, px(TAG_TEXT * z), T::W_500, l.d.fade(fg), 1., None, None, window, cx);
-    if rest + txt.w > room { txt = Txt::shape_in(T::MONO_DS, &t.text, px(TAG_TEXT * z), T::W_500, l.d.fade(fg), 1., Some((room - rest).max(px(1.))), Some(1), window, cx); }
+    let face = if t.press { T::SANS } else { T::MONO_DS };
+    let mut txt = Txt::shape_in(face, &t.text, px(TAG_TEXT * z), T::W_500, l.d.fade(fg), 1., None, None, window, cx);
+    if rest + txt.w > room { txt = Txt::shape_in(face, &t.text, px(TAG_TEXT * z), T::W_500, l.d.fade(fg), 1., Some((room - rest).max(px(1.))), Some(1), window, cx); }
     let inner = ic.max(txt.h);
     let bb = b(x, y, (rest + txt.w).min(room), bw * 2. + pady * 2. + inner);
     let top = y + bw + pady;
@@ -132,12 +133,12 @@ fn idea(row: &Row, z: f32, look: Look, hot_fold: bool, window: &mut Window, cx: 
     l
 }
 
-/// The dashed "add idea" box.
-pub(super) fn add_box(z: f32, hot: bool, window: &mut Window, cx: &App) -> Laid {
+/// The dashed "add idea" box: how faint, or none under the pointer.
+pub(super) fn add_box(z: f32, faint: Option<f32>, window: &mut Window, cx: &App) -> Laid {
     let s = |v: f32| r(px(v * z));
     let mut l = Laid::default();
-    if !hot { l.d.opacity = Some(O_ADD); }
-    let fg = if hot { T::t1() } else { T::t3() };
+    l.d.opacity = faint;
+    let fg = if faint.is_none() { T::t1() } else { T::t3() };
     let (bw, ic, h) = (line(EDGE, z), s(ADD_IC), s(ADD_H));
     let t = Rc::new(Txt::shape("add idea", px(ADD_TEXT * z), T::W_400, l.d.fade(fg), PHI, None, None, window, cx));
     let x = bw + s(ADD_X);

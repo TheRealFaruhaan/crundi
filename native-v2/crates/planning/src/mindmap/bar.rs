@@ -110,8 +110,7 @@ impl Toolbar {
         let anchor = w::Anchor::of("mm-projects-at", window, cx);
         let (a, at) = (anchor.clone(), self.at.clone());
         let open = move |e: &ClickEvent, _: &mut Window, cx: &mut App| {
-            let mut rows = vec![w::MenuRow::title("Projects")];
-            rows.extend(list.iter().map(|p| w::MenuRow::item(format!("p:{}", p.key), p.name.clone()).icon(if p.key.is_empty() { IconName::Network } else { IconName::Folder }).on(!p.off)));
+            let mut rows: Vec<w::MenuRow> = list.iter().map(|p| w::MenuRow::item(format!("p:{}", p.key), p.name.clone()).icon(if p.key.is_empty() { IconName::Network } else { IconName::Folder }).on(!p.off)).collect();
             rows.push(w::MenuRow::item("all", "Show all").icon(IconName::Eye).off(!some_off).sep());
             let at = at.clone();
             w::open_menu(cx, w::Placement::Below(a.bounds()), rows, w::MenuOpts { keyboard: e.is_keyboard(), opener: Some("mm-projects".into()), ..Default::default() },
@@ -133,7 +132,7 @@ impl Toolbar {
         let anchor = w::Anchor::of("mm-more-at", window, cx);
         let (a, at, finished) = (anchor.clone(), self.at.clone(), self.shows.finished);
         div().relative().flex_none().child(anchor.measure()).child(w::icon_button("mm-more", IconName::Ellipsis, "More").on_click(move |e, _, cx| {
-            let rows = vec![w::MenuRow::title("Mindmap"), w::MenuRow::item("finished", "Show finished").on(finished), w::MenuRow::item("media", "Media").icon(IconName::Images).sep(), w::MenuRow::item("help", "Mindmap shortcuts").icon(IconName::CircleQuestionMark)];
+            let rows = vec![w::MenuRow::item("finished", "Show finished").on(finished), w::MenuRow::item("media", "Media").icon(IconName::Images).sep(), w::MenuRow::item("help", "Mindmap shortcuts").icon(IconName::CircleQuestionMark)];
             let at = at.clone();
             w::open_menu(cx, w::Placement::BelowEnd(a.bounds()), rows, w::MenuOpts { keyboard: e.is_keyboard(), opener: Some("mm-more".into()), ..Default::default() }, move |id, window, cx| act(&at, &id, "", window, cx));
         }))

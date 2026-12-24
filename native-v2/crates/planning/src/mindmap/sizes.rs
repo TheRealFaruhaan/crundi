@@ -105,8 +105,13 @@ pub const LINK_TEXT: Pixels = px(12.5);
 pub const LINK_LH: f32 = 1.45;
 /// The bullets of its notes.
 pub const NOTE_IN: Pixels = px(16.);
-pub const NOTE_DOT: Pixels = px(5.);
-pub const NOTE_DOT_TOP: Pixels = px(7.);
+pub const NOTE_DOT: Pixels = px(4.);
+pub const NOTE_DOT_TOP: Pixels = px(8.);
+/// The kit's smallest size: its text boxes then add 4 at the sides and
+/// nothing above (more in the others, on top of what we give).
+pub const KIT: gpui_component::Size = gpui_component::Size::XSmall;
+/// A box of words while it is edited, at least.
+pub const AREA_MIN: Pixels = px(72.);
 /// The icon of a row of things to do.
 pub const ROW_IC: Pixels = px(16.);
 

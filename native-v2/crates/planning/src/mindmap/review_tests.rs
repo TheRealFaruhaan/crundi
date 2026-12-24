@@ -183,7 +183,7 @@ fn a_failed_refresh_keeps_the_new_idea_box(cx: &mut TestAppContext) {
     srv.set(|m| m.fail_get = true);
     at(cx, |_, cx| load(cx));
     let m = st(cx);
-    assert_eq!((&m["state"], &m["draft"]["text"]), (&json!("map"), &json!("Half typ")), "{m}");
+    assert_eq!((&m["state"], &m["draft"]["text"]), (&json!("ok"), &json!("Half typ")), "{m}");
     assert_eq!(ideas(cx), vec![is("Trip", "", "")]);
 }
 
