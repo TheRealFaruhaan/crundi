@@ -327,7 +327,7 @@ fn what_overview_says() {
     assert!(overview::state(&o).iter().any(|r| r.k == "Exit code" && r.v == "1 (out of memory)"));
     assert_eq!((overview::env(&o)[1].v.as_str(), overview::env(&o)[1].words), ("hidden", true));
     assert_eq!(overview::labels(&o)[0].k, "a");
-    assert_eq!((overview::mounts(&o)[0].v.as_str(), overview::networks(&o)[0].v.as_str()), ("volume aaaaaaaaaaaa…  (read-only)", "172.20.0.2  via 172.20.0.1"));
+    assert_eq!((overview::mounts(&o)[0].v.as_str(), overview::networks(&o)[0].v.as_str()), ("volume aaaaaaaaaaaa… (read-only)", "172.20.0.2 via 172.20.0.1"));
 }
 
 #[test]
