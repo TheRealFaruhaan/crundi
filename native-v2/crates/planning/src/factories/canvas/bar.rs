@@ -8,7 +8,7 @@ use super::sizes as z;
 use super::view::CanvasView;
 use super::Mode;
 use crate::util::prefs;
-use crundi_core::driver::rendered;
+use super::rendered;
 use crundi_theme::{Ico, T};
 use crundi_widgets as w;
 use gpui::{prelude::FluentBuilder as _, *};

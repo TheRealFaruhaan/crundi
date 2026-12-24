@@ -8,7 +8,7 @@ use super::say::Live;
 use super::scene::{grow, note_port, port_at, toggle_rect, Hit, Scene};
 use super::sizes as z;
 use super::Mode;
-use crundi_core::driver::rendered;
+use super::rendered;
 use crundi_core::flow::model::{Line, NodeKind, Rect};
 use crundi_core::flow::route::{p, P};
 use crundi_theme::{Ico, T};

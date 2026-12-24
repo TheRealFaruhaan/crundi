@@ -4,35 +4,29 @@ use super::draw::kept::{self, Made};
 use super::scene::{Hit, Scene, SceneIn};
 use super::*;
 use core::prelude::v1::test;
-use crundi_core::driver::renders;
 use crundi_core::flow::model::{canvas, NodeKind};
 use crundi_core::flow::route::p;
 use gpui::{point, AppContext as _, px, size, Entity, Keystroke, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext};
 use serde_json::json;
 use std::collections::HashSet;
-use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
-
-/// The counters are the process's: one window at a time counts. (The canvas is the window's root here, so its frame, a
-/// layout, renders with every draw of it: it is not counted.)
-static ONE: Mutex<()> = Mutex::new(());
 
 fn data() -> Value { serde_json::from_str(include_str!("../../../../../../android/app/src/test/resources/api/factory-canvas.json")).unwrap() }
 fn example() -> Value { serde_json::from_str(include_str!("../../../../../../scripts/fixtures/flow-canvas/factories/crundi-redesign.json")).map(|v: Value| v.get("factory").cloned().unwrap_or(v)).unwrap() }
 
-struct Bench<'a> { view: Entity<CanvasView>, source: Entity<Source>, cx: &'a mut VisualTestContext, _one: MutexGuard<'static, ()> }
+struct Bench<'a> { view: Entity<CanvasView>, source: Entity<Source>, cx: &'a mut VisualTestContext }
 
+/// (The canvas is the window's root here, so its frame, a layout, renders with every draw of it: no test asks for it.)
 const VIEWS: [&str; 10] = ["canvas-frame", "canvas-ground", "canvas-content", "canvas-over", "canvas-hand", "canvas-bar", "canvas-map", "canvas-map-window", "canvas-dot", "canvas-clock"];
 
 impl<'a> Bench<'a> {
     fn new(source: Source, mode: Mode, cx: &'a mut TestAppContext) -> Bench<'a> {
-        let one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         cx.update(|cx| { gpui_component::init(cx); crundi_theme::init(cx); crundi_widgets::init(cx); });
         let source = cx.update(|cx| cx.new(|_| source));
         let s = source.clone();
         let (view, cx) = cx.add_window_view(move |_, cx| CanvasView::new(s, mode, cx));
         cx.simulate_resize(size(px(1200.), px(800.)));
-        let mut b = Bench { view, source, cx, _one: one };
+        let mut b = Bench { view, source, cx };
         b.still();
         b
     }
@@ -42,13 +36,11 @@ impl<'a> Bench<'a> {
     /// What `f` made the views do.
     fn drew(&mut self, f: impl FnOnce(&mut Self)) -> (HashMap<String, i64>, Made) {
         self.draw();
-        let n = |r: &Value, k: &str| r.get(k).and_then(Value::as_i64).unwrap_or(0);
-        let was = renders();
+        super::DREW.take();
         kept::take();
         f(self);
         self.draw();
-        let now = renders();
-        (VIEWS.iter().map(|k| (k.to_string(), n(&now, k) - n(&was, k))).filter(|k| k.1 != 0).collect(), kept::take())
+        (super::DREW.take().into_iter().filter(|k| VIEWS.contains(&k.0)).map(|k| (k.0.to_string(), k.1)).collect(), kept::take())
     }
     fn act<R>(&mut self, f: impl FnOnce(&mut CanvasView, &mut gpui::Window, &mut Context<CanvasView>) -> R) -> R { let v = self.view.clone(); self.cx.update(|w, cx| v.update(cx, |v, cx| f(v, w, cx))) }
     fn state(&mut self) -> Value { let v = self.view.clone(); self.cx.update(|_, cx| v.read(cx).state(cx)) }

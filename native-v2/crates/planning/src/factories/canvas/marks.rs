@@ -4,7 +4,7 @@
 
 use super::draw::{state_at, CLOCK_W};
 use super::sizes as z;
-use crundi_core::driver::rendered;
+use super::rendered;
 use crundi_core::flow::live::work_time;
 use crundi_core::flow::model::Rect;
 use crundi_theme::T;

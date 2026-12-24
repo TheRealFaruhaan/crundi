@@ -42,7 +42,7 @@ mod tests;
 mod typing_tests;
 mod view;
 
-use super::canvas::{CanvasEvent, CanvasView, Edited, Mode, Source};
+use super::canvas::{rendered, CanvasEvent, CanvasView, Edited, Mode, Source};
 use super::store::{self as area, Part, Shared};
 use super::{act as fact, edit_field};
 use crate::util::{enc, s};

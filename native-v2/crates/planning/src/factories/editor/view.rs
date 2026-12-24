@@ -23,15 +23,6 @@ impl<T: PartialEq + 'static> Render for Leaf<T> {
     }
 }
 
-/// Counted for the driver; and in a test for that test alone, which others draw beside.
-fn rendered(name: &'static str) {
-    crundi_core::driver::rendered(name);
-    #[cfg(test)]
-    DREW.with_borrow_mut(|d| *d.entry(name).or_default() += 1);
-}
-#[cfg(test)]
-thread_local! { pub(super) static DREW: std::cell::RefCell<std::collections::BTreeMap<&'static str, usize>> = std::cell::RefCell::default(); }
-
 /// The factory editor: one for each factory opened.
 pub(in crate::factories) struct EditView {
     pub(in crate::factories) store: Entity<EditStore>,

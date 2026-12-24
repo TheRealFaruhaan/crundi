@@ -86,7 +86,7 @@ fn nothing_draws_while_nothing_happens(cx: &mut TestAppContext) {
         draw(cx);
         cx.executor().advance_clock(std::time::Duration::from_secs(2));
         draw(cx);
-        let drew = || super::view::DREW.with_borrow_mut(std::mem::take);
+        let drew = || super::super::canvas::DREW.take();
         assert!(drew().contains_key("fx-edit-side"));
         cx.executor().advance_clock(std::time::Duration::from_secs(3));
         draw(cx);
