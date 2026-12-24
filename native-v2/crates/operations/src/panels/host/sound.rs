@@ -14,7 +14,8 @@ use crundi_core::{voice, voiceio::{self, Out}};
 use crundi_native_widgets::{Play, Played, Player, Track};
 use gpui::*;
 use serde_json::{json, Value};
-use std::{cell::{Cell, RefCell}, rc::{Rc, Weak}, sync::{atomic::{AtomicBool, AtomicU64, Ordering::Relaxed}, mpsc, Arc}, time::{Duration, Instant}};
+use symphonia::core::{audio::SampleBuffer, errors::Error, formats::FormatOptions, io::MediaSourceStream};
+use std::{cell::{Cell, RefCell}, io::Cursor, rc::{Rc, Weak}, sync::{atomic::{AtomicBool, AtomicU64, Ordering::Relaxed}, mpsc, Arc}, time::{Duration, Instant}};
 
 // ─── The speaker ───
 
@@ -82,11 +83,42 @@ impl Pcm {
     }
 }
 
-/// A sound file as samples, or why it cannot be one.
-fn decode(b: &[u8]) -> Result<Pcm, String> {
-    if let Some((rate, s)) = voice::wav(b) && !s.is_empty() { return Ok(Pcm::of(rate, &s)); }
-    Err(match kind(b) { "" => "it is not a sound this PC knows".into(), k => format!("this PC cannot play {k} files") })
+/// What a file says that is no sound this PC can read; the rows offer the
+/// file itself then (`cannot` in crundi-native-widgets' player.rs).
+pub const CANNOT: &str = "This PC cannot play this file";
+/// The longest that is played, in seconds: it is all in memory.
+const LONGEST: u64 = 3600;
+
+/// A sound file as samples. Not on the frame.
+fn decode(b: Vec<u8>) -> Result<Pcm, String> {
+    if let Some((rate, s)) = voice::wav(&b) && !s.is_empty() { return Ok(Pcm::of(rate, &s)); }
+    let what = kind(&b);
+    // A decoder that trips over a broken file is a file that cannot be played.
+    let read = std::panic::catch_unwind(move || {
+        let from = MediaSourceStream::new(Box::new(Cursor::new(b)), Default::default());
+        let mut file = symphonia::default::get_probe().format(&Default::default(), from, &FormatOptions { enable_gapless: true, ..Default::default() }, &Default::default()).ok()?.format;
+        let codecs = symphonia::default::get_codecs();
+        // A cover is a track too: the first that is a sound.
+        let (track, mut codec) = file.tracks().iter().find_map(|t| Some((t.id, codecs.make(&t.codec_params, &Default::default()).ok()?)))?;
+        let (mut rate, mut out) = (0, vec![]);
+        // Its end, or where it is broken off: what there is of it plays.
+        while let Ok(p) = file.next_packet() {
+            if p.track_id() != track { continue; }
+            let part = match codec.decode(&p) { Ok(d) => d, Err(Error::DecodeError(_)) => continue, Err(_) => break };
+            let spec = *part.spec();
+            if rate == 0 { rate = spec.rate; }
+            if spec.rate != rate { break; }
+            let mut all = SampleBuffer::<f32>::new(part.capacity() as u64, spec);
+            all.copy_interleaved_ref(part);
+            let ch = spec.channels.count().max(1);
+            out.extend(all.samples().chunks_exact(ch).map(|s| (s.iter().sum::<f32>() / ch as f32).clamp(-1., 1.) * i16::MAX as f32).map(|s| s as i16));
+            if out.len() as u64 > LONGEST * rate as u64 { return None; }
+        }
+        (rate > 0 && !out.is_empty()).then_some(Pcm { rate, samples: out })
+    });
+    read.ok().flatten().ok_or_else(|| { log::info!("a sound that cannot be played ({what})"); CANNOT.to_string() })
 }
+/// What it is, for the log.
 fn kind(b: &[u8]) -> &'static str {
     match b {
         [b'I', b'D', b'3', ..] => "MP3",
@@ -97,7 +129,7 @@ fn kind(b: &[u8]) -> &'static str {
         [0x1a, 0x45, 0xdf, 0xa3, ..] => "WebM",
         [_, _, _, _, b'f', b't', b'y', b'p', ..] => "MP4",
         [b'R', b'I', b'F', b'F', ..] => "this kind of WAV",
-        _ => "",
+        _ => "no sound",
     }
 }
 
@@ -170,7 +202,7 @@ impl Sound {
         let (Some(live), Some(api)) = (self.live.upgrade(), crundi_shell::api(cx)) else { return };
         let (me, off) = (self.me.clone(), self.off.clone());
         let url = match &track { Track::File(f) => live.file_url(f, false), Track::Web(u) => u.clone() };
-        crundi_shell::run(cx, move || decode(&match track { Track::File(_) => files::read(&api, &url, &off)?, Track::Web(_) => files::read_web(&url, &off)? }), move |r, cx| {
+        crundi_shell::run(cx, move || decode(match track { Track::File(_) => files::read(&api, &url, &off)?, Track::Web(_) => files::read_web(&url, &off)? }), move |r, cx| {
             let Some(me) = me.upgrade().filter(|m| !m.off.load(Relaxed)) else { return };
             match r { Ok(p) => me.here(p, cx), Err(why) => me.fail(why, cx) }
         });
@@ -312,6 +344,8 @@ impl Live {
             let Some(live) = live.upgrade() else { return };
             if matches!(p, Played::Ended | Played::Failed(_)) { live.through(|x| matches!(x, Playing::Once(s) if Rc::downgrade(s).ptr_eq(&mine.borrow()))); }
             // Claude hears why there was no sound; a file the person pressed for says nothing, as on the web.
+            // A button has no row to say it in.
+            if press && matches!(&p, Played::Failed(why) if why == CANNOT) { super::super::toast_error(cx, CANNOT); }
             if let Played::Failed(why) = p && (own || !press || why == NO_DEVICE) { live.skipped(if why.is_empty() { "the sound could not be fetched".into() } else { why }, cx); }
         });
         let s = Sound::new(self, false, seconds, told, cx);
@@ -423,10 +457,24 @@ mod tests {
     #[test]
     fn what_can_be_played() {
         let wav = crundi_core::capture::wav16(&vec![0.25; 48_000]);
-        assert_eq!(decode(&wav).unwrap().len(), 1.);
-        let why = |b: &[u8]| decode(b).err().unwrap();
-        assert_eq!(why(b"ID3\x04"), "this PC cannot play MP3 files");
-        assert_eq!(why(&[0x1a, 0x45, 0xdf, 0xa3, 1]), "this PC cannot play WebM files");
-        assert_eq!(why(b"<html>"), "it is not a sound this PC knows");
+        assert_eq!(decode(wav).unwrap().len(), 1.);
+        // A second of 440 Hz each, made with ffmpeg; the Ogg in stereo.
+        let tones: [(&str, &[u8]); 4] = [("mp3", include_bytes!("tones/tone.mp3")), ("ogg", include_bytes!("tones/tone.ogg")), ("m4a", include_bytes!("tones/tone.m4a")), ("flac", include_bytes!("tones/tone.flac"))];
+        for (name, b) in tones {
+            let p = decode(b.to_vec()).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!((p.len() - 1.).abs() < 0.08, "{name} is {} s long", p.len());
+            // The tone itself, away from its ends.
+            let mid = p.from(0.25, 0.75);
+            let ups = mid.windows(2).filter(|w| w[0] < 0 && w[1] >= 0).count();
+            assert!((218..=222).contains(&ups), "{name}: {ups} waves in half a second");
+            assert!(mid.iter().any(|s| s.unsigned_abs() > 2000), "{name} is silent");
+            // Half of it, or one broken inside, is no crash.
+            decode(b[..b.len() / 2].to_vec()).ok();
+            let mut bad = b.to_vec();
+            for i in (40..bad.len()).step_by(7) { bad[i] ^= 0x5a; }
+            decode(bad).ok();
+        }
+        let why = |b: &[u8]| decode(b.to_vec()).err().unwrap();
+        for b in [include_bytes!("tones/tone.webm").as_slice(), b"ID3\x04", b"<html>", b"", b"RIFF\x04\0\0\0WAVE"] { assert_eq!(why(b), CANNOT); }
     }
 }

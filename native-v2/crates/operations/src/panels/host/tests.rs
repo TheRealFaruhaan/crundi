@@ -520,8 +520,8 @@ fn why_a_sound_cannot_play(cx: &mut TestAppContext) {
     let _ears = Ears::listen(false, cx);
     let mut why = |t: Track| play(&live, t, false, cx).1.borrow_mut().pop().unwrap();
     assert_eq!(why(file("gone.wav")), Played::Failed("No such file".into()));
-    assert_eq!(why(file("old.mp3")), Played::Failed("this PC cannot play MP3 files".into()));
-    assert_eq!(why(Track::Web(web.clone() + ".gone")), Played::Failed("it is not a sound this PC knows".into()));
+    assert_eq!(why(file("old.mp3")), Played::Failed("This PC cannot play this file".into()));
+    assert_eq!(why(Track::Web(web.clone() + ".gone")), Played::Failed("This PC cannot play this file".into()));
     // Ours goes with the sign-in, another's without it.
     assert_eq!(why(Track::Web(web)), Played::Length(2.));
     assert_eq!(log.asked("/web.wav").iter().map(|a| a.1).collect::<Vec<_>>(), [false, false]);
