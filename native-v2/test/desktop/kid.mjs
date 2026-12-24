@@ -59,7 +59,10 @@ export async function run(T, t) {
   // on the pad: the Inbox button looks as it did before (no focus ring left on it).
   await T.ui('tab', 'workbench');
   await t.sleep(300);
-  await T.mouse('click', 28, 834);
+  // (Where the rail has it: its place moves with the window and what the parts before left.)
+  const ib = await T.ui('find', 'Inbox');
+  t.check('the Inbox button is on screen', !!ib?.ok, ib);
+  if (ib?.ok) await T.mouse('click', ib.x + ib.w / 2, ib.y + ib.h / 2);
   await T.until('the Inbox, from its button', (p) => p.tab === 'inbox', 3000);
   await T.mouse('move', 700, 500);
   await t.sleep(400);
