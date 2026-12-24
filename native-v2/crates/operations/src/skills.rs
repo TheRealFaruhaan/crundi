@@ -13,7 +13,7 @@ mod backup;
 mod list;
 mod page;
 mod restore;
-mod sizes;
+pub(crate) mod sizes;
 mod store;
 
 use common::{Fields, HasFields};

@@ -10,3 +10,7 @@ pub const CODE_LH: f32 = 1.55;
 pub const RUN_BAR: Pixels = px(60.);
 /// `.st-due`: as wide as this at most, over the app.
 pub const DUE_W: Pixels = px(460.);
+/// The region's field at the first sign-in's restore.
+pub const REGION_W: Pixels = px(120.);
+/// `.st-train__t`: the sentence to read while Cru learns a voice.
+pub const PHRASE_TX: Pixels = px(18.);

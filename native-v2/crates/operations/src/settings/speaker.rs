@@ -235,7 +235,7 @@ impl Speaker {
         if let Some(phrase) = list.get(self.pos) {
             let times = match n(&self.told, "wordRepeats") as usize { 0 => 3, t => t };
             card = card.child(small(format!("{} of {}{}", self.pos + 1, list.len(), if words { format!(", say it {times} times with a short pause between") } else { String::new() })))
-                .child(div().text_size(T::TEXT_18).line_height(relative(1.45)).font_weight(T::W_500).text_color(T::t1()).child(phrase.clone()));
+                .child(div().text_size(crate::skills::sizes::PHRASE_TX).line_height(relative(1.45)).font_weight(T::W_500).text_color(T::t1()).child(phrase.clone()));
             acts = acts.child(if rec.is_some() { button("record", "Stop", w::Kind::Primary, Some(IconName::Square), false) } else { button("record", "Record", w::Kind::Primary, Some(IconName::Mic), self.busy) })
                 // (As wide as the card: what follows is on a line of its own, as the web's.)
                 .child(div().w_full().child(match rec { Some((_, l)) => l.clone().into_any_element(), None => w::meter_line(0., None, "").into_any_element() }))

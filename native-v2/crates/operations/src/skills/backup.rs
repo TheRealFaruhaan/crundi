@@ -101,7 +101,7 @@ impl Render for Due {
         // (The layer is as large as the window; what is not the card is nothing to a press.)
         div().size_full().relative().when(self.shows(), |d| d.child(div().id("st-due").occlude().absolute().left(T::S_4).bottom(T::S_4).w(sizes::DUE_W).max_w_full()
             .p(T::S_3).flex().flex_col().gap(T::S_2).bg(T::bg2()).rounded(T::R_CARD).border_1().border_color(T::line_2())
-            .child(div().flex().items_center().min_h(T::H_PILL).pr(T::S_8).child(div().min_w_0().text_size(T::TX).line_height(relative(T::LH)).font_weight(T::W_MEDIUM).text_color(T::t1()).child("A backup is due")))
+            .child(div().flex().items_center().min_h(T::H_PILL).pr(T::S_8).child(div().min_w_0().text_size(T::TX).line_height(relative(T::LH)).font_weight(T::W_500).text_color(T::t1()).child("A backup is due")))
             .child(kit::words("It starts once you have left Crundi, so it does not slow your work."))
             .child(kit::acts().child(act("due-run", "Run now", "/api/backup/run", "")).child(act("due-skip", "Skip", "/api/backup/skip", SKIPPED)))
             .child(div().absolute().top(T::S_3).right(T::S_3).child(w::row_icon_button("due-close", IconName::X, "Close").on_click(cx.listener(|p, _, _, cx| { p.closed = p.slot; cx.notify(); }))))))

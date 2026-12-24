@@ -191,7 +191,7 @@ pub fn lr_render(window: &mut Window, cx: &mut App) -> Option<AnyElement> {
             .child(lr_field("Endpoint", lr_box(&ep, true, false)))
             .child(div().flex().gap(T::S_2).min_w_0()
                 .child(lr_field("Bucket", lr_box(&bu, true, false)).flex_1())
-                .child(lr_field("Region", lr_box(&rg, true, false)).flex_none().w(T::SP_48 + T::SP_48 + T::SP_24)))
+                .child(lr_field("Region", lr_box(&rg, true, false)).flex_none().w(super::sizes::REGION_W)))
             .child(lr_field("Folder", lr_box(&pf, true, false)))
             .child(lr_field("Access key ID", lr_box(&ky, true, false)))
             .child(lr_field("Secret access key", lr_box(&se, true, true)))
@@ -240,7 +240,7 @@ fn lr_field(label: &str, input: impl IntoElement) -> Div {
 /// The column's 40 box: the storage's words in mono; a secret with its eye.
 fn lr_box(state: &Entity<w::InputState>, mono: bool, secret: bool) -> AnyElement {
     let i = if secret { Styled::h(w::secret_field(state), T::H_FIELD).px(T::S_3).text_size(T::TX).rounded(T::R_CTL) } else { w::field(state) };
-    i.w_full().when(mono, |i| i.font_family(T::MONO)).into_any_element()
+    i.w_full().when(mono, |i| i.font_family(T::MONO_DS)).into_any_element()
 }
 /// A button as wide as the column, 40 high.
 fn lr_wide(b: gpui_component::button::Button) -> gpui_component::button::Button { Styled::h(b.w_full(), T::H_FIELD) }
