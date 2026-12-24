@@ -40,7 +40,7 @@ pub mod seg;
 pub mod menu; pub use menu::{still_menu, sub_rows, Anchor, MenuOpts, MenuPic, MenuRow, Placement, RowKind};
 pub use gpui_component::input::{Input, InputEvent, InputState};
 // One file per control (AREAS.md "A new control"), each once.
-pub mod modal; pub use modal::{modal, modal_asks, modal_layer, modal_leave, modal_open, modal_pinned, modal_pinned_edge, ModalLayer};
+pub mod modal; pub use modal::{modal, modal_asks, modal_layer, modal_leave, modal_open, modal_pinned, modal_pinned_edge, modal_top, ModalLayer};
 mod spinner; pub use spinner::spinner;
 pub mod layer; pub use layer::{layer, text_box, watch_focus, Layer};
 mod shimmer; pub use shimmer::shimmer;

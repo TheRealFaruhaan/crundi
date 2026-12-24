@@ -40,7 +40,9 @@ const SLOW: Duration = Duration::from_millis(250);
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Load { Loading, Failed, Ready }
 
-struct Dlg { term: bool, list: Vec<Value>, load: Load, error: String, step: Option<usize>, focus: usize, done: Done }
+/// `keyed`: the focus came by the keyboard, and its ring shows (a press or
+/// a click shows none, as the web's focusVisible).
+struct Dlg { term: bool, list: Vec<Value>, load: Load, error: String, step: Option<usize>, focus: usize, keyed: bool, done: Done }
 
 pub struct Picker { dlg: Option<Dlg>, opening: bool, shown: bool, scroll: ScrollHandle, focus: FocusHandle, last: Option<Choice> }
 
@@ -124,7 +126,7 @@ pub fn choose(project: &str, term: bool, cx: &mut App, done: impl Fn(Choice, &mu
     let p = picker(cx);
     if p.read(cx).opening || p.read(cx).dlg.is_some() { return false; }
     let done: Done = Rc::new(done);
-    p.update(cx, |p, _| { p.opening = true; p.shown = false; p.dlg = Some(Dlg { term, list: vec![], load: Load::Loading, error: String::new(), step: None, focus: 0, done }); });
+    p.update(cx, |p, _| { p.opening = true; p.shown = false; p.dlg = Some(Dlg { term, list: vec![], load: Load::Loading, error: String::new(), step: None, focus: 0, keyed: false, done }); });
     // Slow to come: the dialog now, its rows' place loading.
     let slow = p.downgrade();
     cx.spawn(async move |cx: &mut AsyncApp| {
@@ -161,7 +163,7 @@ fn show(cx: &mut App) {
     let _ = win.update(cx, |_, window, cx| {
         let fh = p.read(cx).focus.clone();
         let pc = p.clone();
-        w::modal(window, cx, T::CR_W, p.clone().into(), move |_, cx| { let pc = pc.clone(); cx.defer(move |cx| pc.update(cx, |p, cx| { p.dlg = None; p.shown = false; cx.notify(); })); });
+        w::modal_top(window, cx, T::CR_W, T::CR_TOP, p.clone().into(), move |_, cx| { let pc = pc.clone(); cx.defer(move |cx| pc.update(cx, |p, cx| { p.dlg = None; p.shown = false; cx.notify(); })); });
         window.focus(&fh, cx);
     });
 }
@@ -207,7 +209,8 @@ impl Picker {
     }
 
     fn press(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(d) = self.dlg.as_ref() else { return };
+        let Some(d) = self.dlg.as_mut() else { return };
+        d.keyed = true;
         let f = d.focus;
         if d.step.is_some() { match f { 0 => self.back(cx), 1 => self.long("compact", window, cx), _ => self.long("resume", window, cx) } }
         else if f == 0 { self.new_session(window, cx) }
@@ -220,6 +223,7 @@ impl Picker {
         let Some(d) = self.dlg.as_mut() else { return };
         if count == 0 { return; }
         d.focus = (d.focus as i32 + by).rem_euclid(count) as usize;
+        d.keyed = true;
         if d.step.is_none() { self.scroll.scroll_to_item(d.focus); }
         cx.notify();
     }
@@ -239,7 +243,7 @@ impl Picker {
         let Some(d) = &self.dlg else { return Value::Null };
         let now = now_ms();
         let step = d.step.and_then(|i| d.list.get(i));
-        json!({ "heading": heading(d.term), "shown": self.shown, "loading": d.load == Load::Loading, "error": d.error, "long": step.is_some(), "focus": d.focus,
+        json!({ "heading": heading(d.term), "shown": self.shown, "loading": d.load == Load::Loading, "error": d.error, "long": step.is_some(), "focus": d.focus, "keyed": d.keyed,
             "longTitle": step.map(title).unwrap_or_default(),
             "rows": if step.is_some() || d.load != Load::Ready { vec![] } else { d.list.iter().map(|r| { let (id, rest, copy) = sub(r, now);
                 json!({ "title": title(r), "sub": format!("{id}{rest}"), "long": is_long(r), "inUse": copy, "right": if n(r, "tokens") > 0. { "meter".to_string() } else { size(r) } }) }).collect::<Vec<_>>() } })
@@ -275,7 +279,7 @@ fn row(id: SharedString, focused: bool, icon: AnyElement, name: String, second: 
 impl Render for Picker {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(d) = &self.dlg else { return div().into_any_element() };
-        let (term, focus, load) = (d.term, d.focus, d.load);
+        let (term, focus, load) = (d.term, if d.keyed { d.focus } else { usize::MAX }, d.load);
         let now = now_ms();
         let x = w::icon_button("cr-x", IconName::X, "Close").on_click(cx.listener(|p, _, w, cx| p.cancel(w, cx)));
         let body = match d.step.and_then(|i| d.list.get(i).cloned()) {

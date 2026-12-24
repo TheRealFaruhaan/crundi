@@ -396,6 +396,8 @@ impl T {
     pub const CR_IC: Pixels = px(14.);
     /// The chooser's dialog: 560 wide.
     pub const CR_W: Pixels = px(560.);
+    /// The resume chooser's top, a share of the window down (the web's 15vh).
+    pub const CR_TOP: f32 = 0.15;
     /// A parked terminal's last screen: the terminal's lines (1.2).
     pub const PK_SCREEN_LH: f32 = 1.2;
     /// The six chat icon tints, for a colour the person chose (O8).

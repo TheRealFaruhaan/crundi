@@ -17,7 +17,8 @@ const ROWS: usize = 60;
 /// Each line's text and its runs' colours (byte ranges), the blank ones at the end dropped.
 pub fn lines(screen: &str) -> Vec<(String, Vec<(std::ops::Range<usize>, HighlightStyle)>)> {
     let mut t = vt::Term::new(COLS, ROWS);
-    t.feed(screen);
+    // (A lone line feed starts the line again, as the web's convertEol.)
+    t.feed(&eol(screen));
     let named = terms::named();
     let mut out: Vec<_> = t.view(0).into_iter().map(|l| {
         let (mut text, mut hl, mut col) = (String::new(), vec![], 0usize);
@@ -36,6 +37,18 @@ pub fn lines(screen: &str) -> Vec<(String, Vec<(std::ops::Range<usize>, Highligh
     out
 }
 
+/// Every "\n" not after a "\r" made "\r\n".
+fn eol(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + s.len() / 16);
+    let mut cr = false;
+    for c in s.chars() {
+        if c == '\n' && !cr { out.push('\r'); }
+        cr = c == '\r';
+        out.push(c);
+    }
+    out
+}
+
 pub struct Screen { lines: Rc<Vec<(SharedString, Vec<(std::ops::Range<usize>, HighlightStyle)>)>> }
 
 impl Screen {
@@ -44,10 +57,13 @@ impl Screen {
 
 impl Render for Screen {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        // The web's `.pk-view .xterm`: 4 down, 6 across; at its foot, as the web scrolls it.
-        div().size_full().flex().flex_col().justify_end().overflow_hidden().py(T::S_1).px(T::GAP_6)
-            .font_family(T::MONO_DS).text_size(T::TX).line_height(relative(T::PK_SCREEN_LH)).text_color(T::t1())
-            .children(self.lines.iter().map(|(t, h)| div().flex_none().whitespace_nowrap().overflow_hidden().child(StyledText::new(t.clone()).with_highlights(h.clone()))))
+        // The web's `.pk-view .xterm`: 4 down, 6 across; from the top while
+        // the lines fit, the last at the foot once they do not (the web's
+        // xterm scrolled to its end).
+        div().size_full().flex().flex_col().justify_end().overflow_hidden()
+            .child(div().flex_none().min_h_full().flex().flex_col().py(T::S_1).px(T::GAP_6)
+                .font_family(T::MONO_DS).text_size(T::TX).line_height(relative(T::PK_SCREEN_LH)).text_color(T::t1())
+                .children(self.lines.iter().map(|(t, h)| div().flex_none().whitespace_nowrap().overflow_hidden().child(StyledText::new(t.clone()).with_highlights(h.clone())))))
     }
 }
 
@@ -63,5 +79,11 @@ mod tests {
         assert_eq!(l.iter().map(|(t, _)| t.trim_end()).collect::<Vec<_>>(), ["one", "red two"], "the blank ones at the end dropped");
         assert_eq!(l[1].1[0].0, 0..3, "red is a run of its own");
         assert_ne!(l[1].1[0].1.color, l[1].1[1].1.color);
+    }
+
+    #[test]
+    fn a_lone_line_feed_starts_the_line_again() {
+        let l = super::lines("$ npm run build\n\n> build\r\nbuilt\n");
+        assert_eq!(l.iter().map(|(t, _)| t.trim_end()).collect::<Vec<_>>(), ["$ npm run build", "", "> build", "built"]);
     }
 }
