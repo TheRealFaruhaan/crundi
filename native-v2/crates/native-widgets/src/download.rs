@@ -61,7 +61,7 @@ impl Dl {
 }
 
 /// An address and not a file ("https:", "\\server").
-fn elsewhere(p: &str) -> bool {
+pub fn elsewhere(p: &str) -> bool {
     p.starts_with("//") || p.starts_with("\\\\") || p.starts_with("/\\") || p.starts_with("\\/")
         || p.split_once(':').is_some_and(|(a, _)| a.starts_with(|c: char| c.is_ascii_alphabetic()) && a.chars().all(|c| c.is_ascii_alphanumeric() || "+.-".contains(c)))
 }
@@ -98,7 +98,7 @@ pub fn name(from: &Value, name: Option<&Value>, ev: &Eval, none: &str) -> String
 }
 
 /// A picture as PNG, off the frame: twice its size, as the web makes it.
-fn png(r: &SvgRenderer, svg: &str) -> Option<Vec<u8>> {
+pub fn png(r: &SvgRenderer, svg: &str) -> Option<Vec<u8>> {
     let pic = r.render_single_frame(svg.as_bytes(), 1.).ok()?;
     let size = pic.size(0);
     let mut px = pic.as_bytes(0)?.to_vec();

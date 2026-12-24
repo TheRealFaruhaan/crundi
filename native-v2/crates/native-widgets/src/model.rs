@@ -3,7 +3,7 @@
 //! the same value again redraws nothing.
 
 use crate::eval::{Eval, Row};
-use crate::{button, calendar, chart, content, download, graph, inputs, list, svg, table};
+use crate::{button, calendar, chart, content, download, graph, inputs, list, player, svg, table};
 use crundi_core::nw_view::{Kind, NodeId, View};
 use gpui::SharedString;
 use std::rc::Rc;
@@ -52,6 +52,7 @@ pub enum Model {
     Svg(svg::Svg),
     Button(button::Btn),
     Download(download::Dl),
+    Audio(player::Audio),
     Field(Rc<inputs::FieldM>),
     Divider,
     /// A stack or a row inside a cell, its pieces drawn where they stand.
@@ -78,8 +79,8 @@ impl Piece {
 }
 
 /// Whether this client draws it. One it does not know, and the ones still to
-/// come (a player, the captures), are left out, named once in the log.
-pub fn landed(k: Kind) -> bool { !matches!(k, Kind::Unknown | Kind::Audio | Kind::File | Kind::Draw | Kind::Camera | Kind::Mic) }
+/// come (the camera, the microphone), are left out, named once in the log.
+pub fn landed(k: Kind) -> bool { !matches!(k, Kind::Unknown | Kind::Camera | Kind::Mic) }
 
 /// Whether a component is drawn at all now (`show`, `hide`). A log's own
 /// `show` is how many lines it shows, not a condition.
@@ -127,6 +128,7 @@ pub fn read(view: &View, id: NodeId, ev: &Eval, env: Env, path: &str) -> Model {
         Kind::Svg => Model::Svg(svg::Svg::read(p, ev)),
         Kind::Button => Model::Button(button::Btn::read(p, ev, env)),
         Kind::Download => Model::Download(download::Dl::read(p, ev, env)),
+        Kind::Audio => Model::Audio(player::Audio::read(p, ev)),
         Kind::Divider => Model::Divider,
         k if inputs::is_field(k) => Model::Field(Rc::new(inputs::FieldM::read(view, k, p, ev, env))),
         _ => Model::Nothing,

@@ -4,12 +4,14 @@
 //! shows changes.
 
 use crate::calendar::iso;
+use crate::capture::Pad;
 use crate::eval::Row;
 use crate::chart::{self, plot::{Chart, Plot}};
 use crate::host::{Host, Place};
 use crate::inputs::Field;
 use crate::look;
 use crate::model::{Env, Model, Piece};
+use crate::player::Sound;
 use crate::runtime::Native;
 use crate::{svg, table};
 use crundi_core::driver::rendered;
@@ -150,13 +152,16 @@ pub struct Leaf {
     pub table: table::Ui,
     /// An input's draft and its saving.
     pub field: Option<Box<Field>>,
+    /// A player's sound.
+    pub sound: Option<Box<Sound>>,
     /// Where it stands in the window, as last drawn.
     pub at: Rc<Cell<Bounds<Pixels>>>,
     /// It is to be brought into view once it stands where it will.
     pub bring: bool,
     open: bool,
     shift: i32,
-    /// The day of a calendar the keys stand at, and the handle it has then.
+    /// The day of a calendar the keys stand at, and the handle it has then
+    /// (a player's bar has it too).
     day: Option<chrono::NaiveDate>,
     pub days: FocusHandle,
     heat: Rc<Cell<Option<(usize, usize)>>>,
@@ -179,15 +184,19 @@ pub struct Leaf {
 fn counted(k: Kind) -> &'static str {
     macro_rules! names { ($($k:ident $n:literal),*) => { match k { $(Kind::$k => concat!("nw:", $n),)* _ => "nw:other" } } }
     names!(Text "text", Heading "heading", Icon "icon", Badge "badge", Alert "alert", Empty "empty", Metric "metric", Kv "kv", Progress "progress", Countdown "countdown", Log "log", Code "code",
-        Image "image", List "list", Checklist "checklist", Timeline "timeline", Table "table", Calendar "calendar", Heatmap "heatmap", Chart "chart", Button "button", Divider "divider", Input "input", Choice "choice", Date "date", Slider "slider", Switch "switch", Stepper "stepper", Rating "rating", Color "color", Graph "graph", Svg "svg", Download "download")
+        Image "image", List "list", Checklist "checklist", Timeline "timeline", Table "table", Calendar "calendar", Heatmap "heatmap", Chart "chart", Button "button", Divider "divider", Input "input", Choice "choice", Date "date", Slider "slider", Switch "switch", Stepper "stepper", Rating "rating", Color "color", Graph "graph", Svg "svg", Download "download", Audio "audio", File "file", Draw "draw")
 }
 
 impl Leaf {
     pub fn new(host: Rc<dyn Host>, kind: Kind, model: Model, env: Env, hand: Hand, seen: bool, cx: &mut Context<Self>) -> Leaf {
-        let field = match &model { Model::Field(m) => Some(Box::new(Field::new(m, cx))), _ => None };
+        let files = matches!(kind, Kind::File | Kind::Draw);
+        if files { cx.on_release(|me: &mut Leaf, cx| me.drop_cap(cx)).detach(); }
         let (at, plot_at) = (Rc::<Cell<Bounds<Pixels>>>::default(), Rc::<Cell<Bounds<Pixels>>>::default());
+        let mut field = match &model { Model::Field(m) => Some(Box::new(Field::new(m, cx))), _ => None };
+        if let (Kind::Draw, Model::Field(m), Some(c)) = (kind, &model, field.as_mut().and_then(|f| f.cap.as_mut())) { c.pad = Some(Pad::new(m, at.clone(), cx)); }
         let tip = (kind == Kind::Chart).then(|| cx.new(|_| chart::tip::Tip::new(at.clone(), plot_at.clone())));
-        Leaf { field, at, bring: false, native: hand.native.clone(), host, kind, model, env, hand, room: 0., memo: vec![], rev: 0, heights: Default::default(), table: Default::default(), open: false, shift: 0, day: None, days: cx.focus_handle().tab_stop(true), heat: Rc::default(), plot: None, svg: None, over: None, plot_at, tip, tick: None, saved: None, seen }
+        let sound = (kind == Kind::Audio).then(Box::default);
+        Leaf { field, sound, at, bring: false, native: hand.native.clone(), host, kind, model, env, hand, room: 0., memo: vec![], rev: 0, heights: Default::default(), table: Default::default(), open: false, shift: 0, day: None, days: cx.focus_handle().tab_stop(true), heat: Rc::default(), plot: None, svg: None, over: None, plot_at, tip, tick: None, saved: None, seen }
     }
 
     /// What it shows now; the same again draws nothing.
@@ -196,6 +205,7 @@ impl Leaf {
         if self.model == model && self.env == env { return; }
         // Another month named by the data opens that month.
         if let (Model::Calendar(a), Model::Calendar(b)) = (&self.model, &model) && a != b { self.shift = 0; }
+        if let (Model::Audio(a), Model::Audio(b)) = (&self.model, &model) && a.src != b.src { self.other_sound(); }
         // What an input is told is what its key holds now, not its other words.
         let told = matches!((&self.model, &model), (Model::Field(a), Model::Field(b)) if a.value != b.value);
         self.model = model;
@@ -204,12 +214,13 @@ impl Leaf {
         self.changed(cx);
     }
     /// Its size may be another now.
-    pub fn changed(&mut self, cx: &mut Context<Self>) { self.memo.clear(); self.rev += 1; self.plot = None; self.svg = None; cx.notify(); }
+    pub fn changed(&mut self, cx: &mut Context<Self>) { self.pad_follows(cx); self.memo.clear(); self.rev += 1; self.plot = None; self.svg = None; cx.notify(); }
 
     /// Its size in a place, and the width it is drawn for from then on.
     pub fn size_for(&mut self, fit: Fit, base: f32, window: &mut Window, cx: &mut Context<Self>) -> Size<Pixels> {
         // A failure under a button takes the width there is.
-        let fit = match fit { Fit::Hug(w) if self.hand.failed().is_some() => Fit::Fill(w), f => f };
+        let failed = self.hand.failed().is_some() || self.sound.as_ref().is_some_and(|s| s.failed.is_some());
+        let fit = match fit { Fit::Hug(w) if failed => Fit::Fill(w), f => f };
         let room = match fit { Fit::Fill(w) | Fit::Hug(w) => w.max(1.) };
         self.room = room;
         self.hand.base = base;
@@ -291,6 +302,7 @@ impl Leaf {
                 svg::Svg::draw(&self.svg.as_ref().expect("just worked out").1)
             }
             Model::Download(d) => { let size = d.file.as_ref().and_then(|f| self.host.file(f).size); d.draw(&hand, size, self.saved.is_some()).into_any_element() }
+            Model::Audio(a) => self.draw_audio(&a, window, cx),
             Model::Heatmap(h) => h.draw(room, compact, &self.heat).into_any_element(),
             m => {
                 let failed = hand.failed().map(|w| look::alert(Tone::Bad, w, None).mt(T::S_2).w_full());
@@ -363,6 +375,14 @@ impl Leaf {
         self.changed(cx);
     }
 
+    pub(crate) fn host(&self) -> Rc<dyn Host> { self.host.clone() }
+    /// What lies over it, a view of its own: a chart's tip, a stroke under the pen.
+    fn over(&self) -> Option<AnyView> {
+        self.tip.clone().map(AnyView::from).or_else(|| Some(self.field.as_ref()?.cap.as_ref()?.pad.as_ref()?.live()))
+    }
+    /// The width it is drawn for.
+    pub(crate) fn room(&self) -> f32 { self.room }
+
     /// It stands at `b` now: the host brings that into view.
     fn brought(&mut self, at: Bounds<Pixels>, cx: &mut Context<Self>) {
         self.bring = false;
@@ -374,6 +394,8 @@ impl Leaf {
         if self.seen == on { return; }
         self.seen = on;
         if matches!(self.model, Model::Countdown(_)) { self.tick = None; cx.notify(); }
+        // A player's place is asked again once it is drawn (`in_view`).
+        if on && self.sound.is_some() { cx.notify(); }
     }
 
     /// A countdown's own second (or minute), while it runs and is seen.
@@ -408,8 +430,8 @@ impl Element for Seat {
     fn request_layout(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, window: &mut Window, cx: &mut App) -> (LayoutId, AnyElement) {
         let s = self.leaf.update(cx, |l, cx| l.size_for(self.fit, self.base, window, cx));
         let part = AnyView::from(self.leaf.clone()).cached(StyleRefinement::default().w(s.width).h(s.height).flex_none());
-        let mut e = match self.leaf.read(cx).tip.clone() {
-            Some(tip) => div().relative().w(s.width).h(s.height).flex_none().child(part).child(AnyView::from(tip).cached(StyleRefinement::default().absolute().top_0().left_0().w(s.width).h(s.height))).into_any_element(),
+        let mut e = match self.leaf.read(cx).over() {
+            Some(over) => div().relative().w(s.width).h(s.height).flex_none().child(part).child(over.cached(StyleRefinement::default().absolute().top_0().left_0().w(s.width).h(s.height))).into_any_element(),
             None => part.into_any_element(),
         };
         (e.request_layout(window, cx), e)
@@ -417,6 +439,7 @@ impl Element for Seat {
     fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, b: Bounds<Pixels>, e: &mut AnyElement, window: &mut Window, cx: &mut App) {
         self.leaf.read(cx).at.set(b);
         if self.leaf.read(cx).bring { self.leaf.update(cx, |l, cx| l.brought(b, cx)); }
+        if self.leaf.read(cx).sound.is_some() && b.intersects(&window.content_mask().bounds) { self.leaf.update(cx, |l, cx| l.in_view(cx)); }
         e.prepaint(window, cx);
     }
     fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, _: Bounds<Pixels>, e: &mut AnyElement, _: &mut (), window: &mut Window, cx: &mut App) { e.paint(window, cx); }

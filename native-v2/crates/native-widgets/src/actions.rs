@@ -116,6 +116,14 @@ fn refs(v: Option<&Value>, ev: &Eval) -> Vec<String> {
     out
 }
 
+/// A `sound` or a `speak` as the host is asked for it. None: it names nothing.
+pub fn heard(a: &Value, ev: &Eval) -> Option<Do> {
+    if s(a, "kind") == Some("speak") { return Some(Do::Speak { text: ev.text(a.get("text")).chars().take(300).collect() }); }
+    let (name, file) = (s(a, "sound").map(str::to_string), crate::eval::src(a.get("src"), ev));
+    let seconds = a.get("maxSeconds").and_then(Value::as_f64).filter(|n| *n != 0.).unwrap_or(10.).clamp(0.1, 10.);
+    (name.is_some() || !file.is_empty()).then_some(Do::Sound { name, file, seconds })
+}
+
 impl Native {
     /// One action.
     #[allow(clippy::too_many_arguments)]
@@ -153,14 +161,8 @@ impl Native {
             "run" => ask(Do::Run { name: word("name"), params: a.get("params").map_or_else(|| json!({}), |p| nw_bind::eval_literal(p, &ev.ctx())) }, done, cx),
             "download" => self.download(a, row, at, press, done, cx),
             // The host plays it, or not (muted, no device): never a failure of the press.
-            "sound" => {
-                let (name, file) = (s(a, "sound").map(str::to_string), crate::eval::src(a.get("src"), &ev));
-                let seconds = a.get("maxSeconds").and_then(Value::as_f64).filter(|n| *n != 0.).unwrap_or(10.).clamp(0.1, 10.);
-                if name.is_some() || !file.is_empty() { ask(Do::Sound { name, file, seconds }, Box::new(|_, _| {}), cx); }
-                done(Ok(Value::Null), cx)
-            }
-            "speak" => {
-                ask(Do::Speak { text: ev.text(a.get("text")).chars().take(300).collect() }, Box::new(|_, _| {}), cx);
+            "sound" | "speak" => {
+                if let Some(what) = heard(a, &ev) { ask(what, Box::new(|_, _| {}), cx); }
                 done(Ok(Value::Null), cx)
             }
             k => done(Err(format!("this action is not known here: {k}")), cx),
