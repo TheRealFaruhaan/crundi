@@ -361,6 +361,8 @@ pub fn driver_state(stores: &Stores, cx: &App) -> Value {
         "tabsFold": crate::tabs::fold_props(),
         // The top bar's fold by fit (8.1): its step, what it needs and has.
         "topFit": cx.try_global::<crate::top::TopFitH>().map(|h| h.0.read(cx).props()),
+        // A new message's line in the project name's place (3.5 s), null when none.
+        "nameFlash": crate::top::flash_props(cx),
         // Icon… open: its step, the source line, busy, the error (null when closed).
         "iconDlg": crate::icon_dlg::driver_state(cx),
         // An open context menu (the project's, the switcher, More).

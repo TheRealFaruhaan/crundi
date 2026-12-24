@@ -97,6 +97,8 @@ export async function run(T_, t) {
   const on = await T.until('one at a time: the form names the run that is going, with Open it', (p) => F(p).sub === '' && D(p).column.goEnabled === false && D(p).column.info.some((x) => /already running here/.test(x.text)) && D(p).column.info.some((x) => x.kind === 'open' && x.id === rid), 20000);
   t.check('…and Recent runs has it, by its own line', F(on)?.runs.items.length === 1 && F(on).runs.items[0].line.length > 0 && /^Today \d\d:\d\d/.test(F(on).runs.items[0].meta), F(on)?.runs);
   await sleep(300); await T.snap('planning', 'factories-list-live');
+  // (The run's start is a new message: its line in the project name's place ends on its own 3.5 s later.)
+  await T.until('…the top bar\'s flash of the run\'s message has ended', (p) => !p.nameFlash, 8000);
   await T.settle(500, 6000);
   await heldStill(t, 'the list, while a run goes on');
   await fx('st-open-active', rid);
