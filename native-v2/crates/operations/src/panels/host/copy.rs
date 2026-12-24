@@ -189,7 +189,7 @@ fn draw_down(d: Down, live: Rc<Live>) -> AnyElement {
             let show = to.clone();
             let line = w::notice("nw-down", w::Tone::Done, format!("Saved {}", to.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()))
                 .action("Open", None, move |_, cx| opened(&to, true, cx)).close(move |_, cx| live.show_down(None, cx));
-            div().w_full().flex().flex_wrap().items_center().gap(T::S_2).child(div().flex_1().min_w(px(200.)).child(line))
+            div().w_full().flex().flex_wrap().items_center().gap(T::S_2).child(div().flex_1().min_w(T::PANELS_DOWN_MIN).child(line))
                 .child(w::small_button("nw-folder", "Show in folder", Some(w::IconName::Folder), w::Kind::Default).on_click(move |_, _, cx| opened(&show, false, cx))).into_any_element()
         }
     };

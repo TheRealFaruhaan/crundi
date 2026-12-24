@@ -201,9 +201,9 @@ fn chip_el(base: SharedString, wv: &Value, v: &ChipVal, open: bool, face: Option
     let _ = id;
     // The face: shown when it said its width; else kept out of sight, 16 wide, to say it.
     d.when_some(face, |d, (el, w)| if w > 0. {
-        d.child(div().relative().flex_none().h(px(24.)).w(px(w.clamp(16., 238.))).overflow_hidden().child(el))
+        d.child(div().relative().flex_none().h(T::CHIP_FACE_H).w(px(w.clamp(f32::from(T::PANELS_FACE_MIN), f32::from(T::CHIP_FACE_MAX)))).overflow_hidden().child(el))
     } else {
-        d.child(div().absolute().top_0().left_0().w(px(16.)).h(px(24.)).invisible().overflow_hidden().child(el))
+        d.child(div().absolute().top_0().left_0().w(T::PANELS_FACE_MIN).h(T::CHIP_FACE_H).invisible().overflow_hidden().child(el))
     }).child(w::find::label_mark(tip))
 }
 
@@ -389,7 +389,7 @@ impl Render for PopLayer {
                     ];
                     card = card.h(pop_h).aria_label(SharedString::from(h.title.clone()))
                         .child(head("wg-pop", &h.title, h.grant, &h.meta, None, tools))
-                        .child(div().flex().flex_col().flex_1().min_h_0().child(body(&project, &id, &At::Pop, pop_h - HEAD_H, window, cx)));
+                        .child(div().flex().flex_col().flex_1().min_h_0().child(body(&project, &id, &At::Pop, pop_h - T::PANELS_HEAD_H, window, cx)));
                 }
                 None => {
                     let mut list = div().id("wg-pop-list").flex().flex_col().gap(T::S_05).px(T::S_1).pb(T::S_1).min_h_0().overflow_y_scroll();
@@ -401,7 +401,7 @@ impl Render for PopLayer {
                         let tip = format!("{title}{}", if grant { ", waiting for your approval" } else { "" });
                         list = list.child(w::pressable_row(("wg-pop-row", i), Some(IconName::LayoutGrid), title.clone(), "", "", false, false)
                             .aria_label(SharedString::from(tip))
-                            .when(!v.text.is_empty(), |d| d.child(div().flex().flex_shrink(1.).min_w_0().max_w(px(200.)).ml_auto().truncate().font_family(T::MONO_DS).text_size(T::TX).text_color(T::t2())
+                            .when(!v.text.is_empty(), |d| d.child(div().flex().flex_shrink(1.).min_w_0().max_w(T::PANELS_VALUE_MAX).ml_auto().truncate().font_family(T::MONO_DS).text_size(T::TX).text_color(T::t2())
                                 .when(!label.is_empty() && label != title, |d| d.child(div().flex_none().font_family(T::SANS).text_color(T::t3()).child(format!("{label}\u{a0}"))))
                                 .child(v.text.clone())))
                             .when(grant, |d| d.child(div().flex_none().when(v.text.is_empty(), |d| d.ml_auto()).child(badge("approve", "warn"))))

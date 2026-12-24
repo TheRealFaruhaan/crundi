@@ -509,7 +509,7 @@ pub(crate) fn bar(sv: &Value, pane: &str, project: &str, cx: &mut App) -> impl I
         let (_, t, widths, m) = w3.borrow().clone();
         measured(sig.clone(), f32::from(b.size.width) - pad - f32::from(T::S_1), t, widths, m, cx);
     }, |_, _, _, _| {}).absolute().inset_0();
-    div().id("wg-tab-bar").relative().flex().flex_none().items_center().gap(T::S_1).h(BAR_H).min_w_0().pl(T::S_3).pr(T::S_2)
+    div().id("wg-tab-bar").relative().flex().flex_none().items_center().gap(T::S_1).h(T::PANELS_BAR_H).min_w_0().pl(T::S_3).pr(T::S_2)
         .border_b_1().border_color(T::line()).overflow_hidden()
         .child(div().flex_shrink(1.).min_w_0().truncate().text_size(T::TX).font_weight(T::W_500).text_color(T::t1()).child(h.title.clone()))
         .when(!h.meta.is_empty(), |d| d.child(div().min_w_0().truncate().flex_shrink(1000.).font_family(T::MONO_DS).text_size(T::TX_META).text_color(T::t3()).child(h.meta.clone())))
@@ -548,7 +548,7 @@ pub(crate) fn checks(cx: &App) -> impl IntoElement {
         .child(div().text_size(T::TX).font_weight(T::W_500).text_color(T::t1()).child("What Claude saw when it last checked this widget"));
     if state == "none" { card = card.child(div().text_size(T::TX_DESC).text_color(T::t2()).child("No check has been run yet. Claude renders a widget with widget_render before calling it done.")); }
     if state == "list" { card = card.child(row); }
-    div().id("wg-checks-pane").flex().flex_col().gap(T::S_3).max_w(SIDE_MAX).p(T::S_3).size_full().overflow_y_scroll().child(card)
+    div().id("wg-checks-pane").flex().flex_col().gap(T::S_3).max_w(T::PANELS_SIDE_MAX).p(T::S_3).size_full().overflow_y_scroll().child(card)
 }
 
 pub(crate) fn img_el(im: Arc<Image>) -> Img { img(im).size_full().object_fit(ObjectFit::Contain) }
@@ -569,7 +569,7 @@ pub(crate) fn history(id: &str, cx: &App) -> impl IntoElement {
             .when(i == 0, |d| d.child(div().flex_none().ml_auto().text_size(T::TX_META).text_color(T::t3()).child("current")))
             .when(i > 0, |d| d.child(w::small_button(("wg-restore", i), "Restore", None, w::Kind::Default).on_click(move |_, _, cx| restore(&id2, &ver2, cx)))));
     }
-    div().id("wg-history-pane").flex().flex_col().gap(T::S_3).max_w(SIDE_MAX).p(T::S_3).size_full().overflow_y_scroll().child(card)
+    div().id("wg-history-pane").flex().flex_col().gap(T::S_3).max_w(T::PANELS_SIDE_MAX).p(T::S_3).size_full().overflow_y_scroll().child(card)
 }
 
 // ─── The chooser ───
