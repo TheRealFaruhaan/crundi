@@ -165,7 +165,7 @@ fn end_flash(turn: u64, cx: &mut App) {
 /// `crundi / Project ▾` (the switcher), the jump search, the spare room
 /// (the Shell's: it drags the window) and a panel's chips at the right (the
 /// "chips" top item). It measures itself for the fold by fit (TopFit).
-pub struct TopBar { stores: Stores, shown: (String, Option<Arc<Image>>), chips: Vec<Slot>, menu_open: bool, flash: Option<String>, parts: Rc<Cell<Parts>>, told: Rc<Cell<Option<(f32, f32)>>>, _subs: Vec<Subscription> }
+pub struct TopBar { stores: Stores, shown: (String, Option<Arc<Image>>), chips: Vec<Slot>, chips_folded: bool, menu_open: bool, flash: Option<String>, parts: Rc<Cell<Parts>>, told: Rc<Cell<Option<(f32, f32)>>>, _subs: Vec<Subscription> }
 
 impl TopBar {
     pub(crate) fn new(stores: Stores, cx: &mut Context<Self>) -> Self {
@@ -180,8 +180,11 @@ impl TopBar {
         subs.extend(slots::observe_slots(&chips, cx));
         let fl = name_flash(cx);
         subs.push(cx.observe(&fl, |this: &mut Self, f, cx| { let l = f.read(cx).line.clone(); if l != this.flash { this.flash = l; cx.notify(); } }));
+        // Step 1 folds the chips into "Widgets n": they redraw then, and only then.
+        let fit = top_fit(cx);
+        subs.push(cx.observe(&fit, |this: &mut Self, f, cx| { let c = f.read(cx).fold().chips; if c != this.chips_folded { this.chips_folded = c; cx.notify(); } }));
         let shown = of(stores.projects.read(cx));
-        TopBar { stores, shown, chips, menu_open: false, flash: None, parts: Rc::default(), told: Rc::default(), _subs: subs }
+        TopBar { stores, shown, chips, chips_folded: false, menu_open: false, flash: None, parts: Rc::default(), told: Rc::default(), _subs: subs }
     }
 
     fn switcher(&mut self, at: Bounds<Pixels>, cx: &mut Context<Self>) {

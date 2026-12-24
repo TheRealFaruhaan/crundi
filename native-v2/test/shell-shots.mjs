@@ -13,7 +13,7 @@
 //
 // On the Workbench tab (SHOTS_TAB for another). The jump list opens on Ctrl K
 // and its words are typed, as a person's.
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, createWriteStream } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -56,7 +56,10 @@ async function picture(file) {
   await sleep(400);
   const st = await state(), w = st.window;
   if (process.env.SHOTS_DEBUG) console.log(file, JSON.stringify({ fit: st.topFit, tg: st.tgBadge, conn: st.conn?.word }));
-  execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'x11grab', '-draw_mouse', '0', '-video_size', `${w.w}x${w.h}`, '-i', `${process.env.DISPLAY}+${w.x},${w.y}`, '-frames:v', '1', join(DIR, `${file}.png`)]);
+  // The driver's snapshot: the window where X has it (GPUI's origin is 2 px left of it under Xvfb, which put a
+  // strip of the root at the left of every picture and cut the window's right edge).
+  const r = await d.send({ cmd: 'snapshot', path: join(DIR, `${file}.png`) });
+  if (!r?.ok) throw new Error(`snapshot ${file}: ${r?.error || 'no answer'}`);
   console.log(`ok    ${file}.png (${w.w}x${w.h})`);
 }
 
@@ -101,6 +104,8 @@ const STATES = [
   ['jump-empty', 'base', () => jump(''), false, () => d.send({ cmd: 'key', text: 'Escape', mods: [] })],
   ['jump-results', 'base', () => jump('an'), false, () => d.send({ cmd: 'key', text: 'Escape', mods: [] })],
   ['jump-none', 'base', () => jump('foo'), false, () => d.send({ cmd: 'key', text: 'Escape', mods: [] })],
+  // What's new over everything, its first step's page painted (the web's opens by itself in this scene).
+  ['whats-new', 'whatsnew', async () => { await ui('extras-wn-auto'); await until('What\'s new\'s page painted', (s) => s.areas?.ops?.extras?.wn?.page?.painted === true, 30000); await sleep(2500); }, false, () => ui('extras-wn-close')],
   // (Last: the client asks the bot's state again only on a sign-in, so it would stay in the pictures after it.)
   ['top-telegram-off', 'telegram-off', () => until('Telegram offline', (s) => s.tgBadge === 'Telegram offline'), true],
 ];

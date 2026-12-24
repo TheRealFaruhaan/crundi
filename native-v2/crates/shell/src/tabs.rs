@@ -100,10 +100,13 @@ impl ProjectBar {
         // Not before the first layout (fit's caller's rule): with no room, nothing folds.
         let fold = if m.room <= 0.0 { fit::TabsFold { folded: vec![], more: false, group: ids.iter().any(|t| registry::server_tab(t)) } } else {
             // A tab not drawn yet (folded since it came) keeps a fair guess until it is.
-            let tabs: Vec<fit::TabW> = ids.iter().filter(|t| **t != "workbench").map(|t| fit::TabW { key: t.to_string(), w: m.tabs.get(t).copied().unwrap_or(96.0), server: registry::server_tab(t) }).collect();
+            // Each piece in the row takes its gap after it too (and "This server" its margins), or
+            // the row overflows by them and the clipped bar cuts More's chevron.
+            let gap = f32::from(T::S_05);
+            let tabs: Vec<fit::TabW> = ids.iter().filter(|t| **t != "workbench").map(|t| fit::TabW { key: t.to_string(), w: m.tabs.get(t).copied().unwrap_or(96.0) + gap, server: registry::server_tab(t) }).collect();
             let part = |k: &str, d: f32| m.parts.get(k).copied().unwrap_or(d);
-            let fixed = m.tabs.get("workbench").copied().unwrap_or(120.0) + part("plus", 28.0) + if drawer_open { 0.0 } else { part("browser", 96.0) };
-            fit::fold_tabs(&tabs, fit::TabsRoom { fixed, group: part("group", 110.0), more: part("more", 84.0), room: m.room }, &active)
+            let fixed = m.tabs.get("workbench").copied().unwrap_or(120.0) + gap + part("plus", 28.0) + gap + if drawer_open { 0.0 } else { part("browser", 96.0) };
+            fit::fold_tabs(&tabs, fit::TabsRoom { fixed, group: part("group", 110.0) + gap + f32::from(T::S_3 + T::MK_GAP), more: part("more", 84.0) + gap, room: m.room }, &active)
         };
         drop(m);
         FOLD.with(|f| *f.borrow_mut() = json!({ "folded": fold.folded, "more": fold.more, "group": fold.group, "room": self.measured.borrow().room }));

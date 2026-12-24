@@ -19,14 +19,18 @@ use gpui::{prelude::FluentBuilder as _, *};
 use gpui_component::Icon;
 
 /// The rail's column: the items go in it, then `rail_foot_box` at its end.
+/// (1 in at the left: the 36 squares centre in 55 at 9.5, which the web
+/// draws at 10 and GPUI at 9; so they, their dots and the counts sit at 10.)
 pub fn rail() -> Div {
-    div().flex().flex_col().items_center().flex_none().gap(T::S_1).w(T::RAIL_W).min_h_0().py(T::S_2)
+    div().flex().flex_col().items_center().flex_none().gap(T::S_1).w(T::RAIL_W).min_h_0().py(T::S_2).pl(T::RAIL_PL)
         .border_r_1().border_color(T::line()).bg(T::bg1())
 }
 
 /// The status dot at a rail item's corner (ds-dot--rail, ringed in `bg1`):
-/// tone "ok", "warn", "bad", "parked" or "idle".
-pub fn rail_dot(tone: &str) -> Div {
+/// tone "ok", "warn", "bad", "parked" or "idle". In a paint layer of its
+/// own: inside one layer GPUI draws every image over every quad, so a
+/// project's picture covered its dot.
+pub fn rail_dot(tone: &str) -> crate::Layer {
     let ring = T::S_05;
     let d = div().flex_none().size(T::DOT_RAIL).rounded_full();
     let d = match tone {
@@ -38,7 +42,7 @@ pub fn rail_dot(tone: &str) -> Div {
     };
     // Its ring, in the rail's own bg1 (2 round the 8), the dot 2 past the
     // corner (of the box inside the item's edge, as the web's absolute).
-    div().absolute().right(-T::S_05 - ring).bottom(-T::S_05 - ring).p(ring).rounded_full().bg(T::bg1()).child(d)
+    crate::layer(div().absolute().right(-T::S_05 - ring).bottom(-T::S_05 - ring).p(ring).rounded_full().bg(T::bg1()).child(d))
 }
 
 /// A project's square: `inner` is its `project_pic(.., Pic::Rail)`; `on`

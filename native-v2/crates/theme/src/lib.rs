@@ -302,6 +302,8 @@ impl T {
     /// ends; the selected bar 2 × 20, 10 left of the item, 7 down; the foot's
     /// icons 18, the add icon 16.
     pub const RAIL_W: Pixels = px(56.);
+    /// 1 in at its left, so the 36 squares sit at 10 as the web rounds 9.5 (rail_item::rail).
+    pub const RAIL_PL: Pixels = px(1.);
     pub const RAIL_IT: Pixels = px(36.);
     pub const RAIL_R: Pixels = px(10.);
     pub const RAIL_BAR_W: Pixels = px(2.);
@@ -374,6 +376,10 @@ impl T {
     /// The tab strip (.shl-tabs): 12 in; the group's word 12 in after its edge, 6 before the tabs.
     pub const SHL_TABS_PAD: Pixels = Self::S_3;
     pub const TAB_IC: Pixels = px(15.);
+    /// A widget chip in the top bar (.wf-chip): up to 260, padded 10, its tone dot 6.
+    pub const CHIP_MAX: Pixels = px(260.);
+    pub const CHIP_PX: Pixels = px(10.);
+    pub const CHIP_DOT: Pixels = px(6.);
     pub const MARK_UNREAD_IN: Pixels = px(4.);
 
     // ═══ The names of before: aliases of the system's values so every
@@ -952,11 +958,47 @@ impl T {
     pub const EXTRAS_WN_STAGE_W: f32 = 640.;
     pub const EXTRAS_WN_STAGE_H: f32 = 400.;
     pub const EXTRAS_WN_FRAME_MAX: Pixels = px(760.);
-    pub const EXTRAS_WN_TITLE: Pixels = px(40.);
-    pub const EXTRAS_WN_KEY_W: Pixels = px(150.);
-    /// What's new: the title's line height (the web's .wn-title, a tight 1.1).
-    pub const EXTRAS_WN_TITLE_LH: f32 = 1.1;
-    pub fn extras_wn_haze() -> Hsla { rgba(0x6366f11f).into() }
+    /// What's new (whatsnew.css): the title 28/1.2 (22 narrow, 20 short), the body 15/1.55 up to 34em,
+    /// the eyebrow 13/1.5, a key column 144 (128 narrow), the frame's bar 40, the dots 6 (the step's 20),
+    /// narrow under 820, short at 520 and under (at least 600 wide).
+    pub const EXTRAS_WN_TITLE: Pixels = px(28.);
+    pub const EXTRAS_WN_TITLE_NARROW: Pixels = px(22.);
+    pub const EXTRAS_WN_TITLE_SHORT: Pixels = px(20.);
+    pub const EXTRAS_WN_TITLE_LH: f32 = 1.2;
+    pub const EXTRAS_WN_BODY: Pixels = px(15.);
+    pub const EXTRAS_WN_BODY_LH: f32 = 1.55;
+    pub const EXTRAS_WN_BODY_MAX: Pixels = px(510.);
+    pub const EXTRAS_WN_EYEBROW: Pixels = px(13.);
+    pub const EXTRAS_WN_LH: f32 = 1.5;
+    pub const EXTRAS_WN_KEY_W: Pixels = px(144.);
+    pub const EXTRAS_WN_KEY_W_NARROW: Pixels = px(128.);
+    pub const EXTRAS_WN_FBAR_H: Pixels = px(40.);
+    pub const EXTRAS_WN_DOT: Pixels = px(6.);
+    pub const EXTRAS_WN_DOT_ON: Pixels = px(20.);
+    pub const EXTRAS_WN_NARROW: Pixels = px(820.);
+    pub const EXTRAS_WN_SHORT: Pixels = px(520.);
+    /// The copy's and the art's room round them, wide: 80 above, 104 below (the foot), 64 and 40 at the copy's sides, 8 and 56 at the art's.
+    pub const EXTRAS_WN_TOP: Pixels = px(80.);
+    pub const EXTRAS_WN_BOTTOM: Pixels = px(104.);
+    pub const EXTRAS_WN_IN: Pixels = px(64.);
+    pub const EXTRAS_WN_GAP: Pixels = px(40.);
+    pub const EXTRAS_WN_OUT: Pixels = px(56.);
+    /// Skip's word ends where the card under it does (.wn-skip: 10 into the room at the right).
+    pub const EXTRAS_WN_SKIP_PULL: Pixels = px(10.);
+    /// Narrow: the art takes 43% of the height, its stage 640 by 440; the words 120 above the foot; the buttons 44.
+    pub const EXTRAS_WN_NARROW_ART: f32 = 0.43;
+    pub const EXTRAS_WN_NARROW_STAGE_H: f32 = 440.;
+    pub const EXTRAS_WN_NARROW_BOTTOM: Pixels = px(120.);
+    pub const EXTRAS_WN_BTN_NARROW: Pixels = px(44.);
+    /// Short (a phone held sideways, 600 wide at least): the words 46%, 52 from the top, 76 (the art 68) from the foot,
+    /// the foot 10 from the edge, the buttons 36.
+    pub const EXTRAS_WN_SHORT_MIN_W: Pixels = px(600.);
+    pub const EXTRAS_WN_SHORT_SHARE: f32 = 0.46;
+    pub const EXTRAS_WN_SHORT_TOP: Pixels = px(52.);
+    pub const EXTRAS_WN_SHORT_BOTTOM: Pixels = px(76.);
+    pub const EXTRAS_WN_SHORT_ART_BOTTOM: Pixels = px(68.);
+    pub const EXTRAS_WN_SHORT_FOOT: Pixels = px(10.);
+    pub const EXTRAS_WN_BTN_SHORT: Pixels = px(36.);
     /// settings: Cru's selects and fields, the Telegram chat id, a matrix column, the idle-minutes box, the pairing picture.
     pub const SETTINGS_SELECT_W: Pixels = px(340.);
     pub const SETTINGS_CHAT_W: Pixels = px(260.);
