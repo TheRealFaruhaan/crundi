@@ -1342,8 +1342,7 @@ fn body_of(key: &str, want: Want, window: &mut Window, cx: &mut App) -> Parts {
         "whatsnew" => Parts::one(row().gap(T::SP_12)
             .child(div().flex_1().min_w_0().text_size(T::TEXT_12).text_color(T::text_muted()).child("A short tour of what the latest update added. It shows by itself once after each update."))
             .child(w::button("set-whatsnew", "Show it again").on_click(|_, _, cx| whats_new(cx)))),
-        // What new chats start with (the chat crate's: chat/src/settings.rs).
-        "chats" => { let p = crate::compat::settings_parts(window, cx, "new-chats"); Parts::one(div().flex().flex_col().children(p)) }
+        "chats" => { let p = crate::compat::settings_parts(window, cx, "chats"); Parts::one(div().flex().flex_col().children(p)) }
         "sysprompt" => sysprompt_body(want, window, cx),
         "skills" => crate::skills::skills_section(want, window, cx),
         "usage" => crate::skills::usage_section(want, window, cx),
