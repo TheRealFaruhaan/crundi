@@ -18,6 +18,7 @@
 //!   on the screen (`Native::set_seen`), and is kept for a while when it is
 //!   not, with what was typed and folded in it.
 
+mod camera;
 mod copy;
 mod files;
 mod sound;

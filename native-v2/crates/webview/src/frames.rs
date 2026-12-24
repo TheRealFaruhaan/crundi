@@ -56,6 +56,8 @@ struct Fv {
     /// Whether the page plays media now (None: not asked yet), and the call that asks.
     playing: Option<bool>,
     media_call: i32,
+    /// The camera's page (`allow_camera`): told to the host again with a new view.
+    camera: bool,
 }
 
 #[derive(Default)]
@@ -90,7 +92,7 @@ pub fn open(key: &str, target: &str, w: f32, h: f32, scale: f32) -> bool {
     if with(|s| s.frames.contains_key(key)) { resize(key, w, h, scale); return true; }
     let referrer = if target.starts_with("https://") || loopback(target) { with(|s| s.origin.clone()) } else { String::new() };
     let (w, h, scale) = (w.round().max(1.0) as i32, h.round().max(1.0) as i32, scale.max(1.0));
-    with(|s| s.frames.insert(key.to_string(), Fv { messages: vec![], loads: 0, browser: None, crashed: false, w, h, scale, frames: 0, wheel_rest: (0., 0.), hidden: false, painted: false, cursor: 0, title: String::new(), focused: false, held: None, scroll: None, cdp_next: 0, url: target.to_string(), failed: false, referrer, playing: None, media_call: 0 }));
+    with(|s| s.frames.insert(key.to_string(), Fv { messages: vec![], loads: 0, browser: None, crashed: false, w, h, scale, frames: 0, wheel_rest: (0., 0.), hidden: false, painted: false, cursor: 0, title: String::new(), focused: false, held: None, scroll: None, cdp_next: 0, url: target.to_string(), failed: false, referrer, playing: None, media_call: 0, camera: false }));
     if !make(key) { with(|s| s.frames.remove(key)); return false; }
     changed();
     true
@@ -101,9 +103,18 @@ fn make(key: &str) -> bool {
     let Some((url, w, h, scale, referrer)) = with(|s| s.frames.get(key).map(|f| (f.url.clone(), f.w, f.h, f.scale, f.referrer.clone()))) else { return false };
     let id = client::open_view(Owner::Frame(key.to_string()), move |id| Cmd::Open { id, url, frame: true, network: String::new(), proxy: None, origin: referrer, w, h, dpr: scale });
     let Some(id) = id else { eprintln!("[gpui] frame {key}: no browser (the browser host can't start)"); return false };
-    let hidden = with(|s| s.frames.get_mut(key).map(|f| { f.browser = Some(id); f.crashed = false; f.hidden }).unwrap_or(false));
+    let (hidden, camera) = with(|s| s.frames.get_mut(key).map(|f| { f.browser = Some(id); f.crashed = false; (f.hidden, f.camera) }).unwrap_or((false, false)));
+    if camera { client::send_to(id, Cmd::Camera { id }); }
     if hidden { client::send_to(id, Cmd::Hidden { id, on: true }); }
     true
+}
+
+/// The view is the camera's page (a widget's `camera` field, D13): the host
+/// lets it have the camera and the microphone for its life, and no other
+/// view. Called right after `open`, before its page can ask.
+pub fn allow_camera(key: &str) {
+    let had = with(|s| s.frames.get_mut(key).map(|f| std::mem::replace(&mut f.camera, true)));
+    if had == Some(false) { send(key, |id| Cmd::Camera { id }); }
 }
 
 /// Release the view (its segment goes on both sides).

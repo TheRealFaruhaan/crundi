@@ -54,7 +54,7 @@ mod table;
 mod when;
 
 pub use chip::{chip_face, ChipFace};
-pub use host::{Action, Doc, Do, Done, Export, FileRef, Host, Pick, Place, Play, Played, Player, Track, Upload, UploadId};
+pub use host::{Action, Cam, Camera, CameraAsk, Doc, Do, Done, Export, FileRef, Host, Pick, Place, Play, Played, Player, Track, Upload, UploadId};
 pub use runtime::Native;
 
 #[cfg(test)]

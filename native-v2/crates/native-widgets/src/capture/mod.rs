@@ -3,8 +3,10 @@
 //! `file` (`file.rs`), `draw` (`draw.rs`) and `mic` (`mic.rs`). A file is checked, handed to the host (`Host::upload`)
 //! and shown while it goes: its bar, then its row, or why it failed with
 //! Retry, which sends the same bytes. What the store keeps is `{ ref, name,
-//! size, mime, at }`, a recording's `seconds` too. `camera` is still to come.
+//! size, mime, at }`, a recording's `seconds` too. `camera` (`camera.rs`) takes a photo or a clip
+//! through the host's page in the browser host.
 
+mod camera;
 mod draw;
 mod file;
 mod mic;
@@ -42,10 +44,12 @@ pub struct Cap {
     pub pad: Option<Pad>,
     /// What `mic` records with.
     mic: mic::Mic,
+    /// What `camera` shows.
+    cam: camera::CamState,
 }
 
 impl Cap {
-    fn moves(&self) -> bool { self.going.iter().any(|g| g.failed.is_none()) || self.pad.as_ref().is_some_and(Pad::moves) || self.mic.moves() }
+    fn moves(&self) -> bool { self.going.iter().any(|g| g.failed.is_none()) || self.pad.as_ref().is_some_and(Pad::moves) || self.mic.moves() || self.cam.open() }
     /// A drawing on its way is not taken away by what its key holds meanwhile.
     pub fn stays(&self) -> bool { self.pad.is_some() && self.moves() }
 }
@@ -268,7 +272,7 @@ impl Leaf {
 
     /// The control of a field that takes files.
     pub(crate) fn capture(&mut self, m: &Rc<FieldM>, wide: f32, bad: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        match m.what { What::Draw => self.draw_pad(m, wide, bad, window, cx), What::Mic => self.draw_mic(m, window, cx), _ => self.draw_file(m, window, cx) }
+        match m.what { What::Draw => self.draw_pad(m, wide, bad, window, cx), What::Mic => self.draw_mic(m, window, cx), What::Camera => self.draw_camera(m, wide, window, cx), _ => self.draw_file(m, window, cx) }
     }
 }
 

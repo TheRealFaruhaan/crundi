@@ -91,6 +91,10 @@ pub enum Cmd {
     /// menu): "selectAll", "undo", "redo", "delete". (Copy, cut and paste go
     /// through the page with the app's clipboard: webview's clip.rs.)
     Edit { id: u64, op: String },
+    /// The view is the camera's page of a widget's `camera` field (D13): it
+    /// may have the camera and the microphone, for its life only. Every other
+    /// view is answered as before.
+    Camera { id: u64 },
     /// Close every view and leave.
     Quit,
 }

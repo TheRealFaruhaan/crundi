@@ -73,3 +73,12 @@ pub const PAD_MOST: Pixels = px(480.);
 pub const STAR: Pixels = px(18.);
 pub const SWATCH: Pixels = px(24.);
 pub const KNOB: Pixels = px(16.);
+/// `.wv-cam`: the camera's stage, 4:3 and at most 480 wide.
+pub const CAM_W: Pixels = px(480.);
+/// `.wv-shutter` 56 round with a 2 ring, `.wv-shutter__in` 44; a clip's 22
+/// (`--rec`), its corners 4 while it records (`.is-on`).
+pub const SHUTTER: Pixels = px(56.);
+pub const SHUTTER_RING: Pixels = px(2.);
+pub const SHUTTER_IN: Pixels = px(44.);
+pub const SHUTTER_REC: Pixels = px(22.);
+pub const SHUTTER_ON_R: Pixels = px(4.);

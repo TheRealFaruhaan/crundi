@@ -56,6 +56,9 @@ struct Stats { sent: u64, unchanged: u64, hidden: u64, copied: u64, gpu: u64, sl
 
 thread_local! {
     static VIEWS: RefCell<HashMap<u64, HView>> = RefCell::new(HashMap::new());
+    /// The camera's pages (`Cmd::Camera`): the only views that may have the
+    /// camera and the microphone, for as long as they are open.
+    static CAMERAS: RefCell<std::collections::HashSet<u64>> = RefCell::new(std::collections::HashSet::new());
     /// One profile per network (the drawer's partitions): "client" is CEF's
     /// own; "server", each homepool network and each hidden browser ("mem:")
     /// their own.
@@ -149,7 +152,8 @@ pub fn handle(c: Cmd) -> bool {
         }
         Cmd::Quit => return false,
         Cmd::Open { id, url, frame, network, proxy, origin, w, h, dpr } => open(id, &url, frame, &network, proxy, &origin, w, h, dpr),
-        Cmd::Close { id } => { WAITING.with(|p| for v in p.borrow_mut().values_mut() { v.retain(|o| o.id != id); }); close(id) }
+        Cmd::Close { id } => { WAITING.with(|p| for v in p.borrow_mut().values_mut() { v.retain(|o| o.id != id); }); CAMERAS.with(|c| c.borrow_mut().remove(&id)); close(id) }
+        Cmd::Camera { id } => { CAMERAS.with(|c| c.borrow_mut().insert(id)); }
         Cmd::Size { id, w, h, dpr, screen } => {
             let known = with(|v| v.get_mut(&id).map(|x| { x.w = w.max(1); x.h = h.max(1); x.dpr = dpr.max(0.5); }).is_some());
             if known { with(|v| if let Some(x) = v.get_mut(&id) { behind_all(x); }); if let Some(hh) = host_of(id) { if screen { hh.notify_screen_info_changed(); } hh.was_resized(); } }
@@ -256,7 +260,7 @@ fn make_browser(id: u64, url: &str) {
     let mut client = ViewClient::new(
         ViewRender::new(id), ViewLife::new(id), ViewLoad::new(id), ViewDisplay::new(id),
         ViewDialogs::new(frame), ViewMenu::new(id, frame), ViewRequests::new(id, frame, ViewResource::new(url.to_string(), referrer)),
-        ViewDownloads::new(id),
+        ViewDownloads::new(id), ViewPermissions::new(id),
     );
     let mut window_info = WindowInfo::default().set_as_windowless(Default::default());
     // The GPU path (gpu.rs, slots/mod.rs): frames as shared textures.
@@ -1005,6 +1009,34 @@ wrap_download_handler! {
     }
 }
 
+/// The camera's page may have what it asks of the camera and the
+/// microphone (getUserMedia: all of it or none); every other view is answered
+/// as before (CEF's own answer, which a windowless view never shows: no).
+fn camera_page(id: u64) -> bool { CAMERAS.with(|c| c.borrow().contains(&id)) }
+
+wrap_permission_handler! {
+    pub struct ViewPermissions {
+        id: u64,
+    }
+    impl PermissionHandler {
+        fn on_request_media_access_permission(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, _requesting_origin: Option<&CefString>, requested_permissions: u32, callback: Option<&mut MediaAccessCallback>) -> ::std::os::raw::c_int {
+            let media = sys::cef_media_access_permission_types_t::CEF_MEDIA_PERMISSION_DEVICE_AUDIO_CAPTURE as u32 | sys::cef_media_access_permission_types_t::CEF_MEDIA_PERMISSION_DEVICE_VIDEO_CAPTURE as u32;
+            if !camera_page(self.id) { return 0; }
+            let Some(cb) = callback else { return 0 };
+            if requested_permissions != 0 && requested_permissions & !media == 0 { cb.cont(requested_permissions); } else { cb.cancel(); }
+            1
+        }
+        fn on_show_permission_prompt(&self, _browser: Option<&mut Browser>, _prompt_id: u64, _requesting_origin: Option<&CefString>, requested_permissions: u32, callback: Option<&mut PermissionPromptCallback>) -> ::std::os::raw::c_int {
+            let media = sys::cef_permission_request_types_t::CEF_PERMISSION_TYPE_CAMERA_STREAM as u32 | sys::cef_permission_request_types_t::CEF_PERMISSION_TYPE_MIC_STREAM as u32;
+            if !camera_page(self.id) { return 0; }
+            let Some(cb) = callback else { return 0 };
+            let ok = requested_permissions != 0 && requested_permissions & !media == 0;
+            cb.cont(PermissionRequestResult::from(if ok { sys::cef_permission_request_result_t::CEF_PERMISSION_RESULT_ACCEPT } else { sys::cef_permission_request_result_t::CEF_PERMISSION_RESULT_DENY }));
+            1
+        }
+    }
+}
+
 wrap_client! {
     pub struct ViewClient {
         render: RenderHandler,
@@ -1015,6 +1047,7 @@ wrap_client! {
         menu: ContextMenuHandler,
         requests: RequestHandler,
         downloads: DownloadHandler,
+        permissions: PermissionHandler,
     }
     impl Client {
         fn render_handler(&self) -> Option<RenderHandler> { Some(self.render.clone()) }
@@ -1025,5 +1058,6 @@ wrap_client! {
         fn context_menu_handler(&self) -> Option<ContextMenuHandler> { Some(self.menu.clone()) }
         fn request_handler(&self) -> Option<RequestHandler> { Some(self.requests.clone()) }
         fn download_handler(&self) -> Option<DownloadHandler> { Some(self.downloads.clone()) }
+        fn permission_handler(&self) -> Option<PermissionHandler> { Some(self.permissions.clone()) }
     }
 }
