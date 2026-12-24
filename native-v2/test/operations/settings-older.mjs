@@ -76,6 +76,9 @@ async function on(name, less, edits, id, test) {
   return p;
 }
 
+// Its handshake (read at the sign-in) names none of these.
+const LESS = ['voice-speaker', 'voice-wakeups', 'voice-tts-stream', 'skills-install-link'];
+change = { '/api/handshake': (d) => { d.server.capabilities = d.server.capabilities.filter((c) => !LESS.includes(c)); return d; } };
 await T.ui('sign-in-password', url, T.password, totpNow(T.secret));
 await t.sleep(2500);
 // (A code is good once: the next one, if that was the one that signed in before.)
@@ -112,6 +115,21 @@ await on('no settings at all: System prompt says so', ['/api/settings'], {}, 'pr
 await on('no settings at all: Configuration says so', ['/api/settings'], {}, 'config', (p) => pg(p, 'config').state === 'error' && pg(p, 'config').missing);
 await still('no settings at all: Configuration is still');
 await on('there again: Configuration is read', [], {}, 'config', (p) => pg(p, 'config').state === 'data');
+
+// Cru, Kid mode, Skills and Backup (job AJ).
+await on('no voice check, no tickers: Cru without those parts', [], {}, 'voice', (p) => !!pg(p, 'voice').model && pg(p, 'voice').speaker.shown === false && !(pg(p, 'voice').wakes.rows || []).length);
+await still('no voice check, no tickers: Cru is still');
+await on('no volume, no effort, nothing on its own: Cru leaves the rows out', [], { '/api/voice/settings': (d) => { for (const k of ['volume', 'effort', 'efforts', 'away', 'awayClasses', 'adminMode', 'screenCloseSeconds']) delete d[k]; return d; } }, 'voice', (p) => !!pg(p, 'voice').model);
+await T.snap('operations', 'settings-older-voice');
+await on('no Cru: its page says so', ['/api/voice/settings'], {}, 'voice', (p) => pg(p, 'voice').hold?.read === 'missing');
+await still('no Cru: its page is still');
+await on('no installing from a link: Skills, with that off', [], {}, 'skills', (p) => pg(p, 'skills').state === 'data' && pg(p, 'skills').links === false);
+t.check('no installing from a link: it cannot be pressed', (await T.ui('ops:settings-do', 'add', 'link')).ok === false);
+await on('no skills: the page says so', ['/api/skills'], {}, 'skills', (p) => pg(p, 'skills').hold?.read === 'missing');
+await T.snap('operations', 'settings-older-skills');
+await still('no skills: the page is still');
+await on('no backups: the page says so', ['/api/backup'], {}, 'backup', (p) => pg(p, 'backup').hold?.read === 'missing');
+await still('no backups: the page is still');
 
 front.close();
 await T.end();
