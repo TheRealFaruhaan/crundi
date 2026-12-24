@@ -66,7 +66,8 @@ pub fn line(v: V, key: &str, row: w::LRow, chips: Vec<Chip>, col: bool, m: w::Ro
     let group = div().flex().items_center().gap(T::S_1).min_w_0().children(chips.into_iter().enumerate().map(|(i, c)| chip(i, c, keys.clone())));
     let head = div().flex().items_center().gap(T::S_2).w_full().min_w_0().child(div().flex_1().min_w_0().child(row));
     let more = div().flex_none().mr(T::S_1).child(m.button(window, cx));
-    let all = div().id(ElementId::Name(format!("docker-row-{key}").into())).w_full().min_w_0().rounded(T::R_CTL);
+    // The hover's fill goes across the chips and the "…" too (the web's `.dk-row:hover`), not the name's part alone.
+    let all = div().id(ElementId::Name(format!("docker-row-{key}").into())).w_full().min_w_0().rounded(T::R_CTL).hover(|s| s.bg(T::bg2()));
     let all = if wide {
         let group = if col { group.flex_none().w(sizes::CHIPS_W).justify_end() } else { group.flex_none().max_w(relative(sizes::CHIPS_SHARE)) };
         all.child(head.when(has || col, |d| d.child(group.overflow_hidden())).child(more))
