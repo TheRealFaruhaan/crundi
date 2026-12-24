@@ -4,7 +4,7 @@
 //!
 //! - A right-click on a rail item: Open, then (the owner's) Icon… and, in
 //!   multi mode, Remove project…, beside the item.
-//! - `Project ▾` in the top bar: every project with a tick on the open one,
+//! - `Project ▾` in the top bar: every project, the open one lit (no tick),
 //!   then the open project's own rows, then Add project (the owner's).
 //! - Remove asks "Remove Atlas?" with "Its files stay where they are": the
 //!   rail's hover × went, Remove is here.
@@ -24,9 +24,9 @@ pub fn can_icon(cx: &App) -> Option<bool> { crate::caps::has(cx, "project-icon-o
 
 /// One row of a project's menu: its id ("open", "icon", "remove", "add", "pick:<alias>"), words, icon.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Row { pub id: String, pub title: String, pub icon: Option<IconName>, pub danger: bool, pub sep: bool, pub disabled: bool, pub ticked: bool }
+pub struct Row { pub id: String, pub title: String, pub icon: Option<IconName>, pub danger: bool, pub sep: bool, pub disabled: bool, pub ticked: bool, pub why: &'static str }
 
-fn row(id: &str, title: &str, icon: Option<IconName>) -> Row { Row { id: id.into(), title: title.into(), icon, danger: false, sep: false, disabled: false, ticked: false } }
+fn row(id: &str, title: &str, icon: Option<IconName>) -> Row { Row { id: id.into(), title: title.into(), icon, danger: false, sep: false, disabled: false, ticked: false, why: "" } }
 
 /// A project's own rows (shlProjectRows): Open from the rail; the owner's Icon…
 /// (unavailable until the server has said it can) and, in multi mode, Remove project….
@@ -34,16 +34,17 @@ pub fn project_rows(from_rail: bool, collab: bool, multi: bool, icon: Option<boo
     let mut rows = Vec::new();
     if from_rail { rows.push(row("open", "Open", Some(IconName::Folder))); }
     if !collab {
-        rows.push(Row { disabled: icon != Some(true), ..row("icon", "Icon\u{2026}", Some(IconName::Image)) });
+        // Unavailable says why: the server said it can't, or it has not said yet (the web's reason).
+        let why = match icon { Some(true) => "", Some(false) => "This server does not support your own icons", None => "Checking what this server supports\u{2026}" };
+        rows.push(Row { disabled: icon != Some(true), why, ..row("icon", "Icon\u{2026}", Some(IconName::Image)) });
         if multi { rows.push(Row { danger: true, ..row("remove", "Remove project\u{2026}", Some(IconName::Trash)) }); }
     }
     rows
 }
 
-/// The switcher's rows (shlSwitcher): every project, the open one ticked; the
+/// The switcher's rows (shlSwitcher): every project, the open one lit; the
 /// open project's own rows; Add project (the owner's).
 pub fn switcher_rows(projects: &[(String, String)], open: &str, collab: bool, multi: bool, icon: Option<bool>) -> Vec<Row> {
-    // (The menu draws the tick of the open one: its row has no icon of its own.)
     let mut rows: Vec<Row> = projects.iter().map(|(a, n)| Row { ticked: a == open, ..row(&format!("pick:{a}"), if n.is_empty() { a } else { n }, None) }).collect();
     if !open.is_empty() {
         let own = project_rows(false, collab, multi, icon);
@@ -58,12 +59,11 @@ fn menu_rows(title: &str, line: &str, rows: &[Row]) -> Vec<w::MenuRow> {
     let mut out = vec![w::MenuRow::title(title.to_string())];
     if !line.is_empty() { out.push(w::MenuRow::desc_line(line.to_string())); }
     out.extend(rows.iter().map(|r| {
-        let mut m = w::MenuRow::item(r.id.clone(), r.title.clone()).off(r.disabled).on(r.ticked);
+        let mut m = w::MenuRow::item(r.id.clone(), r.title.clone()).off(r.disabled).current(r.ticked);
         if let Some(i) = &r.icon { m = m.icon(i.clone()); }
         if r.danger { m = m.danger(); }
         if r.sep { m = m.sep(); }
-        // Icon… unavailable says why (as the web's reason).
-        if r.id == "icon" && r.disabled { m = m.desc("Not supported by this server"); }
+        if r.disabled && !r.why.is_empty() { m = m.desc(r.why); }
         m
     }));
     out
@@ -149,7 +149,7 @@ mod tests {
         assert_eq!(ids(&project_rows(true, false, false, Some(true))), ["open", "icon"]);
         // A collaborator: Open alone.
         assert_eq!(ids(&project_rows(true, true, true, Some(true))), ["open"]);
-        // The switcher: the projects (the open one ticked), its own rows, Add project.
+        // The switcher: the projects (the open one lit), its own rows, Add project.
         let list = vec![("atlas".to_string(), "Atlas".to_string()), ("web".to_string(), String::new())];
         let s = switcher_rows(&list, "atlas", false, true, Some(true));
         assert_eq!(ids(&s), ["pick:atlas", "pick:web", "icon", "remove", "add"]);

@@ -29,7 +29,7 @@ type Move = Rc<dyn Fn(f64, f64, &mut Window, &mut App)>;
 
 /// The view. `place` is the crop's `place()`, `zoom` its `range_value()`.
 pub fn crop_view(id: impl Into<ElementId>, image: ImageSource, place: Place, zoom: f64) -> CropView {
-    CropView { id: id.into(), image, place, zoom, disabled: false, focus: None, zoom_focus: None, zoom_ring: false, on_drag: None, on_wheel: None, on_key: None, on_zoom: None }
+    CropView { id: id.into(), image, place, zoom, disabled: false, hint_move: false, focus: None, zoom_focus: None, zoom_ring: false, on_drag: None, on_wheel: None, on_key: None, on_zoom: None }
 }
 
 #[derive(IntoElement)]
@@ -39,6 +39,7 @@ pub struct CropView {
     place: Place,
     zoom: f64,
     disabled: bool,
+    hint_move: bool,
     focus: Option<FocusHandle>,
     zoom_focus: Option<FocusHandle>,
     zoom_ring: bool,
@@ -51,6 +52,8 @@ pub struct CropView {
 impl CropView {
     /// While saving: the stage takes nothing and the range is at 40%.
     pub fn disabled(mut self, on: bool) -> Self { self.disabled = on; self }
+    /// The hint led by the move icon (13, `t3`, 6 before the words: Icon…'s .shl-icon__hint).
+    pub fn hint_move(mut self, on: bool) -> Self { self.hint_move = on; self }
     /// The stage's focus (arrows move, + and - zoom); its ring after a key.
     pub fn focus(mut self, f: FocusHandle) -> Self { self.focus = Some(f); self }
     /// The range's focus (its arrow, Page and Home and End keys); its ring
@@ -141,6 +144,8 @@ impl RenderOnce for CropView {
             .child(stage)
             .child(div().flex().items_center().gap(T::S_2).w(stage_side).text_color(T::t3())
                 .child(ic(Ico::ZoomOut)).child(range).child(ic(Ico::ZoomIn)))
-            .child(div().text_size(T::TX_META).text_color(T::t3()).text_center().child(HINT))
+            .child(div().flex().items_center().justify_center().gap(T::CROP_HINT_GAP).text_size(T::TX_META).text_color(T::t3()).text_center()
+                .when(self.hint_move, |d| d.child(div().flex().flex_none().child(crate::ico(Ico::Move, T::CROP_HINT_IC))))
+                .child(HINT))
     }
 }

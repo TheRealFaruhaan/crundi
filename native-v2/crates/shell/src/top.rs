@@ -165,7 +165,7 @@ fn end_flash(turn: u64, cx: &mut App) {
 /// `crundi / Project ▾` (the switcher), the jump search, the spare room
 /// (the Shell's: it drags the window) and a panel's chips at the right (the
 /// "chips" top item). It measures itself for the fold by fit (TopFit).
-pub struct TopBar { stores: Stores, shown: (String, Option<Arc<Image>>), chips: Vec<Slot>, chips_folded: bool, menu_open: bool, flash: Option<String>, parts: Rc<Cell<Parts>>, told: Rc<Cell<Option<(f32, f32)>>>, _subs: Vec<Subscription> }
+pub struct TopBar { stores: Stores, shown: (String, Option<Arc<Image>>), chips: Vec<Slot>, chips_folded: bool, menu_open: bool, anchor: Option<w::Anchor>, flash: Option<String>, parts: Rc<Cell<Parts>>, told: Rc<Cell<Option<(f32, f32)>>>, _subs: Vec<Subscription> }
 
 impl TopBar {
     pub(crate) fn new(stores: Stores, cx: &mut Context<Self>) -> Self {
@@ -184,7 +184,12 @@ impl TopBar {
         let fit = top_fit(cx);
         subs.push(cx.observe(&fit, |this: &mut Self, f, cx| { let c = f.read(cx).fold().chips; if c != this.chips_folded { this.chips_folded = c; cx.notify(); } }));
         let shown = of(stores.projects.read(cx));
-        TopBar { stores, shown, chips, chips_folded: false, menu_open: false, flash: None, parts: Rc::default(), told: Rc::default(), _subs: subs }
+        TopBar { stores, shown, chips, chips_folded: false, menu_open: false, anchor: None, flash: None, parts: Rc::default(), told: Rc::default(), _subs: subs }
+    }
+
+    /// A press on `Project ▾`, where it was last laid out (the driver).
+    pub(crate) fn press_switcher(&mut self, cx: &mut Context<Self>) {
+        if let Some(b) = self.anchor.as_ref().map(|a| a.bounds()) { self.switcher(b, cx); }
     }
 
     fn switcher(&mut self, at: Bounds<Pixels>, cx: &mut Context<Self>) {
@@ -212,6 +217,7 @@ impl Render for TopBar {
         self.parts.set(Parts::default());
         let parts = self.parts.clone();
         let anchor = w::Anchor::of("shl-proj", window, cx);
+        self.anchor = Some(anchor.clone());
         let a2 = anchor.clone();
         let shown_name: SharedString = match &self.flash { Some(l) => l.clone(), None if name.is_empty() => "No project".to_string(), None => name }.into();
         // crundi / Project ▾ (.shl-where, flex 0 1 auto: it gives way down to 152, the name cut with its ellipsis).
@@ -280,9 +286,12 @@ pub struct MetersLeaf { stores: Stores, m: crate::usage::Meters, fold: crundi_co
 impl MetersLeaf {
     pub(crate) fn new(stores: Stores, cx: &mut Context<Self>) -> Self {
         let fit = top_fit(cx);
+        let hist = crate::usage_dlg::hist(cx);
         let subs = vec![
             cx.observe(&stores.usage, |this: &mut Self, u, cx| { let m = u.read(cx).meters.clone(); if m != this.m { this.m = m; cx.notify(); } }),
             cx.observe(&fit, |this: &mut Self, f, cx| { let n = f.read(cx).fold(); if n != this.fold { this.fold = n; cx.notify(); } }),
+            // The history open or closed: the pair's open look.
+            cx.observe(&hist, |this: &mut Self, h, cx| { let o = crate::usage_dlg::is_open(&h, cx); if o != this.open { this.open = o; cx.notify(); } }),
         ];
         let m = stores.usage.read(cx).meters.clone();
         MetersLeaf { stores, m, fold: Default::default(), open: false, _subs: subs }
@@ -311,18 +320,12 @@ impl Render for MetersLeaf {
         let f = self.fold;
         let form = if f.stale_words { 6 } else if f.stacked { 3 } else if f.pace_word { 2 } else { 0 };
         let stores = self.stores.clone();
-        let me = cx.entity().downgrade();
         let shown = meters_form("usage-meters", &self.m, form, self.open);
         // A collaborator's one "Access" meter is the server's to draw; the owner's opens the history.
         let shown = div().id("meters-btn").relative().flex_none().child(shown).child(w::find::label_mark(self.m.label.clone()))
             .tooltip(w::tooltip(self.m.title.clone()))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .when(!collab, |d| d.on_click(move |_, window, cx| {
-                let _ = me.update(cx, |t, cx| { t.open = true; cx.notify(); });
-                registry::run_action(&stores, "open-usage", window, cx);
-                let me = me.clone();
-                cx.defer(move |cx| { let _ = me.update(cx, |t, cx| { t.open = false; cx.notify(); }); });
-            }));
+            .when(!collab, |d| d.on_click(move |_, window, cx| { registry::run_action(&stores, "open-usage", window, cx); }));
         // What steps 2, 3 and 6 give back: the other forms, drawn hidden, measured.
         let widths: Rc<Cell<[f32; 4]>> = Rc::default();
         let probe_w = |k: usize, el: AnyElement, widths: Rc<Cell<[f32; 4]>>| div().flex().flex_none().child(el)

@@ -25,6 +25,8 @@ struct Open {
     focus: FocusHandle,
     scroll: ScrollHandle,
     pinned: bool,
+    /// The least room to the window's edges (`modal_pinned_edge`); None: the dialogs' own.
+    edge: Option<Pixels>,
     /// What of its fields is changed (`modal_asks`).
     dirty: Option<Rc<dyn Fn(&App) -> Dirty>>,
 }
@@ -57,8 +59,15 @@ pub fn modal_pinned(_window: &mut Window, cx: &mut App, width: Pixels, body: Any
     open(cx, width, body, Rc::new(on_close), true);
 }
 
-fn open(cx: &mut App, width: Pixels, body: AnyView, on_close: Rc<dyn Fn(&mut Window, &mut App)>, pinned: bool) {
-    let open = Open { width, body, on_close, focus: cx.focus_handle(), scroll: ScrollHandle::new(), pinned, dirty: None };
+/// `modal_pinned` as tall as `edge` from the window's edges leaves (the usage history's 20).
+pub fn modal_pinned_edge(_window: &mut Window, cx: &mut App, width: Pixels, edge: Pixels, body: AnyView, on_close: impl Fn(&mut Window, &mut App) + 'static) {
+    open_in(cx, width, body, Rc::new(on_close), true, Some(edge));
+}
+
+fn open(cx: &mut App, width: Pixels, body: AnyView, on_close: Rc<dyn Fn(&mut Window, &mut App)>, pinned: bool) { open_in(cx, width, body, on_close, pinned, None) }
+
+fn open_in(cx: &mut App, width: Pixels, body: AnyView, on_close: Rc<dyn Fn(&mut Window, &mut App)>, pinned: bool, edge: Option<Pixels>) {
+    let open = Open { width, body, on_close, focus: cx.focus_handle(), scroll: ScrollHandle::new(), pinned, edge, dirty: None };
     modal_layer(cx).update(cx, |l, cx| { l.0 = Some(open); cx.notify(); });
 }
 
@@ -106,7 +115,7 @@ impl Render for ModalLayer {
         };
         if h.pinned {
             let body = div().flex().flex_col().w_full().min_h_0().max_h_full().child(h.body.clone());
-            return overlay_dialog_view(m, window, body.into_any_element()).into_any_element();
+            return overlay_dialog_view(m, window, body.into_any_element(), h.edge).into_any_element();
         }
         overlay_modal(m, window, vec![h.body.clone().into_any_element()]).into_any_element()
     }

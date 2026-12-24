@@ -71,5 +71,6 @@ pub mod project;
 pub mod sched_words;
 pub mod upload_error;
 pub mod usage_chart;
+pub mod usage_sheet;
 pub mod when;
 pub mod workers;

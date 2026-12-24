@@ -334,6 +334,11 @@ impl T {
     pub const CROP_FRAME_IN: Pixels = px(16.);
     pub const RANGE_TRACK: Pixels = px(4.);
     pub const RANGE_KNOB: Pixels = px(16.);
+    /// The crop's hint led by the move icon (Icon…'s .shl-icon__hint): the icon 13, 6 before the words.
+    pub const CROP_HINT_IC: Pixels = px(13.);
+    pub const CROP_HINT_GAP: Pixels = px(6.);
+    /// Icon… (.shl-sheet--dialog): 400 wide, padded 8 at the top and sides and 16 below.
+    pub const ICON_DLG_W: Pixels = px(400.);
     /// The reconnect line: 2 high; the busy sweep (30% wide) crosses in
     /// 1.4 s while it lasts; back, it fades once in 1.6 s.
     pub const RECONN_H: Pixels = px(2.);
@@ -1295,6 +1300,46 @@ impl T {
     pub const LOG_THINK_MAX: Pixels = px(260.);
     pub const LOG_DOCK_MAX_W: Pixels = px(420.);
     // ── end chat ──
+    // ── usage history (shell.css `shl-usage`, info.css `inf-uc`) ──
+    /// The meters' names in the usage history are one width, so their tracks start in one line (.shl-um 84).
+    pub const USAGE_METER_L_W: Pixels = px(84.);
+    /// The dialog's heading, "Usage": 15/500 on a 1.4 line (.shl-usage__h).
+    pub const USAGE_H_LH: f32 = 1.4;
+    /// The chart: 300 high, its plot inside pads of 40 left (the % labels), 58 right (the line's name), 16 above
+    /// and 28 below (the time ticks); a day's tick takes 48 at least.
+    pub const UC_H: Pixels = px(300.);
+    pub const UC_PAD_L: f32 = 40.;
+    pub const UC_PAD_R: f32 = 58.;
+    pub const UC_PAD_T: f32 = 16.;
+    pub const UC_PAD_B: f32 = 28.;
+    pub const UC_TICK_MIN: f32 = 48.;
+    /// A target line's dashes (5 4) and its opacity; the "now" mark's and the pointer's guide's dashes (3 3).
+    pub const UC_DASH_TARGET: [f32; 2] = [5., 4.];
+    pub const UC_TARGET_O: f32 = 0.6;
+    pub const UC_DASH_MARK: [f32; 2] = [3., 3.];
+    /// The bands' gradients, top to bottom: under pace `ok` at 40% to 6%, over pace the ramp's far end at 50% to
+    /// its near end at 10%; the legend's under-pace swatch `ok` at 30%.
+    pub const UC_UNDER_A: [f32; 2] = [0.40, 0.06];
+    pub const UC_OVER_A: [f32; 2] = [0.5, 0.1];
+    pub const UC_UNDER_SWATCH_A: f32 = 0.30;
+    /// The legend's line swatch, 16 × 2 (a band's is 16 × 8).
+    pub const UC_SWATCH_W: Pixels = px(16.);
+    pub const UC_SWATCH_H: Pixels = px(2.);
+    /// The target's swatch is two dashes of 6, 4 apart, as a browser draws a 16-wide 2 px dashed edge.
+    pub const UC_SWATCH_DASH: Pixels = px(6.);
+    /// The read-out under the pointer: 220 wide, 10 right of the guide and 10 down, kept 6 inside the chart.
+    pub const UC_TIP_W: Pixels = px(220.);
+    pub const UC_TIP_OFF: f32 = 10.;
+    pub const UC_TIP_IN: f32 = 6.;
+    /// The "now" word's baseline under the plot's top (padT + 9), the % labels' gap to the plot (6) and their
+    /// baseline under a grid line (3), the ticks' baseline above the chart's bottom (8).
+    pub const UC_NOW_DY: f32 = 9.;
+    pub const UC_AXIS_GAP: f32 = 6.;
+    pub const UC_AXIS_DY: f32 = 3.;
+    pub const UC_TICK_DY: f32 = 8.;
+    /// The chart's lines draw in over this, once, when it opens or its range changes (ds.css `ds-draw`).
+    pub const UC_DRAW_MS: u64 = 600;
+    // ── end usage history ──
 }
 
 /// The bundled fonts (DejaVu, as the Slint client), so the look is the same

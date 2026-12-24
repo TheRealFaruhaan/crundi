@@ -444,5 +444,18 @@ From `~/.cache/crundi-native-logs/builds.tsv` on the PC (`tools/pc-build.sh` wri
 | 23 Dec 23:55, P2b r0 | ccbb40f7+ | the same, fixed | 6 | 33 s | 0.7 GB | 9.8 GB | 0 |
 | 23 Dec 23:57, P2b r0 | ccbb40f7+ | client | 6 | 73 s | 2.0 GB | 8.6 GB | 0 |
 | 24 Dec 00:09, P2b r0 | ccbb40f7+ | `test -p shell chat operations planning` | 6 | 70 s | 1.9 GB | 7.5 GB | 0 |
+| 24 Dec 04:43, P1b-3 | 337a272b+ | `check -p operations -p desktop` | 6 | 55 s | 0.7 GB | 8.6 GB | 0 |
+| 24 Dec 04:46 to 06:01, P1b-3 | 337a272b+ | client, nine times | 6 | 52 to 117 s | 1.4 to 2.2 GB | 6.2 to 7.9 GB | 0 |
+| 24 Dec 05:05, P1b-3 | 337a272b | `-p crundi-browser-host` (the shared one was stale: "unknown variant Mode") | 6 | 248 s | 0.8 GB | 8.8 GB | 0 |
+| 24 Dec 05:14, P1b-3 | 337a272b+ | `test -p operations panels:: extras::` | 6 | 77 s | 1.4 GB | 7.8 GB | 0 |
+| 24 Dec 05:22 to 06:10, P1b-3 | 337a272b+, cbe68195+ | `check -p operations` / `-p shell`, five times (two with errors) | 6 | 28 to 55 s | 0.7 GB | 8.3 to 8.5 GB | 0 |
+| 24 Dec 06:14, P1b-3 | cbe68195+ | client, Icon… | 6 | 91 s | 1.8 GB | 7.0 GB | 0 |
+| 24 Dec 06:17, P1b-3 | cbe68195+ | `test -p core -- usage_` | 6 | 17 s | 0.9 GB | 7.9 GB | 0 |
+| 24 Dec 06:19 to 06:31, P1b-3 | cbe68195+ | `check -p shell` / `-p operations`, four times (one with errors) | 6 | 11 to 34 s | 0.7 GB | 7.6 to 8.5 GB | 0 |
+| 24 Dec 06:24 and 06:32, P1b-3 | cbe68195+ | client, usage history | 6 | 93 s, 79 s | 2.0 GB, 2.2 GB | 7.0 GB, 5.8 GB | 0 |
+| 24 Dec 07:03, P1b-3 | cbe68195+ | `test -p core -p widgets -p shell -p operations` (did not compile) | 6 | 63 s | 1.4 GB | 6.6 GB | 0 |
+| 24 Dec 07:07, P1b-3 | cbe68195+ | the same (core: 4 fixture checks fail, as on 337a272b) | 6 | 95 s | 1.4 GB | 6.7 GB | 0 |
+| 24 Dec 07:11, P1b-3 | cbe68195+ | client, Icon… and usage history and the switcher's press | 6 | 106 s | 1.5 GB | 6.6 GB | 0 |
+| 24 Dec 07:25, P1b-3 | cbe68195+ | `-p crundi-browser-host` (the shared one was another tree's again: What's new's page crashed) | 6 | 9 s | 0.2 GB | 8.3 GB | 0 |
 
 **Setting in use: -j6** (Director, 23 Dec, the default in `tools/pc-build.sh`): the three builds at -j4 left over 8 GB free; back to -j2 after any kill or under 2 GB free. The peak is far under the 7 GB rustc once took; the cap of 10 GB stays. Shared target folder: `~/.cache/crundi-native-target`, never another.

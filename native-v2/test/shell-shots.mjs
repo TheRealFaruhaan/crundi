@@ -14,12 +14,13 @@
 // On the Workbench tab (SHOTS_TAB for another). The jump list opens on Ctrl K
 // and its words are typed, as a person's.
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, createWriteStream } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, createWriteStream, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { totpNow } from '../../src/auth-password.js';
 import { driver, sleep } from './lib.mjs';
+import { picture as pngOf } from './tools/shots-kit.mjs';
 
 const [FRONT, ...only] = process.argv.slice(2);
 const PORT = Number(process.env.CRUNDI_TEST_PORT || 0), BIN = process.env.NATIVE_BIN;
@@ -61,6 +62,12 @@ async function picture(file) {
   const r = await d.send({ cmd: 'snapshot', path: join(DIR, `${file}.png`) });
   if (!r?.ok) throw new Error(`snapshot ${file}: ${r?.error || 'no answer'}`);
   console.log(`ok    ${file}.png (${w.w}x${w.h})`);
+  // SHOTS_IDLE: what the state redraws over 2 s once it is drawn (nothing, for a still screen).
+  if (process.env.SHOTS_IDLE) {
+    const a = (await state()).renders || {}; await sleep(2000); const b = (await state()).renders || {};
+    const moved = Object.keys(b).filter((k) => b[k] !== (a[k] ?? 0)).map((k) => `${k} +${b[k] - (a[k] ?? 0)}`);
+    console.log(`idle  ${file}: ${moved.length ? moved.join(', ') : 'still'}`);
+  }
 }
 
 /** Ctrl K, then the words, key by key. */
@@ -69,6 +76,18 @@ async function jump(words) {
   await until('the jump list open', (s) => s.jump?.open, 3000);
   for (const c of words) await d.send({ cmd: 'key', text: c, mods: [] });
   if (words) await until(`"${words}" in the jump list`, (s) => s.jump?.query === words, 3000);
+}
+
+/** The meters pressed, as a person's (the driver's usage-open if they are not found), then the range and its answer. */
+async function usage(range) {
+  const label = (await state()).meters?.label;
+  if (!label || !(await press(label))) await ui('usage-open');
+  await until('the usage history open', (s) => s.usageHistory?.open);
+  // The pointer off the meters (their tooltip) and off the dialog.
+  await d.send({ cmd: 'mouse', kind: 'move', x: 1430, y: 890 });
+  await ui('usage-range', range);
+  await until(`the ${range} drawn, the spend in`, (s) => s.usageHistory?.range === range && s.usageHistory.load !== 'loading' && s.usageHistory.account != null, 8000);
+  await sleep(1200);
 }
 
 await d.send({ cmd: 'resize', w: 1440, h: 900 });
@@ -104,6 +123,25 @@ const STATES = [
   ['jump-empty', 'base', () => jump(''), false, () => d.send({ cmd: 'key', text: 'Escape', mods: [] })],
   ['jump-results', 'base', () => jump('an'), false, () => d.send({ cmd: 'key', text: 'Escape', mods: [] })],
   ['jump-none', 'base', () => jump('foo'), false, () => d.send({ cmd: 'key', text: 'Escape', mods: [] })],
+  // Icon…: Harbour's letters, Atlas's found picture, a 640 by 400 picture to crop, and the switcher where the server can't.
+  ['icon-letters', 'base', async () => { await ui('icon-open', 'harbour'); await until('Icon… open', (s) => s.iconDlg?.step === 'now'); }, false, () => ui('icon-close')],
+  ['icon-found', 'base', async () => { await ui('icon-open', 'atlas'); await until('Icon… open', (s) => s.iconDlg?.step === 'now'); }, false, () => ui('icon-close')],
+  ['icon-crop', 'base', async () => {
+    const f = join(configDir, 'harbour.png'); writeFileSync(f, pngOf(640, 400));
+    await ui('icon-open', 'harbour'); await until('Icon… open', (s) => s.iconDlg?.step === 'now');
+    await ui('pick-next', f); await ui('icon-pick'); await until('the crop', (s) => s.iconDlg?.step === 'crop');
+  }, false, () => ui('icon-close')],
+  ['icon-unsupported', 'no-own-icon', async () => { await ui('caps-refresh'); await sleep(800); await press('Switch project'); }, false, async () => { await d.send({ cmd: 'key', text: 'Escape', mods: [] }); await scene('base'); await ui('caps-refresh'); await sleep(800); }],
+  // The usage history: the meters pressed, a range chosen, its lines drawn in (16).
+  ['usage-day', 'base', () => usage('day'), false, () => ui('usage-close')],
+  ['usage-week', 'base', () => usage('week'), false, () => ui('usage-close')],
+  // Never a sample, as the web page loaded afresh in this scene has (a client that had one keeps it as the last known).
+  ['usage-unavailable', 'no-usage', async () => {
+    await ui('usage-forget'); await ui('usage-refresh');
+    await until('never a sample', (s) => s.usageHistory?.meters?.state === 'failed' || (s.meters?.unavailable && s.meters.unavailable !== 'no sample yet'));
+    await ui('usage-clock', 'on'); await ui('usage-clock', 'off');
+    await usage('week');
+  }, false, () => ui('usage-close')],
   // What's new over everything, its first step's page painted (the web's opens by itself in this scene).
   ['whats-new', 'whatsnew', async () => { await ui('extras-wn-auto'); await until('What\'s new\'s page painted', (s) => s.areas?.ops?.extras?.wn?.page?.painted === true, 30000); await sleep(2500); }, false, () => ui('extras-wn-close')],
   // (Last: the client asks the bot's state again only on a sign-in, so it would stay in the pictures after it.)

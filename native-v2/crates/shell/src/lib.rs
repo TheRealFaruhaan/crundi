@@ -280,6 +280,8 @@ pub fn init(cx: &mut App) -> Stores {
     // The connection badge and line follow the live link.
     let c = conn::conn(cx);
     cx.observe(&stores.session, move |s, cx| { let on = s.read(cx).online; c.update(cx, |c, cx| c.link(on, cx)); presence::set_online(on, cx); caps::link(cx, on); }).detach();
+    // The meters' usage history ("open-usage"), and its driver hooks.
+    usage_dlg::init(cx);
     // The driver's look at the shell's own parts, and its sign-in actions.
     register(cx, Area::new("shell")
         .state(|stores, _, cx| views::driver_state(stores, cx))
@@ -338,8 +340,13 @@ pub fn init(cx: &mut App) -> Stores {
                 "remove-project" => project_menu::remove(stores, &a(0), window, cx),
                 // The project's menu as a right-click on its rail item opens it, and the switcher (Project ▾).
                 "project-menu" => project_menu::open_for(stores, &a(0), crundi_widgets::Placement::At(point(px(240.), px(120.))), cx),
-                "switcher" => project_menu::open_switcher(stores, crundi_widgets::Placement::At(point(px(80.), T_TOP)), None, cx),
+                // The switcher as a press on Project ▾ opens it.
+                "switcher" => views::open_switcher(cx),
                 "tab-more" => views::open_more(cx),
+                // The handshake asked again, as a reconnect asks it (the shots' scenes).
+                "caps-refresh" => caps::load(cx),
+                // Icon…: open it for a project, and its presses.
+                n if n.starts_with("icon-") => return icon_dlg::driver(n, &args, window, cx),
                 "name-flash" => top::flash_name(a(0), cx),
                 _ => return None,
             }

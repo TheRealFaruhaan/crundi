@@ -104,8 +104,6 @@ pub fn init(cx: &mut App) {
         .on_project(|_, a, cx| { each!(on_project(a, cx)); })
         .on_signed_in(|stores, cx| { watch_tab(stores, cx); each!(on_signed_in(cx)); })
         .on_signed_out(|_, cx| { each!(on_signed_out(cx)); })
-        // The top bar's usage badge and bars: Settings, its Usage section open.
-        .action("open-usage", |_, _, cx| { settings::set_open(cx, "usage", true); compat::show_tab(cx, "settings"); })
         // The sidebar's "+ Add project".
         .action("add-project", |_, window, cx| extras::open_add_project(window, cx))
         // The empty pane's chip for a panel (the web's "widget" chip).

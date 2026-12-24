@@ -41,16 +41,21 @@ fn max_h(window: &Window) -> Pixels {
     (vp.height * 0.9).min(vp.height - T::SP_16 * 2.).max(px(0.))
 }
 
-fn frame(m: Modal, window: &Window, padded: bool, inner: AnyElement) -> impl IntoElement {
+fn frame(m: Modal, window: &Window, padded: bool, inner: AnyElement) -> impl IntoElement { frame_in(m, window, padded, inner, None) }
+
+/// `edge`: the least room to the window's edges, the card as tall as that leaves (the usage history's
+/// `calc(100vh - 40px)`); None: the dialogs' 90%, sp-16 from the edges.
+fn frame_in(m: Modal, window: &Window, padded: bool, inner: AnyElement, edge: Option<Pixels>) -> impl IntoElement {
     let vp = window.viewport_size();
-    let w = m.width.min(vp.width - T::SP_16 * 2.);
+    let w = m.width.min(vp.width - edge.unwrap_or(T::SP_16) * 2.);
+    let tall = match edge { Some(e) => (vp.height - e * 2.).max(px(0.)), None => max_h(window) };
     let (close, key) = (m.on_close.clone(), m.on_key.clone());
     let card = div().id((m.id, 1usize)).track_focus(&m.focus).on_key_down(move |e, window, cx| if !keys_held() { key(e, window, cx) })
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         // DS › Dialog: `bg2`, a `line_2` edge, radius 12, the float shadow;
         // padded 12 above, 8 at the sides, 16 below (the title and body take
         // 12 more inside).
-        .w(w).max_h(max_h(window)).flex().flex_col().overflow_hidden().bg(T::bg2()).border_1().border_color(T::line_2()).rounded(T::R_PANEL)
+        .w(w).max_h(tall).flex().flex_col().overflow_hidden().bg(T::bg2()).border_1().border_color(T::line_2()).rounded(T::R_PANEL)
         .shadow(T::shadow_float());
     let card = if padded { card.pt(T::S_3).px(T::S_2).pb(T::S_4) } else { card };
     deferred(anchored().position(point(px(0.), px(0.))).child(
@@ -74,8 +79,8 @@ pub fn overlay_dialog(m: Modal, window: &Window, head: impl IntoElement, body: i
 }
 
 /// The pinned layer's card around a view that draws `dialog(…)` itself.
-pub(crate) fn overlay_dialog_view(m: Modal, window: &Window, inner: AnyElement) -> impl IntoElement {
-    frame(m, window, false, inner)
+pub(crate) fn overlay_dialog_view(m: Modal, window: &Window, inner: AnyElement, edge: Option<Pixels>) -> impl IntoElement {
+    frame_in(m, window, false, inner, edge)
 }
 
 /// A view's own body for `modal_pinned` (the view draws its head, body and

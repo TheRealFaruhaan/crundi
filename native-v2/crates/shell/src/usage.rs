@@ -130,6 +130,20 @@ impl Usage {
         if m != self.meters { self.meters = m; self.changed(cx); }
     }
 
+    /// Why there was never a good sample (None: there was one, or no answer yet).
+    pub fn never(&self) -> Option<&str> { self.never.as_deref() }
+
+    /// When the last good sample was taken (ms), and why it is the last known one.
+    pub fn age(&self) -> (Option<i64>, Option<&str>) {
+        (self.usage.as_ref().map(|_| self.last.updated_at), self.last.stale.as_deref())
+    }
+
+    /// Forget the samples, as a fresh sign-in has none (the test driver: "never a sample" after a good one).
+    pub fn forget(&mut self, cx: &mut Context<Self>) {
+        *self = Usage { held: self.held, tg: self.tg.take(), ..Usage::default() };
+        self.changed(cx);
+    }
+
     /// Hold the bars' redraws (the test driver), or let them go.
     pub fn hold(&mut self, on: bool, cx: &mut Context<Self>) {
         self.held = on;

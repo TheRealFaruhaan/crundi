@@ -304,6 +304,12 @@ fn age_parts(a: &Age) -> Vec<String> {
     parts
 }
 
+/// How old the sample is and why it is the last known one, "Updated 2 minutes ago. Last known: the live refresh
+/// failed, status 429"; "" when neither is said (the web's paceAge).
+pub fn age_text(a: &Age) -> String {
+    age_parts(a).join(". ")
+}
+
 /// The hover sentence: "Week: 70% used, 51% of the week gone, 19 points ahead of pace. Resets in 3d 10h. Updated
 /// 2 minutes ago", no full stop at the end.
 pub fn pace_sentence(name: &str, p: &Pace, a: &Age) -> String {
