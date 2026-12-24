@@ -40,11 +40,11 @@ fn b(x: Pixels, y: Pixels, w: Pixels, h: Pixels) -> Bounds<Pixels> { Bounds { or
 fn mid(y: Pixels, row: Pixels, h: Pixels) -> Pixels { y + r((row - h) / 2.) }
 
 /// The room a button has around what is in it: its padding and its clear edge.
-fn small_pad() -> Pixels { T::BTN_PAD_X_SM + px(1.) }
+fn small_pad() -> Pixels { PAD_SM + px(1.) }
 
 /// Between its icon and its label: the kit's own 0.5 rem, which
 /// `w::small_button` cannot change from outside (the design has `BTN_GAP`).
-fn small_gap(window: &Window) -> Pixels { rems(0.5).to_pixels(window.rem_size()) }
+fn small_gap(window: &Window) -> Pixels { rems(0.5).to_pixels(window.rem_size()).floor() }
 
 struct Pen<'a> { l: Laid, marks: Marks, live: bool, lit: Option<&'a str>, window: &'a mut Window, cx: &'a App }
 
@@ -63,7 +63,7 @@ impl Pen<'_> {
 
     /// `w::row_icon_button`'s "…" at rest.
     fn more(&mut self, x: Pixels, y: Pixels, name: String, tip: &str, shown: bool) {
-        let s = T::ICON_BTN_ROW;
+        let s = T::H_PILL;
         if !self.live && shown { let o = px(1.) + r((s - px(2.) - T::IC_ROW) / 2.); self.l.draw.icon(IconName::Ellipsis, b(x + o, y + o, T::IC_ROW, T::IC_ROW), T::t3()); }
         self.hit(b(x, y, s, s), name, tip);
     }
@@ -95,13 +95,13 @@ pub(crate) fn lay(k: &Key, window: &mut Window, cx: &App) -> Laid {
     if !k.live { p.l.draw.bg(b(px(0.), px(0.), cw, px(0.)), T::R_CARD, T::bg2()); }
 
     // The title; with no subtask "…" stands beside it, 2 up.
-    let tw = if cd.compact { (iw - T::S_2 - T::ICON_BTN_ROW).max(px(0.)) } else { iw };
+    let tw = if cd.compact { (iw - T::S_2 - T::H_PILL).max(px(0.)) } else { iw };
     let title = p.text(&cd.title, T::TX, T::W_500, T::t1(), TITLE_LH, Some(tw), None);
     let th = title.h;
     p.marks.push((b(x0, y, tw, th), SharedString::from(cd.title.clone()), false));
     p.l.draw.text(title, point(x0, y));
     if cd.compact { p.more(x0 + tw + T::S_2, y - MORE_UP, "menu".into(), "Task actions", true); }
-    y += if cd.compact { th.max(T::ICON_BTN_ROW - MORE_UP) } else { th };
+    y += if cd.compact { th.max(T::H_PILL - MORE_UP) } else { th };
 
     if !cd.desc.is_empty() {
         let t = p.text(&cd.desc, T::TX_DESC, T::W_400, T::t2(), 1.55, Some(iw), Some(BODY_LINES));
@@ -120,9 +120,9 @@ pub(crate) fn lay(k: &Key, window: &mut Window, cx: &App) -> Laid {
             let ry = y + T::S_05;
             let clip = format!("tmedia:{}", td.id);
             let mw = if td.media > 0 { p.count(None, IconName::Paperclip, td.media, &clip, "") + T::S_2 } else { px(0.) };
-            let tw = (iw - T::CHECKBOX - T::ICON_BTN_ROW - T::S_2 * 2. - mw).max(px(0.));
+            let tw = (iw - T::CHECKBOX - T::H_PILL - T::S_2 * 2. - mw).max(px(0.));
             let t = p.text(&td.text, T::TX_DESC, T::W_400, if td.done { T::t3() } else { T::t2() }, T::LH, Some(tw), None);
-            let inner = t.h.max(T::ICON_BTN_ROW);
+            let inner = t.h.max(T::H_PILL);
             let at = point(x0, ry + CHECK_DOWN);
             let cb = if p.live { b(at.x, at.y, T::CHECKBOX, T::CHECKBOX) } else { check_at(&mut p.l.draw, at, td.done) };
             p.l.draw.hits.push((cb, format!("tick:{}:{}", td.id, td.done)));
@@ -131,7 +131,7 @@ pub(crate) fn lay(k: &Key, window: &mut Window, cx: &App) -> Laid {
             p.l.draw.text(t, point(tx, ry));
             if td.media > 0 { p.count(Some(point(tx + tw + T::S_2, ry)), IconName::Paperclip, td.media, &clip, "Subtask media"); }
             // (It shows with the row's hover only.)
-            p.more(x0 + iw - T::ICON_BTN_ROW, ry, format!("more:{}", td.id), "Subtask actions", false);
+            p.more(x0 + iw - T::H_PILL, ry, format!("more:{}", td.id), "Subtask actions", false);
             p.l.rows.push((b(x0, y, iw, inner + T::S_05 * 2.), i));
             y += inner + T::S_05 * 2.;
         }
@@ -160,7 +160,7 @@ pub(crate) fn lay(k: &Key, window: &mut Window, cx: &App) -> Laid {
 /// map link, the run, then "…" or "+ Subtask" at the end. One row always:
 /// the run's line gives way first. Returns where it ends.
 fn meta(p: &mut Pen, cd: &Card, x0: Pixels, y: Pixels, iw: Pixels) -> Pixels {
-    let row = if cd.compact { T::BTN_H_SM } else { T::ICON_BTN_ROW };
+    let row = if cd.compact { T::H_SM } else { T::H_PILL };
     let py = mid(y, row, T::H_PILL);
     let narrow = iw <= META_NARROW;
     let counts = (cd.media > 0) as usize + (cd.mm > 0) as usize;
@@ -170,9 +170,9 @@ fn meta(p: &mut Pen, cd: &Card, x0: Pixels, y: Pixels, iw: Pixels) -> Pixels {
     let tight = narrow && counts == 2 && run.is_some();
     let gap = T::S_3;
     // What is in from the end: "…", or "+ Subtask".
-    let label = p.text("Subtask", T::BTN_TEXT_SM, T::BTN_WEIGHT, T::t2(), 1.25, None, None);
+    let label = p.text("Subtask", T::TX_META, T::W_500, T::t2(), 1.25, None, None);
     let sg = small_gap(p.window);
-    let end = if cd.compact { small_pad() * 2. + T::BTN_ICON + sg + label.w } else { T::ICON_BTN_ROW };
+    let end = if cd.compact { small_pad() * 2. + T::IC + sg + label.w } else { T::H_PILL };
     let mut x = x0;
     let stat = (cd.total > 0).then(|| p.mono(&format!("{}/{}", cd.done, cd.total), T::t3()));
     let clip_w = if cd.media > 0 { p.count(None, IconName::Paperclip, cd.media, "clip", "") } else { px(0.) };
@@ -248,9 +248,9 @@ fn meta(p: &mut Pen, cd: &Card, x0: Pixels, y: Pixels, iw: Pixels) -> Pixels {
     let ex = x0 + iw - end;
     if cd.compact {
         if !p.live {
-            p.l.draw.icon(IconName::Plus, b(ex + small_pad(), mid(y, row, T::BTN_ICON), T::BTN_ICON, T::BTN_ICON), T::t2());
+            p.l.draw.icon(IconName::Plus, b(ex + small_pad(), mid(y, row, T::IC), T::IC, T::IC), T::t2());
             let h = label.h;
-            p.l.draw.text(label, point((ex + small_pad() + T::BTN_ICON + sg).floor(), mid(y, row, h)));
+            p.l.draw.text(label, point(ex + small_pad() + T::IC + sg, mid(y, row, h)));
         }
         p.hit(b(ex, y, end, row), "sub".into(), "Subtask");
     } else { p.more(ex, y, "menu".into(), "Task actions", true); }

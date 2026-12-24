@@ -55,8 +55,8 @@ impl Render for Toolbar {
                     .when(n > 0, |b| b.child(div().font_family(T::MONO_DS).text_size(T::TX_META).text_color(T::t3()).child(n.to_string()))).on_click(page("view-trash", trash)),
                 // (Its icon is Crundi's own: no IconName has it, so it goes
                 // in before the label by hand.)
-                w::look(gpui_component::button::Button::new("view-history"), ghost(history)).h(T::BTN_H_SM).px(T::BTN_PAD_X_SM).gap(T::BTN_GAP).rounded(T::BTN_RADIUS).flex_none()
-                    .child(w::find::mark("History")).child(w::ico(Ico::History, T::BTN_ICON)).child(div().whitespace_nowrap().text_size(T::BTN_TEXT_SM).font_weight(T::BTN_WEIGHT).child("History")).on_click(page("view-history", history)),
+                w::look(gpui_component::button::Button::new("view-history"), ghost(history)).h(T::H_SM).px(PAD_SM).gap(T::S_2).rounded(T::R_CTL).flex_none()
+                    .child(w::find::mark("History")).child(w::ico(Ico::History, T::IC)).child(div().whitespace_nowrap().text_size(T::TX_META).font_weight(T::W_500).child("History")).on_click(page("view-history", history)),
                 w::small_button("kanban-media", "Media", Some(IconName::Image), Kind::Ghost).on_click(go("media")),
             ]
         };

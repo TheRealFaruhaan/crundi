@@ -48,11 +48,38 @@ pub const O_CLONE: f32 = 0.92;
 pub const DRAG_AFTER: Pixels = px(6.);
 /// `.jump-flash`: the ring's width.
 pub const FLASH_W: Pixels = px(2.);
+pub const FLASH_FPS: f32 = 24.;
 /// The toolbar's line: Board | List with its edge, the tallest on it.
 pub const BAR_H: Pixels = px(30.);
 /// What the kit's text area puts between its edge and the text itself, on top
 /// of the padding it is given (its `input_px`, `input_py`).
 pub const AREA_IN_X: Pixels = px(10.);
 pub const AREA_IN_Y: Pixels = px(6.);
+/// A small button's sides (`w::small_button`).
+pub const PAD_SM: Pixels = px(10.);
+/// What a list measures beyond what it shows.
+pub const OVERDRAW: Pixels = px(192.);
 /// The scrollbar's room under the board, and beside a list.
 pub const BAR_ROOM: Pixels = px(6.);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core::prelude::v1::test;
+    use crundi_theme::T;
+
+    /// What a card at rest paints itself (its subtasks' boxes, the run's
+    /// pill) has the sizes of the shared controls, on the web and Android too.
+    #[test]
+    fn a_painted_card_has_the_fixtures_sizes() {
+        let p = format!("{}/../../../scripts/fixtures/planning-components.json", env!("CARGO_MANIFEST_DIR"));
+        let f: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
+        for (group, name, ours) in [
+            ("check", "box", T::CHECKBOX), ("check", "radius", T::R_KEY), ("check", "label", T::TX_DESC), ("check", "labelGap", T::S_2),
+            ("pill", "h", T::H_PILL), ("pill", "text", T::TX_META), ("pill", "iconGap", GAP_6),
+            ("lrow", "leadIcon", T::IC), ("lrow", "dot", T::DOT_DS), ("sect", "below", T::S_2),
+        ] {
+            assert_eq!(f[group][name].as_f64(), Some(f64::from(f32::from(ours))), "{group}.{name}");
+        }
+    }
+}

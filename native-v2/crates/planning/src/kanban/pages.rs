@@ -42,7 +42,7 @@ pub struct TrashView { here: Here, rows: Rc<Vec<TRow>>, list: ListState, _sub: S
 impl TrashView {
     pub(super) fn new(here: Here, cx: &mut Context<Self>) -> Self {
         let sub = cx.observe(&here.st, |this: &mut Self, _, cx| if this.sync(cx) { cx.notify() });
-        let mut v = TrashView { here, rows: Rc::default(), list: ListState::new(0, ListAlignment::Top, T::SP_48 * 4.), _sub: sub };
+        let mut v = TrashView { here, rows: Rc::default(), list: ListState::new(0, ListAlignment::Top, OVERDRAW), _sub: sub };
         v.sync(cx);
         v
     }
@@ -89,7 +89,7 @@ pub struct HistView { here: Here, rows: Rc<Vec<Row>>, list: ListState, _sub: Sub
 impl HistView {
     pub(super) fn new(here: Here, cx: &mut Context<Self>) -> Self {
         let sub = cx.observe(&here.st, |this: &mut Self, _, cx| if this.sync(cx) { cx.notify() });
-        let mut v = HistView { here, rows: Rc::default(), list: ListState::new(0, ListAlignment::Top, T::SP_48 * 4.), _sub: sub };
+        let mut v = HistView { here, rows: Rc::default(), list: ListState::new(0, ListAlignment::Top, OVERDRAW), _sub: sub };
         v.sync(cx);
         v
     }

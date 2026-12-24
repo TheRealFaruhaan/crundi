@@ -257,8 +257,9 @@ export async function run(T_, t) {
   if (!right) { const p = await T.props(); console.log('  (edge scroll:', JSON.stringify({ held: K(p)?.held, gpuiDrag: K(p)?.gpuiDrag, drag: K(p)?.drag, back0, back: backX(p), card: bc, cols: K(p)?.boxes?.cols }), ')'); }
   t.check('…and the card is still held', !!right && !!K(right).drag, right && K(right).drag);
   if (right) {
-    for (let i = 1; i <= 6; i++) { await T.mouse('move', 1060 - 20 - (1060 - 20 - (back0 - 10)) * i / 6, ey); await t.sleep(30); }
-    await T.until('held at the left edge, it scrolls back', (p) => K(p).drag && Math.abs(backX(p) - back0) < 2);
+    for (let i = 1; i <= 6; i++) { await T.mouse('move', 1060 - 20 - (1060 - 20 - (back0 - 4)) * i / 6, ey); await t.sleep(30); }
+    const left = await T.until('held at the left edge, it scrolls back', (p) => K(p).drag && Math.abs(backX(p) - back0) < 2);
+    if (!left) { const p = await T.props(); console.log('  (left edge:', JSON.stringify({ drag: K(p)?.drag, back0, back: backX(p), at: back0 - 4, cols: K(p)?.boxes?.cols }), ')'); }
   }
   await T.mouse('move', ex, ey);
   await T.mouse('up', ex, ey);

@@ -70,7 +70,7 @@ impl Host {
         // (The board's sideways edge scroll for its own drag, F225: kept by
         // the Msg view, which redraws the board's offset. The margins beside
         // the board count as its edges.)
-        let msg = cx.new(|cx| { let mut m = Msg::new(here.st.clone(), cx); let hs = hscroll.clone(); m._edge = Some(super::own_edge(&here.drag, w::Scroller::Handle(hs.clone()), move || hs.bounds().dilate(T::S_3), true, false, cx)); m });
+        let msg = cx.new(|cx| { let mut m = Msg::new(here.st.clone(), cx); let hs = hscroll.clone(); m._edge = Some(super::own_edge(&here.drag, w::Scroller::Handle(hs.clone()), move || hs.bounds().dilate(T::S_2), true, false, cx)); m });
         let lane = |kind, cx: &mut App| cx.new(|cx| Lane::new(kind, &here, focus.clone(), px(0.), hscroll.clone(), cx));
         Host {
             msg,
@@ -143,16 +143,18 @@ impl Host {
                 // it sideways (the web's wbScrollTick). The board has no
                 // view of its own: the Msg view's notify is the host's
                 // re-layout, which draws the new offset (F135).
-                let edge = w::edge_scroll::<w::RefDrag>(div().id("kanban-board"), w::Scroller::Handle(self.hscroll.clone()), true, false, self.msg.entity_id());
+                let edge = w::edge_scroll::<w::RefDrag>(div().id("kanban-edge"), w::Scroller::Handle(self.hscroll.clone()), true, false, self.msg.entity_id());
                 // (Each column has the focus ring's room, 4, on both sides:
                 // with it the columns stand 8 apart, and 12 from the edges,
                 // which is where the board ends too.)
-                let board = edge.size_full().overflow_x_scroll().track_scroll(&self.hscroll).pb(if over { BAR_ROOM } else { px(0.) }).flex().items_start()
+                let board = div().id("kanban-board").size_full().overflow_x_scroll().track_scroll(&self.hscroll).pb(if over { BAR_ROOM } else { px(0.) }).flex().items_start()
                     .children(cols.iter().take(n).map(|c| {
                         let h = c.read(cx).needed;
                         c.clone().cached(StyleRefinement::default().w(g.col_w + T::S_2).h(h).max_h_full().min_h_0().flex_none())
                     }));
-                div().relative().mx(T::S_3 - T::S_1).flex_1().min_h_0().mb(T::S_3 - T::S_1).child(board).child(self.hbar.clone()).into_any_element()
+                // (The margins beside it are its edges too.)
+                edge.w_full().flex_1().min_h_0().px(T::S_3 - T::S_1).pb(T::S_3 - T::S_1)
+                    .child(div().relative().size_full().child(board).child(self.hbar.clone())).into_any_element()
             }
         });
         root.child(self.overlay.clone().cached(StyleRefinement::default().absolute().top_0().left_0().size_full())).into_any_element()

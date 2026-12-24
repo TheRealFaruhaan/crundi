@@ -190,7 +190,7 @@ pub(super) fn focus_of(map: &Focus, id: &str, cx: &App) -> FocusHandle {
 /// ring that holds, then fades (2.2 s), once.
 pub(super) fn flash(n: u64, radius: Pixels) -> Option<AnyElement> {
     (n > 0).then(|| div().absolute().top(-FLASH_W).left(-FLASH_W).right(-FLASH_W).bottom(-FLASH_W).rounded(radius + FLASH_W).border(FLASH_W).border_color(T::accent())
-        .with_animation(("kanban-flash", n as usize), Animation::new(std::time::Duration::from_millis(2200)).with_max_fps(T::ANIM_FPS), |d, t| d.opacity(if t < 0.6 { 1. } else { 1. - (t - 0.6) / 0.4 })).into_any_element())
+        .with_animation(("kanban-flash", n as usize), Animation::new(std::time::Duration::from_millis(2200)).with_max_fps(FLASH_FPS), |d, t| d.opacity(if t < 0.6 { 1. } else { 1. - (t - 0.6) / 0.4 })).into_any_element())
 }
 
 /// The end of a column (`.kan-slot`): "Add task", or the blank card it opens.
@@ -259,9 +259,6 @@ fn centre_step(list: &ListState, ix: usize) -> bool {
     let now = list.logical_scroll_top();
     now.item_ix == was.item_ix && now.offset_in_item == was.offset_in_item
 }
-
-/// What a list measures beyond what it shows.
-const OVERDRAW: Pixels = px(192.);
 
 /// A row to bring into sight once the list has measured it: in the middle
 /// (a card shown from elsewhere), or by as little as it takes (a line being
