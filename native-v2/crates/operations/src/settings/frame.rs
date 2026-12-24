@@ -60,7 +60,8 @@ fn ask(cx: &mut App) {
             if ok("u") { n.server = v["u"]["update"].clone(); n.embedded = v["u"]["embedded"] == true; }
             n.kid = if ok("k") { v["k"].clone() } else { Value::Null };
         });
-        f.update(cx, |f, cx| { f.told = true; cx.notify(); });
+        // (Drawn for the first answer; after it `learn` draws what is new.)
+        f.update(cx, |f, cx| if !std::mem::replace(&mut f.told, true) { cx.notify(); });
     });
 }
 
@@ -151,10 +152,16 @@ pub fn back(window: &mut Window, cx: &mut App) -> bool {
     true
 }
 
+/// The tab came on show or went. Back on it, what the list and the page say is
+/// read again, as when a page is opened (`PageView::opened`); not where
+/// something is changed and not saved, nor in a step further in.
 pub fn show(on: bool, cx: &mut App) {
     let e = ent(cx);
-    let (was, asked) = e.update(cx, |f, _| (std::mem::replace(&mut f.shown, on), f.asked));
-    if on && !asked { ask(cx); }
+    let was = e.update(cx, |f, _| std::mem::replace(&mut f.shown, on));
+    if on && !was {
+        ask(cx);
+        if let Some(p) = current(cx).filter(|p| !p.dirty(cx) && p.step(cx).is_none()) { p.opened(cx); }
+    }
     if was && !on && let Some(p) = current(cx) { p.hidden(cx); }
 }
 

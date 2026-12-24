@@ -118,7 +118,7 @@ fn at(path: &str, cx: &mut VisualTestContext) -> Value { cx.run_until_parked(); 
 fn yes(on: bool, cx: &mut VisualTestContext) { assert!(cx.update(|window, cx| crundi_widgets::ask_answer(on, None, window, cx)), "it asks"); cx.run_until_parked(); }
 
 /// H9: what is typed on one page is still there after another one is saved,
-/// and after the tab was away; and a tab switch asks the server for nothing.
+/// and after the tab was away, when the page is not read again.
 #[gpui::test]
 fn typed_words_stay_when_another_page_is_saved(cx: &mut TestAppContext) {
     let (f, asked) = server(|_, _| None);
@@ -134,9 +134,9 @@ fn typed_words_stay_when_another_page_is_saved(cx: &mut TestAppContext) {
     assert_eq!(f.posts("/api/settings").last().unwrap()["settings"]["WEB_PORT"], "4100");
     ui("settings-do", &["update-check"], cx);
     let n = asked.lock().unwrap().len();
-    cx.update(|_, cx| { on_tab("services", cx); on_tab("settings", cx); });
+    cx.update(|_, cx| { frame::stale("prompt", cx); on_tab("services", cx); on_tab("settings", cx); });
     assert_eq!(at("/pages/prompt/all", cx), "Typed and not saved");
-    assert_eq!(asked.lock().unwrap().len(), n, "a tab switch asks for nothing");
+    assert!(!asked.lock().unwrap()[n..].contains(&"/api/settings".to_string()), "touched: not read again");
     assert_eq!(at("/dirty", cx), true);
     ui("settings-do", &["save-prompts"], cx);
     assert_eq!(f.posts("/api/settings").last().unwrap(), &json!({ "systemPrompt": "Typed and not saved" }));
@@ -294,4 +294,29 @@ fn back_to_production_is_sent_at_once(cx: &mut TestAppContext) {
     assert_eq!(at("/pages/device/channel", cx), 1);
     ui("settings-do", &["upd-set-channel", "0"], cx);
     assert_eq!(at("/pages/device/channel", cx), 0);
+}
+
+/// Back on the tab: the page on show and the list are read again and show what
+/// is new, but a page that was read just now is not.
+#[gpui::test]
+fn back_on_the_tab_it_is_read_again(cx: &mut TestAppContext) {
+    let now = Arc::new(Mutex::new("Saved words.".to_string()));
+    let said = now.clone();
+    let (f, asked) = server(move |path, _| (path == "/api/settings").then(|| json!({ "ok": true, "systemPrompt": *said.lock().unwrap(), "systemPromptMax": 40 })));
+    let cx = opened(cx, &f);
+    ui("settings-open", &["prompt"], cx);
+    assert_eq!(at("/pages/prompt/all", cx), "Saved words.");
+    let since = |n: usize, path: &str| asked.lock().unwrap()[n..].iter().filter(|p| *p == path).count();
+    *now.lock().unwrap() = "From another device.".into();
+    let n = asked.lock().unwrap().len();
+    cx.update(|_, cx| { on_tab("services", cx); on_tab("settings", cx); });
+    assert_eq!((at("/pages/prompt/all", cx), since(n, "/api/settings")), (json!("Saved words."), 0), "read a moment ago");
+    assert_eq!(since(n, "/api/voice/kid"), 1, "the list's own words");
+    cx.update(|_, cx| { frame::stale("prompt", cx); on_tab("services", cx); });
+    let n = asked.lock().unwrap().len();
+    cx.run_until_parked();
+    assert_eq!(asked.lock().unwrap().len(), n, "away, it asks for nothing");
+    cx.update(|_, cx| on_tab("settings", cx));
+    assert_eq!(at("/pages/prompt/all", cx), "From another device.");
+    assert_eq!((since(n, "/api/settings"), at("/page", cx), at("/dirty", cx)), (1, json!("prompt"), json!(false)));
 }
