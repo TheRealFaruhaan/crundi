@@ -38,9 +38,9 @@ pub type Back = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// The dialog. `after` runs after an upload or a delete (the board's strips
 /// again), `back` when it closes.
-pub fn open(title: &str, st: Scope, after: Option<Rc<dyn Fn(&mut App)>>, back: Option<Back>, cx: &mut App) {
-    let project = crundi_shell::project(cx);
-    dialog::open(title, st.about(project), after, back, cx);
+/// `project`: the one of the board or the map it is opened from.
+pub fn open(project: &str, title: &str, st: Scope, after: Option<Rc<dyn Fn(&mut App)>>, back: Option<Back>, cx: &mut App) {
+    dialog::open(title, st.about(project.to_string()), after, back, cx);
 }
 
 /// One attachment on its own (a card's strip), in the viewer.
