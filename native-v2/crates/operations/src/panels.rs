@@ -48,7 +48,7 @@ use frame::*;
 use tab::*;
 use view::*;
 pub use chip::chips;
-pub use frame::{dock, inline_card};
+pub use frame::{dock, dock_beside, dock_side_width, inline_card};
 pub use tab::{view, Screen};
 
 use crundi_core::api::ApiError;

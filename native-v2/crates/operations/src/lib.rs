@@ -98,6 +98,14 @@ fn watch_tab(stores: &Stores, cx: &mut App) {
     cx.set_global(TabWatch(sub));
 }
 
+/// `f` after every change of the widgets' store (a widget opened, moved,
+/// changed or closed): what hosts a widget elsewhere (a chat's inline card
+/// and dock) draws again then, and only then. After `init`.
+pub fn on_widgets_change(cx: &mut App, f: impl Fn(&mut App) + 'static) {
+    let st = panels::state(cx);
+    cx.observe(&st, move |_, cx| f(cx)).detach();
+}
+
 pub fn init(cx: &mut App) {
     let mut area = Area::new("operations");
     for t in TABS { area = area.tab(t, move |_, window, cx| tab(t, window, cx)); }

@@ -9,7 +9,7 @@
 //   CRUNDI_TEST_PORT=4876 NATIVE_BIN=… dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1000x24" node test/widgets-shots.mjs <front> [name …]
 //   node test/tools/shots-server.mjs down 4874
 //
-// No native twin yet, so not taken here: the docks and inline cards (a chat draws no widget slot on this client).
+// The docks and inline cards: the chat as wide as the web's state has it (a share of the bench, 720 of 1360 at 1440).
 // The tab's bar folded beside a docked Cru is taken 1024 wide instead (widgets-tab-more), and the chips also
 // 1600 wide (<name>-1600-native.png): at 1440 this client's top bar folds them where the web shortens its search.
 import { spawn, execFileSync } from 'node:child_process';
@@ -64,9 +64,10 @@ async function picture(name) {
 const scene = (s) => fetch(`${FRONT}/__shots`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ scene: s }) });
 
 const chat = `live:${seed.ferry || seed.pics || seed.chat}`;
-/** The workbench as the web's state lays it out: the chat alone, or beside an empty pane (a cell widget goes there). */
+/** The workbench as the web's state lays it out: the chat alone, or beside an empty pane (a cell widget goes there);
+ *  a number is the chat's width in the web's 1360 wide bench, kept as a share. */
 const layout = (beside) => ui('wb-layout', JSON.stringify(beside
-  ? { root: { t: 'split', _id: 1, dir: 'row', sizes: [50, 50], kids: [{ t: 'leaf', _id: 2, key: chat }, { t: 'leaf', _id: 3, key: null }] }, next_id: 4 }
+  ? { root: { t: 'split', _id: 1, dir: 'row', sizes: typeof beside === 'number' ? [beside / 13.6, 100 - beside / 13.6] : [50, 50], kids: [{ t: 'leaf', _id: 2, key: chat }, { t: 'leaf', _id: 3, key: null }] }, next_id: 4 }
   : { root: { t: 'leaf', _id: 1, key: chat }, next_id: 2 }));
 const inTab = (id, ...then) => async () => {
   await ui('tab', 'panels');
@@ -106,6 +107,13 @@ const STATES = [
   ['widget-delete', 'w-tab', false, false, inTab('sailings', act('panels-delete', 'sailings'))],
   ['widget-add-menu', 'w-choose', false, false, onBench(act('add-menu', 'true'))],
   ['widget-chooser', 'w-choose', false, false, onBench(act('panels-add-pane'), wait(800))],
+  ['widget-dock', 'w-dock', 720, true, onBench(wait(1500))],
+  ['widget-dock-folded', 'w-dock-folded', 720, true, onBench(wait(1500))],
+  ['widget-dock-beside', 'w-dock', 976, false, onBench(wait(1500))],
+  ['widget-inline', 'w-inline', 800, true, onBench(wait(1500))],
+  ['widget-inline-pane', 'w-inline-pane', true, true, onBench(wait(1500))],
+  ['widget-example-dock', 'w-examples', 720, true, onBench(wait(1500))],
+  ['widget-example-inline', 'w-examples', 800, true, onBench(wait(1500))],
   ['widget-example-tab', 'w-examples', false, true, inTab('server', wait(1500))],
   ['widget-example-chip', 'w-examples', false, false, onBench(act('panels-chip', 'ci-chip'), wait(1200))],
 ];
@@ -145,6 +153,12 @@ try {
       await how();
       await d.send({ cmd: 'mouse', kind: 'move', x: 5, y: h - 10 });
       await picture(name + tag);
+      // A chat with a dock or a card in it draws nothing while nothing changes.
+      if (/^widget-(dock|inline|example-dock|example-inline)/.test(name)) {
+        const r0 = (await state()).renders || {}; await sleep(2500); const r1 = (await state()).renders || {};
+        const drew = Object.keys(r1).filter((k) => r1[k] !== (r0[k] || 0)).map((k) => `${k} ${r1[k] - (r0[k] || 0)}`);
+        console.log(`      idle 2.5 s: ${drew.length ? drew.join(', ') : 'nothing drew'}`);
+      }
       n++;
       if (exited) throw new Error('The client ended by itself.');
     }

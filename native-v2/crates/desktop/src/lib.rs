@@ -155,6 +155,17 @@ pub fn init(cx: &mut App) {
     // Settings › Voice assistant › On this device: "Hey Cru" on this PC (F129).
     crundi_operations::register_settings_part(cx, "voice-device", wake::settings_part);
     crundi_operations::register_settings_busy(cx, "voice-device", |_| wake::training());
+    // Widgets in a chat (the chat crate does not depend on Operations): the
+    // card under a widget_open whose slot is inline, the dock above or beside
+    // the chat, and a change of the widgets' store to draw them again.
+    crundi_chat::widgets::on_widgets(cx, crundi_chat::widgets::Hooks {
+        is_inline: std::rc::Rc::new(crundi_operations::panels::is_inline_card),
+        inline: std::rc::Rc::new(crundi_operations::panels::inline_card),
+        dock: std::rc::Rc::new(crundi_operations::panels::dock),
+        beside: std::rc::Rc::new(crundi_operations::panels::dock_beside),
+        side_width: std::rc::Rc::new(crundi_operations::panels::dock_side_width),
+    });
+    crundi_operations::on_widgets_change(cx, crundi_chat::widgets::changed);
     // Settings › Claude › New chats (the chat crate's rows, 9.8).
     crundi_operations::register_settings_part(cx, "chats", crundi_chat::settings::part);
     // Settings › This PC as a worker (the PC client only).

@@ -16,6 +16,7 @@ pub mod pane;
 // Settings: Chats (9.8; P1c).
 pub mod settings;
 pub mod store;
+pub mod widgets;
 
 use crundi_core::live::Event;
 use crundi_shell::{Area, Stores};
@@ -101,6 +102,15 @@ fn is_chat(t: &Value) -> bool {
         Some("parked") => t.get("paneKind").and_then(|k| k.as_str()).unwrap_or("ui") == "ui",
         _ => false,
     }
+}
+
+/// A chat's project (its row's), else the open one (the web's
+/// `t.project || currentProject`).
+pub(crate) fn project_of_chat(id: &str, cx: &App) -> String {
+    let p = crundi_shell::stores(cx).projects.read(cx);
+    p.terminals.iter().find(|t| t.get("id").and_then(|i| i.as_str()) == Some(id))
+        .and_then(|t| t.get("project").and_then(|x| x.as_str())).filter(|x| !x.is_empty())
+        .map(str::to_string).unwrap_or_else(|| p.open.clone())
 }
 
 /// The open project's running chats.
