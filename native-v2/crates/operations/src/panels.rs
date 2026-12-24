@@ -41,6 +41,8 @@ pub mod host;
 pub mod prefs;
 mod tab;
 mod view;
+#[cfg(test)]
+mod words;
 use chip::*;
 use frame::*;
 use tab::*;
@@ -352,7 +354,7 @@ fn user_patch(id: &str, patch: Value, cx: &mut App, then: impl FnOnce(bool, &mut
     crundi_shell::call(cx, move |api| api.post("/api/widgets/user", &body), move |r, cx| {
         let ok = match r {
             Ok(v) if ok_of(&v) => true,
-            Ok(v) => { toast_error(cx, err_or(&v, "Could not update the panel")); false }
+            Ok(v) => { toast_error(cx, err_or(&v, "Could not update the widget")); false }
             Err(e) => { toast_error(cx, e); false }
         };
         then(ok, cx);
@@ -446,7 +448,7 @@ pub fn init(cx: &mut App) {
                 info: Rc::new(move |cx| {
                     let id = picked_of(&k, cx);
                     let t = if id.is_empty() { String::new() } else { title_of(&id, cx) };
-                    crundi_workbench::HeadInfo { title: if t.is_empty() { "Panel".to_string() } else { t }, long: String::new(), state: "idle".into() }
+                    crundi_workbench::HeadInfo { title: if t.is_empty() { "Widget".to_string() } else { t }, long: String::new(), state: "idle".into() }
                 }),
                 watch: Box::new(move |cx| { let sig = state(cx); vec![cx.observe(&sig, |h, _, cx| h.refresh(cx))] }),
             }
@@ -532,7 +534,8 @@ pub fn test_ui(name: &str, args: &[String], window: &mut Window, cx: &mut App) -
         "panels-select" => { select(&a(0), cx); ok }
         "panels-pane" => { show_pane(&a(0), cx); ok }
         "panels-slot" => { slot(&a(0), &a(1), cx); ok }
-        "panels-pin" => { pin(&a(0), cx); ok }
+        // Keep (the stored word stays "pinned"); "panels-pin" is its older name.
+        "panels-keep" | "panels-pin" => { keep(&a(0), cx); ok }
         "panels-scope" => { set_scope(&a(0), a(1) == "true", cx); ok }
         "panels-reload" => { show_pane("", cx); reload_id(&a(0), cx); ok }
         "panels-close" => { close(&a(0), cx); ok }

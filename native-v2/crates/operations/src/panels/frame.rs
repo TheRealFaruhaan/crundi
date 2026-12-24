@@ -34,7 +34,7 @@ pub(crate) fn slot_select(eid: impl Into<SharedString>, wv: &Value) -> impl Into
 pub(crate) fn grant_banner(key: &str, items: Vec<(String, String)>, approving: bool) -> impl IntoElement {
     let (k1, k2) = (key.to_string(), key.to_string());
     let mut d = div().flex().flex_col().flex_none().gap(T::SP_6).px(T::SP_10).py(T::SP_8).bg(T::yellow_dim()).border_b_1().border_color(T::border())
-        .child(div().text_size(T::TEXT_12).text_color(T::text()).child("This panel is asking for more than it gets by default. It keeps doing these after the chat that built it is gone."));
+        .child(div().text_size(T::TEXT_12).text_color(T::text()).child("This widget is asking for more than it gets by default. It keeps doing these after the chat that built it is gone."));
     for (what, detail) in items {
         d = d.child(div().flex().flex_col().px(T::SP_8).py(T::SP_4).rounded(T::R_CONTROL).bg(T::backdrop())
             .child(div().text_size(T::TEXT_10).font_weight(T::W_BOLD).text_color(T::yellow()).child(what.to_uppercase()))
@@ -64,7 +64,7 @@ pub(crate) fn frame(key: &str, auto: bool, max_h: Pixels, wheel: bool, _window: 
     div().flex().flex_col().w_full().bg(T::bg())
         .map(|d| if auto { d.flex_none() } else { d.flex_1().min_w_0().size_full().min_h_0() })
         .when(err, |d| d.child(div().flex_none().px(T::SP_10).py(T::SP_8).bg(T::red_dim()).text_size(T::TEXT_12).text_color(T::red())
-            .child(if f.error.is_empty() { "This panel could not be loaded.".to_string() } else { f.error.clone() })))
+            .child(if f.error.is_empty() { "This widget could not be loaded.".to_string() } else { f.error.clone() })))
         .when_some(f.grant, |d, items| d.child(grant_banner(key, items, f.approving)))
         .when(!err, |d| d.child(body))
         .into_any_element()
@@ -120,7 +120,7 @@ pub fn dock(chat: &str, max_h: Pixels, window: &mut Window, cx: &mut App) -> Opt
             .when(flag(wv, "needsGrant"), |d| d.child(w::tag("APPROVE", "warn")))
             .child(slot_select(format!("wg-dock-slot-{chat}-{i}"), wv))
             .child(w::icon_button(("wg-dock-collapse", i), if folded { IconName::ChevronDown } else { IconName::ChevronUp }, if folded { "Expand" } else { "Collapse" }).on_click(move |_, _, cx| collapse(&i2, !folded, cx)))
-            .child(w::icon_button(("wg-dock-x", i), IconName::X, "Close panel").on_click(move |_, _, cx| close(&i3, cx))));
+            .child(w::icon_button(("wg-dock-x", i), IconName::X, "Close widget").on_click(move |_, _, cx| close(&i3, cx))));
         if !folded { col = col.child(frame(&key_of(&format!("dock:{chat}"), &project, &id, cx), true, max_h, true, window, cx)); }
     }
     Some(col.into_any_element())

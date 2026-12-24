@@ -215,10 +215,10 @@ pub(crate) fn loaded(key: &str, nonce: u64, r: Result<Value, String>, cx: &mut A
                 let doc = d.get("doc").cloned().unwrap_or(Value::Null);
                 if !ok_of(&doc) {
                     v.state = "error".into();
-                    v.error = err_or(&doc, "This panel could not be loaded.");
+                    v.error = err_or(&doc, "This widget could not be loaded.");
                 } else if !started {
                     v.state = "error".into();
-                    v.error = "The browser did not start, so panels cannot be shown here.".into();
+                    v.error = "The browser did not start, so widgets cannot be shown here.".into();
                 } else {
                     v.state = "ready".into();
                     v.error.clear();

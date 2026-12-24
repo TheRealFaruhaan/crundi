@@ -130,8 +130,8 @@ pub(crate) fn set_scope(id: &str, global: bool, cx: &mut App) {
 pub(crate) fn delete(id: &str, window: &mut Window, cx: &mut App) {
     let Some(wv) = with(cx, |st| by_id(st, id)) else { return };
     let (p, id) = (with(cx, |st| st.project.clone()), id.to_string());
-    let msg = format!("Delete \"{}\" and its source files? This cannot be undone.", s(&wv, "title"));
-    w::ask_confirm(window, cx, w::Ask { title: "Delete panel".into(), message: msg.into(), ok: "Delete".into(), danger: true, ..Default::default() }, move |ok, _, cx| {
+    let title = format!("Delete \u{201c}{}\u{201d}?", Some(s(&wv, "title")).filter(|t| !t.is_empty()).unwrap_or_else(|| id.clone()));
+    w::ask_confirm(window, cx, w::Ask { title: title.into(), message: "Its source files go too. This cannot be undone.".into(), ok: "Delete".into(), danger: true, ..Default::default() }, move |ok, _, cx| {
         if !ok { return; }
         let body = json!({ "project": p, "id": id });
         crundi_shell::call(cx, move |api| api.post("/api/widgets/delete", &body), |r, cx| match r {
@@ -154,7 +154,7 @@ pub(crate) fn restore(id: &str, version: &str, cx: &mut App) {
     });
 }
 
-pub(crate) fn pin(id: &str, cx: &mut App) {
+pub(crate) fn keep(id: &str, cx: &mut App) {
     let pinned = with(cx, |st| by_id(st, id).is_some_and(|w| s(&w, "lifecycle") == "pinned"));
     user_patch(id, json!({ "pinned": !pinned }), cx, |_, _| {});
 }
@@ -218,10 +218,10 @@ pub(crate) fn tab_state(cx: &App) -> &'static str {
 /// driver's inline card) over it.
 pub(crate) fn tab(window: &mut Window, cx: &mut App) -> AnyElement {
     let body: AnyElement = match tab_state(cx) {
-        "loading" => w::loading("Loading panels…").size_full().into_any_element(),
+        "loading" => w::loading("Loading widgets…").size_full().into_any_element(),
         "error" => w::error_state("wg-retry", rd(cx, |st| st.error.clone()), |_, _, cx| retry(cx)).size_full().into_any_element(),
-        "empty-global" => msg("No global panels yet.", false, "Select a project to see its panels. Any of them can be made global from here, to show in every project.").into_any_element(),
-        "empty" => msg("No panels yet", true, "Claude builds these when something is better seen than read: progress on a long task, a table from a database, a build board. Ask for one, or let it decide.").into_any_element(),
+        "empty-global" => msg("No global widgets yet", false, "Select a project to see its widgets. Any of them can be made global from here, to show in every project.").into_any_element(),
+        "empty" => msg("No widgets yet", true, "Claude builds these when something is better seen than read: progress on a long task, a table from a database, a build board. Ask for one, or let it decide.").into_any_element(),
         _ => tab_list(window, cx),
     };
     div().size_full().flex().flex_col().min_h_0().bg(T::bg()).child(body).children(overlay(window, cx)).into_any_element()
@@ -249,7 +249,7 @@ pub(crate) fn tab_list(window: &mut Window, cx: &mut App) -> AnyElement {
         let id = s(&sv, "id");
         let stage: AnyElement = if pane == "checks" { checks(cx).into_any_element() }
             else if pane == "history" { history(&id, cx).into_any_element() }
-            else if s(&sv, "state") != "open" { msg("This panel is closed.", false, "Reopen it to see it here and wherever it was placed.").into_any_element() }
+            else if s(&sv, "state") != "open" { msg("This widget is closed", false, "Reopen it to see it here and wherever it was placed.").into_any_element() }
             else { frame(&key_of("tab", &project, &id, cx), false, T::PANELS_INLINE_MAX, true, window, cx) };
         main = main.child(div().flex().flex_col().flex_1().min_w_0().min_h_0().child(stage));
     }
@@ -270,7 +270,7 @@ pub(crate) fn bar(sv: &Value, pane: &str, project: &str) -> impl IntoElement {
     w::toolbar().px(T::SP_10).bg(T::bg_secondary())
         .child(div().flex_1().min_w_0().truncate().text_size(T::TEXT_13).font_weight(T::W_SEMIBOLD).text_color(T::text()).child(s(sv, "title")))
         .when(open, |d| d.child(slot_select("wg-slot", sv)))
-        .child(w::button("wg-pin", if pinned { "Pinned" } else { "Pin" }).icon(IconName::Pin).on_click(move |_, _, cx| pin(&i1, cx)))
+        .child(w::button("wg-pin", if pinned { "Kept" } else { "Keep" }).icon(IconName::Star).on_click(move |_, _, cx| keep(&i1, cx)))
         .when(scope == "local", |d| d.child(w::button("wg-global", "Make global").icon(IconName::Globe).on_click(move |_, _, cx| set_scope(&i2, true, cx))))
         .when(scope == "global", |d| d.child(w::primary("wg-global", "Global").icon(IconName::Globe).on_click(move |_, _, cx| set_scope(&i3, false, cx))))
         .when(scope == "other", |d| d.child(w::tag(format!("GLOBAL · FROM {}", s(sv, "home").to_uppercase()), "")))
@@ -279,7 +279,7 @@ pub(crate) fn bar(sv: &Value, pane: &str, project: &str) -> impl IntoElement {
         .child(w::toggle("wg-history", "History", ph).icon(IconName::RotateCcw).on_click(move |_, _, cx| show_pane(if ph { "" } else { "history" }, cx)))
         .when(open, |d| d.child(w::button("wg-close", "Close").on_click(move |_, _, cx| close(&i5, cx))))
         .when(!open, |d| d.child(w::primary("wg-reopen", "Reopen").on_click(move |_, _, cx| reopen(&i6, cx))))
-        .child(w::danger("wg-delete", "").icon(IconName::Trash).tooltip("Delete this panel and its files").on_click(move |_, window, cx| delete(&i7, window, cx)))
+        .child(w::danger("wg-delete", "").icon(IconName::Trash).tooltip("Delete this widget and its files").on_click(move |_, window, cx| delete(&i7, window, cx)))
 }
 
 /// "Checks": the screenshots from Claude's last check of the panel.
@@ -295,10 +295,10 @@ pub(crate) fn checks(cx: &App) -> impl IntoElement {
         row = row.child(div().flex().flex_col().flex_none().gap(T::SP_4).child(pic).child(div().font_family(T::MONO).text_size(T::TEXT_11).text_color(T::text_muted()).child(cap)));
     }
     div().id("wg-checks-pane").flex().flex_col().gap(T::SP_10).p(T::SP_12).size_full().overflow_y_scroll()
-        .child(div().text_size(T::TEXT_13).font_weight(T::W_BOLD).text_color(T::text()).child("What Claude saw when it last checked this panel."))
+        .child(div().text_size(T::TEXT_13).font_weight(T::W_BOLD).text_color(T::text()).child("What Claude saw when it last checked this widget"))
         .when(state == "loading", |d| d.child(w::loading("Loading…")))
         .when(state == "list", |d| d.child(row))
-        .when(state == "none", |d| d.child(div().text_size(T::TEXT_13).text_color(T::text_muted()).child("No check has been run yet. Claude renders a panel with widget_render before calling it done.")))
+        .when(state == "none", |d| d.child(div().text_size(T::TEXT_13).text_color(T::text_muted()).child("No check has been run yet. Claude renders a widget with widget_render before calling it done.")))
 }
 
 pub(crate) fn img_el(im: Arc<Image>) -> Img { img(im).size_full().object_fit(ObjectFit::Contain) }
@@ -326,12 +326,12 @@ pub(crate) fn history(id: &str, cx: &App) -> impl IntoElement {
 pub(crate) fn picker(key: &str, cx: &App) -> AnyElement {
     let (p, mut list) = rd(cx, |st| (st.project.clone(), st.widgets.clone()));
     if list.is_empty() {
-        return msg("No panels in this project yet", true, "Ask Claude for one in a chat: \"make a panel showing…\", or \"show me a live panel of this task\".").into_any_element();
+        return msg("No widgets in this project yet", true, "Ask Claude for one in a chat: \u{201c}make a widget showing…\u{201d}, or \u{201c}show me a live widget of this task\u{201d}.").into_any_element();
     }
     list.sort_by(|a, b| n(b, "updatedAt").total_cmp(&n(a, "updatedAt")));
     let live = live_chats(&p, cx);
     let mut col = div().id("wg-picker").flex().flex_col().gap(T::SP_4).p(T::SP_10).size_full().overflow_y_scroll()
-        .child(div().pb(T::SP_4).text_size(T::TEXT_11).font_weight(T::W_BOLD).text_color(T::text_secondary()).child("CHOOSE A PANEL TO OPEN HERE"));
+        .child(div().pb(T::SP_4).text_size(T::TEXT_11).font_weight(T::W_BOLD).text_color(T::text_secondary()).child("Choose a widget to open here"));
     for (i, wv) in list.iter().enumerate() {
         let place = place_of(wv, &live);
         let here = place == "cell";
