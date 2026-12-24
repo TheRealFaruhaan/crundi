@@ -801,7 +801,13 @@
       catch (e) { toast('The desktop app did not answer', 'error'); }
       delete S.pend.pc; draw();
     }
-    function pcMe() { var p = S.pc || {}; return p.node && nodeOf(p.node.id); }
+    // This PC's node on the server: by its id once it has connected, before that by the device it was made for.
+    function pcMe() {
+      var p = S.pc || {};
+      if (p.node) return nodeOf(p.node.id);
+      if (!p.configured || !p.deviceId || (p.server && String(p.server).replace(/\/+$/, '') !== location.origin)) return null;
+      return (D().nodes || []).find(function (n) { return n.deviceId === p.deviceId; }) || null;
+    }
     function pcMenu(trigger, x, y) {
       var me = pcMe();
       menu(trigger, x, y, [

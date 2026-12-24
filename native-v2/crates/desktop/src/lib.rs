@@ -141,6 +141,7 @@ pub fn init(cx: &mut App) {
     hosts::init(cx);
     drawer::init();
     homepool::init();
+    crundi_operations::homepool::set_node_host(cx, std::rc::Rc::new(homepool::Host));
     wake::init();
     // Settings › Voice assistant › On this device: "Hey Cru" on this PC (F129).
     crundi_operations::register_settings_part(cx, "voice-device", wake::settings_part);
