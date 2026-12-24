@@ -11,7 +11,7 @@ use crate::inputs::Field;
 use crate::look;
 use crate::model::{Env, Model, Piece};
 use crate::runtime::Native;
-use crate::table;
+use crate::{svg, table};
 use crundi_core::driver::rendered;
 use crundi_core::nw_bind::Tone;
 use crundi_core::nw_view::{Kind, NodeId};
@@ -37,24 +37,34 @@ pub struct Press { pub node: NodeId, pub row: Option<Row>, pub key: SharedString
 /// `base`: the width of the layout it stands in, which its options go by
 /// (the web's container), not its own.
 #[derive(Clone)]
-pub struct Hand { pub native: WeakEntity<Native>, pub acts: Shared, pub subs: Subs, pub node: NodeId, pub key: SharedString, pub owner: SharedString, pub row: Option<Row>, pub place: Place, pub base: f32 }
+pub struct Hand { pub native: WeakEntity<Native>, pub acts: Shared, pub subs: Subs, pub node: NodeId, pub key: SharedString, pub owner: SharedString, pub row: RowNow, pub place: Place, pub base: f32 }
+/// The row a part stands for. A press reads it then: a part whose row
+/// changed and looks the same is not drawn again.
+pub type RowNow = Rc<RefCell<Option<Row>>>;
 
 /// The key of a row's press.
 fn row_key(key: &str, row: &Row) -> SharedString { format!("{key}/{}", row.key).into() }
 
 impl Hand {
     fn what(&self, row: Option<Row>) -> Press {
-        match row { Some(r) => Press { node: self.node, key: row_key(&self.key, &r), row: Some(r), owner: self.owner.clone() }, None => Press { node: self.node, key: self.key.clone(), row: self.row.clone(), owner: self.owner.clone() } }
+        match row { Some(r) => Press { node: self.node, key: row_key(&self.key, &r), row: Some(r), owner: self.owner.clone() }, None => Press { node: self.node, key: self.key.clone(), row: self.row.borrow().clone(), owner: self.owner.clone() } }
     }
     /// A press of the component, or of one of its rows. The actions start
     /// once the click is over, so nothing is updated twice at once.
     pub fn press(&self, row: Option<Row>) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
-        let (native, what) = (self.native.clone(), self.what(row));
+        let me = self.clone();
         move |_, _, cx| {
             cx.stop_propagation();
-            let (native, what) = (native.clone(), what.clone());
+            let (native, what) = (me.native.clone(), me.what(row.clone()));
             cx.defer(move |cx| { native.update(cx, |n, cx| n.pressed(what, cx)).ok(); });
         }
+    }
+    /// The whole of a card or of a row as one press: not for a press that
+    /// began on a control inside it.
+    pub fn press_whole(&self, d: Stateful<Div>, row: Option<Row>) -> Stateful<Div> {
+        let me = look::Owner::of(&self.native, &self.what(row.clone()).key);
+        let go = self.press(row);
+        look::press_of(d, me).on_click(move |e, window, cx| if me.began(e) { go(e, window, cx) })
     }
     pub fn busy(&self, row: Option<&Row>) -> bool {
         let a = self.acts.borrow();
@@ -70,7 +80,7 @@ impl Hand {
     /// A cell's component, in `room`.
     pub fn piece(&self, p: &Piece, row: &Row, room: f32) -> AnyElement {
         if !p.show { return div().into_any_element(); }
-        let hand = Hand { node: p.node, key: p.key.clone(), row: Some(row.clone()), ..self.clone() };
+        let hand = Hand { node: p.node, key: p.key.clone(), row: Rc::new(RefCell::new(Some(row.clone()))), ..self.clone() };
         match &p.model {
             Model::Pile { across, gap } => {
                 let d = div().flex().gap(px(*gap as f32)).min_w_0();
@@ -128,11 +138,15 @@ pub struct Leaf {
     pub field: Option<Box<Field>>,
     /// Where it stands in the window, as last drawn.
     pub at: Rc<Cell<Bounds<Pixels>>>,
+    /// It is to be brought into view once it stands where it will.
+    pub bring: bool,
     open: bool,
     shift: i32,
     heat: Rc<Cell<Option<(usize, usize)>>>,
     /// A chart as drawn at a width, where the pointer is over it, and where it stands.
     plot: Option<Rc<Plot>>,
+    /// An svg as drawn at a width: read once while nothing changes.
+    svg: Option<(f32, Option<svg::Drawn>)>,
     over: Option<(f32, f32)>,
     plot_at: Rc<Cell<Bounds<Pixels>>>,
     tick: Option<(i64, Task<()>)>,
@@ -151,12 +165,12 @@ fn counted(k: Kind) -> &'static str {
 impl Leaf {
     pub fn new(host: Rc<dyn Host>, kind: Kind, model: Model, env: Env, hand: Hand, seen: bool, cx: &mut Context<Self>) -> Leaf {
         let field = match &model { Model::Field(m) => Some(Box::new(Field::new(m, cx))), _ => None };
-        Leaf { field, at: Rc::default(), native: hand.native.clone(), host, kind, model, env, hand, room: 0., memo: vec![], table: Default::default(), open: false, shift: 0, heat: Rc::default(), plot: None, over: None, plot_at: Rc::default(), tick: None, saved: None, seen }
+        Leaf { field, at: Rc::default(), bring: false, native: hand.native.clone(), host, kind, model, env, hand, room: 0., memo: vec![], table: Default::default(), open: false, shift: 0, heat: Rc::default(), plot: None, svg: None, over: None, plot_at: Rc::default(), tick: None, saved: None, seen }
     }
 
     /// What it shows now; the same again draws nothing.
     pub fn set(&mut self, model: Model, env: Env, row: Option<Row>, cx: &mut Context<Self>) {
-        self.hand.row = row;
+        *self.hand.row.borrow_mut() = row;
         if self.model == model && self.env == env { return; }
         // Another month named by the data opens that month.
         if let (Model::Calendar(a), Model::Calendar(b)) = (&self.model, &model) && a != b { self.shift = 0; }
@@ -168,7 +182,7 @@ impl Leaf {
         self.changed(cx);
     }
     /// Its size may be another now.
-    pub fn changed(&mut self, cx: &mut Context<Self>) { self.memo.clear(); self.plot = None; cx.notify(); }
+    pub fn changed(&mut self, cx: &mut Context<Self>) { self.memo.clear(); self.plot = None; self.svg = None; cx.notify(); }
 
     /// Its size in a place, and the width it is drawn for from then on.
     pub fn size_for(&mut self, fit: Fit, base: f32, window: &mut Window, cx: &mut Context<Self>) -> Size<Pixels> {
@@ -239,7 +253,10 @@ impl Leaf {
                 let failed = hand.failed_row().map(|(_, w)| look::alert(Tone::Bad, w, None).mt(T::S_2));
                 g.draw(&hand, window).children(failed).into_any_element()
             }
-            Model::Svg(v) => v.draw(room),
+            Model::Svg(v) => {
+                if self.svg.as_ref().is_none_or(|s| s.0 != room) { self.svg = Some((room, v.work_out(room))); }
+                svg::Svg::draw(&self.svg.as_ref().expect("just worked out").1)
+            }
             Model::Download(d) => { let size = d.file.as_ref().and_then(|f| self.host.file(f).size); d.draw(&hand, size, self.saved.is_some()).into_any_element() }
             Model::Heatmap(h) => h.draw(room, compact, &self.heat).into_any_element(),
             m => {
@@ -295,6 +312,13 @@ impl Leaf {
         self.changed(cx);
     }
 
+    /// It stands at `b` now: the host brings that into view.
+    fn brought(&mut self, at: Bounds<Pixels>, cx: &mut Context<Self>) {
+        self.bring = false;
+        let host = self.host.clone();
+        cx.defer(move |cx| host.act(crate::host::Action { what: crate::host::Do::Focus { at }, press: true, done: Box::new(|_, _| {}) }, cx));
+    }
+
     pub fn set_seen(&mut self, on: bool, cx: &mut Context<Self>) {
         if self.seen == on { return; }
         self.seen = on;
@@ -337,6 +361,7 @@ impl Element for Seat {
     }
     fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, b: Bounds<Pixels>, e: &mut AnyElement, window: &mut Window, cx: &mut App) {
         self.leaf.read(cx).at.set(b);
+        if self.leaf.read(cx).bring { self.leaf.update(cx, |l, cx| l.brought(b, cx)); }
         e.prepaint(window, cx);
     }
     fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, _: Bounds<Pixels>, e: &mut AnyElement, _: &mut (), window: &mut Window, cx: &mut App) { e.paint(window, cx); }

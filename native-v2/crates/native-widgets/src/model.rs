@@ -127,14 +127,18 @@ pub fn read(view: &View, id: NodeId, ev: &Eval, env: Env, path: &str) -> Model {
 }
 
 /// A cell's component, with what is inside it. One that keeps a state of its
-/// own (a choice, a list…) becomes a view: `subs` names it.
-pub fn piece(view: &View, id: NodeId, row: &Row, ev: &Eval, env: Env, path: &str, subs: &mut Vec<(NodeId, Row)>) -> Piece {
+/// own (a choice, a list…) becomes a view: `subs` names it. `on`: what it is
+/// in shows.
+#[allow(clippy::too_many_arguments)]
+pub fn piece(view: &View, id: NodeId, row: &Row, ev: &Eval, env: Env, path: &str, on: bool, subs: &mut Vec<(NodeId, Row, bool)>) -> Piece {
     let node = &view.nodes[id];
+    let show = shown(view, id, ev);
+    let on = on && show;
     let mut kids = vec![];
     let model = match node.kind {
         Kind::Stack | Kind::Row => {
             let across = node.kind == Kind::Row;
-            for k in node.slots.iter().flat_map(|s| s.kids.iter()) { kids.push(piece(view, *k, row, ev, env, path, subs)); }
+            for k in node.slots.iter().flat_map(|s| s.kids.iter()) { kids.push(piece(view, *k, row, ev, env, path, on, subs)); }
             let d = if across { 8 } else { 12 };
             Model::Pile { across, gap: crundi_core::nw_layout::gap(node.props.get("gap"), crundi_core::nw_layout::WidthClass::Narrow, d) }
         }
@@ -142,10 +146,10 @@ pub fn piece(view: &View, id: NodeId, row: &Row, ev: &Eval, env: Env, path: &str
         Kind::Chart if node.props.get("kind").is_some_and(|k| k == "spark") => read(view, id, ev, env, path),
         // A layout in a cell is its parts one under the other.
         k if is_box(k) => {
-            for k in node.slots.iter().flat_map(|s| s.kids.iter()) { kids.push(piece(view, *k, row, ev, env, path, subs)); }
+            for k in node.slots.iter().flat_map(|s| s.kids.iter()) { kids.push(piece(view, *k, row, ev, env, path, on, subs)); }
             Model::Pile { across: false, gap: 8 }
         }
-        _ => { subs.push((id, row.clone())); Model::Sub }
+        _ => { subs.push((id, row.clone(), on)); Model::Sub }
     };
-    Piece { node: id, key: key_of(id, path), show: shown(view, id, ev), model, kids }
+    Piece { node: id, key: key_of(id, path), show, model, kids }
 }

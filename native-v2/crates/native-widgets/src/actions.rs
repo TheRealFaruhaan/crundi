@@ -131,8 +131,8 @@ impl Native {
                 let url = ev.text(a.get("url")).trim().to_string();
                 if safe_link(&url) { ask(Do::Open { url }, done, cx) } else { done(Err("only http and https addresses open".into()), cx) }
             }
-            "set" => { let v = a.get("value").map_or(Value::Null, |v| nw_bind::eval_literal(v, &ev.ctx())); self.set_key(&word("key"), v, done, cx) }
-            "toggle" => { let on = nw_bind::truthy(ev.path(&word("key")).as_ref()); self.set_key(&word("key"), Value::Bool(!on), done, cx) }
+            "set" => { let v = a.get("value").map_or(Value::Null, |v| nw_bind::eval_literal(v, &ev.ctx())); self.set_key(&word("key"), v, done, cx); self.overrule(&word("key"), cx) }
+            "toggle" => { let on = nw_bind::truthy(ev.path(&word("key")).as_ref()); self.set_key(&word("key"), Value::Bool(!on), done, cx); self.overrule(&word("key"), cx) }
             "save" => self.save(a, form, done, cx),
             "copy" => {
                 cx.write_to_clipboard(ClipboardItem::new_string(ev.text(a.get("text")).to_string()));

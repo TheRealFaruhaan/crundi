@@ -29,8 +29,8 @@ struct TRow { row: Row, cells: Vec<Cell>, on: bool }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Table {
     cols: Vec<Col>, rows: Vec<TRow>, sortable: bool, by: Option<String>, desc: bool, filter: String, limit: usize, act: bool, list: bool, empty: SharedString,
-    /// The cells that are views of their own.
-    pub subs: Vec<(NodeId, Row)>,
+    /// The cells that are views of their own, and whether each shows.
+    pub subs: Vec<(NodeId, Row, bool)>,
 }
 
 /// What the person did to it: the column it is sorted by, a filter an action
@@ -55,7 +55,7 @@ impl Table {
             let at = if path.is_empty() { row.key.to_string() } else { format!("{path}/{}", row.key) };
             let cells = cols.iter().zip(&own).map(|(c, own)| {
                 let v = row.v.get(&c.key);
-                Cell { text: on.fmt(v, &c.format), mono: v.is_some_and(Value::is_number), piece: own.map(|k| piece(view, k, &row, &on, env, &at, &mut subs)) }
+                Cell { text: on.fmt(v, &c.format), mono: v.is_some_and(Value::is_number), piece: own.map(|k| piece(view, k, &row, &on, env, &at, true, &mut subs)) }
             }).collect();
             TRow { cells, on: p.get("selected").is_some_and(|c| on.cond(c)), row: row.clone() }
         }).collect();
@@ -135,7 +135,7 @@ impl Table {
         let (cols, list) = self.shape(hand.base);
         let grid = if list { self.as_list(order.clone(), cols, wide, compact, hand) } else { self.as_grid(ui, order.clone(), cols, wide, hand, sort, window, cx) };
         col.child(grid).children(failed.map(|f| look::alert(Tone::Bad, f, None).mt(T::S_1)))
-            .when(total > order.len(), |d| d.child(div().flex().child(w::small_button("all", format!("Show all {total}"), None, w::Kind::Ghost).on_click(all))))
+            .when(total > order.len(), |d| d.child(div().flex().child(look::own(w::small_button("all", format!("Show all {total}"), None, w::Kind::Ghost)).on_click(all))))
     }
 
     /// Two lines a row: the first column, the ones between under it, the last at the end.
@@ -153,10 +153,9 @@ impl Table {
             for (k, c) in cols[1..cols.len() - 1].iter().enumerate() {
                 sub = sub.when(k > 0, |d| d.child(div().flex_none().font_family(T::MONO_DS).text_color(T::t3()).child("\u{a0}·\u{a0}"))).child(cell(*c, div().min_w_0().truncate()));
             }
-            li(("row", i), ROW_2, i == 0, r.on, me.act)
+            li(("row", i), ROW_2, i == 0, r.on, me.act.then(|| (&hand, Some(r.row.clone()))))
                 .child(div().flex_1().min_w_0().flex().flex_col().child(cell(first, look::face(T::TX, T::t1()).truncate())).child(sub))
                 .child(cell(last, look::face(T::TX_META, T::t3()).flex_none().whitespace_nowrap()))
-                .when(me.act, |d| d.on_click(hand.press(Some(r.row.clone()))))
                 .into_any_element()
         }).into_any_element()
     }
@@ -185,7 +184,7 @@ impl Table {
         let rows = cull(order.len(), px(row_h), move |i| {
             let r = &me.rows[order[i]];
             div().id(("row", i)).size_full().flex().when(i < last, |d| d.border_b_1().border_color(T::line())).when(r.on, |d| d.bg(T::bg3()))
-                .when(me.act, |d| look::press(d).hover(|s| s.bg(T::bg3())).on_click(hand.press(Some(r.row.clone()))))
+                .when(me.act, |d| hand.press_whole(d, Some(r.row.clone())).hover(|s| s.bg(T::bg3())))
                 .children(cols.iter().zip(&widths).enumerate().map(|(k, (c, wd))| {
                     let x = &r.cells[*c];
                     let at = put(div().flex_none().w(px(*wd)).h_full().px(T::S_2).flex().items_center(), me.cols[*c].align);

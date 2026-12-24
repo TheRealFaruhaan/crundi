@@ -19,7 +19,11 @@ pub struct Doc {
     /// The linted view (a component) and the chip's face (an array).
     pub view: Value,
     pub chip_view: Value,
-    /// The names of its sources.
+    /// What it does by itself when its data turns so: `[{ if, do }]`, for the
+    /// host (nothing here runs them).
+    pub when: Value,
+    /// The names of its sources, where they are declared: what a view reads
+    /// besides is found in it.
     pub sources: Vec<String>,
     /// The starting values of the copy's own keys, and the store's defaults.
     pub state: Value,
@@ -45,11 +49,38 @@ impl Doc {
             icon: m.get("icon").and_then(Value::as_str).map(str::to_string),
             view: m.get("view").cloned().unwrap_or(Value::Null),
             chip_view: m.get("chip").and_then(|c| c.get("view")).cloned().unwrap_or(Value::Null),
+            when: m.get("when").cloned().unwrap_or(Value::Null),
             sources: m.get("sources").and_then(Value::as_object).map(|o| o.keys().cloned().collect()).unwrap_or_default(),
             state: map("state"),
             store_defaults: map("store"),
             meta: m.get("meta").cloned().unwrap_or(Value::Null),
             compact: text("density") == "compact",
+            now: None,
+            utc: false,
+        }
+    }
+
+    /// The document `/api/widgets/doc` answers with (src/widget-api.js). It
+    /// names no sources, and gives the parts under names of its own. A
+    /// widget that could not be drawn has a null view and says why in
+    /// `error`, which is the caller's to show.
+    pub fn of_answer(widget: impl Into<String>, a: &Value) -> Doc {
+        let w = a.get("widget").unwrap_or(&Value::Null);
+        let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+        let part = |k: &str| a.get(k).cloned().unwrap_or(Value::Null);
+        let map = |k: &str| a.get(k).filter(|v| v.is_object()).cloned().unwrap_or_else(|| Value::Object(Default::default()));
+        Doc {
+            widget: widget.into(),
+            title: text(w, "title"),
+            icon: Some(text(w, "icon")).filter(|i| !i.is_empty()),
+            view: part("view"),
+            chip_view: part("chipView"),
+            when: part("when"),
+            sources: vec![],
+            state: map("state"),
+            store_defaults: map("storeDefaults"),
+            meta: w.clone(),
+            compact: text(a, "density") == "compact",
             now: None,
             utc: false,
         }

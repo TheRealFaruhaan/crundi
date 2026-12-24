@@ -70,7 +70,7 @@ impl Calendar {
         let m = if shift < 0 { self.month.checked_sub_months(Months::new(shift.unsigned_abs())) } else { self.month.checked_add_months(Months::new(shift as u32)) }.unwrap_or(self.month);
         let start = m - Days::new(m.weekday().num_days_from_monday() as u64);
         let (turn, pick) = (Rc::new(turn), Rc::new(pick));
-        let arrow = |id: &'static str, i: IconName, tip: &'static str, by: i32| { let turn = turn.clone(); w::icon_button(id, i, tip).on_click(move |_, window, cx| turn(by, window, cx)) };
+        let arrow = |id: &'static str, i: IconName, tip: &'static str, by: i32| { let turn = turn.clone(); look::own(w::icon_button(id, i, tip)).on_click(move |_, window, cx| turn(by, window, cx)) };
         let head = div().w_full().h(ROW_28).pl(T::S_1).flex().items_center().gap(T::S_05)
             .child(look::body(format!("{} {}", MONTHS[m.month0() as usize], m.year()), T::t1()).font_weight(T::W_500).flex_1())
             .child(arrow("prev", IconName::ChevronLeft, "Previous month", -1)).child(arrow("next", IconName::ChevronRight, "Next month", 1));

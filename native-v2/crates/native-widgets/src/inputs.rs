@@ -7,6 +7,7 @@
 
 use crate::calendar::day_in;
 use crate::eval::{n, s, yes, Eval};
+use crate::host::Done;
 use crate::leaf::Leaf;
 use crate::look::{self, body, icon, mono, small};
 use crate::model::Env;
@@ -20,7 +21,7 @@ use crundi_widgets::{self as w, InputEvent, InputState, MenuOpts, MenuRow, Place
 use gpui::{prelude::FluentBuilder as _, *};
 use gpui_component::{input::{Input, Textarea}, Icon, Sizable as _, Size};
 use serde_json::Value;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -123,6 +124,8 @@ impl FieldM {
         let on = (x / step).round() * step;
         (on * 1e6).round() / 1e6
     }
+    /// What a stepper makes of the words in it.
+    fn stepped(&self, t: &str) -> Value { to_number(&Value::from(t.to_string())).map_or(Value::Null, |x| figure(self.bound(x))) }
     fn empty(&self) -> Value { match self.what { What::Choice if self.many() => Value::Array(vec![]), What::Switch => Value::Bool(false), _ => Value::Null } }
 }
 
@@ -189,6 +192,8 @@ pub struct Field {
     pub status: &'static str,
     seq: u64,
     later: Option<Task<()>>,
+    /// Who waits for the save under way.
+    going: Option<Waiting>,
     clock: Option<Task<()>>,
     text: Option<TextBox>,
     /// The words the box was given last, so its own change is told from ours.
@@ -206,13 +211,16 @@ pub struct Field {
 impl Field {
     pub fn new(m: &FieldM, cx: &mut App) -> Field {
         Field {
-            value: m.value.clone(), sent: Some(m.value.clone()), dirty: false, editing: false, error: None, retry: false, status: "", seq: 0, later: None, clock: None, text: None, given: String::new(), push: true, hex: None,
+            value: m.value.clone(), sent: Some(m.value.clone()), dirty: false, editing: false, error: None, retry: false, status: "", seq: 0, later: None, going: None, clock: None, text: None, given: String::new(), push: true, hex: None,
             subs: vec![], focus: cx.focus_handle().tab_stop(true), want: false, drag: Rc::default(), anchor: Rc::default(),
         }
     }
     /// A value from the store or from us, not from the person's keys.
     fn put(&mut self, v: Value) { self.sent = Some(v.clone()); self.value = v; self.push = true; }
 }
+
+/// Those told how a save ended.
+type Waiting = Rc<RefCell<Vec<Done>>>;
 
 /// When a change is saved.
 #[derive(Clone, Copy, PartialEq)]
@@ -252,29 +260,71 @@ impl Leaf {
         self.changed(cx);
     }
 
-    /// Save what is not saved yet.
-    pub(crate) fn save_now(&mut self, done: Option<crate::host::Done>, cx: &mut Context<Self>) {
-        let due = self.env.form.is_none() && self.field.as_ref().is_some_and(|f| f.dirty);
-        if due { self.save_field(done, cx) } else if let Some(d) = done { d(Ok(Value::Null), cx) }
+    /// What is typed and not a value yet: a stepper's figure and a colour's
+    /// own box say so on blur, which a press on a button does not bring.
+    pub(crate) fn take_typed(&mut self, cx: &mut Context<Self>) {
+        let (Some(m), Some(f)) = (self.meta(), self.field.as_mut()) else { return };
+        let v = if m.what == What::Stepper {
+            let Some(TextBox::One(st)) = &f.text else { return };
+            let t = st.read(cx).value().to_string();
+            if t == m.words(&f.value) { return; }
+            f.push = true;
+            m.stepped(&t)
+        } else {
+            let Some(t) = f.hex.as_ref().map(|st| st.read(cx).value().trim().to_lowercase()).filter(|t| hex_of(t).is_some()) else { return };
+            Value::from(t)
+        };
+        // Not sent here: who asks for it knows where to.
+        if self.field.as_ref().is_some_and(|f| f.value != v) { self.changes(v, How::Later, cx); }
     }
-    fn save_field(&mut self, done: Option<crate::host::Done>, cx: &mut Context<Self>) {
-        let ok = |done: Option<crate::host::Done>, cx: &mut Context<Self>| if let Some(d) = done { d(Ok(Value::Null), cx) };
-        let (Some(m), Some(f)) = (self.meta(), self.field.as_mut()) else { return ok(done, cx) };
+    /// What its key does not have yet: where it goes and what it is. A
+    /// form's field waits for its form.
+    pub(crate) fn due(&self) -> Option<(String, Value)> {
+        let (m, f) = (self.meta()?, self.field.as_ref()?);
+        if self.env.form.is_some() || m.local() || !f.dirty || f.sent.as_ref() == Some(&f.value) { return None; }
+        Some((m.path.clone()?, f.value.clone()))
+    }
+    /// An action set its key: that is what it shows, whatever was typed.
+    pub(crate) fn overrule(&mut self, cx: &mut Context<Self>) {
+        let (Some(m), Some(f)) = (self.meta(), self.field.as_mut()) else { return };
+        (f.dirty, f.later, f.clock, f.going, f.status, f.error, f.retry) = (false, None, None, None, "", None, false);
+        // A save still under way has nothing more to say here.
+        f.seq += 1;
+        f.put(m.value.clone());
+        self.changed(cx);
+    }
+
+    /// Save what is not saved yet.
+    pub(crate) fn save_now(&mut self, done: Option<Done>, cx: &mut Context<Self>) {
+        let due = self.env.form.is_none() && self.field.as_ref().is_some_and(|f| f.dirty);
+        if due { self.save_field(done, cx) } else { self.wait_for(done, cx) }
+    }
+    /// Told when the save under way ends, or now when there is none.
+    fn wait_for(&mut self, done: Option<Done>, cx: &mut Context<Self>) {
+        let Some(d) = done else { return };
+        match self.field.as_ref().and_then(|f| f.going.as_ref()) { Some(g) => g.borrow_mut().push(d), None => d(Ok(Value::Null), cx) }
+    }
+    fn save_field(&mut self, done: Option<Done>, cx: &mut Context<Self>) {
+        let (Some(m), Some(f)) = (self.meta(), self.field.as_mut()) else { return self.wait_for(done, cx) };
         f.later = None;
-        let Some(path) = m.path.clone().filter(|_| !m.local()) else { return ok(done, cx) };
+        let Some(path) = m.path.clone().filter(|_| !m.local()) else { return self.wait_for(done, cx) };
         // A blur and a change ask for the same save: it goes once.
-        if f.sent.as_ref() == Some(&f.value) { f.dirty = false; return ok(done, cx); }
+        if f.sent.as_ref() == Some(&f.value) { f.dirty = f.going.is_some(); return self.wait_for(done, cx); }
         f.sent = Some(f.value.clone());
         f.seq += 1;
+        let going: Waiting = Rc::new(RefCell::new(done.into_iter().collect()));
+        f.going = Some(going.clone());
         let (mine, at, v) = (f.seq, Instant::now(), f.value.clone());
         f.clock = Some(cx.spawn(async move |me, cx| {
             cx.background_executor().timer(SLOW).await;
             me.update(cx, |me, cx| { if let Some(f) = me.field.as_mut().filter(|f| f.seq == mine) { f.status = "Saving…"; me.changed(cx); } }).ok();
         }));
         let (me, native) = (cx.weak_entity(), self.hand.native.clone());
-        let told: crate::host::Done = Box::new(move |out, cx| cx.defer(move |cx| {
-            me.update(cx, |me, cx| me.saved(mine, at, &out, cx)).ok();
-            if let Some(d) = done { d(out, cx) }
+        let key = path.clone();
+        let told: Done = Box::new(move |out, cx| cx.defer(move |cx| {
+            // Its field may be gone: the failure is at least in the log.
+            if me.update(cx, |me, cx| me.saved(mine, at, &out, cx)).is_err() && let Err(e) = &out { log::warn!("{key} not saved: {e}"); }
+            for d in going.take() { d(out.clone(), cx); }
         }));
         cx.defer(move |cx| { native.update(cx, |n, cx| n.set_key(&path, v, told, cx)).ok(); });
     }
@@ -282,7 +332,7 @@ impl Leaf {
         let Some(f) = self.field.as_mut().filter(|f| f.seq == mine) else { return };
         let had = (f.error.clone(), f.status);
         let slow = f.status == "Saving…" || at.elapsed() > SLOW;
-        (f.clock, f.status) = (None, "");
+        (f.clock, f.status, f.going) = (None, "", None);
         match out {
             Err(e) => { f.sent = None; f.error = Some(format!("Not saved: {e}").into()); f.retry = true; }
             Ok(_) => {
@@ -311,8 +361,16 @@ impl Leaf {
         f.put(m.empty());
         self.changed(cx);
     }
+    /// Type this into it, without the keys.
+    #[cfg(test)]
+    pub(crate) fn type_in(&mut self, t: &str, cx: &mut Context<Self>) { self.heard(t.into(), &InputEvent::Change, cx) }
+    /// What its box shows.
+    #[cfg(test)]
+    pub(crate) fn shown_words(&self, cx: &App) -> String { match self.field.as_ref().and_then(|f| f.text.as_ref()) { Some(TextBox::One(st)) => st.read(cx).value().to_string(), Some(TextBox::Many(st)) => st.read(cx).value().to_string(), None => String::new() } }
     #[cfg(test)]
     pub(crate) fn put_in(&mut self, v: Value, cx: &mut Context<Self>) { if let Some(f) = self.field.as_mut() { f.push = true; } self.changes(v, How::Now, cx) }
+    /// Take the keys in the next frame, and be brought into view.
+    pub(crate) fn go_to(&mut self, cx: &mut Context<Self>) { self.bring = true; self.take_focus(cx); }
     /// Take the keys in the next frame.
     pub(crate) fn take_focus(&mut self, cx: &mut Context<Self>) { if let Some(f) = self.field.as_mut() { f.want = true; } cx.notify(); }
 
@@ -377,7 +435,7 @@ impl Leaf {
                 let blur = matches!(e, InputEvent::Blur);
                 if blur { f.editing = false; }
                 if step {
-                    let v = to_number(&Value::from(t)).map_or(Value::Null, |x| figure(m.bound(x)));
+                    let v = m.stepped(&t);
                     f.push = true;
                     if v != f.value { self.changes(v, How::Now, cx) } else { cx.notify() }
                 } else if form.is_none() && (blur || m.what != What::Lines) { self.save_now(None, cx) }
@@ -422,7 +480,7 @@ impl Leaf {
             // The web keeps the error's gap under the control, error or not.
             div().w_full().flex().items_start().gap(T::S_3).when(bad.is_none(), |d| d.pb(T::S_1)).children(head.map(|h| h.w(LABEL_MAX).flex_none().min_h(T::H_CTL))).child(div().flex_1().min_w_0().flex().flex_col().gap(T::S_1).child(control).children(bad))
         } else { div().w_full().flex().flex_col().gap(T::S_1).children(head).child(control).children(bad) };
-        d.when(m.off, |d| d.opacity(T::O_OFF)).into_any_element()
+        look::own(d.when(m.off, |d| d.opacity(T::O_OFF))).into_any_element()
     }
 
     /// A slider's figure: the drag's own while it lasts.
@@ -640,7 +698,7 @@ pub fn segments(id: &'static str, items: Vec<(Option<Ico>, SharedString, SharedS
     div().flex().flex_none().items_center().p(T::S_05).gap(T::S_05).rounded(T::R_CTL).bg(T::bg0()).border_1().border_color(if bad { T::bad() } else { T::line() })
         .children(items.into_iter().enumerate().map(|(i, (ic, label, count))| {
             let (sel, p, k) = (on == Some(i), pick.clone(), pick.clone());
-            let d = div().id((id, i));
+            let d = look::own(div().id((id, i)));
             // One stop for Tab, as a set of radios has: the one on.
             let d = match focus { Some(f) if i == on.unwrap_or(0) => d.track_focus(f), _ => d };
             d.focusable().tab_stop(i == on.unwrap_or(0)).focus_visible(|s| s.shadow(look::inner_ring())).flex().flex_none().items_center().gap(GAP_6).h(T::H_PILL).px(T::SP_10).rounded(T::R_ITEM)

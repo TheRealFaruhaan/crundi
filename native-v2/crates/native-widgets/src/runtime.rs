@@ -12,7 +12,7 @@ use crate::model::{self, is_box, key_of, Env, Model};
 use crundi_core::driver::rendered;
 use crundi_core::nw_bind;
 use crundi_core::nw_format::{to_number, to_text};
-use crundi_core::nw_view::{Dep, Kind, Node, NodeId, Tracker, View};
+use crundi_core::nw_view::{self, Dep, Kind, Node, NodeId, Tracker, View};
 use gpui::*;
 use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
@@ -51,12 +51,19 @@ pub enum Face {
     Rows { rows: Vec<(Row, bool)>, more: usize, empty: SharedString },
 }
 
+/// How a part stands. One folded away (a shut section, another tab) or
+/// hidden by its `show` stays, with what the person did to it, until its row
+/// is gone; a form sends the first and leaves the second out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Stand { Drawn, Folded, Hidden }
+
 /// A part of the copy: its view, what it was worked out from, and when it
-/// changes by itself.
-struct Rec { leaf: Entity<Leaf>, node: NodeId, row: Option<Row>, env: Env, next: Option<i64>, stale: bool, visited: bool }
-/// What the person did to a layout with no key of its own.
+/// changes by itself. `order`: its place in the view, rows by their own.
+struct Rec { leaf: Entity<Leaf>, node: NodeId, row: Option<Row>, env: Env, next: Option<i64>, stale: bool, stand: Stand, order: usize, walked: bool }
+/// What the person did to a layout with no key of its own, and what of it
+/// shows now: whether it is shut, which tab is on.
 #[derive(Default)]
-struct BoxUi { shut: Option<bool>, tab: usize, open: Option<BTreeSet<usize>> }
+struct BoxUi { shut: Option<bool>, tab: usize, open: Option<BTreeSet<usize>>, folded: bool, on: usize, walked: bool }
 
 pub struct Native {
     pub(crate) host: Rc<dyn Host>,
@@ -71,8 +78,11 @@ pub struct Native {
     subs: Subs,
     pub(crate) acts: Shared,
     ids: HashMap<String, NodeId>,
-    /// The forms that are drawn, by their keys.
-    forms: HashSet<SharedString>,
+    /// The forms there are, by their keys, and the row each is in.
+    forms: HashMap<SharedString, Option<Row>>,
+    /// How what is being gone through stands, and how many parts came before.
+    stand: Stand,
+    count: usize,
     boxes: HashMap<SharedString, BoxUi>,
     pub(crate) plan: Vec<Item>,
     /// The next moment a layout's own words change.
@@ -90,9 +100,16 @@ pub struct Native {
 pub(crate) fn now_ms() -> i64 { chrono::Utc::now().timestamp_millis() }
 fn object(v: &Value) -> Value { if v.is_object() { v.clone() } else { json!({}) } }
 
-/// What its paths are read from, as the host has it now.
+/// What its paths are read from, as the host has it now: the sources it
+/// declares, and those its view, its chip and its conditions name that have
+/// something already.
 pub(crate) fn world_of(host: &dyn Host, doc: &Doc) -> World {
-    let data = doc.sources.iter().map(|n| (n.clone(), source(host, n))).collect::<serde_json::Map<_, _>>();
+    let mut data = doc.sources.iter().map(|n| (n.clone(), source(host, n))).collect::<serde_json::Map<_, _>>();
+    for n in nw_view::sources_read([&doc.view, &doc.chip_view, &doc.when]) {
+        if data.contains_key(&n) { continue; }
+        let v = source(host, &n);
+        if v.as_object().is_some_and(|o| !o.is_empty()) { data.insert(n, v); }
+    }
     World {
         data: Value::Object(data), store: host.data("store").map_or_else(|| json!({}), |v| object(&v)), defaults: object(&doc.store_defaults), state: object(&doc.state),
         now: doc.now.unwrap_or_else(now_ms), fixed: doc.now.is_some(), zone: if doc.utc { Zone::utc() } else { Zone::Local },
@@ -116,10 +133,11 @@ impl Native {
         let world = world_of(&*host, &doc);
         cx.new(|cx| {
             let mut n = Native {
-                host, doc, place, view: Rc::new(view), tracker, owner, world: Rc::new(world), recs: HashMap::new(), subs: Rc::default(), acts: Rc::new(RefCell::new(Acts::default())), ids, forms: HashSet::new(),
+                host, doc, place, view: Rc::new(view), tracker, owner, world: Rc::new(world), recs: HashMap::new(), subs: Rc::default(), acts: Rc::new(RefCell::new(Acts::default())), ids, forms: HashMap::new(), stand: Stand::Drawn, count: 0,
                 boxes: HashMap::new(), plan: vec![], own_next: None, timer: None, seen: true, base: 0., wide: Rc::default(), high: Rc::default(),
             };
             n.replan(cx);
+            cx.on_release(|n: &mut Native, cx| n.gone(cx)).detach();
             n
         })
     }
@@ -199,21 +217,56 @@ impl Native {
     /// out, the layouts' own words are read, and only what came out
     /// different is drawn.
     pub(crate) fn replan(&mut self, cx: &mut Context<Self>) {
-        for r in self.recs.values_mut() { r.visited = false; }
+        for r in self.recs.values_mut() { r.walked = false; }
+        for b in self.boxes.values_mut() { b.walked = false; }
         self.own_next = None;
         self.forms.clear();
+        (self.stand, self.count) = (Stand::Drawn, 0);
         let (world, view) = (self.world.clone(), self.view.clone());
         let env = Env { compact: self.doc.compact, ..Env::default() };
         let plan: Vec<Item> = view.view.iter().filter_map(|id| self.item(*id, None, "", env, &world, cx)).collect();
-        // A row that is gone takes its parts with it; a part only hidden stays.
-        let subs = self.subs.clone();
-        self.recs.retain(|k, r| { let keep = r.visited || !k.contains('@'); if !keep { subs.borrow_mut().remove(k); } keep });
+        // All there is was gone through: what was not has lost its row, and
+        // goes with it. What was typed in it last is saved first.
+        self.boxes.retain(|_, b| b.walked);
+        let gone: Vec<SharedString> = self.recs.iter().filter(|(_, r)| !r.walked).map(|(k, _)| k.clone()).collect();
+        for k in gone {
+            let Some(r) = self.recs.remove(&k) else { continue };
+            self.subs.borrow_mut().remove(&k);
+            r.leaf.update(cx, |l, cx| { l.take_typed(cx); if l.due().is_some() { l.save_now(None, cx) } });
+        }
         if plan != self.plan { self.plan = plan; cx.notify(); }
         self.schedule(cx);
     }
 
+    /// The copy goes: what was typed last goes to the host itself, each key
+    /// once with all that was typed under it.
+    fn gone(&mut self, cx: &mut App) {
+        let mut keys: Vec<(String, Value)> = vec![];
+        for l in self.leaves() {
+            let Some((path, v)) = l.update(cx, |l, cx| { l.take_typed(cx); l.due() }) else { continue };
+            let parts = nw_bind::parse_path(&path).unwrap_or_default();
+            let (Some(nw_bind::Part::Key(root)), Some(nw_bind::Part::Key(top))) = (parts.first(), parts.get(1)) else { continue };
+            if root != "store" { continue; }
+            let i = keys.iter().position(|k| k.0 == *top).unwrap_or_else(|| {
+                keys.push((top.clone(), self.world.store.get(top).or(self.world.defaults.get(top)).cloned().unwrap_or(Value::Null)));
+                keys.len() - 1
+            });
+            keys[i].1 = set_in(Some(&keys[i].1), &parts[2..], v);
+        }
+        for (k, v) in keys {
+            let key = k.clone();
+            self.host.store_set(&k, v, Box::new(move |out, _| if let Err(e) = out { log::warn!("{key} not saved: {e}") }), cx);
+        }
+    }
+    /// Every part, in the view's order.
+    fn leaves(&self) -> Vec<Entity<Leaf>> {
+        let mut all: Vec<&Rec> = self.recs.values().collect();
+        all.sort_by_key(|r| r.order);
+        all.into_iter().map(|r| r.leaf.clone()).collect()
+    }
+
     fn schedule(&mut self, cx: &mut Context<Self>) {
-        let at = self.recs.values().filter(|r| r.visited).filter_map(|r| r.next).chain(self.own_next).min().filter(|_| self.seen && !self.world.fixed);
+        let at = self.recs.values().filter(|r| r.stand == Stand::Drawn).filter_map(|r| r.next).chain(self.own_next).min().filter(|_| self.seen && !self.world.fixed);
         let Some(at) = at else { self.timer = None; return };
         if self.timer.as_ref().is_some_and(|t| t.0 == at) { return; }
         let wait = std::time::Duration::from_millis((at - now_ms()).max(20) as u64);
@@ -223,20 +276,34 @@ impl Native {
         })));
     }
 
-    /// One component where it stands.
+    /// Go on with what stands no better than this.
+    fn standing<T>(&mut self, s: Stand, f: impl FnOnce(&mut Self) -> T) -> T {
+        let was = self.stand;
+        self.stand = was.max(s);
+        let out = f(self);
+        self.stand = was;
+        out
+    }
+
+    /// One component where it stands. None: it is not drawn; what there is
+    /// of it already is kept, and kept up.
     fn item(&mut self, id: NodeId, row: Option<&Row>, path: &str, env: Env, world: &World, cx: &mut Context<Self>) -> Option<Item> {
         let view = self.view.clone();
         let node = &view.nodes[id];
+        if !model::landed(node.kind) { return None; }
         let next = Cell::new(None);
         let ev = Eval::new(world, row, &next);
-        if !model::shown(&view, id, &ev) { return None; }
+        if self.stand != Stand::Hidden && !model::shown(&view, id, &ev) { self.standing(Stand::Hidden, |me| me.item(id, row, path, env, world, cx)); return None; }
         let key = key_of(id, path);
         if !is_box(node.kind) && !(node.kind == Kind::List && node.slots.iter().any(|s| s.name == "item")) {
             self.part(id, &key, row, path, env, &ev, cx);
             if let Some(r) = self.recs.get_mut(&key) && next.get().is_some() { r.next = next.get(); }
-            return Some(Item::Leaf { key, node: id });
+            return (self.stand == Stand::Drawn).then_some(Item::Leaf { key, node: id });
         }
+        if self.stand != Stand::Drawn && !self.boxes.contains_key(&key) { return None; }
+        self.boxes.entry(key.clone()).or_default().walked = true;
         let (face, slots) = self.face(node, &key, row, path, env, &ev, world, cx);
+        if self.stand != Stand::Drawn { return None; }
         self.own_next = [self.own_next, next.get()].into_iter().flatten().min();
         Some(Item::Box(Rc::new(BoxItem { node: id, key, row: row.cloned(), env, face, slots })))
     }
@@ -245,32 +312,44 @@ impl Native {
     #[allow(clippy::too_many_arguments)]
     fn part(&mut self, id: NodeId, key: &SharedString, row: Option<&Row>, path: &str, env: Env, ev: &Eval, cx: &mut Context<Self>) {
         let view = self.view.clone();
-        let same = self.recs.get(key).is_some_and(|r| !r.stale && r.env == env && r.row.as_ref() == row);
-        if same { self.recs.get_mut(key).expect("just found").visited = true; } else {
+        let stand = self.stand;
+        self.count += 1;
+        let order = self.count;
+        // One hidden is worked out again when it shows.
+        let same = match self.recs.get_mut(key) {
+            Some(r) => {
+                (r.stand, r.order, r.walked) = (stand, order, true);
+                if stand == Stand::Hidden { r.stale = true; }
+                stand == Stand::Hidden || (!r.stale && r.env == env && r.row.as_ref() == row)
+            }
+            None if stand != Stand::Drawn => return,
+            None => false,
+        };
+        if !same {
             let m = model::read(&view, id, ev, env, path);
             match self.recs.get_mut(key) {
                 Some(r) => {
-                    (r.row, r.env, r.stale, r.visited, r.next) = (row.cloned(), env, false, true, None);
+                    (r.row, r.env, r.stale, r.next) = (row.cloned(), env, false, None);
                     r.leaf.update(cx, |l, cx| l.set(m, env, row.cloned(), cx));
                 }
                 None => {
-                    let hand = Hand { native: cx.weak_entity(), acts: self.acts.clone(), subs: self.subs.clone(), node: id, key: key.clone(), owner: key.clone(), row: row.cloned(), place: self.place, base: 0. };
+                    let hand = Hand { native: cx.weak_entity(), acts: self.acts.clone(), subs: self.subs.clone(), node: id, key: key.clone(), owner: key.clone(), row: Rc::new(RefCell::new(row.cloned())), place: self.place, base: 0. };
                     let (host, kind, seen) = (self.host.clone(), view.nodes[id].kind, self.seen);
                     let leaf = cx.new(|cx| Leaf::new(host, kind, m, env, hand, seen, cx));
-                    self.recs.insert(key.clone(), Rec { leaf, node: id, row: row.cloned(), env, next: None, stale: false, visited: true });
+                    self.recs.insert(key.clone(), Rec { leaf, node: id, row: row.cloned(), env, next: None, stale: false, stand, order, walked: true });
                 }
             }
         }
         // A table's cells that keep a state are parts too.
         let subs = match &self.recs[key].leaf.read(cx).model { Model::Table(t) => t.clone().subs.clone(), _ => return };
-        for (sub, row) in subs {
+        for (sub, row, on) in subs {
             let at = if path.is_empty() { row.key.to_string() } else { format!("{path}/{}", row.key) };
             let k = key_of(sub, &at);
             let next = Cell::new(None);
             // The table was marked for them: its cells may read anything it does.
             if let Some(r) = self.recs.get_mut(&k) && !same { r.stale = true; }
             let ev = Eval::new(ev.world, Some(&row), &next);
-            self.part(sub, &k, Some(&row), &at, env, &ev, cx);
+            self.standing(if on { Stand::Drawn } else { Stand::Hidden }, |me| me.part(sub, &k, Some(&row), &at, env, &ev, cx));
             if let Some(r) = self.recs.get_mut(&k) {
                 if next.get().is_some() { r.next = next.get(); }
                 self.subs.borrow_mut().entry(k).or_insert_with(|| r.leaf.clone());
@@ -283,7 +362,10 @@ impl Native {
         let p = &node.props;
         let plain = Env { in_grid: false, ..env };
         let slot = |name: &str| node.slots.iter().find(|x| x.name == name).map(|x| x.kids.clone()).unwrap_or_default();
-        macro_rules! kids { ($name:expr, $env:expr) => { slot($name).into_iter().filter_map(|k| self.item(k, row, path, $env, world, cx)).collect::<Vec<_>>() } }
+        macro_rules! kids {
+            ($name:expr, $env:expr) => { kids!($name, $env, Stand::Drawn) };
+            ($name:expr, $env:expr, $stand:expr) => { self.standing($stand, |me| slot($name).into_iter().filter_map(|k| me.item(k, row, path, $env, world, cx)).collect::<Vec<_>>()) };
+        }
         let word = |v: &Value, k: &str| s(v, k).map(str::to_string);
         match node.kind {
             Kind::Row => (Face::Row, vec![kids!("children", plain)]),
@@ -304,7 +386,9 @@ impl Native {
                 });
                 let head = Head { icon: word(p, "icon"), title: ev.text(p.get("title")), meta: p.get("meta").map(|m| ev.text(Some(m))) };
                 let acts = kids!("actions", Env { quiet: true, ..plain });
-                let body = if open == Some(false) { vec![] } else { kids!("children", plain) };
+                let shut = open == Some(false);
+                if let Some(b) = self.boxes.get_mut(key) { b.folded = shut; }
+                let body = kids!("children", plain, if shut { Stand::Folded } else { Stand::Drawn });
                 (Face::Section { head, open }, vec![acts, body])
             }
             Kind::Tabs => {
@@ -314,7 +398,14 @@ impl Native {
                 let tabs = items.iter().enumerate().filter(|(_, t)| t.get("show").is_none_or(|c| ev.cond(c))).map(|(i, t)| Tab {
                     i, label: ev.text(t.get("label")), icon: word(t, "icon"), count: t.get("count").and_then(|c| ev.value(Some(c))).map_or(String::new(), |v| to_text(&v, "")).into(),
                 }).collect();
-                (Face::Tabs { tabs, on }, vec![kids!(&format!("items.{on}.view"), plain)])
+                if let Some(b) = self.boxes.get_mut(key) { b.on = on; }
+                let mut shown = vec![];
+                for (i, t) in items.iter().enumerate() {
+                    let stand = if i == on { Stand::Drawn } else if t.get("show").is_none_or(|c| ev.cond(c)) { Stand::Folded } else { Stand::Hidden };
+                    let view = kids!(&format!("items.{i}.view"), plain, stand);
+                    if i == on { shown = view; }
+                }
+                (Face::Tabs { tabs, on }, vec![shown])
             }
             Kind::Accordion => {
                 let items: Vec<&Value> = p.get("items").and_then(Value::as_array).into_iter().flatten().collect();
@@ -325,10 +416,10 @@ impl Native {
                 let mut folds = vec![];
                 let mut slots = vec![];
                 for (i, t) in items.iter().enumerate() {
-                    if t.get("show").is_some_and(|c| !ev.cond(c)) { continue; }
+                    if t.get("show").is_some_and(|c| !ev.cond(c)) { kids!(&format!("items.{i}.view"), plain, Stand::Hidden); continue; }
                     let open = open.contains(&i);
                     folds.push(Fold { i, title: ev.text(t.get("title")), sub: ev.text(t.get("sub")), open });
-                    slots.push(if open { kids!(&format!("items.{i}.view"), plain) } else { vec![] });
+                    slots.push(kids!(&format!("items.{i}.view"), plain, if open { Stand::Drawn } else { Stand::Folded }));
                 }
                 (Face::Accordion(folds), slots)
             }
@@ -343,7 +434,7 @@ impl Native {
                 (Face::Card { head, own, foot: p.get("footer").is_some(), click: yes(p, "clickable") && p.get("action").is_some() }, vec![top, body, foot])
             }
             Kind::Form => {
-                self.forms.insert(key.clone());
+                self.forms.insert(key.clone(), row.cloned());
                 let own = self.ids_of(node);
                 let sub = p.get("submit").filter(|x| x.is_object());
                 let label = sub.map_or_else(|| "Save".into(), |x| ev.text(x.get("label")));
@@ -370,6 +461,8 @@ impl Native {
 
     /// The part that draws a component, by its `id`.
     pub(crate) fn leaf_of(&self, id: &str) -> Option<Entity<Leaf>> { self.recs.get(&key_of(*self.ids.get(id)?, "")).map(|r| r.leaf.clone()) }
+    /// The key a layout is kept under for a row: its own, or one of a row round it.
+    fn box_key(&self, id: NodeId, path: &str) -> Option<SharedString> { rows_out(path).map(|p| key_of(id, p)).find(|k| self.boxes.contains_key(k)) }
     pub(crate) fn leaf(&self, key: &str) -> Option<&Entity<Leaf>> { self.recs.get(key).map(|r| &r.leaf) }
 
     // ─── What the person does ───
@@ -379,10 +472,26 @@ impl Native {
         match self.recs.get(owner) { Some(r) => r.leaf.update(cx, |l, cx| l.changed(cx)), None => cx.notify() }
     }
 
+    /// A button takes no focus, so no field is left when it is pressed: what
+    /// was typed last is saved now, before the press reads it.
+    fn send_drafts(&mut self, cx: &mut Context<Self>) {
+        for l in self.leaves() { l.update(cx, |l, cx| { l.take_typed(cx); if l.due().is_some() { l.save_now(None, cx) } }); }
+    }
+    /// An action set this key: the fields that keep it, or a part of it, show
+    /// what it holds now, whatever is typed in them.
+    pub(crate) fn overrule(&mut self, path: &str, cx: &mut Context<Self>) {
+        let Some(set) = nw_bind::parse_path(path) else { return };
+        let one = |p: &str| nw_bind::parse_path(p).is_some_and(|p| p.iter().zip(&set).all(|(a, b)| a == b));
+        for l in self.leaves() {
+            if matches!(&l.read(cx).model, Model::Field(m) if m.path.as_deref().is_some_and(one)) { l.update(cx, |l, cx| l.overrule(cx)); }
+        }
+    }
+
     /// A press: its actions run, the part is busy until the last one ends,
     /// and a failure stands under it until the next press.
     pub(crate) fn pressed(&mut self, what: Press, cx: &mut Context<Self>) {
         if self.acts.borrow().busy.contains(&what.key) { return; }
+        self.send_drafts(cx);
         let view = self.view.clone();
         let node = &view.nodes[what.node];
         // A download is its own action.
@@ -400,6 +509,9 @@ impl Native {
             on.retain(|x| !nw_bind::same(Some(x), Some(&id)));
             if on.len() == had { on.push(id); }
             let (me, me2, w2) = (cx.weak_entity(), cx.weak_entity(), what.clone());
+            // Busy from before the save, while there is more to do than that:
+            // a tick alone may be taken back at once.
+            if !run.steps.is_empty() { self.acts.borrow_mut().busy.insert(what.key.clone()); }
             let ended = move |out: Result<(), actions::Fail>, cx: &mut App| { me2.update(cx, |me, cx| me.ended(&w2, out, cx)).ok(); };
             let done: Done = Box::new(move |out, cx| cx.defer(move |cx| match out { Ok(_) => actions::run(me, run, Box::new(ended), cx), Err(e) => ended(Err(actions::Fail { error: e, line: None }), cx) }));
             return self.set_key(b, Value::Array(on), done, cx);
@@ -440,30 +552,48 @@ impl Native {
     /// The form a part is in, by its key: the one drawn for its row, or for a row round it.
     pub(crate) fn form_at(&self, key: &str, env: Env) -> Option<SharedString> {
         let form = env.form?;
-        let mut path = key.split_once('@').map_or("", |(_, p)| p);
-        loop {
-            let k = key_of(form, path);
-            if self.forms.contains(&k) || path.is_empty() { return Some(k); }
-            path = path.rsplit_once('/').map_or("", |(a, _)| a);
-        }
+        let path = key.split_once('@').map_or("", |(_, p)| p);
+        Some(rows_out(path).map(|p| key_of(form, p)).find(|k| self.forms.contains_key(k)).unwrap_or_else(|| key_of(form, "")))
     }
-    /// A form's fields that show, in the view's order.
+    /// A form's fields, in the view's order: those folded away too, not those
+    /// a `show` hides.
     fn fields(&self, form: &str, cx: &App) -> Vec<Entity<Leaf>> {
-        let mut out: Vec<(NodeId, &SharedString, Entity<Leaf>)> = self.recs.iter()
-            .filter(|(k, r)| r.visited && r.leaf.read(cx).field.is_some() && self.form_at(k, r.env).as_deref() == Some(form)).map(|(k, r)| (r.node, k, r.leaf.clone())).collect();
-        out.sort_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)));
-        out.into_iter().map(|x| x.2).collect()
+        let mut out: Vec<(usize, Entity<Leaf>)> = self.recs.iter()
+            .filter(|(k, r)| r.stand != Stand::Hidden && r.leaf.read(cx).field.is_some() && self.form_at(k, r.env).as_deref() == Some(form)).map(|(_, r)| (r.order, r.leaf.clone())).collect();
+        out.sort_by_key(|x| x.0);
+        out.into_iter().map(|x| x.1).collect()
     }
     /// Check these fields: each says what is wrong, and the first that is takes the keys.
-    fn check_all(&self, fields: &[Entity<Leaf>], cx: &mut Context<Self>) -> bool {
+    fn check_all(&mut self, fields: &[Entity<Leaf>], cx: &mut Context<Self>) -> bool {
         let bad: Vec<bool> = fields.iter().map(|l| l.update(cx, |l, cx| !l.check(cx))).collect();
         let Some(i) = bad.iter().position(|b| *b) else { return true };
-        let at = fields[i].update(cx, |l, cx| { l.take_focus(cx); l.at.get() });
-        let host = self.host.clone();
-        cx.defer(move |cx| host.act(crate::host::Action { what: crate::host::Do::Focus { at }, press: true, done: Box::new(|_, _| {}) }, cx));
+        let key = fields[i].read(cx).hand.key.clone();
+        self.reveal(&key, cx);
+        fields[i].update(cx, |l, cx| l.go_to(cx));
         false
     }
-    fn check_named(&self, ids: &Value, cx: &mut Context<Self>) -> bool {
+    /// Open what a part is folded away in: its sections, its tabs, its accordion items.
+    fn reveal(&mut self, key: &str, cx: &mut Context<Self>) {
+        let (id, path) = key.split_once('@').unwrap_or((key, ""));
+        let Some(mut kid) = id.parse::<NodeId>().ok().filter(|n| *n < self.view.nodes.len()) else { return };
+        let view = self.view.clone();
+        while let Some(up) = view.nodes[kid].parent {
+            let node = &view.nodes[up];
+            let slot = || node.slots.iter().find(|s| s.kids.contains(&kid)).and_then(|s| s.name.strip_prefix("items.")?.split('.').next()?.parse::<usize>().ok());
+            if let Some(k) = self.box_key(up, path) {
+                let b = &self.boxes[&k];
+                let shut = |i: &usize| b.open.as_ref().is_some_and(|o| !o.contains(i));
+                match node.kind {
+                    Kind::Section if b.folded => self.fold(up, &k, false, cx),
+                    Kind::Tabs => if let Some(i) = slot().filter(|i| *i != b.on) { self.pick_tab(up, &k, i, cx) },
+                    Kind::Accordion => if let Some(i) = slot().filter(shut) { self.unfold(up, &k, i, cx) },
+                    _ => {}
+                }
+            }
+            kid = up;
+        }
+    }
+    fn check_named(&mut self, ids: &Value, cx: &mut Context<Self>) -> bool {
         let ids: Vec<&str> = match ids { Value::Array(a) => a.iter().filter_map(Value::as_str).collect(), Value::String(s) => vec![s], _ => vec![] };
         let fields: Vec<_> = ids.into_iter().filter_map(|i| self.leaf_of(i)).filter(|l| l.read(cx).field.is_some()).collect();
         self.check_all(&fields, cx)
@@ -475,15 +605,17 @@ impl Native {
         let Some(node) = form.split('@').next().and_then(|n| n.parse::<NodeId>().ok()).filter(|n| *n < self.view.nodes.len()) else { return };
         let props = self.view.nodes[node].props.clone();
         self.acts.borrow_mut().failed.remove(&form);
+        self.send_drafts(cx);
         cx.notify();
+        let row = self.forms.get(&form).cloned().flatten();
         let fields = self.fields(&form, cx);
         if !self.check_all(&fields, cx) { return; }
         self.acts.borrow_mut().busy.insert(form.clone());
         let steps = actions::list(props.get("submit").and_then(|x| x.get("action")));
         let saves = !steps.iter().any(|a| s(a, "kind") == Some("save"));
         let named = fields.iter().any(|l| matches!(&l.read(cx).model, Model::Field(m) if m.path.is_some()));
-        let run = Run { steps, row: None, press: true, done: if saves && named { vec!["saved".into()] } else { vec![] }, form: Some(form.clone()) };
-        let label = { let next = Cell::new(None); props.get("submit").filter(|x| x.is_object()).map_or_else(|| "Save".into(), |x| Eval::new(&self.world, None, &next).text(x.get("label"))) };
+        let run = Run { steps, row: row.clone(), press: true, done: if saves && named { vec!["saved".into()] } else { vec![] }, form: Some(form.clone()) };
+        let label = { let next = Cell::new(None); props.get("submit").filter(|x| x.is_object()).map_or_else(|| "Save".into(), |x| Eval::new(&self.world, row.as_ref(), &next).text(x.get("label"))) };
         let (me, me2, key) = (cx.weak_entity(), cx.weak_entity(), form.clone());
         let reset = yes(&props, "reset");
         let end: End = Box::new(move |out, cx| {
@@ -574,6 +706,11 @@ impl Native {
         if !open.remove(&i) { if !many { open.clear(); } open.insert(i); }
         self.replan(cx);
     }
+}
+
+/// A row's path, then those of the rows round it, then none ("a/b", "a", "").
+fn rows_out(path: &str) -> impl Iterator<Item = &str> {
+    std::iter::successors(Some(path), |p| (!p.is_empty()).then(|| p.rsplit_once('/').map_or("", |(a, _)| a)))
 }
 
 /// `n` answers that end in one: the first failure, once all are in.

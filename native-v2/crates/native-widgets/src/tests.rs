@@ -13,14 +13,14 @@ use std::sync::Mutex;
 
 /// The counts are the process's: a test that reads them is alone.
 static ALONE: Mutex<()> = Mutex::new(());
-fn alone() -> std::sync::MutexGuard<'static, ()> { ALONE.lock().unwrap_or_else(|e| e.into_inner()) }
+pub(crate) fn alone() -> std::sync::MutexGuard<'static, ()> { ALONE.lock().unwrap_or_else(|e| e.into_inner()) }
 
 struct Bench { native: Entity<Native>, wide: f32 }
 impl Render for Bench {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement { gpui::div().w(px(self.wide)).flex().flex_col().child(self.native.clone()) }
 }
 
-fn init(cx: &mut TestAppContext) {
+pub(crate) fn init(cx: &mut TestAppContext) {
     cx.update(|cx| {
         gpui_component::init(cx);
         crundi_theme::init(cx);
@@ -28,7 +28,7 @@ fn init(cx: &mut TestAppContext) {
     });
 }
 
-fn mount<'a>(host: &Rc<Memory>, wide: f32, cx: &'a mut TestAppContext) -> (Entity<Native>, &'a mut VisualTestContext) {
+pub(crate) fn mount<'a>(host: &Rc<Memory>, wide: f32, cx: &'a mut TestAppContext) -> (Entity<Native>, &'a mut VisualTestContext) {
     let native = cx.update(|cx| host.mount(Place::Tab, cx));
     let n = native.clone();
     let (_, cx) = cx.add_window_view(move |_, _| Bench { native: n, wide });
@@ -39,9 +39,9 @@ fn mount<'a>(host: &Rc<Memory>, wide: f32, cx: &'a mut TestAppContext) -> (Entit
     (native, cx)
 }
 
-fn count(name: &str) -> u64 { driver::renders().get(name).and_then(Value::as_u64).unwrap_or(0) }
+pub(crate) fn count(name: &str) -> u64 { driver::renders().get(name).and_then(Value::as_u64).unwrap_or(0) }
 /// How many times each part drew while `f` ran.
-fn drawn(cx: &mut VisualTestContext, f: impl FnOnce(&mut VisualTestContext)) -> Vec<(String, u64)> {
+pub(crate) fn drawn(cx: &mut VisualTestContext, f: impl FnOnce(&mut VisualTestContext)) -> Vec<(String, u64)> {
     let before = driver::renders();
     f(cx);
     cx.run_until_parked();
@@ -51,7 +51,7 @@ fn drawn(cx: &mut VisualTestContext, f: impl FnOnce(&mut VisualTestContext)) -> 
     out
 }
 
-fn widget(view: Value, data: Value, store: Value) -> Rc<Memory> {
+pub(crate) fn widget(view: Value, data: Value, store: Value) -> Rc<Memory> {
     let sources: serde_json::Map<String, Value> = data.as_object().unwrap().keys().map(|k| (k.clone(), json!({}))).collect();
     let mut doc = Doc::of_manifest("test/one", &json!({ "sources": sources, "view": view, "state": { "a": 1, "open": true } }));
     doc.now = Some(1_766_145_600_000);
@@ -150,14 +150,14 @@ fn tabs_sections_and_rows_do_what_they_say(cx: &mut TestAppContext) {
 }
 
 /// A field by its id, its draft and what it says under itself.
-fn field(native: &Entity<Native>, id: &str, cx: &mut VisualTestContext) -> (Value, bool, Option<String>, &'static str) {
+pub(crate) fn field(native: &Entity<Native>, id: &str, cx: &mut VisualTestContext) -> (Value, bool, Option<String>, &'static str) {
     native.update(cx, |n, cx| { let l = n.leaf_of(id).unwrap(); let f = l.read(cx).field.as_ref().unwrap(); (f.value.clone(), f.dirty, f.error.as_ref().map(|e| e.to_string()), f.status) })
 }
-fn focus(native: &Entity<Native>, id: &str, cx: &mut VisualTestContext) {
+pub(crate) fn focus(native: &Entity<Native>, id: &str, cx: &mut VisualTestContext) {
     native.update(cx, |n, cx| n.leaf_of(id).unwrap().update(cx, |l, cx| l.take_focus(cx)));
     cx.run_until_parked();
 }
-fn wait(ms: u64, cx: &mut VisualTestContext) { cx.executor().advance_clock(std::time::Duration::from_millis(ms)); cx.run_until_parked(); }
+pub(crate) fn wait(ms: u64, cx: &mut VisualTestContext) { cx.executor().advance_clock(std::time::Duration::from_millis(ms)); cx.run_until_parked(); }
 
 #[gpui::test]
 fn a_field_saves_once_the_person_stops(cx: &mut TestAppContext) {

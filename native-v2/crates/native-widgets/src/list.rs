@@ -88,12 +88,12 @@ pub struct Li { pub row: Row, pub title: SharedString, pub sub: SharedString, pu
 pub struct List { rows: Rc<Vec<Li>>, icon: Option<String>, act: bool, low: bool, more: usize, empty: SharedString }
 
 /// The frame of a row: 32 (28 `low`), 44 with two lines; `press` for one
-/// that does something. `first`: no hairline over it.
-pub fn li(id: impl Into<ElementId>, h: Pixels, first: bool, on: bool, act: bool) -> Stateful<Div> {
+/// that does something as a whole. `first`: no hairline over it.
+pub fn li(id: impl Into<ElementId>, h: Pixels, first: bool, on: bool, press: Option<(&Hand, Option<Row>)>) -> Stateful<Div> {
     div().id(id).relative().w_full().h(h).flex().items_center().gap(T::S_2).px(T::S_2).rounded(T::R_CTL)
         .when(!first, |d| d.child(div().absolute().top_0().left(T::S_2).right(T::S_2).h(px(1.)).bg(T::line())))
         .when(on, |d| d.bg(T::bg3()))
-        .when(act, |d| look::press(d).hover(|s| s.bg(T::bg3())))
+        .when_some(press, |d, (hand, row)| hand.press_whole(d, row).hover(|s| s.bg(T::bg3())))
 }
 
 impl List {
@@ -119,12 +119,11 @@ impl List {
             cull_of(self.rows[from..to].iter().map(height), move |i| {
                 let i = i + from;
                 let r = &rows[i];
-                li(("li", i), px(height(r)), i == 0, r.on, act)
+                li(("li", i), px(height(r)), i == 0, r.on, act.then(|| (&hand, Some(r.row.clone()))))
                     .when_some(r.dot, |d, t| d.child(look::dot(look::tone_dot(t))))
                     .when(r.dot.is_none(), |d| d.children(mark.as_ref().map(|m| icon(m, T::IC_ROW, T::t3()))))
                     .child(div().flex_1().min_w_0().flex().flex_col().child(body(r.title.clone(), T::t1()).truncate()).when(!r.sub.is_empty(), |d| d.child(small(r.sub.clone(), T::t2()).truncate())))
                     .when(!r.value.is_empty(), |d| d.child(mono(r.value.clone(), T::t3()).flex_none().whitespace_nowrap()))
-                    .when(act, |d| d.on_click(hand.press(Some(r.row.clone()))))
                     .into_any_element()
             })
         };

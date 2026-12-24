@@ -51,11 +51,11 @@ impl Dl {
             return col.child(b.max_w_full()).children(failed);
         }
         let sub = self.sub(size);
-        let row = crate::list::li("go", if !sub.is_empty() { ROW_2 } else if self.low { T::H_SM } else { T::H_CTL }, true, false, true)
+        let row = crate::list::li("go", if !sub.is_empty() { ROW_2 } else if self.low { T::H_SM } else { T::H_CTL }, true, false, None)
             .child(icon(if self.web { "globe" } else { "file" }, T::IC_ROW, T::t3()))
             .child(div().flex_1().min_w_0().flex().flex_col().child(body(self.label.clone(), T::t1()).truncate()).when(!sub.is_empty(), |d| d.child(mono(sub, T::t2()).truncate())))
             .child(if busy { w::spinner(T::SPIN).into_any_element() } else { div().w(px(16.)).flex().justify_center().child(icon("download", T::IC_ROW, T::t3())).into_any_element() })
-            .when(!busy, |d| d.on_click(hand.press(None)));
+            .map(|d| look::press(d).hover(|s| s.bg(T::bg3()))).when(!busy, |d| d.on_click(hand.press(None)));
         col.child(row).children(failed)
     }
 }

@@ -17,7 +17,7 @@ use crundi_theme::T;
 use crundi_widgets::{self as w};
 use gpui::{prelude::FluentBuilder as _, *};
 use serde_json::Value;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 /// A copy as an element: laid out at the width it had, and again within the
@@ -227,7 +227,7 @@ impl Native {
 
     /// How a box's own press is told.
     fn hand(&self, b: &BoxItem, cx: &mut Context<Self>) -> Hand {
-        Hand { native: cx.weak_entity(), acts: self.acts.clone(), subs: Rc::default(), node: b.node, key: b.key.clone(), owner: b.key.clone(), row: b.row.clone(), place: self.place, base: self.base }
+        Hand { native: cx.weak_entity(), acts: self.acts.clone(), subs: Rc::default(), node: b.node, key: b.key.clone(), owner: b.key.clone(), row: Rc::new(RefCell::new(b.row.clone())), place: self.place, base: self.base }
     }
 
     fn boxed(&mut self, b: &Rc<BoxItem>, wide: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -369,7 +369,7 @@ impl Native {
             card = card.child(self.row(&b.slots[2], &row, inner, window, cx));
         }
         if !click { return card.into_any_element(); }
-        let card = look::press(card).hover(|s| s.bg(T::bg3())).on_click(hand.press(None));
+        let card = hand.press_whole(card, None).hover(|s| s.bg(T::bg3()));
         match hand.failed() {
             Some(w) => div().w_full().flex().flex_col().gap(T::S_2).child(card).child(look::alert(Tone::Bad, w, None)).into_any_element(),
             None => card.into_any_element(),
@@ -402,7 +402,7 @@ impl Native {
             let row = div().id(("li", k)).relative().w_full().min_h(if low { T::H_SM } else { T::H_CTL }).py(T::S_1).px(T::S_2).flex().flex_col().justify_center().rounded(T::R_CTL)
                 .when(k > 0, |d| d.child(div().absolute().top_0().left(T::S_2).right(T::S_2).h(px(1.)).bg(T::line())))
                 .when(*on, |d| d.bg(T::bg3()))
-                .when(act, |d| look::press(d).hover(|s| s.bg(T::bg3())).on_click(hand.press(Some(r.clone()))))
+                .when(act, |d| hand.press_whole(d, Some(r.clone())).hover(|s| s.bg(T::bg3())))
                 .child(inner);
             col = col.child(row);
             let bad = self.acts.borrow().failed.get(&SharedString::from(format!("{}/{}", b.key, r.key))).cloned();
