@@ -16,7 +16,7 @@
 //! An area adds a named structural size in its own section at the end of `T`
 //! (AREAS.md).
 
-use gpui::{px, rgb, rgba, App, FontWeight, Hsla, Pixels};
+use gpui::{hsla, px, rgb, rgba, App, FontWeight, Hsla, Pixels};
 
 pub use gpui_kit_assets::IconName;
 
@@ -330,6 +330,73 @@ impl T {
     pub const FULL_CHAT_W: Pixels = px(820.);
     /// The pages before the app (sign-in, around.css `ar-`): a column 360 wide.
     pub const AR_COL: Pixels = px(360.);
+
+    // ─── The chat panel's controls (redesign-8-2.md 3.6, N3; ds.css phase 3 and 4) ───
+    /// Context meter (`.ds-ctx`): a 40 × 4 bar (48 in a sheet row), radius 2;
+    /// the auto-compact tick 2 × 10, 3 over the bar; 6 to its figure.
+    pub const CTX_BAR_W: Pixels = px(40.);
+    pub const CTX_BAR_W_LONG: Pixels = px(48.);
+    pub const CTX_BAR_H: Pixels = px(4.);
+    pub const CTX_TICK_H: Pixels = px(10.);
+    pub const GAP_6: Pixels = px(6.);
+    /// A tick's width, both meters'.
+    pub const TICK_W: Pixels = px(2.);
+    /// Token gauge (`.ds-gauge`): cells 10 high, 2 apart, radius 1.5; ticks
+    /// 2 × 14, 2 over and under the cells.
+    pub const GAUGE_CELL_H: Pixels = px(10.);
+    pub const GAUGE_CELL_R: Pixels = px(1.5);
+    pub const GAUGE_TICK_H: Pixels = px(14.);
+    /// Wait line (`.ds-wait`): the dot in a 16 ring, 1.5 wide, `warn` at 40%.
+    pub const WAIT_RING: Pixels = px(16.);
+    pub const WAIT_RING_W: Pixels = px(1.5);
+    /// Recorder (`.ds-rec`): 40 high, an 8 dot, five bars 2 wide, 4 to 16 high.
+    pub const REC_DOT: Pixels = px(8.);
+    pub const REC_BAR_W: Pixels = px(2.);
+    pub const REC_BAR_H: Pixels = px(16.);
+    /// Popover (`.ds-pop`): 240 to 392 wide, 6 in.
+    pub const POP_MAX_W: Pixels = px(392.);
+    pub const POP_MIN_W: Pixels = px(240.);
+    /// Four figures of mono 12 (`min-width: 4ch`): an upload's share, the recorder's time.
+    pub const MONO_4CH: Pixels = px(29.);
+    /// Chat icon (`.ds-chic`): 13 (a chip, the jump list), 15 (a header), 20.
+    pub const CHIC_13: Pixels = px(13.);
+    pub const CHIC_15: Pixels = px(15.);
+    pub const CHIC_20: Pixels = px(20.);
+    /// Diff (`.cc-diff`): radius 10, its body at most 420 high, the gutter 12;
+    /// over 400 lines "Show all".
+    pub const R_DIFF: Pixels = px(10.);
+    pub const DIFF_MAX_H: Pixels = px(420.);
+    pub const DIFF_GUTTER: Pixels = px(12.);
+    /// Upload row (`.cc-up`): 24 high, its bar at least 40, 4 high.
+    pub const UP_ROW_H: Pixels = px(24.);
+    pub const UP_BAR_MIN: Pixels = px(40.);
+    /// Parked card and peek strip: the column at most 820, the strip 32 high;
+    /// the card folds under 330 and 210 of the pane's height.
+    pub const PK_STRIP_H: Pixels = px(32.);
+    /// The parked card's folds: a pane at most this high (the web's
+    /// `@container ds-pk (max-height: 329px)` and `209px`).
+    pub const PK_FOLD_SHORT: f32 = 329.;
+    pub const PK_FOLD_TINY: f32 = 209.;
+    /// The card's and the strip's widest (`max-width: 820px`).
+    pub const PK_MAX_W: Pixels = px(820.);
+    /// A line that shows whole or not at all (the when, the hint): 18.
+    pub const PK_LINE_H: Pixels = px(18.);
+    /// The six chat icon tints, for a colour the person chose (O8).
+    pub fn tint(name: &str) -> Option<Hsla> {
+        let c = match name.to_ascii_lowercase().as_str() {
+            "indigo" | "#8b8ef5" => 0x8b8ef5, "sky" | "#38bdf8" => 0x38bdf8, "violet" | "#c084fc" => 0xc084fc,
+            "teal" | "#2dd4bf" => 0x2dd4bf, "rose" | "#f472b6" => 0xf472b6, "slate" | "#a2a4ac" => 0xa2a4ac,
+            _ => return None,
+        };
+        Some(rgb(c).into())
+    }
+    /// A diff's added and removed lines' ground: `ok` and `bad` at 8%.
+    pub fn ok_8() -> Hsla { Self::ok().opacity(0.08) }
+    pub fn bad_8() -> Hsla { Self::bad().opacity(0.08) }
+    /// The wait line's ring: `warn` at 40%.
+    pub fn warn_40() -> Hsla { Self::warn().opacity(0.4) }
+    /// The split button's line between its halves (`rgba(0,0,0,.15)`).
+    pub fn split_line() -> Hsla { hsla(0., 0., 0., 0.15) }
     /// The jump list: 560 wide, 56 from the window's top, 80 less than the
     /// window at most; its list at most 60% of the window; a row's lead in a
     /// 16 box; the meta at most 45% of the row.

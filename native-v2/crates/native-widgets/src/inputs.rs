@@ -6,6 +6,7 @@
 //! at it.
 
 use crate::calendar::day_in;
+use crate::capture::Cap;
 use crate::eval::{n, s, yes, Eval};
 use crate::host::Done;
 use crate::keys::Group;
@@ -29,7 +30,7 @@ use std::time::{Duration, Instant};
 // ─── What it is ───
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum What { Text, Number, Email, Url, Lines, Choice, Switch, Slider, Stepper, Rating, Color, Date, Time, DateTime }
+pub enum What { Text, Number, Email, Url, Lines, Choice, Switch, Slider, Stepper, Rating, Color, Date, Time, DateTime, File, Draw }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Opt { value: Value, label: SharedString, icon: Option<Ico> }
@@ -48,10 +49,10 @@ pub struct FieldM {
     pub in_form: Option<String>,
     /// What the key holds.
     pub value: Value,
-    off: bool,
+    pub off: bool,
     opts: Rc<Vec<Opt>>,
     /// Its fields as written, for its limits and its checks.
-    p: Rc<Value>,
+    pub p: Rc<Value>,
     shown: Option<SharedString>,
     lo: String,
     hi: String,
@@ -73,6 +74,8 @@ impl FieldM {
             (Kind::Slider, _) => What::Slider,
             (Kind::Stepper, _) => What::Stepper,
             (Kind::Rating, _) => What::Rating,
+            (Kind::File, _) => What::File,
+            (Kind::Draw, _) => What::Draw,
             _ => What::Color,
         };
         let id = s(p, "id");
@@ -95,7 +98,7 @@ impl FieldM {
             off: p.get("disabled").is_some_and(|c| ev.cond(c)), opts: Rc::new(opts), shown, lo: if dated { limit("min") } else { String::new() }, hi: if dated { limit("max") } else { String::new() }, p: Rc::new(p.clone()),
         }
     }
-    fn many(&self) -> bool { yes(&self.p, "multiple") }
+    pub fn many(&self) -> bool { yes(&self.p, "multiple") }
     fn num(&self, k: &str) -> Option<f64> { n(&self.p, k) }
     fn local(&self) -> bool { self.path.as_deref().is_some_and(|p| p.starts_with("state.")) }
     fn style(&self) -> &'static str {
@@ -143,12 +146,12 @@ impl FieldM {
     }
     /// What a stepper makes of the words in it.
     fn stepped(&self, t: &str) -> Value { to_number(&Value::from(t.to_string())).map_or(Value::Null, |x| figure(self.bound(x))) }
-    fn empty(&self) -> Value { match self.what { What::Choice if self.many() => Value::Array(vec![]), What::Switch => Value::Bool(false), _ => Value::Null } }
+    fn empty(&self) -> Value { match self.what { What::Choice | What::File if self.many() => Value::Array(vec![]), What::Switch => Value::Bool(false), _ => Value::Null } }
 }
 
 /// A number as JSON has it: whole where it is.
 pub fn figure(x: f64) -> Value { if x.fract() == 0. && x.abs() < 9e15 { Value::from(x as i64) } else { serde_json::Number::from_f64(x).map_or(Value::Null, Value::Number) } }
-fn list_of(v: &Value) -> Vec<Value> { match v { Value::Array(a) => a.clone(), Value::Null => vec![], v => vec![v.clone()] } }
+pub fn list_of(v: &Value) -> Vec<Value> { match v { Value::Array(a) => a.clone(), Value::Null => vec![], v => vec![v.clone()] } }
 fn slid(p: &Value, v: &Value, ev: &Eval) -> SharedString {
     let x = figure(to_number(v).unwrap_or(n(p, "min").unwrap_or(0.)));
     match s(p, "format") { Some(f) => ev.fmt(Some(&x), f), None => to_text(&x, "").into() }
@@ -163,7 +166,7 @@ pub fn check(m: &FieldM, v: &Value) -> Option<String> {
     let blank = v.is_null() || v == "" || v == &Value::Bool(false) || v.as_array().is_some_and(Vec::is_empty) || (m.what == What::Rating && to_number(v).unwrap_or(0.) == 0.);
     if blank {
         if !yes(p, "required") { return None; }
-        return own(match m.what { What::Choice | What::Rating | What::Color | What::Date | What::Time | What::DateTime | What::Switch => "Choose one first", _ => "Fill this in first" }.into());
+        return own(match m.what { What::Choice | What::Rating | What::Color | What::Date | What::Time | What::DateTime | What::Switch => "Choose one first", What::File | What::Draw => "Add one first", _ => "Fill this in first" }.into());
     }
     match m.what {
         What::Number | What::Stepper | What::Slider => {
@@ -229,13 +232,15 @@ pub struct Field {
     want: bool,
     drag: Rc<Cell<Option<Bounds<Pixels>>>>,
     anchor: Rc<Cell<Bounds<Pixels>>>,
+    /// The files of a field that takes them, on their way.
+    pub cap: Option<Box<Cap>>,
 }
 
 impl Field {
     pub fn new(m: &FieldM, cx: &mut App) -> Field {
         Field {
             value: m.value.clone(), sent: Some(m.value.clone()), dirty: false, editing: false, error: None, retry: false, status: "", seq: 0, later: None, going: None, clock: None, text: None, given: String::new(), push: true, hint: SharedString::default(), caret: None, hex: None,
-            subs: vec![], focus: cx.focus_handle().tab_stop(true), keys: Group::default(), want: false, drag: Rc::default(), anchor: Rc::default(),
+            subs: vec![], focus: cx.focus_handle().tab_stop(true), keys: Group::default(), want: false, drag: Rc::default(), anchor: Rc::default(), cap: matches!(m.what, What::File | What::Draw).then(Box::default),
         }
     }
     pub(crate) fn has_keys(&self, window: &Window) -> bool { self.focus.is_focused(window) || self.keys.focused(window).is_some() }
@@ -244,6 +249,8 @@ impl Field {
         let boxed = match &self.text { Some(TextBox::One(st)) => st.focus_handle(cx).is_focused(window), Some(TextBox::Many(st)) => st.focus_handle(cx).is_focused(window), None => false };
         self.want || boxed || self.has_keys(window) || self.hex.as_ref().is_some_and(|st| st.focus_handle(cx).is_focused(window))
     }
+    /// What the person made is still on its way to its key.
+    fn stays(&self) -> bool { self.cap.as_ref().is_some_and(|c| c.stays()) }
     /// A value from the store or from us, not from the person's keys.
     fn put(&mut self, v: Value) { self.sent = Some(v.clone()); self.value = v; self.push = true; }
 }
@@ -269,30 +276,30 @@ type Waiting = Rc<RefCell<Vec<Done>>>;
 
 /// When a change is saved.
 #[derive(Clone, Copy, PartialEq)]
-enum How { Now, Later }
+pub enum How { Now, Later }
 
 const SAVE_AFTER: Duration = Duration::from_millis(800);
 const SLOW: Duration = Duration::from_millis(400);
 const SAVED_FOR: Duration = Duration::from_secs(3);
 
 impl Leaf {
-    fn meta(&self) -> Option<Rc<FieldM>> { match &self.model { crate::model::Model::Field(m) => Some(m.clone()), _ => None } }
+    pub(crate) fn meta(&self) -> Option<Rc<FieldM>> { match &self.model { crate::model::Model::Field(m) => Some(m.clone()), _ => None } }
 
     /// The data has another value: shown unless the person is at the field.
     pub(crate) fn field_told(&mut self) {
         let Some(m) = self.meta() else { return };
-        if let Some(f) = self.field.as_mut() && !f.dirty && !f.editing && f.value != m.value { f.put(m.value.clone()); }
+        if let Some(f) = self.field.as_mut() && !f.dirty && !f.editing && !f.stays() && f.value != m.value { f.put(m.value.clone()); }
     }
 
     /// The person left it with nothing of theirs in it: it shows what its key
     /// holds, which may have come while they were there.
-    fn catch_key(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn catch_key(&mut self, cx: &mut Context<Self>) {
         let Some(m) = self.meta().filter(|m| !m.local()) else { return };
-        if let Some(f) = self.field.as_mut() && !f.dirty && !f.editing && f.value != m.value { f.put(m.value.clone()); self.changed(cx); }
+        if let Some(f) = self.field.as_mut() && !f.dirty && !f.editing && !f.stays() && f.value != m.value { f.put(m.value.clone()); self.changed(cx); }
     }
 
     /// The person changed it.
-    fn changes(&mut self, v: Value, how: How, cx: &mut Context<Self>) {
+    pub(crate) fn changes(&mut self, v: Value, how: How, cx: &mut Context<Self>) {
         let (Some(m), form) = (self.meta(), self.env.form.is_some()) else { return };
         let Some(f) = self.field.as_mut() else { return };
         f.value = v.clone();
@@ -343,6 +350,7 @@ impl Leaf {
         // A save still under way has nothing more to say here.
         f.seq += 1;
         f.put(m.value.clone());
+        self.empty_cap(cx);
         self.changed(cx);
     }
 
@@ -415,6 +423,7 @@ impl Leaf {
         let (Some(m), Some(f)) = (self.meta(), self.field.as_mut().filter(|f| f.value == *v)) else { return };
         f.dirty = false;
         f.put(m.empty());
+        self.empty_cap(cx);
         self.changed(cx);
     }
     /// Type this into it, without the keys.
@@ -538,13 +547,15 @@ impl Leaf {
         let control = self.control(m, room, error.is_some(), window, cx);
         let said = (!status.is_empty()).then(|| small(status, T::t3()).flex_none().ml_auto());
         let shown = self.slid_words(m, window, cx);
-        let bad = error.map(|e| div().w_full().flex().items_center().gap(GAP_6).child(icon("alert-triangle", T::IC_ROW, T::bad())).child(small(e, T::bad()).min_w_0().flex_1())
+        let line = |e: SharedString| div().w_full().flex().items_center().gap(GAP_6).child(icon("alert-triangle", T::IC_ROW, T::bad())).child(small(e, T::bad()).min_w_0().flex_1());
+        let refused: Vec<Div> = self.refused().into_iter().map(line).collect();
+        let bad = error.map(|e| line(e)
             .when(retry, |d| d.child(w::small_button("retry", "Retry", Some(IconName::RefreshCw), w::Kind::Default).on_click(cx.listener(|me, _: &ClickEvent, _, cx| { if let Some(f) = me.field.as_mut() { f.dirty = true; } me.save_field(None, cx) })))));
         let head = (m.what != What::Switch).then(|| div().w_full().flex().items_center().gap(T::S_2).child(small(m.label.clone(), T::t2()).min_w_0().truncate()).children(said).children(shown.map(|t| mono(t, T::t1()).flex_none().when(status.is_empty(), |d| d.ml_auto()))));
         let d = if beside {
             // The web keeps the error's gap under the control, error or not.
-            div().w_full().flex().items_start().gap(T::S_3).when(bad.is_none(), |d| d.pb(T::S_1)).children(head.map(|h| h.w(LABEL_MAX).flex_none().min_h(T::H_CTL))).child(div().flex_1().min_w_0().flex().flex_col().gap(T::S_1).child(control).children(bad))
-        } else { div().w_full().flex().flex_col().gap(T::S_1).children(head).child(control).children(bad) };
+            div().w_full().flex().items_start().gap(T::S_3).when(bad.is_none(), |d| d.pb(T::S_1)).children(head.map(|h| h.w(LABEL_MAX).flex_none().min_h(T::H_CTL))).child(div().flex_1().min_w_0().flex().flex_col().gap(T::S_1).child(control).children(refused).children(bad))
+        } else { div().w_full().flex().flex_col().gap(T::S_1).children(head).child(control).children(refused).children(bad) };
         look::own(d.when(m.off, |d| d.opacity(T::O_OFF))).into_any_element()
     }
 
@@ -648,9 +659,7 @@ impl Leaf {
                 let n = all.len() + other as usize;
                 let row = div().w_full().flex().flex_wrap().items_center().gap(T::S_2).children(all.into_iter().enumerate().map(|(i, c)| {
                     let on = cur.eq_ignore_ascii_case(&c);
-                    outline(keys.item(w::tip(div().id(("sw", i)), c.clone()), i, n, stop, cx), &keys.at(i, cx), T::R_ITEM, window).flex_none().size(SWATCH).flex().items_center().justify_center().rounded(T::R_ITEM).border_2()
-                        .border_color(if on { T::t1() } else { transparent_black() })
-                        .child(if on { div().size(px(14.)).rounded(px(3.)) } else { div().size_full().rounded(T::R_KEY) }.bg(paint(&c)))
+                    swatch(keys.item(w::tip(div().id(("sw", i)), c.clone()), i, n, stop, cx), &keys.at(i, cx), on, paint(&c), window)
                         .when(!off, |d| d.cursor_pointer().on_click(set(Value::from(c))))
                 })).when(other, |d| d.child(keys.item(pill("other", false, None, "Other".into()), n - 1, n, stop, cx).when(!off, |d| d.on_click(cx.listener(|me: &mut Leaf, _: &ClickEvent, window, cx| {
                     me.open_hex(window, cx);
@@ -659,6 +668,7 @@ impl Leaf {
                 })))));
                 div().w_full().flex().flex_col().gap(T::S_2).child(row).children(hex.map(|h| w::input(&h).min_h(T::H_CTL).w(FIELD_W).font_family(T::MONO_DS).bg(fill).border_color(edge))).into_any_element()
             }
+            What::File | What::Draw => self.capture(m, wide, bad, window, cx),
             What::Date | What::Time | What::DateTime => {
                 let me = cx.weak_entity();
                 let kind = match m.what { What::Time => WhenKind::Time, What::DateTime => WhenKind::DateTime, _ => WhenKind::Date };
@@ -790,6 +800,13 @@ pub fn segments(id: &'static str, items: Vec<(Option<Ico>, SharedString, SharedS
         }))
 }
 
+/// A colour to pick (`.wv-sw`), `f` its handle.
+pub fn swatch(d: Stateful<Div>, f: &FocusHandle, on: bool, color: Hsla, window: &Window) -> Stateful<Div> {
+    outline(d, f, T::R_ITEM, window).flex_none().size(SWATCH).flex().items_center().justify_center().rounded(T::R_ITEM).border_2()
+        .border_color(if on { T::t1() } else { transparent_black() })
+        .child(if on { div().size(px(14.)).rounded(px(3.)) } else { div().size_full().rounded(T::R_KEY) }.bg(color))
+}
+
 /// A pill that stays on (`.wv-pill`).
 fn pill(id: impl Into<ElementId>, on: bool, ic: Option<Ico>, label: SharedString) -> Stateful<Div> {
     ring(div().id(id)).flex().flex_none().items_center().gap(GAP_6).h(T::H_PILL).px(T::S_2).rounded(T::R_ITEM).border_1().border_color(if on { T::line_2() } else { transparent_black() })
@@ -825,8 +842,8 @@ fn colours(p: &Value) -> Vec<String> {
     if own.is_empty() { COLOURS.iter().map(|c| c.to_string()).collect() } else { own }
 }
 
-/// Every input kind this crate draws (the captures are another's).
-pub fn is_field(k: Kind) -> bool { matches!(k, Kind::Input | Kind::Choice | Kind::Switch | Kind::Slider | Kind::Stepper | Kind::Rating | Kind::Color | Kind::Date) }
+/// Every input kind this crate draws (the camera and the microphone are another's).
+pub fn is_field(k: Kind) -> bool { matches!(k, Kind::Input | Kind::Choice | Kind::Switch | Kind::Slider | Kind::Stepper | Kind::Rating | Kind::Color | Kind::Date | Kind::File | Kind::Draw) }
 
 #[cfg(test)]
 mod tests {

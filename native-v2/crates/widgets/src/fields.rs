@@ -37,8 +37,9 @@ pub fn number_state(window: &mut Window, cx: &mut App, value: &str, min: Option<
 
 /// The number box (the web's `<input type="number">`: typed, or stepped
 /// with its arrows and ↑ / ↓). Its height and text are the text box's.
-pub fn number_input(state: &Entity<InputState>) -> NumberInput {
-    NumberInput::new(state).with_size(gpui_component::Size::Size(T::INPUT_TEXT)).h(T::INPUT_H).bg(T::bg2())
+pub fn number_input(state: &Entity<InputState>) -> crate::InFocus<NumberInput> {
+    use gpui_component::FocusableExt as _;
+    crate::in_focus(NumberInput::new(state).focus_ring(false).with_size(gpui_component::Size::Size(T::INPUT_TEXT)).h(T::INPUT_H).bg(T::bg2()), state)
 }
 
 /// A number box's value (None when empty or not a number).

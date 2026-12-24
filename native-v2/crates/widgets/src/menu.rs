@@ -20,6 +20,22 @@
 //! layer's interceptor), so the focus never leaves what opened the menu and
 //! is there again when it closes. A menu opened by the pointer shows no
 //! ring until an arrow is pressed (F165); a select opens on its choice.
+//!
+//! Three kinds of row besides a plain one (redesign-8-2.md 3.6; the web's
+//! composer menus, `choiceItem` and `openSub` in claude-chat.js):
+//! - a row with a value and a chevron (`more(rows)`) opens its rows **in
+//!   place**: the menu shows them under their own title, a back row first
+//!   (the parent's title with chevron-left), and goes back by that row, ←
+//!   or Backspace, on the row that opened them. → and Enter open it too;
+//! - a row that keeps the menu open (`keep`; a switch always does, and a
+//!   `more` row): it is told as any pick, and the menu stays, redrawn;
+//! - an unavailable row that says why (`unavailable(why)`): `t3`, its
+//!   reason as its second line, reached by the keys, never picked.
+//!
+//! A menu with a model (`MenuOpts::model`) draws its rows from it and again
+//! on `menu_refresh` (a `meta` that arrives, a choice made): the row the keys
+//! are on stays, by its id. A keycap of one letter or digit picks its row
+//! when that key is typed (the mode menu's 1 to 6).
 
 use crundi_theme::{IconName, T};
 use gpui::{prelude::FluentBuilder as _, *};
@@ -78,6 +94,10 @@ pub struct MenuRow {
     /// A switch item (a panel's "Pin size and position", a chat's "Enter
     /// sends"): the row is the control, its switch drawn at the end, on or off.
     pub switch: Option<bool>,
+    /// Picked, the menu stays open (a switch, a `more` row).
+    pub keep: bool,
+    /// Its rows, opened in place (a value and a chevron on the right).
+    pub kids: Vec<MenuRow>,
 }
 
 /// A menu row's project picture: its letters, or its image over them.
@@ -106,9 +126,34 @@ impl MenuRow {
     pub fn pic(mut self, letters: impl Into<SharedString>, image: Option<ImageSource>) -> Self { self.pic = Some(MenuPic { letters: letters.into(), image }); self }
     pub fn dot(mut self, tone: &'static str) -> Self { self.dot = Some(tone); self }
     pub fn tag(mut self, text: impl Into<SharedString>, tone: &'static str) -> Self { self.tag = Some((text.into(), tone)); self }
-    /// A switch item, on or off (DS › Menu item with a switch).
-    pub fn switch(mut self, on: bool) -> Self { self.switch = Some(on); self }
+    /// A switch item, on or off (DS › Menu item with a switch): flipped, not
+    /// chosen, so the menu stays.
+    pub fn switch(mut self, on: bool) -> Self { self.switch = Some(on); self.keep = true; self }
+    /// Picked, the menu stays open and is drawn again.
+    pub fn keep(mut self) -> Self { self.keep = true; self }
+    /// Its rows open in place, with a way back (a value, then a chevron).
+    /// The rows may start with their own title and description.
+    pub fn more(mut self, rows: Vec<MenuRow>) -> Self { self.kids = rows; self.keep = true; self }
+    /// Unavailable, saying why (DS › Menu item: unavailable items stay,
+    /// take focus and say why).
+    pub fn unavailable(mut self, why: impl Into<SharedString>) -> Self { self.off = true; self.desc = why.into(); self }
     fn reachable(&self) -> bool { self.kind == RowKind::Item }
+}
+
+/// The id of the back row of rows opened in place.
+pub const BACK: &str = "menu-back";
+
+/// The rows of `top`'s row `id` as they show in place: their own title and
+/// description, then the way back (the parent's title, chevron-left), then
+/// the rest, a hairline between. None: no such row with rows.
+pub fn sub_rows(top: &[MenuRow], id: &str) -> Option<Vec<MenuRow>> {
+    let r = top.iter().find(|r| r.id == id && !r.kids.is_empty())?;
+    let parent = top.iter().find(|r| r.kind == RowKind::Title).map(|r| r.label.clone()).unwrap_or_else(|| "Back".into());
+    let head = r.kids.iter().take_while(|k| matches!(k.kind, RowKind::Title | RowKind::Desc)).count();
+    let mut out: Vec<MenuRow> = r.kids[..head].to_vec();
+    out.push(MenuRow::item(BACK, parent).icon(IconName::ChevronLeft).keep());
+    out.extend(r.kids[head..].iter().cloned().enumerate().map(|(i, mut k)| { if i == 0 { k.sep = true; } k }));
+    Some(out)
 }
 
 /// Where a menu opens.
@@ -152,7 +197,13 @@ pub struct MenuOpts {
     pub opener: Option<SharedString>,
     /// Told when the menu closes, picked or not.
     pub closed: Option<Rc<dyn Fn(&mut Window, &mut App)>>,
+    /// Its rows, worked out again on `menu_refresh` and after a pick that
+    /// keeps it open: the menu follows what it shows (a model's `meta`).
+    pub model: Option<Model>,
 }
+
+/// A menu's rows from what they show.
+pub type Model = Rc<dyn Fn(&App) -> Vec<MenuRow>>;
 
 /// The menu on show.
 pub(crate) struct Open {
@@ -167,6 +218,10 @@ pub(crate) struct Open {
     typed_at: Option<Instant>,
     pub then: Picked,
     pub scroll: ScrollHandle,
+    /// The menu's own rows (`rows` shows those of `sub` while it is open).
+    pub top: Vec<MenuRow>,
+    /// The row whose rows are open in place, if any.
+    pub sub: Option<String>,
 }
 
 impl Open {
@@ -176,7 +231,39 @@ impl Open {
         // A select opens on its choice; a menu opened by a key on its first item.
         let hi = if opts.select { on.or(first) } else if opts.keyboard { first } else { None };
         let ring = opts.keyboard;
-        Open { rows, place, opts, hi, ring, typed: String::new(), typed_at: None, then, scroll: ScrollHandle::new() }
+        Open { top: rows.clone(), rows, place, opts, hi, ring, typed: String::new(), typed_at: None, then, scroll: ScrollHandle::new(), sub: None }
+    }
+    /// Open `id`'s rows in place, the keys on the way back.
+    pub(crate) fn open_sub(&mut self, id: &str) -> bool {
+        let Some(rows) = sub_rows(&self.top, id) else { return false };
+        self.hi = rows.iter().position(|r| r.id == BACK);
+        self.rows = rows;
+        self.sub = Some(id.to_string());
+        true
+    }
+    /// Back to the menu's own rows, on the row that opened them.
+    pub(crate) fn back(&mut self) -> bool {
+        let Some(id) = self.sub.take() else { return false };
+        self.rows = self.top.clone();
+        self.hi = self.rows.iter().position(|r| r.id == id);
+        true
+    }
+    /// New rows for the menu (its model's): what is open in place stays
+    /// open, and the keys stay on the row of the same id.
+    pub(crate) fn set_top(&mut self, top: Vec<MenuRow>) {
+        let at = self.hi.and_then(|h| self.rows.get(h)).map(|r| r.id.clone());
+        self.top = top;
+        self.rows = match self.sub.as_deref().and_then(|s| sub_rows(&self.top, s)) {
+            Some(r) => r,
+            None => { self.sub = None; self.top.clone() }
+        };
+        self.hi = at.and_then(|id| self.rows.iter().position(|r| r.id == id && r.reachable()))
+            .or(self.hi.filter(|&h| self.rows.get(h).is_some_and(|r| r.reachable())));
+    }
+    /// A row picked that stays: with no model, its switch flips here.
+    pub(crate) fn flip(&mut self, id: &str) {
+        if self.opts.model.is_some() { return; }
+        for r in self.rows.iter_mut().chain(self.top.iter_mut()) { if r.id == id { if let Some(on) = r.switch.as_mut() { *on = !*on; } } }
     }
     fn ticks(&self) -> bool { self.opts.select || self.rows.iter().any(|r| r.on) }
 }
@@ -192,6 +279,8 @@ pub(crate) enum KeyOut {
     Pick(String),
     /// Close the menu.
     Close,
+    /// Back from rows opened in place.
+    Back,
 }
 
 /// A key on the open menu (`key` as GPUI names it, `ch` the typed letter).
@@ -202,6 +291,11 @@ pub(crate) fn key(m: &mut Open, key: &str, ch: Option<&str>, now: Instant) -> Ke
     let go = |m: &mut Open, k: usize| { m.hi = Some(reach[k.min(reach.len() - 1)]); m.ring = true; KeyOut::Moved };
     match key {
         "escape" | "tab" => KeyOut::Close,
+        "left" | "backspace" if m.sub.is_some() => KeyOut::Back,
+        "right" => match m.hi.and_then(|h| m.rows.get(h)) {
+            Some(r) if !r.off && !r.kids.is_empty() => KeyOut::Pick(r.id.clone()),
+            _ => KeyOut::Pass,
+        },
         "down" => go(m, at.map(|a| (a + 1) % reach.len()).unwrap_or(0)),
         "up" => go(m, at.map(|a| (a + reach.len() - 1) % reach.len()).unwrap_or(reach.len() - 1)),
         "home" => go(m, 0),
@@ -214,6 +308,12 @@ pub(crate) fn key(m: &mut Open, key: &str, ch: Option<&str>, now: Instant) -> Ke
         },
         _ => {
             let Some(c) = ch.filter(|c| c.chars().count() == 1 && !c.chars().all(char::is_whitespace)) else { return KeyOut::Pass };
+            // A row's own keycap (1 to 6 in the mode menu) picks it; an
+            // unavailable one takes the keys and says why.
+            if let Some(i) = reach.iter().copied().find(|&i| m.rows[i].key.as_ref() == c) {
+                m.hi = Some(i);
+                return if m.rows[i].off { m.ring = true; KeyOut::Moved } else { KeyOut::Pick(m.rows[i].id.clone()) };
+            }
             // Letters typed within 0.7 s of each other are one word.
             if m.typed_at.is_none_or(|t| now.duration_since(t) > Duration::from_millis(700)) { m.typed.clear(); }
             m.typed_at = Some(now);
@@ -279,7 +379,16 @@ fn item(i: usize, r: &MenuRow, ticks: bool, hi: bool, ring: bool, live: bool) ->
     let fg = if off { T::t3() } else if r.danger || r.armed { T::bad() } else { T::t1() };
     let icon_fg = if off { T::t3() } else if r.danger || r.armed { T::bad() } else { T::t3() };
     let id = r.id.clone();
-    div().id(("ask-menu", i)).flex().flex_none().items_start().gap(px(10.)).p(T::S_2).rounded(T::R_ITEM)
+    // For a screen reader: a menu's item, its switch's or tick's state, its
+    // words with what it says under them (the reason, when unavailable).
+    let role = if r.switch.is_some() { gpui::Role::MenuItemCheckBox } else if ticks && r.kids.is_empty() { gpui::Role::MenuItemRadio } else { gpui::Role::MenuItem };
+    let checked = r.switch.or((role == gpui::Role::MenuItemRadio).then_some(r.on));
+    let name: SharedString = if r.value.is_empty() { r.label.clone() } else { format!("{}: {}", r.label, r.value).into() };
+    div().id(("ask-menu", i)).role(role).aria_label(name).when(!r.desc.is_empty(), |d| d.aria_description(r.desc.clone()))
+        .when_some(checked, |d, on| d.aria_toggled(if on { gpui::Toggled::True } else { gpui::Toggled::False }))
+        .when(!r.kids.is_empty(), |d| d.aria_expanded(false))
+        .when(!r.key.is_empty(), |d| d.aria_keyshortcuts(r.key.clone()))
+        .flex().flex_none().items_start().gap(px(10.)).p(T::S_2).rounded(T::R_ITEM)
         .text_size(T::TX).line_height(relative(1.5)).text_color(fg)
         .when(r.armed, |d| d.bg(T::bad_dim()))
         .when(!r.armed && !off && (r.on || r.current || hi), |d| d.bg(T::bg3()))
@@ -294,8 +403,10 @@ fn item(i: usize, r: &MenuRow, ticks: bool, hi: bool, ring: bool, live: bool) ->
         .child(div().flex_1().min_w_0().flex().flex_col()
             .child(div().font_weight(T::W_500).child(r.label.clone()))
             .when(!r.desc.is_empty(), |d| d.child(div().mt(T::S_05).text_size(T::TX_META).line_height(relative(1.45)).text_color(if off { T::t3() } else { T::t2() }).child(r.desc.clone()))))
-        .when(!r.value.is_empty(), |d| d.child(div().flex_none().ml_auto().text_size(T::TX_META).line_height(px(19.5)).text_color(T::t3()).whitespace_nowrap().child(r.value.clone())))
-        .when_some(r.tag.clone(), |d, (t, tone)| d.child(div().flex_none().when(r.value.is_empty(), |d| d.ml_auto()).h(px(19.5)).flex().items_center().child(crate::tag(t, tone))))
+        .when(!r.value.is_empty() || !r.kids.is_empty(), |d| d.child(div().flex_none().ml_auto().h(px(19.5)).flex().items_center().gap(T::S_1)
+            .text_size(T::TX_META).text_color(T::t3()).whitespace_nowrap().child(r.value.clone())
+            .when(!r.kids.is_empty(), |d| d.child(crate::icon(IconName::ChevronRight, T::IC_CHEV)))))
+        .when_some(r.tag.clone(), |d, (t, tone)| d.child(div().flex_none().when(r.value.is_empty() && r.kids.is_empty(), |d| d.ml_auto()).h(px(19.5)).flex().items_center().child(crate::tag(t, tone))))
         .when(!r.key.is_empty(), |d| d.child(div().flex_none().ml_auto().mt(px(1.)).child(crate::kbd(r.key.clone()))))
         .when_some(r.dot, |d, tone| d.child(div().flex_none().ml_auto().h(px(19.5)).flex().items_center().child(crate::status_dot(tone, false))))
         .when_some(r.switch, |d, on| d.child(div().flex_none().ml_auto().child(crate::switch_face(on, false).when(off, |s| s.opacity(T::O_OFF)))))
@@ -380,6 +491,74 @@ mod tests {
         key(&mut m, "b", Some("b"), now);
         key(&mut m, "r", Some("r"), now + Duration::from_millis(100));
         assert_eq!(m.hi, Some(3));
+    }
+
+    /// The model menu's shape (claude-chat.js `modelMenu`): models, Effort
+    /// with its levels in place, a switch, an unavailable row and its reason.
+    fn model_menu(effort: &str, uc: bool) -> Vec<MenuRow> {
+        let level = |l: &'static str| MenuRow::item(format!("effort-{l}"), l).on(l == effort);
+        vec![
+            MenuRow::title("Model"),
+            MenuRow::desc_line("Now: Opus 5.5, high"),
+            MenuRow::item("opus", "Opus 5.5").desc("For complex work and everyday tasks").on(true),
+            MenuRow::item("haiku", "Haiku 4.5").unavailable("Not on this plan"),
+            MenuRow::item("effort", "Effort").value(effort.to_string()).sep()
+                .more(vec![MenuRow::title("Effort"), MenuRow::desc_line("Now: Opus 5.5"), level("low"), level("high"), level("max")]),
+            MenuRow::item("ultracode", "Ultracode").switch(uc),
+            MenuRow::item("mode-1", "Manual").key("1"),
+        ]
+    }
+
+    #[test]
+    fn rows_open_in_place_and_go_back() {
+        let now = Instant::now();
+        let mut m = Open::new(model_menu("high", false), Placement::At(point(px(0.), px(0.))), MenuOpts { keyboard: true, ..Default::default() }, Rc::new(|_, _, _| {}));
+        // Down to Effort, → opens its rows (the ask layer's pick does `open_sub`).
+        while m.hi.map(|h| m.rows[h].id.as_str()) != Some("effort") { key(&mut m, "down", None, now); }
+        assert_eq!(key(&mut m, "right", None, now), KeyOut::Pick("effort".into()));
+        assert!(m.open_sub("effort"));
+        let ids: Vec<&str> = m.rows.iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(&ids[..3], &["", "", super::BACK], "its own title and words, then the way back");
+        assert_eq!(m.rows[2].label.as_ref(), "Model", "the back row names the menu it goes back to");
+        assert!(m.rows[3].sep, "a hairline under the way back");
+        assert_eq!(m.hi, Some(2), "the keys start on the way back");
+        assert_eq!(key(&mut m, "left", None, now), KeyOut::Back);
+        assert!(m.back());
+        assert_eq!(m.hi.map(|h| m.rows[h].id.as_str()), Some("effort"), "back on the row that opened them");
+        assert_eq!(key(&mut m, "left", None, now), KeyOut::Pass, "← on the menu's own rows is not a way back");
+    }
+
+    #[test]
+    fn a_menu_follows_its_model_and_keeps_its_row() {
+        let mut m = Open::new(model_menu("high", false), Placement::At(point(px(0.), px(0.))), MenuOpts::default(), Rc::new(|_, _, _| {}));
+        m.open_sub("effort");
+        m.hi = m.rows.iter().position(|r| r.id == "effort-max");
+        // A `meta` arrives: the effort is max now; the rows in place stay open, the keys on max.
+        m.set_top(model_menu("max", true));
+        assert_eq!(m.sub.as_deref(), Some("effort"));
+        assert!(m.rows.iter().find(|r| r.id == "effort-max").is_some_and(|r| r.on));
+        assert_eq!(m.hi.map(|h| m.rows[h].id.as_str()), Some("effort-max"));
+        m.back();
+        assert_eq!(m.rows.iter().find(|r| r.id == "effort").map(|r| r.value.to_string()).as_deref(), Some("max"));
+    }
+
+    #[test]
+    fn a_switch_stays_and_an_unavailable_row_says_why() {
+        let rows = model_menu("high", false);
+        let uc = rows.iter().find(|r| r.id == "ultracode").unwrap();
+        assert!(uc.keep, "a switch is flipped, not chosen: the menu stays");
+        let h = rows.iter().find(|r| r.id == "haiku").unwrap();
+        assert!(h.off && h.desc.as_ref() == "Not on this plan");
+        // With no model, a switch picked flips where it is drawn.
+        let mut m = Open::new(rows, Placement::At(point(px(0.), px(0.))), MenuOpts::default(), Rc::new(|_, _, _| {}));
+        m.flip("ultracode");
+        assert_eq!(m.rows.iter().find(|r| r.id == "ultracode").and_then(|r| r.switch), Some(true));
+        // Its keys reach the unavailable row; Enter picks nothing.
+        let now = Instant::now();
+        m.hi = m.rows.iter().position(|r| r.id == "haiku");
+        assert_eq!(key(&mut m, "enter", None, now), KeyOut::Moved);
+        // A keycap's key picks its row.
+        assert_eq!(key(&mut m, "1", Some("1"), now), KeyOut::Pick("mode-1".into()));
     }
 
     #[test]

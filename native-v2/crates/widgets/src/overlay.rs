@@ -61,7 +61,8 @@ fn frame_in(m: Modal, window: &Window, padded: bool, inner: AnyElement, edge: Op
     deferred(anchored().position(point(px(0.), px(0.))).child(
         div().id((m.id, 0usize)).occlude().w(vp.width).h(vp.height).bg(T::scrim()).flex().items_center().justify_center()
             .on_mouse_down(MouseButton::Left, move |_, window, cx| close(window, cx))
-            .child(card.child(inner)),
+            // What is under the scrim is out of sight (the toast's place).
+            .child(card.child(inner).child(crate::find::cover())),
     )).with_priority(1)
 }
 

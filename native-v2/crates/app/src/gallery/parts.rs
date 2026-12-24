@@ -348,6 +348,9 @@ impl Gallery {
             ("Finished", vec![at(w::row2("gp-r2f", "Check the fares").sub("Finished").dot("idle", false).time("4:12").act(x(4)))]),
             ("Failed", vec![at(w::row2("gp-r2b", "Run the tests").sub("Stopped: exit 1").dot("bad", false).time("0:38").act(x(5)))]),
             ("No action", vec![at(w::row2("gp-r2n", "Check the fares").sub("Finished").dot("idle", false).time("4:12"))]),
+            // Its own actions, more than one: a running command's Stop, then Dismiss.
+            ("Two actions", vec![at(w::row2("gp-r2t", "npm run build -- --watch").sub("Building the web app").dot("ok", false).time("2:31")
+                .act(w::row_icon_button("gp-r2s", IconName::Square, "Stop").px_0()).act(x(6)))]),
         ])).into_any_element()
     }
 

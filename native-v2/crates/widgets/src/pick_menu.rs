@@ -119,7 +119,7 @@ impl RenderOnce for PickMenu {
             let (pick, shut) = (pick.clone(), open.clone());
             open(true, window, cx);
             crate::ask::open_menu(cx, Placement::Below(a.bounds()), rows,
-                MenuOpts { select: false, keyboard: e.is_keyboard(), opener: Some(key.clone()), closed: Some(Rc::new(move |w, cx| shut(false, w, cx))) },
+                MenuOpts { select: false, keyboard: e.is_keyboard(), opener: Some(key.clone()), closed: Some(Rc::new(move |w, cx| shut(false, w, cx))), model: None },
                 move |id, w, cx| pick(&id, w, cx));
         });
         div().relative().flex_none().child(b).child(anchor.measure())

@@ -12,37 +12,37 @@ use serde_json::{json, Value};
 use std::rc::Rc;
 
 /// Press what is at this place.
-fn click(x: f32, y: f32, cx: &mut VisualTestContext) {
+pub(crate) fn click(x: f32, y: f32, cx: &mut VisualTestContext) {
     cx.simulate_click(point(px(x), px(y)), Modifiers::default());
     cx.run_until_parked();
 }
 /// Where the part of this key stands ("2", "2@i:0").
-fn at(native: &Entity<Native>, key: &str, cx: &mut VisualTestContext) -> Bounds<Pixels> {
+pub(crate) fn at(native: &Entity<Native>, key: &str, cx: &mut VisualTestContext) -> Bounds<Pixels> {
     native.update(cx, |n, cx| n.leaf(key).unwrap_or_else(|| panic!("no part {key}")).read(cx).at.get())
 }
-fn click_part(native: &Entity<Native>, key: &str, x: f32, y: f32, cx: &mut VisualTestContext) {
+pub(crate) fn click_part(native: &Entity<Native>, key: &str, x: f32, y: f32, cx: &mut VisualTestContext) {
     let b = at(native, key, cx);
     click(f32::from(b.left()) + x, f32::from(b.top()) + y, cx);
 }
 /// A field's draft, by the part's key.
-fn draft(native: &Entity<Native>, key: &str, cx: &mut VisualTestContext) -> Option<Value> {
+pub(crate) fn draft(native: &Entity<Native>, key: &str, cx: &mut VisualTestContext) -> Option<Value> {
     native.update(cx, |n, cx| n.leaf(key).map(|l| l.read(cx).field.as_ref().unwrap().value.clone()))
 }
-fn focus_part(native: &Entity<Native>, key: &str, cx: &mut VisualTestContext) {
+pub(crate) fn focus_part(native: &Entity<Native>, key: &str, cx: &mut VisualTestContext) {
     native.update(cx, |n, cx| n.leaf(key).unwrap().update(cx, |l, cx| l.take_focus(cx)));
     cx.run_until_parked();
 }
-fn push(host: &Rc<Memory>, source: &str, v: Value, cx: &mut VisualTestContext) {
+pub(crate) fn push(host: &Rc<Memory>, source: &str, v: Value, cx: &mut VisualTestContext) {
     cx.update(|_, cx| host.push(source, v, cx));
     cx.run_until_parked();
 }
-fn press_key(k: &'static str, cx: &mut VisualTestContext) {
+pub(crate) fn press_key(k: &'static str, cx: &mut VisualTestContext) {
     cx.simulate_keystrokes(k);
     cx.simulate_event(gpui::KeyUpEvent { keystroke: gpui::Keystroke::parse(k).unwrap() });
     cx.run_until_parked();
 }
-fn next(cx: &mut VisualTestContext) { cx.update(|window, cx| window.focus_next(cx)); cx.run_until_parked(); }
-fn runs(host: &Rc<Memory>) -> Vec<Value> { host.asked.borrow().iter().filter_map(|d| match d { Do::Run { params, .. } => Some(params.clone()), _ => None }).collect() }
+pub(crate) fn next(cx: &mut VisualTestContext) { cx.update(|window, cx| window.focus_next(cx)); cx.run_until_parked(); }
+pub(crate) fn runs(host: &Rc<Memory>) -> Vec<Value> { host.asked.borrow().iter().filter_map(|d| match d { Do::Run { params, .. } => Some(params.clone()), _ => None }).collect() }
 fn run_id() -> Value { json!({ "kind": "run", "name": "open", "params": { "id": "{{row.id}}" } }) }
 
 // ─── Serious ───
