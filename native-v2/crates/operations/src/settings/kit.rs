@@ -225,7 +225,7 @@ pub fn words(t: impl Into<SharedString>) -> Div { div().text_size(T::TX_DESC).li
 pub fn link(id: impl Into<ElementId>, text: impl Into<SharedString>, url: impl Into<String>) -> Stateful<Div> {
     let url = url.into();
     let text = text.into();
-    w::link_sized(id, text.clone(), T::TX).self_start().line_height(relative(T::LH)).text_color(T::accent()).hover(|d| d.text_color(T::accent()).underline())
+    w::link_sized(id, text.clone(), T::TX).self_start().line_height(relative(T::LH)).text_color(T::accent())
         .role(Role::Link).aria_label(text).tab_index(0).rounded(T::R_KEY).focus_visible(|s| s.shadow(sizes::ring_in()))
         .on_click(move |_, _, _| crate::skills::common::open_url(&url))
 }
