@@ -351,7 +351,7 @@ impl T {
     pub const HP_CAP_W: Pixels = px(240.);
     /// Inline code in Claude's text (`.cc-assistant code`): 1 above and below, 4 either side (radius `R_KEY`).
     pub const CODE_PAD_Y: Pixels = px(1.);
-    pub const CODE_PAD_X: Pixels = px(4.);
+    pub const CODE_PAD_X: Pixels = px(2.);
     /// The pages before the app (sign-in, around.css `ar-`): a column 360 wide.
     pub const AR_COL: Pixels = px(360.);
 
@@ -1271,7 +1271,9 @@ impl T {
     pub const SHOT_H: Pixels = px(150.);
     /// The Inbox: the threads' width, a message's widest, a picture's tallest,
     /// and how strong a thread's colour is behind its glyph.
-    pub const INBOX_LIST_W: Pixels = px(360.);
+    pub const INBOX_LIST_W: Pixels = px(400.);
+    /// The threads take at most this share of the Inbox (`min(400px, 42%)`).
+    pub const INBOX_LIST_SHARE: f32 = 0.42;
     pub const INBOX_MSG_W: Pixels = px(760.);
     pub const INBOX_PIC_H: Pixels = px(240.);
     pub const INBOX_TINT: f32 = 0.3;

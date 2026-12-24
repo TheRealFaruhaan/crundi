@@ -202,7 +202,7 @@ pub fn wrap(v: &mut LogView, log: AnyElement, _window: &mut Window, cx: &mut Con
         return base.track_focus(&fh)
             .on_key_down(cx.listener(|v, ev: &KeyDownEvent, w, cx| if ev.keystroke.key == "escape" { peek(v, false, w, cx); cx.stop_propagation(); }))
             .child(div().relative().flex_1().min_h_0().w_full().flex().flex_col().child(log))
-            .child(div().flex_none().w_full().bg(T::bg0()).child(strip))
+            .child(div().flex_none().w_full().bg(v.ground()).child(strip))
             .into_any_element();
     }
     let busy = pk::act_of(&v.store.read(cx).log.park_busy);
@@ -212,7 +212,7 @@ pub fn wrap(v: &mut LogView, log: AnyElement, _window: &mut Window, cx: &mut Con
         .on_peek(move |window, cx| { let _ = p.update(cx, |v, cx| peek(v, true, window, cx)); })
         .on_dismiss(move |_, cx| { let _ = d.update(cx, |v, cx| { v.ui.parked.error = None; cx.notify(); }); });
     let behind = can_peek(v, cx).then_some(log);
-    base.child(w::parked_behind("pk-behind", behind, T::bg0()))
+    base.child(w::parked_behind("pk-behind", behind, v.ground()))
         .child(div().flex_none().w_full().px(T::S_2).pb(T::S_2).child(card))
         .into_any_element()
 }

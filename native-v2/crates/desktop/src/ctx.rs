@@ -65,7 +65,9 @@ pub fn confirm(title: &str, ok: &str, danger: bool, then: impl Fn(bool) + 'stati
     on_app(move |win, cx| {
         let then = std::rc::Rc::new(then);
         let t2 = then.clone();
-        w::confirm(win, cx, w::Confirm { title: title.into(), message: "".into(), ok: ok.into(), danger }, move |_, _| t2(true));
+        // The action's icon as the web's (`ask` `icon`): Delete and Forget it a trash can.
+        let ok_icon = matches!(ok.as_str(), "Delete" | "Forget it").then_some(crundi_theme::IconName::Trash);
+        w::ask_confirm(win, cx, w::Ask { title: title.into(), ok: ok.into(), ok_icon, danger, ..Default::default() }, move |yes, _, _| if yes { t2(true) });
         let _ = then;
     });
 }

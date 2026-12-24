@@ -30,11 +30,11 @@ impl Tone {
 }
 
 pub fn notice(key: impl Into<ElementId>, tone: Tone, text: impl Into<SharedString>) -> Notice {
-    Notice { key: key.into(), tone, text: text.into(), icon: None, act: None, busy: false, close: None, brief: false }
+    Notice { key: key.into(), tone, text: text.into(), icon: None, act: None, busy: false, close: None, brief: false, fit: false }
 }
 
 #[derive(IntoElement)]
-pub struct Notice { key: ElementId, tone: Tone, text: SharedString, icon: Option<Ico>, act: Option<(SharedString, Option<IconName>, Act)>, busy: bool, close: Option<Act>, brief: bool }
+pub struct Notice { key: ElementId, tone: Tone, text: SharedString, icon: Option<Ico>, act: Option<(SharedString, Option<IconName>, Act)>, busy: bool, close: Option<Act>, brief: bool, fit: bool }
 
 impl Notice {
     /// Another icon than the tone's.
@@ -47,16 +47,19 @@ impl Notice {
     pub fn close(mut self, f: impl Fn(&mut Window, &mut App) + 'static) -> Self { self.close = Some(crate::part::act(f)); self }
     /// Two lines at most, the rest cut (a line over a field).
     pub fn brief(mut self) -> Self { self.brief = true; self }
+    /// As wide as its words (and its button), up to the room it has: the web's
+    /// alert in a centred place (`.wf-empty`, an empty state), not the whole width.
+    pub fn fit(mut self) -> Self { self.fit = true; self }
 }
 
 impl RenderOnce for Notice {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        let Notice { key, tone, text, icon, act, busy, close, brief } = self;
+        let Notice { key, tone, text, icon, act, busy, close, brief, fit } = self;
         let (fill, ic_fg, fg, ic) = tone.look();
         div().id(key).role(if tone == Tone::Bad { Role::Alert } else { Role::Status }).aria_label(text.clone())
-            .w_full().min_w_0().flex().items_center().gap(T::S_2).py(ROW_PY).px(T::S_2).rounded(T::R_CTL).bg(fill)
+            .map(|d| if fit { d.max_w_full() } else { d.w_full() }).min_w_0().flex().items_center().gap(T::S_2).py(ROW_PY).px(T::S_2).rounded(T::R_CTL).bg(fill)
             .child(div().flex_none().flex().text_color(ic_fg).child(ico(icon.unwrap_or(ic), T::IC)))
-            .child(div().flex_1().min_w_0().text_size(T::TX_DESC).line_height(relative(1.45)).text_color(fg).when(brief, |d| d.line_clamp(2).text_ellipsis()).child(text))
+            .child(div().map(|d| if fit { d.flex_initial() } else { d.flex_1() }).min_w_0().text_size(T::TX_DESC).line_height(relative(1.45)).text_color(fg).when(brief, |d| d.line_clamp(2).text_ellipsis()).child(text))
             .when_some(act, |d, (label, icon, f)| d.child(if busy { crate::busy("act", label, Kind::Default, crate::Ctl::Small) } else { small_button("act", label, icon, Kind::Default).on_click(move |_, w, cx| f(w, cx)) }))
             .when_some(close, |d, f| d.child(crate::part::row_ib("close", IconName::X, "Dismiss").text_color(T::t2()).on_click(move |_, w, cx| f(w, cx))))
     }
@@ -97,11 +100,11 @@ pub fn not_loaded_words(what: &str, why: &str, again: bool) -> String {
 /// A list or a page that did not load (`CrundiDS.notLoaded`): `what` as in
 /// "the notes", why, and Retry.
 pub fn not_loaded(key: impl Into<ElementId>, what: impl Into<SharedString>, err: &LoadError, retry: Option<Act>) -> NotLoaded {
-    NotLoaded { key: key.into(), what: what.into(), name: "".into(), icon: None, err: err.clone(), retry, again: false }
+    NotLoaded { key: key.into(), what: what.into(), name: "".into(), icon: None, err: err.clone(), retry, again: false, fit: false }
 }
 
 #[derive(IntoElement)]
-pub struct NotLoaded { key: ElementId, what: SharedString, name: SharedString, icon: Option<Ico>, err: LoadError, retry: Option<Act>, again: bool }
+pub struct NotLoaded { key: ElementId, what: SharedString, name: SharedString, icon: Option<Ico>, err: LoadError, retry: Option<Act>, again: bool, fit: bool }
 
 impl NotLoaded {
     /// What a server too old for it does not support, where that is other
@@ -112,6 +115,8 @@ impl NotLoaded {
     /// Something of it is on screen already: the words are "Could not refresh
     /// …" and the line goes over it.
     pub fn again(mut self, on: bool) -> Self { self.again = on; self }
+    /// Its line as wide as its words (`Notice::fit`), where it stands alone in the middle of its place.
+    pub fn fit(mut self) -> Self { self.fit = true; self }
     /// The words of a server that does not have it.
     fn missing(&self) -> String { format!("This server does not support {}", if self.name.is_empty() { &self.what } else { &self.name }) }
 }
@@ -120,7 +125,7 @@ impl RenderOnce for NotLoaded {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         match &self.err {
             LoadError::Missing => { let e = crate::empty_state(self.missing()).body("Update the server to use it."); match self.icon { Some(i) => e.icon(i), None => e }.into_any_element() }
-            LoadError::Said(why) => failed(self.key, not_loaded_words(&self.what, why, self.again), self.retry).into_any_element(),
+            LoadError::Said(why) => { let n = failed(self.key, not_loaded_words(&self.what, why, self.again), self.retry); if self.fit { n.fit() } else { n }.into_any_element() }
         }
     }
 }

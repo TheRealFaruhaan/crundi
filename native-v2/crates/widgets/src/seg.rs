@@ -21,12 +21,24 @@ pub fn track() -> Div {
 /// each item on or off by itself (`on[i]`), `flip(i)` when one is pressed;
 /// every item is a tab stop, ← → move the focus, Enter or Space flips it.
 pub fn toggles(id: &'static str, labels: &[&'static str], on: &[bool], flip: impl Fn(&usize, &mut Window, &mut App) + 'static) -> Div {
+    toggles_of(id, labels, on, false, flip)
+}
+
+/// The same across its parent's width, the items sharing it (the schedule's
+/// Days, `.ds-seg--full.sch-days`).
+pub fn toggles_full(id: &'static str, labels: &[&'static str], on: &[bool], flip: impl Fn(&usize, &mut Window, &mut App) + 'static) -> Div {
+    toggles_of(id, labels, on, true, flip)
+}
+
+fn toggles_of(id: &'static str, labels: &[&'static str], on: &[bool], full: bool, flip: impl Fn(&usize, &mut Window, &mut App) + 'static) -> Div {
     let flip: Rc<dyn Fn(&usize, &mut Window, &mut App)> = Rc::new(flip);
     let n = labels.len();
-    let mut d = track();
+    let mut d = track().when(full, |d| d.w_full());
     for (i, l) in labels.iter().copied().enumerate() {
         let lit = on.get(i).copied().unwrap_or(false);
-        d = d.child(keys(item((id, i), lit, flip.clone(), i, n).child(l), id, i, n, true, flip.clone()));
+        let it = item((id, i), lit, flip.clone(), i, n).child(l);
+        let it = if full { it.flex_1().flex_basis(px(0.)).min_w_0().px(T::S_1) } else { it };
+        d = d.child(keys(it, id, i, n, true, flip.clone()));
     }
     d
 }

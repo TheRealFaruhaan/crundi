@@ -23,7 +23,7 @@ pub(super) fn hold(b: gpui_component::button::Button, off: bool, on_click: impl 
 /// shared segmented control has no off state of its own; its keys reach a factory that refuses the change).
 pub(super) fn hold_seg(id: &'static str, el: Div) -> AnyElement {
     if !held() { return el.into_any_element(); }
-    w::tip(div().id(id).relative().flex().opacity(T::O_OFF).child(el).child(div().absolute().inset_0().occlude()), HELD).into_any_element()
+    w::tip(div().id(id).relative().w_full().flex().opacity(T::O_OFF).child(el).child(div().absolute().inset_0().occlude()), HELD).into_any_element()
 }
 
 /// Which panel.

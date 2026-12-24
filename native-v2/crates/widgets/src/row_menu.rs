@@ -41,21 +41,22 @@ impl RowMenu {
         if rows.is_empty() { return; }
         let then = self.then.clone();
         // Only its own "…" closes it by a second press; a right click elsewhere moves it.
-        let opener = matches!(at, Placement::Below(_)).then(|| self.opener.clone());
+        let opener = matches!(at, Placement::Below(_) | Placement::BelowEnd(_)).then(|| self.opener.clone());
         open_menu(cx, at, rows, MenuOpts { keyboard, opener, ..Default::default() }, move |id, window, cx| then(id, window, cx));
     }
 
     /// Is it the one that is open?
     pub fn is_open(&self, cx: &App) -> bool { crate::menu_opener(cx).is_some_and(|o| o == self.opener) }
 
-    /// The "…" (24, its icon 13), at the row's right.
+    /// The "…" (24, its icon 13), at the row's right: its menu's right edge on
+    /// the button's (the web's rows open theirs `align: 'end'`).
     pub fn button(&self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let anchor = Anchor::of(ElementId::from((self.key.clone(), "more")), window, cx);
         let (me, a) = (self.clone(), anchor.clone());
         // The kit's button takes no name of its own: the group says whose it is.
         div().id(ElementId::from((self.key.clone(), "group"))).role(Role::Group).aria_label(self.name.clone()).relative().flex_none().child(anchor.measure())
             .child(crate::part::row_ib(ElementId::from((self.key.clone(), "button")), IconName::Ellipsis, self.tip.clone())
-                .on_click(move |e, _, cx| { cx.stop_propagation(); me.open(Placement::Below(a.bounds()), e.is_keyboard(), cx) }))
+                .on_click(move |e, _, cx| { cx.stop_propagation(); me.open(Placement::BelowEnd(a.bounds()), e.is_keyboard(), cx) }))
     }
 
     /// The row itself: the right click on it, and the two keys on it or in it.

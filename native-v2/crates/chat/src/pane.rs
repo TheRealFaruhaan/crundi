@@ -19,22 +19,29 @@ pub struct ChatPane {
     pub store: Entity<ChatStore>,
     pub log: Entity<LogView>,
     pub composer: Entity<Composer>,
+    /// The widgets docked to the chat (widgets.rs): none on a transcript
+    /// placed elsewhere (`plain`).
+    pub dock: Option<Entity<crate::widgets::DockView>>,
 }
 
 impl ChatPane {
-    pub fn new(store: Entity<ChatStore>, window: &mut Window, cx: &mut App) -> Self {
+    pub fn new(store: Entity<ChatStore>, window: &mut Window, cx: &mut App) -> Self { Self::make(store, true, window, cx) }
+
+    fn make(store: Entity<ChatStore>, docked: bool, window: &mut Window, cx: &mut App) -> Self {
         let log = cx.new(|cx| LogView::new(store.clone(), cx));
         let composer = cx.new(|cx| Composer::new(store.clone(), window, cx));
         // The streaming reply's last block draws itself (log/tail.rs).
         crate::log::tail::watch(&log, window, cx);
-        ChatPane { store, log, composer }
+        let chat = store.read(cx).id.clone();
+        let dock = docked.then(|| cx.new(|cx| crate::widgets::DockView::new(chat, cx)));
+        ChatPane { store, log, composer, dock }
     }
 
     /// A chat's log and message box on a store of the caller's (F169: the
     /// factory panel's transcript over its graph): the same log (its
     /// streaming tail and activity row included) and box, nothing attached
     /// to the chat's id. Placed with `body`.
-    pub fn plain(store: Entity<ChatStore>, window: &mut Window, cx: &mut App) -> Self { Self::new(store, window, cx) }
+    pub fn plain(store: Entity<ChatStore>, window: &mut Window, cx: &mut App) -> Self { Self::make(store, false, window, cx) }
 
     /// The pane's body (the workbench's PaneParts::body).
     pub fn body(&self, cx: &App) -> AnyElement {
@@ -77,6 +84,27 @@ impl ChatPane {
             // (Deferred, as the reference below: the composer's box is
             // reached through the window, which a drop's handler is inside.)
             .on_drop(move |p: &ExternalPaths, _, cx| { let (c1, p) = (c1.clone(), p.paths().to_vec()); cx.defer(move |cx| crate::composer::os_drop(&c1, p, cx)); cx.stop_propagation(); });
-        w::ref_target(body, move |text, _, cx| { let (c2, t) = (c2.clone(), text.to_string()); cx.defer(move |cx| crate::composer::ref_drop(&c2, &t, cx)) }).into_any_element()
+        let chat = w::ref_target(body, move |text, _, cx| { let (c2, t) = (c2.clone(), text.to_string()); cx.defer(move |cx| crate::composer::ref_drop(&c2, &t, cx)) }).into_any_element();
+        // The dock (the web's wf-docked): above the chat, or beside it on the
+        // right in a body 900 or wider; its own cached view, told the body's
+        // size when it changes.
+        let Some(dock) = &self.dock else { return chat };
+        let d = dock.read(cx);
+        let (shown, dh, side, area) = (d.shown, d.h, d.beside(cx), d.area);
+        let dm = dock.downgrade();
+        let sized = canvas(move |b, window, cx| if (b.size.width - area.width).abs() > px(0.5) || (b.size.height - area.height).abs() > px(0.5) {
+            let dm = dm.clone();
+            window.defer(cx, move |_, cx| { let _ = dm.update(cx, |d, cx| { d.area = b.size; cx.notify(); }); });
+        }, |_, _, _, _| {}).absolute().size_full();
+        let dv = dock.clone();
+        let outer = div().relative().flex().size_full().min_w_0().min_h_0().child(sized);
+        match (shown, side) {
+            (true, Some(w)) => outer.flex_row()
+                .child(div().flex_1().min_w_0().h_full().child(chat))
+                .child(dv.cached(StyleRefinement::default().flex_none().w(w).h_full())),
+            _ => outer.flex_col()
+                .child(dv.cached(StyleRefinement::default().flex_none().w_full().h(if shown { dh } else { px(0.) })))
+                .child(div().flex_1().min_h_0().w_full().child(chat)),
+        }.into_any_element()
     }
 }

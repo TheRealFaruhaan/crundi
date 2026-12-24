@@ -73,7 +73,7 @@ pub fn move_rows(w: &Value) -> Vec<w::MenuRow> {
 /// transcript), Mute sounds (native only). The cell's are the same rows,
 /// at the head of the panel's own.
 pub fn more_rows(w: &Value, at: &str, muted: bool) -> Vec<w::MenuRow> {
-    let mut rows = vec![w::MenuRow::item("move", "Move to…").icon(IconName::MoveHorizontal).more(
+    let mut rows = vec![w::MenuRow::item("move", "Move to…").icon(IconName::MoveHorizontal).sub(
         std::iter::once(w::MenuRow::title("Move to")).chain(move_rows(w)).collect())];
     if at == "dock" {
         let folded = flag(w, "collapsed");
@@ -476,15 +476,13 @@ pub(crate) fn register_cell_head(cx: &mut App) {
         .each(|head, cx| match cx.default_global::<Making>().0.remove(&head) { Some(k) => cell_head(&k, cx), None => crundi_workbench::KindHead::new() }));
 }
 
-/// The rows a pane's "…" begins with: the frame's for a cell, Move to
-/// without its places in place (they open under "…").
+/// The rows a pane's "…" begins with: the frame's for a cell, Move to's
+/// places beside the menu (the web's submenu).
 pub(crate) fn cell_rows(key: &str, cx: &App) -> Vec<w::MenuRow> {
     let id = picked_of(key, cx);
     let Some(wv) = rd(cx, |st| by_id(st, &id)) else { return vec![] };
     let project = rd(cx, |st| st.project.clone());
-    let mut rows = more_rows(&wv, "cell", prefs::muted(&project, &id, cx));
-    if let Some(m) = rows.first_mut() { m.kids.clear(); }
-    rows
+    more_rows(&wv, "cell", prefs::muted(&project, &id, cx))
 }
 
 fn cell_head(key: &str, cx: &mut App) -> crundi_workbench::KindHead {

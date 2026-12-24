@@ -67,7 +67,7 @@ pub fn row(v: &mut LogView, ix: usize, r: &Row, fs: f32, pad: (Pixels, Pixels), 
         let open = v.open.contains(&format!("g:{}", e.group));
         let head = (e.group == e.id).then(|| group_head(v, &e, open, fs, cx));
         // Folded: what a call showed (a picture, a player) stays in sight.
-        let body = if open { Some(card(v, &e, fs, window, cx)) } else { super::media::under(v, &e, fs, window, cx) };
+        let body = if open { Some(card(v, &e, fs, window, cx)) } else { extra(v, &e, fs, window, cx).map(|(el, _)| el) };
         if head.is_none() && body.is_none() { return div().into_any_element(); }
         return wrap(div().flex().flex_col().children(head).children(body).into_any_element());
     }
@@ -133,9 +133,24 @@ pub fn card(v: &mut LogView, e: &Shown, fs: f32, window: &mut Window, cx: &mut C
     let raw = v.store.read(cx).conv.position(&e.id).map(|p| v.store.read(cx).conv.entries[p].clone()).unwrap_or(Value::Null);
     let running = e.status == "running" && !waits_on_you(v, &raw, cx);
     let col = step(v, e, open, running, fs, cx);
-    let under = super::media::under(v, e, fs, window, cx);
+    let under = extra(v, e, fs, window, cx);
     let shots = super::cards::shots_row(v, e, cx);
-    col.children(under.map(|u| div().py(T::S_1).pl(T::S_3).child(u))).children(shots).into_any_element()
+    // A widget's card starts on the message text's left edge, not the row's indent (widgets.css, .wf-card--inline in .cc-tmedia).
+    col.children(under.map(|(u, widget)| div().py(T::S_1).pl(T::S_3).child(if widget { div().ml(-T::S_3).child(u).into_any_element() } else { u })))
+        .children(shots).into_any_element()
+}
+
+/// What a call showed under it (the web's toolExtra, in `.cc-tmedia`): its
+/// pictures, players and files, or the widget it opened inline.
+fn extra(v: &mut LogView, e: &Shown, fs: f32, window: &mut Window, cx: &mut Context<LogView>) -> Option<(AnyElement, bool)> {
+    if let Some(m) = super::media::under(v, e, fs, window, cx) { return Some((m, false)); }
+    let raw = v.store.read(cx).conv.position(&e.id).map(|p| v.store.read(cx).conv.entries[p].clone())?;
+    let chat = v.chat(cx);
+    let project = crate::project_of_chat(&chat, cx);
+    let card = crate::widgets::under(&chat, &project, &raw, window, cx)?;
+    // (So a change of the widgets' store draws this log again.)
+    v.ui.widgets = true;
+    Some((card, true))
 }
 
 /// A call's row and, open, its detail (the log's and an agent's transcript's).

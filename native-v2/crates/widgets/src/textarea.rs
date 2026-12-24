@@ -18,13 +18,15 @@ pub fn textarea(state: &Entity<TextareaState>) -> Textarea {
 }
 
 /// The composer's message box: grows from the control height to
-/// composer-max, then scrolls; `scale` is the pane's text scale.
+/// composer-max, then scrolls; `scale` is the pane's text scale. Its lines
+/// 1.5 high (the web's 13/1.5: 19.5), set here: the kit's box takes no
+/// line height from around it.
 /// The edge is drawn here and the ring is the one of `in_focus`, as the
 /// text area's (the kit's edge comes with the kit's ring).
 pub fn message_box(state: &Entity<TextareaState>, scale: f32) -> Textarea {
     use crundi_theme::T;
     crate::in_focus(KitTextarea::new(state).bordered(false).border_1().bg(T::bg2()).border_color(T::line_2()).rounded(T::R_CARD)
-        .text_size(T::TEXT_13 * scale).min_h(T::CONTROL).max_h(T::COMPOSER_MAX), state)
+        .text_size(T::TEXT_13 * scale).line_height(gpui::relative(T::LH)).min_h(T::CONTROL).max_h(T::COMPOSER_MAX), state)
 }
 
 /// A source file's editor: line numbers and syntax highlighting by the

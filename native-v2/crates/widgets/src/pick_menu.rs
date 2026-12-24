@@ -66,7 +66,7 @@ pub fn pick_menu_toned(
     open: impl Fn(bool, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     let title: SharedString = title.into();
-    PickMenu { id: id.into(), icon, tip: tip.into(), tone, off, rows: Rc::new(move || pick_rows(&title, items())), pick: Rc::new(pick), open: Rc::new(open) }
+    PickMenu { id: id.into(), icon, tip: tip.into(), tone, off, rows: Rc::new(move || pick_rows(&title, items())), pick: Rc::new(pick), open: Rc::new(open), end: false }
 }
 
 /// The rows of a pick menu, in the one menu's terms.
@@ -101,6 +101,8 @@ pub(crate) struct PickMenu {
     pub(crate) rows: Rc<dyn Fn() -> Vec<MenuRow>>,
     pub(crate) pick: Rc<dyn Fn(&str, &mut Window, &mut App)>,
     pub(crate) open: Rc<dyn Fn(bool, &mut Window, &mut App)>,
+    /// Its menu's right edge on the button's (a "…": the web's `align: 'end'`).
+    pub(crate) end: bool,
 }
 
 impl RenderOnce for PickMenu {
@@ -113,12 +115,12 @@ impl RenderOnce for PickMenu {
         if is_open { b = crate::look(b, crate::Kind::Open); }
         if let Some(c) = self.tone { b = b.text_color(c).border_color(c); }
         if self.off { b = b.opacity(T::O_OFF); }
-        let (rows, pick, open, a) = (self.rows, self.pick, self.open, anchor.clone());
+        let (rows, pick, open, a, end) = (self.rows, self.pick, self.open, anchor.clone(), self.end);
         let b = b.on_click(move |e, window, cx| {
             let rows = rows();
             let (pick, shut) = (pick.clone(), open.clone());
             open(true, window, cx);
-            crate::ask::open_menu(cx, Placement::Below(a.bounds()), rows,
+            crate::ask::open_menu(cx, if end { Placement::BelowEnd(a.bounds()) } else { Placement::Below(a.bounds()) }, rows,
                 MenuOpts { select: false, keyboard: e.is_keyboard(), opener: Some(key.clone()), closed: Some(Rc::new(move |w, cx| shut(false, w, cx))), model: None },
                 move |id, w, cx| pick(&id, w, cx));
         });

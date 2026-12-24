@@ -266,7 +266,9 @@ pub fn ctls(list: impl IntoIterator<Item = AnyElement>) -> Div { div().flex().fl
 /// Ask before something that ends or loses a thing; `yes` runs the work with
 /// the question's reply (busy until it is done, and it says why it was refused).
 pub fn ask(window: &mut Window, cx: &mut App, title: impl Into<SharedString>, body: impl Into<SharedString>, ok: &'static str, danger: bool, yes: impl Fn(w::form::FormReply, &mut Window, &mut App) + 'static) {
-    let f = w::form::Form { title: title.into(), intro: body.into(), ok: ok.into(), danger, ..Default::default() };
+    // The action's icon where the web's has one (its `ask` `icon`): Remove a trash can, a sign-out log-out.
+    let (ok_icon, ok_ico) = match ok { "Remove" => (Some(crundi_theme::IconName::Trash), None), "Sign out" | "Sign them out" | "Sign it out" => (None, Some(crundi_theme::Ico::LogOut)), _ => (None, None) };
+    let f = w::form::Form { title: title.into(), intro: body.into(), ok: ok.into(), ok_icon, ok_ico, danger, ..Default::default() };
     w::form(window, cx, f, move |_, reply, window, cx| yes(reply, window, cx), |_, _, _| {});
 }
 /// The question's work: a call, then `done`; refused, the question says why.

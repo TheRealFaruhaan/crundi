@@ -164,6 +164,9 @@ pub(crate) struct Ui {
     pub flash_off: Option<Task<()>>,
     /// The chat waits on something: the wait line is under the log.
     pub waits: bool,
+    /// A widget card was drawn in it (widgets.rs): a change of the widgets'
+    /// store draws it again; a log without one stays as it is.
+    pub widgets: bool,
     /// Claude ended with this code: the ended line under the last row.
     pub ended: Option<i64>,
     /// The calls whose question has its own card in the log (tools::asked).
@@ -171,11 +174,17 @@ pub(crate) struct Ui {
 }
 
 impl LogView {
+    /// The ground the log stands on (`.cc-root`): the panel's `bg1`, full
+    /// screen `bg0`. What fades over the log fades into it.
+    pub(crate) fn ground(&self) -> Hsla { if self.full { T::bg0() } else { T::bg1() } }
+
     pub(crate) fn new(store: Entity<ChatStore>, cx: &mut Context<Self>) -> Self {
         let list = store.read(cx).list.clone();
         let projects = crundi_shell::stores(cx).projects.clone();
         let head = store.read(cx).head.clone();
+        let ticks = crate::widgets::tick(cx);
         let subs = vec![
+            cx.observe(&ticks, |this: &mut Self, _, cx| if this.ui.widgets { cx.notify(); }),
             // The wait line comes or goes: the log's column takes it or lets it go.
             // So does the ended line under the last row (activity.rs).
             cx.observe(&head, |this: &mut Self, h, cx| {

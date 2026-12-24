@@ -266,6 +266,8 @@ fn item(chat: &str, id: &str, i: &media::Item, sev: bool, one: bool, fs: f32, wi
             .when(!link.is_empty(), |d| d.child(w::link_sized(SharedString::from(format!("open-{id}")), link.clone(), T::TEXT_12 * fs)
                 .on_click(move |_, _, cx| open_frame(&c2, &n2, &url, cx))))
     });
+    // (A box alone sits in a holder `bw` wide up to the room it is in, which it fills; the caption as before.)
+    let inner = if one && matches!(kind, "image" | "video" | "embed") { div().w(px(bw as f32)).max_w_full().child(inner).into_any_element() } else { inner };
     div().flex().flex_col().gap(T::SP_4).flex_none().when(one, |d| d.max_w_full()).child(inner).children(cap_row).into_any_element()
 }
 
@@ -274,7 +276,9 @@ fn item(chat: &str, id: &str, i: &media::Item, sev: bool, one: bool, fs: f32, wi
 fn media_box(id: &str, p: &Pic, bw: f64, bh: f64, one: bool, fixed_h: bool, gone: &str) -> Stateful<Div> {
     let (bw, bh) = (bw as f32, bh as f32);
     let mut b = div().id(SharedString::from(format!("mbox-{id}"))).relative().flex_none().w(px(bw)).rounded(T::R_FIELD).overflow_hidden();
-    b = if one && !fixed_h { b.max_w_full().aspect_ratio(bw / bh.max(1.)) } else { b.h(px(bh)).when(one, |b| b.max_w_full()) };
+    // One alone: as wide as its item (which takes `bw` up to its room), its height from that width; a ratio on
+    // `bw` itself would keep the full width's height under a narrower box.
+    b = if one && !fixed_h { b.w_full().aspect_ratio(bw / bh.max(1.)) } else { b.h(px(bh)).when(one, |b| b.max_w_full()) };
     if p.state == "gone" {
         return b.border_1().border_dashed().border_color(T::border()).flex().items_center().justify_center()
             .child(div().text_size(T::TEXT_12).text_color(T::text_muted()).child(gone.to_string()));

@@ -90,7 +90,7 @@ pub(super) fn person_side(d: &Side, id: &str, node: &str, p: &mut Fields, window
             (None, true) => "Has its own department and branches".into(),
             _ => "A manager runs a department: branches that start at its node and come back to it".into(),
         };
-        o = o.child(field("Role", hold_seg("ed-role-held", w::segmented("ed-role", &["Employee", "Manager"], manager as usize, |i, _, cx| fact("e-role", if *i == 1 { "manager" } else { "employee" }, "", cx))), explains));
+        o = o.child(field("Role", hold_seg("ed-role-held", w::segmented_opts("ed-role", &[w::SegOpt::new("Employee").icon(Ico::User), w::SegOpt::new("Manager").icon(Ico::Crown)], manager as usize, true, |i, _, cx| fact("e-role", if *i == 1 { "manager" } else { "employee" }, "", cx))), explains));
     }
     if !d.can.branch() && manager { o = o.child(warn("ed-no-branches", NO_BRANCHES)); }
     if !director {
@@ -111,7 +111,7 @@ pub(super) fn person_side(d: &Side, id: &str, node: &str, p: &mut Fields, window
     let models = field("Model", menu_field("ed-model", team::model_label(&model, &effort), false, false, l, |id, _, cx| if let Some((k, v)) = id.split_once(':') { set(if k == "m" { "model" } else { "effort" }, v, cx) }, window, cx), "");
     if director { o = o.child(models); } else {
         let fresh = s(r, "memory") == "fresh";
-        o = o.child(pair(models, field("Memory", hold_seg("ed-memory-held", w::segmented("ed-memory", &["Keep", "Fresh"], fresh as usize, |i, _, cx| set("memory", &i.to_string(), cx))), "")))
+        o = o.child(pair(models, field("Memory", hold_seg("ed-memory-held", w::segmented_full("ed-memory", &["Keep", "Fresh"], fresh as usize, |i, _, cx| set("memory", &i.to_string(), cx))), "")))
             .child(hint(if manager { "Keep is recommended for managers: it holds the context of the department" } else if fresh { "A new session each time: useful for reviewers, who should look with fresh eyes" } else { "One session for the whole run: they remember earlier steps" }).mt(z::TIGHT));
     }
     // Auto-compact, once the server is known to have it.
