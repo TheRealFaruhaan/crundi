@@ -57,7 +57,7 @@ fn ghost(id: &'static str, label: &'static str, f: impl Fn(&mut Window, &mut App
 /// One part: its head and what is in it.
 fn part(p: Part, s: &Store, window: &mut Window, cx: &mut Context<Store>) -> AnyElement {
     let (key, title) = match p { Part::Now => ("info-now", "Now"), Part::Server => ("info-server", "This server"), Part::Reclaim => ("info-reclaim", "Reclaim space"), Part::People => ("info-people", "Collaborators"), Part::Forwards => ("info-forwards", "Forwards"), Part::Log => ("info-log", "Log"), Part::Page => return div().into_any_element() };
-    crundi_core::driver::rendered(key);
+    crundi_core::driver::rendered("info");
     let head = w::sect(key, title);
     let head = match p {
         Part::Reclaim => match &s.tasks.is { Some((total, _)) if !total.is_empty() => head.right(total.clone()), _ => head },

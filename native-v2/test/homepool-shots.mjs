@@ -75,7 +75,7 @@ const dialog = () => until('a dialog', (s) => s.dialog || hp(s).modal || info(s)
 /** The middle of what has these words, right of its row: its "…". */
 const more = async (words, x = 1163) => { const f = await ui('find', words); await d.send({ cmd: 'mouse', kind: 'click', x, y: f.y + f.h / 2 + 9 }); await sleep(400); };
 const click = (x, y) => () => d.send({ cmd: 'mouse', kind: 'click', x, y });
-const down = (x, y, by) => () => d.send({ cmd: 'mouse', kind: 'wheel', x, y, dy: by });
+const down = (x, y, by) => () => d.send({ cmd: 'mouse', kind: 'wheel', x, y, dy: -by });
 
 /** What this PC's node says of itself, as the web's scenes have it (never the machine this runs on). */
 const at = (m) => new Date(Date.now() - m * 6e4).toTimeString().slice(0, 5);
@@ -103,7 +103,7 @@ const HOMEPOOL = [
   ['homepool-keys', part('access')],
   ['homepool-key', key('k-tides'), { undo: () => act('back') }],
   ['homepool-key-chat', async () => { const k = hp(await state()).keys.find((x) => x.name === 'Read the notices'); await key(k.id)(); }, { undo: () => act('back') }],
-  ['homepool-form', add('access'), { small: true, undo: () => act('back') }],
+  ['homepool-form', add('access'), { undo: () => act('back') }],
   ['homepool-form-end', chain(key('k-tides', 'edit'), down(748, 500, 3000), later(400)), { undo: () => act('back') }],
   ['homepool-form-errors', chain(add('access'), () => act('edit', 'ok'), later(400)), { undo: () => act('back') }],
   ['homepool-node', chain(part('networks'), add('node'), dialog)],
@@ -114,7 +114,7 @@ const HOMEPOOL = [
 ].map(([n, how, o]) => [n, how, { tab: 'homepool', ...o }]);
 /** The page scrolled until these words stand near its top, as the web's pictures have it. */
 const to = (words) => async () => {
-  const wheel = (dy) => d.send({ cmd: 'mouse', kind: 'wheel', x: 1100, y: 500, dy }).then(() => sleep(300));
+  const wheel = (dy) => d.send({ cmd: 'mouse', kind: 'wheel', x: 1100, y: 500, dy: -dy }).then(() => sleep(300));
   await wheel(-9000);
   for (let i = 0; i < 12; i++) { const f = await ui('find', words); if (f?.ok && Math.abs(f.y - 146) < 3) return; await wheel(f?.ok ? f.y - 146 : 400); }
 };

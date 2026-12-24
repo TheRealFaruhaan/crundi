@@ -19,7 +19,7 @@ pub fn view(s: &Store, window: &mut Window, cx: &mut App) -> Vec<AnyElement> {
     }
     for (i, g) in groups.iter().enumerate() {
         let rows = g.rows.iter().fold(w::list_card(), |c, f| c.block(row(s, f, window, cx)));
-        out.push(div().flex().flex_col().when(i > 0, |d| d.mt(T::S_2))
+        out.push(div().flex().flex_col().gap(T::S_2).when(i > 0, |d| d.mt(T::S_4))
             .when(!g.title.is_empty(), |d| d.child(div().mb(-T::S_1).child(w::sect(("info-fwd-group", i), g.title).n(g.rows.len()))))
             .when(!g.help.is_empty(), |d| d.child(div().mb(T::S_2).text_size(T::TX_META).line_height(relative(1.5)).text_color(T::t2()).child(g.help)))
             .child(rows).into_any_element());

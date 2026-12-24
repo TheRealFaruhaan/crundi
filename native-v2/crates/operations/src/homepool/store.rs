@@ -84,8 +84,16 @@ impl Store {
     pub fn on(&self, kind: &str, id: &str, now: bool) -> bool { self.pend.get(&format!("{kind}:{id}")).copied().unwrap_or(now) }
     /// Is "How to use it" open: for software, unless it was folded.
     pub fn how_open(&self, id: &str) -> bool { self.how.get(id).copied().unwrap_or_else(|| self.one("keys", id).is_some_and(|k| kit::s(k, "kind") == "software")) }
-    /// This PC among the server's nodes.
-    pub fn me(&self) -> Option<&Value> { self.pc.as_ref().and_then(|p| self.one("nodes", &kit::s(&p["node"], "id"))) }
+    /// This PC among the server's nodes. Until its node has connected once it knows its own id
+    /// only as this PC's, by which the server made it.
+    pub fn me(&self) -> Option<&Value> {
+        let p = self.pc.as_ref()?;
+        self.one("nodes", &kit::s(&p["node"], "id")).or_else(|| {
+            let pc = kit::s(p, "deviceId");
+            if pc.is_empty() || self.pc_is() != Some(rules::Pc::Here) { return None; }
+            kit::arr(self.d(), "nodes").into_iter().find(|n| kit::s(n, "deviceId") == pc)
+        })
+    }
     pub fn pc_is(&self) -> Option<rules::Pc> { self.pc.as_ref().map(|p| rules::pc_is(p, &self.base, self.local)) }
 
     /// One look at what there is for where the page stands.

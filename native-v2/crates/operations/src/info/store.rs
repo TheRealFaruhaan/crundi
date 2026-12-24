@@ -16,6 +16,8 @@ pub const EVERY: Duration = Duration::from_secs(2);
 const KEEP: usize = 60;
 /// Lines of the log kept, the newest.
 pub const LOG_KEEP: usize = 2000;
+/// The view lets a tenth of its lines go at a time: with so many it never shows fewer than those kept.
+pub const LOG_VIEW: usize = LOG_KEEP * 10 / 9 + 2;
 
 /// The parts of the page, in the order of one column; `Page` is what is round them.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -68,7 +70,7 @@ impl Global for Handle {}
 fn fresh(cx: &mut App) -> Store {
     Store {
         shown: false, online: true, project: None, projects: vec![], services: vec![], sys: None, net: vec![], net_at: Value::Null, tunnel: Got::default(), up: String::new(), tiles: vec![], facts: vec![],
-        tasks: Got::default(), people: Got::default(), forwards: Got::default(), busy: vec![], lines: vec![], log: cx.new(|cx| w::LogView::output("Server log", cx).max(LOG_KEEP)), log_read: false, late: vec![], reading: false, log_n: 0,
+        tasks: Got::default(), people: Got::default(), forwards: Got::default(), busy: vec![], lines: vec![], log: cx.new(|cx| w::LogView::output("Server log", cx).max(LOG_VIEW)), log_read: false, late: vec![], reading: false, log_n: 0,
         wide: None, open_log: cx.focus_handle().tab_index(0).tab_stop(true), watch: None, scroll: ScrollHandle::new(),
     }
 }
@@ -287,7 +289,7 @@ pub fn line(l: &Value, cx: &mut App) {
 pub fn full(on: bool, window: &mut Window, cx: &mut App) {
     if read(cx, |s| s.wide.is_some() == on) { return; }
     if on {
-        let log = cx.new(|cx| w::LogView::new("Server log", cx).max(LOG_KEEP));
+        let log = cx.new(|cx| w::LogView::new("Server log", cx).max(LOG_VIEW));
         let lines = read(cx, |s| s.lines.clone());
         put(&log, &lines, cx);
         return upd(cx, Part::Page, |s| s.wide = Some(log));

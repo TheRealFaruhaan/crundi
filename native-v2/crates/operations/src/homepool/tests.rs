@@ -276,6 +276,20 @@ fn this_pc_is_shared_and_stopped(cx: &mut TestAppContext) {
     assert_eq!(now(cx)["pc"]["is"], "NotShared");
 }
 
+// Stopped before its node ever connected: the server's node is found by this PC's id, and goes too.
+#[gpui::test]
+fn a_pc_stopped_before_it_connected_leaves_no_node(cx: &mut TestAppContext) {
+    let f = testkit::Fake::start(|_, _| { let mut o = overview(); o["nodes"][0]["deviceId"] = json!("d1"); o });
+    let cx = open(cx, &f);
+    act(cx, "local", &["false"]);
+    act(cx, "pc-is", &[&json!({ "configured": true, "enabled": true, "state": "connecting", "server": f.base, "deviceId": "d1" }).to_string()]);
+    assert_eq!((&now(cx)["pc"]["is"], &now(cx)["pc"]["known"]), (&json!("Here"), &json!(true)));
+    act(cx, "pc", &["stop"]);
+    cx.update(|window, cx| w::ask_answer(true, None, window, cx));
+    cx.run_until_parked();
+    assert_eq!(sent(&f, "node-remove"), [json!({ "action": "node-remove", "id": "n1" })]);
+}
+
 // 15.3: shared with another server, it is that one's: stopping it tells this one nothing.
 #[gpui::test]
 fn a_pc_shared_with_another_server(cx: &mut TestAppContext) {
