@@ -1493,8 +1493,8 @@ meet in a file.
 
 ## Job AK: the notices' place, the kid mode card, and every way to a run
 
-**Files:** `crates/shell/src/{notices,jump}.rs`; new `crates/desktop/src/kid_card.rs`,
-`crates/desktop/src/notify.rs`, one `pub mod` and one `init` line in `desktop/src/lib.rs`;
+**Files:** `crates/shell/src/{notices,jump}.rs`; `crates/desktop/src/kid_card.rs` (an empty file since 24 Dec, already registered),
+`crates/desktop/src/notify.rs`;
 in `operations/src/skills/backup.rs` the notice only (`Due`, and where it is placed);
 in `planning/src/factories` one public function that opens a run (`open_run(id, cx)`), and
 the area's `jump_go`; `core/src/jump.rs` for the rows; new `test/desktop/kidcard.mjs`,
