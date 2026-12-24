@@ -500,6 +500,11 @@ From `~/.cache/crundi-native-logs/builds.tsv` on the PC (`tools/pc-build.sh` wri
 | 24 Dec 15:35, r7 | aafe9e99 | `test` of planning, operations, desktop, shell, core, workspace | 6 | 211 s | 4.5 GB | 4.2 GB | 0 (101: one test) |
 | 24 Dec 15:41, r7 | aafe9e99+ | `test -p crundi-planning --lib -- factories::editor` | 6 | 118 s | 1.7 GB | 7.5 GB | 0 |
 | 24 Dec 16:39 and 16:51, r7 | a87febc3+ | client (Files' git ask, Continue's state; the rail's marks) | 6 | 142 s, 67 s | 2.4 GB | 5.6 GB | 0 |
+| 24 Dec 17:18 to 17:53, r8 | b32d4ec1, b63f5c09 | client ×7: factory-cards and pin traces (all reverted), then clean | 6 | 23 to 174 s | 2.4 GB | 5.4 GB | 0 |
+| 24 Dec 18:05 to 18:36, r8 | 9e608857+ | client ×4: a GPUI cache-miss, notify-origin and drawer-copy trace for the pin (reverted; one compile error, 101) | 6 | 17 to 166 s | 2.5 GB | 6.7 GB | 0 (101 once) |
+| 24 Dec 18:46, r8 | 9e608857+ | `test -p crundi-planning -- factories` | 6 | 154 s | 2.1 GB | 6.4 GB | 0 |
+| 24 Dec 18:53, r8 | 9e608857+ | client, traces gone (the factory panel's rows and tiles) | 6 | 175 s | 2.4 GB | 5.3 GB | 0 |
+| 24 Dec 19:02, r8 | a8477e73+ | `test -p crundi-workspace -- git::` | 6 | 92 s | 1.6 GB | 5.8 GB | 0 |
 **Never on the owner's desktop** (Director, round 8): every program a worker starts on the PC, the client above all, runs through `tools/pc-run.sh`, which unsets Wayland and, unless DISPLAY is an Xvfb already, starts an Xvfb of its own; the suites and picture scripts stop unless DISPLAY is an Xvfb (`test/virtual.mjs`). A client started by hand once opened its windows on the owner's screen (P2, round 7: WAYLAND_DISPLAY inherited).
 
 **The client binary is shared too** (N4, 24 Dec): `~/.cache/crundi-native-target/debug/crundi-v2` is whoever built last; a suite or a shots run right after your build can run another builder's tree (N4's first delivery-2 pictures did). Copy it aside as the build ends (`cp … /tmp/<step>/crundi-v2`) and run with `NATIVE_BIN` on the copy.
