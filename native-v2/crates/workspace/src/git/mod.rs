@@ -13,6 +13,8 @@ pub mod diff;
 pub mod acts;
 pub mod asks;
 pub mod branches;
+pub mod changes;
+pub mod commit;
 pub mod commit_view;
 pub mod keep;
 pub mod graph;

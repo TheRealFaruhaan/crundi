@@ -383,6 +383,8 @@ pub enum Kind {
     Ops,
     /// It moved: what is on show of it and was read apart (a commit, a comparison) may be old.
     Moved,
+    /// An act was sent: what is said of the ones before it is old.
+    Began,
     /// An act stopped on conflicts and the screen it was asked from is gone: `take_conflicts` says where.
     Conflicts,
 }
@@ -1103,6 +1105,7 @@ impl GitStore {
             let (path, body) = if !old { ("/api/git/do".to_string(), s.body(&repo, &act, &args)) }
                 else if repo.is_empty() && matches!(act.as_str(), "push" | "pull") && plain() { (format!("/api/git/{act}"), json!({ "project": s.project })) }
                 else { return done(Err(Fail::older()), cx) };
+            me.update(cx, |_, cx| cx.emit(News { repo: repo.clone(), kind: Kind::Began }));
             let said = if act == "push" { "Pushed" } else { "Pulled" };
             let store = me.clone();
             Self::say(&store, &path, body, cx, move |r, cx| {
@@ -1140,6 +1143,7 @@ impl GitStore {
             // (An older server knows the project's own repository alone.)
             if !repo.is_empty() && s.caps.is_some_and(|c| !c.repos) { return done(Err(Fail::older()), cx); }
             let (path, body, store) = (format!("/api/git/{route}"), s.plain(&repo, more), me.clone());
+            me.update(cx, |_, cx| cx.emit(News { repo: repo.clone(), kind: Kind::Began }));
             Self::say(&store, &path, body, cx, move |r, cx| {
                 Self::run(&me, cx, |s| {
                     if let Ok(v) = &r && v["op"].is_object() { s.track(Op::read(&v["op"], &repo)); }
@@ -1237,6 +1241,7 @@ pub mod tests {
     impl GitStore {
         /// It turns out to be an older server's, with these changes.
         pub fn older_for_tests(&mut self, info: Value) { self.caps = Some(Caps::default()); self.took_older(Ok(info)); told(self); }
+        pub fn set_info_for_tests(&mut self, repo: &str, v: Value) { self.place(repo).info = Some(Rc::new(v)); }
         /// The branches were not read yet.
         pub fn forget_refs_for_tests(&mut self) { for p in self.places.values_mut() { p.refs = Read::default(); } }
         /// The server started again: it does not know this one.

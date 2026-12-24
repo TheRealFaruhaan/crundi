@@ -98,3 +98,20 @@ pub const HEAD_WORDS: Pixels = px(560.);
 pub const HEAD_STAGE: Pixels = px(416.);
 /// `.gt-top`: a narrow screen's bar.
 pub const TOP: Pixels = px(48.);
+
+// ── Changes (`.gt-two`, `.gt-r`, `.gt-commit`) ──
+pub const LIST: Pixels = px(400.);
+/// `:has(> .gt-left--repos)`.
+pub const LIST_REPOS: Pixels = px(480.);
+/// `.gt-rh`, and its branch at most.
+pub const REPO: Pixels = px(40.);
+pub const REPO_BRANCH: Pixels = px(150.);
+pub const REPO_COUNT: Pixels = px(20.);
+/// `.gt-f__c .ic`.
+pub const LETTER_IC: Pixels = px(13.);
+/// `.ds-composer`: its padding (10 6 6 12), and its text's least height.
+pub const BOX_PT: Pixels = px(10.);
+pub const BOX_P: Pixels = px(6.);
+pub const BOX_TEXT: Pixels = px(28.);
+/// `@container` of the commit box: under it the reason stands on a line of its own.
+pub const BOX_NARROW: Pixels = px(480.);
