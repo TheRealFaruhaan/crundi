@@ -84,7 +84,14 @@ pub fn project_switched(kept: &crundi_shell::keep::Kept<Shown>, cx: &mut App) {
 }
 
 /// A panel of Git, of the project it is made for.
-pub fn panel(project: &str, window: &mut Window, cx: &mut App) -> AnyView { Git::new(project, Place::Panel, window, cx).into() }
+pub fn panel(project: &str, window: &mut Window, cx: &mut App) -> AnyView {
+    let g = Git::new(project, Place::Panel, window, cx);
+    cx.set_global(LastPanel(g.downgrade()));
+    g.into()
+}
+/// The panel made last, for the driver: what it says of Git while the tab is not on show.
+struct LastPanel(WeakEntity<Git>);
+impl Global for LastPanel {}
 
 /// Another part's way in (Files' menu, an open file's): a file's history, its blame or its changes, in Git's tab. Back
 /// leads to what was there.
@@ -113,9 +120,10 @@ impl Render for GitTab {
     }
 }
 
-/// The tab as the driver sees it: the screen, and as before it the branch and the files.
+/// The tab (elsewhere: Git's panel, if there is one) as the driver sees it: the screen, and as before it the branch and the files.
 pub fn props(cx: &App) -> Value {
-    let Some(g) = current(cx) else { return json!({ "state": "loading" }) };
+    let panel = cx.try_global::<LastPanel>().and_then(|p| p.0.upgrade()).filter(|_| crundi_shell::stores(cx).nav.read(cx).tab != "git");
+    let Some(g) = panel.or_else(|| current(cx)) else { return json!({ "state": "loading" }) };
     let g = g.read(cx);
     let mut p = g.props(cx);
     let s = g.store.read(cx);
