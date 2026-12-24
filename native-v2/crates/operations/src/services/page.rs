@@ -65,17 +65,21 @@ pub fn ask_delete(key: &str, window: &mut Window, cx: &mut App) {
 
 /// A fact's row, as `w::kv`'s, whose value is drawn and may have tools at its
 /// end. 4a: goes once `w::kv_row` takes an element.
-pub fn fact(key: &'static str, name: impl Into<SharedString>, value: impl IntoElement, tools: Option<AnyElement>, tip: &'static str) -> Stateful<Div> {
+pub fn fact(key: &'static str, name: impl IntoElement, value: impl IntoElement, tools: Option<AnyElement>, tip: &'static str) -> Stateful<Div> {
     w::tip(div().id(key), tip).flex().items_start().gap(T::S_3).min_w_0().min_h(sizes::FACT_MIN_H).py(sizes::FACT_PY).px(T::S_3).text_size(T::TX_DESC).line_height(relative(T::LH))
-        .child(div().flex_none().w(T::KV_KEY_W).text_color(T::t2()).child(name.into()))
+        .child(div().flex_none().w(T::KV_KEY_W).text_color(T::t2()).child(name))
         .child(div().flex_1().min_w_0().child(value))
         .children(tools.map(|t| div().flex_none().mt(-T::S_05).mr(-T::S_1).mb(sizes::FACT_TOOLS_MB).child(t)))
 }
 
-/// A figure and its line on the page ("—" for nothing known).
+/// A section under its name, 4 apart (services.css `.sv-sect`).
+pub fn titled(name: impl IntoElement, card: impl IntoElement) -> Div { div().child(name).child(div().mt(-T::S_1).child(card)) }
+
+/// A figure and its line on the page ("—" for nothing known). Its line alone
+/// says that it is past its limit.
 pub fn meter(f: &w::Fig) -> Div {
     div().flex().items_center().justify_between().gap(T::S_3).font_family(T::MONO_DS)
-        .child(div().when(f.hot, |d| d.text_color(T::bad())).child(if f.words.is_empty() { "—".into() } else { f.words.clone() })).children(w::figure_line(f))
+        .child(if f.words.is_empty() { "—".into() } else { f.words.clone() }).children(w::figure_line(f))
 }
 
 /// A figure whose words are a service's, over a hairline but the first.
@@ -144,18 +148,18 @@ impl Render for Page {
             let figs = s.figs.get(&x.key).cloned();
             if let Some(f) = &figs {
                 let mem = if u.ctrs.is_some() { "Total across the containers this service started" } else { "Resident memory across the whole process tree" };
-                page = page.section(div().child(w::sect("services-usage", "Usage")).child(w::list_card().block(div().flex().flex_col()
+                page = page.section(titled(w::sect("services-usage", "Usage"), w::list_card().block(div().flex().flex_col()
                     .child(ruled(0, fact("services-cpu", "CPU", f.cpu_line.clone(), None, "Share of one CPU core, as top reports it")))
                     .child(ruled(1, fact("services-mem", "Memory", f.mem_line.clone(), None, mem))))));
             }
             page = page.section(reach::section(s, &x, &self.ways, window));
             if let Some(f) = figs.filter(|f| !f.ctrs.is_empty()) {
-                page = page.section(div().child(w::sect("services-ctrs", "Containers").n(f.ctrs.len())).child(w::list_card().block(div().flex().flex_col()
-                    .children(f.ctrs.iter().enumerate().map(|(i, (name, fig))| ruled(i, div().id(i)).child(fact("services-ctr", name.clone(), fig.clone(), None, "")))))));
+                page = page.section(titled(w::sect("services-ctrs", "Containers").n(f.ctrs.len()), w::list_card().block(div().flex().flex_col()
+                    .children(f.ctrs.iter().enumerate().map(|(i, (name, fig))| ruled(i, div().id(i)).child(fact("services-ctr", div().font_family(T::MONO_DS).truncate().child(name.clone()), fig.clone(), None, "")))))));
             }
             let (k, reading) = (x.key.clone(), s.logs.get(&x.key).is_some_and(|l| l.busy));
             let again = if reading { w::busy("services-log-again", "Refresh", w::Kind::Ghost, w::Ctl::Small) } else { w::small_button("services-log-again", "Refresh", Some(IconName::RefreshCw), w::Kind::Ghost).on_click(move |_, _, cx| store::read_log(&k, cx)) };
-            page.section(div().id("services-log-at").anchor_scroll(Some(self.log_at.clone())).child(w::sect("services-log", "Log").right(again)).child(w::output_box(&self.log))).into_any_element()
+            page.section(div().id("services-log-at").anchor_scroll(Some(self.log_at.clone())).child(titled(w::sect("services-log", "Log").right(again), w::output_box(&self.log)))).into_any_element()
         })
     }
 }

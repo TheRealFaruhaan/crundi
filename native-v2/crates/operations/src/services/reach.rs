@@ -167,8 +167,10 @@ pub fn section(s: &Store, x: &Svc, keys: &[FocusHandle], window: &Window) -> Any
     let (now, may, sub) = (reach(x, &s.forwards), s.may_edit(x), subdomain(s.options.as_ref()));
     let k = x.key.clone();
     let mut port = w::set_row("services-port", "Port");
-    if x.port == 0 { port = port.desc("The local port it listens on. Set it to reach the service from outside."); } else { port = port.value(x.port.to_string()); }
-    if may { port = port.control(w::small_button("services-port-set", if x.port != 0 { "Change" } else { "Set port" }, None, w::Kind::Default).on_click(move |_, window, cx| ask_port(&k, window, cx))); }
+    if x.port == 0 { port = port.desc("The local port it listens on. Set it to reach the service from outside."); }
+    let set = may.then(|| w::small_button("services-port-set", if x.port != 0 { "Change" } else { "Set port" }, None, w::Kind::Default).on_click(move |_, window, cx| ask_port(&k, window, cx)));
+    // (The row's own value is not mono.)
+    port = port.control(div().flex().items_center().gap(T::S_2).when(x.port != 0, |d| d.child(div().font_family(T::MONO_DS).text_color(T::t2()).child(x.port.to_string()))).children(set));
     let mut card = w::list_card().row(port);
     if x.port != 0 && (may || !now.mode.is_empty()) {
         let on = MODES.iter().position(|m| *m == now.mode).unwrap_or(0);
@@ -179,17 +181,17 @@ pub fn section(s: &Store, x: &Svc, keys: &[FocusHandle], window: &Window) -> Any
     }
     if !now.url.is_empty() { card = card.block(address(&now, may)); }
     else if !now.words.is_empty() && x.port != 0 { card = card.block(super::page::fact("services-address", "Address", div().text_color(T::t3()).child(now.words), None, "")); }
-    div().child(w::sect("services-reach", "Reach it from outside")).child(card).into_any_element()
+    super::page::titled(w::sect("services-reach", "Reach it from outside"), card).into_any_element()
 }
 
 /// The address: a link in the person's browser, "public", Copy and its end.
 fn address(now: &Reach, may: bool) -> AnyElement {
     let (url, u2) = (now.url.clone(), now.url.clone());
-    let link = div().id("services-link").min_w_0().rounded(T::R_KEY).role(Role::Link).aria_label(url.clone()).font_family(T::MONO_DS).text_color(T::t1()).underline().text_decoration_color(T::line_2())
-        .cursor_pointer().tab_index(0).hover(|s| s.text_decoration_color(T::t2())).focus_visible(|s| s.bg(T::bg2()).shadow(w::looks::ring(T::bg2())))
+    let link = div().id("services-link").min_w_0().rounded(T::R_KEY).role(Role::Link).aria_label(url.clone()).font_family(T::MONO_DS).text_color(T::t1()).border_b_1().border_color(T::line_2())
+        .cursor_pointer().tab_index(0).hover(|s| s.border_color(T::t2())).focus_visible(|s| s.bg(T::bg2()).shadow(w::looks::ring(T::bg2())))
         .on_click(move |_, _, cx| store::open_url(&url, cx)).child(w::find::mark(now.url.clone())).child(now.url.clone());
     let value = div().flex().flex_wrap().items_center().gap(T::S_2).child(link)
-        .when(now.public, |d| d.child(w::tip(div().id("services-public").child(w::tag("public", "")), "Reachable without signing in to Crundi")));
+        .when(now.public, |d| d.child(w::tip(div().id("services-public").ml(T::S_1).child(w::tag("public", "").font_family(T::SANS)), "Reachable without signing in to Crundi")));
     let gone = now.fwd.as_ref().filter(|_| may).map(|f| { let h = f.host.clone(); w::row_icon_button("services-fwd-rm", IconName::Trash, "Remove this forward").on_click(move |_, window, cx| ask_remove(&h, window, cx)) });
     let tools = div().flex().items_center().gap(T::S_05).child(w::copy_button("services-copy-url", "Copy the address", move |cx| kit::full_url(cx, &u2))).children(gone);
     super::page::fact("services-address", "Address", value, Some(tools.into_any_element()), "").into_any_element()

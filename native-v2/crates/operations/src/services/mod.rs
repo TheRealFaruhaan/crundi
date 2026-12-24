@@ -40,7 +40,7 @@ impl Render for Screen {
         let mut cols = w::cols("services-cols", s.sel.is_some(), &s.list_scroll, move |_, _, _| list.cached(full()), move |_, _, _| div().size_full().children(page.map(|p| p.cached(full()))))
             .bar(AnyView::from(self.bar.clone()).cached(StyleRefinement::default().w_full().h(T::H_ROW))).list_scrolls();
         if let Some(h) = &s.back_to { cols = cols.back_to(h); }
-        div().relative().size_full().when_some(s.watch.as_ref(), |d, w| d.child(w.mark()))
+        div().relative().flex().flex_col().size_full().when_some(s.watch.as_ref(), |d, w| d.child(w.mark()))
             // How wide it stands, told once it is laid out.
             .child(canvas(|b, _, cx| {
                 let wide = w::cols_beside(b.size.width);
@@ -72,7 +72,7 @@ fn load_if_shown(cx: &mut App) { if store::read(cx, |s| s.shown) { store::load(c
 pub fn on_event(e: &AreaEvent, cx: &mut App) {
     match e {
         AreaEvent::State(v) => store::pushed(v, cx),
-        AreaEvent::Connected(true) => load_if_shown(cx),
+        AreaEvent::Connected(true) => { store::quiet(cx, |s| s.options_old = true); load_if_shown(cx) }
         _ => {}
     }
 }

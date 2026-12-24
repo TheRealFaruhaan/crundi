@@ -66,6 +66,8 @@ pub struct Store {
     pub error: Option<w::LoadError>,
     pub forwards: Vec<Fwd>,
     pub options: Option<Value>,
+    /// It may offer others by now (it was started again).
+    pub options_old: bool,
     stats: Option<Value>,
     pub figs: HashMap<String, Figs>,
     pub usage: HashMap<String, Usage>,
@@ -170,8 +172,11 @@ impl Store {
             let mut f = self.figs.remove(&k).unwrap_or_else(|| Figs { cpu: cx.new(|_| w::Figure::new(lines)), mem: cx.new(|_| w::Figure::new(lines)), cpu_line: cx.new(|_| Meter::default()), mem_line: cx.new(|_| Meter::default()), ctrs: vec![] });
             let cpu = w::Fig::new(pct(u.cpu), u.cpu_h.clone()).floor(100.).limit(u.cpu.unwrap_or(0.) as f32, HOT);
             let mem = w::Fig::new(bytes(u.mem), u.mem_h.clone());
-            f.cpu.update(cx, |e, cx| e.set(cpu.clone(), cx));
-            f.mem.update(cx, |e, cx| e.set(mem.clone(), cx));
+            // (A row without its lines is not told of them: they move at each poll.)
+            let row = |f: &w::Fig| if lines { f.clone() } else { w::Fig { line: vec![], ..f.clone() } };
+            let (c, m) = (row(&cpu), row(&mem));
+            f.cpu.update(cx, |e, cx| e.set(c, cx));
+            f.mem.update(cx, |e, cx| e.set(m, cx));
             f.cpu_line.update(cx, |e, cx| e.set(cpu, cx));
             f.mem_line.update(cx, |e, cx| e.set(mem, cx));
             let ctrs = u.ctrs.clone().unwrap_or_default();
@@ -232,6 +237,7 @@ pub fn set_shape(wide: bool, lines: bool, cx: &mut App) {
         if s.wide && !wide { s.sel = None; }
         (s.wide, s.lines) = (wide, lines);
         for f in s.figs.values() { for e in [&f.cpu, &f.mem] { e.update(cx, |e, cx| e.show_line(lines, cx)); } }
+        s.figures(cx);
     });
     settle(cx);
 }
@@ -278,7 +284,7 @@ pub fn load(cx: &mut App) {
     if crundi_shell::api(cx).is_none() { return; }
     // (The spinner is for a first list only: a later one is read unseen.)
     let first = read(cx, |s| s.list.is_none() && !s.loading);
-    let (n, pushes, options) = quiet(cx, |s| { s.loading = true; s.n += 1; (s.n, s.pushes, s.options.is_none()) });
+    let (n, pushes, options) = quiet(cx, |s| { s.loading = true; s.n += 1; (s.n, s.pushes, s.options.is_none() || s.options_old) });
     if first { upd(cx, |_, _| ()); }
     kit::go(cx, move |api| {
         let list = kit::meant(api.get("/api/services"))?;
@@ -296,10 +302,10 @@ pub fn load(cx: &mut App) {
                 let e = ent(cx);
                 e.update(cx, |s, cx| {
                     let forwards = forwards.map(|f| kit::arr(&f, "forwards").into_iter().map(Fwd::of).collect::<Vec<_>>()).filter(|f| *f != s.forwards);
-                    let told = s.error.is_some() || forwards.is_some() || options.is_some();
+                    let told = s.error.is_some() || forwards.is_some() || options.as_ref().is_some_and(|o| s.options.as_ref() != Some(o));
                     s.error = None;
                     if let Some(f) = forwards { s.forwards = f; }
-                    if options.is_some() { s.options = options; }
+                    if options.is_some() { (s.options, s.options_old) = (options, false); }
                     if s.look_at_note() || told { cx.notify(); }
                 });
                 // A state that came while it was asked for is the later one.

@@ -24,7 +24,6 @@ impl Render for Bar {
             choice("services-scope", "Which services", items, s.all as usize, &self.scope, |i, _, cx| store::set_scope(i == 1, cx), window)
         });
         w::page_bar().text_size(T::TX).line_height(relative(T::LH))
-            .child(div().flex_none().font_weight(T::W_500).child(w::find::mark("Services")).child("Services"))
             .when(all > 0, |d| d.child(w::bar_meta(vec![vec![w::mono(on.to_string()).text(" of ").mono(all.to_string()).text(" running")]])))
             .children(scope)
             .child(w::bar_space())
@@ -89,7 +88,7 @@ fn row(s: &Store, x: &Svc, window: &mut Window, cx: &mut App) -> AnyElement {
     if s.mixed() { r = r.note(s.project_name(&x.alias)); }
     if let Some(h) = s.rows.get(&x.key) { r = r.keys(h); }
     let known = s.usage.get(&x.key).is_some_and(|u| u.cpu.is_some() || u.mem.is_some());
-    if let Some(f) = s.figs.get(&x.key).filter(|_| known) { r = r.rt(f.cpu.clone().into_any_element(), f.mem.clone().into_any_element()); }
+    if let Some(f) = s.figs.get(&x.key).filter(|_| known) { let fig = |e: &Entity<w::Figure>| div().text_color(T::t2()).child(e.clone()).into_any_element(); r = r.rt(fig(&f.cpu), fig(&f.mem)); }
     let line = div().id(ElementId::Name(format!("services-row-{}", x.key).into())).flex().items_center().gap(T::S_05).w_full().min_w_0().rounded(T::R_CTL)
         .child(div().flex_1().min_w_0().child(r))
         .child(div().flex().flex_none().items_center().gap(T::S_05).pr(T::S_1).child(toggle(x, busy.is_some())).child(m.button(window, cx)));
@@ -105,10 +104,10 @@ fn state(s: &Store, none: bool) -> Option<AnyElement> {
             return Some(w::not_loaded("services-failed", "the services", e, Some(again())).name("services").icon(Ico::Server).into_any_element());
         }
     }
-    if s.list.is_none() { return Some(div().flex().flex_1().items_center().justify_center().py(T::S_6).child(w::spinner(T::SPIN)).into_any_element()); }
+    if s.list.is_none() { return Some(div().flex().items_center().justify_center().py(T::S_6).child(w::spinner(T::SPIN)).into_any_element()); }
     none.then(|| w::empty_state(if s.mixed() { "No services yet".to_string() } else { format!("No services in {}", s.project_name(&s.project)) }).icon(Ico::Server)
         .body("Register a dev server, a worker or a compose stack to start, stop and reach it from here.")
-        .action(w::small_button("services-add-first", "Register a service", Some(IconName::Plus), w::Kind::Default).on_click(|_, window, cx| register::open(window, cx))).into_any_element())
+        .action(w::small_button("services-add-first", "Register a service", Some(IconName::Plus), w::Kind::Primary).on_click(|_, window, cx| register::open(window, cx))).into_any_element())
 }
 
 impl Render for List {
@@ -120,11 +119,10 @@ impl Render for List {
             let forwards = (!loose.is_empty()).then(|| forwards::section(s, &loose, window, cx));
             (rows, state(s, s.view().next().is_none()), s.note.as_ref().map(|n| n.text), forwards, s.list_scroll.clone())
         });
-        let alone = rows.is_empty() && forwards.is_none();
         div().relative().size_full().min_h_0().text_color(T::t1())
             .child(div().id("services-list").size_full().min_h_0().flex().flex_col().overflow_y_scroll().track_scroll(&scroll).p(T::S_2)
                 .children(note.map(|t| div().flex_none().mb(T::S_2).child(w::notice("services-note", w::Tone::Info, t).close(|_, cx| store::drop_note(cx)))))
-                .children(state.map(|e| div().flex().flex_col().map(|d| if alone { d.flex_1() } else { d.flex_none().mb(T::S_2) }).child(e)))
+                .children(state.map(|e| div().flex().flex_col().flex_none().mb(T::S_2).child(e)))
                 .child(div().id("services-rows").flex().flex_col().flex_none().role(Role::List).children(rows))
                 .children(forwards))
             .child(w::bar_over("services-list-y", &scroll))
