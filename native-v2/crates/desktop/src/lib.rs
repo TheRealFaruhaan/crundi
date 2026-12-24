@@ -31,6 +31,7 @@ mod cru_blocks;
 mod cru_field;
 mod cru_frame;
 mod cru_kid;
+mod cru_kid_ui;
 mod cru_screen;
 mod cru_ui;
 mod downloads;
@@ -42,6 +43,7 @@ mod hosts;
 mod hotkeys;
 mod hpdrawer;
 mod idle;
+mod kid_card;
 mod inbox;
 mod kidlock;
 // Local mode, the edition, the setup wizard, Electron's settings taken over, this PC as a worker.
@@ -163,6 +165,8 @@ pub fn init(cx: &mut App) {
     cx.set_global(CruView(cru_view, lock_view));
     // Cru's ring and the chat's flash (show_in_crundi), over everything.
     cru_spot::init(cx);
+    // Kid mode's card in the side bar (kid_card.rs).
+    kid_card::register(cx);
     // The PC lock's keys while the window has them (app/main.js wirePcLockKeys):
     // Ctrl+Shift+L the visible lock, Super+Shift+L the full one.
     cx.bind_keys([KeyBinding::new("ctrl-shift-l", LockVisible, None), KeyBinding::new("super-shift-l", LockFull, None)]);

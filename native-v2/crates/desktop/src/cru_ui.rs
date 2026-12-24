@@ -21,9 +21,8 @@
 //! field's place; in the chat view it sits above the messages; `full`, it is
 //! Cru's whole view over the project area (on a window at least
 //! CRU_FULL_MIN_W wide), with Normal view and close. Kid mode (cru_kid.rs):
-//! the kid screen over the whole window, the sky-to-sun background, big
-//! type, the big mic and mute, replies in speech bubbles, the grown-ups'
-//! lock and its PIN pad, the break scene.
+//! the kid screen over the whole window, drawn by cru_kid_ui.rs from this
+//! screen's copy.
 //!
 //! Drawn over the window (the shell's overlay layer: a cached view made at
 //! the area's init). It renders from its own copy (`Copy`, rule 1) of the
@@ -34,7 +33,8 @@
 //! at most T::ANIM_FPS, only while the screen is open and shows them; the
 //! microphone's level is read at each such frame, never notified alone.
 
-use crate::{cru, cru_blocks, cru_field, cru_frame::CruFrame, cru_kid, cru_screen};
+use crate::cru_kid_ui::Kid;
+use crate::{cru, cru_blocks, cru_field, cru_frame::CruFrame, cru_kid, cru_kid_ui, cru_screen};
 use crundi_theme::{IconName, T};
 use crundi_widgets as w;
 use gpui::{prelude::FluentBuilder as _, *};
@@ -46,33 +46,29 @@ type UsageShare = Option<(Option<f64>, Option<f64>)>;
 
 /// One message of the chat view: mine or Cru's, its text, its detail, its time as shown.
 #[derive(Clone, PartialEq)]
-struct Turn { mine: bool, text: String, show: String, when: String, media: Vec<Value> }
-
-/// The kid screen's own state.
-#[derive(Clone, PartialEq, Default)]
-struct Kid { paused: bool, muted: bool, pin: bool, pin_len: usize, pin_err: String }
+pub(crate) struct Turn { mine: bool, text: String, show: String, when: String, media: Vec<Value> }
 
 /// What the screen draws (rule 1): a copy of the logic's state, taken in
 /// `pump` when it changed. Closed, it is the default (nothing drawn).
 #[derive(Clone, PartialEq, Default)]
-struct Copy {
-    open: bool,
-    kid: Option<Kid>,
-    phase: String, reply: String, detail: String, notice: String, question: bool,
-    keyboard: bool, voice_off: bool, chat_view: bool, more: bool, unavailable: String,
-    menu: bool, confirm: bool, interim: String, heard: String, unread: bool, saying: String,
-    att: Vec<cru::Att>, admin: bool,
-    turns: Vec<Turn>, pending_len: usize,
-    queued: String, hearing: String, can_cancel: bool, cancellable: bool,
+pub(crate) struct Copy {
+    pub open: bool,
+    pub kid: Option<Kid>,
+    pub phase: String, pub reply: String, pub detail: String, pub notice: String, pub question: bool,
+    pub keyboard: bool, pub voice_off: bool, pub chat_view: bool, pub more: bool, pub unavailable: String,
+    pub menu: bool, pub confirm: bool, pub interim: String, pub heard: String, pub unread: bool, pub saying: String,
+    pub att: Vec<cru::Att>, pub admin: bool,
+    pub turns: Vec<Turn>, pub pending_len: usize,
+    pub queued: String, pub hearing: String, pub can_cancel: bool, pub cancellable: bool,
     /// The words under the field (cru::words).
-    words: String,
-    legend: Vec<(&'static str, String)>, arcs: Vec<(&'static str, f32)>, cells: Vec<cru::Cell>,
+    pub words: String,
+    pub legend: Vec<(&'static str, String)>, pub arcs: Vec<(&'static str, f32)>, pub cells: Vec<cru::Cell>,
     /// The live screen: what is up, a page in the frame, Cru's full view.
-    screen: Option<Value>, target: bool, full: bool, folded: bool,
+    pub screen: Option<Value>, pub target: bool, pub full: bool, pub folded: bool,
     /// The push-to-talk shortcut as the hint names it.
-    ptt: String,
+    pub ptt: String,
     /// A video on the live screen is playing (the kid screen's "Talk to Cru").
-    video: bool,
+    pub video: bool,
 }
 
 impl Copy {
@@ -126,22 +122,6 @@ fn mic_look(tone: &str, phase: &str, t: f32) -> w::MicLook {
 }
 
 
-/// The kid screen's mic (drawLiquid with KID_PALETTE): the phase's bright
-/// colour, the accent and the ask violet over the same deep layers, a sky glow.
-fn kid_mic_look(tone: &str, phase: &str, t: f32) -> w::MicLook {
-    let first: Hsla = match phase { "think" => T::kid_think(), "speak" => T::kid_speak(), "waking" => T::kid_start(), "ended" => T::text_muted(), _ => T::kid_listen() };
-    let dim = if tone == "offline" || phase == "waking" { 0.72 + 0.28 * (t * 2.8).sin() } else if phase == "ended" { 0.45 } else { 1. };
-    w::MicLook { layers: [(first, T::cru_deep_blue()), (T::accent(), T::cru_deep_indigo()), (T::cru_violet(), T::cru_deep_violet())], glow: T::sky(), dim }
-}
-
-/// Cru thinking on the kid screen: three indigo dots that bob together
-/// (.cv-reply.think::after, cvkdots: 1 s, .35 → 1 and up 5px).
-fn kid_dots() -> AnyElement {
-    let dots = || div().flex().gap(T::KID_DOTS_GAP).h(T::KID_DOTS_H).items_center().children((0..3).map(|_| div().size(T::KID_DOT).rounded_full().bg(T::accent())));
-    div().id("kid-dots").min_w(T::KID_DOTS_W).child(dots().with_animation("kid-dots", Animation::new(std::time::Duration::from_secs(1)).repeat().with_max_fps(T::ANIM_FPS),
-        |d, t| { let k = (1. - (std::f32::consts::TAU * t).cos()) / 2.; d.opacity(0.35 + 0.65 * k).mt(px(-T::KID_DOTS_RISE * k)) })).into_any_element()
-}
-
 /// A legend item's or an arc's colour: wk, 5h, Claude, Deepgram.
 fn usage_color(k: &str) -> Hsla {
     match k { "wk" => T::accent_hover(), "5h" => T::sky(), "claude" => T::cru_violet(), _ => T::green() }
@@ -154,11 +134,11 @@ fn ring(tone: &str) -> Option<Hsla> {
 
 pub struct CruScreen {
     /// Keyboard mode's typing box (made with the window: `attach`).
-    input: Option<Entity<w::TextareaState>>,
+    pub(crate) input: Option<Entity<w::TextareaState>>,
     /// The kid screen's PIN box (the shared masked input, as the PC lock's).
-    pin_in: Option<Entity<w::InputState>>,
+    pub(crate) pin_in: Option<Entity<w::InputState>>,
     frame: Entity<CruFrame>,
-    focus: FocusHandle,
+    pub(crate) focus: FocusHandle,
     shown: bool,
     scroll: ScrollHandle,
     /// What the chat view last drew (its turns, the last one's length, what is live): a change scrolls to the end while following.
@@ -167,14 +147,14 @@ pub struct CruScreen {
     count: usize,
     jump_new: bool,
     field: cru_field::FieldState,
-    liquid: w::Liquid,
-    start: Instant,
+    pub(crate) liquid: w::Liquid,
+    pub(crate) start: Instant,
     /// What had the keys before Cru opened.
     prev: Option<FocusHandle>,
     /// The copy it draws, the usage it was taken with, the microphone's level (read each animated frame).
-    copy: Copy,
+    pub(crate) copy: Copy,
     usage: UsageShare,
-    level: f32,
+    pub(crate) level: f32,
     /// The top bar's mark as last painted: its right edge and bottom, and the window's width then.
     anchor: Option<(Pixels, Pixels, Pixels)>,
     /// An animated frame is asked for (at most T::ANIM_FPS).
@@ -271,7 +251,7 @@ impl CruScreen {
 
     /// The next animated frame, at most T::ANIM_FPS (rule 6): a timer that notifies this view
     /// alone, asked only by a render that animates (so closed, or still, none is asked).
-    fn next_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn next_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.frame_due { return; }
         self.frame_due = true;
         let every = Duration::from_secs_f32(1. / T::ANIM_FPS);
@@ -285,12 +265,12 @@ impl CruScreen {
     }
 
     /// Keyboard mode's box takes the keys (the web focuses it as it opens).
-    fn focus_box(&self, window: &mut Window, cx: &mut Context<Self>) { if let Some(i) = &self.input { i.update(cx, |s, cx| s.focus(window, cx)); } }
+    pub(crate) fn focus_box(&self, window: &mut Window, cx: &mut Context<Self>) { if let Some(i) = &self.input { i.update(cx, |s, cx| s.focus(window, cx)); } }
 
     /// The live screen's panel (.cv-scr): its head (the title; Fold the panel in the chat view;
     /// Full view; Close the panel) and its body (blocks, then the frame). In Cru's full view and on
     /// the kid screen, no head; folded (the chat view), the head alone.
-    fn screen_panel(&self, full: bool, kid: bool, chat: bool) -> Option<Div> {
+    pub(crate) fn screen_panel(&self, full: bool, kid: bool, chat: bool) -> Option<Div> {
         let scr = self.copy.screen.as_ref()?;
         let title = scr.get("title").and_then(|t| t.as_str()).unwrap_or("").to_string();
         let video = scr.get("video").is_some();
@@ -308,119 +288,6 @@ impl CruScreen {
         if !blocks.is_empty() { body = body.child(div().id("cru-blocks").when(!grow, |d| d.max_h(T::CRU_SCREEN_H)).overflow_y_scroll().child(cru_blocks::blocks(&blocks, kid))); }
         if target { body = body.child(div().when(grow, |d| d.flex_1().min_h_0()).when(!grow, |d| d.h(T::CRU_SCREEN_H)).child(self.frame.clone())); }
         Some(div().flex().flex_col().when(grow, |d| d.flex_1().min_h_0()).when(!kid && !full, |d| d.child(head)).when(!folded, |d| d.child(body)))
-    }
-
-    fn kid_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let c = self.copy.clone();
-        let (phase, reply, heard) = (c.phase.clone(), c.reply.clone(), if c.interim.is_empty() { c.heard.clone() } else { c.interim.clone() });
-        let Kid { paused, muted, pin, pin_len: _, pin_err } = c.kid.clone().unwrap_or_default();
-        let screen = self.screen_panel(false, true, false);
-        let has_screen = screen.is_some();
-        let top = div().flex().items_center().px(T::SP_24).pt(T::SP_16)
-            .child(div().id("kid-wordmark").child(w::cru_mark_kid()))
-            .child(div().flex_1())
-            // The grown-ups' lock (.cv-ov.kid .cv-lock): 30px round, indigo, calm (.45) until hovered (.9).
-            .child(div().id("kid-lock").flex().flex_none().items_center().justify_center().size(T::KID_LOCK).rounded_full().cursor_pointer()
-                .text_color(T::accent()).text_size(T::ICON_LG).opacity(0.45).hover(|s| s.opacity(0.9))
-                .child(IconName::Lock).child(w::find::label_mark("Grown-ups")).tooltip(w::tooltip("Grown-ups"))
-                .on_click(|_, _, cx| { cx.stop_propagation(); cru_kid::pin_open() }));
-        let mut words = div().flex().flex_col().items_center().gap(T::SP_8).px(T::SP_24).w_full();
-        if !heard.is_empty() {
-            words = words.child(div().flex().w_full().max_w(T::KID_BUBBLE_W).justify_end()
-                .child(div().px(T::SP_20).py(T::SP_10).rounded(T::R_PILL).bg(T::kid_heard_bg()).text_color(T::kid_heard()).text_size(T::KID_HEARD).font_weight(T::W_BOLD).child(heard)));
-        }
-        if !reply.is_empty() || phase == "think" {
-            words = words.child(div().flex().flex_col().max_w(T::KID_BUBBLE_W).px(T::SP_24).py(T::SP_16).rounded(T::KID_REPLY_R).bg(T::white())
-                .text_color(T::kid_text()).text_size(T::KID_REPLY).font_weight(T::W_BOLD).shadow_md()
-                .when(phase == "think" && !reply.is_empty(), |d| d.child(div().text_size(T::TEXT_16).text_color(T::kid_wait()).child("Wait for me!")))
-                .child(if phase == "think" && reply.is_empty() { kid_dots() } else { div().child(reply).into_any_element() }));
-        }
-        // What went wrong or what to know, in amber (.cv-ov.kid .cv-note).
-        let note = if c.unavailable.is_empty() { c.notice.clone() } else { c.unavailable.clone() };
-        if !note.is_empty() {
-            words = words.child(div().id("kid-note").max_w(T::KID_BUBBLE_W).text_center().text_size(T::TEXT_14).text_color(T::kid_note()).child(note));
-        }
-        // The liquid mic, as the grown-ups' (.cv-ov.kid .cv-mic: clamp(110px, 15vmin, 170px)).
-        let t = self.start.elapsed().as_secs_f32();
-        let ms = t as f64 * 1000.;
-        let level = if phase == "listen" && !muted { self.level } else { 0. };
-        self.liquid.step(ms, level, phase == "listen" && !muted);
-        let un = !c.unavailable.is_empty();
-        let vp = window.viewport_size();
-        let vmin = f32::from(vp.width.min(vp.height)) / 100.;
-        let mic_box = px((vmin * 15.).clamp(110., f32::from(T::KID_MIC_MAX)));
-        let mic = w::liquid_mic("kid-mic", &self.liquid, kid_mic_look(cru::tone(&phase, un), if un { "ended" } else { &phase }, t), t, ms, mic_box, if phase == "speak" { "Stop talking" } else { "Talk" })
-            .on_click(|_, _, _| cru::mic());
-        // Mute (.cv-mute): white with the indigo icon, a pale red while muted; a flat shadow under it.
-        let flat = BoxShadow { color: T::kid_btn_shadow(), offset: point(px(0.), T::KID_BTN_DROP), blur_radius: px(0.), spread_radius: px(0.), inset: false };
-        let mute = w::round_solid("kid-mute", if muted { IconName::MicOff } else { IconName::Mic }, T::KID_BTN, T::ICON_XL,
-            if muted { T::kid_mute_on() } else { T::white() }, if muted { T::kid_mute_on_fg() } else { T::kid_button() }, Some(flat.clone()))
-            .tooltip(w::tooltip(if muted { "Turn the microphone back on" } else { "Mute the microphone" }))
-            .on_click(|_, _, _| cru_kid::mute());
-        self.next_frame(window, cx);
-        // The keyboard button (.cv-ov.kid .cv-kbb): white with the indigo icon, indigo while on.
-        let kb = c.keyboard;
-        let kbb = w::round_solid("kid-kb", IconName::Keyboard, T::KID_BTN, T::KID_BTN_ICON, if kb { T::kid_button() } else { T::white() }, if kb { T::white() } else { T::kid_button() }, Some(flat))
-            .tooltip(w::tooltip(if kb { "Back to voice" } else { "Keyboard mode: type to Cru, no microphone" }))
-            .on_click(cx.listener(move |this, _, window, cx| { cru::kid_keyboard(!kb); if !kb { this.focus_box(window, cx); } else { window.focus(&this.focus, cx); } }));
-        let bottom = if kb {
-            // Kid keyboard mode (.cv-ov.kid.kb): the button, a big friendly typing box, a 64px send.
-            let send = w::round_solid("kid-send", IconName::Send, T::KID_BTN, T::ICON_XL, T::accent(), T::white(), None).tooltip(w::tooltip("Send"))
-                .on_click(cx.listener(|this, _, window, cx| {
-                    let Some(input) = this.input.clone() else { return };
-                    let t = input.read(cx).value().to_string();
-                    input.update(cx, |s, cx| s.set_value("", window, cx));
-                    cru::utter(&t, true);
-                    this.focus_box(window, cx);
-                }));
-            let boxed = self.input.as_ref().map(|i| {
-                let fh = i.read(cx).focus_handle(cx);
-                w::text_box(&fh, w::message_box(i, 1.).bg(T::white()).border_3().border_color(T::kid_type_border()).rounded(T::KID_TYPE_R).px(T::KID_TYPE_PAD_X).py(T::KID_TYPE_PAD_Y)
-                    .text_color(T::kid_text()).text_size(T::KID_TYPE_TEXT).font_weight(T::W_BOLD).font_family(T::KID_FONT).on_paste(paste_files), window, cx)
-            });
-            div().flex().items_center().gap(T::SP_12).px(T::SP_24).pt(T::KID_TYPE_TOP).pb(T::SP_20).child(kbb).child(div().flex_1().min_w_0().children(boxed)).child(send)
-        } else {
-            div().relative().flex().items_center().justify_center().py(T::SP_20).child(mic)
-                .child(div().absolute().left(T::SP_24).child(kbb))
-                .child(div().absolute().right(T::SP_24).child(mute))
-        };
-        let mut root = div().id("kid-screen").absolute().inset_0().flex().flex_col()
-            .bg(linear_gradient(175., linear_color_stop(T::kid_sky(), 0.), linear_color_stop(T::kid_sun(), 1.)))
-            .text_color(T::kid_text())
-            .track_focus(&self.focus)
-            .on_key_down(|e: &KeyDownEvent, _, cx| if cru_kid::pin_shown() && e.keystroke.key == "escape" { cx.stop_propagation(); })
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(top)
-            .when_some(screen, |d, s| d.child(div().flex().flex_col().flex_1().min_h_0().px(T::SP_24).child(s)))
-            .when(!has_screen, |d| d.child(div().flex_1()))
-            .child(words)
-            .child(bottom);
-        // A video playing: "Talk to Cru" pauses it, and Cru listens (.cv-talk).
-        if c.video {
-            root = root.child(div().absolute().left_0().right_0().bottom(T::KID_TALK_BOTTOM).flex().justify_center()
-                .child(w::kid_pill("kid-talk", "Talk to Cru")
-                    .on_click(|_, _, cx| { cx.stop_propagation(); crate::cru_screen::talk_over_video(); })));
-        }
-        if paused {
-            root = root.child(div().absolute().inset_0().flex().flex_col().items_center().justify_center().gap(T::SP_12).bg(T::kid_break())
-                .text_color(T::kid_break_text()).text_size(T::KID_TEXT).font_weight(T::W_BOLD)
-                .child(div().text_size(T::KID_MIC_ICON).child(IconName::Sun)).child("Break time! See you soon."));
-        }
-        if pin {
-            // The grown-ups' PIN pad (crundi-voice.js .cv-pin): over the kid screen, a
-            // click beside the box closes it; Esc does nothing (Electron blocks it).
-            let look = w::PinLook { key_w: T::KID_KEY, key_h: T::KID_PIN_KEY_H, gap: T::SP_10, radius: T::R_BUBBLE, bg: T::kid_pin_key(), hover: None, edge: T::border(), fg: T::text(), text: T::TEXT_20, icons: false };
-            root = root.child(div().id("kid-pin").absolute().inset_0().flex().items_center().justify_center().bg(T::kid_pin_scrim())
-                .on_click(|_, _, _| cru_kid::pin_close())
-                .child(div().id("kid-pin-box").flex().flex_col().gap(T::SP_12).items_center().text_color(T::text())
-                    .on_click(|_, _, cx| cx.stop_propagation())
-                    .child(div().text_size(T::TEXT_14).text_color(T::text_secondary()).child("Grown-ups: enter the PIN to leave kid mode"))
-                    .children(self.pin_in.as_ref().map(|i| div().id("kid-pin-in").child(w::input(i).w(T::KID_PIN_IN_W).text_center().rounded(T::R_BUBBLE)
-                        .bg(T::kid_pin_key()).border_color(T::border()).text_color(T::text()).text_size(T::KID_PIN_IN_TEXT).font_family(T::MONO))))
-                    .child(w::pin_pad("kid-pin-key", look, |k, _, _| cru_kid::pin_key(k)))
-                    .child(div().min_h(T::PCL_ERR_H).text_size(T::TEXT_13).text_color(T::red()).child(pin_err))));
-        }
-        root.into_any_element()
     }
 }
 
@@ -603,7 +470,7 @@ impl CruScreen {
         crundi_core::driver::rendered("cru");
         let c = self.copy.clone();
         if !c.open { return div().into_any_element(); }
-        if c.kid.is_some() { return self.kid_view(window, cx); }
+        if c.kid.is_some() { return cru_kid_ui::view(self, window, cx); }
         // Cru's full view (.cv-ov.full): over the whole content area on a wide enough window; the
         // top row (with "Normal view"), Cru's screen without its head, its latest words as a short
         // line, and the bottom bar. The field, the chat and the words being heard make way.
@@ -778,7 +645,7 @@ pub fn test_paste(paths: Vec<std::path::PathBuf>) -> bool {
 
 /// The typing box's paste: copied files and pictures attach (a picture as
 /// image.png); anything else is the ordinary paste.
-fn paste_files(item: &ClipboardItem, _: &mut Window, _: &mut App) -> bool { paste_item(item) }
+pub(crate) fn paste_files(item: &ClipboardItem, _: &mut Window, _: &mut App) -> bool { paste_item(item) }
 
 fn paste_item(item: &ClipboardItem) -> bool {
     let mut took = false;
