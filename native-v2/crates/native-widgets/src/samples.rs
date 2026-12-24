@@ -80,10 +80,15 @@ impl Memory {
         self.copies.borrow_mut().push(n.downgrade());
         n
     }
+    /// A source's revision, from now on.
+    pub fn at_rev(&self, source: &str, rev: u64) { self.revs.borrow_mut().insert(source.into(), rev); }
     /// A source's new value, told to every copy.
-    pub fn push(&self, source: &str, v: Value, cx: &mut App) {
+    pub fn push(&self, source: &str, v: Value, cx: &mut App) { self.push_at(source, v, None, cx) }
+    /// The same at a revision; none: the next.
+    pub fn push_at(&self, source: &str, v: Value, rev: Option<u64>, cx: &mut App) {
         self.data.borrow_mut()[source] = v;
-        *self.revs.borrow_mut().entry(source.into()).or_default() += 1;
+        let rev = rev.unwrap_or_else(|| self.revs.borrow().get(source).copied().unwrap_or(0) + 1);
+        self.at_rev(source, rev);
         for c in self.copies.borrow().iter() { c.update(cx, |n, cx| n.data_changed(source, cx)).ok(); }
     }
     /// A key saved by somebody else, told to every copy.
