@@ -523,7 +523,7 @@ fn ev_id(e: &Ev) -> Option<u64> {
         Ev::Shm { id, .. } | Ev::Paint { id, .. } | Ev::Loading { id, .. } | Ev::LoadError { id, .. } | Ev::LoadEnd { id, .. }
         | Ev::Title { id, .. } | Ev::Address { id, .. } | Ev::Cursor { id, .. } | Ev::Console { id, .. } | Ev::Popup { id, .. }
         | Ev::Scrolled { id } | Ev::Net { id, .. } | Ev::CdpResult { id, .. } | Ev::Gone { id, .. } | Ev::Closed { id }
-        | Ev::Download { id, .. } | Ev::Downloaded { id, .. } | Ev::Menu { id, .. } => *id,
+        | Ev::Download { id, .. } | Ev::Downloaded { id, .. } | Ev::Files { id, .. } | Ev::Menu { id, .. } => *id,
         Ev::Slot { id, .. } | Ev::Unslot { id, .. } | Ev::Frame { id, .. } => *id,
         Ev::Ready { .. } | Ev::Failed { .. } | Ev::Stats { .. } | Ev::Probe { .. } | Ev::Mode { .. } => return None,
     })

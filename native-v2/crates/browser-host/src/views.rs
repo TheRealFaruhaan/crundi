@@ -61,6 +61,8 @@ thread_local! {
     /// The camera's pages (`Cmd::Camera`): the only views that may have the
     /// camera and the microphone, for as long as they are open.
     static CAMERAS: RefCell<std::collections::HashSet<u64>> = RefCell::new(std::collections::HashSet::new());
+    /// The views whose file dialogs are the app's (`Cmd::AskFiles`).
+    static ASKS_FILES: RefCell<std::collections::HashSet<u64>> = RefCell::new(std::collections::HashSet::new());
     /// One profile per network (the drawer's partitions): "client" is CEF's
     /// own; "server", each homepool network and each hidden browser ("mem:")
     /// their own.
@@ -154,8 +156,10 @@ pub fn handle(c: Cmd) -> bool {
         }
         Cmd::Quit => return false,
         Cmd::Open { id, url, frame, network, proxy, origin, w, h, dpr } => open(id, &url, frame, &network, proxy, &origin, w, h, dpr),
-        Cmd::Close { id } => { WAITING.with(|p| for v in p.borrow_mut().values_mut() { v.retain(|o| o.id != id); }); CAMERAS.with(|c| c.borrow_mut().remove(&id)); cam_pages().remove(&id); close(id) }
+        Cmd::Close { id } => { WAITING.with(|p| for v in p.borrow_mut().values_mut() { v.retain(|o| o.id != id); }); CAMERAS.with(|c| c.borrow_mut().remove(&id)); ASKS_FILES.with(|a| a.borrow_mut().remove(&id)); cam_pages().remove(&id); close(id) }
         Cmd::Camera { id } => { CAMERAS.with(|c| c.borrow_mut().insert(id)); camera_address(id); }
+        Cmd::AskFiles { id } => { ASKS_FILES.with(|a| a.borrow_mut().insert(id)); }
+        Cmd::FilesChosen { id: _, req, paths } => files_chosen(req, &paths),
         Cmd::Size { id, w, h, dpr, screen } => {
             let known = with(|v| v.get_mut(&id).map(|x| { x.w = w.max(1); x.h = h.max(1); x.dpr = dpr.max(0.5); }).is_some());
             if known { with(|v| if let Some(x) = v.get_mut(&id) { behind_all(x); }); if let Some(hh) = host_of(id) { if screen { hh.notify_screen_info_changed(); } hh.was_resized(); } }
@@ -262,7 +266,7 @@ fn make_browser(id: u64, url: &str) {
     let mut client = ViewClient::new(
         ViewRender::new(id), ViewLife::new(id), ViewLoad::new(id), ViewDisplay::new(id),
         ViewDialogs::new(frame), ViewMenu::new(id, frame), ViewRequests::new(id, frame, ViewResource::new(url.to_string(), referrer)),
-        ViewDownloads::new(id), ViewPermissions::new(id),
+        ViewDownloads::new(id), ViewPermissions::new(id), ViewFiles::new(id),
     );
     let mut window_info = WindowInfo::default().set_as_windowless(Default::default());
     // The GPU path (gpu.rs, slots/mod.rs): frames as shared textures.
@@ -1019,6 +1023,41 @@ wrap_download_handler! {
     }
 }
 
+// ─── File dialogs: a view that asks (`Cmd::AskFiles`) has the app's ───
+
+thread_local! {
+    /// File dialogs waiting for the app's answer, by request.
+    static FILES_WAITING: RefCell<HashMap<u32, FileDialogCallback>> = RefCell::new(HashMap::new());
+    static FILES_NEXT: Cell<u32> = const { Cell::new(0) };
+}
+
+/// The app's answer: the files picked, or none (cancelled).
+fn files_chosen(req: u32, paths: &[String]) {
+    let Some(cb) = FILES_WAITING.with(|w| w.borrow_mut().remove(&req)) else { return };
+    if paths.is_empty() { cb.cancel(); return; }
+    let mut list = CefStringList::new();
+    for p in paths { list.append(p); }
+    cb.cont(Some(&mut list));
+}
+
+wrap_dialog_handler! {
+    pub struct ViewFiles {
+        id: u64,
+    }
+    impl DialogHandler {
+        // 0: CEF's own dialog (every view that does not ask).
+        fn on_file_dialog(&self, _browser: Option<&mut Browser>, mode: FileDialogMode, title: Option<&CefString>, default_file_path: Option<&CefString>, accept_filters: Option<&mut CefStringList>, _accept_extensions: Option<&mut CefStringList>, _accept_descriptions: Option<&mut CefStringList>, callback: Option<&mut FileDialogCallback>) -> ::std::os::raw::c_int {
+            if !ASKS_FILES.with(|a| a.borrow().contains(&self.id)) { return 0; }
+            let Some(cb) = callback else { return 0 };
+            let req = FILES_NEXT.with(|n| { let r = n.get().wrapping_add(1); n.set(r); r });
+            FILES_WAITING.with(|w| w.borrow_mut().insert(req, cb.clone()));
+            let accept = accept_filters.map(|f| f.clone().into_iter().collect()).unwrap_or_default();
+            emit(&Ev::Files { id: self.id, req, mode: *mode.as_ref() as i32, title: title.map(|t| t.to_string()).unwrap_or_default(), path: default_file_path.map(|p| p.to_string()).unwrap_or_default(), accept });
+            1
+        }
+    }
+}
+
 /// The camera's page at an address of its own (D13). The app hands it as a
 /// data: URL, whose opaque origin is no secure context: Chromium gives such a
 /// page no `navigator.mediaDevices` at all. Served here at an https address
@@ -1129,6 +1168,7 @@ wrap_client! {
         requests: RequestHandler,
         downloads: DownloadHandler,
         permissions: PermissionHandler,
+        files: DialogHandler,
     }
     impl Client {
         fn render_handler(&self) -> Option<RenderHandler> { Some(self.render.clone()) }
@@ -1140,6 +1180,7 @@ wrap_client! {
         fn request_handler(&self) -> Option<RequestHandler> { Some(self.requests.clone()) }
         fn download_handler(&self) -> Option<DownloadHandler> { Some(self.downloads.clone()) }
         fn permission_handler(&self) -> Option<PermissionHandler> { Some(self.permissions.clone()) }
+        fn dialog_handler(&self) -> Option<DialogHandler> { Some(self.files.clone()) }
     }
 }
 

@@ -95,6 +95,12 @@ pub enum Cmd {
     /// may have the camera and the microphone, for its life only. Every other
     /// view is answered as before.
     Camera { id: u64 },
+    /// The view's file dialogs (an <input type=file>) are the app's: the
+    /// host tells of each (`Ev::Files`) and waits for `Cmd::FilesChosen`.
+    /// Every other view keeps CEF's own dialog.
+    AskFiles { id: u64 },
+    /// The app's answer to `Ev::Files` `req`: the files picked, none to cancel.
+    FilesChosen { id: u64, req: u32, paths: Vec<String> },
     /// Close every view and leave.
     Quit,
 }
@@ -140,6 +146,11 @@ pub enum Ev {
     Download { id: u64, dl: u32, name: String, url: String },
     /// A download ended: saved at `path` (ok) or cancelled or failed.
     Downloaded { id: u64, dl: u32, path: String, ok: bool },
+    /// A page of a view that asks (`Cmd::AskFiles`) wants files picked:
+    /// `mode` 0 one file, 1 several, 2 a folder, 3 a file to save; the
+    /// title, the suggested path and the accepted types (".png", "image/*").
+    /// Held until `Cmd::FilesChosen` with this `req`.
+    Files { id: u64, req: u32, mode: i32, title: String, path: String, accept: Vec<String> },
     /// The check's slot (3.6), its fd with this message: `PROBE_SIDE`
     /// square, `probe_pixels` on it. `cef`: CEF's version (browser-gpu.json).
     Probe { slot: crate::gpu::SlotDesc, cef: String },

@@ -105,6 +105,7 @@ fn make(key: &str) -> bool {
     let Some(id) = id else { eprintln!("[gpui] frame {key}: no browser (the browser host can't start)"); return false };
     let (hidden, camera) = with(|s| s.frames.get_mut(key).map(|f| { f.browser = Some(id); f.crashed = false; (f.hidden, f.camera) }).unwrap_or((false, false)));
     if camera { client::send_to(id, Cmd::Camera { id }); }
+    if asks(key) { client::send_to(id, Cmd::AskFiles { id }); }
     if hidden { client::send_to(id, Cmd::Hidden { id, on: true }); }
     true
 }
@@ -342,10 +343,34 @@ pub(crate) fn on_frame(key: &str, id: u64) {
     if first { changed(); }
 }
 
-static POPUPS_HELD: std::sync::OnceLock<fn(&str) -> bool> = std::sync::OnceLock::new();
+/// A file dialog a frame's page asked for (`Rule::asks`): answered with `files_chosen`.
+pub struct FilesAsked {
+    pub key: String,
+    pub req: u32,
+    /// 0 one file, 1 several, 2 a folder, 3 a file to save.
+    pub mode: i32,
+    pub title: String,
+    pub path: String,
+    /// The accepted types, as the page gave them (".png", "image/*").
+    pub accept: Vec<String>,
+}
 
-/// Which frames open no new window for now (the app's rule, asked at each one; once, at start).
-pub fn hold_popups(held: fn(&str) -> bool) { let _ = POPUPS_HELD.set(held); }
+/// The app's rule for some frames (once, at start): whose file dialogs are the app's (`files`), and which
+/// open no new window for now (`held`, asked at each one).
+pub struct Rule {
+    pub asks: fn(&str) -> bool,
+    pub held: fn(&str) -> bool,
+    pub files: fn(FilesAsked),
+}
+
+static RULE: std::sync::OnceLock<Rule> = std::sync::OnceLock::new();
+
+pub fn set_rule(r: Rule) { let _ = RULE.set(r); }
+fn held(key: &str) -> bool { RULE.get().is_some_and(|r| (r.held)(key)) }
+fn asks(key: &str) -> bool { RULE.get().is_some_and(|r| (r.asks)(key)) }
+
+/// The answer to a `FilesAsked`: the files picked, none to cancel.
+pub fn files_chosen(key: &str, req: u32, paths: Vec<String>) { send(key, |id| Cmd::FilesChosen { id, req, paths }); }
 
 pub(crate) fn on_event(key: &str, id: u64, ev: Ev) {
     if view(key) != Some(id) { return; }
@@ -379,8 +404,13 @@ pub(crate) fn on_event(key: &str, id: u64, ev: Ev) {
         }
         // A frame downloads nothing (no Save dialog over a chat): cancelled.
         Ev::Download { dl, .. } => client::send_to(id, Cmd::DownloadTo { id, dl, path: String::new() }),
-        // New windows (window.open, target=_blank): the system browser, unless the app holds that frame's (`hold_popups`).
-        Ev::Popup { url, .. } => if (url.starts_with("http://") || url.starts_with("https://")) && !POPUPS_HELD.get().is_some_and(|held| held(key)) {
+        // A file dialog of a frame that asks: the app's to answer (none without a rule).
+        Ev::Files { req, mode, title, path, accept, .. } => match RULE.get() {
+            Some(r) => (r.files)(FilesAsked { key: key.to_string(), req, mode, title, path, accept }),
+            None => client::send_to(id, Cmd::FilesChosen { id, req, paths: vec![] }),
+        },
+        // New windows (window.open, target=_blank): the system browser, unless the app holds that frame's (`Rule::held`).
+        Ev::Popup { url, .. } => if (url.starts_with("http://") || url.starts_with("https://")) && !held(key) {
             with(|s| s.opened = url.clone());
             if std::env::var_os("CRUNDI_TEST_PORT").is_none() { open_system(&url); }
         },
