@@ -17,25 +17,22 @@
 //! | view | what is placed: the live run's body, or the page with none going |
 //! | idle | no run going |
 //! | foot, pops | the run's controls and the small forms they open |
-//! | over | a person's transcript over the panel |
 //! | fit | a view as high as what it shows, cached |
 //! | sizes | the sizes no token has |
 
 pub(super) mod fit;
-mod foot;
+pub(super) mod foot;
 mod head;
 mod idle;
-mod over;
 pub(super) mod pops;
 mod sizes;
 mod view;
 #[cfg(test)]
 mod tests;
 
-pub use idle::{Idle, PanelLeaf};
 pub(super) use pops::ask_move;
 
-use super::{list::{list_in, part}, model::{self, arr, b, s}, publish, run::going, run_store::{self, Run}, seen, start, store::{self, with, Part, Shared}, words, Body};
+use super::{list::{list_in, part}, answers::{self, arr, b, s}, publish, run::going, run_store::{self, Run}, seen, start, store::{self, with, Part, Shared}, words};
 use crate::util::{enc, show_tab};
 use crundi_core::{flow::live, live::Event};
 use gpui::*;
@@ -171,9 +168,6 @@ fn mirror(cx: &mut App) {
     let (state, active) = match have(&p, cx) { Some(b) => { let b = b.read(cx); (b.show.word(), match &b.show { Show::Live(r) => Some(r.read(cx).id.clone()), _ => None }) } None => ("loading", None) };
     with(cx, |s| { s.panel.state = if p.is_empty() { "none" } else { state }.into(); s.panel.active = active; });
 }
-
-/// The panel's body is drawn by its own view: the area's `Screen` has none for it.
-pub(super) fn publish_panel(_: &mut App) -> Body { Body::None }
 
 // ─── The switch ───
 
@@ -340,8 +334,7 @@ pub(super) fn show_step(project: &str, id: &str, cx: &mut App) { if let Some(b) 
 
 // ─── The hooks ───
 
-/// At start: the pane kind, its header, and what the panels listen to. (The
-/// kind stands before the area's own of the same name, so it is the one made.)
+/// At start: the pane kind, its header, and what the panels listen to.
 pub(super) fn init(cx: &mut App) {
     crundi_workbench::register_kind(cx, crundi_workbench::PaneKind { prefix: KEY, chat: false, make: std::rc::Rc::new(view::make), close: None, zoom: None });
     head::register(cx);
@@ -349,10 +342,8 @@ pub(super) fn init(cx: &mut App) {
 }
 
 /// The frame's live events: a run's own (its store reads it again), another
-/// project's panel that is on show (seen.rs asks for the open one's), the
-/// messages of the transcripts over the panels.
+/// project's panel that is on show (seen.rs asks for the open one's).
 pub(super) fn heard(batch: &[Event], cx: &mut App) {
-    over::heard(batch, cx);
     for e in batch {
         match e {
             Event::Server(n, d) if n == "factoryRun" => { run_store::event(&s(d, "id"), cx); others(d, cx); }
@@ -428,7 +419,7 @@ pub(super) fn state(out: &mut Value, cx: &mut App) {
         "project": x.project, "state": x.show.word(), "view": if x.canvas { "canvas" } else { "tree" }, "over": x.over.as_ref().map(|o| json!({ "chat": o.0, "name": o.1, "back": o.2 })),
         "failed": match &x.show { Show::Failed(e) => e.clone(), _ => String::new() },
         "earlier": rest.runs.iter().take(idle::EARLIER).map(|r| json!({ "id": s(r, "id"), "name": s(r, "factoryName"), "task": s(r, "task"), "chip": words::status_word(r), "line": words::run_line(r).0 })).collect::<Vec<_>>(), "earlierOpen": rest.runs_open,
-        "triggers": rest.triggers.iter().map(|t| json!({ "id": s(t, "id"), "name": s(t, "name"), "task": model::trigger_when(t), "off": !b_on(t), "waiting": arr(t, "queue").len() })).collect::<Vec<_>>(), "triggersOpen": rest.triggers_open, "triggersFailed": rest.triggers_failed,
+        "triggers": rest.triggers.iter().map(|t| json!({ "id": s(t, "id"), "name": s(t, "name"), "task": answers::trigger_when(t), "off": !b_on(t), "waiting": arr(t, "queue").len() })).collect::<Vec<_>>(), "triggersOpen": rest.triggers_open, "triggersFailed": rest.triggers_failed,
     });
     if let Show::Live(r) = &x.show {
         let r = r.read(cx);

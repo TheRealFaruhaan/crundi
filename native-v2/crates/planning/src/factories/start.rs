@@ -17,7 +17,7 @@ pub(super) use boxes::{area, area_box, line, Boxes, Typed};
 pub(super) use form::{Form, MERGE};
 pub(super) use look::MERGE_WORDS;
 pub(super) use frame::{field, frame, hint, pair, put_up, words, Sheet};
-use super::{cleanup, model::s, secrets, store, triggers, with as fwith};
+use super::{cleanup, answers::s, secrets, store, triggers};
 use crundi_theme::T;
 use crundi_widgets as w;
 use gpui::*;
@@ -43,14 +43,13 @@ pub struct Forms {
 pub(super) fn forms<R>(cx: &mut App, f: impl FnOnce(&mut Forms) -> R) -> R { store::handles(cx).forms.update(cx, |d, _| f(d)) }
 
 /// One of these is open (the pointer goes to it only).
-pub fn modal_open(cx: &mut App) -> bool { forms(cx, |d| d.dialog.is_some() || d.trigger.is_some() || d.cleanup.is_some() || d.unlock.is_some() || d.lock.is_some()) || fwith(cx, |f| f.chat_open) }
+pub fn modal_open(cx: &mut App) -> bool { forms(cx, |d| d.dialog.is_some() || d.trigger.is_some() || d.cleanup.is_some() || d.unlock.is_some() || d.lock.is_some()) }
 
 /// Signed out: a form for that server is no more, and nothing typed in one stays.
 pub fn close_all(cx: &mut App) {
     let old = forms(cx, |d| Forms { asked_from: None, column: d.column.clone(), dialog: d.dialog.take(), trigger: d.trigger.take(), cleanup: d.cleanup.take(), unlock: d.unlock.take(), lock: d.lock.take() });
     if old.dialog.is_some() || old.trigger.is_some() || old.cleanup.is_some() || old.unlock.is_some() || old.lock.is_some() { close_layer(cx); }
     if let Some(f) = &old.column { f.update(cx, |f, cx| f.reset(cx)); }
-    fwith(cx, |f| { f.chat_open = false; f.chat = None; });
 }
 
 /// What is on the modal layer goes (it hears that it is gone).
@@ -147,4 +146,4 @@ pub(super) fn publish_dialogs(_: &mut App) -> bool { false }
 pub(super) fn dialogs(cx: &mut App) -> AnyView { struct Nothing; impl Render for Nothing { fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement { div() } } cx.new(|_| Nothing).into() }
 
 /// A name and its words, for a list of choices: with none to choose from, `none`.
-pub(super) fn draft_words(f: &Value) -> String { let n = f.get("errorCount").and_then(|x| x.as_f64()).unwrap_or(0.) as i64; format!("{}{}", s(f, "name"), if super::model::b(f, "runnable") { String::new() } else { format!(" (draft: {n} to fix)") }) }
+pub(super) fn draft_words(f: &Value) -> String { let n = f.get("errorCount").and_then(|x| x.as_f64()).unwrap_or(0.) as i64; format!("{}{}", s(f, "name"), if super::answers::b(f, "runnable") { String::new() } else { format!(" (draft: {n} to fix)") }) }

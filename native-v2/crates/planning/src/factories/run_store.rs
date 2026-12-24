@@ -19,7 +19,7 @@
 //! What the person answered is here too (`said`, by the waiting item's key),
 //! so a row, a card and the Director's chat's band show the same echo.
 
-use super::{model::{self, arr, b, n, s, truthy}, store::{Part, Shared}, words};
+use super::{answers::{self, arr, b, n, s, truthy}, store::{Part, Shared}, words};
 use crate::util::{enc, toast};
 use crundi_core::flow::{live::{self, Dot, Figures, MonoText, Row, WaitItem}, replay};
 use crundi_widgets as w;
@@ -113,6 +113,8 @@ pub struct RunParts {
     pub said: Entity<Part<HashMap<String, Said>>>,
     /// Nothing of it yet: "" while it is read, or why it did not come. None: it came.
     pub first: Entity<Part<Option<String>>>,
+    /// Counts what came of it: for what works its own words out from the whole run (the tab's screen).
+    pub news: Entity<Part<u64>>,
 }
 
 // ─── The store ───
@@ -155,7 +157,7 @@ const SAFETY: Duration = Duration::from_secs(60);
 /// The store of a run. It reads nothing by itself (`read`).
 pub fn open(id: &str, project: &str, cx: &mut App) -> Entity<Run> {
     if let Some(r) = cx.default_global::<Runs>().all.iter().find(|(i, _)| i == id).and_then(|(_, r)| r.upgrade()) { return r; }
-    let parts = RunParts { bar: Part::new(cx), figures: Part::new(cx), tree: Part::new(cx), waiting: Part::new(cx), ctl: Part::new(cx), extra: Part::new(cx), graph: Part::new(cx), said: Part::new(cx), first: Part::new(cx) };
+    let parts = RunParts { bar: Part::new(cx), figures: Part::new(cx), tree: Part::new(cx), waiting: Part::new(cx), ctl: Part::new(cx), extra: Part::new(cx), graph: Part::new(cx), said: Part::new(cx), first: Part::new(cx), news: Part::new(cx) };
     Part::set(&parts.first, Some(String::new()), cx);
     let r = cx.new(|_| Run { id: id.into(), project: project.to_lowercase(), run: None, events: vec![], gn: 0, out: false, again: false, due: false, turn: None, said: HashMap::new(), late: vec![], places: vec![], parts });
     let runs = cx.default_global::<Runs>();
@@ -177,6 +179,8 @@ impl Run {
         self.places.retain(|(k, _)| k != key);
         self.places.push((key.into(), Rc::new(look)));
     }
+    /// Its Wait steps that go on.
+    pub fn waits(run: &Entity<Run>, cx: &App) -> Vec<Wait> { run.read(cx).parts.extra.read(cx).get().waits.clone() }
     pub fn left(&mut self, key: &str) { self.places.retain(|(k, _)| k != key); }
 }
 
@@ -237,6 +241,8 @@ fn answered(run: &Entity<Run>, ask: &Asked, x: &Value, cx: &mut App) -> bool {
             // (An answer older than what the person just did does not end their echo.)
             if !again { let had = r.said.len(); r.said.retain(|_, x| *x != Said::Done); changed |= had != r.said.len(); }
             changed |= match &mut r.run { Some(have) => have.put(a["run"].clone()), none => { *none = Some(a["run"].clone().into()); true } };
+            // (Opened by its id alone: its project is what it says.)
+            if r.project.is_empty() { r.project = s(&a["run"], "project").to_lowercase(); }
         }
         if b(e, "ok") {
             let evs = arr(e, "events");
@@ -249,9 +255,10 @@ fn answered(run: &Entity<Run>, ask: &Asked, x: &Value, cx: &mut App) -> bool {
     let r = run.read(cx);
     let (parts, came) = (r.parts.clone(), r.came());
     let first = if came { None } else { Some(Some(s(a, "error")).filter(|e| !e.is_empty()).unwrap_or_else(|| "the server did not answer".into())) };
-    Part::set(&parts.first, first, cx);
+    let told = Part::set(&parts.first, first, cx);
     // (The words of a Wait turn by themselves: worked out again at each answer.)
     if came && (changed || !parts.extra.read(cx).get().waits.is_empty()) { put(run, cx); }
+    if changed || told { let n = *parts.news.read(cx).get(); Part::set(&parts.news, n + 1, cx); }
     // (A refusal this answer leaves standing is its card's from now on.)
     if came { run.update(cx, |r, _| r.late.clear()); }
     // Of a run that ended nothing more comes: what was asked during the read is still read once.
@@ -301,7 +308,7 @@ fn put(run: &Entity<Run>, cx: &mut App) {
     let r = run.read(cx);
     let (v, parts, said) = (r.value(), r.parts.clone(), r.said.clone());
     let base = crundi_shell::api(cx).map(|a| a.base().to_string()).unwrap_or_default();
-    let now = model::now_ms();
+    let now = answers::now_ms();
     let graph = { let old = parts.graph.read(cx).get(); graph_of(&v, r.journal(), &old) };
     let view = live::View::of_run(&v).unwrap_or_default();
     let items = live::open_waiting(&v);
@@ -331,7 +338,7 @@ fn bar_of(run: &Value, waiting: &[WaitItem]) -> Bar {
     let st = s(run, "status");
     let has = run["view"].is_object();
     let paused = truthy(&run["paused"]);
-    let since = if has { run["view"]["figures"]["since"].as_i64().filter(|x| *x != 0) } else { (matches!(st.as_str(), "running" | "waiting" | "starting") && !paused).then(|| model::iso_ms(&s(run, "createdAt")).unwrap_or(0.0) as i64) };
+    let since = if has { run["view"]["figures"]["since"].as_i64().filter(|x| *x != 0) } else { (matches!(st.as_str(), "running" | "waiting" | "starting") && !paused).then(|| answers::iso_ms(&s(run, "createdAt")).unwrap_or(0.0) as i64) };
     let on = since.is_some();
     let (dot, tip) = if st == "crashed" { (("warn", false), "Crashed") }
         else if paused && !on { (("parked", false), "Paused") }
@@ -382,12 +389,12 @@ fn extra_of(run: &Value, now: f64, base: &str) -> Extra {
     Extra { line, waits, findings, open: fs.iter().filter(|f| matches!(s(f, "status").as_str(), "open" | "claimed")).count() }
 }
 
-/// None: the canvas's run is what it was.
+/// None: the canvas's run is what it was. (The server's tree stays in it: a card's words, dot and clock are its row's.)
 fn graph_of(run: &Value, events: &[Value], old: &Graph) -> Option<Graph> {
     let mut run = run.clone();
     if let Some(m) = run.as_object_mut() {
         for k in ["usage", "updatedAt", "limits"] { m.remove(k); }
-        if let Some(v) = m.get_mut("view").and_then(|v| v.as_object_mut()) { for k in ["figures", "waiting", "tree"] { v.remove(k); } }
+        if let Some(v) = m.get_mut("view").and_then(|v| v.as_object_mut()) { for k in ["figures", "waiting"] { v.remove(k); } }
     }
     let times = replay::times(&replay::Line::of_run(&run), events);
     (old.run != run || old.times != times).then_some(Graph { run, times })
@@ -466,15 +473,16 @@ pub fn said(run: &Entity<Run>, key: &str, cx: &App) -> Option<Said> { run.read(c
 
 /// One of the run's own controls (pause, resume, stop, recover, endWait,
 /// moveToServer): `key` echoes ("ctl:stop"); a refusal is told in a toast.
-pub fn control(run: &Entity<Run>, key: &str, mut body: Value, cx: &mut App) {
+pub fn control(run: &Entity<Run>, key: &str, body: Value, cx: &mut App) {
+    control_or(run, key, body, cx, |r, cx| if let Err(e) = r { toast(cx, if e.is_empty() { "That did not work" } else { &e }, w::Toast::Error); });
+}
+/// The same, where `done` hears what the server said (Err: its words).
+pub fn control_or(run: &Entity<Run>, key: &str, mut body: Value, cx: &mut App, done: impl FnOnce(Result<(), String>, &mut App) + 'static) {
     if matches!(said(run, key, cx), Some(Said::Busy(_))) { return; }
     body["id"] = json!(run.read(cx).id);
     say(run, key, Some(Said::Busy(key.into())), cx);
     let k = key.to_string();
-    send(run, body, cx, move |run, r, cx| {
-        say(run, &k, None, cx);
-        if let Err(e) = r { toast(cx, if e.is_empty() { "That did not work" } else { &e }, w::Toast::Error); }
-    });
+    send(run, body, cx, move |run, r, cx| { say(run, &k, None, cx); done(r, cx); });
 }
 
 /// Ask the server, then read the run again whatever it said (it was answered
@@ -519,7 +527,7 @@ pub(super) mod tests {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../scripts/fixtures/factory-view").join(format!("{file}.json"));
         let x: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         let paused = if file == "r7-paused" { json!({ "by": "user" }) } else { Value::Null };
-        json!({ "id": "r7", "short": "r7", "project": "demo", "status": x["status"], "factoryName": "Crundi redesign", "factoryId": "f1", "task": "Phase 2", "createdAt": "2026-12-20T10:00:00.000Z", "managerChatId": "c-dir", "paused": paused, "view": x["view"], "snapshot": super::super::redraw_tests::factory(), "tokens": [], "employees": {} })
+        json!({ "id": "r7", "short": "r7", "project": "demo", "status": x["status"], "factoryName": "Crundi redesign", "factoryId": "f1", "task": "Phase 2", "createdAt": "2026-12-20T10:00:00.000Z", "managerChatId": "c-dir", "paused": paused, "view": x["view"], "snapshot": super::super::testing::factory(), "tokens": [], "employees": {} })
     }
 
     /// What each part told since the last look.

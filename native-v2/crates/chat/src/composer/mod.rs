@@ -633,6 +633,7 @@ impl Render for Composer {
 
         let col = div().relative().flex().flex_col().w_full().max_w(T::FULL_CHAT_W + T::S_2 * 2.).mx_auto().px(T::S_2).pb(T::S_2).gap(T::S_1)
             .children(voice::vline(self, cx))
+            .children(crate::band::place(&self.id.clone(), window, cx))
             .children(queue::render(self, cx))
             .children(later::rows(self, window, cx))
             .children(attach::rows(self))

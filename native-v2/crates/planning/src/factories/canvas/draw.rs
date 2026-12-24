@@ -511,6 +511,7 @@ pub mod kept {
     pub(super) fn shaped() { add(|m| m.texts += 1); }
     pub(super) fn pathed() { add(|m| m.paths += 1); }
     /// Since the last look.
+    #[cfg(test)]
     pub fn take() -> Made { MADE.with(|m| m.replace(Made::default())) }
 }
 

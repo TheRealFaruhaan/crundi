@@ -3,7 +3,7 @@
 //! the way of a start, and the button. The column scrolls by itself; the
 //! dialog has the button at its foot.
 
-use super::super::{act, model::{b, s}, sizes as z, store};
+use super::super::{act, answers::{b, s}, sizes as z, store};
 use super::{boxes::{area, area_box, line}, draft_words, form::{sec_key, section_hint, Form, Say}, frame::{field, frame, hint, words}};
 use crundi_theme::{Ico, IconName, T};
 use crundi_widgets as w;
