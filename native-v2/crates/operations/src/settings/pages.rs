@@ -35,9 +35,10 @@ pub struct Page {
 /// notifies itself alone (the frame round it is drawn with it).
 pub trait PageView {
     fn view(&self) -> AnyView;
-    /// It is on show now, from the list or by `settings::open` (never by a
-    /// tab switch): read it when it was read more than `STALE` ago and nothing
-    /// in it is touched.
+    /// It is on show now: from the list, by `settings::open`, or because the
+    /// person came back to the tab (not then where it is `dirty` or in a
+    /// `step`). Read it when it was read more than `STALE` ago and nothing in
+    /// it is touched; what it shows stays until the answer is there.
     fn opened(&self, cx: &mut App);
     /// Something typed here is not saved: "Leave this page?" comes first.
     fn dirty(&self, cx: &App) -> bool;
