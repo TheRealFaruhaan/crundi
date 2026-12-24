@@ -340,6 +340,16 @@ TABS.push({
     r = await run(GO + `await go('voice'); const f = set('Claude API limit').querySelector('input'); put(f, '75'); if (innerWidth >= 760) click($('[data-st-page=chats]')); else TAB.back(); const d = await wait(() => $('.ds-dlg.is-open'), 1500); const o = { asked: !!d, words: d && d.textContent }; if (d) { click([...d.querySelectorAll('.ds-btn')].find((n) => n.textContent.trim() === 'Stay')); await wait(() => !$('.ds-dlg.is-open')); }
       const k = set('Deepgram key').querySelector('input'); put(k, 'dg-1'); click(btn('Save keys')); await wait(() => !k.value); await idle(200); o.kept = f.isConnected && f.value; o.hint = k.placeholder; click(btn('Save limits')); await idle(250); if (innerWidth >= 760) click($('[data-st-page=chats]')); else TAB.back(); await idle(250); o.free = !$('.ds-dlg.is-open') && TAB.page !== 'voice'; return o;`);
     ok(r.asked && /Leave this page\?.*What you changed here is not saved/.test(r.words || '') && r.kept === '75' && /^Set\./.test(r.hint) && r.free && ST.sent[1] && ST.sent[1][1].monthlyLimitUsd === 75, at + 'a typed limit asks before it is lost, stays when a key is saved, and is done once saved', { r, sent: ST.sent });
+    // An emptied limit is no limit (100000, the most the server takes), shown back as an empty box; a typed 0 stays 0; a billing day is not left empty.
+    ST.sent.length = 0;
+    const voice = { ...ST_VOICE };
+    ST.x['/api/voice/settings'] = (m, b) => (m === 'GET' ? voice : Object.assign(voice, b));
+    r = await run(GO + `await go('voice'); const inp = (l) => set(l).querySelector('input'), o = {}; put(inp('Claude API limit'), ''); put(inp('Deepgram limit'), '0'); o.said = inp('Claude API limit').placeholder; click(btn('Save limits')); await idle(300);
+      const day = inp('Deepgram billing day'), was = day.value; put(day, ''); click(btn('Save limits')); await idle(200); o.err = /Enter a number/.test(set('Deepgram billing day').textContent); put(day, was);
+      put(inp('Deepgram limit'), ''); click(btn('Save limits')); await idle(300); if (innerWidth >= 760) click($('[data-st-page=chats]')); else TAB.back(); await idle(250); await go('voice'); o.back = [inp('Claude API limit').value, inp('Deepgram limit').value, inp('Deepgram limit').placeholder];
+      put(inp('Claude API limit'), '50'); put(inp('Deepgram limit'), '200'); click(btn('Save limits')); await idle(300); if (innerWidth >= 760) click($('[data-st-page=chats]')); else TAB.back(); await idle(250); return o;`);
+    ok(r.said === 'No limit' && r.err && same(r.back, ['', '', 'No limit']) && same(ST.sent.map((x) => [x[1].monthlyLimitUsd, x[1].deepgramLimitUsd]), [[100000, 0], [100000, 100000], [50, 200]]), at + 'an emptied spending limit is no limit, and is shown back as an empty box; a typed 0 stays 0', { r, sent: ST.sent });
+    delete ST.x['/api/voice/settings'];
 
     // What changed elsewhere: a wake-up, and a game made overnight.
     const wk = ST_GET['/api/voice/wakeups'], gm = ST_GET['/api/voice/kid/games'];
@@ -997,6 +1007,17 @@ TABS.push({
 
 // ─── PC builder 2: Notes, Mindmap, Media, Schedule, the Widgets tab's Checks ───
 
+// A function of the web app (src/webapp-html.js), as it is there: the Mindmap's drag is the app's makeDraggable,
+// and a drop on a chat is its wbDropTargetAt, so the test drives the real ones, not a copy that could drift.
+const appFn = (name) => {
+  const src = read('src', 'webapp-html.js'), at = src.indexOf('function ' + name + '(');
+  if (at < 0) throw new Error('webapp-html.js has no function ' + name);
+  let i = src.indexOf('{', at), depth = 0;
+  for (; i < src.length; i++) { if (src[i] === '{') depth++; else if (src[i] === '}' && --depth === 0) break; }
+  const body = src.slice(at, i + 1);
+  if (/\\|\$\{|`/.test(body)) throw new Error(name + ' has escapes or a template part: read it from the served page instead');
+  return body;
+};
 // Notes (3.1): app/vendor/crundi-notes.js's tab on the fixture pages; the editor without CodeMirror (its plain code box).
 const NT_AT = Date.UTC(2026, 11, 22, 9, 30);
 const NT = { sent: [], pages: null, save: null, wait: 0, down: false, list: null };   // save: what the next saves answer (a list, used up); wait: ms before a save's answer
@@ -1032,7 +1053,11 @@ TABS.push({
     }
     return undefined;
   },
-  mount: `window.NTF = []; window.TAB = CrundiNotes.mountManager(document.getElementById('host'), { project: 'harbour', apiFetch: (u, i) => fetch(u, i), toast() {}, clientId: 'me', onFont: (d) => NTF.push(d), initialPageId: innerWidth >= 760 ? 'pg1' : null });`,
+  // Send to a chat is the web app's own (notesSendBlock), on two chats, one parked, and a terminal.
+  mount: `window.CHATS = [{ id: 'c1', kind: 'ui', title: 'Release notes' }, { id: 't1', kind: 'pty', title: 'A shell' }, { id: 'c2', kind: 'parked', paneKind: 'ui', title: 'Put away' }]; window.GOT = []; window.SAID = [];
+    window.liveTermsForProject = () => CHATS; window.toast = (m) => SAID.push(m); window.chatViews = new Map([['c1', {}]]); window.goToChat = (id) => { GOT.push(id); return true; }; window.insertRefToTarget = (t, md) => GOT.push([t.kind, t.id, md]);
+    (0, eval)(${JSON.stringify(['notesChats', 'notesSendWhy', 'notesSendBlock'].map(appFn).join('\n'))});
+    window.NTF = []; window.TAB = CrundiNotes.mountManager(document.getElementById('host'), { project: 'harbour', apiFetch: (u, i) => fetch(u, i), toast() {}, clientId: 'me', sendBlock: notesSendBlock, sendWhy: notesSendWhy, onFont: (d) => NTF.push(d), initialPageId: innerWidth >= 760 ? 'pg1' : null });`,
   ready: `$('.nt-pages .ds-lrow') && (innerWidth < 760 || $('.nt-title'))`,
   refresh: `TAB.remoteChange({ action: 'save', id: 'pg2', by: 'someone', version: 9 })`,
   open: `click($$('.nt-pages .ds-lrow').find((n) => /Release plan/.test(n.textContent)))`, opened: `$('.ds-cols.is-open .nt-title') && $('.nt-block')`,
@@ -1057,6 +1082,19 @@ TABS.push({
     ok(r.items && r.items[0] === 'Copy as Markdown' && /Move to trash/.test(r.items[r.items.length - 1]) && r.items.some((t) => /Reset text size/.test(t)), at + 'the page\'s "…": Copy as Markdown, the text size, Move to trash last', r);
     r = await run(`const b = $$('.nt-main .nt-size button'); if (b.length) { click(b[1]); click(b[0]); } return { n: b.length, f: NTF.slice() };`);
     ok(side_ ? r.n === 2 && same(r.f, [1, -1]) : true, at + 'the text size is in the bar', r);
+    // Send to a chat: from a block's menu and the selection's bar, the project's chats; the Markdown goes into the chosen one's box and it opens.
+    const SEND = `const menu = async () => { await wait(() => $('.ds-menu, .ds-sheet')); await idle(300); return $$('.ds-mi, .ds-sheet__row'); }; const named = (l, re) => l.find((n) => re.test(n.textContent.trim())); const gone = () => wait(() => !$('.ds-menu, .ds-sheet'));
+      const grip = (id) => document.querySelector('.nt-block[data-id="' + id + '"] .nt-gutter [aria-label="Block menu"]'); const head = () => { const m = $('.ds-menu, .ds-sheet'); return [m.querySelector('.ds-menu__title, .ds-sheet__title').textContent, m.querySelector('.ds-menu__desc, .ds-sheet__info').textContent]; };`;
+    r = await run(SEND + `const o = {}; click(grip('b2')); let l = await menu(); click(named(l, /^Send to a chat/)); await wait(() => named($$('.ds-mi, .ds-sheet__row'), /^Release notes/)); l = await menu();
+      o.head = head(); o.rows = l.map((n) => [n.textContent.trim(), n.getAttribute('aria-disabled') === 'true']); click(named(l, /^Put away/)); o.off = GOT.length; click(named(l, /^Release notes/)); await gone(); o.got = GOT.splice(0); return o;`);
+    ok(r.head && same(r.head, ['Send to a chat', "It goes into the chat's message box, to send from there."]) && same(r.rows, [['Release notes', false], ['Put awayResume this pane first', true]]) && r.off === 0 && r.got[0] === 'c1' && r.got[1][1] === 'c1' && /^- Web\n {2,4}- Notes tab\n {4,8}- Its trash$/.test(r.got[1][2]), at + 'a block\'s Send to a chat: the project\'s chats, a parked one greyed with why; its Markdown, what is under it too, goes into the chosen one, which opens', r);
+    r = await run(SEND + `const o = {}; $('.nt-root').dispatchEvent(new KeyboardEvent('keydown', { key: 'A', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true })); await wait(() => $('.nt-selbar.on')); const bar = $('.nt-selbar'); o.bar = [...bar.querySelectorAll('button')].map((b) => b.getAttribute('aria-label') || b.textContent.trim());
+      const br = bar.getBoundingClientRect(); o.fits = bar.scrollWidth <= bar.clientWidth && [...bar.children].every((n) => n.getBoundingClientRect().right <= br.right + 0.5); click(bar.querySelector('[aria-label="Send to a chat"]')); const l = await menu(); o.head = head(); await new Promise((d) => setTimeout(d, 0)); return o;`);
+    await shot('send');
+    r.got = await run(SEND + `click(named($$('.ds-mi, .ds-sheet__row'), /^Release notes/)); await gone(); return GOT.splice(0);`);
+    ok(same(r.bar, ['Copy as Markdown', 'Send to a chat', 'Select all', 'Delete the selected blocks', 'Clear the selection (Esc)']) && r.fits && r.head[0] === 'Send to a chat' && r.got[0] === 'c1' && /^# Plan/.test(r.got[1][2]) && /The end\.$/.test(r.got[1][2].trim()), at + 'the selection\'s bar has Send to a chat after Copy, fits, and sends all that is selected', r);
+    r = await run(SEND + `const o = {}, was = CHATS; CHATS = [was[1]]; click($('.nt-selbar [aria-label="Send to a chat"]')); await idle(200); o.menu = !!$('.ds-menu, .ds-sheet'); o.said = SAID.splice(0); click($('.nt-selbar [aria-label^="Clear"]')); click(grip('b10')); const it = named(await menu(), /^Send to a chat/); o.t = it.textContent.trim(); o.off = it.getAttribute('aria-disabled'); key('Escape'); await gone(); CHATS = was; o.got = GOT.length; return o;`);
+    ok(!r.menu && same(r.said, ['This project has no chat open']) && r.t === 'Send to a chatThis project has no chat open' && r.off === 'true' && r.got === 0, at + 'with no chat open it says so, in the menu and from the bar', r);
     // Trash: Restore, and Delete for good asks first.
     r = await run(`if (innerWidth < 760) TAB.back(); await idle(100); click($('.nt-foot .ds-lrow')); await wait(() => $('.nt-trow')); await idle(200); const o = { rows: $$('.nt-trow').length, title: $('.nt-side__t').textContent, words: $('.nt-trow').textContent, at: ($('.nt-trow__at') || {}).textContent, atRight: $('.nt-trow__at') ? Math.round($('.nt-trow__at').getBoundingClientRect().right - $('.nt-trow').getBoundingClientRect().right) : null }; return o;`);
     await shot('trash');
@@ -1176,17 +1214,6 @@ const mmOut = () => MM.list.map((n) => {
   return { ...n, notes: [...n.notes], effectiveProject: e || null, linkedTaskInfo: mmInfo(n) };
 });
 const mmUnder = (id) => { const s = new Set([id]); let grew = true; while (grew) { grew = false; for (const n of MM.list) if (n.parentId && s.has(n.parentId) && !s.has(n.id)) { s.add(n.id); grew = true; } } return s; };
-// A function of the web app (src/webapp-html.js), as it is there: the Mindmap's drag is the app's makeDraggable,
-// and a drop on a chat is its wbDropTargetAt, so the test drives the real ones, not a copy that could drift.
-const appFn = (name) => {
-  const src = read('src', 'webapp-html.js'), at = src.indexOf('function ' + name + '(');
-  if (at < 0) throw new Error('webapp-html.js has no function ' + name);
-  let i = src.indexOf('{', at), depth = 0;
-  for (; i < src.length; i++) { if (src[i] === '{') depth++; else if (src[i] === '}' && --depth === 0) break; }
-  const body = src.slice(at, i + 1);
-  if (/\\|\$\{|`/.test(body)) throw new Error(name + ' has escapes or a template part: read it from the served page instead');
-  return body;
-};
 TABS.push({
   name: 'Mindmap', css: ['mindmap.css'], scripts: ['crundi-mindmap.js'],
   wide: '.mm-canvas',                        // the map pans both ways: its canvas is the one scroller meant to
@@ -1268,9 +1295,10 @@ TABS.push({
     // Move: up, down, top level, and under another, in a picker; Delete asks, saying how many go with it.
     MM.sent.length = 0;
     r = await run(MENU + `TAB.flash('r5c2', true); await wait(() => $('.mm-side__text')); await idle(250); const n0 = dlgs().length; click($$('.mm-acts__r').find((n) => /^Move$/.test(n.textContent.trim()))); await wait(() => dlgs().length > n0); const d = top(); await idle(300);
-      const o = { title: d.querySelector('.ds-dlg__tt').textContent, rows: [...d.querySelectorAll('.mm-pk__rows .ds-mi')].map((n) => n.textContent.trim()), under: d.querySelectorAll('.ds-tn').length, native: d.querySelectorAll('select').length };
+      const o = { title: d.querySelector('.ds-dlg__tt').textContent, rows: [...d.querySelectorAll('.mm-pk__rows .ds-mi')].map((n) => n.textContent.trim()), under: d.querySelectorAll('.ds-tn').length, native: d.querySelectorAll('select').length, touch: matchMedia('(pointer: coarse)').matches, typing: document.activeElement === d.querySelector('.mm-pk__q input') };
       return o;`);
     await shot('move');
+    ok(r.typing === !r.touch, at + 'Move opens ' + (r.touch ? 'without its search focused on touch, where the keyboard would cover the list' : 'ready to type in its search'), r);
     let r2 = await run(MENU + `const n0 = dlgs().length, d = top(); click([...d.querySelectorAll('.ds-tn')].find((n) => /^Theme 9$/.test(n.textContent.trim()))); await idle(600); return { closed: dlgs().length === n0 - 1 };`);
     ok(r.title === 'Move “Theme 5 · part 2”' && same(r.rows, ['Move up', 'Move down', 'Make it a top-level idea']) && r.under === 300 - 8 && r.native === 0 && r2.closed && MM.sent.some((b) => b.action === 'moveNode' && b.id === 'r5c2' && b.parentId === 'r9'), at + 'Move: up, down, top level, then a tree to put it under (not itself, its own or its parent)', [r, r2, MM.sent]);
     MM.sent.length = 0;
@@ -2140,7 +2168,7 @@ TABS.push({
 // Seven containers (a Compose stack of three, one whose compose file is gone, a paused and a stopped one), images,
 // volumes, networks, four forwards (one orphaned, one to another program), the engine and its disk use. POST /dk-old
 // makes it an older server: no forwards, no disk use, no stats.
-let dkOld = false, dkStat = 0, dkStarted = null, dkLong = 0, dkBad = false;
+let dkOld = false, dkStat = 0, dkStarted = null, dkLong = 0, dkBad = false, dkNoUrl = false;
 const DK_NOW = Math.floor(Date.now() / 1000);
 const dkPort = (pub, priv, type = 'tcp') => ({ ip: pub ? '0.0.0.0' : '', public: pub, private: priv, type });
 const dkCtr = (id, name, image, state, status, o = {}) => ({ id, fullId: id + 'f'.repeat(52), name, image, imageId: 'sha256:' + id, command: o.command || '', created: DK_NOW - 86400 * 3, state, status, health: o.health || '', running: state === 'running', project: o.project || '', service: o.service || '', ports: o.ports || [], networks: o.networks || [], mounts: o.mounts || [] });
@@ -2196,7 +2224,7 @@ TABS.push({
   name: 'Docker', css: ['docker.css'], scripts: ['crundi-forward-form.js', 'crundi-docker.js'],
   api: (m, p, b, q) => {
     if (p === '/dk-old') { dkOld = !!b.on; return { ok: true }; }
-    if (p === '/dk-set') { if ('started' in b) dkStarted = b.started; if ('long' in b) dkLong = b.long; if ('bad' in b) dkBad = b.bad; return { ok: true }; }
+    if (p === '/dk-set') { if ('started' in b) dkStarted = b.started; if ('long' in b) dkLong = b.long; if ('bad' in b) dkBad = b.bad; if ('nourl' in b) dkNoUrl = !!b.nourl; return { ok: true }; }
     if (p === '/api/docker/containers/action' && b && b.action === 'restart') dkStarted = '2026-12-20T10:30:00Z';
     if (p === '/api/docker/images/pull' && dkLong) { DK_JOBS.j3 = 0; return { ok: true, job: 'j3' }; }
     if (p === '/api/docker/job' && q.get('id') === 'j3') {
@@ -2222,7 +2250,7 @@ TABS.push({
     if (p === '/api/docker/system/df') return dkOld ? undefined : { ok: true, disk: DK_DISK };
     if (p === '/api/docker/prune') return { ok: true, removed: 2, reclaimed: 1048576 };
     if (p.startsWith('/api/docker/') && /remove$/.test(p)) return { ok: true, name: 'thing' };
-    if (p === '/api/docker/forwards') return dkOld ? undefined : { ok: true, forwards: DK_FWDS, domain: 'harbour.example.com' };
+    if (p === '/api/docker/forwards') return dkOld ? undefined : { ok: true, forwards: dkNoUrl ? DK_FWDS.map((f) => (f.host === 'vite' ? { ...f, url: '' } : f)) : DK_FWDS, domain: 'harbour.example.com' };
     if (p === '/api/forwards/options') return { ok: true, domain: 'harbour.example.com', choices: [{ id: 'path', available: true }, { id: 'subdomain', available: true, suggestedDomain: 'harbour.example.com' }] };
     if (p === '/api/forwards' && m === 'POST') return { ok: true, forward: { host: b.name, url: 'https://' + b.name + '.harbour.example.com', port: b.port } };
     if (p.startsWith('/api/forwards/')) return { ok: true, forward: DK_FWDS[0] };
@@ -2340,6 +2368,15 @@ TABS.push({
       await set({ long: 2 }); await wait(() => /Done/.test($('.dk-job__s').textContent), 6000); click($('.dk-job [aria-label=Close]')); await idle(); await set({ long: 0 }); await go('containers', 'Containers'); return o;`);
     ok(r.end0 && r.tall && r.grew >= 2 && r.top < 5, at + 'F11: a running job scrolled up stays where it was while its output grows', r);
 
+    // Forwards: Copy the address, after Open; off with why where there is none yet.
+    const FWM = `const more = (name) => click($$('.dk-v[data-v=forwards] .dk-row').find((n) => n.querySelector('.ds-lrow__name').textContent.indexOf(name) === 0).querySelector('.dk-row__more')); const items = async () => { await wait(() => $('.ds-menu, .ds-sheet')); await idle(300); return $$('.ds-mi, .ds-sheet__row').map((n) => [n.textContent.trim(), n.getAttribute('aria-disabled') === 'true']); };`;
+    r = await run(GO + FWM + ` const o = {}; await go('forwards', 'Forwards'); more('web'); o.rows = await items(); return o;`);
+    await shot('copy');
+    r = Object.assign(r, await run(GO + `const o = {}, got = [], was = Object.getOwnPropertyDescriptor(navigator, 'clipboard'); Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (s) => { got.push(s); return Promise.resolve(); } } });
+      ${FWM}
+      click(await pick('Copy the address')); await idle(200); o.got = got.slice(); await fetch('/dk-set', { method: 'POST', body: JSON.stringify({ nourl: 1 }) }); await TAB.refresh(); await idle(300);
+      more('vite'); o.none = await items(); key('Escape'); await idle(300); await fetch('/dk-set', { method: 'POST', body: JSON.stringify({ nourl: 0 }) }); if (was) Object.defineProperty(navigator, 'clipboard', was); else delete navigator.clipboard; await TAB.refresh(); return o;`));
+    ok(/^Open web/.test(r.rows[0][0]) && same(r.rows[1], ['Copy the address', false]) && same(r.got, ['https://web.harbour.example.com/']) && same(r.none.slice(0, 2), [['Open viteIt has no address yet', true], ['Copy the addressIt has no address yet', true]]), at + 'a forward’s menu has Copy the address after Open, and says when it has none yet', r);
     // Forwards: a forward's project (a gain), removing the orphaned asks first.
     r = await run(GO + `await go('forwards', 'Forwards'); const o = {}; const row = $$('.dk-v[data-v=forwards] .dk-row').find((n) => n.querySelector('.ds-lrow__name').textContent.indexOf('web') === 0);
       click(row.querySelector('.dk-row__more')); click(await pick('Project')); const f = await wait(() => $('.ds-dlg.is-open')); o.title = f.querySelector('.ds-dlg__t').textContent; click(f.querySelector('.ds-field--select')); click(await pick('harbour')); await idle(200); f.querySelector('[data-ds-dlg=ok]').click(); await gone(); await idle(200);

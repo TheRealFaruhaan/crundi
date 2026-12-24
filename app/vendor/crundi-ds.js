@@ -2746,11 +2746,12 @@
 
   // ─── Phase 7b: the shared menu at a point, the question and the form (docs/build/redesign-7b.md, 1.1 and 4.2) ───
   //
-  //   CrundiDS.menuAt(x, y, items, { title, trigger, align, label, near }) -> the menu's element
+  //   CrundiDS.menuAt(x, y, items, { title, desc, trigger, align, label, near }) -> the menu's element
   //     A context menu: a ds-menu with its corner at the point (under trigger instead, if one is given), kept inside the
   //     window; on a phone a bottom sheet with the same rows and the title. It is made when it opens and leaves the page
   //     when it closes. items: { label, icon, run, desc, value, kbd, danger, off, checked } or '-' for a divider; empty
   //     groups draw no divider. off: a reason in desc says why. `title` may also be set on the items array itself.
+  //     desc: a line under the title saying what choosing does; with it the title shows on the desktop's menu too.
   //
   //   CrundiDS.options({ options: [[value, label, desc]], value, label, onPick }) -> option tiles, one chosen (a radio group).
   //
@@ -2789,7 +2790,8 @@
     m.setAttribute('role', 'menu');
     if (asSheet) make('div', 'ds-sheet__grab', m);
     if (title || o.label) m.setAttribute('aria-label', title || o.label);
-    if (title && asSheet) make('div', 'ds-sheet__title', m).textContent = title;
+    if (title && (asSheet || o.desc)) make('div', asSheet ? 'ds-sheet__title' : 'ds-menu__title', m).textContent = title;
+    if (o.desc) make('div', asSheet ? 'ds-sheet__info' : 'ds-menu__desc', m).textContent = o.desc;
     var pend = false, any = false;
     given.forEach(function (it) {
       if (!it) return;

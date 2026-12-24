@@ -194,7 +194,11 @@
     // Spending
     var sp = s.spend || {};
     function num(value, o) { return DS().field(Object.assign({ kind: 'number', value: value }, o)); }
-    var lim = { c: num(s.monthlyLimitUsd, { min: 0, unit: '$ a month' }), cd: num(s.billingDay || 1, { min: 1, max: 31 }), d: num(s.deepgramLimitUsd, { min: 0, unit: '$ a month' }), dd: num(s.deepgramBillingDay || 1, { min: 1, max: 31 }) };
+    // Blank means no limit: the most the server takes (it has no word for none), shown back as an empty box. A typed 0 stays 0.
+    var NO_LIMIT = 100000;
+    function cap(v) { return num(v >= NO_LIMIT ? null : v, { min: 0, max: NO_LIMIT, unit: '$ a month', placeholder: 'No limit' }); }
+    function capOf(f) { return f.value === null ? NO_LIMIT : f.value; }
+    var lim = { c: cap(s.monthlyLimitUsd), cd: num(s.billingDay || 1, { min: 1, max: 31 }), d: cap(s.deepgramLimitUsd), dd: num(s.deepgramBillingDay || 1, { min: 1, max: 31 }) };
     var lr = {
       c: row({ label: 'Claude API limit', desc: money(sp.claudeUsd) + ' used, ' + (Number(sp.turns) || 0) + ' requests, starts again ' + K.day(s.nextReset) + '. At the limit Cru stops answering through the API.', control: lim.c }),
       cd: row({ label: 'Claude API billing day', control: lim.cd }),
@@ -205,9 +209,9 @@
     limWas = limits();
     var acts = h('div', 'st-acts st-acts--end');
     acts.appendChild(btn('Save limits', async function () {
-      var bad = Object.keys(lim).filter(function (k) { var w = lim[k].wrong() || (lim[k].value === null ? 'Enter a number' : ''); lr[k].setError(w); return w; });
+      var bad = Object.keys(lim).filter(function (k) { var w = lim[k].wrong() || (lim[k].value === null && (k === 'cd' || k === 'dd') ? 'Enter a number' : ''); lr[k].setError(w); return w; });
       if (bad.length) return;
-      try { await save({ monthlyLimitUsd: lim.c.value, deepgramLimitUsd: lim.d.value, billingDay: lim.cd.value, deepgramBillingDay: lim.dd.value }); limWas = limits(); p.ctx.toast('Limits saved', 'success'); } catch (err) { p.ctx.toast('Not saved: ' + why(err), 'error'); }
+      try { await save({ monthlyLimitUsd: capOf(lim.c), deepgramLimitUsd: capOf(lim.d), billingDay: lim.cd.value, deepgramBillingDay: lim.dd.value }); limWas = limits(); p.ctx.toast('Limits saved', 'success'); } catch (err) { p.ctx.toast('Not saved: ' + why(err), 'error'); }
     }));
     col.appendChild(part('Spending limits', [reached ? DS().notice({ tone: 'warn', text: 'This month’s limit of ' + reached + ' is reached' }) : null, card(lr.c, lr.cd, lr.d, lr.dd), acts]));
 

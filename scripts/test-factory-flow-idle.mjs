@@ -401,6 +401,36 @@ try {
       await H({ type: 'browserClose', key });
     } else ok(false, 'dry run: the editor opens', opened.error);
   }
+  // A Dry run adds nothing: the palette is greyed and says why, on the desktop's column and the phone's Add and Team; a
+  // person still opens, and ending it lights the palette again.
+  for (const phone of [false, true]) {
+    const key = 'flow-dry-palette' + (phone ? '-phone' : '');
+    const opened = await H({ type: 'browserOpen', key, url: base + '/?view=editor&fac=mockup', width: phone ? 390 : 1440, height: phone ? 844 : 900, mobile: phone, dpr: 1 });
+    if (!opened.ok) { ok(false, 'dry run palette: the editor opens', opened.error); continue; }
+    const HEAD = `
+      const until = async (what, test) => { for (let i = 0; i < 400; i++) { const v = test(); if (v) return v; await new Promise((r) => requestAnimationFrame(r)); } throw new Error('never: ' + what); };
+      const btn = (re) => [...document.querySelectorAll('button, [role=menuitem]')].find((x) => re.test(x.textContent.trim()) && x.getClientRects().length);
+      const tab = (name) => document.querySelector('.ff-phonebar') && [...document.querySelectorAll('.ff-ptab')].find((x) => x.textContent.trim() === name);
+      const show = async (name) => { const t = tab(name); if (t && t.getAttribute('aria-pressed') !== 'true') t.click(); await until(name, () => name === 'Dry run' ? btn(/^(Start a|End the) dry run$/) : document.querySelector('.ff-addrow')); };
+      const pal = () => { const rows = [...document.querySelectorAll('.ff-addrow')], add = document.querySelector('.ff-team__add'), why = document.querySelector('.ff-left__why');
+        return { n: rows.length, off: rows.filter((x) => x.getAttribute('aria-disabled') === 'true' && x.title === 'End the dry run first').length, drag: document.querySelectorAll('.ff-left-in [draggable=true]').length, add: add.disabled, why: why ? why.textContent : '', color: getComputedStyle(rows[0].querySelector('.ds-row__name')).color, nodes: document.querySelectorAll('.react-flow__node').length }; };`;
+    const r = await evalJs(key, HEAD + `
+      if (${phone}) (await until('Edit the flow', () => btn(/^Edit the flow$/))).click();
+      await until('the canvas', () => document.querySelector('.ff-node'));
+      const out = {}; await show('Add'); out.before = pal();
+      if (tab('Dry run')) await show('Dry run'); else { document.querySelector('[aria-label^="More: Tidy"]').click(); (await until('Dry run', () => btn(/^Dry run/))).click(); }
+      (await until('Start a dry run', () => btn(/^Start a dry run$/))).click(); await until('it runs', () => btn(/^End the dry run$/));
+      await show('Add'); out.dry = pal(); document.querySelector('.ff-addrow').click(); await new Promise((r) => setTimeout(r, 100)); out.after = pal().nodes; return out;`);
+    if (process.env.FLOW_DRY_SHOTS) { const s = await H({ type: 'browserScreenshot', key }).catch(() => null); if (s && s.data) (await import('node:fs')).writeFileSync(join(process.env.FLOW_DRY_SHOTS, 'dry-palette-' + (phone ? '390' : '1440') + '.png'), Buffer.from(s.data, 'base64')); }
+    const e = await evalJs(key, HEAD + `
+      const who = document.querySelector('.ff-team__p'), name = who.textContent.trim(); who.click(); await until('their panel', () => document.querySelector('.ff-pane'));
+      const out = { person: !!name }; if (tab('Dry run')) await show('Dry run'); else { document.querySelector('[aria-label^="More: Tidy"]').click(); (await until('Dry run', () => btn(/^Dry run/))).click(); }
+      (await until('End', () => btn(/^End the dry run$/))).click(); await show('Add'); out.lit = pal(); return out;`);
+    const b = r.before || {}, d = r.dry || {}, l = e.lit || {};
+    ok(!r.thrown && !e.thrown && b.n > 5 && !b.add && !b.why && b.drag > 0 && d.off === d.n && d.n === b.n && d.drag === 0 && d.add && /^Nothing can be added during a dry run/.test(d.why) && d.color !== b.color && r.after === d.nodes && l.off === 0 && !l.why && !l.add && l.drag === b.drag,
+      `dry run, ${phone ? 'phone' : 'desktop'}: the palette is greyed and says why, nothing is added from it, a person still opens, and ending it lights it again`, JSON.stringify({ r, e }));
+    await H({ type: 'browserClose', key });
+  }
   // The person panel's fields by keyboard (F251, F252), waiting for states, never times: Reports to jumps only on a
   // press (Enter, Space or a click), never on Down, Up or a letter; Model, Auto-compact and Finish goes to open on a
   // letter AND go to that letter's item, as every select does.

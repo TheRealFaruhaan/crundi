@@ -38,11 +38,12 @@
 .ff-right { width: 380px; flex: none; border-left: 1px solid var(--line); background: var(--bg1); overflow-y: auto; min-height: 0; }
 .ff-left-in { padding: var(--s-2) var(--s-2) var(--s-4); display: flex; flex-direction: column; }
 .ff-left-in > .ds-sect { padding: 0 var(--s-2); }
+.ff-left__why { padding: var(--s-1) var(--s-2) var(--s-2); }
 .ff-team-head { margin-top: var(--s-4); }
 .ff-addrows { display: flex; flex-direction: column; }
 .ff-addrow { height: var(--h-ctl); gap: var(--s-2); padding: 0 var(--s-2); width: 100%; border: 0; background: none; color: var(--t1); font: inherit; font-size: 12.5px; text-align: left; cursor: grab; border-radius: 6px; }
 .ff-addrow > .ic { width: 14px; height: 14px; color: var(--t3); }
-.ff-addrow.is-unavailable { color: var(--t3); cursor: default; }
+.ff-addrow.is-unavailable, .ff-addrow.is-unavailable > .ds-row__name { color: var(--t3); cursor: default; }
 .ff-addrow.is-unavailable:hover { background: none; }
 /* The Team tree: groups 28 (chevron 12, name 12 --t2, count), people 28 at 12.5. */
 .ff-team { display: flex; flex-direction: column; }

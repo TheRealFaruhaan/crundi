@@ -5053,7 +5053,25 @@ ${TABS_CSS}
         },
       });
     }
-    function notesCommon() { return { project: currentProject, apiFetch, toast, clientId: notesClientId, dragBlock: notesDragBlock }; }
+    // Send to a chat (a block's menu, the selection's bar): the project's chats; the Markdown goes into the chosen one's
+    // message box, as a block dropped on it does (insertRefToTarget), and that chat comes into view. A parked chat takes
+    // no words until it is resumed, as with a drop.
+    function notesChats() { return liveTermsForProject().filter(t => t.kind === 'ui' || (t.kind === 'parked' && t.paneKind === 'ui')); }
+    function notesSendWhy() { return notesChats().length ? '' : 'This project has no chat open'; }
+    function notesSendBlock(md, trigger) {
+      if (!md || !md.trim()) { toast('Nothing to send: it is empty', ''); return; }
+      const why = notesSendWhy();
+      if (why) { toast(why, ''); return; }
+      const r = trigger.getBoundingClientRect();
+      CrundiDS.menuAt(r.left, r.bottom + 4, notesChats().map(t => ({
+        label: t.title || 'Chat', icon: 'message-square', off: t.kind === 'parked', desc: t.kind === 'parked' ? 'Resume this pane first' : '',
+        run: () => {
+          if (goToChat(t.id) && chatViews.has(t.id)) insertRefToTarget({ kind: 'term', id: t.id }, md);
+          else toast('Could not open ' + (t.title || 'that chat'), 'error');
+        },
+      })), { trigger, title: 'Send to a chat', desc: "It goes into the chat's message box, to send from there." });
+    }
+    function notesCommon() { return { project: currentProject, apiFetch, toast, clientId: notesClientId, dragBlock: notesDragBlock, sendBlock: notesSendBlock, sendWhy: notesSendWhy }; }
     function mountNotesCell(cell, body) {
       const prev = notesViews.get(cell.id);
       if (prev && prev.body === body && prev.pageId === (cell.pageId || null)) return;

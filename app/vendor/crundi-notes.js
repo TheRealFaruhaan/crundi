@@ -484,11 +484,14 @@
     selGripWrap.appendChild(selGrip);
     var selCnt = el('span', 'nt-selbar__n', '');
     var bCopy = sbtn('Copy', 'copy', 'ds-btn--ghost'); bCopy.title = 'Copy as Markdown (Ctrl+C)';
-    var bAll = sbtn('Select all', '', 'ds-btn--ghost'); bAll.title = 'Select every block (' + MOD + '+Shift+A)';
+    // To a chat's message box, where the host has chats to send to (opts.sendBlock).
+    var bSend = opts.sendBlock ? ib('send', 'Send to a chat') : null;
+    var bAll = sbtn('Select all', 'check-square', 'ds-btn--ghost nt-selbar__all'); bAll.title = 'Select every block (' + MOD + '+Shift+A)';
     var bDel = sbtn('Delete', 'trash', 'ds-btn--ghost ds-btn--danger'); bDel.title = 'Delete the selected blocks';
     var bClr = ib('x', 'Clear the selection (Esc)');
-    [selGripWrap, selCnt, el('span', 'nt-selbar__sp'), bCopy, bAll, bDel, bClr].forEach(function (x) { selbar.appendChild(x); });
-    [bCopy, bAll, bDel, bClr].forEach(function (b) { b.addEventListener('mousedown', function (e) { e.preventDefault(); }); });
+    [selGripWrap, selCnt, el('span', 'nt-selbar__sp'), bCopy, bSend, bAll, bDel, bClr].forEach(function (x) { if (x) selbar.appendChild(x); });
+    [[bCopy, 'Copy as Markdown'], [bAll, 'Select all'], [bDel, 'Delete the selected blocks']].forEach(function (x) { x[0].setAttribute('aria-label', x[1]); });   // their words go on a narrow page
+    [bCopy, bSend, bAll, bDel, bClr].forEach(function (b) { if (b) b.addEventListener('mousedown', function (e) { e.preventDefault(); }); });
     root.tabIndex = -1;
     var scroller = el('div', 'nt-scroll');
     scroller.appendChild(page);
@@ -1282,7 +1285,10 @@
       }
       items.push({ icon: 'copy', label: 'Duplicate', kbd: MOD + '+D', run: function () { blockAct(w, 'dup'); } });
       items.push({ icon: 'clipboard', label: 'Copy as Markdown', run: function () { copyOut(toMarkdown(unitOf(w).map(readBlock)), 'Copied as Markdown'); } });
-      if (opts.sendBlock) items.push({ icon: 'send', label: 'Send to a chat', run: function () { opts.sendBlock(toMarkdown(unitOf(w).map(readBlock))); } });
+      if (opts.sendBlock) {
+        var cannot = opts.sendWhy ? opts.sendWhy() : '';
+        items.push({ icon: 'send', label: 'Send to a chat', off: !!cannot, desc: cannot, run: function () { opts.sendBlock(toMarkdown(unitOf(w).map(readBlock)), anchor); } });
+      }
       items.push('-');
       items.push({ icon: 'trash', label: 'Delete', danger: true, kbd: MOD + '+Shift+K', run: function () { blockAct(w, 'del'); } });
       w.classList.add('menu-open');
@@ -1415,6 +1421,7 @@
     }
     title.addEventListener('keydown', function (e) { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'a') hintSelectAll(); });
     bCopy.addEventListener('click', copySelection);
+    if (bSend) bSend.addEventListener('click', function () { opts.sendBlock(selectionMarkdown(), bSend); });
     bAll.addEventListener('click', selectAllBlocks);
     bDel.addEventListener('click', deleteSelected);
     bClr.addEventListener('click', function () { clearBlockSel(); var s = window.getSelection(); if (s.rangeCount) s.removeAllRanges(); showSelbar(); });
@@ -1824,7 +1831,7 @@
       setCrumb(p ? p.title : '');
       bare(false);
       setState('busy', 'Loading…');
-      editor = mountEditor(hostEl, { project: opts.project, pageId: id, apiFetch: opts.apiFetch, toast: toast, clientId: opts.clientId, focus: !!focus, dragBlock: opts.dragBlock, sendBlock: opts.sendBlock,
+      editor = mountEditor(hostEl, { project: opts.project, pageId: id, apiFetch: opts.apiFetch, toast: toast, clientId: opts.clientId, focus: !!focus, dragBlock: opts.dragBlock, sendBlock: opts.sendBlock, sendWhy: opts.sendWhy,
         onState: setState,
         onMoved: function (nid) { open(nid); reload(); },
         onTitle: function (t) { setCrumb(t); var x = page(id); if (x && x.title !== t) { x.title = t; draw(); } } });
