@@ -224,11 +224,17 @@ fn working_since(p: &Projects, key: &str) -> Option<i64> {
     t.get("workingSince").and_then(|v| v.as_f64().or_else(|| v.as_str().and_then(|s| s.parse().ok()))).map(|v| v as i64).filter(|v| *v > 0)
 }
 
+/// The folds of a pane `w` wide that asks for its own (`HeadExtra::fold`).
+fn folds_with(chat: bool, w: f32, e: &HeadExtra) -> Folds {
+    let (f, own) = (folds(chat, w), e.fold.is_some_and(|at| w < at));
+    Folds { controls: f.controls || own, tools: f.tools || own, ..f }
+}
+
 impl PaneHead {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(key: String, chat: bool, zoom: bool, info: Rc<dyn Fn(&App) -> HeadInfo>, projects: Entity<Projects>, host: Host, watch: Box<dyn FnOnce(&mut Context<PaneHead>) -> Vec<Subscription>>, cx: &mut Context<Self>) -> Self {
         let subs = watch(cx);
-        let kind = extra::head_of(cx, &key);
+        let kind = extra::head_of(cx, &key).map(|k| match k.each.clone() { Some(own) => own(cx.entity_id(), cx), None => k });
         // Its spot goes with it (another header of the same key keeps its own).
         cx.on_release(|this: &mut PaneHead, cx| if cx.has_global::<Spots>() { let sp = cx.global_mut::<Spots>();
             if sp.0.get(&this.key).is_some_and(|s| Rc::ptr_eq(&s.head, &this.bounds)) { sp.0.remove(&this.key); }
@@ -289,7 +295,7 @@ impl PaneHead {
     /// The "…" rows as they would show now.
     fn rows_now(&self, cx: &App) -> (Vec<MoreRow>, Vec<MenuRow>) {
         let (_, e) = self.last.clone().unwrap_or_else(|| ((self.info)(cx), self.extra(cx)));
-        let fo = folds(self.is_chat(), self.frame.w);
+        let fo = folds_with(self.is_chat(), self.frame.w, &e);
         let kind = kind_word(&self.key, self.kind.as_ref().and_then(|k| k.kind.as_deref()), &e.tags);
         let plan = e.tags.iter().find_map(plan_of);
         let buttons: Vec<(String, String)> = self.buttons(&e).iter().map(|b| (b.action.to_string(), b.tip.to_string())).collect();
@@ -302,7 +308,7 @@ impl PaneHead {
     /// rows, menus and rename box.
     pub(crate) fn props(&self, cx: &App) -> serde_json::Value {
         let (i, e) = self.last.clone().unwrap_or_default();
-        let fo = folds(self.is_chat(), self.frame.w);
+        let fo = folds_with(self.is_chat(), self.frame.w, &e);
         let (more, own) = self.rows_now(cx);
         let kind = kind_word(&self.key, self.kind.as_ref().and_then(|k| k.kind.as_deref()), &e.tags);
         let (_, word, _) = state_word(&i.state);
@@ -505,7 +511,7 @@ impl Render for PaneHead {
         self.last = Some((info.clone(), e.clone()));
         // A rename shows until the server's title moves on.
         if self.renamed.as_ref().is_some_and(|(_, old)| *old != info.title) { self.renamed = None; }
-        let fo = folds(self.is_chat(), f.w);
+        let fo = folds_with(self.is_chat(), f.w, &e);
         let id: SharedString = format!("ph-{}", self.key).into();
         let shown = self.shown_title(&info.title).to_string();
         let (title, _) = rules::title_shown(&shown, if self.renamed.is_some() { "" } else { &info.long }, f.w);
@@ -520,6 +526,12 @@ impl Render for PaneHead {
             let (tone, word, live) = state_word(&info.state);
             head = head.state(tone, if fo.word { "" } else { word }).live(live);
             if info.state == "working" { if let Some(ms) = working_since(self.projects.read(cx), &self.key) { head = head.since(ms); } }
+        }
+        // The pane's own parts: in the title's place, before the tools.
+        if let Some(p) = self.kind.as_ref().and_then(|k| k.parts.clone()) {
+            let (title, tool) = p(f.w, cx);
+            if let Some(e) = title { head = head.title_el(e); }
+            if let Some(e) = tool { head = head.tool(e); }
         }
         // The kind's tools, in the web's order: the plan pill, the kind's
         // buttons, Secrets, Text size.

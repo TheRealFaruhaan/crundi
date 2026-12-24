@@ -1,8 +1,9 @@
 # Phase 8: jobs for cloud sessions
 
-Jobs A to Q are done and joined (24 Dec). **The third batch, whole tabs, starts
-with job R: "The third batch" at the end.** Read "For every job" first, then the
-second batch's rules, then the third batch's: a later rule wins over an earlier one.
+Jobs A to W, Z, AA, AC, AF and AI are done and joined (24 Dec). Out: X, Y, AB,
+AE, AG, AJ. Next: AH (what it waits for is joined), then AD after AB. Read "For
+every job" first, then the second batch's rules, then the third batch's, then
+wave two's: a later rule wins over an earlier one.
 
 Jobs the owner runs as Claude cloud sessions, beside the factory. Each is
 code that nobody else is writing. Your prompt names one job. Do that one only.

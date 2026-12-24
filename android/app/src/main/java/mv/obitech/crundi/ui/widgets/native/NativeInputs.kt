@@ -38,6 +38,8 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -109,7 +111,11 @@ import mv.obitech.crundi.ui.theme.DsType
 internal class NField(val rt: NativeRuntime, val path: String, val form: NativeForm?, val formKey: String?, val save: FieldSave) {
     val error = mutableStateOf<String?>(null)
     val focus = FocusRequester()
+    /** Its whole frame, so it can be brought into view: by touch a button does not take the focus. */
+    val place = BringIntoViewRequester()
     val isState get() = path.startsWith("state.")
+    /** The files it takes (file, draw, camera, mic); null for any other field. */
+    var files: CaptureField? = null
 
     /** What the store holds now came from another device or client, not from this copy. */
     val elsewhere get() = rt.fromElsewhere(path)
@@ -139,7 +145,7 @@ internal fun rememberField(c: JsonObject, validate: (JsonElement?) -> String?): 
     val f = remember(path, form) { NField(rt, path, form, form?.let { formFieldKey(path, it.id) }, FieldSave(scope, rt.clock)) }
     val key = id ?: path
     DisposableEffect(key, f) {
-        rt.fields[key] = FieldReg(key, form?.id, { validate(f.value(rt)) }, f.error, f.save.status) { runCatching { f.focus.requestFocus() } }
+        rt.fields[key] = FieldReg(key, form?.id, { validate(f.value(rt)) }, f.error, f.save.status, f) { runCatching { f.focus.requestFocus() }; rt.launch { f.place.bringIntoView() } }
         onDispose { if (rt.fields[key]?.error === f.error) rt.fields.remove(key) }
     }
     return f
@@ -155,7 +161,7 @@ internal fun NFieldFrame(c: JsonObject, ctx: BindCtx, f: NField?, modifier: Modi
     val err = f?.error?.value
     // A disabled text or date field: the whole field, label, value and edge, at reduced contrast (the web's
     // .wv-fld.is-disabled, F228); the other controls fade themselves.
-    Column(modifier.fillMaxWidth().then(if (disabled) Modifier.alpha(DsDimens.DisabledAlpha) else Modifier), verticalArrangement = Arrangement.spacedBy(DsWidgetDimens.FieldLabelGap)) {
+    Column(modifier.fillMaxWidth().then(if (f != null) Modifier.bringIntoViewRequester(f.place) else Modifier).then(if (disabled) Modifier.alpha(DsDimens.DisabledAlpha) else Modifier), verticalArrangement = Arrangement.spacedBy(DsWidgetDimens.FieldLabelGap)) {
         if (start) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S3)) {
                 Text(label, style = DsWidgetType.FieldLabel, modifier = Modifier.width(SideLabelW), maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -213,7 +219,16 @@ internal fun NButton(c: JsonObject, ctx: BindCtx, modifier: Modifier = Modifier)
     val press: () -> Unit = {
         failed = null
         val ids = c.a("check")?.mapNotNull { it.str() }.orEmpty()
-        if (ids.isEmpty() || rt.check(ids)) rt.launch { busy = true; try { failed = rt.runSteps(action, ctx)?.let { it.line ?: NativeWords.failed(it.error) } } finally { busy = false } }
+        // A file it checks or takes along that is still on its way is waited for first.
+        val files = NativeActions.attached(action)
+        val coming = rt.onTheirWay { it.id in ids || it.field?.path in files }
+        if (coming.isNotEmpty() || ids.isEmpty() || rt.check(ids)) rt.launch {
+            busy = true
+            try {
+                if (coming.isNotEmpty() && (!rt.waitForFiles(coming) || (ids.isNotEmpty() && !rt.check(ids)))) return@launch
+                failed = rt.runSteps(action, ctx)?.let { it.line ?: NativeWords.failed(it.error) }
+            } finally { busy = false }
+        }
     }
     val align = when (c.s("align")) { "center" -> Arrangement.Center; "end" -> Arrangement.End; else -> Arrangement.Start }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(DsDimens.S1)) {

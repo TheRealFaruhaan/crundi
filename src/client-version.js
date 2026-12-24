@@ -639,6 +639,15 @@ export const CAPABILITIES = Object.freeze([
   // value) a step's art may use, so a client that draws the art itself does
   // not keep its own copy. An older server has none and the client's own are used.
   'whatsnew-palette',
+  // POST /api/forwards takes replace: true: the forward of that name, if there
+  // is one, becomes the one asked for in one step (its watch goes with it, and
+  // its project and description where the body names none). Refused, it is as it
+  // was. A collaborator's public one answers 202 pendingApproval as before, and
+  // the old one stands until the owner approves, which makes the change. An
+  // older server ignores the field and answers that the name is in use: there
+  // the old one is removed first and made again when the new one is refused or
+  // waits for the owner.
+  'forward-replace',
   // (widgets-native comes after widget-meta: NATIVE_CAPABILITY below, named only while native widgets are on.)
 ]);
 

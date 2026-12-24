@@ -95,6 +95,9 @@ pub struct HeadExtra {
     pub secrets: Option<usize>,
     /// Buttons for this pane only, after the kind's own.
     pub buttons: Vec<HeadButton>,
+    /// Under this width the buttons, Pin and Full screen go into "…": the
+    /// pane's own parts (`KindHead::parts`) need the room.
+    pub fold: Option<f32>,
 }
 
 impl HeadExtra {
@@ -112,7 +115,7 @@ impl HeadExtra {
             tags.push(HeadTag::collaborator(c.get("name").and_then(|n| n.as_str()).unwrap_or("")));
         }
         if listed.is_some_and(crundi_core::head::factory_manager) { tags.push(HeadTag::factory()); }
-        HeadExtra { tags, secrets: None, buttons: vec![] }
+        HeadExtra { tags, ..Default::default() }
     }
 }
 
@@ -121,6 +124,10 @@ pub type HeadAction = Rc<dyn Fn(&str, &str, &mut Window, &mut App)>;
 /// A kind's own rows of its panels' "…" (after Rename); a pick runs the
 /// row's id through `on_action`.
 pub type MoreFn = Rc<dyn Fn(&str, &App) -> Vec<crundi_widgets::MenuRow>>;
+/// A pane's own parts of its header, for a panel this wide: one in the
+/// title's place (None: it stands), one before the tools. They are views
+/// that draw themselves again.
+pub type PartsFn = Rc<dyn Fn(f32, &mut App) -> (Option<AnyElement>, Option<AnyElement>)>;
 pub type SizeFn = Rc<dyn Fn(&str, &App) -> Option<TextSize>>;
 
 /// A panel's text size, for the "Aa" menu's values (px): now, the size
@@ -140,6 +147,8 @@ pub struct KindHead {
     pub kind: Option<SharedString>,
     pub more: Option<MoreFn>,
     pub size: Option<SizeFn>,
+    pub parts: Option<PartsFn>,
+    pub each: Option<Rc<dyn Fn(EntityId, &mut App) -> KindHead>>,
 }
 
 impl KindHead {
@@ -152,6 +161,11 @@ impl KindHead {
     pub fn kind(mut self, k: impl Into<SharedString>) -> Self { self.kind = Some(k.into()); self }
     /// The kind's rows in its panels' "…", after Rename.
     pub fn more(mut self, f: impl Fn(&str, &App) -> Vec<crundi_widgets::MenuRow> + 'static) -> Self { self.more = Some(Rc::new(f)); self }
+    /// What the pane draws in its header itself (`PartsFn`).
+    pub fn parts(mut self, f: impl Fn(f32, &mut App) -> (Option<AnyElement>, Option<AnyElement>) + 'static) -> Self { self.parts = Some(Rc::new(f)); self }
+    /// Each pane has a head of its own, made with its header (its id, which
+    /// the pane's `watch` had just before): two projects' panels have one key.
+    pub fn each(mut self, f: impl Fn(EntityId, &mut App) -> KindHead + 'static) -> Self { self.each = Some(Rc::new(f)); self }
     /// The panel's text size, for the values in its "Aa" menu.
     pub fn size(mut self, f: impl Fn(&str, &App) -> Option<TextSize> + 'static) -> Self { self.size = Some(Rc::new(f)); self }
 }

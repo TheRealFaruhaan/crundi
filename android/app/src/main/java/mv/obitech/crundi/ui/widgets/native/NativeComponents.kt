@@ -686,10 +686,21 @@ internal fun NFormView(c: JsonObject, ctx: BindCtx, modifier: Modifier = Modifie
 
 /** Submit (4.5): check every field, then run the actions in order, stopping at the first failure; reset after success. */
 internal suspend fun submitForm(rt: NativeRuntime, form: NativeForm, submit: JsonObject, ctx: BindCtx, reset: Boolean) {
+    if (form.busy.value) return
     form.failure.value = null
+    // A file, or a drawing, still on its way is waited for; one that does not get there says so, and nothing is sent.
+    val coming = rt.onTheirWay { it.form == form.id }
+    if (coming.isNotEmpty()) {
+        form.busy.value = true
+        val all = try { rt.waitForFiles(coming) } finally { form.busy.value = false }
+        if (!all) return
+    }
     val ids = rt.fields.values.filter { it.form == form.id }.map { it.id }
     if (!rt.check(ids)) return
     form.busy.value = true
+    // What it sends, field by field: what is typed or chosen while it goes stays.
+    val sent = rt.fields.values.filter { it.form == form.id }.mapNotNull { r -> r.field?.takeIf { it.formKey != null } }.associateWith { it.value(rt) }
+    val drafts = form.drafts.toMap()
     val actions = submit["action"]
     val list = when (actions) { is JsonArray -> actions.toList(); null -> emptyList(); else -> listOf(actions) }
     val saves = list.any { (it as? JsonObject)?.s("kind") == "save" }
@@ -701,8 +712,15 @@ internal suspend fun submitForm(rt: NativeRuntime, form: NativeForm, submit: Jso
             ?: rt.runSteps(JsonArray(list), ctx, form.id, if (keeps) listOf(NativeWords.stepWords("save", null).first) else emptyList())
     } finally { form.busy.value = false }
     if (fail != null) { form.failure.value = fail.line ?: NativeWords.formFailed(NativeBind.evalText(submit["label"], ctx), fail.error); return }
-    if (reset) { val keys = form.drafts.keys.toList(); for (k in keys) form.drafts[k] = kotlinx.serialization.json.JsonNull }
-    else form.drafts.clear()
+    val as0 = { k: String -> form.drafts[k] == drafts[k] }
+    if (!reset) { for (k in drafts.keys) if (as0(k)) form.drafts.remove(k); return }
+    // Every field, one the person did not touch this time too, and the strokes and files not in its value.
+    for (k in drafts.keys) if (as0(k) && sent.keys.none { it.formKey == k }) form.drafts[k] = kotlinx.serialization.json.JsonNull
+    for ((f, v) in sent) {
+        if (f.value(rt) != v || f.files?.pad != null && f.files?.onItsWay == true) continue
+        form.drafts[f.formKey!!] = kotlinx.serialization.json.JsonNull
+        f.files?.takeIf { !it.onItsWay }?.empty()
+    }
 }
 
 /** The form the fields being drawn belong to. */

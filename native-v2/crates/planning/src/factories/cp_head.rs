@@ -442,7 +442,7 @@ impl AskCards {
                     crundi_shell::toast(cx, t, w::Toast::Success);
                     load_asks(cx);
                     // An old lock: offer to set a passphrase now, with the one just typed.
-                    if upgrade { super::start::upgrade(vec![(r.secret.clone(), r.name.clone(), r.lock.clone(), pin)], cx); }
+                    if upgrade { super::secrets::upgrade(vec![(r.secret.clone(), r.name.clone(), r.lock.clone(), pin)], cx); }
                 }
                 // A wrong PIN leaves the request waiting: the card says why,
                 // and the box is emptied for the next try (F217).
