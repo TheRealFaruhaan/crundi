@@ -1,12 +1,13 @@
 //! The fields that give a file (docs/design-system.md, "Native widgets:
 //! captures"; docs/build/redesign-8-3.md 9.9; the web's `captureCtl`):
-//! `file` (`file.rs`) and `draw` (`draw.rs`). A file is checked, handed to the host (`Host::upload`)
+//! `file` (`file.rs`), `draw` (`draw.rs`) and `mic` (`mic.rs`). A file is checked, handed to the host (`Host::upload`)
 //! and shown while it goes: its bar, then its row, or why it failed with
 //! Retry, which sends the same bytes. What the store keeps is `{ ref, name,
-//! size, mime, at }`. `camera` and `mic` are still to come.
+//! size, mime, at }`, a recording's `seconds` too. `camera` is still to come.
 
 mod draw;
 mod file;
+mod mic;
 
 use crate::host::{Done, Host, Upload, UploadId};
 use crate::inputs::{list_of, FieldM, How, What};
@@ -25,7 +26,7 @@ use std::rc::Rc;
 pub use draw::Pad;
 
 /// A file on its way, or that did not get there.
-struct Going { n: u64, name: SharedString, mime: SharedString, bytes: Rc<Vec<u8>>, part: f32, failed: Option<SharedString>, id: Rc<Cell<Option<UploadId>>> }
+struct Going { n: u64, name: SharedString, mime: SharedString, bytes: Rc<Vec<u8>>, seconds: Option<u64>, part: f32, failed: Option<SharedString>, id: Rc<Cell<Option<UploadId>>> }
 
 /// What a field that takes files keeps beside its value.
 #[derive(Default)]
@@ -39,10 +40,12 @@ pub struct Cap {
     waits: Vec<Box<dyn FnOnce(bool, &mut App)>>,
     /// What `draw` draws on.
     pub pad: Option<Pad>,
+    /// What `mic` records with.
+    mic: mic::Mic,
 }
 
 impl Cap {
-    fn moves(&self) -> bool { self.going.iter().any(|g| g.failed.is_none()) || self.pad.as_ref().is_some_and(Pad::moves) }
+    fn moves(&self) -> bool { self.going.iter().any(|g| g.failed.is_none()) || self.pad.as_ref().is_some_and(Pad::moves) || self.mic.moves() }
     /// A drawing on its way is not taken away by what its key holds meanwhile.
     pub fn stays(&self) -> bool { self.pad.is_some() && self.moves() }
 }
@@ -83,13 +86,15 @@ impl Leaf {
 
     /// Hand these bytes to the host, `name` made a safe one before. A field
     /// of one file goes by the last one given.
-    fn give(&mut self, name: String, mime: String, bytes: Vec<u8>, cx: &mut Context<Self>) {
+    fn give(&mut self, name: String, mime: String, bytes: Vec<u8>, cx: &mut Context<Self>) { self.give_long(name, mime, bytes, None, cx) }
+    /// One that lasts so many seconds.
+    fn give_long(&mut self, name: String, mime: String, bytes: Vec<u8>, seconds: Option<u64>, cx: &mut Context<Self>) {
         let Some(m) = self.meta() else { return };
         if !m.many() { self.stop_all(cx); }
         let Some(c) = self.cap() else { return };
         c.count += 1;
         let n = c.count;
-        c.going.push(Going { n, name: name.into(), mime: mime.into(), bytes: Rc::new(bytes), part: 0., failed: None, id: Rc::default() });
+        c.going.push(Going { n, name: name.into(), mime: mime.into(), bytes: Rc::new(bytes), seconds, part: 0., failed: None, id: Rc::default() });
         self.send(n, cx);
     }
 
@@ -102,7 +107,7 @@ impl Leaf {
         (g.part, g.failed) = (0., None);
         // Each time has its own answer: one from before is not this one's.
         g.id = Rc::default();
-        let (name, mime, bytes, id) = (g.name.clone(), g.mime.clone(), g.bytes.clone(), g.id.clone());
+        let (name, mime, bytes, id, seconds) = (g.name.clone(), g.mime.clone(), g.bytes.clone(), g.id.clone(), g.seconds);
         cx.defer(move |cx| {
             let there = move |id: &Rc<Cell<Option<UploadId>>>, me: &mut Leaf| me.cap().is_some_and(|c| c.going.iter().any(|g| g.n == n && Rc::ptr_eq(&g.id, id)));
             // Taken away before it began.
@@ -115,7 +120,8 @@ impl Leaf {
             let (m2, i2, late, size) = (me.clone(), id.clone(), host.clone(), bytes.len());
             let (nm, mm) = (name.clone(), mime.clone());
             let done: Done = Box::new(move |out, cx| cx.defer(move |cx| {
-                let out = kept(out, &nm, &mm, size);
+                let mut out = kept(out, &nm, &mm, size);
+                if let (Ok(f), Some(s)) = (&mut out, seconds) { f["seconds"] = s.into(); }
                 let got = out.clone();
                 if m2.update(cx, |me, cx| if there(&i2, me) { me.arrived(n, got, cx) }).is_ok() { return; }
                 match (out, &m.path) {
@@ -220,20 +226,24 @@ impl Leaf {
         let f = self.field.as_ref()?;
         let c = f.cap.as_ref()?;
         let host = self.host();
+        let mic = self.meta().is_some_and(|m| m.what == What::Mic);
         let all = kept_of(&f.value);
         if all.is_empty() && c.going.is_empty() { return None; }
-        let rows = all.iter().enumerate().map(|(i, k)| {
+        let rows: Vec<AnyElement> = all.iter().enumerate().map(|(i, k)| {
             let word = |x: &str| k.get(x).and_then(Value::as_str).unwrap_or_default().to_string();
             let (name, mime) = (Some(word("name")).filter(|n| !n.is_empty()).unwrap_or("file".into()), word("mime"));
             let pic = if mime.starts_with("image/") { host.file(ref_of(k)).image } else { None };
             let of = k.clone();
             let rm = remove(("rm", i), &name, off, cx.listener(move |me, _: &ClickEvent, _, cx| me.take_out(&of, cx)));
-            row(&name, &mime, k.get("size").and_then(Value::as_f64), pic, rm)
-        });
+            let long = k.get("seconds").and_then(Value::as_f64).filter(|_| mic);
+            let lead = mic.then(|| self.clip_button(i, k, cx));
+            let r = row(&name, &mime, mic::length(long, k.get("size").and_then(Value::as_f64)), pic, lead, rm);
+            match self.clip_line(i, k, cx) { None => r, Some(why) => div().w_full().flex().flex_col().child(r).child(why) }.into_any_element()
+        }).collect();
         let going = c.going.iter().map(|g| {
             let n = g.n;
             let rm = remove(("stop", n as usize), &g.name, off, cx.listener(move |me, _: &ClickEvent, _, cx| me.stop(n, cx)));
-            let r = row(&g.name, &g.mime, Some(g.bytes.len() as f64), None, rm);
+            let r = row(&g.name, &g.mime, mic::length(g.seconds.map(|s| s as f64), Some(g.bytes.len() as f64)), None, None, rm);
             let col = div().w_full().flex().flex_col();
             match &g.failed {
                 None => col.child(r.min_h(px(0.)).pb(px(0.))).child(div().mt(T::S_1).mb(ROW_PAD).w_full().h(BAR_H).rounded(BAR_H / 2.).bg(T::bg3()).overflow_hidden().child(div().h_full().w(relative(g.part)).rounded(BAR_H / 2.).bg(T::t2()))),
@@ -243,7 +253,7 @@ impl Leaf {
                 }
             }
         });
-        Some(div().w_full().flex().flex_col().children(rows.map(|r| r.into_any_element()).collect::<Vec<_>>()).children(going.map(|r| r.into_any_element()).collect::<Vec<_>>()))
+        Some(div().w_full().flex().flex_col().children(rows).children(going.map(|r| r.into_any_element()).collect::<Vec<_>>()))
     }
 
     fn take_out(&mut self, file: &Value, cx: &mut Context<Self>) {
@@ -258,7 +268,7 @@ impl Leaf {
 
     /// The control of a field that takes files.
     pub(crate) fn capture(&mut self, m: &Rc<FieldM>, wide: f32, bad: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        if m.what == What::Draw { self.draw_pad(m, wide, bad, window, cx) } else { self.draw_file(m, window, cx) }
+        match m.what { What::Draw => self.draw_pad(m, wide, bad, window, cx), What::Mic => self.draw_mic(m, window, cx), _ => self.draw_file(m, window, cx) }
     }
 }
 
@@ -274,16 +284,18 @@ fn remove(id: impl Into<ElementId>, name: &str, off: bool, go: impl Fn(&ClickEve
     if off { w::disabled(b, true) } else { b.on_click(go) }
 }
 
-/// A file's row: its picture or its kind, its name, its size.
-fn row(name: &str, mime: &str, size: Option<f64>, pic: Option<ImageSource>, rm: gpui_component::button::Button) -> Div {
+/// A file's row: its picture or its kind (or `lead` in its place), its name,
+/// its size.
+fn row(name: &str, mime: &str, size: Option<String>, pic: Option<ImageSource>, lead: Option<AnyElement>, rm: gpui_component::button::Button) -> Div {
     let kind = match mime.split('/').next() { Some("image") => "image", Some("audio") => "music", Some("video") => "film", _ => "file" };
     div().w_full().min_h(T::H_CTL).py(ROW_PAD).flex().items_center().gap(T::S_2)
-        .child(match pic {
-            Some(p) => div().flex_none().size(THUMB).rounded(T::R_ITEM).overflow_hidden().bg(T::bg3()).child(img(small(p)).size_full().rounded(T::R_ITEM).object_fit(ObjectFit::Cover)).into_any_element(),
-            None => icon(kind, T::IC_ROW, T::t3()),
+        .child(match (lead, pic) {
+            (Some(l), _) => l,
+            (_, Some(p)) => div().flex_none().size(THUMB).rounded(T::R_ITEM).overflow_hidden().bg(T::bg3()).child(img(small(p)).size_full().rounded(T::R_ITEM).object_fit(ObjectFit::Cover)).into_any_element(),
+            _ => icon(kind, T::IC_ROW, T::t3()),
         })
         .child(body(name.to_string(), T::t1()).flex_1().min_w_0().truncate())
-        .when_some(size, |d, s| d.child(mono(bytes(s), T::t3()).flex_none()))
+        .when_some(size, |d, s| d.child(mono(s, T::t3()).flex_none()))
         .child(rm)
 }
 
