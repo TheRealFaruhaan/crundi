@@ -375,6 +375,7 @@ fn watch_keys(l: &Entity<WinLayer>, cx: &mut App) {
         let k = &e.keystroke;
         let (esc, ctrl) = (k.key == "escape" && !k.modifiers.modified(), (k.modifiers.control || k.modifiers.platform) && !k.modifiers.shift && !k.modifiers.alt);
         if !esc && !(ctrl && (k.key == "s" || k.key == "f")) { return; }
+        if w::keys_held() { return; }
         // Signed out, the windows are not on show.
         if crundi_shell::api(cx).is_none() { return; }
         let Some(l) = me.upgrade() else { return };

@@ -568,7 +568,7 @@ fn fold_head(id: impl Into<ElementId>, words: &'static str, count: String, open:
 
 /// A written detail as markdown, its links opened in the browser.
 fn detail_md(id: impl Into<ElementId>, t: String) -> AnyElement {
-    w::markdown(id, t, |u, _, _| { let _ = crundi_shell::session::open_url(u); }).into_any_element()
+    w::markdown(id, t, |u, _, _| { if !crate::pclock::on() { let _ = crundi_shell::session::open_url(u); } }).into_any_element()
 }
 
 /// One turn's Workings row (workingsHtml): the spinner while it runs (with the step under way), else the chevron; "N
@@ -715,7 +715,7 @@ impl CruScreen {
             col = col.child(w::layer(chips));
         }
         // The bar (.crv-bot: 1fr auto 1fr; 8 12 16).
-        let att_btn = w::icon_button("cru-attach", IconName::Paperclip, "Attach a file, photo or video (or drop it here)").on_click(|_, _, _| cru::attach());
+        let att_btn = (!crate::pclock::on()).then(|| w::icon_button("cru-attach", IconName::Paperclip, "Attach a file, photo or video (or drop it here)").on_click(|_, _, _| cru::attach()));
         let bottom = if keyboard {
             let stop = phase == "think" && c.can_cancel;
             let send = w::icon_button("cru-send", if stop { IconName::Square } else { IconName::Send }, if stop { "Stop" } else { "Send" })
@@ -740,7 +740,7 @@ impl CruScreen {
                 div().flex_1().min_w_0().mx(-fx).my(-fy).child(w::text_box(&fh, mbox, window, cx))
             });
             div().id("cru-bar").flex().flex_none().w_full().items_center().gap(T::S_2).pt(T::S_2).px(T::S_3).pb(T::S_4)
-                .child(w::layer(div().flex().flex_none().items_center().gap(T::S_1).child(voice).child(att_btn)))
+                .child(w::layer(div().flex().flex_none().items_center().gap(T::S_1).child(voice).children(att_btn)))
                 .child(div().id("cru-typebox").relative().flex().flex_1().min_w_0().items_end().gap(T::S_1).min_h(T::H_FIELD).py(px(5.)).pl(T::S_3).pr(px(6.))
                     .rounded(T::R_CTL).bg(T::bg2()).border_1().border_color(T::line_2())
                     .child(div().flex().flex_1().min_w_0().children(boxed)).child(w::layer(send))
@@ -757,7 +757,7 @@ impl CruScreen {
             let sleep_b = w::icon_button("cru-sleep", IconName::MicOff, if asleep { "The mic is asleep: tap the mic or say Hey Cru" } else { "Stop listening: the mic sleeps until Hey Cru or a tap on the mic" })
                 .when(asleep, |b| b.opacity(T::O_OFF)).on_click(|_, _, _| cru::stop_listening());
             div().id("cru-bar").flex().flex_none().w_full().items_center().gap(T::S_2).pt(T::S_2).px(T::S_3).pb(T::S_4)
-                .child(w::layer(div().flex().flex_1().min_w_0().items_center().gap(T::S_1).child(att_btn).child(kb_btn)))
+                .child(w::layer(div().flex().flex_1().min_w_0().items_center().gap(T::S_1).children(att_btn).child(kb_btn)))
                 .child(self.micv.clone().cached(StyleRefinement::default().flex_none().size(T::CRV_MIC)))
                 .child(w::layer(div().flex().flex_1().min_w_0().items_center().justify_end().gap(T::S_1).when(!full, |d| d.child(chat_b)).child(sleep_b)))
                 .into_any_element()

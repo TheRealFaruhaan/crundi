@@ -1194,13 +1194,14 @@ pub fn set_keyboard(on: bool) {
 /// each file uploaded for Cru (/api/voice/attach), shown as a chip until the
 /// next turn takes it.
 pub fn attach() {
+    if crate::pclock::on() { return; }
     kit::bg(|_| crundi_core::driver::take_pick().map(|p| vec![p]).or_else(|| rfd::FileDialog::new().pick_files()).unwrap_or_default(), attach_paths);
 }
 
 /// Files for Cru from a drop anywhere on its screen (and the attach button):
 /// ten at most, none in kid mode (attachFiles).
 pub fn attach_paths(paths: Vec<std::path::PathBuf>) {
-    if crate::cru_kid::on() { return; }
+    if crate::cru_kid::on() || crate::pclock::on() { return; }
     for p in paths.into_iter().take(10) {
         let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "file".into());
         upload(name, Box::new(move || std::fs::read(&p).map_err(|e| e.to_string())));
@@ -1209,14 +1210,14 @@ pub fn attach_paths(paths: Vec<std::path::PathBuf>) {
 
 /// A picture pasted into the typing box (the paste's files).
 pub fn attach_bytes(name: String, bytes: Vec<u8>) {
-    if crate::cru_kid::on() { return; }
+    if crate::cru_kid::on() || crate::pclock::on() { return; }
     upload(name, Box::new(move || Ok(bytes)));
 }
 
 /// A kanban card, a file row, a mindmap idea… dragged from Crundi onto Cru:
 /// its reference ("[Kanban Task ID: …]"), sent with the next turn (addRef).
 pub fn add_ref(t: &str) {
-    if crate::cru_kid::on() { return; }
+    if crate::cru_kid::on() || crate::pclock::on() { return; }
     let t: String = t.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(400).collect();
     if t.is_empty() { return; }
     with(|c| c.att.push(Att { name: t.clone(), r#ref: t, ..Default::default() }));
