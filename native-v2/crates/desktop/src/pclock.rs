@@ -34,6 +34,18 @@ pub struct Lock {
     /// Bumped by a wrong PIN (the box shakes).
     pub shakes: u32,
     pub auto: Auto,
+    /// There is a PIN, as last told (the server tells nobody of a new one).
+    pub pin_set: bool,
+    /// When it was locked (ms), and by what: "settings", "tray", "shortcut", "phone", "auto".
+    pub since: i64,
+    pub by: String,
+    /// The minutes the auto lock can take.
+    pub auto_minutes: Vec<u64>,
+}
+
+impl Lock {
+    /// Its screen shows the time.
+    fn clock(&self) -> bool { self.on && self.mode == "full" }
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -45,18 +57,19 @@ pub fn with<R>(f: impl FnOnce(&mut Lock) -> R) -> R { L.with(|l| f(&mut l.borrow
 pub fn on() -> bool { with(|l| l.on) }
 
 /// The error the web shows when the server says no without a reason.
-pub const NEEDS_PIN: &str = "The PC lock needs your PIN: set it in Settings, Voice assistant";
+pub const NEEDS_PIN: &str = "The PC lock needs your PIN: set it in Settings, PIN and PC lock";
 
 /// At sign-in: the lock as the server keeps it (a restarted app locks again).
 pub fn load() {
     ctx::call(|api| api.get("/api/lock"), |r| if let Ok(st) = r {
         if !ctx::truthy(&st["ok"]) { return; }
-        if ctx::truthy(&st["on"]) { apply(&st); } else { set_auto(&st["auto"]); }
+        if ctx::truthy(&st["on"]) { apply(&st); } else { keep(&st); set_auto(&st["auto"]); }
     });
 }
 
 /// The server's lock state (its `pc-lock` event, an answer).
 pub fn apply(st: &Value) {
+    keep(st);
     set_auto(&st["auto"]);
     let on = ctx::truthy(st.get("on").unwrap_or(&Value::Null));
     let was = on_now();
@@ -72,6 +85,16 @@ pub fn apply(st: &Value) {
     ctx::dirty();
 }
 fn on_now() -> bool { on() }
+
+/// What the state says beside the lock itself (an answer without a part of it leaves that).
+fn keep(st: &Value) {
+    with(|l| {
+        if let Some(p) = st["pinSet"].as_bool() { l.pin_set = p; }
+        if let Some(t) = st["since"].as_i64() { l.since = t; }
+        if let Some(b) = st["by"].as_str() { l.by = b.into(); }
+        if let Some(m) = st["autoMinutes"].as_array() { l.auto_minutes = m.iter().filter_map(Value::as_u64).collect(); }
+    });
+}
 
 fn set_auto(a: &Value) {
     if !a.is_object() { return; }
@@ -91,7 +114,7 @@ pub fn ask(mode: &str, by: &str) {
     if cru_kid::on() { return; }
     ctx::raise();
     if on() { return; }
-    let body = json!({ "mode": if mode == "visible" { "visible" } else { "full" }, "by": if by == "auto" { "auto" } else { "shortcut" } });
+    let body = json!({ "mode": if mode == "visible" { "visible" } else { "full" }, "by": if matches!(by, "auto" | "tray") { by } else { "shortcut" } });
     ctx::call(move |api| api.post("/api/lock/start", &body), |r| match r {
         Ok(d) if ctx::truthy(&d["ok"]) => apply(&d),
         Ok(d) => ctx::toast_error(&Some(ctx::s(&d, "error")).filter(|e| !e.is_empty()).unwrap_or_else(|| NEEDS_PIN.into())),
@@ -127,7 +150,8 @@ fn wrong(err: String) {
 pub fn clear_error() { if with(|l| !l.err.is_empty()) { with(|l| l.err.clear()); ctx::dirty(); } }
 
 pub fn props() -> Value {
-    with(|l| json!({ "on": l.on, "mode": l.mode, "error": l.err, "shakes": l.shakes, "auto": { "on": l.auto.on, "minutes": l.auto.minutes, "mode": l.auto.mode }, "idleWatch": crate::idle::watching() }))
+    with(|l| json!({ "on": l.on, "mode": l.mode, "error": l.err, "shakes": l.shakes, "auto": { "on": l.auto.on, "minutes": l.auto.minutes, "mode": l.auto.mode }, "idleWatch": crate::idle::watching(),
+        "pinSet": l.pin_set, "since": l.since, "by": l.by, "autoMinutes": l.auto_minutes }))
 }
 
 // ─── The lock screen (#pc-lock) ───
@@ -158,6 +182,8 @@ pub struct PcLockScreen {
     input: Option<Entity<w::InputState>>,
     /// The minute the clock shows (it redraws only when that changes).
     minute: i64,
+    /// The clock that runs: one started before it stops at its next minute.
+    ticks: u64,
     /// The window the PIN box was made in (made again for a window the tray's × closed and
     /// Open made again: a box of the old window hears no Enter in the new one).
     win: Option<AnyWindowHandle>,
@@ -165,7 +191,7 @@ pub struct PcLockScreen {
 }
 
 impl PcLockScreen {
-    pub fn new(_cx: &mut Context<Self>) -> Self { PcLockScreen { copy: Lock::default(), input: None, minute: 0, win: None, _subs: vec![] } }
+    pub fn new(_cx: &mut Context<Self>) -> Self { PcLockScreen { copy: Lock::default(), input: None, minute: 0, ticks: 0, win: None, _subs: vec![] } }
 
     /// With the window: the PIN box (Enter tries it, a key clears the error).
     pub fn attach(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -208,12 +234,14 @@ impl PcLockScreen {
         if now == self.copy { return; }
         let opened = now.on && !self.copy.on;
         let shook = now.shakes != self.copy.shakes;
+        // The clock starts with the full lock, also where a visible one turned into it.
+        let clock = now.clock() && !self.copy.clock();
         self.copy = now;
         if let Some(i) = self.input.clone() {
             if opened || shook { i.update(cx, |s, cx| s.set_value("", window, cx)); }
             if opened { let f = i.read(cx).focus_handle(cx); window.focus(&f, cx); }
         }
-        if opened { self.tick(cx); }
+        if clock { self.tick(cx); }
         cx.notify();
     }
 
@@ -221,10 +249,12 @@ impl PcLockScreen {
     fn tick(&mut self, cx: &mut Context<Self>) {
         let now = chrono::Local::now();
         self.minute = now.timestamp() / 60;
+        self.ticks += 1;
+        let n = self.ticks;
         let wait = Duration::from_millis((60_000 - (now.timestamp_millis().rem_euclid(60_000))) as u64 + 50);
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(wait).await;
-            let _ = this.update(cx, |s, cx| if s.copy.on && s.copy.mode == "full" { s.tick(cx); cx.notify(); });
+            let _ = this.update(cx, |s, cx| if s.copy.clock() && s.ticks == n { s.tick(cx); cx.notify(); });
         }).detach();
     }
 

@@ -30,6 +30,30 @@ pub fn props() -> serde_json::Value {
     serde_json::json!(REGISTERED.lock().unwrap().iter().map(|(a, ok)| serde_json::json!({ "accelerator": a, "registered": ok })).collect::<Vec<_>>())
 }
 
+// ─── Settings › PIN and PC lock: the words under it (the slot `pin-keys`) ───
+
+/// The web's words, true for this PC: a key another program holds is left out,
+/// and where neither can be had at all (Wayland, macOS) the other ways are named.
+fn words(keys: &[(&'static str, bool)]) -> String {
+    const REST: &str = "from here or the phone you can unlock it at once. Hey Cru still works while it is locked.";
+    let name = |a: &str| if a.starts_with("Super") { "Super + Shift + L" } else { "Ctrl + Shift + L" };
+    let does = |a: &str| if a.starts_with("Super") { "in full" } else { "with the screen visible" };
+    let (held, taken): (Vec<&(&str, bool)>, Vec<&(&str, bool)>) = keys.iter().partition(|k| k.1);
+    let taken = if taken.is_empty() { String::new() } else { format!("Another program uses {}. ", taken.iter().map(|k| name(k.0)).collect::<Vec<_>>().join(" and ")) };
+    match held.as_slice() {
+        [] => format!("{taken}Lock it from here, the tray or the phone. On the PC only the PIN opens it; {REST}"),
+        [a] => format!("On the PC: {} locks it {}. {taken}There only the PIN opens it; {REST}", name(a.0), does(a.0)),
+        [a, b, ..] => format!("On the PC: {} locks it {}, {} {}. There only the PIN opens it; {REST}", name(a.0), does(a.0), name(b.0), does(b.0)),
+    }
+}
+
+pub fn settings_part(_: &mut gpui::Window, _: &mut gpui::App) -> gpui::AnyElement {
+    use crundi_theme::T;
+    use gpui::{IntoElement as _, ParentElement as _, Styled as _};
+    let text = words(&REGISTERED.lock().unwrap());
+    gpui::div().w_full().text_size(T::TX_DESC).line_height(gpui::relative(T::LH)).text_color(T::t2()).child(text).into_any_element()
+}
+
 /// Register both (once, at start).
 pub fn start() { platform::start(); }
 
@@ -97,4 +121,20 @@ mod platform {
 #[cfg(not(any(target_os = "linux", target_os = "windows")))]
 mod platform {
     pub fn start() {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::words;
+    use core::prelude::v1::test;
+    const C: &str = "CommandOrControl+Shift+L";
+    const S: &str = "Super+Shift+L";
+
+    #[test]
+    fn a_key_is_named_only_where_it_can_be_had() {
+        assert_eq!(words(&[(C, true), (S, true)]), "On the PC: Ctrl + Shift + L locks it with the screen visible, Super + Shift + L in full. There only the PIN opens it; from here or the phone you can unlock it at once. Hey Cru still works while it is locked.");
+        assert!(words(&[(C, false), (S, true)]).starts_with("On the PC: Super + Shift + L locks it in full. Another program uses Ctrl + Shift + L. There only the PIN"));
+        assert!(words(&[(C, false), (S, false)]).starts_with("Another program uses Ctrl + Shift + L and Super + Shift + L. Lock it from here, the tray or the phone."));
+        assert!(words(&[]).starts_with("Lock it from here, the tray or the phone. On the PC only the PIN opens it;"));
+    }
 }
