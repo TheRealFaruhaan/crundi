@@ -1,6 +1,8 @@
 //! A run's screen, in the tab and in the panel (section 9). Forwards to
 //! today's graph (view.rs) until the new screen takes its place.
 
+pub(super) mod say;
+
 use super::{act, cards::Card, list, answers::s, view};
 use crundi_core::flow::live;
 use gpui::*;

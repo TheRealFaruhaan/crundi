@@ -4,6 +4,10 @@
 
 #![allow(dead_code)] // The run screen is its caller.
 
+pub(super) mod rounds;
+pub(super) mod rows;
+pub(super) mod say;
+
 use super::store::RunStore;
 use gpui::*;
 
