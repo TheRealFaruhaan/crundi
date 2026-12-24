@@ -25,6 +25,7 @@ pub const TABS: &[(&str, &str, IconName, &str)] = &[
     ("services", "Services", IconName::Server, "operations"),
     ("docker", "Docker", IconName::Container, "operations"),
     ("homepool", "Homepool", IconName::House, "operations"),
+    ("workers", "Workers", IconName::Monitor, "operations"),
     ("browsers", "Browsers", IconName::Globe, "desktop"),
     ("info", "Info", IconName::Info, "operations"),
     ("secrets", "Secrets", IconName::Lock, "operations"),
