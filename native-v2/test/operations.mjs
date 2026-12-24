@@ -15,7 +15,7 @@
 
 import * as t from './lib.mjs';
 
-const SECTIONS = ['services', 'docker', 'homepool', 'vault', 'extras', 'info', 'settings', 'skills', 'panels'];
+const SECTIONS = ['services', 'workers', 'docker', 'homepool', 'vault', 'extras', 'info', 'settings', 'skills', 'panels'];
 const ONLY = (process.env.ONLY || '').split(',').filter(Boolean);
 
 const T = await t.begin('operations');

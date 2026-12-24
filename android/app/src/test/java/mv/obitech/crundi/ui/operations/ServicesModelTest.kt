@@ -3,10 +3,13 @@ package mv.obitech.crundi.ui.operations
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import mv.obitech.crundi.api.ApiException
+import mv.obitech.crundi.api.CrundiClient
+import mv.obitech.crundi.api.FakeTransport
 import mv.obitech.crundi.api.model.Forward
 import mv.obitech.crundi.api.model.ForwardChoice
 import mv.obitech.crundi.api.model.ForwardOptions
@@ -88,6 +91,23 @@ class ServicesModelTest {
         assertEquals("No container is up", measuredOn(s.copy(containers = emptyList()), null))
         assertNull(measuredOn(s.copy(status = "stopped"), null))
         assertNull(cpuTone(84.9)); assertEquals(DsColors.Bad, cpuTone(85.0))
+    }
+
+    /** One that ends right after its start is not "Started": how it ended is what is said (the web's words). */
+    @Test fun oneThatEndsAtOnceSaysSo() = runTest {
+        suspend fun said(status: String, done: String = "Started"): Actions.Note? {
+            val t = FakeTransport().on("POST /api/services/a/start", """{"ok":true}""").on("POST /api/services/a/restart", """{"ok":true}""")
+            if (status.isNotEmpty()) t.on("GET /api/services", """{"services":[{"key":"b","status":"running"},{"key":"a","name":"web","status":"$status"}]}""")
+            val api = CrundiClient(t); val a = Actions(this)
+            a.startService(api, Service("a", name = "web"), done, if (done == "Started") api.services::start else api.services::restart)
+            return a.note
+        }
+        assertEquals(Actions.Note("Started web", false), said("running"))
+        assertEquals(Actions.Note("Restarted web", false), said("running", "Restarted"))
+        assertEquals(Actions.Note("web has ended. Its log says more.", false, info = true), said("stopped"))
+        assertEquals(Actions.Note("web ended with an error. Its log says why.", true), said("crashed"))
+        // The list cannot be read: it was started, which is all that is known.
+        assertEquals(Actions.Note("Started web", false), said(""))
     }
 
     @Test fun theAddressAndWhatItSaysWithout() {

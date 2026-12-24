@@ -1,0 +1,32 @@
+{
+  "about":"What a file field takes (docs/design-system.md, Captures), however the file came: chosen, dropped or pasted. kinds: accept, the file's name, the type the system gave (\"\" for none), taken or not. A file's kind is what its name's ending says, else the type the system gave; a word of accept is an ending of the name, a kind, or a family (image/*); a file neither tells the kind of is taken at the person's word where accept names a kind no known ending stands for. sizes: maxSize (null for none), the type, the size, why it is refused or null.",
+  "refused":{"kind":"it is not a kind this takes","folder":"it is a folder","unread":"it could not be read"},
+  "kinds":[
+    ["","x.exe","",true],
+    [".pdf,.txt,image/*","A.PDF","application/pdf",true],
+    [".pdf,.txt,image/*","photo.heic","",true],
+    [".pdf,.txt,image/*","photo","image/png",true],
+    [".pdf,.txt,image/*","a.zip","application/zip",false],
+    [".pdf,.txt,image/*","x.exe","",false],
+    [".pdf","pdf","",false],
+    [".pdf","ކަރު.PDF","",true],
+    ["application/zip","a.zip","",true],
+    ["application/pdf","a.zip","application/zip",false],
+    ["application/x-odd","a.odd","",true],
+    ["application/x-odd","a.zip","application/zip",false],
+    ["image/*","notes","",false],
+    ["*/*","x","",true],
+    ["video/*, ","a.mov","",true],
+    [" , ","x","",true]
+  ],
+  "sizes":[
+    [5242880,"text/plain",5242880,null],
+    [5242880,"text/plain",5242881,"it is larger than 5 MB"],
+    [1572864,"text/plain",2097152,"it is larger than 1.5 MB"],
+    [307200,"text/plain",1048576,"it is larger than 300 KB"],
+    [null,"text/plain",20971521,"it is larger than 20 MB"],
+    [52428800,"text/plain",20971521,"it is larger than 20 MB"],
+    [1048576,"video/mp4",62914560,null],
+    [1048576,"video/mp4",62914561,"it is larger than 60 MB"]
+  ]
+}
