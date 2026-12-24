@@ -596,6 +596,9 @@
 .wv-file__fill { display: block; width: 0; height: 100%; background: var(--t2); }
 .wv-file > .wv-alert { flex: 1 0 100%; }
 .wv-file__choose { align-self: flex-start; }
+.wv-refused { display: flex; flex-direction: column; gap: var(--s-1); min-width: 0; }
+.wv-refused:empty { display: none; }
+.wv-fld__ctl.is-drop { border-radius: var(--r-ctl); background: var(--bg3); box-shadow: inset 0 0 0 1px var(--accent); }
 .wv-file__rm { margin-left: auto; }
 
 .wv-pad { position: relative; width: 100%; max-width: 480px; overflow: hidden; border: 1px solid var(--line-2); border-radius: var(--r-ctl); touch-action: none; }
