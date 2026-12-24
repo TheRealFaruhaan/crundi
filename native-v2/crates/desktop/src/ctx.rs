@@ -37,6 +37,10 @@ thread_local! {
 pub fn get() -> Ctx { CTX.with(|c| c.borrow().clone()) }
 pub fn set(c: Ctx) { CTX.with(|x| *x.borrow_mut() = c); }
 pub fn project() -> String { CTX.with(|c| c.borrow().project.clone()) }
+/// A project's name by its alias (matched without case), never the alias where it has a name.
+pub fn project_name(alias: &str) -> String {
+    CTX.with(|c| c.borrow().projects.iter().find(|p| s(p, "alias").eq_ignore_ascii_case(alias)).map(|p| s(p, "name")).filter(|n| !n.is_empty())).unwrap_or_else(|| alias.to_string())
+}
 
 /// Run with the window at the next pump.
 pub fn on_app(f: impl FnOnce(&mut Window, &mut App) + 'static) { EFFECTS.with(|e| e.borrow_mut().push(Box::new(f))); crundi_webview::wake(); }

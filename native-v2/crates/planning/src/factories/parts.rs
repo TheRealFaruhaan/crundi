@@ -79,6 +79,16 @@ pub fn enc(v: &str) -> String {
 /// The server's address (no slash at the end).
 pub fn base(cx: &App) -> String { crundi_shell::api(cx).map(|a| a.base().trim_end_matches('/').to_string()).unwrap_or_default() }
 
+/// What the server can do (its handshake), asked once.
+pub(crate) fn caps(cx: &mut App, then: impl FnOnce(Vec<String>, &mut App) + 'static) {
+    if let Some(c) = super::with(cx, |s| s.caps.clone()) { then(c, cx); return; }
+    get(cx, "/api/handshake".into(), move |hs, cx| {
+        let list: Vec<String> = hs.get("server").and_then(|x| x.get("capabilities")).and_then(|x| x.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+        if hs.get("server").is_some() { super::with(cx, |s| s.caps = Some(list.clone())); }
+        then(list, cx);
+    });
+}
+
 pub fn err_text(r: &Value, fallback: &str) -> String { let e = super::model::s(r, "error"); if e.is_empty() { fallback.into() } else { e } }
 
 /// A GET; `done` gets the JSON, or {ok:false, error} when it failed; the window is drawn again after.

@@ -104,6 +104,9 @@ pub fn words(s: &Value) -> String {
 /// At start: on when it was left on.
 pub fn init() { if read()["enabled"].as_bool().unwrap_or(false) { start(); } }
 
+/// The worker reads its key from here (worker/src/main.rs); it still takes `--key` from older clients.
+const KEY_ENV: &str = "CRUNDI_WORKER_KEY";
+
 /// wkStart.
 pub fn start() {
     let c = read();
@@ -112,7 +115,10 @@ pub fn start() {
     let Some(bin) = binary() else { set_state(json!({ "state": "missing", "online": false, "detail": "This build of the app has no worker program in it." })); return };
     let dir = c["workDir"].as_str().filter(|s| !s.is_empty()).map(str::to_string).unwrap_or_else(default_dir);
     let mut cmd = Command::new(bin);
-    cmd.args(["--embedded", "--server", &server, "--key", &key, "--work-dir", &dir, "--name", &host_name(), "--kind", "native"])
+    // The key by the environment, never the command line: any program on the PC can read
+    // a command line (ps), a process's environment only its own user.
+    cmd.args(["--embedded", "--server", &server, "--work-dir", &dir, "--name", &host_name(), "--kind", "native"])
+        .env(KEY_ENV, &key)
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(windows)] { use std::os::windows::process::CommandExt; cmd.creation_flags(0x0800_0000); }
     let mut child = match cmd.spawn() { Ok(c) => c, Err(e) => { set_state(json!({ "state": "error", "detail": e.to_string() })); return; } };

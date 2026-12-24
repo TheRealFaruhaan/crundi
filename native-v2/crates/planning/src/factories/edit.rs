@@ -189,7 +189,7 @@ pub fn open(id: &str, cx: &mut App) {
         with(cx, |e| { e.skills = list; e.known.put(known); });
         render_model(cx);
     });
-    super::caps(cx, move |c, cx| {
+    parts::caps(cx, move |c, cx| {
         if !c.iter().any(|x| x == "factory-secrets") { return; }
         parts::get(cx, "/api/secrets".into(), move |j, cx| {
             if with(cx, |e| e.gn != gn) || !b(&j, "ok") { return; }
@@ -485,7 +485,7 @@ fn show_kept(gn: u64, cx: &mut App) {
     let id = e.id.clone();
     store::show_edit(e, cx);
     parts::pwith(cx, |p| parts::forget(p, "ed|"));
-    super::show_editor(&id, cx);
+    super::list::show_editor(&id, cx);
     render_model(cx);
     save_now(cx, |_, _| {});
     super::publish(cx);
