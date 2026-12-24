@@ -55,17 +55,19 @@ Not here: Notes, Mind map, Schedule and the Media **tab** (4b). Kanban's and the
 
 A file has one owner in the delivery. What you need in another's file, ask its owner in the handoff.
 
+**24 Dec: these parts are cloud jobs** (`redesign-8-cloud.md`, "The third batch"), so that they do not wait for the owner's PC. That file gives each job its files; where it differs from this table, it is right.
+
 | Part | Owner | Files | Waits for |
 | --- | --- | --- | --- |
-| **N5** Split and seams | N | `crates/planning/src/lib.rs`; `planning/src/factories/mod.rs`; new `factories/{store,words}.rs`; the empty files of 3.5; new pure files `core/src/flow/{mod,tree,edit}.rs`; `crates/widgets/**` for 4 | delivery 3 joined |
-| **P1e** Kanban | P1 | `planning/src/kanban/**` (new `bar.rs`, `list.rs`, `pages.rs`, `menus.rs`, `dlg.rs`; `ask.rs` goes), `planning/src/media.rs`, `test/planning/{kanban,kanban-look,drops}.mjs` | N5 |
-| **P2f** Git | P2 | `crates/workspace/src/lib.rs` (hooks); `workspace/src/git.rs` → `git/**`; `diff.rs` → `git/diff/legacy.rs`; `diffview.rs` (deleted at the end); `core/src/git*.rs` once ported; `test/workspace/git.mjs` (new) | delivery 3 joined |
-| **N6** Canvas | N | new `core/src/flow/{model,route,words,tidy,live,replay}.rs`; new `factories/canvas/**` | N5 |
-| **N7** Editor | N | new `factories/editor/**`; `factories/{edit,parts,model,valid,engine,data}.rs` (deleted); `test/planning/factory-editor.mjs` (new) | N6 |
-| **P1f** Factories list | P1 | new `factories/{list,start,triggers,cleanup,secrets}.rs`; `factories/dlg.rs` (deleted); `test/planning/factories.mjs` | N5, P1e |
-| **N8** Run | N | new `factories/{run,detail,follow,transcript}.rs`; `factories/{view,journal,cp_head}.rs` (deleted); `test/planning/factory-run.mjs` (new) | N7, P2g's cards |
-| **P2g** Panel and cards | P2 | new `factories/{panel,cards,run_tree}.rs`; `test/planning/factory-panel.mjs` (new) | P2f, N6 |
-| **P1g** Files | P1 | `workspace/src/files.rs` → `files/**`; `workspace/src/wins.rs`, `frames.rs`; `core/src/files.rs` (new, pure); `test/workspace/files.mjs` (new) | P1f; P2f round 0 |
+| **N5** Split and seams | N; what is left: **cloud job R**, `open_view` in T | `crates/planning/src/lib.rs`; `planning/src/factories/mod.rs`; new `factories/{store,words}.rs`; the empty files of 3.5; new pure files `core/src/flow/{mod,tree,edit}.rs`; `crates/widgets/**` for 4 | delivery 3 joined |
+| **P1e** Kanban | **cloud job S** | `planning/src/kanban/**` (new `bar.rs`, `list.rs`, `pages.rs`, `menus.rs`, `dlg.rs`; `ask.rs` goes), `planning/src/media.rs`, `test/planning/{kanban,kanban-look,drops}.mjs` | N5 |
+| **P2f** Git | **cloud job U** (its parts were H and M) | `crates/workspace/src/lib.rs` (hooks); `workspace/src/git.rs` → `git/**`; `diff.rs` → `git/diff/legacy.rs`; `diffview.rs` (deleted at the end); `core/src/git*.rs` once ported; `test/workspace/git.mjs` (new) | delivery 3 joined |
+| **N6** Canvas | done by job G but for showing it: cloud job AB, later | new `core/src/flow/{model,route,words,tidy,live,replay}.rs`; new `factories/canvas/**` | N5 |
+| **N7** Editor | cloud job AB, later | new `factories/editor/**`; `factories/{edit,parts,model,valid,engine,data}.rs` (deleted); `test/planning/factory-editor.mjs` (new) | N6 |
+| **P1f** Factories list | cloud job AA, later | new `factories/{list,start,triggers,cleanup,secrets}.rs`; `factories/dlg.rs` (deleted); `test/planning/factories.mjs` | N5, P1e |
+| **N8** Run | cloud job AD, later | new `factories/{run,detail,follow,transcript}.rs`; `factories/{view,journal,cp_head}.rs` (deleted); `test/planning/factory-run.mjs` (new) | N7, P2g's cards |
+| **P2g** Panel and cards | cloud job AC, later | new `factories/{panel,cards,run_tree}.rs`; `test/planning/factory-panel.mjs` (new) | P2f, N6 |
+| **P1g** Files | **cloud job T** | `workspace/src/files.rs` → `files/**`; `workspace/src/wins.rs`, `frames.rs`; `core/src/files.rs` (new, pure); `test/workspace/files.mjs` (new) | P1f; P2f round 0 |
 
 Not touched: `workspace/src/{terms,vt,term_head,media}.rs`, `planning/src/{mindmap,notes,schedule}/**`, `chat`, `workbench`, `shell`, `operations`, `desktop`. `test/workspace.mjs` keeps its terminal and Media parts; its Git part moves to P2's file and its Files part to P1's, in P2f round 0.
 

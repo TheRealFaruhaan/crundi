@@ -1,12 +1,11 @@
 # Phase 8: jobs for cloud sessions
 
-Jobs A to E are done and joined (24 Dec). **The second batch, F to K, and the
-jobs after it, L to Q, are at the end; read "For every job" first, then the
-second batch's rules, which hold for L to Q too.**
+Jobs A to Q are done and joined (24 Dec). **The third batch, whole tabs, starts
+with job R: "The third batch" at the end.** Read "For every job" first, then the
+second batch's rules, then the third batch's: a later rule wins over an earlier one.
 
-Five jobs the owner runs as Claude cloud sessions, beside the factory. Each is
-code that waits for nobody and that nobody else is writing. Your prompt names
-one job, A to E. Do that one only.
+Jobs the owner runs as Claude cloud sessions, beside the factory. Each is
+code that nobody else is writing. Your prompt names one job. Do that one only.
 
 ## For every job
 
@@ -658,3 +657,364 @@ repaired and the fixtures with them; the code follows, never the fixtures.
    of 17 letters) is in the way of words like a step.
 4. Two nearly equal values on a chart's axis: the web widens the range by 10%, core draws it flat. As the web, with a row in the fixture;
    Android's test reads its own copy, leave that.
+
+---
+
+# The third batch: whole tabs (deliveries 4a and 4b)
+
+Wave one is R to W below, in full. The later waves are in the table at the end and
+are written out in a second round.
+
+## Rules for the third batch
+
+"For every job" and the second batch's rules hold, but for these:
+
+- **A job is a whole tab**, new look and behaviour, put together and shown: the old
+  screen goes with the last step. Two rules decide every doubt. Every client matches:
+  the web page is the reference, screen for screen and word for word. No feature of
+  today goes, also when neither the web nor the spec names it: list it, and keep it in
+  the design system's style.
+- **The spec** is the section your job names, with `docs/design-system.md` over it and
+  `redesign-8-windows.md` 6 beside it. Read `native-v2/ARCHITECTURE.md` and `AREAS.md`
+  first. Where a picture and the spec's list differ, the list is right.
+- **The shared controls are all there** (`w::…`): `view_page`, `cols`, `sect`, `set_row`,
+  `lrow`, `row2`, `kv`, `stat`, `notice`, `form`, `leave`, `not_loaded`, `row_menu`, `menu`,
+  `tile_grid`, `zoom_view`, `log_view`, `figure`, `watch`, `elapsed`, `split_pane`, `foot_band`,
+  `drop_mark`, `code_view`, `code_row`, `issues_pill`, `crumbs`, `tree`, `empty`, `segmented`.
+  See them with `crundi-v2 --gallery`. You write no control and change none.
+- **Files.** Only yours. Another job runs in the same crate at the same time, so where
+  this file gives you one line in a shared file, change that line and no other. Do not
+  touch `theme`, `widgets`, `Cargo.lock`, `ARCHITECTURE.md`, `docs/`, or `test/workspace.mjs`:
+  where your part of an old suite lies in a shared file, copy its checks into your own new
+  suite with the new words, and say which of the old ones are now yours. The Director
+  takes them out when your branch is joined.
+- **Panels.** A view under a panel is given its project. Nothing under it calls
+  `shell::project(cx)`: the same panel can stand in a window of its own, with another
+  project open. "Is it seen" is: this window is visible, and this tab or panel is on it.
+- **Capabilities** by `crundi_shell::caps::has(cx, name)`: `Some(true)`, `Some(false)`, or `None`
+  while nothing is known, which is not "no". A missing one: the act stays, greyed, "Not
+  supported by this server", and nothing is asked that would answer 404.
+- **An answer is not a success because it came.** `ok: false` keeps the form with what was
+  typed and says why. `pendingApproval: true` (status 202, with `ok: false`) is a notice
+  "Sent to the owner to approve", neither green nor an error.
+- **Idle.** No timer unless the thing is seen. An equal answer notifies nobody. A late
+  answer is dropped by project and by load number. No blinking caret, no pulse. Each
+  leaf calls `rendered("…")`, and your suite holds the tab still, open for 3 s, with no
+  counter moving. A timer or an animation that redraws a still screen sends the job back.
+- **Another builder's `load()`.** PC builder 2 has made projects kept live: `on_project` and
+  `load` of Kanban, Schedule, Git, Files, Media and Factories show the kept answer
+  (`Kept<T>`) at once and read again. That is on the branch. He may still change a few
+  lines there. So: keep the names `load`, `on_project` and `switched`, their arguments and
+  their place, keep `Kept`, and put new code in new files. Merge the factory's branch
+  into yours at the start, when your coordinator says so, and once before the end. In a
+  conflict take his body and lay yours round it, and say so.
+- **The first commit cuts, and changes nothing on screen**: today's large file into the
+  modules of your section. What follows can then be read.
+
+**Running it on your machine**, from the repository's root. Ports 4780 to 4799 on
+127.0.0.1; check first that yours are free.
+
+```
+export VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json NATIVE_BIN=$PWD/native-v2/target/debug/crundi-v2
+# a suite, on a fresh server with a stand-in Claude (never your own account)
+native-v2/tools/stub-server.sh 4780
+CRUNDI_TEST_SERVER=http://localhost:4780 CRUNDI_TEST_PORT=4781 dbus-run-session -- \
+  xvfb-run -a -s "-screen 0 1440x900x24" node native-v2/test/<suite>.mjs
+kill $(cat /tmp/crundi-devtest-4780/server.pid)
+# a picture beside the web's, on the server the web's pictures were taken from
+node native-v2/test/tools/shots-server.mjs up 4784        # its front on 4785
+curl -s http://127.0.0.1:4785/__shots                     # how to sign in, and the scenes
+node native-v2/test/tools/shots-server.mjs down 4784
+```
+
+`native-v2/test/workbench-shots.mjs` is the example of the native half: it signs the
+client in to the front, sets a scene (`POST <front>/__shots {"scene":"4a-old"}`: an older
+server; `4a-collaborator`, for Services `4b-collaborator`: somebody else's rights) and takes the window. Copy its way into
+your own new file `native-v2/test/<tab>-shots.mjs`. Stop servers by their PID, never by name.
+
+**The web's pictures** are in `native-v2/screens/redesign-8/web/<state>-web.png`, 1440 × 900
+(`-1024-`: 1024 × 700). They are made of invented data. A state you miss: with Chrome on your
+machine (`CRUNDI_CHROME`), `node native-v2/test/tools/web-shots.mjs http://127.0.0.1:4785 1440x900
+<state> --of 4a --out <dir>` (`--of 4b` for Media and Services, `--list` names them all). Yours
+go in `native-v2/screens/redesign-8/cloud/<job>/<state>-native.png`, same state, same size, with
+invented data only, at most 30 for these jobs. Look at each pair yourself and mend what
+differs before you hand in.
+
+**What to report**, in your last message: the branch and its head; every gap of your job by
+its number, done or not and why; the features of today you walked through, and where each
+is now; the tests you ran with their counts, and the ones you did not run; the pairs you
+looked at and what still differs; what you could not see there (web pages, the system's
+dialogs, a second screen, dragging to another program); each line you changed outside your
+folder; anything you need in a file that is not yours; doubts about the spec, as questions.
+
+## What was still missing of the two rounds 0
+
+Read on the joined tree of 24 December (df571873).
+
+| Round | There | Missing | Who |
+| --- | --- | --- | --- |
+| **N5** (4a, 2.1 and 3) | the stores, `core/src/flow/**`, `words.rs`, `core/src/time.rs`, every shared piece of section 4, `git/` and `files/` as folders, `git/poll.rs`, the canvas (built, not shown) | the files of 3.5 and `mod.rs` cut to the area's hooks | R |
+| | | `wins::open_view` | T, its first commit |
+| | | `workspace/src/lib.rs`: Git's events to `git::store`, its own `caps` gone | U |
+| **N9** (4b, 2.1, 3, 4) | the `core` files, every shared piece of section 4 (`watch` in `widgets`) | Workers in the tabs' lists; the hidden list as the web's; `operations/src/workers/`; `settings::open`, the slots, `NodeHost`; empty `secrets/dock.rs` and `settings/{pages,pin,wakeups,kid}.rs`; `check.sh --names` | R |
+| | | `shell/src/viewer.rs` | V |
+| | | the add-forward form | W |
+| | | `shell_term.rs` | the Docker job, wave two |
+| | | sizes per screen in `theme` | nobody: a `sizes.rs` in each job's folder; the sweep (N13) moves them |
+| | | a collaborator's "+" menu and its chips without Notes and Factory; the copy of `GLOBAL_TABS` in `desktop/src/cru.rs` 899 without `workers` | not a cloud job: `workbench/**` is PC builder 2's, `desktop/**` Android developer 2's. R makes shell's list the one to use |
+
+## Job R: the rest of the two rounds 0
+
+Small. **Joined first**; nobody in wave one waits for it, five later jobs do. Nothing
+changes on screen but point 1.
+
+Files: `native-v2/crates/shell/src/{registry,nav,tabs}.rs`; `crates/operations/src/{lib,compat}.rs`,
+new `operations/src/{workers/mod.rs,homepool/node.rs,secrets/dock.rs,settings/{pages,pin,wakeups,kid}.rs}`,
+of `homepool.rs` and `settings.rs` only what 2 names; `crates/planning/src/factories/**` but `canvas/`;
+`native-v2/tools/check.sh`; `native-v2/test/planning/factories.mjs`. Not `services*` (job W),
+`shell/src/lib.rs` (job V), `kanban/**`, `workbench/**`, `desktop/**`.
+
+Read `redesign-8-4a.md` 2.1, 3.2, 3.5 and `redesign-8-4b.md` 2.1, 3.3, 3.4.
+
+1. **The tabs.** "Workers" after Homepool in `registry::TABS`, group "This server", the web's icon and
+   tooltip; in `nav::GLOBAL_TABS`. `tabs::COLLAB_HIDDEN_TABS` becomes the web's (`COLLAB_HIDDEN_TABS` in
+   `src/webapp-html.js`): `notes` and `workers` in, **`git` out**. A test reads both of the web's lists from
+   that file and holds ours to them (its `widgets` is our `panels`).
+2. **`operations`.** `workers` in `TABS`, `screen`, `each!`, `test_ui` and `state`. Its view is `w::not_loaded`'s empty
+   state "This server does not support Workers" without the capability; with it "Workers come to this
+   client in a later version", until its job lands. `settings::open(page, cx)` beside `set_open`, which calls it;
+   it takes the new page names and the old section names (Cru and `open-usage` use those).
+   `register_settings_part` takes the slots of 3.3; the two in use go on. `homepool::set_node_host(cx,
+   Rc<dyn NodeHost>)` with `status`, `share`, `start`, `stop`, `forget`, `move_to`, `log`, in `homepool/node.rs`: the trait and its
+   place, nobody calls it yet. The other files are empty with one line of what comes.
+3. **`factories/mod.rs` (1,164 lines) keeps only the area's hooks**, `Screen`, and one chain each for the
+   driver's actions and state (`list::test_ui`, `panel::test_ui`, …), so that no later job edits it. By moving,
+   not rewriting: the tab's page, its loads, New, Import, Export, Delete and Use a template to `list.rs`; clean-up
+   to `cleanup.rs`; the panel's switch, its idle page and answers to `panel.rs`. Entries that forward to today's
+   code: `start.rs` and `triggers.rs` (`dlg.rs`), `run.rs` and `transcript.rs` (`view.rs`), `editor/mod.rs` (`edit.rs`).
+   `cards.rs`, `run_tree.rs`, `detail.rs`: their types and entries of 3.5, drawing nothing, called by nobody.
+   Everything outside goes through these entries.
+4. Keep what jobs B and J repaired: no edit is lost (`save_tests.rs`, `typing_tests.rs`), one redraw per part
+   (`redraw_tests.rs`), the gathering of events, the kept panel at a switch (`swap_panel`). Those tests pass unchanged.
+5. `tools/check.sh --names <path…>` lists the old names of `theme` (below "The names of before") used under the
+   paths and fails only for them. Without it the script does as today.
+
+Tests: `test -p crundi-shell -p crundi-operations -p crundi-planning`; `test/planning/factories.mjs`,
+`test/operations.mjs`. Pictures: the tab strip with Workers, its page, the Factory tab and panel before and after
+(they must be equal), 5 at most.
+
+## Job S: Kanban
+
+Large. Waits for nobody. Files: `native-v2/crates/planning/src/kanban/**`; in `planning/src/lib.rs` only the line
+that reads `kanban::ask` (63), with the driver's words beside it; `native-v2/test/planning/{kanban,kanban-look,drops}.mjs`,
+new `native-v2/test/kanban-shots.mjs`. Not `planning/src/media.rs` (job V): go on calling `crate::media::{open, lightbox, Scope}`.
+
+**Spec**: `redesign-8-4a.md` 6, gap 1 of 13, 5's Kanban row, 14's Kanban; `redesign-7a.md` 3.1; design system › Kanban.
+**Web**: "Kanban (phase 7a)" in `src/webapp-html.js` (`loadKanban`, `renderKanban*`, `kan*`), `src/design-system/kanban.css`.
+**Android**: `ui/planning/Kanban.kt`. **Pictures**: `web/kanban-*` (13).
+
+**Stays**: the store and its kept boards, one painted element per resting card, drafts that are not lost, drag and
+drop of cards, subtasks and files, the flash of a card (once), scrolling at the edge only while dragging, the
+collaborator's rights, `show_card`, `load_now` and `state` as `desktop` calls them, every action of the driver.
+
+1. **Toolbar** (`bar.rs`): Add task, Trash with its count, History, Media, and new **Board \| List**, kept on this PC
+   (`crundi_kanban_layout`) and never cut; it folds by the panel's own width at 480, 360 and 300.
+2. **Board**: columns 272 to 360; under 700 stacked, folding, the folds kept (`crundi_kanban_fold`); "To do", "In progress";
+   "Other" for a status that is not known.
+3. **Card**: the run line (`kanban-card-run`: a still dot, "Factory r7", its line; a press opens the run through the
+   factories' own entry; plain for a collaborator), also in the painted twin; a done subtask in `t3`, not struck through.
+4. **List** (`list.rs`), new: a folding section per column; a row's second line; virtual; rows drag within, between and
+   out onto a chat. "Add subtask" there shows the board for this visit and says so.
+5. **Menus** (`menus.rs`): the card's, with **Move to** and the current column ticked; the subtask's, with **Mark done** and
+   **Mark not done**. By "…", right click and the Menu key. The row of buttons in the card goes. A menu stays open over
+   a live update and follows its card.
+6. **Forms** (`dlg.rs`): Add and Edit are one `w::form` with Title, Column, Description. Today's Edit is two questions and
+   two posts, and the second can fail after the first was saved: one post, and a refusal keeps the form. `ask.rs` goes.
+7. **Trash and History** (`pages.rs`), **Attachments** as a popover of 56 squares.
+8. **States**: "Could not load the board: …" with Retry when nothing is there, a toast when a board stays. Today a
+   failed load throws the board away (`kanban/mod.rs` `load`).
+
+Harm and idle: none of 4b's section 6 is Kanban's. A board that is not seen takes the answer and draws nothing.
+Tests: columns, orphans, the list's lines, folds; labels from `scripts/fixtures/planning-components.json`; `scripts/fixtures/factory-view/kanban-tasks.json`;
+one post for an edit. End to end: today's checks, List, Move to by keyboard, a run line that opens its run, still for 3 s.
+
+## Job T: Files
+
+Large. Waits for nobody. **Its first commit goes alone and is pushed at once: job U needs it.** Files:
+`native-v2/crates/workspace/src/files/**`, `wins.rs`, `wins/**`, `frames.rs`, `crates/core/src/files.rs`; new
+`native-v2/test/workspace/files.mjs` and `native-v2/test/files-shots.mjs`. Not `workspace/src/lib.rs` (job U): keep the names it and
+`desktop` call: `files::{view, ensure, act}`, `wins::{init, layer, act, props, unsaved_under, open_file}` and the layer's `reopen`, `signed_in`, `keep_now`.
+
+**First commit**: `wins::open_view(project, title, icon, view, cx)` puts any view in a window of the layer; the same project
+and title comes to the front. `add_diff` goes through it and stays, until U is joined.
+
+**Spec**: `redesign-8-4a.md` 12, gaps 14 and 15, 3.1's `files-rename` and `files-guard`, 3.2's `FilesStore` and `Doc`, 3.3, 5's last
+row, 14's Files; `redesign-7b.md` 7.2; design system › Files. **Web**: `app/vendor/crundi-files.js`,
+`src/design-system/files.css`. **Android**: `ui/workspace/files/`. **Pictures**: `web/files-*` and `web/files-1024-*` (20).
+
+**Stays**: what job A built and its tests (a text not saved is never lost: Save and close, Discard, Cancel; a file that
+changed on disk; the texts kept over a restart), the windows with halves and quarters, Tile, Grid, Cascade and the bar's
+3.5 s, every form `open_path` takes, drops from the system, AVIF, a PDF as a page of the browser host, Files as a panel.
+
+1. **F1** the folder as a tree or a list, 400 beside the open files from 900 of its own width; crumbs, New folder.
+2. **F2** search with its counts and every row's acts. **F3, F4** menus, Rename…, several chosen, the web's keys (`onKey`).
+   File history, Blame and Open in Git ask job U's screens: call one function of your own that today shows the Git tab,
+   and say in your report where U's entry goes.
+3. **F5, F6** move, copy, uploads and downloads as bands at the foot, each failure by name; a name that is taken is asked.
+4. **F7, F8** a file in a tab beside the folder, or in a window; read first, then Edit; find and replace. A `Doc` is shown in
+   one place, and its editor moves with it.
+5. **F9** eight edges, a double click fills, Dock, a tab out to a window. The layer is a cached view of its own: moving
+   one window draws only that one.
+6. **F10** pictures by `w::zoom_view`. **F11** too large, not text, not UTF-8, read only. **F12** outside the project. **F13** a folder or a
+   file that went.
+7. `core/src/files.rs`: paths of both slashes and a drive letter, `bad_name`, line ends, `follow`, the zones of `wins.rs`.
+
+Harm and idle: gap 14 is repaired (job A), keep its tests. Files has no poll and gets none.
+Tests: what 15.1 names for P1g. End to end: `files.mjs` as 15.1, and still for 3 s with a tree, a file and two windows open.
+
+## Job U: Git's screens, put together
+
+Very large, the largest of the wave. Starts today; **joined after T**, whose `wins::open_view` it uses in its last step. Files:
+`native-v2/crates/workspace/src/git/**`, `diff.rs`, `diffview.rs`, `workspace/src/lib.rs` (you alone in this wave), `crates/core/src/git*.rs`
+and `core/src/git/**`; new `native-v2/test/workspace/git.mjs` and `native-v2/test/git-shots.mjs`.
+
+**There, from jobs H and M**: the store, `acts.rs`, `menus.rs`, the graph (G6), a commit (G7), branches (G8), stashes (G9), the
+questions (G16), `git/diff/model.rs`, and `git/poll.rs`. They are shown only by a driver's action. The tab is still
+today's: one repository, a list of files, a diff in a window.
+
+**Spec**: `redesign-8-4a.md` 11 whole, gaps 11 to 13, 3.1's four `git-*`, 3.2's `GitStore`, 14's Git; `redesign-7b.md` 2 to 5 and 7.1;
+design system › Git. **Web**: `app/vendor/crundi-git.js`, `app/vendor/crundi-diff.js`, `src/design-system/git.css`. **Android**:
+`ui/workspace/git/`, `GitTabStore.kt` first. **Pictures**: `web/git-*` (27) and, for what H built, `cloud/H/`.
+
+**Stays**: every act of today's tab, the panel, the text of a commit kept per repository, staging by change, the diff in a
+window with several at once, a file dragged onto a chat, terminal or note, and 28 repairs of job M with their tests.
+
+Work in this order, one commit or more each:
+1. `lib.rs`: Git's events go to `git::store::event` too; its own `caps` module goes for shell's. Kept lists go on.
+2. **The diff** (`git/diff/{rows,view}.rs`, G5, 11.5): side by side and unified, whole file, choosing lines, Stage, Unstage and Discard
+   of a change or of lines, colours off the UI thread, wrapped when narrow, every state. `diff.rs` moves to
+   `git/diff/legacy.rs` for an older server.
+3. **Changes and commit** (`changes.rs`, `commit.rs`, G1, G3, G4) with several repositories, several files chosen, Amend, Cancel.
+4. **Head and frame** (`head.rs`, `mod.rs`, G2, G17, G18, 11.1): two halves from 900 of its own width, else one with Back; Esc
+   goes back one; H's screens come in here. **From here the tab and the panel show the new Git.**
+5. **Bands** (`bands.rs`, G10, G15): an operation outlives its screen; Cancel, Details, Try again.
+6. **Conflicts** (`conflict.rs`, G11, 11.4): Choose and Edit, wrapped at every width, no height worked out by hand.
+7. **Compare, file history, blame** (`tool.rs`, G12 to G14). Give one entry `git::show(project, what, cx)`, for Files' menu.
+8. "Open in a window" by `wins::open_view`: merge the factory's branch once T is joined, or T's first commit alone when your
+   coordinator names it. Then `diffview.rs` goes; `wins::add_diff` and its use in `wins.rs` go too, if T is joined by then.
+
+If the machine or the time ends early: stop after a whole step, push, and say which steps stand. 1 to 4 are of use alone;
+until 4 the tab keeps today's screen.
+
+Harm and idle: the poll that never stopped is repaired (`git/poll.rs`: only while seen, `since`, one at a time); each panel now
+counts as "seen" for its own project. Tests: what 15.1 names for P2f. End to end: `git.mjs` on `scripts/seed-git-try.mjs`'s
+repositories, with "an unchanged repository draws nothing over two polls".
+
+## Job V: Media and the one viewer
+
+Medium to large. Waits for nobody. Files: `native-v2/crates/workspace/src/media.rs` → `media/**`; `crates/planning/src/media.rs`; new
+`crates/shell/src/viewer.rs` with its one `pub mod viewer;` line in `shell/src/lib.rs`; new `native-v2/test/workspace/media.mjs` and
+`native-v2/test/media-shots.mjs`. Not `workspace/src/lib.rs` (job U): it calls `media::{init, view, ensure}` and `MediaView`'s `load`, `switched`,
+`props`, `lb`, `close_lightbox` and its `media-*` actions, so keep those names, with `lb` saying whether your viewer is open.
+
+**Spec**: `redesign-8-4b.md` 10 whole, 3.2, 3.3's two `viewer` hooks, 4.1, 4.3, 4.6; `redesign-7c.md` 3.3; design system › Media. **Web**:
+`app/vendor/crundi-media.js`, `src/design-system/media.css`. **Android**: `ui/workspace/media/`. **Pictures**: `web/media-*` (14).
+
+**Stays**: a tile dragged onto a chat or terminal, the system's open and save dialogs, scrolling at the edge, Media as a
+panel, the strip's Attach, the dialog's `after`, `back`, `upload_link`, `upload_project`, and what Kanban and the mind map call:
+`planning::media::{open, lightbox, Scope}` keep their arguments.
+
+1. **The viewer** (`shell/src/viewer.rs`, 10.3, MD9): `open(items, at, back, cx)` over the whole window; Previous, "2 of 6", Next, Download,
+   Close; a picture by `w::zoom_view`; a PDF, a video, a sound by the page host, made when shown and let go when passed;
+   Esc closes it and the focus goes back. `set_page_host(cx, f)`: `media::init` gives it `frames::page`, so `desktop` needs no
+   change. Media, a card's and an idea's media use it. The chat's own viewer and the Inbox come later.
+2. **The store by project** and `bar`, `grid`, `upload`, `dialog`, `strip` (10.1). `planning/src/media.rs` keeps its hooks and opens
+   `dialog.rs`; its own grid and viewer go.
+3. **MD1 to MD8**: the kinds on what is loaded; the scope; tiles of `w::tile_grid` with `w::row_menu`; uploads said by place, "2 of 5",
+   with Retry; files dropped on the tab and the dialog; Delete with its name and what goes.
+4. **MD5**: the "media" event. `media::init` registers an area of its own (`crundi_shell::register`, as `operations` does twice), so
+   `lib.rs` stays as it is. Only the tiles that differ change.
+5. **H15** (open, yours): `load` has no load number, so a late answer for another project wins, and a failed load reads "No
+   media here yet". Two tests that fail on today's code first.
+
+Idle: the data of a project that is not seen, nothing drawn; pictures as they come into view, six at a time, never whole for
+a small tile. Tests: what 22.1 names for P1h. End to end: `media.mjs`: drop, a failure with Retry, the event, the viewer
+with a picture and a file it cannot show, Next, Esc, the focus back. Without the browser host a PDF, a video and a sound show
+"Open": say that you have not seen them play.
+
+## Job W: Services and the add-forward form
+
+Medium. Waits for nobody; Docker, Info and Homepool wait for its form. Files: `native-v2/crates/operations/src/services.rs` → `services/**`, with
+`services/forward_form.rs` in it (not at the crate's root: `operations/src/lib.rs` is job R's); `native-v2/test/operations/services.mjs`, new
+`native-v2/test/services-shots.mjs`. Not `docker*`, `info*`, `homepool*`.
+
+**Spec**: `redesign-8-4b.md` 11 whole, H12 and H13 of 6.1, the "Stats every 2 s" row of 6.2, 3.1's `service-created-by`, 4.4, 4.5, 4.7;
+`redesign-7c.md` 3.6; design system › Services. **Web**: `app/vendor/crundi-services.js`, `app/vendor/crundi-forward-form.js`,
+`src/design-system/services.css`. **Android**: `ui/operations/{Services,Forwards}.kt`. **Pictures**: `web/services*` (16).
+
+**Stays**: the reload after a reconnect, `last_url`, every `services-*` action of the driver, the collaborator's rights, a service's
+own icon and colour if it has one, all four ways to reach a service, "Warn me", the project of a forward.
+
+1. **SV1, SV2**: the list beside the service from 760 of its own width, narrower with Back; "2 of 3 running"; the project or All.
+2. **SV3 to SV6, SV8, SV12**: the dot, never capitals, "Starting…" until the state says so; `w::figure`; Start or Stop and `w::row_menu`,
+   greyed with the reason; the service's page with its facts; its log by `w::log_view`, on the page.
+3. **SV7 with H12** (open, yours): `expose_now` and `save_expose` delete the old address first, so a refusal leaves the service with
+   none. The web is repaired: port its `expose`, `before`, `after`, `putBack` and `clearRoutes`. The new address is there before the old
+   one goes; only one of the same name goes first, and comes back when refused. Off asks. Nothing happens to the one that is on.
+4. **SV9**: forwards with a menu; Remove asks. The owner's only.
+5. **SV10 with H13** (open, yours for Register; Pull and Invite go with Docker and Info): `register_submit` closes the form whatever
+   the answer is. A `w::form` that stays.
+6. **SV11** is proven: the server answers 202 with `ok: false` and `pendingApproval: true` for Register, a tunnel and a public
+   forward, and `kit::refused` does not look for it. The notice, for all three.
+7. **The form** (`open(Opts { port, service, container, project }, done)`, `pub(crate)`): the web's words; the name checked as it is typed, with
+   the address it will have; Public asks; "Warn me if it goes down".
+
+Idle: the figures by `w::watch`, only while the tab and the window are seen (today they go on in a hidden window), and
+only the figure that changed is drawn. Tests: H12 and H13 on today's code first; `crashed`; the states until confirmed; a
+forward's name. End to end: `services.mjs` in the new words; Public asks; a refused address leaves the old one; still for 3 s
+with figures that do not change.
+
+## Joining wave one
+
+| Order | Job | Size | Waits for | Touches outside its folder |
+| --- | --- | --- | --- | --- |
+| 1 | **R** round 0 | small | nobody | `shell/{registry,nav,tabs}.rs`, `operations/{lib,compat}.rs`, `tools/check.sh` |
+| 2 | **T** Files; its first commit as soon as it is there | large | nobody | `core/files.rs` |
+| 3 | **W** Services, **V** Media, **S** Kanban, as they come | medium; medium to large; large | nobody | V: one line in `shell/lib.rs`; S: one in `planning/lib.rs` |
+| 4 | **U** Git | very large | T | `workspace/lib.rs`, `core/git*` |
+
+No two write the same file, but U's last step in T's `wins.rs`, after T is joined. After each join, on the PC: `check` of the whole client, the
+job's own suites once, then the checks it took over out of `test/workspace.mjs`.
+
+## The later waves (written out in a second round)
+
+| Job | Tab | Part | Size | Waits for |
+| --- | --- | --- | --- | --- |
+| **X** | Notes | N10 | large | nobody |
+| **Y** | Mindmap | N11 | large | V, for the strip and the viewer |
+| **Z** | Schedule | N12 | medium | nobody |
+| **AA** | Factories: list, start, triggers, clean-up | P1f | large | R |
+| **AB** | Factories: the editor on job G's canvas | N7, the rest of N6 | very large | R |
+| **AC** | Factories: the panel and the cards | P2g | medium | R |
+| **AD** | Factories: the run | N8 | very large | AB, AC |
+| **AE** | Docker, with `shell_term.rs` | P1i, second half | large | R, W |
+| **AF** | Workers | P1j | large | R, AE |
+| **AG** | Homepool and Info | P2k | large | R, W |
+| **AH** | Secrets and Inbox | P2h | large | R, V |
+| **AI** | Settings | P2i | large | R |
+| **AJ** | Cru, Kid mode, PIN, Skills, Backup | P2j | large | AI |
+
+Wave two could be X, Z, AA, AB, AC and AI, as soon as R is joined. In the factories, the last job that uses an old file (`parts.rs`, `view.rs`,
+`dlg.rs`, `edit.rs`, …) deletes it.
+
+## The message for wave one
+
+The owner pastes this to his coordinator:
+
+> Please start six cloud sessions side by side on the repository crundi, one for each job R, S, T, U, V and W of
+> `docs/build/redesign-8-cloud.md` on the branch `factory/crundi-redesign-director-517113`. Tell each one: "Do job <letter> of
+> docs/build/redesign-8-cloud.md, and only that one. Read 'For every job', then the second batch's rules, then 'Rules for the third batch', then your
+> job. A later rule wins. Work on a branch of your own from factory/crundi-redesign-director-517113, push small commits, open no pull
+> request, and end with the report the rules ask for."
+> Two things to watch: tell me when R is finished, it is small and is joined first. Tell me, and session U, as soon as T has pushed its first
+> commit (`wins::open_view`), with T's branch name and the commit. Report each session's branch and its last message to me when it ends.

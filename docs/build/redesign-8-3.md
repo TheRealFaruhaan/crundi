@@ -504,6 +504,25 @@ Everything else is still. No chart, list or number appears with a movement. `set
 - `set_seen(false)` when hidden; progress, "where", Open and Show in folder of downloads are the host's.
 - The crate's repairs are cloud job O, its missing parts job P (`redesign-8-cloud.md`). Mic, camera, the player behind `Do::Sound` and `Do::Speak` with mute per widget, and the widgets on the screens are this delivery's.
 
+### 9.14 What job P needs from the real host (24 Dec)
+
+`native-widgets/src/host.rs` is the contract; the gallery and the tests have a host in memory. The real one, one per widget and not per copy, in
+`operations`, answers these too:
+
+| Call | What the real host does |
+| --- | --- |
+| `play(Play { track, looped, told })` → `Rc<dyn Player>` | plays at once. One sound a widget: the one before is paused and told `Paused`, also when a `Do::Sound` starts. `Track::File` goes to `/api/widgets/file` with our sign-in, `Track::Web` to its https address **without** it. Tells `Length` once known (never for a stream), `Ended`, or `Failed(words)`, and lets go then |
+| `Player`: `play`, `pause`, `seek`, `at` | `at` is asked four times a second while it plays and is in view: it answers from memory, with no request. Dropped: it stops and tells nothing more |
+| `upload(Upload)`, `stop_upload(id)` | `progress` from 0 to 1, then `done` with what the server keeps (`{ ref, name, size, mime, at }`, or that in `file`) or why not. Stopped: the request is ended and neither is called. The bytes stay with the field, so Retry sends the same ones |
+| `pick(Pick { many, endings, done })` | the system's own dialog, off the UI thread; `done` with an empty list when the person leaves it |
+| `rev(source)` | the server's revision of the source, **already the new one when the copies are told of the value**. By it a `when` rule plays once for all copies of a widget. `None` only for a source without one: then the same rule within 2 s counts as the same change |
+| `loaded()` | false until the widget's first values were handed to the copies, then true: what stood there at the start makes no sound. It stays true over a reconnect: what turned true meanwhile sounds once, as on the web |
+
+- Order at an event: take the new values and revisions, then tell the copies. The other way round, one change sounds once per copy, or not at all.
+- The trait's own answers for `rev` (`None`) and `loaded` (`true`) are for the samples. A real host that forgets them compiles and plays as the first values come in: test both, with two copies, and once with a slow first answer.
+- The mute per widget lies here, over `Do::Sound`, `Do::Speak` and `play`. A `when` rule comes with `press: false`: it may only sound and speak.
+- A widget that is closed, and a sign-out: its player is let go, its uploads are stopped. Hidden: `set_seen(false)`, the sound goes on, the position is not asked.
+
 ## 10. What the PC client has that must stay
 
 Walk this beside `features-that-stay.md` "Cru" and "Widgets".
