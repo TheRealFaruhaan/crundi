@@ -38,7 +38,8 @@ pub(super) fn back(window: &mut Window, cx: &mut App) {
 }
 
 pub(super) fn select_tab(tab: &str, cx: &mut App) {
-    let Some((log_ref, shell_ref)) = upd(cx, |s| s.detail.as_mut().map(|d| { d.tab = tab.to_string(); (d.log_ref.is_some(), d.shell_ref.is_some()) })) else { return };
+    let Some(log_ref) = upd(cx, |s| s.detail.as_mut().map(|d| { d.tab = tab.to_string(); d.log_ref.is_some() })) else { return };
+    let shell_ref = shell_open(cx);
     if tab == "logs" && !log_ref { follow_logs(cx); }
     if tab == "stats" { start_stats(cx); } else { upd(cx, |s| s.stats_timer = None); }
     if tab == "shell" && !shell_ref { open_shell(cx); }
@@ -59,13 +60,13 @@ pub(super) fn refresh_head_then(force: bool, cx: &mut App, then: impl FnOnce(&mu
             return;
         };
         let now = running(&c);
-        let (was, tab, shell) = upd(cx, |s| {
+        let (was, tab) = upd(cx, |s| {
             let dt = s.detail.as_mut().unwrap();
             let was = running(&dt.data["container"]);
             dt.data["container"] = c;
-            (was, dt.tab.clone(), dt.shell_ref.is_some())
+            (was, dt.tab.clone())
         });
-        if !was && now && tab == "shell" && !shell { open_shell(cx); }
+        if !was && now && tab == "shell" && !shell_open(cx) { open_shell(cx); }
         then(cx);
     });
 }

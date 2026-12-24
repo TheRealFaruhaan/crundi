@@ -77,7 +77,9 @@ pub fn on_tab(tab: &str, cx: &mut App) {
 
 fn on_message(ty: &str, m: &Value, cx: &mut App) {
     let r = ss(m, "ref");
-    let (log_ref, shell_ref) = rd(cx, |s| s.detail.as_ref().map(|d| (d.log_ref.clone(), d.shell_ref.clone())).unwrap_or_default());
+    // Into the emulator alone: the screen redraws, the tab does not.
+    if let Some(t) = rd(cx, |s| s.shell.clone()) && t.update(cx, |t, cx| t.take(ty, m, cx)) { return; }
+    let log_ref = rd(cx, |s| s.detail.as_ref().and_then(|d| d.log_ref.clone()));
     match ty {
         "docker-logs" if log_ref.as_deref() == Some(&r) => add_frames(&arr(m, "frames").into_iter().cloned().collect::<Vec<_>>(), cx),
         "docker-logs-end" if log_ref.as_deref() == Some(&r) => {
@@ -88,20 +90,6 @@ fn on_message(ty: &str, m: &Value, cx: &mut App) {
         "docker-logs-error" if log_ref.as_deref() == Some(&r) => {
             upd(cx, |s| s.detail.as_mut().unwrap().log_ref = None);
             sys_line(&eo(&ss(m, "error"), "Could not follow the log"), cx);
-        }
-        "docker-shell-data" if shell_ref.as_deref() == Some(&r) => {
-            // Into the emulator alone: the screen redraws, the tab does not.
-            let t = shell_term(cx);
-            let data = ss(m, "data");
-            t.update(cx, |t, cx| t.output(&data, cx));
-        }
-        "docker-shell-exit" if shell_ref.as_deref() == Some(&r) => {
-            let code = ss(m, "code");
-            let msg = if code == "126" || code == "127" { format!("This image may not include a shell (exit {code}).") } else { format!("The shell ended (exit {code}).") };
-            shell_ended(msg, cx);
-        }
-        "docker-shell-error" if shell_ref.as_deref() == Some(&r) => {
-            shell_ended(eo(&ss(m, "error"), "Could not open a shell"), cx);
         }
         _ => {}
     }
@@ -270,7 +258,7 @@ pub fn props(_window: &mut Window, cx: &mut App) -> Value {
             "statsState": if d.stats_msg.is_some() { "msg" } else if d.samples.is_empty() { "measuring" } else { "data" },
             "statsMsg": d.stats_msg.clone().unwrap_or_default(),
             "charts": cs.iter().map(|c| json!({ "title": c.title, "value": c.value, "line": c.a.len() >= 2 })).collect::<Vec<_>>(), "statsNote": note,
-            "shellBar": bar, "shellBtn": btn, "shellLive": d.shell_ref.is_some(), "shellText": tail(&s.shell.as_ref().map(|t| t.read(cx).text()).unwrap_or_default(), 2000),
+            "shellBar": bar, "shellBtn": btn, "shellLive": s.shell.as_ref().is_some_and(|t| t.read(cx).is_open()), "shellText": tail(&s.shell.as_ref().map(|t| t.read(cx).text()).unwrap_or_default(), 2000),
             "inspect": serde_json::to_string_pretty(&d.data["inspect"]).map(|x| x.len()).unwrap_or(0),
         })
     });
@@ -322,8 +310,8 @@ impl Docker {
         self.subs.push(cx.subscribe_in(&i.form_target, window, enter(create_forward)));
         self.subs.push(cx.subscribe_in(&i.newname, window, enter(|_, cx| rename_do(cx))));
         if self.shell_views.is_none() {
-            let t = self.shell.get_or_insert_with(|| cx.new(|_| shell::ShellTerm::new())).clone();
-            self.shell_views = Some(shell::views(&t, window, cx));
+            let t = self.shell_made(cx);
+            self.shell_views = Some(crate::shell_term::views(&t, window, cx));
         }
         self.inputs = Some(i);
     }

@@ -16,7 +16,6 @@ pub(super) struct Detail {
     pub(super) lines: Vec<LogRec>,
     pub(super) partial: [String; 2],
     pub(super) log_ref: Option<String>,
-    pub(super) shell_ref: Option<String>,
     pub(super) shell_msg: Option<String>,
     pub(super) samples: Vec<Value>,
     pub(super) stats_msg: Option<String>,
@@ -82,8 +81,8 @@ pub struct Docker {
     pub(super) log_rows: Rc<Vec<usize>>,
     pub(super) log_key: (String, usize),
     /// The shell's emulator and its two cached leaves (made with the window).
-    pub(super) shell: Option<Entity<shell::ShellTerm>>,
-    pub(super) shell_views: Option<shell::ShellViews>,
+    pub(super) shell: Option<Entity<crate::shell_term::ShellTerm>>,
+    pub(super) shell_views: Option<crate::shell_term::ShellViews>,
     /// The page's virtual list (containers, images, volumes, networks), its
     /// rows as last made and what they were made for (view, data version).
     pub(super) page_list: ListState,
@@ -268,12 +267,10 @@ pub(super) fn schedule(cx: &mut App) {
 }
 
 pub(super) fn on_reconnect(cx: &mut App) {
-    let Some((log, tab, shell)) = rd(cx, |s| if s.shown { s.detail.as_ref().map(|d| (d.log_ref.is_some(), d.tab.clone(), d.shell_ref.is_some())) } else { None }) else { return };
-    // The server dropped our streams with the old socket.
+    // The server dropped our streams with the old socket: the shell is over, shown or not.
+    if let Some(t) = rd(cx, |s| s.shell.clone()) { t.update(cx, |t, cx| t.dropped(cx)); }
+    let Some((log, tab)) = rd(cx, |s| if s.shown { s.detail.as_ref().map(|d| (d.log_ref.is_some(), d.tab.clone())) } else { None }) else { return };
     if log || tab == "logs" { follow_logs(cx); }
-    if shell {
-        shell_ended("The connection dropped, which ended the shell.".into(), cx);
-    }
 }
 
 impl Docker {
