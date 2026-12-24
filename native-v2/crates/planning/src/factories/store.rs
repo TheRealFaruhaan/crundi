@@ -7,7 +7,7 @@
 //! - `RunStore`: the run on show (a new one for each run opened);
 //! - `EditStore`: the factory open in the editor (a new one for each);
 //! - `Folds`: the closed departments and the folded rows, kept on this PC;
-//! - the tab's and the panel's place (`F`), the dialogs (`dlg::D`) and
+//! - the tab's and the panel's place (`F`), the dialogs (`start::D`) and
 //!   the text fields, sizes and pointer of the canvases (`parts::P`).
 //!
 //! None of these notifies by itself. What is drawn from them is a `Part`: the
