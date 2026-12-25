@@ -350,10 +350,10 @@ fn road_start(way: &'static str) {
     mark_time("trigger");
 }
 
-/// One step of the road, once per opening, in the client's log (and the
-/// driver's `roads`): trigger, drawn, mic, ready, heard, answer.
+/// One step of the road, once per opening, in the driver's `roads`:
+/// trigger, drawn, mic, ready, heard, answer.
 pub fn mark_time(step: &'static str) {
-    let line = with(|c| {
+    with(|c| {
         let (t0, way, seen) = c.road.as_mut()?;
         if seen.iter().any(|(s, _)| *s == step) { return None; }
         let ms = t0.elapsed().as_millis() as u64;
@@ -361,9 +361,8 @@ pub fn mark_time(step: &'static str) {
         let way = *way;
         let v = json!({ "way": way, "steps": seen.iter().map(|(s, m)| json!([s, m])).collect::<Vec<_>>() });
         if step == "trigger" { c.roads.push(v); if c.roads.len() > 60 { c.roads.remove(0); } } else if let Some(l) = c.roads.last_mut() { *l = v; }
-        Some(format!("[cru] wake ({way}): {step} at {ms} ms"))
+        Some(())
     });
-    if let Some(l) = line { eprintln!("{l}"); }
 }
 
 /// When `tick` has work next with nothing waking the pump (lib.rs

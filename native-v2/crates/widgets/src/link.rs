@@ -24,13 +24,3 @@ pub fn quiet_link(id: impl Into<ElementId>, text: impl Into<SharedString>) -> St
         .hover(|d| d.text_color(T::accent_hover()))
         .child(t.clone()).child(crate::find::mark(t))
 }
-
-/// A muted link that goes to the primary text on hover (the chat's agent
-/// sheet's "‹ Agents" back link, .cc-agpanel-back: 12 px times the chat's
-/// zoom, 6 px of room on its right).
-pub fn muted_link(id: impl Into<ElementId>, text: impl Into<SharedString>, size: Pixels) -> Stateful<Div> {
-    let t: SharedString = text.into();
-    div().id(id).flex_none().cursor_pointer().whitespace_nowrap().pr(T::SP_6).text_size(size).text_color(T::text_muted())
-        .hover(|d| d.text_color(T::text()))
-        .child(t.clone()).child(crate::find::mark(t))
-}

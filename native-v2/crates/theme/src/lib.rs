@@ -21,7 +21,7 @@ use gpui::{hsla, px, rgb, rgba, App, FontWeight, Hsla, Pixels};
 pub use gpui_kit_assets::IconName;
 
 mod icons;
-pub use icons::{Ico, ICO_DIR, LUCIDE, LUCIDE_KEPT};
+pub use icons::{Ico, ICO_DIR, LUCIDE};
 
 impl gpui_kit_assets::IconNamed for Ico {
     fn path(self) -> gpui::SharedString { format!("{ICO_DIR}{}.svg", self.name()).into() }
@@ -254,8 +254,6 @@ impl T {
     pub const SPIN: Pixels = px(12.);
     /// The live dot's slow pulse (1.6 s).
     pub const LIVE_MS: u64 = 1600;
-    /// Pressed buttons scale to this.
-    pub const PRESS_SCALE: f32 = 0.98;
     /// Disabled controls at this.
     pub const O_OFF: f32 = 0.4;
 
@@ -352,8 +350,6 @@ impl T {
     /// Inline code in Claude's text (`.cc-assistant code`): 1 above and below, 4 either side (radius `R_KEY`).
     pub const CODE_PAD_Y: Pixels = px(1.);
     pub const CODE_PAD_X: Pixels = px(2.);
-    /// The pages before the app (sign-in, around.css `ar-`): a column 360 wide.
-    pub const AR_COL: Pixels = px(360.);
 
     // ─── The chat panel's controls (redesign-8-2.md 3.6, N3; ds.css phase 3 and 4) ───
     /// Context meter (`.ds-ctx`): a 40 × 4 bar (48 in a sheet row), radius 2;
@@ -440,8 +436,6 @@ impl T {
     pub fn bad_8() -> Hsla { Self::bad().opacity(0.08) }
     /// The wait line's ring: `warn` at 40%.
     pub fn warn_40() -> Hsla { Self::warn().opacity(0.4) }
-    /// The split button's line between its halves (`rgba(0,0,0,.15)`).
-    pub fn split_line() -> Hsla { hsla(0., 0., 0., 0.15) }
     /// The jump list: 560 wide, 56 from the window's top, 80 less than the
     /// window at most; its list at most 60% of the window; a row's lead in a
     /// 16 box; the meta at most 45% of the row.
@@ -476,7 +470,6 @@ impl T {
     /// top bar 44 (48 on the phone), the rail 56, the tab strip 40, a panel's
     /// header 40, the phone's strip 44 and its nav 60.
     pub const SHL_TOP: Pixels = px(44.);
-    pub const SHL_TOP_PHONE: Pixels = px(48.);
     pub const SHL_RAIL: Pixels = Self::RAIL_W;
     pub const SHL_TABS: Pixels = px(40.);
     /// The notices' strip (.shl-notices): one line from 720 wide, at most that wide.
@@ -486,22 +479,11 @@ impl T {
     pub const WN_DOT: Pixels = px(6.);
     pub const WN_DOT_ON: Pixels = px(20.);
     pub const WN_DOT_GAP: Pixels = px(6.);
-    pub const SHL_PH: Pixels = Self::PH_H;
-    pub const SHL_STRIP: Pixels = px(44.);
-    pub const SHL_NAV: Pixels = px(60.);
     /// The window's own buttons (.shl-win): 36 wide, 2 apart, 4 after the bar.
     pub const SHL_WIN_W: Pixels = px(36.);
     /// A side column's splitter (.shl-colsplit): 6 on bg0, its line 2 wide, 2 in.
     pub const SHL_SPLIT: Pixels = px(6.);
     pub const SHL_SPLIT_LINE: Pixels = px(2.);
-    /// Cru docked: 380, from 320 to 560 (double-click goes back to 380).
-    pub const SHL_CRU_W: Pixels = px(380.);
-    pub const SHL_CRU_MIN: Pixels = px(320.);
-    pub const SHL_CRU_MAX: Pixels = px(560.);
-    /// The shell's menus (.shl-menu): 240 to 360 wide, at most 560 high.
-    pub const SHL_MENU_MIN: Pixels = px(240.);
-    pub const SHL_MENU_MAX: Pixels = px(360.);
-    pub const SHL_MENU_MAX_H: Pixels = px(560.);
     /// The rail with its names (.shl-rail--wide): 240; under 1024 it lies
     /// over the workbench. Its marks (.shl-mk): icons 13, 6 apart.
     pub const SHL_RAIL_WIDE: Pixels = px(240.);
@@ -545,12 +527,8 @@ impl T {
     pub fn text_muted() -> Hsla { Self::t3() }
     /// OLD: removed with no successor: t1 as text (nothing stays indigo but focus and selection).
     pub fn accent_hover() -> Hsla { Self::t1() }
-    /// OLD: brand_2 (the mark only).
-    pub fn accent_deep() -> Hsla { Self::brand_2() }
     /// OLD: removed with no successor: bg3 as a fill (the accent is no longer a fill).
     pub fn accent_dim() -> Hsla { Self::bg3() }
-    /// OLD: bg3.
-    pub fn accent_dim_on_secondary() -> Hsla { Self::bg3() }
     /// OLD: bg3.
     pub fn accent_dim_on_bg() -> Hsla { Self::bg3() }
     /// OLD: line_2.
@@ -559,26 +537,14 @@ impl T {
     pub fn amber() -> Hsla { Self::brand_warm() }
     /// OLD: ok.
     pub fn green() -> Hsla { Self::ok() }
-    /// OLD: ok_dim.
-    pub fn green_dim() -> Hsla { Self::ok_dim() }
     /// OLD: bad.
     pub fn red() -> Hsla { Self::bad() }
     /// OLD: bad_dim.
     pub fn red_dim() -> Hsla { Self::bad_dim() }
     /// OLD: warn.
     pub fn yellow() -> Hsla { Self::warn() }
-    /// OLD: warn_dim.
-    pub fn yellow_dim() -> Hsla { Self::warn_dim() }
     /// OLD: cru_listen.
     pub fn sky() -> Hsla { Self::cru_listen() }
-    /// OLD: cru_listen at 16%.
-    pub fn sky_dim() -> Hsla { rgba(0x38bdf829).into() }
-    /// OLD: bad.
-    pub fn error_text() -> Hsla { Self::bad() }
-    /// OLD: bad at 40%.
-    pub fn error_edge() -> Hsla { rgba(0xd0736c66).into() }
-    /// OLD: t3.
-    pub fn placeholder() -> Hsla { Self::t3() }
     /// OLD: bg0.
     pub fn frame_bg() -> Hsla { Self::bg0() }
     pub fn annotate() -> Hsla { rgb(0xea580c).into() }
@@ -632,8 +598,6 @@ impl T {
     /// Under a phone sheet and a dialog (rgba(0,0,0,.55)).
     pub fn scrim() -> Hsla { rgba(0x0000008c).into() }
     pub fn backdrop() -> Hsla { rgba(0x000000db).into() }
-    pub fn usage_used() -> Hsla { rgba(0x6366f138).into() }
-    pub fn usage_time() -> Hsla { rgba(0x7daaff29).into() }
 
     // ─── Spacing: 2 4 6 8 10 12 16 20 24 32 40 48 ───
     pub const SP_2: Pixels = px(2.);
@@ -660,7 +624,6 @@ impl T {
 
     // ─── Font sizes: 10 11 12 13 14 15 16 20 26 ───
     /// The top bar's usage labels only (the web's .ublabel, 0.56rem).
-    pub const TEXT_9: Pixels = px(9.);
     pub const TEXT_10: Pixels = px(10.);
     pub const TEXT_11: Pixels = px(11.);
     pub const TEXT_12: Pixels = px(12.);
@@ -668,25 +631,16 @@ impl T {
     pub const TEXT_14: Pixels = px(14.);
     pub const TEXT_15: Pixels = px(15.);
     pub const TEXT_16: Pixels = px(16.);
-    pub const TEXT_20: Pixels = px(20.);
-    pub const TEXT_26: Pixels = px(26.);
 
     // ─── Weights ───
-    pub const W_REGULAR: FontWeight = FontWeight(400.);
-    pub const W_MEDIUM: FontWeight = FontWeight(500.);
     pub const W_SEMIBOLD: FontWeight = FontWeight(600.);
     pub const W_BOLD: FontWeight = FontWeight(700.);
 
     // ─── Line heights (factors): chat 1.55, UI 1.3, composer 1.45 ───
     pub const LH_CHAT: f32 = 1.55;
     pub const LH_UI: f32 = 1.3;
-    pub const LH_COMPOSER: f32 = 1.45;
-    /// The browser's `line-height: normal` (the toast's lines; F123).
-    pub const LH_NORMAL: f32 = 1.2;
 
     // ─── Letter spacing: tight and wide (em) ───
-    pub const TRACK_TIGHT: f32 = -0.01;
-    pub const TRACK_WIDE: f32 = 0.05;
 
     // ─── Named sizes, only for structure ───
     /// The test harness's window (every screen in screens/ is taken at it).
@@ -699,17 +653,10 @@ impl T {
     pub const WINDOW_MIN_H: Pixels = px(500.);
     pub const TOPBAR_H: Pixels = px(48.);
     pub const TABBAR_H: Pixels = px(36.);
-    pub const SIDEBAR_W: Pixels = px(240.);
-    pub const SIDEBAR_FOLDED: Pixels = px(60.);
     pub const PANE_HEAD: Pixels = px(28.);
-    pub const PANE_HEAD_NARROW: Pixels = px(26.);
-    pub const PANE_MIN: Pixels = px(340.);
-    pub const PANE_FOLD: Pixels = px(560.);
-    pub const GUTTER: Pixels = px(7.);
     /// An empty pane (the web's .mosaic-empty): its inset, its chips' row
     /// width, a chip's padding (5 / 10) and 11.5px text, an action's
     /// sideways padding (9), and both their 13px icons.
-    pub const LEAF_INSET: Pixels = px(3.);
     pub const LEAF_CHIPS_W: Pixels = px(300.);
     pub const LEAF_CHIP_PY: Pixels = px(5.);
     pub const LEAF_CHIP_GAP: Pixels = px(5.);
@@ -720,23 +667,11 @@ impl T {
     /// buttons 9 px tall padding, Empty Shell at least 190 wide, the rows
     /// 300 wide, a shield 44 (172 open), a label 8 from its icon (UI Mode's
     /// caret 9), the Claude box's padding 16 / 20.
-    pub const LAUNCH_MARK: Pixels = px(38.4);
-    pub const LAUNCH_PY: Pixels = px(9.);
     pub const LAUNCH_MIN_W: Pixels = px(190.);
     pub const LAUNCH_ROW_W: Pixels = px(300.);
-    pub const LAUNCH_SHIELD: Pixels = px(44.);
-    pub const LAUNCH_SHIELD_OPEN: Pixels = px(172.);
-    pub const LAUNCH_GAP: Pixels = px(8.);
-    pub const LAUNCH_CHAT_GAP: Pixels = px(9.);
-    pub const LAUNCH_BOX_PY: Pixels = px(16.);
-    pub const LAUNCH_BOX_PX: Pixels = px(20.);
-    pub const LAUNCH_LABEL: Pixels = px(11.52);
-    pub fn launch_chat_edge() -> Hsla { rgba(0x818cf8d9).into() }
     /// UI Mode's gradient (the web's .btn-chat): its edge, middle and peak
     /// stops (#4338ca, #6366f1, #a5b4fc; the image is edge, middle, peak,
     /// middle, edge).
-    pub fn launch_chat_stops() -> [Hsla; 3] { [rgb(0x4338ca).into(), rgb(0x6366f1).into(), rgb(0xa5b4fc).into()] }
-    pub fn launch_normal_bg() -> Hsla { rgba(0x6366f11a).into() }
     pub const TITLE_CAP: Pixels = px(160.);
     pub const COMPOSER_STACK: Pixels = px(520.);
     pub const COMPOSER_MAX: Pixels = px(150.);
@@ -753,30 +688,18 @@ impl T {
     pub const DIALOG_W: Pixels = Self::ASK_W;
     /// OLD: ASK_W.
     pub const DIALOG_W_LG: Pixels = Self::ASK_W;
-    /// OLD: FORM_W (a form).
-    pub const DIALOG_W_XL: Pixels = Self::FORM_W;
-    pub const DIALOG_MAX_H: Pixels = px(560.);
     /// A dragged row's ghost (the web's drag-clone opacity).
     pub const DRAG_GHOST_O: f32 = 0.92;
     /// The toast (the web's .toast: at most 420 px, 0.85rem).
     pub const TOAST_MAX_W: Pixels = px(420.);
-    pub const TOAST_TEXT: Pixels = Self::TX;
     /// OLD: H_SM.
     pub const CONTROL_SM: Pixels = Self::H_SM;
-    /// The kid screen's grown-ups' lock (.cv-lock: 30px).
-    pub const KID_LOCK: Pixels = px(30.);
     /// OLD: H_CTL.
     pub const CONTROL: Pixels = Self::H_CTL;
-    pub const CONTROL_LG: Pixels = px(36.);
     /// The Schedule dialog's weekday button (the web's .sm-day, 34x32).
-    pub const DAY_W: Pixels = px(34.);
-    pub const DAY_H: Pixels = Self::SP_32;
     pub const ICON_SM: Pixels = px(12.);
     pub const ICON_MD: Pixels = px(14.);
     pub const ICON_LG: Pixels = px(16.);
-    pub const ICON_XL: Pixels = px(20.);
-    pub const DOT: Pixels = Self::DOT_DS;
-    pub const MENU_MIN_W: Pixels = Self::MENU_W;
 
     // ─── Controls: every control's dimensions (the owner, 16 Nov: "buttons
     // and such dimensions on the theme"). The widgets crate sets each control
@@ -810,19 +733,13 @@ impl T {
     /// A text box: its height, side padding and text size.
     /// A form's field is 32 (ds-field--32); the lone text field 40 (INPUT_H_LG); the side panel's 28.
     pub const INPUT_H: Pixels = Self::H_CTL;
-    pub const INPUT_H_LG: Pixels = Self::H_FIELD;
     pub const INPUT_H_SM: Pixels = Self::H_SM;
     pub const INPUT_PAD_X: Pixels = Self::S_3;
     pub const INPUT_TEXT: Pixels = Self::TX;
     /// A switch (the web's .toggle): its track, the thumb, the inset between them (F69).
-    pub const TOGGLE_W: Pixels = Self::SWITCH_W;
-    pub const TOGGLE_H: Pixels = Self::SWITCH_H;
-    pub const TOGGLE_THUMB: Pixels = Self::SWITCH_KNOB;
     pub const TOGGLE_INSET: Pixels = px(3.);
     /// A checkbox's box and the gap to its label (F69).
-    pub const CHECK_BOX: Pixels = Self::CHECKBOX;
     pub const CHECK_GAP: Pixels = Self::SP_8;
-    pub const CHECK_TEXT: Pixels = Self::TEXT_13;
     /// The loading spinner (F69).
     pub const SPINNER: Pixels = Self::SPIN;
     /// The most frames a second a decorative animation (a spinner, a live
@@ -837,36 +754,11 @@ impl T {
 
     // ─── The areas' named sizes (AREAS.md): each only in its own section ───
     // ── workspace ──
-    /// An empty pane's chip: its icon and padding, and a character of its label.
-    pub const WS_CHIP_BASE: Pixels = px(42.);
-    pub const WS_CHIP_CHAR: f32 = 6.6;
-    /// The diff window (feOpenDiff): its size, and the side-by-side's colours.
-    pub const WS_DIFF_W: Pixels = px(1100.);
-    pub const WS_DIFF_H: Pixels = px(620.);
-    /// Media's cards (.media-card), their thumbnail, the search box.
-    pub const WS_MEDIA_CARD: Pixels = px(150.);
-    pub const WS_MEDIA_THUMB: Pixels = px(110.);
-    /// A card's kind badge: the scrim at this.
-    pub const WS_MEDIA_BADGE_O: f32 = 0.63;
     /// The lightbox's audio player's height.
     pub const WS_ML_AUDIO_H: Pixels = px(64.);
-    pub const WS_MEDIA_SEARCH: Pixels = px(220.);
-    /// A file row that is cut (waiting to be pasted).
-    pub const WS_O_CUT: f32 = 0.45;
-    /// The path bar's "/" between folders.
-    pub const WS_CRUMB_SEP_O: f32 = 0.6;
     /// A diff row's line-number gutter.
-    pub const WS_DIFF_LN: Pixels = px(44.);
-    pub fn ws_diff_del() -> Hsla { rgb(0x2d1215).into() }
-    pub fn ws_diff_add() -> Hsla { rgb(0x0f291a).into() }
-    pub fn ws_diff_del_pad() -> Hsla { rgb(0x1a1215).into() }
-    pub fn ws_diff_add_pad() -> Hsla { rgb(0x0f1a15).into() }
     pub fn ws_diff_del_text() -> Hsla { rgb(0xf87171).into() }
     pub fn ws_diff_add_text() -> Hsla { rgb(0x34d399).into() }
-    pub fn ws_diff_chunk() -> Hsla { rgb(0x1e293b).into() }
-    /// A replaced line's changed words (the web's wordDiffHtml backgrounds).
-    pub fn ws_diff_del_word() -> Hsla { rgb(0x5c2020).into() }
-    pub fn ws_diff_add_word() -> Hsla { rgb(0x1a4a2a).into() }
     /// The Claude terminal panels (3.2): the palette's colours beyond the
     /// theme's own (the web's TERM_THEME), the selection, a cell's line
     /// height (of its font size), the input box at its tallest, the cursor's
@@ -877,21 +769,14 @@ impl T {
     pub fn ws_term_cyan_hi() -> Hsla { rgb(0x22d3ee).into() }
     pub fn ws_term_sel() -> Hsla { rgba(0x6366f14d).into() }
     pub const WS_TERM_LH: f32 = 1.2;
-    pub const WS_TERM_INPUT_MAX: Pixels = px(120.);
     pub const WS_TERM_BLINK_MS: u64 = 500;
     pub const WS_TERM_WHEEL: i32 = 3;
-    /// The key tools' buttons (.term-tool-btn min-width), and the d-pad's columns.
-    pub const WS_TERM_TOOL_W: Pixels = px(40.);
-    pub const WS_TERM_NAV_W: Pixels = px(52.);
     /// Dim (SGR 2) text: its colour at this opacity.
     pub const WS_TERM_DIM: f32 = 0.5;
     /// The media lightbox (.media-lightbox): its scrim, its buttons' fill
     /// (rest, hovered: white at these), the picture's share of the window.
-    pub fn ws_ml_scrim() -> Hsla { rgba(0x000000db).into() }
     pub const WS_ML_BTN_O: f32 = 0.12;
     pub const WS_ML_BTN_HOVER_O: f32 = 0.25;
-    pub const WS_ML_W: f32 = 0.9;
-    pub const WS_ML_H: f32 = 0.82;
     /// The file windows (.fe-window): the top they keep under (the top bar),
     /// their least size, the snap zone, the resize handles (edge, corner),
     /// the Arrange bar's top, how long it lingers after a drag (ms), and
@@ -900,23 +785,8 @@ impl T {
     pub const WS_WIN_MIN_W: f32 = 360.0;
     pub const WS_WIN_MIN_H: f32 = 200.0;
     pub const WS_WIN_ZONE: f32 = 36.0;
-    pub const WS_WIN_EDGE: Pixels = px(8.);
-    pub const WS_WIN_CORNER: Pixels = px(16.);
-    pub const WS_WIN_ARRANGE_TOP: Pixels = px(54.);
     pub const WS_WIN_ARRANGE_MS: u64 = 3500;
     pub const WS_WIN_ARRANGE_LEAVE_MS: u64 = 1200;
-    /// The file list's marks (fileIcon): each kind's colour.
-    pub fn ws_ft(kind: &str) -> Hsla {
-        rgb(match kind {
-            "docker" => 0x2496ed, "git" => 0xf1502f, "npm" => 0xcb3837, "env" | "lock" => 0xecd53f,
-            "js" => 0xf7df1e, "ts" => 0x3178c6, "jsx" => 0x61dafb, "json" => 0xa8a8a2, "html" => 0xe34c26,
-            "css" => 0x264de4, "scss" => 0xcd6799, "py" => 0x3776ab, "go" => 0x00add8, "rs" => 0xdea584,
-            "java" => 0xf89820, "c" => 0x555555, "cpp" => 0x659ad2, "sh" => 0x4eaa25, "ps1" => 0x012456,
-            "sql" => 0xe38c00, "md" => 0x519aba, "yaml" => 0xcb171e, "xml" => 0xe37933, "svg" => 0xffb13b,
-            "pdf" => 0xe5252a, "vue" => 0x42b883, "svelte" => 0xff3e00,
-            _ => 0x6b7280,
-        }).into()
-    }
     /// The Browser button's running dot (.brd-running::after): 7 px, a 2 px
     /// ring of the bar's colour round it (drawn as its border: the box is
     /// 11), 1 px after the label (the ring's 2 px reach back over it).
@@ -929,48 +799,10 @@ impl T {
     pub const SEC_PICK_MAX_H: Pixels = px(240.);
     /// secrets (9.5): the popover's width (`.cc-sec-pop`, min(340px, 100vw - 16px)).
     pub const SEC_POP_W: Pixels = px(340.);
-    /// secrets (2.12b): a request card's command box stops here and scrolls.
-    pub const SREQ_CMD_MAX_H: Pixels = px(140.);
-    /// media (2.7, 2.24): the faded look (attach while uploading; the Slint o-soft).
-    pub const MEDIA_O_SOFT: f32 = 0.6;
-    /// media (2.24): the recording dot's off half of a blink (the Slint o-dim).
-    pub const MEDIA_O_DIM: f32 = 0.4;
     // The composer (2.5-2.11; colours named here by the composer, for the
     // Lead to review, shared/requests.md): the queue drawers' fills and
     // edges (slate at 9% / 45%, accent at 10%), Plan mode's sky edge.
-    pub fn composer_slate_haze() -> Hsla { rgba(0x94a3b817).into() }
-    pub fn composer_slate_edge() -> Hsla { rgba(0x94a3b873).into() }
-    pub fn composer_accent_haze() -> Hsla { rgba(0x6366f11a).into() }
-    pub fn composer_sky_edge() -> Hsla { rgba(0x38bdf866).into() }
     // The Mind map (4.3; the Slint client's mindmap-* and its o-* opacities).
-    /// The map's columns (one per depth) and an idea's width.
-    pub const MINDMAP_COL: Pixels = px(235.);
-    pub const MINDMAP_NODE: Pixels = px(180.);
-    /// The canvas's dot grid (the web's background-size).
-    pub const MINDMAP_DOTS: Pixels = px(22.);
-    /// How far from the canvas's edge an idea the keyboard goes to is kept.
-    pub const MINDMAP_SCROLL_MARGIN: Pixels = px(70.);
-    /// The toolbar folds to its narrow look below this width.
-    pub const MINDMAP_FOLD: Pixels = px(480.);
-    /// The idea dialog and the link picker; the picker's list at its tallest.
-    pub const MINDMAP_DIALOG_W: Pixels = px(520.);
-    pub const MINDMAP_LIST_MAX_H: Pixels = px(320.);
-    /// The shortcut sheet: its keys column, its little trees' grid and boxes.
-    pub const MINDMAP_HELP_KEYS: Pixels = px(176.);
-    pub const MINDMAP_DIA_COL: Pixels = px(92.);
-    pub const MINDMAP_DIA_ROW: Pixels = px(30.);
-    pub const MINDMAP_DIA_BOX_W: Pixels = px(74.);
-    pub const MINDMAP_DIA_BOX_H: Pixels = px(20.);
-    /// Faded (held in a drag, dimmed by the filter), half seen (an "add
-    /// idea" box), a project chip turned off, the idea in hand.
-    pub const MINDMAP_O_FAINT: f32 = 0.3;
-    pub const MINDMAP_O_DIM: f32 = 0.4;
-    pub const MINDMAP_O_OFF: f32 = 0.7;
-    pub const MINDMAP_O_CLONE: f32 = 0.92;
-    /// schedule (4.5): a switched-off schedule's faded row (the web's .sched-item.off).
-    pub const SCHED_O_OFF: f32 = 0.55;
-    /// The Media modal (#media-modal .im-box: max-width 780px).
-    pub const MEDIA_MODAL_W: Pixels = px(780.);
     // Kanban (4.1): a column's narrowest and widest (.kanban-col), the panel
     // width under which columns stack (@container 700px), the width under
     // which the toolbar folds (480), a card under which its action labels
@@ -978,38 +810,11 @@ impl T {
     // the dragged card's look (o-dim), its clone (o-clone), Trash's faded
     // cards (o-soft), a subtask's resting "…" (o-caret), the slate edge,
     // a footer button's hovered edge.
-    pub const KANBAN_COL_MIN: Pixels = px(220.);
-    pub const KANBAN_COL_MAX: Pixels = px(360.);
-    pub const KANBAN_STACK: Pixels = px(700.);
-    pub const KANBAN_FOLD: Pixels = px(480.);
-    pub const KANBAN_CARD_FOLD: Pixels = px(220.);
-    pub const KANBAN_CARD_FOLD_COMPACT: Pixels = px(320.);
-    pub const KANBAN_POP_MIN: Pixels = px(220.);
-    pub const KANBAN_POP_MAX: Pixels = px(360.);
-    pub const KANBAN_THUMB: Pixels = px(48.);
-    pub const KANBAN_O_DIM: f32 = 0.4;
-    pub const KANBAN_O_CLONE: f32 = 0.92;
-    pub const KANBAN_O_SOFT: f32 = 0.6;
-    pub const KANBAN_O_CARET: f32 = 0.55;
-    pub fn kanban_slate_edge() -> Hsla { rgba(0x94a3b873).into() }
-    /// A card's footer button hovered (.kanban-card .card-foot button:hover's edge).
-    pub fn kanban_btn_edge() -> Hsla { rgb(0x3c3c58).into() }
     // Notes (4.4): the tab's page list (.nt-side), the width under which the
     // list goes over the page and the page's margins shrink, the page's
     // widest, the room under the last block, the picker's widest, a menu's
     // width and tallest, the link box; the list's share of the height when
     // stacked; a busy page in a list (o-soft), a dragged block's label (o-clone).
-    pub const NOTES_SIDE_W: Pixels = px(280.);
-    pub const NOTES_STACK: Pixels = px(700.);
-    pub const NOTES_PAGE_MAX: Pixels = px(680.);
-    pub const NOTES_PAGE_TAIL: Pixels = px(160.);
-    pub const NOTES_PICK_MAX: Pixels = px(520.);
-    pub const NOTES_MENU_W: Pixels = px(220.);
-    pub const NOTES_MENU_MAX_H: Pixels = px(320.);
-    pub const NOTES_LINK_W: Pixels = px(220.);
-    pub const NOTES_SIDE_SHARE: f32 = 0.4;
-    pub const NOTES_O_SOFT: f32 = 0.6;
-    pub const NOTES_O_CLONE: f32 = 0.92;
     // factories (4.7, 4.8): a Library card at least (280), the editor's
     // palette (190) and the side (340), the dialogs (560, wide 680), the
     // PIN card (340), the transcript sheet (560), the width under which the
@@ -1019,87 +824,20 @@ impl T {
     // the canvas's share of a narrow tab (52%), the panel's Details drawer at
     // most (92%); the faded looks (0.6, 0.4, 0.3); and the graph's rings and
     // edges (the Slint theme's green-ring, accent-ring, yellow-edge, slate-edge).
-    pub const FACTORIES_CARD_MIN: Pixels = px(280.);
-    pub const FACTORIES_LEFT: Pixels = px(190.);
-    pub const FACTORIES_RIGHT: Pixels = px(340.);
-    pub const FACTORIES_MODAL_W: Pixels = px(560.);
-    pub const FACTORIES_MODAL_WIDE: Pixels = px(680.);
-    pub const FACTORIES_PIN_W: Pixels = px(340.);
-    pub const FACTORIES_SHEET_W: Pixels = px(560.);
-    pub const FACTORIES_COMPACT: Pixels = px(560.);
-    pub const FACTORIES_NARROW: Pixels = px(640.);
-    pub const FACTORIES_MINI_W: Pixels = px(200.);
-    pub const FACTORIES_MINI_H: Pixels = px(150.);
-    pub const FACTORIES_DAYS_W: Pixels = px(80.);
-    pub const FACTORIES_PAIR_STACK: Pixels = px(520.);
-    pub const FACTORIES_CHIP_MAX: Pixels = px(220.);
-    pub const FACTORIES_CANVAS_SHARE: f32 = 0.52;
-    pub const FACTORIES_DRAWER_SHARE: f32 = 0.92;
-    pub const FACTORIES_O_SOFT: f32 = 0.6;
-    pub const FACTORIES_O_DIM: f32 = 0.4;
-    pub const FACTORIES_O_FAINT: f32 = 0.3;
-    pub fn factories_green_ring() -> Hsla { rgba(0x10b98134).into() }
-    pub fn factories_accent_ring() -> Hsla { rgba(0x6366f147).into() }
-    pub fn factories_yellow_edge() -> Hsla { rgba(0xf59e0b59).into() }
-    pub fn factories_slate_edge() -> Hsla { rgba(0x94a3b873).into() }
     // ── end planning ──
     // ── operations ──
-    /// A parked pane's card, at most (the web's .pk-card 330; 2.23).
-    pub const PARK_CARD_W: Pixels = px(330.);
-    /// homepool: its dialogs (.hp-dlg 560) and the node code's QR (180).
-    pub const HOMEPOOL_DLG_W: Pixels = px(560.);
-    pub const HOMEPOOL_QR: Pixels = px(180.);
-    /// homepool: a decided request's card (the Slint o-soft).
-    pub const HOMEPOOL_O_SOFT: f32 = 0.6;
-    /// info: the server log's box (#server-logs-area max-height 300).
-    pub const INFO_LOGS_H: Pixels = px(300.);
-    /// info: a row's value takes at most this share of the row (.info-row).
-    pub const INFO_VALUE_SHARE: f32 = 0.6;
-    /// info: a person's token meter, at most (.collab-meter 160).
-    pub const INFO_METER_W: Pixels = px(160.);
-    /// info: an expired grant's row (the Slint o-soft).
-    pub const INFO_O_SOFT: f32 = 0.6;
-    /// info: the yellow edge of a warning note (.collab-sb.warn).
-    pub fn info_yellow_edge() -> Hsla { rgba(0xf59e0b59).into() }
     /// services / docker: a chart's line (the widgets' spark; the Slint spin-stroke).
     pub const CHART_STROKE: Pixels = px(1.5);
-    /// services: the inline logs' box, at its tallest (.svc-logs max-height).
-    pub const SERVICES_LOGS_H: Pixels = px(200.);
-    /// services: the usage strip's sparkline box (.stat-spark) and a value's width.
-    pub const SERVICES_SPARK_H: Pixels = px(20.);
-    pub const SERVICES_VALUE_W: Pixels = px(64.);
-    /// docker: the rows' CPU and MEM columns, the filter, the pull field,
-    /// the log filter, a key's column, a chart's height (.dk-*).
-    pub const DOCKER_NUM_W: Pixels = px(64.);
-    pub const DOCKER_MEM_W: Pixels = px(76.);
-    pub const DOCKER_FILTER_W: Pixels = px(180.);
-    pub const DOCKER_PULL_W: Pixels = px(300.);
-    pub const DOCKER_LOG_FILTER_W: Pixels = px(280.);
-    pub const DOCKER_KV_W: Pixels = px(160.);
-    pub const DOCKER_CHART_H: Pixels = px(84.);
-    /// docker: a bay-plan square (.dk-bay i 14).
-    pub const DOCKER_BAY: Pixels = px(14.);
-    /// docker: the job drawer's share of the tab's height.
-    pub const DOCKER_JOB_SHARE: f32 = 0.46;
-    /// docker: the log's ANSI colours the palette lacks, and a chart's fill.
-    pub fn docker_red() -> Hsla { rgb(0xf87171).into() }
-    pub fn docker_magenta() -> Hsla { rgb(0xc084fc).into() }
-    pub fn docker_cyan() -> Hsla { rgb(0x22d3ee).into() }
-    pub const DOCKER_FILL: f32 = 0.13;
     /// panels: the tab's list (.wg-tab-list), a row, the slot select, a
     /// frame's least / first / inline-most height, a chip's popover, a chip's
     /// text and face at most, the checks' shot height, a greyed row.
     pub const PANELS_LIST_W: Pixels = px(232.);
-    pub const PANELS_ITEM_H: Pixels = px(40.);
-    pub const PANELS_SELECT_W: Pixels = px(132.);
     pub const PANELS_FRAME_MIN: Pixels = px(36.);
     pub const PANELS_FRAME_START: Pixels = px(80.);
     pub const PANELS_INLINE_MAX: Pixels = px(460.);
     pub const PANELS_POP_W: Pixels = px(440.);
     pub const PANELS_POP_H: Pixels = px(560.);
-    pub const PANELS_CHIP_MAX: Pixels = px(220.);
     pub const PANELS_SHOT_H: Pixels = px(150.);
-    pub const PANELS_O_SOFT: f32 = 0.6;
     /// panels' frames (widgets.css): a card's head (.wf-head 36), a badge
     /// (.wf-badge 20 high, 6 in); a chat's dock beside the messages from a
     /// body 900 wide, 400 wide and at most 42% of it, above them at most
@@ -1125,7 +863,6 @@ impl T {
     pub const EXTRAS_APPR_W: Pixels = px(360.);
     pub const EXTRAS_APPR_MAX_SHARE: f32 = 0.7;
     pub const EXTRAS_APPR_DETAIL_H: Pixels = px(140.);
-    pub const EXTRAS_ADD_W: Pixels = px(400.);
     pub const EXTRAS_WN_COPY_MIN: Pixels = px(340.);
     pub const EXTRAS_WN_COPY_SHARE: f32 = 0.42;
     pub const EXTRAS_WN_STAGE_W: f32 = 640.;
@@ -1172,33 +909,11 @@ impl T {
     pub const EXTRAS_WN_SHORT_ART_BOTTOM: Pixels = px(68.);
     pub const EXTRAS_WN_SHORT_FOOT: Pixels = px(10.);
     pub const EXTRAS_WN_BTN_SHORT: Pixels = px(36.);
-    /// settings: Cru's selects and fields, the Telegram chat id, a matrix column, the idle-minutes box, the pairing picture.
-    pub const SETTINGS_SELECT_W: Pixels = px(340.);
-    pub const SETTINGS_CHAT_W: Pixels = px(260.);
-    pub const SETTINGS_NTF_COL: Pixels = px(62.);
-    pub const SETTINGS_NUM_W: Pixels = px(110.);
-    pub const SETTINGS_PAIR_PIC: Pixels = px(300.);
-    /// settings: a locked switch, the classes while "on its own" is off (the Slint o-dim).
-    pub const SETTINGS_O_DIM: f32 = 0.5;
-    /// skills: the backup status's key column, the sign-in restore's card, the editor's rows' height.
-    pub const SKILLS_KEY_W: Pixels = px(92.);
-    pub const SKILLS_RESTORE_W: Pixels = px(340.);
-    /// vault: the PIN modal (.pin-box 320) and the lock dialogs (.csl-card 420).
-    pub const VAULT_PIN_W: Pixels = px(320.);
-    pub const VAULT_LOCK_W: Pixels = px(420.);
-    /// vault: the PIN dialog's PIN (.pin-modal input: 1.4rem, mono, centred).
-    pub const VAULT_PIN_TEXT: Pixels = px(22.4);
-    /// vault: a request's separator (.secret-request rgba(245,158,11,0.25)).
-    pub fn vault_yellow_edge() -> Hsla { rgba(0xf59e0b40).into() }
     // ── end operations ──
     // ── desktop ──
     /// Crundi's mark (widgets::brand_mark): the head in the top bar (the web's 24),
     /// larger on the sign-in screen; the name 15/24 of the head's height, 8/24 apart.
     pub const BRAND_HEAD: Pixels = px(24.);
-    /// Layout movement (panes moving or resizing, the sidebar folding): the web's 220 ms.
-    pub const LAYOUT_EASE: std::time::Duration = std::time::Duration::from_millis(220);
-    /// A project's icon in the sidebar row and the top bar (the web's 18).
-    pub const PROJECT_ICON: Pixels = px(18.);
     /// A chat log's list builds this much beyond its view, above and below
     /// (no rows popping in while scrolling).
     pub const LOG_OVERDRAW: Pixels = px(800.);
@@ -1207,13 +922,6 @@ impl T {
     // and line height (1.5).
     pub const MD_LIST_INDENT: Pixels = px(20.);
     pub const MD_MARKER_GAP: Pixels = px(5.);
-    pub const MD_CODE_PX: Pixels = px(11.);
-    pub const MD_CODE_PY: Pixels = px(9.);
-    pub const LH_CODE: f32 = 1.5;
-    /// The browser's `hr` (a 1 px inset border, gray), as Chromium draws it
-    /// on the web: its top line and its bottom line.
-    pub fn md_rule_dark() -> Hsla { rgb(0x9a9a9a).into() }
-    pub fn md_rule() -> Hsla { rgb(0xeeeeee).into() }
     /// Code colours: the web's (`codeLook` in app/vendor/crundi-ds.js, the
     /// series tokens; names, operators and punctuation `t1`, comments `t3`).
     pub fn syn_keyword() -> Hsla { Self::series(4) }
@@ -1222,15 +930,7 @@ impl T {
     pub fn syn_comment() -> Hsla { Self::t3() }
     pub fn syn_type() -> Hsla { Self::series(2) }
     pub fn syn_function() -> Hsla { Self::series(0) }
-    /// Tags, deleted lines, headings.
-    pub fn syn_tag() -> Hsla { Self::series(7) }
-    /// Attribute names.
-    pub fn syn_attr() -> Hsla { Self::series(5) }
     /// Names, properties, operators, punctuation.
-    pub fn syn_text() -> Hsla { Self::t1() }
-    pub fn syn_link() -> Hsla { Self::series(0) }
-    pub fn syn_invalid() -> Hsla { Self::bad() }
-    pub const BRAND_HEAD_LG: Pixels = px(40.);
     pub const BRAND_WORD_OF_HEAD: f32 = 15.0 / 24.0;
     pub const BRAND_GAP_OF_HEAD: f32 = 8.0 / 24.0;
     /// A tooltip is never narrower than this: with less room right of the
@@ -1258,7 +958,6 @@ impl T {
     pub const PAGE_CURSOR: Pixels = px(18.);
     /// A drawer tab's widest, the address suggestions' and a popover's width.
     pub const DRAWER_TAB_MAX: Pixels = px(200.);
-    pub const DRAWER_POP_W: Pixels = px(240.);
     pub const DRAWER_NOTE_W: Pixels = px(240.);
     /// A hidden browser's screenshot on the Browsers tab, at its tallest.
     pub const SHOT_H: Pixels = px(150.);
@@ -1267,9 +966,6 @@ impl T {
     pub const INBOX_LIST_W: Pixels = px(400.);
     /// The threads take at most this share of the Inbox (`min(400px, 42%)`).
     pub const INBOX_LIST_SHARE: f32 = 0.42;
-    pub const INBOX_MSG_W: Pixels = px(760.);
-    pub const INBOX_PIC_H: Pixels = px(240.);
-    pub const INBOX_TINT: f32 = 0.3;
     /// Cru as the design system draws her (src/design-system/cru.css; redesign-8-3.md 6). Floating: 10 in from
     /// the left, 52 down, 400 x min(600, 100vh - 60); 580 x 760 with a live screen; Full view min(1000, 100vw - 20).
     pub const CRV_FLOAT_X: Pixels = px(10.);
@@ -1316,7 +1012,6 @@ impl T {
     /// Hold the mic: 350 ms to hold, 80 px away to cancel, sent 700 ms after the last sound.
     pub const CRV_HOLD_MS: u64 = 350;
     pub const CRV_SLIDE: Pixels = px(80.);
-    pub const CRV_HOLD_SEND_MS: u64 = 700;
     /// A card in a reply (.cv-card): 560px at most.
     pub const CRU_CARD_MAX_W: Pixels = px(560.);
     /// A checklist on Cru's screen and cards (.crv-b-c): the box 13 with radius 4, 3 down from the line's top,
@@ -1332,24 +1027,12 @@ impl T {
     /// violet (ask), fuchsia (wait), orange and soft red (the mic's offline
     /// and problem), the mic's dark layers, the disc, the cells' names, the
     /// mic's ripples and drops, the owner's bubble.
-    pub fn cru_violet() -> Hsla { rgb(0xc084fc).into() }
-    pub fn cru_fuchsia() -> Hsla { rgb(0xd946ef).into() }
-    pub fn cru_orange() -> Hsla { rgb(0xfb923c).into() }
-    pub fn cru_red_soft() -> Hsla { rgb(0xf87171).into() }
-    pub fn cru_deep_blue() -> Hsla { rgb(0x1e3a8a).into() }
-    pub fn cru_deep_indigo() -> Hsla { rgb(0x312e81).into() }
-    pub fn cru_deep_violet() -> Hsla { rgb(0x4c1d95).into() }
-    pub fn cru_disc() -> Hsla { rgb(0x05050a).into() }
-    pub fn cru_label() -> Hsla { rgb(0xb8b8d0).into() }
     pub fn cru_drop() -> Hsla { rgb(0x7dd3fc).into() }
-    pub fn cru_me() -> Hsla { rgb(0x2b2b55).into() }
     /// Cru's live screen: the panel's frame height, Cru's words under its full view (66),
     /// the full view's least window width, a chip's edge and fill strength.
     pub const CRU_SCREEN_H: Pixels = px(300.);
     pub const CRU_FULL_WORDS_H: Pixels = px(66.);
     pub const CRU_FULL_MIN_W: Pixels = px(900.);
-    pub const CHIP_EDGE: f32 = 0.45;
-    pub const CHIP_FILL: f32 = 0.12;
     /// Kid mode (crundi-voice.js .cv-ov.kid): the type, the big mic, the
     /// round buttons and the PIN pad's keys and width.
     pub const KID_HEADING: Pixels = px(30.);
@@ -1358,8 +1041,6 @@ impl T {
     /// The kid typing box (.cv-type): 22px bold text, 28px corners, 14px 20px padding.
     pub const KID_TYPE_TEXT: Pixels = px(22.);
     pub const KID_TYPE_R: Pixels = px(28.);
-    pub const KID_TYPE_PAD_X: Pixels = px(20.);
-    pub const KID_TYPE_PAD_Y: Pixels = px(14.);
     /// "Talk to Cru" (.cv-talk): 14px 26px padding, 20px bold, its drop 6px down, 14px from the bottom.
     pub const KID_TALK_PAD_X: Pixels = px(26.);
     pub const KID_TALK_PAD_Y: Pixels = px(14.);
@@ -1376,16 +1057,9 @@ impl T {
     pub const CRU_ATT_TAG_PAD_Y: Pixels = px(3.);
     pub const CRU_ATT_UP_O: f32 = 0.6;
     pub const KID_TEXT: Pixels = px(22.);
-    pub const KID_REPLY: Pixels = px(28.);
-    pub const KID_HEARD: Pixels = px(20.);
-    pub const KID_MIC: Pixels = px(150.);
     /// The kid mic's largest size (clamp(110px, 15vmin, 170px)).
-    pub const KID_MIC_MAX: Pixels = px(170.);
-    pub const KID_MIC_ICON: Pixels = px(56.);
     pub const KID_BTN: Pixels = px(64.);
     pub const KID_KEY: Pixels = px(64.);
-    pub const KID_PAD_W: Pixels = px(300.);
-    pub const KID_BUBBLE_W: Pixels = px(900.);
     pub const KID_REPLY_R: Pixels = px(28.);
     /// The kid screen's head (.crv-head: 18 28 0; the mark 44, "Cru" 24), the grown-ups' lock's icon.
     pub const KID_HEAD_X: Pixels = px(28.);
@@ -1423,8 +1097,6 @@ impl T {
     pub const KID_SCR_VW: f32 = 0.02;
     pub const KID_BREAK_TX: Pixels = px(26.);
     pub const KID_FACE: (Pixels, Pixels) = (px(160.), px(120.));
-    /// The wake word training's level meter.
-    pub const WAKE_METER_W: Pixels = px(160.);
     /// The kid screen's PIN pad (.cv-pin, .cv-pin-k button, .cv-pin-in).
     pub const KID_PIN_KEY_H: Pixels = px(56.);
     pub const KID_PIN_IN_W: Pixels = px(220.);
@@ -1455,10 +1127,8 @@ impl T {
     /// the buttons' flat drop (0 5px 0).
     pub const KID_DOTS_W: Pixels = px(72.);
     pub const KID_BTN_ICON: Pixels = px(28.);
-    pub const KID_TYPE_TOP: Pixels = px(6.);
     pub const KID_BTN_DROP: Pixels = px(5.);
     pub fn kid_pin_scrim() -> Hsla { Self::bg0().opacity(0.94) }
-    pub fn kid_pin_key() -> Hsla { rgb(0x1a1a28).into() }
     /// Two type sizes off the scale: the wake word's "Hey Cru" (18) and the sign-in's heading (24).
     pub const TEXT_18: Pixels = px(18.);
     pub const TEXT_24: Pixels = px(24.);
@@ -1493,8 +1163,6 @@ impl T {
     pub const LOG_COPY_W: Pixels = px(24.);
     pub const LOG_COPY_H: Pixels = px(24.);
     pub const LOG_COPY_ICON: Pixels = px(13.);
-    pub const LOG_THINK_MAX: Pixels = px(260.);
-    pub const LOG_DOCK_MAX_W: Pixels = px(420.);
     // ── end chat ──
     // ── usage history (shell.css `shl-usage`, info.css `inf-uc`) ──
     /// The meters' names in the usage history are one width, so their tracks start in one line (.shl-um 84).

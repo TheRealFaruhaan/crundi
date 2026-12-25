@@ -1,17 +1,12 @@
 //! Where the window is (the shell's store): the project tab on show, the
-//! projects list folded or not (and its fold's ease), the browser drawer
-//! open or not and its width.
+//! projects list folded or not, the browser drawer open or not and its width.
 
 use crundi_theme::T;
 use gpui::*;
-use std::time::Instant;
 
 pub struct Nav {
     pub tab: String,
     pub folded: bool,
-    /// The sidebar folding or unfolding: its width eases (the web's 220 ms):
-    /// from, and since when.
-    pub fold_from: Option<(Pixels, Instant)>,
     pub drawer_open: bool,
     /// The project's browser has tabs (Desktop tells it): hidden, the tab
     /// bar's Browser shows a dot (.brd-toggle.brd-running).
@@ -23,7 +18,7 @@ pub struct Nav {
 }
 
 impl Default for Nav {
-    fn default() -> Self { Nav { tab: "workbench".into(), folded: false, fold_from: None, drawer_open: false, drawer_running: false, drawer_w: T::DRAWER_W, docker: None } }
+    fn default() -> Self { Nav { tab: "workbench".into(), folded: false, drawer_open: false, drawer_running: false, drawer_w: T::DRAWER_W, docker: None } }
 }
 
 /// The tabs that mean something with no project open (the web's
@@ -69,9 +64,7 @@ impl Nav {
     }
 
     pub fn toggle_fold(&mut self, cx: &mut Context<Self>) {
-        let from = self.sidebar_width().0;
         self.folded = !self.folded;
-        self.fold_from = Some((from, Instant::now()));
         keep_names(!self.folded);
         cx.notify();
     }
@@ -94,19 +87,9 @@ fn keep_names(on: bool) {
     let _ = std::fs::write(&p, serde_json::to_string_pretty(&v).unwrap_or_default());
 }
 
-impl Nav {
-
-    /// The sidebar's width now, and whether it is still easing.
-    pub fn sidebar_width(&self) -> (Pixels, bool) { sidebar_width(self.folded, self.fold_from) }
-}
-
-/// The sidebar's width now (folded or not, easing from `fold_from`), and
-/// whether it is still easing.
-pub fn sidebar_width(folded: bool, fold_from: Option<(Pixels, Instant)>) -> (Pixels, bool) {
-    // It turns at once (the web's: no motion, so the workbench is laid out once).
-    let _ = fold_from;
-    (if folded { T::SHL_RAIL } else { T::SHL_RAIL_WIDE }, false)
-}
+/// The sidebar's width: it turns at once (the web's: no motion, so the
+/// workbench is laid out once).
+pub fn sidebar_width(folded: bool) -> Pixels { if folded { T::SHL_RAIL } else { T::SHL_RAIL_WIDE } }
 
 #[cfg(test)]
 mod tests {

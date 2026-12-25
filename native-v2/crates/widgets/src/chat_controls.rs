@@ -53,67 +53,6 @@ pub fn call_mark(running: bool, failed: bool, fs: f32) -> AnyElement {
     else { div().flex_none().w(T::ICON_SM * fs).flex().justify_center().child(dot(if failed { T::red() } else { T::green() }).size(T::SP_6)).into_any_element() }
 }
 
-/// A call's head row: the mark, the name (mono, accent; red when it
-/// failed; none for a group), the summary on one line (eliding), then the
-/// caller's right-hand parts (`.child(...)`). A click is the caller's.
-pub fn call_head(id: impl Into<ElementId>, mark: AnyElement, name: Option<(SharedString, bool)>, summary: impl Into<SharedString>, strong: bool, fs: f32) -> Stateful<Div> {
-    div().id(id).flex().items_center().gap(T::SP_8).px(T::SP_10).py(T::SP_6).cursor_pointer()
-        .child(mark)
-        .when_some(name, |d, (n, failed)| d.child(div().flex_none().font_family(T::MONO).text_size(T::TEXT_12 * fs).font_weight(T::W_SEMIBOLD)
-            .text_color(if failed { T::red() } else { T::accent_hover() }).child(n)))
-        .child(div().flex_1().min_w_0().truncate().text_size(T::TEXT_12 * fs).text_color(if strong { T::text() } else { T::text_secondary() }).child(summary.into()))
-}
-
-/// A head's quiet words on the right ("3 tools"), or its accent link ("transcript ›").
-pub fn call_aside(text: impl Into<SharedString>, accent: bool, fs: f32) -> Div {
-    div().flex_none().text_size(T::TEXT_11 * fs).text_color(if accent { T::accent_hover() } else { T::text_muted() }).child(text.into())
-}
-
-/// An agent's row in the log (.cc-agrow): a call head in a card that lights on hover.
-pub fn agent_row(id: impl Into<ElementId>, mark: AnyElement, kind: impl Into<SharedString>, summary: impl Into<SharedString>, fs: f32) -> Stateful<Div> {
-    call_head(id, mark, Some((kind.into(), false)), summary, false, fs)
-        .rounded(T::R_CONTROL).bg(T::bg_secondary()).border_1().border_color(T::border_subtle()).hover(|d| d.border_color(T::accent()))
-        .child(call_aside("transcript ›", true, fs))
-}
-
-/// A row of the agents' or commands' list (the dock's sheet, .cc-agli): the
-/// mark, the label over its mono line, a chevron; the caller adds its ×.
-pub fn agent_list_row(id: impl Into<ElementId>, mark: AnyElement, label: impl Into<SharedString>, sub: impl Into<SharedString>, running: bool, fs: f32) -> Stateful<Div> {
-    div().id(id).flex().items_center().gap(T::SP_8).p(T::SP_8).rounded(T::R_CONTROL).cursor_pointer().hover(|d| d.bg(T::bg_hover()))
-        .child(div().flex_none().w(T::SP_12).flex().justify_center().child(mark))
-        .child(div().flex_1().min_w_0().flex().flex_col().gap(T::SP_2)
-            .child(div().truncate().text_size(T::TEXT_13 * fs).text_color(if running { T::text() } else { T::text_secondary() }).child(label.into()))
-            .child(div().truncate().font_family(T::MONO).text_size(T::TEXT_11 * fs).text_color(T::text_muted()).child(sub.into())))
-        .child(div().flex_none().text_color(T::text_muted()).child(icon(IconName::ChevronRight, T::ICON_SM)))
-}
-
-/// The card a call's head and body sit in (.cc-tool).
-pub fn call_card() -> Div {
-    crate::card().rounded(T::R_CONTROL).bg(T::bg_secondary()).border_color(T::border_subtle()).overflow_hidden()
-}
-
-/// A dock badge: `task` a background command's (terminal icon), else the
-/// agents' (bot); `n` running or kept; `run` while one runs; `on` while its list is open.
-pub fn dock_badge(id: impl Into<ElementId>, task: bool, n: usize, run: bool, on: bool, fs: f32) -> Stateful<Div> {
-    div().id(id).flex().items_center().gap(T::SP_6).min_h(T::CONTROL_SM).pl(T::SP_8).pr(T::SP_10).py(T::SP_4)
-        .rounded(T::R_PILL).bg(T::bg_secondary()).border_1().border_color(if on { T::accent() } else { T::border() }).shadow_lg()
-        .text_size(T::TEXT_12 * fs).text_color(if on { T::text() } else { T::text_secondary() }).cursor_pointer()
-        .hover(|d| d.border_color(T::accent()).text_color(T::text()))
-        .child(div().flex_none().when(run, |d| d.text_color(T::accent_hover())).child(icon(if task { IconName::SquareTerminal } else { IconName::Bot }, T::ICON_MD * fs)))
-        .child(div().font_family(T::MONO).font_weight(T::W_SEMIBOLD).text_color(T::text()).child(n.to_string()))
-        .child(if run { spinner(T::ICON_SM * fs).into_any_element() } else { dot(T::green()).size(T::SP_6).into_any_element() })
-}
-
-/// A picker's choice: the title (accent for the first, "New session"), and
-/// what the caller adds under it; `focused` by the keys.
-pub fn pick_card(id: impl Into<ElementId>, title: impl Into<SharedString>, accent: bool, focused: bool) -> Stateful<Div> {
-    div().id(id).w_full().flex().flex_col().gap(T::SP_2).px(T::SP_12).py(T::SP_8).rounded(T::R_CONTROL).cursor_pointer()
-        .bg(T::bg()).border_1().border_color(if accent { T::accent() } else { T::border() })
-        .when(focused, |d| d.border_color(T::accent_hover()).bg(T::accent_dim()))
-        .hover(|d| d.border_color(T::accent()).bg(T::accent_dim()))
-        .child(div().text_size(T::TEXT_14).font_weight(T::W_SEMIBOLD).text_color(if accent { T::accent_hover() } else { T::text() }).child(title.into()))
-}
-
 /// "Suggested, tap to send", over the bubble.
 pub fn suggest_caption(fs: f32) -> Div {
     let _ = fs;

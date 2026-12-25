@@ -35,9 +35,3 @@ pub fn code_state(file: &str, window: &mut Window, cx: &mut Context<EditorState>
     let ext = std::path::Path::new(file).extension().and_then(|e| e.to_str()).unwrap_or("text").to_string();
     EditorState::new(window, cx).language(ext)
 }
-
-/// The editor over a code_state.
-pub fn code_editor(state: &Entity<EditorState>) -> Editor {
-    use crundi_theme::T;
-    Editor::new(state).bordered(false).text_size(T::TEXT_13)
-}

@@ -85,13 +85,6 @@ pub(crate) fn overlay_modal_at(m: Modal, window: &Window, children: Vec<AnyEleme
     frame_in(m, window, true, inner, None, Some(top))
 }
 
-/// The web's pinned dialog: `head` (`modal_head`) on top, `body` scrolling
-/// (`m.scroll`), `foot` (`modal_foot`) at the bottom, always in view.
-pub fn overlay_dialog(m: Modal, window: &Window, head: impl IntoElement, body: impl IntoElement, foot: Option<AnyElement>) -> impl IntoElement {
-    let inner = dialog_parts((m.id, 3usize), Some(&m.scroll), head, body, foot).into_any_element();
-    frame(m, window, false, inner)
-}
-
 /// The pinned layer's card around a view that draws `dialog(…)` itself.
 pub(crate) fn overlay_dialog_view(m: Modal, window: &Window, inner: AnyElement, edge: Option<Pixels>) -> impl IntoElement {
     frame_in(m, window, false, inner, edge, None)

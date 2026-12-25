@@ -17,7 +17,7 @@ use crundi_theme::T;
 use crundi_widgets as w;
 use gpui::*;
 use serde_json::{json, Value};
-use std::{collections::HashMap, time::Instant};
+use std::collections::HashMap;
 
 /// The browser drawer's view (Desktop's: `Shell::set_drawer_view`) and
 /// which side it sits on.
@@ -94,7 +94,7 @@ pub struct Shell {
 /// The Shell's layout inputs: signed in, the tab, the fold, the drawer, the
 /// top bar's measured leaves (usage badge, right buttons, connection, window buttons).
 #[derive(Clone, PartialEq)]
-struct ShellLayout { signed_in: bool, server_over: bool, tab: String, folded: bool, fold_from: Option<(Pixels, Instant)>, drawer_open: bool, drawer_w: Pixels, tw: [Pixels; 6], cru_w: Option<Pixels> }
+struct ShellLayout { signed_in: bool, server_over: bool, tab: String, folded: bool, drawer_open: bool, drawer_w: Pixels, tw: [Pixels; 6], cru_w: Option<Pixels> }
 
 impl ShellLayout {
     fn of(stores: &Stores, widths: &Entity<slots::Widths>, cru: &Entity<slots::CruCol>, cx: &App) -> Self {
@@ -104,7 +104,7 @@ impl ShellLayout {
         // skipped (vendor/gpui view.rs), dirty or not, so a leaf that starts
         // empty (Telegram, things waiting) would never draw or measure itself.
         let g = |k| wd.get(k).copied().unwrap_or(px(0.)).max(px(1.));
-        ShellLayout { signed_in: stores.session.read(cx).signed_in(), server_over: stores.session.read(cx).server_over, tab: n.tab.clone(), folded: n.folded, fold_from: n.fold_from, drawer_open: n.drawer_open, drawer_w: n.drawer_w,
+        ShellLayout { signed_in: stores.session.read(cx).signed_in(), server_over: stores.session.read(cx).server_over, tab: n.tab.clone(), folded: n.folded, drawer_open: n.drawer_open, drawer_w: n.drawer_w,
             tw: [g("meters"), g("right"), g("cru"), g("appr"), g("conn"), g("win")], cru_w: cru.read(cx).0.as_ref().map(|c| c.width) }
     }
 }
@@ -208,7 +208,7 @@ impl Shell {
 pub fn cru_room(window: &Window, cx: &App) -> crundi_core::cru_forms::FormIn {
     let n = crate::stores(cx).nav.read(cx);
     let width = window.viewport_size().width;
-    let rail = if !n.folded && width < T::RAIL_OVER_BELOW { T::SHL_RAIL } else { crate::nav::sidebar_width(n.folded, n.fold_from).0 };
+    let rail = if !n.folded && width < T::RAIL_OVER_BELOW { T::SHL_RAIL } else { crate::nav::sidebar_width(n.folded) };
     crundi_core::cru_forms::FormIn { width: f32::from(width) as f64, drawer_open: n.drawer_open, rail: f32::from(rail) as f64, browser: Some(f32::from(n.drawer_w) as f64), ..Default::default() }
 }
 
@@ -280,9 +280,7 @@ impl Render for Shell {
                 .into_any_element();
         }
         let (tab, drawer_open, drawer_w) = (l.tab, l.drawer_open, l.drawer_w);
-        let (sw, easing) = crate::nav::sidebar_width(l.folded, l.fold_from);
-        // The fold's ease: frames only while it runs (rule 6).
-        if easing { window.request_animation_frame(); }
+        let sw = crate::nav::sidebar_width(l.folded);
         let body = self.body(&tab, window, cx);
         let project = div().flex().flex_col().flex_1().min_w_0().min_h_0()
             .child(self.bar.clone().cached(StyleRefinement::default().w_full().h(T::SHL_TABS).flex_none()))
@@ -367,10 +365,8 @@ impl Render for Shell {
             }))
             // Cru's push to talk (the web's default, Ctrl+Space; per device, ptt.rs): held, Cru
             // opens listening (or stops talking); let go, what was heard goes (Desktop's actions).
-            // Settings may be waiting for the next key to become the shortcut.
             .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                 crate::presence::note_input(cx);
-                if crate::ptt::capture(cx, &e.keystroke) { cx.stop_propagation(); return; }
                 if crate::ptt::matches(&crate::ptt::get(), &e.keystroke) {
                     cx.stop_propagation();
                     if !this.ptt_held && !e.is_held { this.ptt_held = true; registry::run_action(&this.stores.clone(), "cru-ptt", window, cx); }

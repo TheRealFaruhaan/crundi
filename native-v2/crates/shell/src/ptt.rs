@@ -49,32 +49,6 @@ pub fn releases(p: &Ptt, key: &str) -> bool {
     key == p.key || (p.ctrl && key == "control") || (p.alt && key == "alt") || (p.shift && key == "shift") || (p.meta && (key == "platform" || key == "cmd" || key == "super"))
 }
 
-/// Settings is waiting for the next key to become the shortcut. A view that
-/// shows it observes this global (`cx.observe_global::<Capturing>`): no
-/// window refresh (ARCHITECTURE.md rule 2).
-#[derive(Default)]
-pub struct Capturing(pub bool);
-impl Global for Capturing {}
-
-pub fn capturing(cx: &App) -> bool { cx.try_global::<Capturing>().is_some_and(|c| c.0) }
-pub fn begin_capture(cx: &mut App) { cx.set_global(Capturing(true)); }
-
-/// A key press while capturing: a key with at least one modifier (or a
-/// function key) becomes the shortcut; Esc cancels; a modifier alone waits.
-/// True when the press was taken.
-pub fn capture(cx: &mut App, k: &Keystroke) -> bool {
-    if !capturing(cx) { return false; }
-    let key = k.key.as_str();
-    if matches!(key, "control" | "alt" | "shift" | "platform" | "cmd" | "super" | "fn") { return true; }
-    if key == "escape" { cx.set_global(Capturing(false)); return true; }
-    let m = k.modifiers;
-    let fkey = key.len() >= 2 && key.starts_with('f') && key[1..].chars().all(|c| c.is_ascii_digit());
-    if !(m.control || m.alt || m.platform || fkey) { return true; }
-    set(Some(&Ptt { ctrl: m.control, alt: m.alt, shift: m.shift, meta: m.platform, key: key.to_string() }));
-    cx.set_global(Capturing(false));
-    true
-}
-
 #[cfg(test)]
 mod tests {
     use super::{label, Ptt};

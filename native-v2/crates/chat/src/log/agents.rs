@@ -148,9 +148,6 @@ pub fn row(v: &mut LogView, e: &Shown, fs: f32, cx: &mut Context<LogView>) -> Op
     Some(div().id(SharedString::from(format!("ag-rw-{}", e.id))).tooltip(w::tooltip("Open this agent\u{2019}s transcript")).child(r).into_any_element())
 }
 
-/// The wait line's press for a background command (`task`): the header's list.
-pub fn show_list(v: &mut LogView, task: bool, cx: &mut Context<LogView>) { badge_click(v, task, cx); }
-
 /// The panel's entries: a command's own tool row from the chat, else the agent's transcript.
 fn panel_entries(st: &crate::store::ChatStore, tid: &str) -> Vec<Shown> {
     let task = st.conv.agents.iter().find(|a| s(a, "toolUseId") == tid).is_some_and(agents::is_task);

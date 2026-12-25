@@ -6,45 +6,6 @@
 use crundi_theme::{IconName, T};
 use gpui::{prelude::FluentBuilder as _, *};
 
-/// What a header button shows.
-pub enum HeadContent {
-    Icon(IconName),
-    Text(SharedString),
-    /// An icon with a count or a word after it (the secrets lock).
-    IconText(IconName, SharedString),
-}
-
-/// rest | on (yellow: secrets granted) | pinned (accent fill) | lit
-/// (accent: full screen, an open menu) | armed (red: "Sure?") | close (the
-/// ×: red on hover).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum HeadLook { Rest, On, Pinned, Lit, Armed, Close }
-
-/// A header button, `w` wide and `h` tall, with its tooltip.
-pub fn head_button(id: impl Into<ElementId>, content: HeadContent, look: HeadLook, w: Pixels, h: Pixels, tip: impl Into<SharedString>) -> Stateful<Div> {
-    let tip: SharedString = tip.into();
-    let (ink, edge, fill) = match look {
-        HeadLook::On => (T::yellow(), T::yellow(), T::bg()),
-        HeadLook::Armed => (T::red(), T::red(), T::red_dim()),
-        HeadLook::Pinned => (T::accent_hover(), T::accent(), T::accent_dim()),
-        HeadLook::Lit => (T::accent_hover(), T::accent(), T::bg()),
-        HeadLook::Rest | HeadLook::Close => (T::text_secondary(), T::border(), T::bg()),
-    };
-    let body = match content {
-        HeadContent::Icon(i) => div().text_size(T::ICON_SM).child(i),
-        HeadContent::Text(t) => div().text_size(if t.as_ref() == "×" { T::TEXT_14 } else { T::TEXT_11 }).child(t),
-        HeadContent::IconText(i, t) => div().flex().items_center().gap(T::SP_4).child(div().text_size(T::ICON_SM).child(i)).child(div().text_size(T::TEXT_11).child(t)),
-    };
-    // The tip stays away after a press until the pointer leaves (w::tip, F213).
-    let el = div()
-        .id(id).flex().flex_none().items_center().justify_center().w(w).h(h)
-        .rounded(T::R_CONTROL).border_1().border_color(edge).bg(fill).text_color(ink)
-        .cursor_pointer()
-        .when(look == HeadLook::Close, |d| d.hover(|s| s.border_color(T::red()).text_color(T::red())))
-        .when(look == HeadLook::Rest, |d| d.hover(|s| s.border_color(T::accent()).text_color(T::text())));
-    crate::tip(el, tip).child(body)
-}
-
 /// One row of a menu (the "+" menu, a narrow header's "…" menu): its icon,
 /// its label, a caret when it opens a submenu; `lit` while that is open.
 pub fn menu_item(id: impl Into<ElementId>, icon: IconName, label: impl Into<SharedString>, caret: bool, lit: bool) -> Stateful<Div> {

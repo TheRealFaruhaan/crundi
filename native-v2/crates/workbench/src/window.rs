@@ -513,7 +513,6 @@ impl Render for PanelWindow {
                 // Locked with the screen in sight: no key reaches the panel (S2).
                 if crundi_shell::gate(cx) != Gate::Open { cx.stop_propagation(); return; }
                 crundi_shell::presence::note_input(cx);
-                if crundi_shell::ptt::capture(cx, &e.keystroke) { cx.stop_propagation(); return; }
                 if crundi_shell::ptt::matches(&crundi_shell::ptt::get(), &e.keystroke) {
                     cx.stop_propagation();
                     if !this.ptt_held && !e.is_held { this.ptt_held = true; crundi_shell::run_action(&crundi_shell::stores(cx), "cru-ptt", window, cx); }

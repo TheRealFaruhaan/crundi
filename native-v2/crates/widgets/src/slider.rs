@@ -9,23 +9,6 @@ use crundi_theme::T;
 use gpui::{prelude::FluentBuilder as _, *};
 use std::rc::Rc;
 
-/// `value` in `min..=max`, rounded to `step` (0: any). `on_change` hears each
-/// new value (only when it changes) while pressed or dragged.
-pub fn slider(id: impl Into<ElementId>, min: f32, max: f32, step: f32, value: f32, disabled: bool, on_change: impl Fn(f32, &mut Window, &mut App) + 'static) -> Stateful<Div> {
-    let id: ElementId = id.into();
-    let share = share_of(min, max, value);
-    let on_change: Rc<dyn Fn(f32, &mut Window, &mut App)> = Rc::new(on_change);
-    let input = pointer(id.clone(), min, max, step, value, disabled, px(0.), on_change);
-    let group: SharedString = format!("slider-{id}").into();
-    div().id(id).group(group.clone()).relative().flex().flex_1().min_w_0().h(T::SP_16).items_center()
-        .when(!disabled, |d| d.cursor_pointer()).when(disabled, |d| d.opacity(0.45))
-        .child(div().absolute().left_0().right_0().h(T::SP_4).rounded(T::R_PILL).bg(T::bg_tertiary()))
-        .child(div().absolute().left_0().h(T::SP_4).rounded(T::R_PILL).bg(T::accent()).w(relative(share)))
-        .child(div().absolute().left(relative(share)).ml(-T::SP_6).size(T::SP_12).rounded(T::R_PILL).bg(T::accent())
-            .group_hover(group, |d| d.bg(T::accent_hover())))
-        .child(input)
-}
-
 /// DS's range (the slider's look, docs/design-system.md: track 4 `bg3`, the
 /// part up to the value `t2` when `fill`, knob 16 `t1`), 24 high; disabled
 /// at 40%. With `focus`, the keys move it as a browser's range: Left and

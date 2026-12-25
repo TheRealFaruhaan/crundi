@@ -417,20 +417,8 @@ impl Api {
         self.call("POST", path, Some(body))
     }
 
-    #[allow(dead_code)]
-    pub fn put(&self, path: &str, body: &Value) -> ApiResult {
-        self.call("PUT", path, Some(body))
-    }
-
-    #[allow(dead_code)]
     pub fn patch(&self, path: &str, body: &Value) -> ApiResult {
         self.call("PATCH", path, Some(body))
-    }
-
-    /// Any method, with or without a JSON body (DELETE with a body, say).
-    #[allow(dead_code)]
-    pub fn request(&self, method: &str, path: &str, body: Option<&Value>) -> ApiResult {
-        self.call(method, path, body)
     }
 
     /// POST a JSON body, telling `progress(sent, total)` as it goes out (the

@@ -5,19 +5,19 @@
 //! areas need and that isn't here yet is a request to the Lead (AREAS.md).
 //!
 //! The web's names, for finding the reference:
-//!   button / primary / danger / ghost   .svc-btn, .svc-add-btn, the dialogs' buttons
-//!   icon_button / icon_toggle / toggle  the bars' and the head's buttons
-//!   switch, segmented, check            settings' switches, .seg-pref, ticks
-//!   input (gpui-component's text box)   .sm-input and the message box
-//!   menu_button, context menus          .ctx-menu and the dropdowns
-//!   chip, badge, count_badge, tag       chips, CHAT / PLANNING tags, counts, .svc-status
-//!   dot, status_badge                   state dots, the connection badge
-//!   card, panel, pane_head, toolbar     .svc-card, a pane and its head, bars
-//!   tab_row / tab, nav_tab              the drawer's tabs, the project bar's tabs
-//!   sidebar_item, dashed_button, outline_button   the sidebar
-//!   empty, error_state, loading         the panels' empty, failed and loading lines
-//!   list_row                            .file-item
-//!   confirm, toast                      confirm(), the toast
+//!   button / primary / danger / ghost / btn   .svc-btn, .ds-btn, the dialogs' buttons
+//!   small_button / small_face               .ds-btn--sm
+//!   icon_button / icon_toggle / toggle      the bars' and the head's buttons
+//!   switch, segmented, check                settings' switches, .seg-pref, ticks
+//!   input (gpui-component's text box)       .sm-input and the message box
+//!   open_menu, row_menu, pick menus         .ctx-menu and the dropdowns
+//!   pill, count, tag, tag_link              chips, tags, counts
+//!   dot, status_dot                         state dots
+//!   card, toolbar, panel_frame              .svc-card, bars, a panel
+//!   tab_row / tab_with, nav_tab             the drawer's tabs, the project bar's tabs
+//!   empty, error_state, loading             the panels' empty, failed and loading lines
+//!   row, pressable_row, list_row            .ds-row, .file-item
+//!   confirm, toast                          confirm(), the toast
 
 use crundi_theme::T;
 use gpui::{prelude::FluentBuilder as _, *};
@@ -58,50 +58,47 @@ pub mod shell_bits; pub use shell_bits::{col_split, win_button, win_row};
 pub mod brand_mark; pub use brand_mark::{boot_mark, boot_mark_live, brand_head, brand_mark, brand_mark_with, brand_word, mark_button, sign_in_mark, sign_in_mark_with, warm_marks};
 pub mod scrollbar; pub use scrollbar::scrollbar;
 pub mod ref_drag; pub use ref_drag::{drag_ref, drag_ref_row, edge_scroll, edge_step, EDGE_TICK, ref_target, ref_target_drag, ref_text, RefDrag, Scroller};
-pub mod textarea; pub use textarea::{code_editor, code_state, message_box, textarea, Editor, EditorState, Textarea, TextareaState};
+pub mod textarea; pub use textarea::{code_state, message_box, textarea, EditorState, Textarea, TextareaState};
 pub mod square; pub use square::{square_button, SquareLook};
-pub mod dropdown; pub use dropdown::{dropdown, dropdown_groups, dropdown_of, dropdown_off, SelectField};
+pub mod dropdown; pub use dropdown::{dropdown, dropdown_of, dropdown_off, SelectField};
 pub mod choice; pub use choice::{choice_card, choice_mark, option_tile};
 pub mod suggest_row; pub use suggest_row::suggest_row;
-pub mod overlay; pub use overlay::{dialog, hold_keys, keys_held, modal_foot, modal_head, overlay_dialog, overlay_modal, Modal};
+pub mod overlay; pub use overlay::{dialog, hold_keys, keys_held, modal_foot, modal_head, overlay_modal, Modal};
 mod ask; pub use ask::{ask, ask_buttons, ask_buttons_danger, ask_pick, ask_confirm, ask_answer, ask_refocus, ask_release_focus, ask_props, ask_layer, menu_at, menu_close, menu_opener, menu_pick, menu_props, menu_refresh, open_menu, form, leave, Ask, MenuEntry};
 pub mod when; pub use when::{when, When, WhenOpts};
 pub use crundi_core::when::WhenKind;
 pub mod form; pub use form::{alert_line, lose_list, Form, FormField, FormReply, Lose};
 pub mod queue_drawer; pub use queue_drawer::{queue_drawer, Drawer};
-pub mod disclosure; pub use disclosure::disclosure;
 pub mod fold; pub use fold::{disclosure_at, fold_chevron};
 pub mod kbd; pub use kbd::kbd;
 pub mod meter; pub use meter::meter;
 pub mod seg_tabs; pub use seg_tabs::{seg_tabs, seg_tabs_marked, SegTab};
-pub mod slider; pub use slider::{range, slider};
-pub mod arm_button; pub use arm_button::{arm_button, ArmButton};
+pub mod slider; pub use slider::range;
 pub mod select; pub use select::select;
-pub mod link; pub use link::{link, link_sized, muted_link, quiet_link};
+pub mod link; pub use link::{link, link_sized, quiet_link};
 pub mod status_line; pub use status_line::{status_line, LineTone};
 pub mod spark; pub use spark::{spark, Series};
 pub mod paint;
 pub mod toast; pub use toast::{toast_layer, Toast, ToastLayer};
 pub mod win; pub use win::{layers, main_window_id, set_main_window};
-pub mod fields; pub use fields::{set_date, set_time, date_input, datetime_input, date_state, date_value, datetime_state, datetime_value, number_input, number_state, number_value, option_buttons, readonly_box, time_input, time_state, time_value, DatePickerEvent, ReadOnly, TimeFieldEvent};
+pub mod fields; pub use fields::{set_date, datetime_input, date_value, datetime_state, datetime_value, number_input, number_state, number_value, option_buttons};
 
 mod head_button;
-pub use head_button::{head_button, menu_item, menu_panel, HeadContent, HeadLook};
-pub mod pick_menu; pub use pick_menu::{pick_menu, pick_menu_open, pick_menu_toned, PickItem};
-pub mod segmented_icons; pub use segmented_icons::{icon_switch, segmented_icons};
-pub mod icon_tag; pub use icon_tag::icon_tag;
-pub mod round_button; pub use round_button::{round_button, round_pill_button, round_solid};
+pub use head_button::{menu_item, menu_panel};
+pub mod pick_menu; pub use pick_menu::{pick_menu_open, pick_menu_toned, PickItem};
+pub mod segmented_icons; pub use segmented_icons::segmented_icons;
+pub mod round_button; pub use round_button::{round_button, round_solid};
 pub mod pin_pad; pub use pin_pad::{PinEvent, PinLook, PinPad};
-pub mod liquid_mic; pub use liquid_mic::{liquid_mic, radial_glow, Liquid, MicLook};
+pub mod liquid_mic; pub use liquid_mic::{radial_glow, Liquid};
 pub mod label_icon_button; pub use label_icon_button::{label_icon_button, Look};
-pub mod leaf_chip; pub use leaf_chip::{leaf_act, leaf_chip, leaf_split};
-pub mod pill_button; pub use pill_button::{pill_button, quiet_pill, scrim_button, tone_outline, tone_pill};
-pub mod status_pill; pub use status_pill::{status_pill, PillTone};
-pub mod code_input; pub use code_input::{code_input, digits_state};
-pub mod project_marks; pub use project_marks::{drop_line, factory_mark, remove_mark, sched_mark, update_dot};
-pub mod head_tag; pub use head_tag::{head_label_button, head_tag, state_badge, HeadTagLook};
+pub mod leaf_chip; pub use leaf_chip::leaf_split;
+pub mod pill_button; pub use pill_button::tone_pill;
+pub mod status_pill; pub use status_pill::PillTone;
+pub mod code_input; pub use code_input::digits_state;
+pub mod project_marks; pub use project_marks::update_dot;
+pub mod head_tag; pub use head_tag::HeadTagLook;
 pub mod title_input; pub use title_input::title_input;
-pub mod chat_controls; pub use chat_controls::{agent_list_row, agent_row, call_aside, call_card, call_head, call_mark, dock_badge, mono_link, log_copy, log_jump, pick_card, suggest_bubble, suggest_caption};
+pub mod chat_controls; pub use chat_controls::{call_mark, mono_link, log_copy, log_jump, suggest_bubble, suggest_caption};
 
 // The page parts (docs/build/redesign-8.md 6.3, redesign-8-4a.md 4, redesign-8-4b.md 4).
 mod sizes;
@@ -175,18 +172,12 @@ pub fn primary(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Butt
     sized(look(Button::new(id), Kind::Primary), Some(label.into()), None, false, Ctl::Normal)
 }
 
-/// Retired (DS has no green button): the primary button (a file window's Save).
-pub fn success(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button { primary(id, label) }
-
 /// A destructive button (Delete, Remove, Stop…): the default button with a
 /// `bad` label and icon, never a red fill. `armed(…)`: its second press
 /// waiting, `bad` on `bad_dim`.
 pub fn danger(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
     sized(look(Button::new(id), Kind::Danger), Some(label.into()), None, false, Ctl::Normal)
 }
-
-/// A danger button armed (its second press waiting) or back at rest.
-pub fn armed(b: Button, on: bool) -> Button { if on { look(b, Kind::Armed) } else { b } }
 
 /// Make the looks that need the theme, and every field's still caret (call
 /// once, after crundi_theme::init).
@@ -196,9 +187,6 @@ pub fn init(cx: &mut App) {
     // A window that closes drops its layers (win.rs).
     cx.on_window_closed(|cx, id| win::closed(id, cx)).detach();
 }
-
-/// The danger look on a button built elsewhere (an arm button).
-pub fn danger_look(b: Button, armed_now: bool) -> Button { look(b, if armed_now { Kind::Armed } else { Kind::Danger }) }
 
 /// The ghost button: no fill, `t2`; hover `bg3` and `t1`.
 pub fn ghost(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
@@ -322,14 +310,6 @@ pub fn icon_toggle(id: impl Into<ElementId>, icon: IconName, tip: impl Into<Shar
 /// rest, `bg3` and `t1` on (the segmented control's on look).
 pub fn toggle(id: impl Into<ElementId>, label: impl Into<SharedString>, on: bool) -> Button {
     sized(look(Button::new(id), if on { Kind::Open } else { Kind::Ghost }), Some(label.into()), None, false, Ctl::Normal)
-}
-
-/// Retired: `toggle` (Schedule's "This project" / "All projects").
-pub fn toggled(id: impl Into<ElementId>, label: impl Into<SharedString>, on: bool) -> Button { toggle(id, label, on) }
-
-/// A button's look by name, for buttons built elsewhere (dialogs).
-pub fn variant(danger: bool) -> ButtonVariant {
-    if danger { ButtonVariant::Danger } else { ButtonVariant::Primary }
 }
 
 /// Disable a button (a thin re-export, so areas need not import the trait):
@@ -522,78 +502,12 @@ pub fn field_label(text: impl Into<SharedString>) -> Div {
 
 // ─── Menus ───
 
-/// An icon button that opens a menu of choices, the current one ticked
-/// (the drawer's Network and Device). `pick` runs on the view. One menu
-/// control: this is `pick_menu` with fixed items.
-pub fn menu_button<V: 'static>(id: &'static str, icon: IconName, tip: &'static str, items: &[&'static str], on: usize, view: WeakEntity<V>, pick: impl Fn(&mut V, usize, &mut Context<V>) + 'static) -> impl IntoElement {
-    let items: Vec<&'static str> = items.to_vec();
-    let pick = std::rc::Rc::new(pick);
-    pick_menu(id, icon, tip, "", move || items.iter().enumerate().map(|(i, l)| PickItem { id: i.to_string(), label: (*l).into(), kind: "item", on: i == on, icon: None }).collect(),
-        move |id, _, cx| { let i: usize = id.parse().unwrap_or(0); let pick = pick.clone(); let _ = view.update(cx, |v, cx| pick(v, i, cx)); })
-}
-
-/// One item of a menu: an id for the answer, its label, an icon, danger.
-#[derive(Clone)]
-pub struct MenuItem { pub id: &'static str, pub label: SharedString, pub icon: Option<IconName>, pub danger: bool, pub sep_before: bool }
-
-/// A "…" button opening a menu of actions (a row's, a head's): `pick_menu`
-/// with these items.
-pub fn more_menu<V: 'static>(id: impl Into<ElementId>, items: Vec<MenuItem>, view: WeakEntity<V>, pick: impl Fn(&mut V, &'static str, &mut Context<V>) + 'static) -> impl IntoElement {
-    let pick = std::rc::Rc::new(pick);
-    let ids: Vec<&'static str> = items.iter().map(|i| i.id).collect();
-    let rows = move || items.iter().map(|it| {
-        let mut r = MenuRow::item(it.id, it.label.clone());
-        r.icon = it.icon.clone(); r.danger = it.danger; r.sep = it.sep_before;
-        r
-    }).collect();
-    pick_menu::PickMenu { id: id.into(), icon: IconName::Ellipsis, tip: "More".into(), tone: None, off: false, rows: std::rc::Rc::new(rows),
-        pick: std::rc::Rc::new(move |id: &str, _: &mut Window, cx: &mut App| {
-            let Some(item) = ids.iter().copied().find(|i| *i == id) else { return };
-            let pick = pick.clone();
-            let _ = view.update(cx, |v, cx| pick(v, item, cx));
-        }),
-        open: std::rc::Rc::new(|_, _, _| {}), end: true }
-}
-
 // ─── Labels and marks ───
 
 /// A small coloured dot (a chat's state, the connection): DS › Status dot's
 /// 6. By tone, and live: `status_dot`.
 pub fn dot(color: Hsla) -> Div {
     div().flex_none().size(T::DOT_DS).rounded_full().bg(color)
-}
-
-/// A project's dot in the sidebar, by the web UI's priority (renderProjects;
-/// the Slint client's ProjectDot): needs input accent, working yellow,
-/// waiting sky, running green, nothing running muted.
-pub fn project_dot_color(state: &str) -> Hsla {
-    match state {
-        "needs-input" => T::accent(),
-        "working" => T::yellow(),
-        "waiting" => T::sky(),
-        "running" => T::green(),
-        _ => T::text_muted(),
-    }
-}
-
-/// The colour of an agent state (idle, working, needs-input, error, exited).
-pub fn state_color(state: &str) -> Hsla {
-    match state {
-        "working" => T::green(),
-        "needs-input" | "waiting" => T::amber(),
-        "error" => T::red(),
-        "exited" => T::text_muted(),
-        _ => T::text_secondary(),
-    }
-}
-
-/// A small tag (CHAT, PLANNING): DS › Tag.
-pub fn badge(text: impl Into<SharedString>) -> Div { pill::ds_tag(text, "") }
-
-/// Retired: a pill with mono figures (DS › Pill, mono), beside a heading.
-pub fn count_pill(text: impl Into<SharedString>) -> Div {
-    div().flex_none().flex().items_center().h(T::H_PILL).px(T::S_2).rounded(T::R_ITEM).bg(T::bg3()).text_color(T::t2())
-        .text_size(T::TX_META).font_family(T::MONO_DS).child(text.into())
 }
 
 /// A count on a tab or a button (the inbox, the factories): DS › Count
@@ -603,23 +517,6 @@ pub fn count_badge(text: impl Into<SharedString>) -> Div { pill::count(text) }
 /// A state as a tag (.svc-status): DS › Tag, its words in the tone
 /// (running/ok, error, warn; "accent" and "sky" are `t2`).
 pub fn tag(text: impl Into<SharedString>, tone: &str) -> Div { pill::ds_tag(text, tone) }
-
-/// Retired: a pill with an icon (the permission mode); `bad` words when `hot`.
-pub fn chip(icon: IconName, label: impl Into<SharedString>, hot: bool) -> Div {
-    div().flex().flex_none().items_center().gap(T::S_1).h(T::H_PILL).px(T::S_2).rounded(T::R_ITEM).bg(T::bg3())
-        .text_size(T::TX_META).text_color(if hot { T::bad() } else { T::t2() })
-        .child(crate::icon(icon, T::IC_ROW))
-        .child(label.into())
-}
-
-/// Retired: a pill with the state's dot (connected / offline); the shell's
-/// `conn_dot` takes its place in round 3.
-pub fn status_badge(label: impl Into<SharedString>, ok: bool) -> Div {
-    div().flex().flex_none().items_center().gap(px(6.)).h(T::H_PILL).px(T::S_2).rounded(T::R_ITEM).bg(T::bg3())
-        .text_size(T::TX_META).font_family(T::MONO_DS).text_color(T::t2())
-        .child(dot(if ok { T::ok() } else { T::bad() }))
-        .child(label.into())
-}
 
 // ─── Frames ───
 
@@ -640,46 +537,9 @@ pub fn ds_card(id: impl Into<ElementId>, title: impl Into<SharedString>, body: i
         .when(!meta.is_empty(), |d| d.child(div().mt(T::S_3).text_size(T::TX_META).text_color(T::t3()).child(meta)))
 }
 
-/// A workbench pane: the frame, its head, then the body filling the rest.
-pub fn panel(head: impl IntoElement, body: impl IntoElement) -> Div {
-    panel_box().child(head).child(div().flex().flex_col().flex_1().min_h_0().child(body))
-}
-
-/// The panel's frame alone (a column: its head, then its body, given by the
-/// caller as one flex child that takes the rest: `flex_1().min_h_0()`), for
-/// the workbench, which draws every pane on every frame and so spends no
-/// element it does not need.
-pub fn panel_box() -> Div {
-    div()
-        .flex().flex_col().size_full().min_h_0().min_w_0()
-        .bg(T::bg_secondary()).border_1().border_color(T::border()).rounded(T::R_CARD)
-        .overflow_hidden()
-}
-
-/// A pane's head: its state dot, the title, then whatever goes on the right
-/// (add the buttons as children).
-pub fn pane_head(state: &str, title: impl Into<SharedString>) -> Div {
-    div()
-        .flex().items_center().gap(T::SP_8).h(T::PANE_HEAD).px(T::SP_10).flex_none()
-        .border_b_1().border_color(T::border())
-        .child(dot(state_color(state)))
-        .child(div().flex_1().min_w_0().font_weight(T::W_SEMIBOLD).text_size(T::TEXT_13).text_color(T::text()).truncate().child(title.into()))
-}
-
 /// A bar of controls (the address bar, a panel's toolbar).
 pub fn toolbar() -> Div {
     div().flex().flex_none().items_center().gap(T::SP_6).px(T::SP_8).py(T::SP_6).border_b_1().border_color(T::border())
-}
-
-/// A panel's title row: the title, then its actions on the right (.svc-toolbar).
-pub fn title_bar(title: impl Into<SharedString>) -> Div {
-    div().flex().flex_none().items_center().gap(T::SP_8).pb(T::SP_4)
-        .child(div().flex_1().text_size(T::TEXT_13).font_weight(T::W_SEMIBOLD).text_color(T::text_secondary()).child(title.into()))
-}
-
-/// A tab's page: padding and gap, scrolling (.services-panel).
-pub fn page(id: impl Into<ElementId>) -> Stateful<Div> {
-    div().id(id).flex().flex_col().size_full().p(T::SP_16).gap(T::SP_12).overflow_y_scroll().bg(T::bg())
 }
 
 // ─── Tabs ───
@@ -690,9 +550,6 @@ pub fn page(id: impl Into<ElementId>) -> Stateful<Div> {
 pub fn tab_row() -> Div {
     div().flex().flex_none().items_end().gap(T::SP_2).px(T::SP_6).pt(T::SP_4).h(T::TABBAR_H).bg(T::bg()).border_b_1().border_color(T::border())
 }
-
-/// One tab in a tab row; the active one joins the area below it.
-pub fn tab(title: impl Into<SharedString>, on: bool) -> Div { tab_with(None, title, on, false) }
 
 /// A tab with something before its title (the drawer's network badge), its
 /// title dimmed and in italics while `asleep` (.brd-tab.sleeping .brd-t).
@@ -721,42 +578,12 @@ pub fn nav_tab(icon: IconName, label: impl Into<SharedString>, on: bool) -> Div 
 
 // ─── The sidebar ───
 
-/// A full-width button with a dashed border (+ Add project).
-pub fn dashed_button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
-    div().id(id).flex().items_center().justify_center().h(T::CONTROL).rounded(T::R_CONTROL).border_1().border_dashed()
-        .border_color(T::border()).text_color(T::text_muted()).cursor_pointer().hover(|d| d.bg(T::accent_dim()).text_color(T::accent_hover())).child(label.into())
-}
-
-/// A full-width outlined button with an icon (Inbox).
-pub fn outline_button(id: impl Into<ElementId>, icon: IconName, label: impl Into<SharedString>) -> Stateful<Div> {
-    let label: SharedString = label.into();
-    div().id(id).flex().items_center().justify_center().gap(T::SP_8).h(T::CONTROL).rounded(T::R_CONTROL).border_1()
-        .border_color(T::border_subtle()).text_color(T::text_muted()).cursor_pointer().hover(|d| d.bg(T::bg_hover()))
-        .child(icon).child(find::mark(label.clone())).child(label)
-}
-
 // ─── States ───
 
 /// Nothing to show: a line (and a hint), centred.
 pub fn empty(text: impl Into<SharedString>) -> Div {
     div().flex().flex_col().flex_1().items_center().justify_center().gap(T::SP_12).p(T::SP_24)
         .text_size(T::TEXT_14).text_color(T::text_muted()).child(text.into())
-}
-
-/// Nothing to show, with its picture (the web's `.services-empty`: the icon
-/// faint and large over the line).
-pub fn empty_icon(icon: IconName, text: impl Into<SharedString>) -> Div {
-    div().flex().flex_col().flex_1().items_center().justify_center().gap(T::SP_12).p(T::SP_24)
-        .text_size(T::TEXT_14).text_color(T::text_muted())
-        .child(div().flex().opacity(0.4).child(icon_of(icon, T::SP_40)))
-        .child(text.into())
-}
-
-/// A recessed group of fields inside a form (the web's `.sm-cond`: the
-/// tertiary ground, a subtle border, small corners), its children wrapping.
-pub fn inset() -> Div {
-    div().flex().flex_wrap().items_center().gap(T::SP_6).px(T::SP_8 + px(1.)).py(T::SP_6 + px(1.)).rounded(T::R_CONTROL)
-        .border_1().border_color(T::border_subtle()).bg(T::bg_tertiary())
 }
 
 /// A load that failed: the server's words in red, and Retry.
@@ -936,14 +763,6 @@ pub fn clear_toasts(window: &mut Window, cx: &mut App) {
 }
 
 // ─── Dividers ───
-
-/// The draggable divider between two parts (the drawer's): the accent while
-/// dragged or hovered.
-pub fn divider(id: impl Into<ElementId>, dragging: bool) -> Stateful<Div> {
-    div().id(id).flex_none().w(T::DIVIDER).h_full().cursor_col_resize()
-        .bg(if dragging { T::accent() } else { T::border() })
-        .hover(|d| d.bg(T::accent()))
-}
 
 /// A hairline between rows or sections.
 pub fn rule() -> Div {
