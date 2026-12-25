@@ -6,6 +6,8 @@ import { execFileSync } from 'node:child_process';
 let T;
 const K = (p) => p.planningArea?.kanban;
 const menuOf = (p) => (K(p).menu?.name === 'menu' ? K(p).menu.task : null);
+// (Waits up to `ms` for test(state), without a check of its own.)
+const poll = async (test, ms = 2000) => { for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) { if (test(await T.state())) return true; } return false; };
 const kpost = (body) => T.api.http('POST', '/api/kanban', { project: 'demo', ...body });
 
 export async function run(T_, t) {
@@ -67,6 +69,25 @@ export async function run(T_, t) {
     await T.key('Escape');
     await T.until('…and Esc closes it', (p) => menuOf(p) !== id);
   } else t.check('the card at rest reports its controls', false);
+  // …every time, on every card: the press does not take the focus (as a
+  // live control's does not), else the focus draws the card live before
+  // the release and the click is lost (round 14).
+  {
+    const looks = K(await T.state()).columns.flatMap((c) => c.cards).filter((c) => c.title.startsWith('Look:')).map((c) => c.id);
+    const lost = [];
+    for (let n = 0; n < looks.length * 2; n++) {
+      const cid2 = looks[n % looks.length];
+      await T.mouse('move', 60, 600);
+      await t.sleep(400);
+      const m = (K(await T.state())?.boxes?.controls || []).find((c) => c.id === cid2 && c.control === 'menu');
+      if (!m) { lost.push({ n, cid2, why: 'no control' }); continue; }
+      await T.mouse('down', m.x + m.w / 2, m.y + m.h / 2); await T.mouse('up', m.x + m.w / 2, m.y + m.h / 2);
+      if (!(await poll((p) => menuOf(p) === cid2))) lost.push({ n, cid2 });
+      await T.key('Escape');
+      await poll((p) => menuOf(p) === null);
+    }
+    t.check(`a click at rest opens the menu on every card, twice each (${looks.length * 2} clicks)`, looks.length >= 3 && lost.length === 0, { lost });
+  }
   await T.mouse('move', 60, 600);
   await t.sleep(400);
   const tick = (K(await T.state())?.boxes?.controls || []).find((c) => c.id === id && c.control.startsWith('tick:') && c.control.endsWith(':false'));

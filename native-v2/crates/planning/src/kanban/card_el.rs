@@ -322,6 +322,12 @@ impl Element for CardEl {
         window.on_mouse_event(move |e: &MouseDownEvent, phase, window, cx| {
             if phase != DispatchPhase::Bubble || e.button != MouseButton::Left || !h1.is_hovered(window) { return; }
             let ctl = at(e.position, &l1);
+            // A press on a control does not take the focus, as the live
+            // control's (a `Button` prevents the default): the card's
+            // `track_focus` would focus the card, which draws it live in the
+            // next frame, and the release would find no card at rest to
+            // click (the lost first click).
+            if ctl.is_some() { window.prevent_default(); }
             super::press(&here, &cd.id, &cd.title, e.position, cx);
             let mut b = here.boxes.borrow_mut();
             b.rest_press = ctl.map(|c| (cd.id.clone(), c));
