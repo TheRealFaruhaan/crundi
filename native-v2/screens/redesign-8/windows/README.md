@@ -1,53 +1,77 @@
-# The Windows check (redesign-8-gpu.md, done-when 6)
+# The Windows check (redesign-8-gpu.md, done-when 6; redesign-8-windows.md 4.2)
 
-25 Dec, round 13, Android developer 2, by `tools/win-check.mjs` through
-`tools/pc-win.sh` (one VM start, about 16 minutes with the waits for the
-build lock). Build: CI run 51684928531 (commit 2fbe0ad9), artifact
-crundi-v2-windows-x86_64. VM: Windows 11 Enterprise LTSC 10.0.26100, the
-GPU "Microsoft Basic Render Driver" (Direct3D 11.1). Stub server on the PC,
-invented data only. Each picture is the VM's whole screen, grabbed in its
-desktop session; the keys were real key presses (SendKeys), not the driver.
-(Round 11's, 24 Dec, build 789e323a, are in git history.)
+25 Dec, round 15, Android developer 2, by `tools/win-check.mjs` through
+`tools/pc-win.sh` (one VM start, 21.6 minutes with the wait for the build
+lock, the script's own memory 87 MB). Build: CI run 51733035198 (commit
+15d17299), artifact crundi-v2-windows-x86_64. VM: Windows 11 Enterprise LTSC
+10.0.26100, the GPU "Microsoft Basic Render Driver" (Direct3D 11.1). Stub
+server on the PC, invented data only. The keys and the mouse were real input
+in the VM's desktop session (SendKeys, SetCursorPos and mouse_event), not
+the driver, unless the table says so.
+
+**Every picture is our client's own window, taken by its handle**
+(PrintWindow), not the screen's top. Another Crundi runs in the VM: the
+owner's, installed at `C:\Users\agent\AppData\Local\Programs\crundi\crundi.exe`,
+with its own window and server. It is the second Crundi button on the taskbar
+(`8-drawer-screen.png`, the whole screen at the same moment). The check finds
+our window by process id and the path it started from
+(`C:\Users\agent\crundi-wincheck\app\crundi-v2.exe`, pid 6360 in this start)
+and leaves the other alone. (Rounds 11 and 13 took the whole screen; their
+pictures are in git history.)
 
 | Step | Works | Picture | Seen |
 |---|---|---|---|
 | The app starts and shows the sign-in page | yes | 1-sign-in | the Server step |
 | It signs in to the stub server | yes | 2-login, 3-signed-in | signed in, the project open, online |
 | The top bar: window buttons and tabs | yes | 4-top-bar | Minimize, Maximize, Close, Workbench, Git, Files found |
-| A chat with text, typed with real keys | yes | 5-chat | the window came to the front; the reply came |
+| A chat with text, typed with real keys | yes | 5-chat | our window in front; the reply came |
 | A terminal, typed with real keys | yes | 6-terminal | the shell ran the typed line |
 | Cru opens and closes | yes | 7-cru-open | opened, closed |
-| A page in the browser drawer | drawn, but the client never heard of it | 8-drawer | mode gpu, why "the check passed on Microsoft Basic Render Driver"; see below |
+| A page in the browser drawer | yes, late (see below) | 8-drawer, 8-drawer-screen | mode gpu, "the check passed on Microsoft Basic Render Driver"; the host up after about 75 s |
 | A widget | yes | 9-widget | task-progress Ready, loaded, on screen |
+| A panel out by its "…" row, "Open in its own window" | yes | 12-panel-window | its own window, titled "Test chat, Demo", 415x664 |
+| …a real press in it and real keys | no (the script's: see below) | | |
+| …moved by its header (a real drag) | yes | 13-panel-moved | +160, +90 on the screen, the same in the driver's bounds |
+| …back by × (a real press) | yes | | back in its leaf |
+| …out by a drag let go outside | yes, by the driver's pointer | | our main window fills the screen, so no real point is outside it |
+| …back by its icon (a real drag) | not tried (the script's) | | the window had opened over the whole screen, -8,-4 1296x808, and the script looked for a leaf clear of it |
+| The PIN lock with a panel out | yes | 14-locked-one-out | the panel window closed at once; none of ours on the screen |
+| …unlocked with the PIN typed with real keys | yes | 15-panel-back-after-lock | it came back |
+| …idle for 5 s | **no** (a finding) | | see below |
 | The PIN lock on and off | yes | 10-lock-on, 11-lock-off | off by the PIN typed with real keys |
-| Quitting ends every process | yes | (screen not kept) | crundi-v2 and six crundi-browser-host, none left 30 s after Quit; the log ends "exit 0" |
+| Quitting ends every process | yes | | crundi-v2 and the browser host's processes, none left 30 s after Quit; the log ends "exit 0" |
 
-The drawer's page (round 12's diagnostics read): the picture shows the page
-drawn, its title in the tab, yet for the 90 s the check waited the client's
-own state for that tab stayed as at its start: no title, still loading, 0
-frames counted by the panel and 0 taken by its page texture, 0 imports, no
-lost or refused frame, the host up (1 start, 0 crashes). Its log has one
-line on it, "[browser] view 1 hidden (no frames until shown)" (the panel,
-not marked shown by a view within 500 ms, hidden in the host), and never
-"shown"; no frame reached the client to be refused (the round 12 log line
-for a frame with no owner never came). In the GPU mode the host writes the
-page into the shared texture itself, so the window shows it whenever it
-draws; the title, the load's end, the frames and the view's "shown" all
-come through the client's pump, which on Windows did not run for them. So
-the frame count of round 11 is not a count fault: the host's messages for
-the drawer tab are not taken in on Windows (their wake: `webview::wake`, the
-desktop area's pump task, GPUI's Windows dispatcher).
+**The drawer's page.** Every hop worked (the counters of round 14). The
+check's 5 s timeline shows nothing from the browser host for the first 70 s
+(it was still starting), Mode and Ready at about 73 s, the page's first
+message taken at 83 s, more at 89 s. The 90 s ran out while the page was
+still loading; 25 s later the tab had its title, the load ended, and 3 frames
+were sent, 2 counted, 3 drawn. So the host's first start in the VM takes
+about 75 s (WARP, no GPU, a build just copied there; Windows' first look at a
+new `libcef.dll` is the likely part, not proven). Rounds 11 and 13 read the
+same thing, with a picture taken later than the state. The check now waits
+for the host to be up (up to 240 s), and gives the page 90 s from then.
 
-Round 14 (Android developer 2) read this again. When the drawer's page view
-takes a panel, it logs "shown" at once, and the tab strip is copied in the
-same pump. So the picture's drawer (the title, the load ended) is not the
-state the driver read just before, and it is not the state the log shows.
-The picture may be another window: the taskbar shows two running Crundi
-buttons from the sign-in on (1-sign-in), and the Quit step listed only
-`crundi-v2` and `crundi-browser-host`. The next start's report adds:
-- every visible window with its process, at the sign-in and at the drawer;
-- every Crundi-like process, in any session;
-- a 5 s timeline of each hop of the host's messages to the tab;
-- the tab read again after the picture.
+**The misses that were the script's** (mended in `win-check.mjs`, for the
+next start):
+- The press for typing fell on the composer's model picker, under its text line.
+- The 90 s for the page started before the host was up.
+- The icon's drag back looked for a leaf clear of the panel window.
 
-The hops are explained in redesign-8-gpu.md, round 14.
+A second start, allowed for these, was tried twice in this round. The PC
+stayed under the 9 GB free that `pc-win.sh` waits for, through both
+20-minute waits, so the VM was never started.
+
+Seen beside them (for the panel windows' owner): with the driver's pointer
+let go at x = -30, the panel window opened at -8,-4 and 1296x808, over the
+whole screen. Its log also has, during the panel steps, "dispatching input
+for window WindowId(1v1): RefCell already borrowed … crates\app\src\main.rs:127"
+(input that came while the driver's command held the app), and two
+"window not found" for a closed panel window.
+
+**Idle (a blocking finding).** After the lock, the panel window was given
+30 s to settle and still drew about once in 1.5 s, the main window about
+twice a second, while the pump did not run. On Linux, the same steps without
+the seeded Task progress widget draw nothing. With it, the widget re-renders
+about every 2 s with nothing changing, and with it the whole workbench, every
+panel frame and the panel window (redesign-8-gpu.md, round 15).

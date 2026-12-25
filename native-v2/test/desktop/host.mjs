@@ -47,6 +47,8 @@ export async function run(T, t) {
   t.check('browser_wait times out on what is not', !r.ok && /Timeout waiting for #nothing/.test(r.error || ''), r);
   r = await mcp('browser_screenshot', { key });
   t.check('browser_screenshot', r.ok && (r.data || '').length > 1000, r.error);
+  // (The state before the tab is shown: its bars' first draw for this tab is counted from here.)
+  const shown0 = await T.state();
   await T.act('activate', tab);
   await T.until('the tab shown', (p) => T.D(p).drawerActive === panelOf(T, p, tab));
   // (Loaded and drawn too: its title and the end of its loading redraw the tabs row and the address.)
@@ -68,13 +70,19 @@ export async function run(T, t) {
   await T.until('…the drawer open', (p) => T.D(p).drawer?.open === true);
   // Settled first: showing the tab redraws its bars (the address follows it;
   // on the CPU path the page's first frame after it was hidden can come past
-  // 500 ms). The check below is about the pin alone.
+  // 500 ms). The check below is about the pin alone. A quiet 400 ms before
+  // the open's first draw of the address is not settled (round 15: after the
+  // drawer suite, that draw, the address leaving the drawer suite's tab for
+  // this one, could land after a quiet window and inside the pin's 600 ms),
+  // so this waits for that draw (or 3 s, if the address showed this tab
+  // already) and then for a quiet window.
   for (let i = 0, a = await T.state(); i < 25; i++) {
     await t.sleep(400);
     const b = await T.state();
     const d = rendersSince(a, b);
     a = b;
-    if (['drawer-tabs', 'drawer-address', 'drawer-pw', 'drawer-body'].every((k) => !d[k])) break;
+    const drawn = rendersSince(shown0, b)['drawer-address'] > 0 || i >= 7;
+    if (drawn && ['drawer-tabs', 'drawer-address', 'drawer-pw', 'drawer-body'].every((k) => !d[k])) break;
   }
   {
     // A chat's pin: drawn on the page alone (the bars keep their caches).
