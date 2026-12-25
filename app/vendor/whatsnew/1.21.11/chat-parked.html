@@ -1,0 +1,35 @@
+<div class="wna a-pkc">
+  <div class="bg"></div>
+  <div class="tr"><p>Refactored the session store and moved the parked view into its own file.</p><p>All 214 tests pass. Want me to open the pull request?</p><p>Yes, open it and ask for a review.</p></div>
+  <div class="cd">
+    <div class="hd"><i class="dt"></i><b>Closed while idle</b><span>yesterday</span></div>
+    <div class="ga"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><u class="t1"></u><u class="t2"></u></div>
+    <div class="fg"><span class="m">186k</span><span>of 1M</span></div>
+  </div>
+  <style>
+    .a-pkc{position:absolute;inset:0;font-family:system-ui,sans-serif;color:var(--text-primary);font-size:13px;line-height:1.5}
+    .a-pkc .bg{position:absolute;inset:0;background:var(--bg-primary)}
+    .a-pkc b{font-weight:500}
+    .a-pkc .m{font-family:var(--mono)}
+    .a-pkc .tr{position:absolute;left:80px;right:80px;top:40px;opacity:.45}
+    .a-pkc .tr p{margin:0 0 12px;padding:10px 14px;border-radius:10px;background:var(--bg-card);color:var(--text-secondary)}
+    .a-pkc .cd{position:absolute;left:130px;right:130px;top:150px;padding:16px 18px;border:1px solid var(--border);border-radius:12px;background:var(--bg-secondary);animation:pkU 5s both}
+    .a-pkc .hd{display:flex;align-items:center;gap:8px}
+    .a-pkc .hd b{flex:1}
+    .a-pkc .hd span{color:var(--text-muted);font-size:12px}
+    .a-pkc .dt{width:8px;height:8px;border-radius:50%;border:1.5px solid var(--text-muted)}
+    .a-pkc .ga{position:relative;display:flex;gap:3px;margin-top:18px;height:10px}
+    .a-pkc .ga i{flex:1;border-radius:2px;background:var(--border)}
+    .a-pkc .ga i:nth-child(-n+4){background:var(--yellow);animation:pkF 5s both}
+    .a-pkc .ga i:nth-child(2){animation-delay:.15s}.a-pkc .ga i:nth-child(3){animation-delay:.3s}.a-pkc .ga i:nth-child(4){animation-delay:.45s}
+    .a-pkc .ga u{position:absolute;top:-2px;width:2px;height:14px}
+    .a-pkc .ga .t1{left:10%;background:var(--text-secondary)}
+    .a-pkc .ga .t2{left:36.7%;background:var(--text-primary)}
+    .a-pkc .fg{display:flex;gap:6px;margin-top:10px;color:var(--text-muted);font-size:12px}
+    .a-pkc .fg .m{color:var(--yellow)}
+    @keyframes pkU{0%,10%{opacity:0;transform:translateY(12px)}26%,100%{opacity:1;transform:none}}
+    @keyframes pkF{0%,30%{background:var(--border)}50%,100%{background:var(--yellow)}}
+    /* Plays once and stays on its last frame; with reduced motion it starts there. */
+    @media (prefers-reduced-motion:reduce){.a-pkc *{animation:none !important}}
+  </style>
+</div>

@@ -1,0 +1,29 @@
+<div class="wna a-ffl">
+  <div class="bg"></div>
+  <div class="dp"><span class="lb">Web shell</span><div class="nd mg">Web lead</div><div class="nd">Shell</div><div class="nd fn">Finish</div></div>
+  <div class="nd tt">Web tester</div>
+  <div class="nd dr">Director</div>
+  <svg viewBox="0 0 640 400"><path class="e1" d="M346 200 C420 200 430 200 470 200" fill="none" stroke-width="2"/><path class="e2" d="M530 220 C530 300 420 330 330 330" fill="none" stroke-width="2"/></svg>
+  <style>
+    .a-ffl{position:absolute;inset:0;font-family:system-ui,sans-serif;color:var(--text-primary);font-size:13px;line-height:1.5}
+    .a-ffl .bg{position:absolute;inset:0;background:var(--bg-primary)}
+    .a-ffl b{font-weight:500}
+    .a-ffl .m{font-family:var(--mono)}
+    .a-ffl svg{position:absolute;inset:0;width:100%;height:100%}
+    .a-ffl .dp{position:absolute;left:60px;top:120px;width:330px;height:160px;border:1px dashed var(--border);border-radius:14px}
+    .a-ffl .lb{position:absolute;left:12px;top:-10px;padding:0 6px;background:var(--bg-primary);color:var(--text-muted);font-size:12px}
+    .a-ffl .nd{position:absolute;padding:7px 12px;border:1px solid var(--border);border-radius:9px;background:var(--bg-card)}
+    .a-ffl .dp .nd{top:62px}
+    .a-ffl .mg{left:16px}.a-ffl .dp .nd:nth-child(3){left:128px}
+    .a-ffl .fn{left:226px;border-color:var(--green) !important;color:var(--green)}
+    .a-ffl .tt{left:470px;top:182px;animation:flT 5s both}
+    .a-ffl .dr{left:262px;top:314px}
+    .a-ffl .e1,.a-ffl .e2{stroke:var(--accent);stroke-dasharray:260;stroke-dashoffset:0}
+    .a-ffl .e1{animation:flA 5s both}.a-ffl .e2{animation:flB 5s both}
+    @keyframes flT{0%,14%{opacity:0;transform:translateY(8px)}26%,100%{opacity:1;transform:none}}
+    @keyframes flA{0%,30%{stroke-dashoffset:260}48%,100%{stroke-dashoffset:0}}
+    @keyframes flB{0%,52%{stroke-dashoffset:260}78%,100%{stroke-dashoffset:0}}
+    /* Plays once and stays on its last frame; with reduced motion it starts there. */
+    @media (prefers-reduced-motion:reduce){.a-ffl *{animation:none !important}}
+  </style>
+</div>

@@ -1,0 +1,39 @@
+<div class="wna a-wip">
+  <div class="bg"></div>
+  <div class="w">
+    <div class="hd"><b>Release checklist</b><span class="sv"><em class="s1">Saving</em><em class="s2">Saved</em></span></div>
+    <div class="r"><span>Tests pass</span><i class="sw on"><u></u></i></div>
+    <div class="r"><span>Notes written</span><i class="sw tg"><u></u></i></div>
+    <div class="f"><span>Version</span><div class="in"><span class="ty m">1.21.11</span><i class="cu"></i></div></div>
+  </div>
+  <div class="ph"><div class="r"><span>Notes written</span><i class="sw tg"><u></u></i></div></div>
+  <style>
+    .a-wip{position:absolute;inset:0;font-family:system-ui,sans-serif;color:var(--text-primary);font-size:13px;line-height:1.5}
+    .a-wip .bg{position:absolute;inset:0;background:var(--bg-primary)}
+    .a-wip b{font-weight:500}
+    .a-wip .m{font-family:var(--mono)}
+    .a-wip .w{position:absolute;left:70px;width:300px;top:60px;padding:14px 16px;border:1px solid var(--border);border-radius:12px;background:var(--bg-card)}
+    .a-wip .hd{display:flex;justify-content:space-between;margin-bottom:8px}
+    .a-wip .sv{position:relative;width:56px;color:var(--text-muted);font-size:12px;text-align:right}
+    .a-wip .sv em{position:absolute;right:0;font-style:normal;opacity:0}
+    .a-wip .s1{animation:wiS 5s both}.a-wip .s2{opacity:1;animation:wiD 5s both}
+    .a-wip .r{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-top:1px solid var(--border);color:var(--text-secondary)}
+    .a-wip .sw{position:relative;width:30px;height:18px;border-radius:9px;background:var(--border)}
+    .a-wip .sw u{position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:50%;background:var(--text-primary)}
+    .a-wip .on{background:var(--accent)}.a-wip .on u{left:14px}
+    .a-wip .tg{background:var(--accent);animation:wiT 5s both}.a-wip .tg u{left:14px;animation:wiK 5s both}
+    .a-wip .f{padding-top:8px;border-top:1px solid var(--border);color:var(--text-secondary)}
+    .a-wip .in{display:flex;align-items:center;margin-top:4px;padding:6px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg-secondary)}
+    .a-wip .ty{display:inline-block;overflow:hidden;white-space:nowrap;width:52px;color:var(--text-primary);animation:wiY 5s steps(7) both}
+    .a-wip .cu{width:1px;height:14px;margin-left:1px;background:var(--accent)}
+    .a-wip .ph{position:absolute;right:70px;width:170px;top:120px;padding:40px 12px 60px;border:1px solid var(--border);border-radius:22px;background:var(--bg-card)}
+    .a-wip .ph .r{border-top:none;font-size:12px}
+    @keyframes wiT{0%,24%{background:var(--border)}30%,100%{background:var(--accent)}}
+    @keyframes wiK{0%,24%{left:2px}30%,100%{left:14px}}
+    @keyframes wiY{0%,46%{width:0}70%,100%{width:52px}}
+    @keyframes wiS{0%,72%{opacity:0}76%,84%{opacity:1}88%,100%{opacity:0}}
+    @keyframes wiD{0%,86%{opacity:0}92%,100%{opacity:1}}
+    /* Plays once and stays on its last frame; with reduced motion it starts there. */
+    @media (prefers-reduced-motion:reduce){.a-wip *{animation:none !important}}
+  </style>
+</div>

@@ -1,0 +1,31 @@
+<div class="wna a-far">
+  <div class="bg"></div>
+  <div class="ch">
+    <div class="hd"><b>Director</b></div>
+    <div class="ms">Panel dev is running the web tests now.</div>
+    <div class="rq"><div class="t"><b>Panel dev</b>, in Web shell, wants to run a command</div><div class="cm m">npm run check</div>
+      <div class="bt"><span class="a1">Allow once</span><span class="a2">Allow for this run</span><span>Deny</span></div></div>
+    <div class="ok"><i></i>Allowed for this run</div>
+  </div>
+  <style>
+    .a-far{position:absolute;inset:0;font-family:system-ui,sans-serif;color:var(--text-primary);font-size:13px;line-height:1.5}
+    .a-far .bg{position:absolute;inset:0;background:var(--bg-primary)}
+    .a-far b{font-weight:500}
+    .a-far .m{font-family:var(--mono)}
+    .a-far .ch{position:absolute;left:120px;right:120px;top:30px;padding:14px 16px;border:1px solid var(--border);border-radius:12px;background:var(--bg-secondary)}
+    .a-far .ms{margin-top:10px;padding:9px 12px;border-radius:10px;background:var(--bg-card);color:var(--text-secondary)}
+    .a-far .rq{margin-top:12px;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--bg-card);animation:faR 5s both}
+    .a-far .t{color:var(--text-secondary)}.a-far .t b{color:var(--text-primary)}
+    .a-far .cm{margin-top:6px;padding:5px 8px;border-radius:6px;background:var(--bg-secondary);font-size:12px}
+    .a-far .bt{display:flex;gap:6px;margin-top:10px}
+    .a-far .bt span{padding:5px 10px;border:1px solid var(--border);border-radius:8px;font-size:12px}
+    .a-far .a2{animation:faP 5s both}
+    .a-far .ok{display:flex;align-items:center;gap:8px;margin-top:10px;color:var(--green);animation:faO 5s both}
+    .a-far .ok i{width:8px;height:8px;border-radius:50%;background:var(--green)}
+    @keyframes faR{0%,12%{opacity:0;transform:translateY(8px)}24%,70%{opacity:1;transform:none;border-color:var(--yellow)}80%,100%{opacity:1;border-color:var(--border)}}
+    @keyframes faP{0%,52%{background:transparent}58%,66%{background:var(--accent);color:#fff;border-color:var(--accent)}74%,100%{background:transparent}}
+    @keyframes faO{0%,72%{opacity:0}82%,100%{opacity:1}}
+    /* Plays once and stays on its last frame; with reduced motion it starts there. */
+    @media (prefers-reduced-motion:reduce){.a-far *{animation:none !important}}
+  </style>
+</div>

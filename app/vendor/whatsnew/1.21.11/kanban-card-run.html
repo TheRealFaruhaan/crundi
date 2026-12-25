@@ -1,0 +1,28 @@
+<div class="wna a-kbr">
+  <div class="bg"></div>
+  <div class="cd">
+    <b>Redesign phase 8</b>
+    <p>The PC client on the design system.</p>
+    <div class="me"><span>Subtasks 3/9</span><span class="rn"><i class="dt"></i>Factory <em class="m">r9</em><u class="s1">building the shell</u><u class="s2">waiting for you</u></span></div>
+  </div>
+  <style>
+    .a-kbr{position:absolute;inset:0;font-family:system-ui,sans-serif;color:var(--text-primary);font-size:13px;line-height:1.5}
+    .a-kbr .bg{position:absolute;inset:0;background:var(--bg-primary)}
+    .a-kbr b{font-weight:500}
+    .a-kbr .m{font-family:var(--mono)}
+    .a-kbr .cd{position:absolute;left:150px;right:150px;top:110px;padding:14px 16px;border:1px solid var(--border);border-radius:12px;background:var(--bg-card)}
+    .a-kbr p{margin:4px 0 0;color:var(--text-secondary)}
+    .a-kbr .me{display:flex;flex-direction:column;gap:6px;margin-top:12px;color:var(--text-muted);font-size:12px}
+    .a-kbr .rn{position:relative;display:flex;align-items:center;gap:6px;color:var(--text-secondary);animation:krI 5s both}
+    .a-kbr .rn em{font-style:normal}
+    .a-kbr .rn u{position:absolute;left:96px;text-decoration:none;color:var(--text-muted)}
+    .a-kbr .s1{opacity:0;animation:kr1 5s both}.a-kbr .s2{animation:kr2 5s both}
+    .a-kbr .dt{width:8px;height:8px;border-radius:50%;background:var(--yellow);animation:krD 5s both}
+    @keyframes krI{0%,16%{opacity:0;transform:translateY(4px)}28%,100%{opacity:1;transform:none}}
+    @keyframes kr1{0%,58%{opacity:1}64%,100%{opacity:0}}
+    @keyframes kr2{0%,60%{opacity:0}66%,100%{opacity:1}}
+    @keyframes krD{0%,30%{background:var(--green);transform:scale(1)}36%{transform:scale(1.4)}42%{transform:scale(1)}48%{transform:scale(1.4)}54%{transform:scale(1)}60%,100%{background:var(--yellow)}}
+    /* Plays once and stays on its last frame; with reduced motion it starts there. */
+    @media (prefers-reduced-motion:reduce){.a-kbr *{animation:none !important}}
+  </style>
+</div>

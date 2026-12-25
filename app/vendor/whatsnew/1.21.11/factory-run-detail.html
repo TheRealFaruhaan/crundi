@@ -1,0 +1,35 @@
+<div class="wna a-frd">
+  <div class="bg"></div>
+  <div class="pn">
+    <div class="hd"><b>Department history</b><span class="sl">Web shell</span></div>
+    <div class="ln"><span>Web lead</span><div class="tr"><u style="left:4%"></u><u style="left:46%"></u><u style="left:86%"></u></div></div>
+    <div class="ln"><span>Shell</span><div class="tr"><i class="d" style="left:8%;width:26%"></i><i class="d" style="left:40%;width:22%"></i><i class="lv" style="left:66%;width:22%"></i></div></div>
+    <div class="ln"><span>Panels</span><div class="tr"><i class="d" style="left:8%;width:34%"></i><i class="wt" style="left:48%;width:30%"></i></div></div>
+    <div class="ln"><span>Tests</span><div class="tr"><i class="d" style="left:20%;width:30%"></i></div></div>
+    <div class="ft"><span>Cost</span><b class="m">$5.80</b><span>Branches out</span><b class="m">2 of 3</b></div>
+  </div>
+  <style>
+    .a-frd{position:absolute;inset:0;font-family:system-ui,sans-serif;color:var(--text-primary);font-size:13px;line-height:1.5}
+    .a-frd .bg{position:absolute;inset:0;background:var(--bg-primary)}
+    .a-frd b{font-weight:500}
+    .a-frd .m{font-family:var(--mono)}
+    .a-frd .pn{position:absolute;left:90px;right:90px;top:46px;padding:14px 16px;border:1px solid var(--border);border-radius:12px;background:var(--bg-card)}
+    .a-frd .hd{display:flex;justify-content:space-between;margin-bottom:10px}
+    .a-frd .sl{padding:2px 10px;border:1px solid var(--border);border-radius:6px;color:var(--text-secondary);font-size:12px}
+    .a-frd .ln{display:flex;align-items:center;height:36px}
+    .a-frd .ln span{width:96px;color:var(--text-secondary);font-size:12px}
+    .a-frd .tr{position:relative;flex:1;height:10px}
+    .a-frd .tr i{position:absolute;top:1px;height:8px;border-radius:4px;transform-origin:left;animation:frG 5s both}
+    .a-frd .tr u{position:absolute;top:0;width:12px;height:10px;border-radius:2px;background:var(--accent);animation:frU 5s both}
+    .a-frd .d{background:var(--text-muted);opacity:.5}
+    .a-frd .lv{background:var(--green)}
+    .a-frd .wt{background:var(--yellow)}
+    .a-frd .ln:nth-child(3) i{animation-delay:.3s}.a-frd .ln:nth-child(4) i{animation-delay:.6s}.a-frd .ln:nth-child(5) i{animation-delay:.9s}
+    .a-frd .ft{display:flex;align-items:baseline;gap:8px;margin-top:12px;color:var(--text-muted);font-size:12px}
+    .a-frd .ft b{margin-right:18px;color:var(--text-primary);font-size:16px}
+    @keyframes frG{0%,8%{transform:scaleX(0)}40%,100%{transform:scaleX(1)}}
+    @keyframes frU{0%,6%{opacity:0}16%,100%{opacity:1}}
+    /* Plays once and stays on its last frame; with reduced motion it starts there. */
+    @media (prefers-reduced-motion:reduce){.a-frd *{animation:none !important}}
+  </style>
+</div>

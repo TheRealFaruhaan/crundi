@@ -1,0 +1,36 @@
+<div class="wna a-wdl">
+  <div class="bg"></div>
+  <div class="w">
+    <div class="hd"><b>Orders</b><span class="bt"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><em class="l1">Orders as CSV</em><em class="l2">Preparing</em><em class="l3">Saved</em></span></div>
+    <div class="t"><div class="th"><span>Order</span><span>Customer</span><span>Total</span></div>
+    <div><span class="m">1042</span><span>Aisha</span><span class="m">$84.00</span></div>
+    <div><span class="m">1043</span><span>Ibrahim</span><span class="m">$12.50</span></div>
+    <div><span class="m">1044</span><span>Mariyam</span><span class="m">$230.00</span></div></div>
+  </div>
+  <div class="fl"><i></i><span>orders.csv</span></div>
+  <style>
+    .a-wdl{position:absolute;inset:0;font-family:system-ui,sans-serif;color:var(--text-primary);font-size:13px;line-height:1.5}
+    .a-wdl .bg{position:absolute;inset:0;background:var(--bg-primary)}
+    .a-wdl b{font-weight:500}
+    .a-wdl .m{font-family:var(--mono)}
+    .a-wdl .w{position:absolute;left:110px;right:110px;top:50px;padding:14px 16px;border:1px solid var(--border);border-radius:12px;background:var(--bg-card)}
+    .a-wdl .hd{display:flex;justify-content:space-between;align-items:center}
+    .a-wdl .bt{position:relative;display:flex;align-items:center;gap:6px;width:150px;padding:5px 10px;border:1px solid var(--border);border-radius:8px;color:var(--text-secondary);font-size:12px;animation:wdP 5s both}
+    .a-wdl .bt svg{width:14px;height:14px;flex:none}
+    .a-wdl .bt em{position:absolute;left:30px;font-style:normal;opacity:0}
+    .a-wdl .l1{animation:wd1 5s both}.a-wdl .l2{animation:wd2 5s both}.a-wdl .l3{animation:wd3 5s both;color:var(--green);opacity:1}
+    .a-wdl .t{margin-top:12px}
+    .a-wdl .t div{display:grid;grid-template-columns:80px 1fr 90px;padding:7px 0;border-top:1px solid var(--border);color:var(--text-secondary)}
+    .a-wdl .t .th{color:var(--text-muted);font-size:12px;border-top:none}
+    .a-wdl .t span:last-child{text-align:right}
+    .a-wdl .fl{position:absolute;left:50%;top:290px;display:flex;align-items:center;gap:10px;padding:8px 14px;border:1px solid var(--border);border-radius:10px;background:var(--bg-secondary);transform:translateX(-50%);animation:wdF 5s both}
+    .a-wdl .fl i{width:16px;height:20px;border-radius:3px;border:1.5px solid var(--text-secondary)}
+    @keyframes wdP{0%,22%{background:transparent}28%,34%{background:var(--accent-dim)}40%,100%{background:transparent}}
+    @keyframes wd1{0%,26%{opacity:1}30%,100%{opacity:0}}
+    @keyframes wd2{0%,28%{opacity:0}32%,52%{opacity:1}56%,100%{opacity:0}}
+    @keyframes wd3{0%,54%{opacity:0}58%,100%{opacity:1}}
+    @keyframes wdF{0%,56%{opacity:0;transform:translate(-50%,-60px) scale(.8)}72%,100%{opacity:1;transform:translate(-50%,0)}}
+    /* Plays once and stays on its last frame; with reduced motion it starts there. */
+    @media (prefers-reduced-motion:reduce){.a-wdl *{animation:none !important}}
+  </style>
+</div>

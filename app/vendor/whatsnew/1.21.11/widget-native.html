@@ -1,0 +1,32 @@
+<div class="wna a-wnv">
+  <div class="bg"></div>
+  <div class="w">
+    <div class="hd"><b>Server</b><span>live</span></div>
+    <div class="ms"><div class="mc"><span>CPU</span><b class="m">23%</b></div><div class="mc"><span>Memory</span><b class="m">6.1 GB</b></div><div class="mc"><span>Disk</span><b class="m">80%</b></div></div>
+    <div class="ch"><i style="height:30%"></i><i style="height:45%"></i><i style="height:38%"></i><i style="height:60%"></i><i style="height:52%"></i><i style="height:72%"></i><i style="height:48%"></i><i style="height:66%"></i><i style="height:40%"></i><i style="height:55%"></i></div>
+    <div class="tb"><div><span>crundi</span><span class="m">running</span></div><div><span>postgres</span><span class="m">running</span></div></div>
+  </div>
+  <style>
+    .a-wnv{position:absolute;inset:0;font-family:system-ui,sans-serif;color:var(--text-primary);font-size:13px;line-height:1.5}
+    .a-wnv .bg{position:absolute;inset:0;background:var(--bg-primary)}
+    .a-wnv b{font-weight:500}
+    .a-wnv .m{font-family:var(--mono)}
+    .a-wnv .w{position:absolute;left:130px;right:130px;top:36px;padding:14px 16px;border:1px solid var(--border);border-radius:12px;background:var(--bg-card)}
+    .a-wnv .hd{display:flex;justify-content:space-between}
+    .a-wnv .hd span{color:var(--green);font-size:12px}
+    .a-wnv .ms{display:flex;gap:10px;margin-top:12px}
+    .a-wnv .mc{flex:1;padding:8px 10px;border-radius:8px;background:var(--bg-secondary);display:flex;flex-direction:column;animation:wnI 5s both}
+    .a-wnv .mc:nth-child(2){animation-delay:.12s}.a-wnv .mc:nth-child(3){animation-delay:.24s}
+    .a-wnv .mc span{color:var(--text-muted);font-size:12px}
+    .a-wnv .mc b{font-size:18px}
+    .a-wnv .ch{display:flex;align-items:flex-end;gap:6px;height:90px;margin-top:14px}
+    .a-wnv .ch i{flex:1;border-radius:3px 3px 0 0;background:var(--accent);transform-origin:bottom;animation:wnB 5s both}
+    .a-wnv .tb{margin-top:12px;animation:wnI 5s .4s both}
+    .a-wnv .tb div{display:flex;justify-content:space-between;padding:6px 0;border-top:1px solid var(--border);color:var(--text-secondary)}
+    .a-wnv .tb .m{color:var(--green);font-size:12px}
+    @keyframes wnI{0%,8%{opacity:0;transform:translateY(6px)}20%,100%{opacity:1;transform:none}}
+    @keyframes wnB{0%,14%{transform:scaleY(0)}34%,100%{transform:scaleY(1)}}
+    /* Plays once and stays on its last frame; with reduced motion it starts there. */
+    @media (prefers-reduced-motion:reduce){.a-wnv *{animation:none !important}}
+  </style>
+</div>
