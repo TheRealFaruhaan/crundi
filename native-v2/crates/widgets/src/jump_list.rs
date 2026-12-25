@@ -28,7 +28,7 @@ pub enum Lead { Icon(IconName), Pic { letters: SharedString, image: Option<Image
 pub fn jump_row(id: impl Into<ElementId>, lead: Lead, title: impl Into<SharedString>, meta: impl Into<SharedString>, selected: bool) -> Stateful<Div> {
     let meta: SharedString = meta.into();
     let title: SharedString = title.into();
-    div().id(id).flex().items_center().gap(T::SP_10).w_full().p(T::S_2).rounded(T::R_ITEM).text_size(T::TX).line_height(relative(T::LH)).text_color(T::t1()).cursor_pointer()
+    div().id(id).flex().items_center().gap(T::S_25).w_full().p(T::S_2).rounded(T::R_ITEM).text_size(T::TX).line_height(relative(T::LH)).text_color(T::t1()).cursor_pointer()
         .map(|d| if selected { d.bg(T::bg3()) } else { d.hover(|s| s.bg(T::bg3())) })
         .map(|d| match lead {
             Lead::Icon(i) => d.child(div().flex().flex_none().items_center().justify_center().size(T::JUMP_LEAD).text_color(T::t3()).child(crate::icon(i, T::IC_ROW))),

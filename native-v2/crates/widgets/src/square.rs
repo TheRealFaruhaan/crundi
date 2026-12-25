@@ -23,7 +23,7 @@ pub enum SquareLook {
     Hot,
 }
 
-/// A square button: `size` is its side (T::CONTROL in the box row).
+/// A square button: `size` is its side (T::H_CTL in the box row).
 pub fn square_button(id: impl Into<ElementId>, icon: IconName, tip: impl Into<SharedString>, look: SquareLook, size: Pixels, icon_size: Pixels) -> Stateful<Div> {
     let tip: SharedString = tip.into();
     // Retired: the system's button looks on a square (looks.rs): plain the

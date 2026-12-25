@@ -79,7 +79,7 @@ pub fn set_open(open: bool, window: &mut Window, cx: &mut App) {
         Some(b) => (b.center().x, b.center().y),
         None => (window.mouse_position().x, T::TOPBAR_H + T::TABBAR_H / 2.),
     };
-    let x = (cx0 - T::H_SM / 2.).min(vw - T::MENU_W - T::SP_6).max(T::SP_6);
+    let x = (cx0 - T::H_SM / 2.).min(vw - T::MENU_W - T::S_15).max(T::S_15);
     let y = cy0 + T::H_SM / 2. + T::S_1;
     m.update(cx, |m, cx| {
         if m.open == open { return; }
@@ -158,9 +158,9 @@ impl Render for AddMenu {
             .on_click(cx.listener(|this, _, _, cx| this.sub(true, cx))));
         // The submenu: 4px right of the menu, its first row level with Layout.
         let row = row_h();
-        let layout_top = at.y + px(1.) + T::SP_6 + row * (n as f32 + 1.) + px(sep_h());
+        let layout_top = at.y + px(1.) + T::S_15 + row * (n as f32 + 1.) + px(sep_h());
         let sub = self.layouts.then(|| {
-            let mut s = w::menu_panel("add-layouts").absolute().left(at.x + T::MENU_W + T::S_1).top(layout_top - T::SP_6 - px(1.)).w(T::MENU_W)
+            let mut s = w::menu_panel("add-layouts").absolute().left(at.x + T::MENU_W + T::S_1).top(layout_top - T::S_15 - px(1.)).w(T::MENU_W)
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
             for (id, label, icon) in PRESETS {
                 s = s.child(w::menu_item(SharedString::from(format!("layout-{id}")), icon, label, false, false)

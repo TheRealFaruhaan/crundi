@@ -66,7 +66,7 @@ pub fn status_dot(tone: &str, live: bool) -> AnyElement {
 /// DS › Count badge: 16 high, the `t1` fill, `bg0` mono 10/500; "" draws nothing.
 pub fn count(text: impl Into<SharedString>) -> Div {
     let t: SharedString = text.into();
-    div().flex_none().when(t.is_empty(), |d| d.invisible()).min_w(T::COUNT).h(T::COUNT).px(T::S_1).rounded(T::R_PILL)
+    div().flex_none().when(t.is_empty(), |d| d.invisible()).min_w(T::COUNT).h(T::COUNT).px(T::S_1).rounded(T::R_FULL)
         .bg(T::t1()).text_color(T::bg0()).text_size(T::TX_COUNT).font_weight(T::W_500).font_family(T::MONO_DS)
         .flex().items_center().justify_center().child(t)
 }

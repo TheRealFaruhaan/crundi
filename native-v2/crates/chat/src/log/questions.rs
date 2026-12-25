@@ -371,7 +371,7 @@ fn key_box(content: AnyElement, boxed: bool, on: bool) -> Div {
         .border_color(if on { T::accent() } else if boxed { T::line_2() } else { transparent_black() })
         .when(!boxed, |d| d.bg(T::bg3()))
         .text_color(if on { T::accent() } else { T::t2() })
-        .font_family(T::MONO).text_size(T::TX_TITLE).font_weight(T::W_500)
+        .font_family(T::MONO_DS).text_size(T::TX_TITLE).font_weight(T::W_500)
         .child(content)
 }
 
@@ -402,10 +402,10 @@ pub fn row(v: &mut LogView, r: &Row, fs: f32, window: &mut Window, cx: &mut Cont
         card = card.child(div().flex().items_center().gap(T::S_2).mb(T::S_2).min_h(T::S_5)
             .when(qi > 0, |d| d.child(keep(div().ml(-T::S_2)).child(w::small_button(SharedString::from(format!("qb-{entry}")), "Back", Some(IconName::ChevronLeft), w::Kind::Ghost)
                 .on_click(cx.listener(move |this, _, window, cx| go_to(this, &eb, qi - 1, window, cx))))))
-            .when(k.qs.len() > 1, |d| d.child(div().font_family(T::MONO).text_size(T::TX_META).text_color(T::t3()).child(format!("{} of {}", qi + 1, k.qs.len()))))
+            .when(k.qs.len() > 1, |d| d.child(div().font_family(T::MONO_DS).text_size(T::TX_META).text_color(T::t3()).child(format!("{} of {}", qi + 1, k.qs.len()))))
             .when(!qq.header.is_empty(), |d| d.child(div().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().text_size(T::TX_META).text_color(T::t3()).child(qq.header.clone()))));
     }
-    card = card.child(div().mb(T::S_3).text_size(T::Q_TITLE * fs).font_weight(T::W_SEMIBOLD).line_height(relative(1.3)).text_color(T::t1()).child(qq.question.clone()));
+    card = card.child(div().mb(T::S_3).text_size(T::Q_TITLE * fs).font_weight(T::W_600).line_height(relative(1.3)).text_color(T::t1()).child(qq.question.clone()));
     let multi = qq.multi;
     for (oi, o) in qq.options.iter().enumerate() {
         let on = p.chosen.contains(&o.label);
@@ -427,7 +427,7 @@ pub fn row(v: &mut LogView, r: &Row, fs: f32, window: &mut Window, cx: &mut Cont
             .child(key_box(mark, multi, on))
             .child(body)
             .when(!o.preview.is_empty(), |d| d.child(div().w_full().ml(T::Q_INDENT).px(T::S_3).py(T::S_2).rounded(T::R_CTL).bg(T::bg0())
-                .font_family(T::MONO).text_size(T::TX_META * fs).line_height(relative(T::LH)).text_color(T::t2()).child(o.preview.clone())))
+                .font_family(T::MONO_DS).text_size(T::TX_META * fs).line_height(relative(T::LH)).text_color(T::t2()).child(o.preview.clone())))
             .when(ring, |d| d.child(w::looks::ring_box(T::R_CTL)))
             .on_click(cx.listener(move |this, _, window, cx| do_pick(this, &e1, qi, oi, window, cx)))
             // The keyboard: Space or Enter picks (or toggles); ↑ ↓ move the focus, wrapping.

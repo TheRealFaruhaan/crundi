@@ -25,7 +25,7 @@ pub fn bubble(v: &LogView, ix: usize, r: &Row, fs: f32) -> AnyElement {
     let inl = r.plain.clone().unwrap_or_default();
     let by = match r.shown.title.as_str() { "owner" => Some("Owner"), "system" => Some("Crundi"), _ => None };
     let body = div().max_w(relative(0.85)).px(T::S_3).py(T::S_2)
-        .rounded_tl(T::R_BUBBLE).rounded_tr(T::R_BUBBLE).rounded_bl(T::R_BUBBLE).rounded_br(T::S_1)
+        .rounded_tl(T::R_CARD).rounded_tr(T::R_CARD).rounded_bl(T::R_CARD).rounded_br(T::S_1)
         .bg(T::bg3())
         .text_size(T::TX * fs).line_height(relative(T::LH))
         .child(v.text(ix, 0, r, &inl, Look { color: T::t1(), mono: false, bold: false, head: false, link: None }));

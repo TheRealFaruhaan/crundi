@@ -4,7 +4,7 @@
 //! Added by Workbench (AREAS.md, "A new control").
 
 use crundi_theme::{IconName, T};
-use gpui::{prelude::FluentBuilder as _, *};
+use gpui::*;
 
 /// A pane's split control (the web's .leaf-ctrls button, V5): 22 × 18, the
 /// small radius, a border on the secondary surface, the layout icon;
@@ -13,8 +13,8 @@ use gpui::{prelude::FluentBuilder as _, *};
 pub fn leaf_split(id: impl Into<ElementId>, icon: IconName, tip: impl Into<SharedString>) -> Stateful<Div> {
     let tip: SharedString = tip.into();
     div().id(id).flex().flex_none().items_center().justify_center().w(px(22.)).h(px(18.)).rounded(px(5.)).cursor_pointer()
-        .border_1().border_color(T::border()).bg(T::bg_secondary()).text_color(T::text_secondary())
-        .hover(|s| s.border_color(T::accent()).text_color(T::text()))
+        .border_1().border_color(T::line_2()).bg(T::bg1()).text_color(T::t2())
+        .hover(|s| s.border_color(T::accent()).text_color(T::t1()))
         .child(div().flex_none().text_size(px(13.)).child(icon))
         .tooltip(crate::tooltip(tip))
 }

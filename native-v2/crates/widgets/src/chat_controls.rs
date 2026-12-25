@@ -49,8 +49,8 @@ pub fn log_copy(id: impl Into<ElementId>, done: bool) -> Stateful<Div> {
 
 /// A call's status mark: the spinner while running, else a dot (red: failed).
 pub fn call_mark(running: bool, failed: bool, fs: f32) -> AnyElement {
-    if running { spinner(T::ICON_SM * fs).into_any_element() }
-    else { div().flex_none().w(T::ICON_SM * fs).flex().justify_center().child(dot(if failed { T::red() } else { T::green() }).size(T::SP_6)).into_any_element() }
+    if running { spinner(T::IC_CHEV * fs).into_any_element() }
+    else { div().flex_none().w(T::IC_CHEV * fs).flex().justify_center().child(dot(if failed { T::bad() } else { T::ok() }).size(T::S_15)).into_any_element() }
 }
 
 /// "Suggested, tap to send", over the bubble.

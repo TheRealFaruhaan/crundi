@@ -84,7 +84,7 @@ pub fn card(v: &mut LogView, r: &Row, fs: f32, window: &mut Window, cx: &mut Con
         cx.default_global::<Cards>().0.remove(&req_id);
         v.ui.hp.cap.remove(&req_id);
         let line = hp::answered(&e, now_ms(), &chrono::Local);
-        return div().w_full().flex().items_start().gap(T::SP_6).text_size(T::TX_DESC * fs).line_height(relative(T::LH)).text_color(T::t2())
+        return div().w_full().flex().items_start().gap(T::S_15).text_size(T::TX_DESC * fs).line_height(relative(T::LH)).text_color(T::t2())
             .child(div().flex_none().h(T::TX_DESC * fs * T::LH).flex().items_center().text_color(T::t3()).child(w::ico(Ico::Homepool, T::IC_ROW)))
             .child(div().flex_1().min_w_0().child(line))
             .into_any_element();
@@ -139,7 +139,7 @@ pub fn card(v: &mut LogView, r: &Row, fs: f32, window: &mut Window, cx: &mut Con
         // The daily cap, in MB.
         let cap = cap_box(v, &req_id, &chat, &entry, &k.draft.cap, window, cx);
         let bad = !hp::cap_valid(&k.draft.cap);
-        let field = w::field(&cap).suffix(div().font_family(T::MONO).text_size(T::TX_META).text_color(T::t3()).child("MB"));
+        let field = w::field(&cap).suffix(div().font_family(T::MONO_DS).text_size(T::TX_META).text_color(T::t3()).child("MB"));
         lims = lims.child(lim().child(label("Daily cap")).child(div().w_full().max_w(T::HP_CAP_W).on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .when(bad, |d| d.rounded(T::R_CTL).border_1().border_color(T::bad())).child(field)));
         // Fall back to the server: the row is the switch.
@@ -167,7 +167,7 @@ pub fn card(v: &mut LogView, r: &Row, fs: f32, window: &mut Window, cx: &mut Con
     if !k.error.is_empty() { acts = acts.child(div().text_size(T::TX_META).line_height(relative(T::LH)).text_color(T::bad()).child(k.error.clone())); }
     else if let Some(why) = why { acts = acts.child(div().text_size(T::TX_META).line_height(relative(T::LH)).text_color(T::t3()).child(why)); }
     kit::card().gap(T::S_2)
-        .child(div().flex().items_center().gap(T::SP_6).text_size(T::TX_META).line_height(relative(T::LH)).text_color(T::t3()).child(w::ico(Ico::Homepool, T::IC_ROW)).child("Homepool"))
+        .child(div().flex().items_center().gap(T::S_15).text_size(T::TX_META).line_height(relative(T::LH)).text_color(T::t3()).child(w::ico(Ico::Homepool, T::IC_ROW)).child("Homepool"))
         .child(kit::title(hp::title(&req), fs))
         .when(!reason.is_empty(), |d| d.child(div().text_size(T::TX_DESC * fs).line_height(relative(T::LH)).text_color(T::t2()).child(reason.clone())))
         .child(lims)

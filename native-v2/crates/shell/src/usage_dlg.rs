@@ -624,7 +624,7 @@ impl Render for Hist {
         let range_seg = w::segmented("uc-ranges", &RANGE_WORDS, on, move |i, _, cx| { let r = RANGES[*i]; let _ = m2.update(cx, |t, cx| t.set_range(r, cx)); });
         let controls = div().flex().flex_wrap().gap_x(T::S_4).gap_y(T::S_2).mb(T::S_3).child(ctl("Window", window_seg)).child(ctl("Range", range_seg));
         let area = match (self.load, self.empty) {
-            (Load::Loading, _) => div().flex().justify_center().p(T::S_6).child(w::spinner(T::SPINNER)).into_any_element(),
+            (Load::Loading, _) => div().flex().justify_center().p(T::S_6).child(w::spinner(T::SPIN)).into_any_element(),
             (Load::Unsupported, _) => w::empty_state("Usage history unavailable").icon(Ico::BarChart).body(UNSUPPORTED).into_any_element(),
             (Load::Ready, Some(e)) => w::empty_state(e.title()).icon(Ico::BarChart).body(e.body()).into_any_element(),
             (Load::Ready, None) => self.chart_el(cx),

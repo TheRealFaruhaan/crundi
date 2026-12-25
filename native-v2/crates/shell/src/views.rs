@@ -198,7 +198,7 @@ impl Shell {
             .child(div().flex_none().self_center().ml(T::S_2).w(px(1.)).h(T::S_4).bg(T::line()))
             .child(t.conn.clone().cached(s().flex_none().h_full().w(wc)))
             .child(t.win.clone().cached(s().flex_none().h_full().w(ww)))
-            .child(t.line.clone().cached(s().absolute().left_0().right_0().bottom_0().h(T::SP_2)))
+            .child(t.line.clone().cached(s().absolute().left_0().right_0().bottom_0().h(T::S_05)))
     }
 }
 
@@ -262,7 +262,7 @@ impl Render for Shell {
             let me = cx.entity().entity_id();
             window.on_next_frame(move |_, cx| cx.notify(me));
         }
-        let root = div().key_context("CrundiWindow").relative().flex().flex_col().size_full().bg(T::bg()).text_color(T::text()).text_size(T::TEXT_13).font(crundi_theme::ui_font())
+        let root = div().key_context("CrundiWindow").relative().flex().flex_col().size_full().bg(T::bg0()).text_color(T::t1()).text_size(T::TX).font(crundi_theme::ui_font())
             .child(div().absolute().size_0().track_focus(&self.root_focus))
             // Every move of the pointer, for the tips: one pressed stays away
             // until the pointer has left its element (w::tip, F213).

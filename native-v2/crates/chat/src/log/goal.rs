@@ -83,7 +83,7 @@ pub fn card(v: &mut LogView, cx: &mut Context<LogView>) -> Option<AnyElement> {
             .child(div().flex_none().text_size(T::TX_META).line_height(relative(T::LH)).text_color(T::t3()).child("Goal"))
             .child(div().flex_1().min_w_0().truncate().text_size(T::TX * fs).line_height(relative(T::LH)).text_color(T::t1()).child(s(&g, "condition")))
             .when(looping, |d| d.child(w::spinner(T::IC_ROW)))
-            .child(div().flex_none().font_family(T::MONO).text_size(T::TX_META).text_color(T::t3()).child(count(n, looping)))
+            .child(div().flex_none().font_family(T::MONO_DS).text_size(T::TX_META).text_color(T::t3()).child(count(n, looping)))
             .child(w::small_button("goal-clear", "Clear", None, w::Kind::Ghost).tooltip("Stop working towards this goal (/goal clear)")
                 .on_click(cx.listener(|v, _, _, cx| clear(v, cx)))))
         .when(!looping && n > 0, |d| d.child(div().mt(T::S_05).text_size(T::TX_META).line_height(relative(T::LH)).text_color(T::t3())
@@ -139,7 +139,7 @@ pub fn open_plan(chat: &str, _window: &mut Window, cx: &mut App) {
 pub fn plan_pill(log: &Entity<LogView>, cx: &App) -> Option<AnyElement> {
     let v = log.read(cx);
     let st = status_of(v.store.read(cx).conv.plan.as_ref()?);
-    let (fg, edge) = match st.as_str() { "executing" => (T::green(), T::green()), "rejected" => (T::text_muted(), T::border()), _ => (T::yellow(), T::yellow()) };
+    let (fg, edge) = match st.as_str() { "executing" => (T::ok(), T::ok()), "rejected" => (T::t3(), T::line_2()), _ => (T::warn(), T::warn()) };
     let log = log.clone();
     Some(w::tone_pill("plan-pill", "PLAN", fg, edge)
         .tooltip(w::tooltip(pill_tip(&st)))
@@ -156,7 +156,7 @@ pub fn verdict(r: &Row, fs: f32) -> AnyElement {
     let n = e.detail.rsplit(' ').next().filter(|x| !x.is_empty() && *x != "0").unwrap_or("1");
     div().flex().flex_col().px(T::S_3).py(T::S_2).rounded(T::R_CTL).bg(T::warn_dim())
         .child(div().flex().text_size(T::TX_META).line_height(relative(T::LH)).font_weight(T::W_500).text_color(T::warn())
-            .child("Goal not yet met · ").child(div().font_family(T::MONO).child(format!("check {n}"))))
+            .child("Goal not yet met · ").child(div().font_family(T::MONO_DS).child(format!("check {n}"))))
         .child(div().mt(T::S_05).text_size(T::TX_DESC * fs).line_height(relative(T::LH)).text_color(T::t2()).child(e.text.clone()))
         .into_any_element()
 }

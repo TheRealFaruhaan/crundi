@@ -1,7 +1,7 @@
 //! The one sizing core for every button-like control (the owner, 16 Nov:
 //! "use the theme; buttons and such dimensions on the theme"). A control's
 //! height, padding, gap, icon, label size and weight and radius all come
-//! from the theme's control tokens (T::BTN_*, T::ICON_BTN*); gpui-component's
+//! from the theme's control tokens (T::BTN_*, T::H_SM*); gpui-component's
 //! own size presets (.small(), .xsmall()…) are never used for a dimension.
 //! The content (icon, label) is laid out here, at the token sizes.
 
@@ -31,16 +31,16 @@ pub fn icon_of(icon: IconName, size: Pixels) -> Icon {
 /// No label: an icon button, square.
 pub fn sized(b: Button, label: Option<SharedString>, icon: Option<IconName>, trailing: bool, ctl: Ctl) -> Button {
     let (h, pad, weight) = dims(ctl);
-    let b = b.rounded(T::BTN_RADIUS).flex_none();
+    let b = b.rounded(T::R_CTL).flex_none();
     match label {
         // The kit draws a label at 1 rem (13): the small one's 12 is our own child.
-        Some(l) if ctl == Ctl::Small => b.child(crate::find::mark(l.clone())).h(h).px(pad).gap(T::BTN_GAP)
-            .when_some(icon, |b, i| b.child(icon_of(i, T::BTN_ICON)))
-            .child(div().min_w_0().whitespace_nowrap().text_size(T::BTN_TEXT_SM).font_weight(weight).child(l)),
+        Some(l) if ctl == Ctl::Small => b.child(crate::find::mark(l.clone())).h(h).px(pad).gap(T::S_2)
+            .when_some(icon, |b, i| b.child(icon_of(i, T::IC)))
+            .child(div().min_w_0().whitespace_nowrap().text_size(T::TX_META).font_weight(weight).child(l)),
         None => {
-            let side = if ctl == Ctl::Large { T::BTN_H_LG } else { T::ICON_BTN };
-            let b = b.gap(T::BTN_GAP);
-            b.w(side).h(side).px(px(0.)).when_some(icon, |b, i| b.child(icon_of(i, T::ICON_BTN_ICON)))
+            let side = if ctl == Ctl::Large { T::H_FIELD } else { T::H_SM };
+            let b = b.gap(T::S_2);
+            b.w(side).h(side).px(px(0.)).when_some(icon, |b, i| b.child(icon_of(i, T::IC)))
         }
         Some(l) => {
             // gpui-component lays out the icon and the label (so a chained
@@ -51,7 +51,7 @@ pub fn sized(b: Button, label: Option<SharedString>, icon: Option<IconName>, tra
             let _ = trailing;
             // Its words, for Cru's highlight (find.rs).
             b.label(l.clone()).child(crate::find::mark(l)).when_some(icon, |b, i| b.icon(i))
-                .with_size(gpui_component::Size::Size(T::BTN_ICON / 0.75))
+                .with_size(gpui_component::Size::Size(T::IC / 0.75))
                 .h(h).px(pad).font_weight(weight)
         }
     }
@@ -60,15 +60,15 @@ pub fn sized(b: Button, label: Option<SharedString>, icon: Option<IconName>, tra
 /// The label text alone at a size (Send scales with the pane's text).
 pub fn sized_text(b: Button, label: SharedString, text: Pixels, ctl: Ctl) -> Button {
     let (h, pad, weight) = dims(ctl);
-    b.rounded(T::BTN_RADIUS).flex_none().h(h).px(pad)
+    b.rounded(T::R_CTL).flex_none().h(h).px(pad)
         .child(div().flex().items_center().justify_center().min_w_0().text_size(text).font_weight(weight).whitespace_nowrap().child(label))
 }
 
 fn dims(ctl: Ctl) -> (Pixels, Pixels, FontWeight) {
     match ctl {
-        Ctl::Normal => (T::BTN_H, T::BTN_PAD_X, T::BTN_WEIGHT),
-        Ctl::Large => (T::BTN_H_LG, T::BTN_PAD_X_LG, T::BTN_WEIGHT_LG),
-        Ctl::Small => (T::BTN_H_SM, T::BTN_PAD_X_SM, T::BTN_WEIGHT),
+        Ctl::Normal => (T::H_CTL, T::S_3, T::W_500),
+        Ctl::Large => (T::H_FIELD, T::S_4, T::W_500),
+        Ctl::Small => (T::H_SM, T::S_25, T::W_500),
     }
 }
 
@@ -78,9 +78,9 @@ fn dims(ctl: Ctl) -> (Pixels, Pixels, FontWeight) {
 pub fn busy(b: Button, words: SharedString, ctl: Ctl, fg: Hsla) -> Button {
     use gpui_component::Disableable as _;
     let (h, pad, weight) = dims(ctl);
-    let text = if ctl == Ctl::Small { T::BTN_TEXT_SM } else { T::BTN_TEXT };
+    let text = if ctl == Ctl::Small { T::TX_META } else { T::TX };
     // Disabled for the kit (no press, no focus), at full strength: busy is not off.
-    b.disabled(true).rounded(T::BTN_RADIUS).flex_none().h(h).px(pad).gap(T::BTN_GAP).cursor_default().text_color(fg)
+    b.disabled(true).rounded(T::R_CTL).flex_none().h(h).px(pad).gap(T::S_2).cursor_default().text_color(fg)
         .child(crate::spinner(T::SPIN).color(fg))
         .child(div().min_w_0().whitespace_nowrap().text_size(text).font_weight(weight).child(words))
 }

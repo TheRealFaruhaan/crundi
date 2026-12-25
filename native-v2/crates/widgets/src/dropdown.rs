@@ -109,7 +109,7 @@ impl RenderOnce for SelectField {
         };
         let opener = std::rc::Rc::new(opener);
         let (a1, a2, o1, o2) = (anchor.clone(), anchor.clone(), opener.clone(), opener);
-        div().id(self.id).relative().flex().flex_none().items_center().gap(T::S_2).h(T::INPUT_H).px(T::INPUT_PAD_X).rounded(T::R_CTL)
+        div().id(self.id).relative().flex().flex_none().items_center().gap(T::S_2).h(T::H_CTL).px(T::S_3).rounded(T::R_CTL)
             .bg(if open { T::bg3() } else { T::bg2() }).border_1().border_color(if self.invalid { T::bad() } else { T::line_2() })
             .text_size(T::TX).text_color(T::t1())
             .when(self.full, |d| d.w_full())

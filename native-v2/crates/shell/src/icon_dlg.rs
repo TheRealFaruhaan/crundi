@@ -300,7 +300,7 @@ impl Render for IconDlg {
                 else { w::primary_icon("icon-save", IconName::Check, "Save").on_click(cx.listener(|d, _, _, cx| d.save(cx))) };
             body = body
                 .child(div().flex().items_center().gap(T::S_2).px(T::S_3).pt(T::S_1).text_size(T::TX).line_height(relative(T::LH)).text_color(T::t2())
-                    .child(div().flex().flex_none().text_color(T::t3()).child(w::ico(Ico::Crop, T::ICON_MD))).child("Crop to a square"))
+                    .child(div().flex().flex_none().text_color(T::t3()).child(w::ico(Ico::Crop, T::IC))).child("Crop to a square"))
                 .child(div().px(T::S_3).py(T::S_2).child(crop))
                 .child(div().flex().flex_wrap().justify_center().gap(T::S_2).w_full().max_w(T::CROP_STAGE + T::S_3 * 2.).mx_auto().px(T::S_3).pb(T::S_2)
                     .child(save)

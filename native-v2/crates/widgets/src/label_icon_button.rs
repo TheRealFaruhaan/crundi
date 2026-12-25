@@ -23,12 +23,12 @@ pub fn label_icon_button(id: impl Into<ElementId>, label: impl Into<SharedString
     let ctl = if large { Ctl::Large } else { Ctl::Normal };
     // DS › Button at 32 or 40 (the tour's Next): one look, the system's sizes.
     let (h, pad, weight, text, radius) = match ctl {
-        Ctl::Large => (T::BTN_H_LG, T::BTN_PAD_X_LG, T::BTN_WEIGHT_LG, T::BTN_TEXT, T::BTN_RADIUS),
-        _ => (T::BTN_H, T::BTN_PAD_X, T::BTN_WEIGHT, T::BTN_TEXT, T::BTN_RADIUS),
+        Ctl::Large => (T::H_FIELD, T::S_4, T::W_500, T::TX, T::R_CTL),
+        _ => (T::H_CTL, T::S_3, T::W_500, T::TX, T::R_CTL),
     };
-    let ic = icon_of(icon, T::BTN_ICON);
+    let ic = icon_of(icon, T::IC);
     let label: SharedString = label.into();
-    let inner = div().flex().items_center().justify_center().gap(T::BTN_GAP).min_w_0().text_size(text).font_weight(weight).whitespace_nowrap()
+    let inner = div().flex().items_center().justify_center().gap(T::S_2).min_w_0().text_size(text).font_weight(weight).whitespace_nowrap()
         .when(!trailing, |d| d.child(ic.clone()))
         .child(label)
         .when(trailing, |d| d.child(ic));

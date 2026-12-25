@@ -148,7 +148,7 @@ fn fetch(key: String, cx: &mut App) {
 pub fn under(v: &mut LogView, t: &Shown, fs: f32, window: &mut Window, cx: &mut Context<LogView>) -> Option<AnyElement> {
     let (items, cap) = items_of(t).filter(|(i, _)| !i.is_empty())?;
     let chat = v.chat(cx);
-    Some(group(&chat, &t.id, &items, &cap, fs, window, cx).pt(T::SP_6).pb(T::SP_2).into_any_element())
+    Some(group(&chat, &t.id, &items, &cap, fs, window, cx).pt(T::S_15).pb(T::S_05).into_any_element())
 }
 
 /// Items drawn together (the web's mediaNode): pictures, clips and frames in
@@ -159,9 +159,9 @@ fn group(chat: &str, gid: &str, items: &[media::Item], cap: &str, fs: f32, windo
     let stack = items.iter().all(|i| matches!(i.kind.as_str(), "file" | "audio"));
     let one = items.len() == 1;
     let els: Vec<AnyElement> = items.iter().enumerate().map(|(n, i)| item(chat, &format!("{gid}-{n}"), i, sev, one, fs, window, cx)).collect();
-    let body = if stack { div().flex().flex_col().gap(T::SP_8).children(els).into_any_element() }
-        else { div().id(SharedString::from(format!("mrow-{gid}"))).flex().gap(T::SP_8).items_start().overflow_x_scroll().children(els).into_any_element() };
-    div().flex().flex_col().gap(T::SP_4).child(body)
+    let body = if stack { div().flex().flex_col().gap(T::S_2).children(els).into_any_element() }
+        else { div().id(SharedString::from(format!("mrow-{gid}"))).flex().gap(T::S_2).items_start().overflow_x_scroll().children(els).into_any_element() };
+    div().flex().flex_col().gap(T::S_1).child(body)
         .when(sev && !cap.is_empty(), |d| d.child(caption(cap, fs)))
 }
 
@@ -184,7 +184,7 @@ pub fn reply_media(session: &str, id: &str, items: &[Value], host: EntityId, win
         if !one.is_empty() { nodes.push(group(session, &format!("{id}-r{n}"), &one, "", 1.0, window, cx).into_any_element()); }
     }
     if nodes.is_empty() { return None; }
-    Some(div().flex().flex_col().gap(T::SP_8).min_w_0().children(nodes).into_any_element())
+    Some(div().flex().flex_col().gap(T::S_2).min_w_0().children(nodes).into_any_element())
 }
 
 /// For a host outside a log: the viewer of `session`.
@@ -195,7 +195,7 @@ pub fn host_overlay(session: &str, window: &mut Window, cx: &mut App) -> Vec<Any
 }
 
 fn caption(text: &str, fs: f32) -> Div {
-    div().max_w(T::DIALOG_W_LG - T::SP_20).text_size(T::TEXT_12 * fs).line_height(relative(T::LH_UI)).text_color(T::text_secondary()).child(text.to_string())
+    div().max_w(T::ASK_W - T::S_5).text_size(T::TX_META * fs).line_height(relative(T::LH_UI)).text_color(T::t2()).child(text.to_string())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -216,30 +216,30 @@ fn item(chat: &str, id: &str, i: &media::Item, sev: bool, one: bool, fs: f32, wi
             let (c, n, f) = (chat.to_string(), i.name.clone(), i.filename.clone());
             media_box(id, &p, bw, bh, one, false, "This image is no longer stored.")
                 .child(div().absolute().inset_0().flex().items_center().justify_center()
-                    .child(if fetching { w::spinner(T::SP_48).into_any_element() } else {
-                        w::round_button(SharedString::from(format!("play-{id}")), IconName::Play, "Play", true, None, T::SP_40, T::ICON_MD).on_click(move |_, _, cx| play(&c, &n, &f, cx)).into_any_element()
+                    .child(if fetching { w::spinner(T::S_12).into_any_element() } else {
+                        w::round_button(SharedString::from(format!("play-{id}")), IconName::Play, "Play", true, None, T::S_10, T::IC).on_click(move |_, _, cx| play(&c, &n, &f, cx)).into_any_element()
                     })).into_any_element()
         }
         "audio" => {
             let (c, n, f) = (chat.to_string(), i.name.clone(), i.filename.clone());
             let dur = if i.duration > 0.0 { media::fmt_duration(i.duration) } else { "0:00".into() };
-            div().w(T::DIALOG_W_LG - T::SP_20).max_w_full().h(T::SP_48 + T::SP_2).rounded(T::R_PILL).bg(T::bg_card()).border_1().border_color(T::border())
-                .flex().items_center().gap(T::SP_10).pl(T::SP_6)
-                .child(if fetching { w::spinner(T::ICON_LG).into_any_element() } else {
-                    w::round_button(SharedString::from(format!("play-{id}")), IconName::Play, "Play", true, None, T::SP_40, T::ICON_MD).on_click(move |_, _, cx| play(&c, &n, &f, cx)).into_any_element()
+            div().w(T::ASK_W - T::S_5).max_w_full().h(T::S_12 + T::S_05).rounded(T::R_FULL).bg(T::bg2()).border_1().border_color(T::line_2())
+                .flex().items_center().gap(T::S_25).pl(T::S_15)
+                .child(if fetching { w::spinner(T::IC_LG).into_any_element() } else {
+                    w::round_button(SharedString::from(format!("play-{id}")), IconName::Play, "Play", true, None, T::S_10, T::IC).on_click(move |_, _, cx| play(&c, &n, &f, cx)).into_any_element()
                 })
-                .child(div().font_family(T::MONO).text_size(T::TEXT_12 * fs).text_color(T::text_secondary()).child(format!("0:00 / {dur}")))
+                .child(div().font_family(T::MONO_DS).text_size(T::TX_META * fs).text_color(T::t2()).child(format!("0:00 / {dur}")))
                 .into_any_element()
         }
         "file" => {
             let (c, fid, f) = (chat.to_string(), i.id.clone(), i.filename.clone());
-            div().w(T::DIALOG_W_LG).max_w_full().flex().items_center().gap(T::SP_10).px(T::SP_10).py(T::SP_8)
-                .rounded(T::R_CARD).bg(T::bg_card()).border_1().border_color(T::border())
-                .child(div().size(T::SP_32 + T::SP_2).flex_none().flex().items_center().justify_center().rounded(T::R_FIELD).bg(T::bg()).border_1().border_color(T::border())
-                    .text_color(T::text_secondary()).child(w::icon(IconName::File, T::ICON_MD)))
-                .child(div().flex_1().min_w_0().flex().flex_col().gap(T::SP_2)
-                    .child(div().text_size(T::TEXT_13 * fs).font_weight(T::W_SEMIBOLD).text_color(T::text()).truncate().child(i.filename.clone()))
-                    .child(div().text_size(T::TEXT_12 * fs).text_color(T::text_secondary()).truncate().child(file_line(i))))
+            div().w(T::ASK_W).max_w_full().flex().items_center().gap(T::S_25).px(T::S_25).py(T::S_2)
+                .rounded(T::R_CARD).bg(T::bg2()).border_1().border_color(T::line_2())
+                .child(div().size(T::S_8 + T::S_05).flex_none().flex().items_center().justify_center().rounded(T::R_CTL).bg(T::bg0()).border_1().border_color(T::line_2())
+                    .text_color(T::t2()).child(w::icon(IconName::File, T::IC)))
+                .child(div().flex_1().min_w_0().flex().flex_col().gap(T::S_05)
+                    .child(div().text_size(T::TX * fs).font_weight(T::W_600).text_color(T::t1()).truncate().child(i.filename.clone()))
+                    .child(div().text_size(T::TX_META * fs).text_color(T::t2()).truncate().child(file_line(i))))
                 .child(w::button(SharedString::from(format!("dl-{id}")), "Download").icon(IconName::Download).on_click(move |_, _, cx| download(&c, &fid, &f, cx)))
                 .into_any_element()
         }
@@ -254,30 +254,30 @@ fn item(chat: &str, id: &str, i: &media::Item, sev: bool, one: bool, fs: f32, wi
     let url = if i.url.is_empty() { i.src.clone() } else { i.url.clone() };
     let (c2, n2) = (chat.to_string(), i.name.clone());
     let cap_row = (kind != "file" && (!cap.is_empty() || !link.is_empty())).then(|| {
-        div().flex().flex_wrap().gap(T::SP_4).items_baseline()
+        div().flex().flex_wrap().gap(T::S_1).items_baseline()
             .child(caption(&format!("{cap}{}", if link.is_empty() { "" } else { " ·" }), fs))
-            .when(!link.is_empty(), |d| d.child(w::link_sized(SharedString::from(format!("open-{id}")), link.clone(), T::TEXT_12 * fs)
+            .when(!link.is_empty(), |d| d.child(w::link_sized(SharedString::from(format!("open-{id}")), link.clone(), T::TX_META * fs)
                 .on_click(move |_, _, cx| open_frame(&c2, &n2, &url, cx))))
     });
     // (A box alone sits in a holder `bw` wide up to the room it is in, which it fills; the caption as before.)
     let inner = if one && matches!(kind, "image" | "video" | "embed") { div().w(px(bw as f32)).max_w_full().child(inner).into_any_element() } else { inner };
-    div().flex().flex_col().gap(T::SP_4).flex_none().when(one, |d| d.max_w_full()).child(inner).children(cap_row).into_any_element()
+    div().flex().flex_col().gap(T::S_1).flex_none().when(one, |d| d.max_w_full()).child(inner).children(cap_row).into_any_element()
 }
 
 /// A picture's, a video's or a frame's box: its size known before anything
 /// loads; the picture fitted inside; loading: the ring; gone: a dashed edge and the words.
 fn media_box(id: &str, p: &Pic, bw: f64, bh: f64, one: bool, fixed_h: bool, gone: &str) -> Stateful<Div> {
     let (bw, bh) = (bw as f32, bh as f32);
-    let mut b = div().id(SharedString::from(format!("mbox-{id}"))).relative().flex_none().w(px(bw)).rounded(T::R_FIELD).overflow_hidden();
+    let mut b = div().id(SharedString::from(format!("mbox-{id}"))).relative().flex_none().w(px(bw)).rounded(T::R_CTL).overflow_hidden();
     // One alone: as wide as its item (which takes `bw` up to its room), its height from that width; a ratio on
     // `bw` itself would keep the full width's height under a narrower box.
     b = if one && !fixed_h { b.w_full().aspect_ratio(bw / bh.max(1.)) } else { b.h(px(bh)).when(one, |b| b.max_w_full()) };
     if p.state == "gone" {
-        return b.border_1().border_dashed().border_color(T::border()).flex().items_center().justify_center()
-            .child(div().text_size(T::TEXT_12).text_color(T::text_muted()).child(gone.to_string()));
+        return b.border_1().border_dashed().border_color(T::line_2()).flex().items_center().justify_center()
+            .child(div().text_size(T::TX_META).text_color(T::t3()).child(gone.to_string()));
     }
-    b = b.bg(if gone.contains("embed") { T::frame_bg() } else { T::bg_secondary() }).border_1().border_color(T::border());
-    if p.state == "loading" { b = b.child(div().absolute().inset_0().flex().items_center().justify_center().child(w::spinner(T::SP_32 + T::SP_2))); }
+    b = b.bg(if gone.contains("embed") { T::bg0() } else { T::bg1() }).border_1().border_color(T::line_2());
+    if p.state == "loading" { b = b.child(div().absolute().inset_0().flex().items_center().justify_center().child(w::spinner(T::S_8 + T::S_05))); }
     if let Some(img) = p.img.clone() { b = b.child(gpui::img(ImageSource::Render(img)).absolute().inset_0().size_full().object_fit(ObjectFit::Contain)); }
     b
 }
@@ -331,7 +331,7 @@ fn zoom(cx: &mut App, f: impl Fn(f32) -> f32) {
 
 /// Never further than the picture's edge plus 40.
 pub fn clamp_pan(pan: (f32, f32), pic: (f32, f32), room: (f32, f32)) -> (f32, f32) {
-    let m = f32::from(T::SP_40);
+    let m = f32::from(T::S_10);
     let mx = ((pic.0 - room.0) / 2.0 + m).max(0.0);
     let my = ((pic.1 - room.1) / 2.0 + m).max(0.0);
     (pan.0.clamp(-mx, mx), pan.1.clamp(-my, my))
@@ -358,22 +358,22 @@ fn viewer(chat: &str, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
     let (at, n, scale, pan) = (vw.at, vw.list.len(), vw.scale, vw.pan);
     let room = window.viewport_size();
     let (rw, rh) = (f32::from(room.width), f32::from(room.height));
-    let pad = f32::from(T::SP_16);
+    let pad = f32::from(T::S_4);
     let (iw, ih) = pic.as_ref().and_then(|p| p.size).map(|(w, h)| (w as f32, h as f32)).unwrap_or((1.0, 1.0));
     let fit = ((rw - 2.0 * pad) / iw).min((rh - 2.0 * pad) / ih).min(1.0);
     let (pw, ph) = (iw * fit * scale, ih * fit * scale);
     let picture = pic.and_then(|p| p.img).map(|img| gpui::img(ImageSource::Render(img)).absolute().left(px((rw - pw) / 2.0 + pan.0)).top(px((rh - ph) / 2.0 + pan.1)).w(px(pw)).h(px(ph)));
-    let bar = div().absolute().top(T::SP_10).right(T::SP_10).flex().gap(T::SP_2).p(T::SP_2).rounded(T::R_PILL).bg(T::bg_secondary()).border_1().border_color(T::border())
+    let bar = div().absolute().top(T::S_25).right(T::S_25).flex().gap(T::S_05).p(T::S_05).rounded(T::R_FULL).bg(T::bg1()).border_1().border_color(T::line_2())
         .child(w::icon_button("vw-out", IconName::Minus, "Zoom out").on_click(|_, _, cx| zoom(cx, |s| s / ZOOM_STEP)))
         .child(w::ghost("vw-fit", format!("{}%", (scale * 100.0).round() as i32)).tooltip("Back to fit").on_click(|_, _, cx| zoom(cx, |_| 1.0)))
         .child(w::icon_button("vw-in", IconName::Plus, "Zoom in").on_click(|_, _, cx| zoom(cx, |s| s * ZOOM_STEP)))
         .child(w::icon_button("vw-x", IconName::X, "Close").on_click(|_, _, cx| viewer_close(cx)));
     let sides = (n > 1 && scale == 1.0).then(|| vec![
-        div().absolute().left(T::SP_12).top(px(rh / 2.0)).child(w::icon_button("vw-prev", IconName::ChevronLeft, "Previous picture").on_click(|_, _, cx| viewer_step(-1, cx))),
-        div().absolute().right(T::SP_12).top(px(rh / 2.0)).child(w::icon_button("vw-next", IconName::ChevronRight, "Next picture").on_click(|_, _, cx| viewer_step(1, cx))),
+        div().absolute().left(T::S_3).top(px(rh / 2.0)).child(w::icon_button("vw-prev", IconName::ChevronLeft, "Previous picture").on_click(|_, _, cx| viewer_step(-1, cx))),
+        div().absolute().right(T::S_3).top(px(rh / 2.0)).child(w::icon_button("vw-next", IconName::ChevronRight, "Next picture").on_click(|_, _, cx| viewer_step(1, cx))),
     ]).unwrap_or_default();
-    let counter = (n > 1).then(|| div().absolute().top(T::SP_12 + T::SP_2).left(T::SP_12 + T::SP_2).px(T::SP_12).py(T::SP_4).rounded(T::R_PILL).bg(T::bg_secondary()).border_1().border_color(T::border())
-        .font_family(T::MONO).text_size(T::TEXT_12).font_weight(T::W_SEMIBOLD).text_color(T::text_secondary()).child(format!("{} / {n}", at + 1)));
+    let counter = (n > 1).then(|| div().absolute().top(T::S_3 + T::S_05).left(T::S_3 + T::S_05).px(T::S_3).py(T::S_1).rounded(T::R_FULL).bg(T::bg1()).border_1().border_color(T::line_2())
+        .font_family(T::MONO_DS).text_size(T::TX_META).font_weight(T::W_600).text_color(T::t2()).child(format!("{} / {n}", at + 1)));
     let el = div().id("viewer").track_focus(&focus).w(room.width).h(room.height).bg(T::backdrop()).occlude()
         .on_key_down(|e: &KeyDownEvent, _, cx| {
             let n = gr(cx).and_then(|m| m.viewer.as_ref()).map(|v| v.list.len()).unwrap_or(0);

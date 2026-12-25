@@ -11,14 +11,14 @@ use gpui::{prelude::FluentBuilder as _, *};
 /// The mark: `multi` a checkbox, else a radio; `on` picked; `focused` the
 /// keyboard is on it (the accent ring round the mark itself).
 pub fn choice_mark(multi: bool, on: bool, focused: bool) -> Div {
-    let mark = div().flex().flex_none().items_center().justify_center().size(T::ICON_SM).border_1()
-        .rounded(if multi { T::R_CHIP } else { T::R_PILL })
-        .border_color(if on { T::accent() } else { T::text_muted() })
-        .bg(if on && multi { T::accent() } else { T::bg() })
-        .when(on && !multi, |d| d.child(div().size(T::SP_6).rounded(T::R_PILL).bg(T::accent())))
-        .when(on && multi, |d| d.text_size(T::TEXT_10).text_color(T::white()).child(IconName::Check));
-    div().flex_none().p(T::SP_2).rounded(if multi { T::R_CONTROL } else { T::R_PILL })
-        .when(focused, |d| d.bg(T::accent_edge()))
+    let mark = div().flex().flex_none().items_center().justify_center().size(T::IC_CHEV).border_1()
+        .rounded(if multi { T::R_KEY } else { T::R_FULL })
+        .border_color(if on { T::accent() } else { T::t3() })
+        .bg(if on && multi { T::accent() } else { T::bg0() })
+        .when(on && !multi, |d| d.child(div().size(T::S_15).rounded(T::R_FULL).bg(T::accent())))
+        .when(on && multi, |d| d.text_size(T::TX_COUNT).text_color(T::white()).child(IconName::Check));
+    div().flex_none().p(T::S_05).rounded(if multi { T::R_CTL } else { T::R_FULL })
+        .when(focused, |d| d.bg(T::line_2()))
         .child(mark)
 }
 
@@ -27,11 +27,11 @@ pub fn choice_mark(multi: bool, on: bool, focused: bool) -> Div {
 /// accent-dim; not picked, its edge goes accent-hover on hover. The caller
 /// puts the mark (`choice_mark`) and the text in, and its press.
 pub fn choice_card(id: impl Into<ElementId>, on: bool) -> Stateful<Div> {
-    div().id(id).relative().flex().items_start().gap(T::SP_8).py(T::SP_8).pl(T::SP_10)
-        .rounded(T::R_CONTROL).border_1().cursor_pointer()
-        .border_color(if on { T::accent() } else { T::border() })
-        .bg(if on { T::accent_dim() } else { T::bg() })
-        .when(!on, |d| d.hover(|d| d.border_color(T::accent_hover())))
+    div().id(id).relative().flex().items_start().gap(T::S_2).py(T::S_2).pl(T::S_25)
+        .rounded(T::R_CTL).border_1().cursor_pointer()
+        .border_color(if on { T::accent() } else { T::line_2() })
+        .bg(if on { T::bg3() } else { T::bg0() })
+        .when(!on, |d| d.hover(|d| d.border_color(T::t1())))
 }
 
 /// DS › Option tile (`.ds-opt`): radius 8, a `line_2` edge on `bg2`, 56

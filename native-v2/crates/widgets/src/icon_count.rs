@@ -21,7 +21,7 @@ pub fn icon_count_toned(id: impl Into<ElementId>, icon: IconName, count: usize, 
     // A toned one opens a panel: on is open (`.ds-ib[aria-expanded]`: `bg3`, the icon `t1`); the count keeps its tone.
     let b = look(Button::new(id), if on && tone.is_some() { Kind::Open } else if on { Kind::IconOn } else { Kind::Icon });
     if count == 0 { return inner(sized(b, None, Some(icon), false, Ctl::Normal).child(crate::find::label_mark(tip.clone())).tooltip(tip)); }
-    inner(b.rounded(T::BTN_RADIUS).flex_none().h(T::ICON_BTN).px(T::S_2).gap(T::S_1)
+    inner(b.rounded(T::R_CTL).flex_none().h(T::H_SM).px(T::S_2).gap(T::S_1)
         .when_some(tone.filter(|_| !on), |b, c| b.text_color(c))
         .child(crate::icon_of(icon, T::IC))
         .child(div().font_family(T::MONO_DS).text_size(T::TX_META).line_height(relative(1.)).text_color(tone.unwrap_or(T::t2())).child(count.to_string()))

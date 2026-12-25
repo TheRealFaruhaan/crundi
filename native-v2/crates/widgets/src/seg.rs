@@ -45,7 +45,7 @@ fn toggles_of(id: &'static str, labels: &[&'static str], on: &[bool], full: bool
 
 /// The item's look alone (no click).
 pub fn look(d: Stateful<Div>, on: bool) -> Stateful<Div> {
-    d.flex().flex_none().items_center().justify_center().gap(T::S_1).h(T::H_PILL).px(T::SP_10).rounded(T::R_ITEM)
+    d.flex().flex_none().items_center().justify_center().gap(T::S_1).h(T::H_PILL).px(T::S_25).rounded(T::R_ITEM)
         .text_size(T::TX_META).whitespace_nowrap()
         .text_color(if on { T::t1() } else { T::t2() })
         .when(on, |d| d.bg(T::bg3()))

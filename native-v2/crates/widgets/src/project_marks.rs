@@ -9,10 +9,9 @@
 //! - `drop_line()`: where a dragged project lands (.proj-drop-line).
 //! - `update_dot()`: the Settings tab's green dot (.update-badge).
 
-use crate::icon;
-use crundi_theme::{IconName, T};
+use crundi_theme::T;
 use gpui::*;
 
 pub fn update_dot() -> Div {
-    div().flex_none().size(T::SP_8).rounded(T::R_PILL).bg(T::green())
+    div().flex_none().size(T::S_2).rounded(T::R_FULL).bg(T::ok())
 }

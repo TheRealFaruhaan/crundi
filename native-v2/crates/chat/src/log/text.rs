@@ -173,7 +173,7 @@ fn by_line<V: Copy>(text: &str, abs: &[(usize, usize, V)]) -> Vec<Vec<(usize, us
 pub(crate) fn path_spans(inl: &Inline, runs: &[TextRun]) -> Vec<(usize, usize, Hsla)> {
     inl.spans.iter().filter(|s| matches!(s.link, Some(Link::Path(_)))).map(|s| {
         let mut at = 0;
-        let color = runs.iter().find(|r| { let hit = s.range.start < at + r.len; at += r.len; hit }).map_or(T::text(), |r| r.color);
+        let color = runs.iter().find(|r| { let hit = s.range.start < at + r.len; at += r.len; hit }).map_or(T::t1(), |r| r.color);
         (s.range.start, s.range.end, color)
     }).collect()
 }
@@ -381,7 +381,7 @@ impl BlockEl {
                 Lines::shape(&self.text, &self.blk.parts[0], self.look, self.sel.clone(), self.hot.clone(), self.font_size, tw, window)
             };
             let marker = self.marker.as_ref().map(|m| {
-                let run = TextRun { len: m.len(), font: font(false, false, false), color: T::text(), background_color: None, underline: None, strikethrough: None };
+                let run = TextRun { len: m.len(), font: font(false, false, false), color: T::t1(), background_color: None, underline: None, strikethrough: None };
                 window.text_system().shape_line(m.clone(), self.font_size, &[run], None)
             });
             *slot = Some(Laid { blk: self.blk.clone(), fs: self.fs, sel: self.sel.clone(), hot: self.hot.clone(), width: tw, text, marker });
@@ -619,7 +619,7 @@ pub(crate) struct Look { pub(crate) color: Hsla, pub(crate) mono: bool, pub(crat
 
 pub(crate) fn font(mono: bool, bold: bool, italic: bool) -> Font {
     let mut f = crundi_theme::ui_font();
-    if mono { f.family = T::MONO.into(); }
+    if mono { f.family = T::MONO_DS.into(); }
     // (Claude's bold: 600, the web's `.cc-assistant strong`; a table's head 500: `head_font`.)
     if bold { f.weight = T::W_600; }
     if italic { f.style = FontStyle::Italic; }
@@ -665,7 +665,7 @@ pub(crate) fn runs_hot(inl: &Inline, look: Look, sel: Option<std::ops::Range<usi
             if flags & webmd::CODE != 0 && !look.mono { bg = Some(T::bg3()); }
             if let Some(l) = &s.link {
                 if let (Link::Url(_), Some(c)) = (l, look.link) { color = c; }
-                if matches!(l, Link::Path(_)) && hot.as_ref().is_some_and(|h| h.start <= a && h.end >= b) { color = T::accent_hover(); }
+                if matches!(l, Link::Path(_)) && hot.as_ref().is_some_and(|h| h.start <= a && h.end >= b) { color = T::t1(); }
                 // (A path's underline is dotted, painted apart: `paint_dots`.)
                 if matches!(l, Link::Url(_)) { underline = Some(UnderlineStyle { thickness: px(1.), color: Some(color), wavy: false }); }
             }

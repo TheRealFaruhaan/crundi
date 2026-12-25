@@ -9,7 +9,7 @@ use gpui::*;
 use std::{cell::{Cell, RefCell}, ops::Range, rc::Rc};
 
 pub fn sel_text(key: impl Into<ElementId>, text: impl Into<SharedString>) -> SelText {
-    SelText { key: key.into(), text: text.into(), font: T::UI_FONT, size: T::TX_DESC, lh: T::LH, color: T::t1() }
+    SelText { key: key.into(), text: text.into(), font: T::SANS, size: T::TX_DESC, lh: T::LH, color: T::t1() }
 }
 
 #[derive(IntoElement)]

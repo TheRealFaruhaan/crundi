@@ -265,7 +265,7 @@ pub(crate) fn tab(window: &mut Window, cx: &mut App) -> AnyElement {
         "empty" => empty("No widgets yet", "Claude builds these when something is better seen than read: progress on a long task, a table from a database, a build board. Ask for one, or let it decide.").into_any_element(),
         _ => tab_list(window, cx),
     };
-    div().size_full().flex().flex_col().min_h_0().bg(T::bg()).child(body).into_any_element()
+    div().size_full().flex().flex_col().min_h_0().bg(T::bg0()).child(body).into_any_element()
 }
 
 /// Has the tab's copy of a widget failed (could not be loaded, did not start)?
@@ -344,9 +344,9 @@ pub(crate) fn tab_list(window: &mut Window, cx: &mut App) -> AnyElement {
                     .action(w::small_button("wg-closed-reopen", "Reopen", Some(IconName::RotateCcw), w::Kind::Primary).on_click(move |_, _, cx| reopen(&i2, cx))).into_any_element()
             }
             else { body(&project, &id, &At::Tab, T::PANELS_INLINE_MAX, window, cx) };
-        main = main.child(div().relative().flex().flex_col().flex_1().min_w_0().min_h_0().bg(T::bg()).child(stage));
+        main = main.child(div().relative().flex().flex_col().flex_1().min_w_0().min_h_0().bg(T::bg0()).child(stage));
     }
-    div().flex().flex_1().min_w_0().size_full().min_h_0().bg(T::bg())
+    div().flex().flex_1().min_w_0().size_full().min_h_0().bg(T::bg0())
         .child(div().flex_none().w(T::PANELS_LIST_W).h_full().bg(T::bg1()).border_r_1().border_color(T::line()).child(div().id("wg-listbox").size_full().role(Role::ListBox).aria_label("Widgets").child(list)))
         .child(main)
         .into_any_element()
@@ -533,10 +533,10 @@ pub(crate) fn checks(cx: &App) -> impl IntoElement {
     let items = Rc::new(items);
     for (i, (cap, img)) in shots.into_iter().enumerate() {
         let pic: AnyElement = match img {
-            Some((im, iw, ih)) => div().h(T::PANELS_SHOT_H).w(T::PANELS_SHOT_H * (iw / ih)).rounded(T::R_CTL).border_1().border_color(T::line()).bg(T::bg()).overflow_hidden()
+            Some((im, iw, ih)) => div().h(T::PANELS_SHOT_H).w(T::PANELS_SHOT_H * (iw / ih)).rounded(T::R_CTL).border_1().border_color(T::line()).bg(T::bg0()).overflow_hidden()
                 .child(img_el(im)).into_any_element(),
             // Not here yet: its place, nothing more.
-            None => div().h(T::PANELS_SHOT_H).w(T::PANELS_SHOT_H * 1.6).rounded(T::R_CTL).border_1().border_color(T::line()).bg(T::bg()).into_any_element(),
+            None => div().h(T::PANELS_SHOT_H).w(T::PANELS_SHOT_H * 1.6).rounded(T::R_CTL).border_1().border_color(T::line()).bg(T::bg0()).into_any_element(),
         };
         let it = items.clone();
         row = row.child(w::tip(div().id(("wg-shot", i)).flex().flex_col().flex_none().items_start().gap(T::S_1).cursor_pointer().rounded(T::R_CTL)

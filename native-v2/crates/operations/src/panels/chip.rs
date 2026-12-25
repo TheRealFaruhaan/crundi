@@ -446,8 +446,8 @@ impl Render for PopLayer {
         }
         if !preview.1.is_empty() {
             let c = inline_card(&preview.0, &preview.1, &preview.2, window, cx);
-            root = root.child(div().absolute().top(T::TOPBAR_H + T::SP_48).left((vp.width - T::PANELS_POP_W - T::SP_48) / 2.).w(T::PANELS_POP_W + T::SP_48)
-                .p(T::SP_16).rounded(T::R_CARD).bg(T::bg1()).child(c));
+            root = root.child(div().absolute().top(T::TOPBAR_H + T::S_12).left((vp.width - T::PANELS_POP_W - T::S_12) / 2.).w(T::PANELS_POP_W + T::S_12)
+                .p(T::S_4).rounded(T::R_CARD).bg(T::bg1()).child(c));
         }
         deferred(anchored().position(point(px(0.), px(0.))).child(root)).with_priority(1).into_any_element()
     }

@@ -622,7 +622,7 @@ pub fn test_ui(name: &str, args: &[String], window: &mut Window, cx: &mut App) -
             json!({ "ok": true, "rows": rows.iter().map(|r| json!({ "id": r.id, "label": r.label.to_string(), "switch": r.switch, "kids": r.kids.iter().map(|k| json!({ "id": k.id, "label": k.label.to_string(), "on": k.on })).collect::<Vec<_>>() })).collect::<Vec<_>>() })
         }
         "panels-collapse" => { collapse(&a(0), a(1) == "true", cx); ok }
-        "panels-slot-menu" => { slot_menu(&a(0), point(crundi_theme::T::DIALOG_W, crundi_theme::T::SP_48 * 4.), cx); ok }
+        "panels-slot-menu" => { slot_menu(&a(0), point(crundi_theme::T::ASK_W, crundi_theme::T::S_12 * 4.), cx); ok }
         // The driver's look at an inline card (project, id, chat; no id: hide).
         "panels-card" => { with(cx, |st| st.preview = (a(0), a(1), a(2))); bump(cx); ok }
         // The Settings rows' change (minutes, pages, warm: "-" keeps one).

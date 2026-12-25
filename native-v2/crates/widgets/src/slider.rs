@@ -22,7 +22,7 @@ pub fn range(id: impl Into<ElementId>, min: f32, max: f32, step: f32, value: f32
     let on_change: Rc<dyn Fn(f32, &mut Window, &mut App)> = Rc::new(on_change);
     let knob = T::RANGE_KNOB;
     let input = pointer(id.clone(), min, max, step, value, disabled, knob / 2., on_change.clone());
-    let d = div().id(id).relative().flex().flex_1().min_w_0().h(T::H_PILL).items_center().rounded(T::R_PILL)
+    let d = div().id(id).relative().flex().flex_1().min_w_0().h(T::H_PILL).items_center().rounded(T::R_FULL)
         .when(!disabled, |d| d.cursor_pointer()).when(disabled, |d| d.opacity(T::O_OFF))
         // The knob's centre runs from half a knob in at each end, as a browser's.
         .child(div().absolute().left_0().right_0().h(T::RANGE_TRACK).rounded(T::RANGE_TRACK / 2.).bg(T::bg3()))
@@ -35,7 +35,7 @@ pub fn range(id: impl Into<ElementId>, min: f32, max: f32, step: f32, value: f32
         Some((f, window)) if !disabled => {
             let span = (max - min).max(f32::EPSILON);
             let st = if step > 0.0 { step } else { span / 100.0 };
-            crate::looks::key_focus(d, f, T::R_PILL, window).on_key_down(move |e: &KeyDownEvent, w, cx| {
+            crate::looks::key_focus(d, f, T::R_FULL, window).on_key_down(move |e: &KeyDownEvent, w, cx| {
                 let v = match e.keystroke.key.as_str() {
                     "left" | "down" => value - st,
                     "right" | "up" => value + st,

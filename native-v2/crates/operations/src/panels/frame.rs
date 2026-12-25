@@ -167,7 +167,7 @@ pub(crate) fn alert(id: impl Into<ElementId>, warn: bool, text: impl Into<Shared
         .flex().flex_none().items_start().gap(T::S_2).min_w_0().mx(T::S_3).my(T::S_2).p(T::S_2).rounded(T::R_CTL)
         .bg(if warn { T::warn_dim() } else { T::bad_dim() }).text_size(T::TX_DESC).line_height(relative(1.45))
         .child(div().flex_none().mt(T::S_05).text_color(if warn { T::warn() } else { T::bad() })
-            .child(w::icon(if warn { IconName::Shield } else { IconName::TriangleAlert }, T::ICON_MD)))
+            .child(w::icon(if warn { IconName::Shield } else { IconName::TriangleAlert }, T::IC)))
         .child(main)
 }
 
@@ -180,7 +180,7 @@ pub(crate) fn head(base: &str, title: &str, grant: bool, meta: &str, fold: Optio
     // "approve" brings the approval line into view: a folded card opens first.
     let unfold = fold.clone();
     div().flex().flex_none().items_center().gap(T::S_2).h(T::PANELS_HEAD_H).min_w_0().pl(T::S_3).pr(T::S_1).text_color(T::t1())
-        .child(div().flex_none().text_color(T::t3()).child(w::icon(IconName::LayoutGrid, T::ICON_MD)))
+        .child(div().flex_none().text_color(T::t3()).child(w::icon(IconName::LayoutGrid, T::IC)))
         .child(t)
         .when(grant, |d| d.child(w::tip(div().id(SharedString::from(format!("{base}-grant"))).cursor_pointer().child(badge("approve", "warn"))
             .on_click(move |_, w, cx| { if let Some(f) = &unfold { f(w, cx); } }), "Waiting for your approval: show what it asks for")))

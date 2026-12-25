@@ -283,9 +283,9 @@ fn ease_glide(t: f32) -> f32 { 1. - (1. - t).powi(3) }
 /// The chat's cursor: the pointer, its "Claude" tag, a ring while pressed.
 fn cursor_el(down: bool) -> Div {
     div().absolute().size(T::PAGE_CURSOR)
-        .when(down, |d| d.child(div().absolute().left(-T::MARK_R).top(-T::MARK_R).size(T::MARK_D).rounded(T::R_PILL).border_2().border_color(T::accent()).bg(T::accent().opacity(0.28))))
+        .when(down, |d| d.child(div().absolute().left(-T::MARK_R).top(-T::MARK_R).size(T::MARK_D).rounded(T::R_FULL).border_2().border_color(T::accent()).bg(T::accent().opacity(0.28))))
         .child(svg().absolute().left(px(-2.)).top(px(-2.)).path(crundi_theme::IconName::MousePointer2.path()).size(T::PAGE_CURSOR).text_color(T::accent()))
-        .child(div().absolute().left(px(15.)).top(px(21.)).px(T::SP_6).rounded(T::R_PILL).bg(T::accent()).text_color(T::white()).text_size(T::TEXT_11).font_weight(T::W_SEMIBOLD).whitespace_nowrap().child("Claude"))
+        .child(div().absolute().left(px(15.)).top(px(21.)).px(T::S_15).rounded(T::R_FULL).bg(T::accent()).text_color(T::white()).text_size(T::TX_SMALL).font_weight(T::W_600).whitespace_nowrap().child("Claude"))
 }
 
 /// A mark's colour: a chat's in the accent, yours in the annotate colour.
@@ -317,7 +317,7 @@ impl Render for PageView {
         let at = move |x: f32, y: f32| point(px(x * k + ox), px(y * k + oy));
         let mut d = div()
             .id("page").relative().size_full().overflow_hidden()
-            .bg(if sized { T::bg() } else { T::white() })
+            .bg(if sized { T::bg0() } else { T::white() })
             .track_focus(&self.focus)
             .cursor(if self.annotating || touch { CursorStyle::Crosshair } else { cursor_style(cursor) })
             .when_some(picture, |d, t| d.child(gpui::page_picture(Some(t)).absolute()
@@ -351,7 +351,7 @@ impl Render for PageView {
                             let b = Bounds { origin: pt(a.x, a.y), size: size(px(a.w * k), px(a.h * k)) };
                             // (A box: a 13% fill, r 3; a picked element: dashed, a 9% fill, r 2.)
                             let (style, fill, r) = if a.kind == "element" { (BorderStyle::Dashed, 0.094, px(2.)) } else { (BorderStyle::Solid, 0.133, px(3.)) };
-                            window.paint_quad(quad(b, r, c.opacity(fill), T::SP_2, c, style));
+                            window.paint_quad(quad(b, r, c.opacity(fill), T::S_05, c, style));
                         }
                         "pen" if a.points.len() > 1 => {
                             let mut pb = PathBuilder::stroke(T::ANNOTATE_STROKE);
@@ -366,7 +366,7 @@ impl Render for PageView {
                             pb.line_to(to);
                             // The head: two strokes back from the point.
                             let ang = (f32::from(to.y - from.y)).atan2(f32::from(to.x - from.x));
-                            let hl = f32::from(T::SP_12);
+                            let hl = f32::from(T::S_3);
                             for dlt in [-T::ARROW_SPREAD, T::ARROW_SPREAD] {
                                 pb.move_to(to);
                                 pb.line_to(to - point(px(hl * (ang + dlt).cos()), px(hl * (ang + dlt).sin())));
@@ -381,16 +381,16 @@ impl Render for PageView {
         // The hovered element's selector, on a tag above its box (.brd-hov span).
         if let Some((x, y, _, _, sel)) = hover.as_ref().filter(|h| !h.4.is_empty()) {
             let p = at(*x, *y);
-            d = d.child(div().absolute().left(p.x - px(2.)).top(p.y - px(22.)).max_w(px(320.)).px(T::SP_6).py(px(1.)).rounded(T::R_CHIP)
-                .bg(T::annotate()).text_color(T::white()).text_size(T::TEXT_11).font_family(T::MONO).truncate().child(sel.clone()));
+            d = d.child(div().absolute().left(p.x - px(2.)).top(p.y - px(22.)).max_w(px(320.)).px(T::S_15).py(px(1.)).rounded(T::R_KEY)
+                .bg(T::annotate()).text_color(T::white()).text_size(T::TX_SMALL).font_family(T::MONO_DS).truncate().child(sel.clone()));
         }
         // A pin: a disc in its colour with a white edge and its number
         // (renderAnn: circle r 11, stroke #fff 2, the number 11px bold).
         for (n, a) in anns.iter().enumerate().filter(|(_, a)| a.kind == "pin") {
             let p = at(a.x, a.y);
             let r = T::MARK_R + px(1.);
-            d = d.child(div().absolute().left(p.x - r).top(p.y - r).size(r * 2.).rounded(T::R_PILL).border_2().border_color(T::white()).bg(mark_color(a))
-                .flex().items_center().justify_center().text_color(T::white()).text_size(T::TEXT_11).font_weight(T::W_BOLD).child(format!("{}", n + 1)));
+            d = d.child(div().absolute().left(p.x - r).top(p.y - r).size(r * 2.).rounded(T::R_FULL).border_2().border_color(T::white()).bg(mark_color(a))
+                .flex().items_center().justify_center().text_color(T::white()).text_size(T::TX_SMALL).font_weight(T::W_700).child(format!("{}", n + 1)));
         }
         // Each mark's label (.brd-lbl), only for a mark with a note, a label
         // or a picked element: its number (and "Claude"), its note, the
@@ -407,17 +407,17 @@ impl Render for PageView {
             if a.kind == "pen" { if let Some(l) = a.points.last() { ax = l.0 * k + 6.; ay = l.1 * k; } }
             let (lx, ly) = (ax.min(bw - 60.).max(0.) + ox, ay.min(bh - 22.).max(0.) + oy);
             let who = if a.by == "claude" { format!("{} Claude", n + 1) } else { format!("{}", n + 1) };
-            d = d.child(div().absolute().left(px(lx)).top(px(ly)).max_w(T::DRAWER_NOTE_W).px(T::SP_6).py(px(3.)).rounded(T::R_CONTROL).bg(c).shadow_md()
-                .text_color(T::white()).text_size(T::TEXT_12)
-                .child(div().flex().gap(T::SP_4).child(div().flex_none().font_weight(T::W_BOLD).opacity(0.85).child(who))
+            d = d.child(div().absolute().left(px(lx)).top(px(ly)).max_w(T::DRAWER_NOTE_W).px(T::S_15).py(px(3.)).rounded(T::R_CTL).bg(c).shadow_md()
+                .text_color(T::white()).text_size(T::TX_META)
+                .child(div().flex().gap(T::S_1).child(div().flex_none().font_weight(T::W_700).opacity(0.85).child(who))
                     .when(!a.text.is_empty(), |d| d.child(div().min_w_0().child(a.text.clone()))))
-                .when(a.kind == "element" && !a.selector.is_empty(), |d| d.child(div().font_family(T::MONO).text_size(T::TEXT_10).opacity(0.85).child(a.selector.clone()))));
+                .when(a.kind == "element" && !a.selector.is_empty(), |d| d.child(div().font_family(T::MONO_DS).text_size(T::TX_COUNT).opacity(0.85).child(a.selector.clone()))));
         }
         // A press's ripple: a ring that grows and fades where the cursor
         // pressed (.brd-rip: 40px, 2px accent, scale 0.3→1.3, 0.9→0, 0.45 s).
         if let Some((x, y, n, _)) = self.rip.filter(|r| r.3.elapsed() < std::time::Duration::from_millis(600)) {
             let p = at(x, y);
-            d = d.child(div().absolute().left(p.x).top(p.y).size(px(40.)).rounded(T::R_PILL).border_2().border_color(T::accent())
+            d = d.child(div().absolute().left(p.x).top(p.y).size(px(40.)).rounded(T::R_FULL).border_2().border_color(T::accent())
                 .with_animation(("chat-rip", n as usize), Animation::new(std::time::Duration::from_millis(450)).with_max_fps(CURSOR_FPS).with_easing(ease_out_quint()),
                     move |el, t| { let sz = 40. * (0.3 + t); el.size(px(sz)).left(p.x - px(sz / 2.)).top(p.y - px(sz / 2.)).opacity(0.9 * (1. - t)) }));
         }
@@ -450,13 +450,13 @@ impl Render for PageView {
                 // The browser itself starting: the shared booting overlay (the drawer draws its own over all of it).
                 let (slow, err) = match b { crate::client::Boot::Starting { slow } => (slow, None), crate::client::Boot::Failed(e) => (false, Some(SharedString::from(e))) };
                 let panel = self.panel;
-                d = d.child(crundi_widgets::browser_booting(T::bg(), slow, err, move |_, _, _| engine::defer(move || { crate::client::retry(); if let Some(i) = panel { engine::reload(i); } })));
+                d = d.child(crundi_widgets::browser_booting(T::bg0(), slow, err, move |_, _, _| engine::defer(move || { crate::client::retry(); if let Some(i) = panel { engine::reload(i); } })));
             } else if crashed {
                 d = d.child(crundi_widgets::page_message("The page crashed. Reload to try again."));
             } else if !diag.is_empty() && net_failed {
                 // (aeefa9cb: a network that could not be set up says so, and tries again.)
                 let panel = self.panel;
-                d = d.child(crundi_widgets::page_message(diag).gap(T::SP_12)
+                d = d.child(crundi_widgets::page_message(diag).gap(T::S_3)
                     .child(crundi_widgets::button("brd-net-retry", "Try again").on_click(move |_, _, _| if let Some(i) = panel { engine::defer(move || engine::retry_network(i)); })));
             } else if !diag.is_empty() {
                 d = d.child(crundi_widgets::page_message(diag));
@@ -467,8 +467,8 @@ impl Render for PageView {
         // The finger's ring (a touch device emulated, the pointer over the page).
         // A pinch: both fingers, as the page gets them (engine::pinch_fingers).
         if let Some((p, down)) = self.finger.filter(|_| self.snap.touch && !self.annotating) {
-            let ring = |q: Point<Pixels>| div().absolute().left(q.x - T::MARK_R).top(q.y - T::MARK_R).size(T::MARK_D).rounded(T::R_PILL).border_2()
-                .border_color(T::text_muted()).bg(T::text_muted().opacity(if down { 0.45 } else { 0.2 }));
+            let ring = |q: Point<Pixels>| div().absolute().left(q.x - T::MARK_R).top(q.y - T::MARK_R).size(T::MARK_D).rounded(T::R_FULL).border_2()
+                .border_color(T::t3()).bg(T::t3().opacity(if down { 0.45 } else { 0.2 }));
             match self.pinch_from.filter(|_| down) {
                 Some(c) => {
                     let v = (p - c) + point(px(engine::PINCH_GAP / 2.0 * k), px(0.));

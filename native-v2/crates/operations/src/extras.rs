@@ -465,7 +465,7 @@ pub fn approvals_panel(window: &mut Window, cx: &mut App) -> Option<AnyElement> 
                 .child(div().flex_1().min_w_0().text_size(T::TX).line_height(relative(T::LH)).text_color(T::t1()).child(title_of(it))))
             .when(!project.is_empty(), |d| d.child(meta(project)))
             .when(!detail.is_empty(), |d| d.child(div().id(("appr-detail", i)).max_h(T::EXTRAS_APPR_DETAIL_H).overflow_y_scroll().px(T::S_2).py(px(6.)).rounded(T::R_CTL).bg(T::bg1())
-                .when(code, |d| d.font_family(T::MONO)).text_size(T::TX_META).line_height(relative(T::LH)).text_color(T::t2()).child(detail)))
+                .when(code, |d| d.font_family(T::MONO_DS)).text_size(T::TX_META).line_height(relative(T::LH)).text_color(T::t2()).child(detail)))
             .child(acts));
     }
     // Under its button: 4 below it, its right edge at the button's, 8 from the window's at least (shlApprOpen).
@@ -528,7 +528,7 @@ pub fn open_whatsnew(all: bool, cx: &mut App) {
             with(cx, |st| { st.wn = Some(Wn { version: s(&v, "version"), steps, at: 0, all, page: None }); st.wn_view = Some(weak); });
             // A full-window view: drawn by the modal host (its own card is
             // hidden under it), so it covers every tab and takes the keys.
-            w::modal(window, cx, T::DIALOG_W, view.into(), |_, cx| { wn_finish(cx); });
+            w::modal(window, cx, T::ASK_W, view.into(), |_, cx| { wn_finish(cx); });
             window.focus(&fh, cx);
         });
     });
@@ -688,7 +688,7 @@ impl Render for WhatsNew {
             } else if let Some(t) = picture {
                 gpui::page_picture(Some(t)).absolute().inset_0().size_full().into_any_element()
             } else {
-                div().size_full().flex().items_center().justify_center().child(w::spinner(T::SPINNER)).into_any_element()
+                div().size_full().flex().items_center().justify_center().child(w::spinner(T::SPIN)).into_any_element()
             };
             div().id("wn-stage").relative().flex_1().min_w_0().min_h_0().overflow_hidden()
                 .child(report)
@@ -701,7 +701,7 @@ impl Render for WhatsNew {
                 rc = rc.child(div().id(("wn-recap-item", i)).flex().flex_none().items_center().gap(T::S_3).min_h(T::H_ROW).px(T::S_4).py(T::S_2)
                     .when(i > 0, |d| d.border_t_1().border_color(T::line()))
                     .cursor_pointer().hover(|d| d.bg(T::bg2()))
-                    .child(div().text_color(T::ok()).child(w::icon(IconName::Check, T::ICON_MD)))
+                    .child(div().text_color(T::ok()).child(w::icon(IconName::Check, T::IC)))
                     .child(div().flex().flex_col().min_w_0()
                         .child(div().text_size(T::EXTRAS_WN_EYEBROW).line_height(relative(T::EXTRAS_WN_LH)).font_weight(T::W_500).text_color(T::t1()).child(s(st, "title")))
                         .child(div().text_size(T::TX_META).line_height(relative(T::EXTRAS_WN_LH)).text_color(T::t2()).child(s(st, "tag"))))

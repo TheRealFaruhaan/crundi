@@ -59,7 +59,7 @@ pub fn register_tab_badge<E: 'static>(cx: &mut App, tab: &'static str, watch: &E
 /// A tab's count (the web's .shl-tab__n: Factories' waiting runs, Secrets' requests): a quiet number after the
 /// tab's name, 12 px mono, t3, 2 px from it.
 pub fn tab_number(text: impl Into<SharedString>) -> Div {
-    div().flex_none().ml(T::SP_2).font_family(T::MONO).text_size(T::TX_META).line_height(relative(1.)).font_weight(FontWeight::NORMAL).text_color(T::t3()).child(text.into())
+    div().flex_none().ml(T::S_05).font_family(T::MONO_DS).text_size(T::TX_META).line_height(relative(1.)).font_weight(FontWeight::NORMAL).text_color(T::t3()).child(text.into())
 }
 
 pub fn register_login_restore<E: 'static>(cx: &mut App, watch: &Entity<E>, open: impl Fn(&mut App, &str) + 'static, draw: impl Fn(&mut Window, &mut App) -> Option<AnyElement> + 'static) {

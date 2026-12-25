@@ -53,7 +53,7 @@ impl Rows {
 }
 
 fn row(t: &SharedString) -> AnyElement {
-    div().w_full().px(T::SP_16).py(px(2.)).text_size(T::TEXT_13).line_height(relative(T::LH_CHAT)).text_color(T::text()).child(t.clone()).into_any_element()
+    div().w_full().px(T::S_4).py(px(2.)).text_size(T::TX).line_height(relative(T::LH_DESC)).text_color(T::t1()).child(t.clone()).into_any_element()
 }
 
 impl Render for Rows {
@@ -65,7 +65,7 @@ impl Render for Rows {
         } else {
             list(self.list.clone(), cx.processor(|this, i: usize, _, _| row(&this.text[i]))).size_full().into_any_element()
         };
-        div().size_full().bg(T::bg()).child(body)
+        div().size_full().bg(T::bg0()).child(body)
     }
 }
 
@@ -74,7 +74,7 @@ struct Empty;
 impl Render for Empty {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered("empty");
-        div().id("empty").size_full().bg(T::bg()).text_color(T::text()).p(T::SP_16).child("The frame floor")
+        div().id("empty").size_full().bg(T::bg0()).text_color(T::t1()).p(T::S_4).child("The frame floor")
             .on_scroll(cx.listener(|_, _: &ScrollEvent, _, cx| cx.notify()))
     }
 }

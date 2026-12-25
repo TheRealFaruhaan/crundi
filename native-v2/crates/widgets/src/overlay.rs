@@ -39,7 +39,7 @@ pub struct Modal {
 /// The card's tallest: 90% of the window, never closer than sp-16 to its edges.
 fn max_h(window: &Window) -> Pixels {
     let vp = window.viewport_size();
-    (vp.height * 0.9).min(vp.height - T::SP_16 * 2.).max(px(0.))
+    (vp.height * 0.9).min(vp.height - T::S_4 * 2.).max(px(0.))
 }
 
 fn frame(m: Modal, window: &Window, padded: bool, inner: AnyElement) -> impl IntoElement { frame_in(m, window, padded, inner, None, None) }
@@ -51,7 +51,7 @@ fn frame(m: Modal, window: &Window, padded: bool, inner: AnyElement) -> impl Int
 /// None: in the middle.
 fn frame_in(m: Modal, window: &Window, padded: bool, inner: AnyElement, edge: Option<Pixels>, top: Option<f32>) -> impl IntoElement {
     let vp = window.viewport_size();
-    let w = m.width.min(vp.width - edge.unwrap_or(T::SP_16) * 2.);
+    let w = m.width.min(vp.width - edge.unwrap_or(T::S_4) * 2.);
     let tall = match (edge, top) { (Some(e), _) => (vp.height - e * 2.).max(px(0.)), (None, Some(_)) => vp.height * 0.7, (None, None) => max_h(window) };
     let (close, key) = (m.on_close.clone(), m.on_key.clone());
     let card = div().id((m.id, 1usize)).track_focus(&m.focus).on_key_down(move |e, window, cx| if !keys_held() { key(e, window, cx) })
@@ -118,7 +118,7 @@ pub fn modal_head(id: &'static str, title: impl Into<SharedString>, close_focuse
     // DS › Dialog's title (14/500) and its close, a 24 row icon button.
     div().flex().flex_none().items_center().justify_between().gap(T::S_2).pt(T::S_4).pb(T::S_1).px(T::S_4)
         .child(div().flex_1().min_w_0().text_size(T::TX_TITLE).font_weight(T::W_500).text_color(T::t1()).child(title.into()))
-        .child(div().id(id).relative().flex().flex_none().items_center().justify_center().size(T::ICON_BTN_ROW).rounded(T::R_CTL).cursor_pointer().text_color(T::t3())
+        .child(div().id(id).relative().flex().flex_none().items_center().justify_center().size(T::H_PILL).rounded(T::R_CTL).cursor_pointer().text_color(T::t3())
             .when(close_focused, |d| d.child(crate::looks::ring_box(T::R_CTL)))
             .hover(|d| d.bg(T::bg3()).text_color(T::t1())).child(crate::control::icon_of(crundi_theme::IconName::X, T::IC_ROW)).on_click(on_close))
 }

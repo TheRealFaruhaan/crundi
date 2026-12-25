@@ -105,7 +105,7 @@ impl Leaf {
         let files = self.files(m.off, cx);
         div().id("file").w_full().flex().flex_col().items_start().gap(T::S_2).rounded(T::R_CTL).child(choose).children(files)
             .when(!m.off, |d| d
-                .drag_over::<ExternalPaths>(|s, _, _, _| s.bg(T::bg_hover()).shadow(crate::look::inner_ring()))
+                .drag_over::<ExternalPaths>(|s, _, _, _| s.bg(T::bg3()).shadow(crate::look::inner_ring()))
                 .on_drop(cx.listener(|me, p: &ExternalPaths, _, cx| { cx.stop_propagation(); me.take_files(p.paths().to_vec(), cx); }))
                 .on_key_down(cx.listener(|me, e: &KeyDownEvent, _, cx| if e.keystroke.modifiers.secondary(cx) && e.keystroke.key == "v" && !e.keystroke.modifiers.shift && !e.keystroke.modifiers.alt && me.paste(cx) { cx.stop_propagation(); })))
             .into_any_element()

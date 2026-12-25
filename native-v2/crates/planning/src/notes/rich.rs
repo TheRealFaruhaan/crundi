@@ -55,7 +55,7 @@ pub(super) fn parse_rich(src: &str, done: bool) -> Rich {
         if st.u || st.href.is_some() { h.underline = Some(UnderlineStyle { thickness: px(1.), color: st.href.is_some().then(T::t3), wavy: false }); }
         if st.s || done { h.strikethrough = Some(StrikethroughStyle { thickness: px(1.), color: None }); }
         // Inline code in the code font on `bg2` (the web's `code`).
-        if st.code { h.background_color = Some(T::bg2()); h.font_family = Some(T::MONO); }
+        if st.code { h.background_color = Some(T::bg2()); h.font_family = Some(T::MONO_DS); }
         if let Some(href) = &st.href { h.color = Some(T::t1()); links.push((a..b, href.clone())); }
         if h != HighlightStyle::default() { hl.push((a..b, h)); }
     }

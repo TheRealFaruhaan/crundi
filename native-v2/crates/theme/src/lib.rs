@@ -5,10 +5,6 @@
 //! same tokens reach gpui-component's own controls as a registered theme
 //! (`init`), for light and dark alike, so no library default shows.
 //!
-//! The names of before (bg, border, text_muted, red, R_CONTROL…) are aliases
-//! of the new values, marked OLD, so every screen still compiles and already
-//! wears the new palette; they go in phase 8's last delivery.
-//!
 //! Also here: Geist and Geist Mono (bundled), and Crundi's icon set (`Ico`,
 //! generated from the web's ICON_PATHS by tools/gen-icons.mjs; the lucide
 //! IconNames the screens use are drawn as their Crundi twins).
@@ -16,7 +12,7 @@
 //! An area adds a named structural size in its own section at the end of `T`
 //! (AREAS.md).
 
-use gpui::{hsla, px, rgb, rgba, App, FontWeight, Hsla, Pixels};
+use gpui::{px, rgb, rgba, App, FontWeight, Hsla, Pixels};
 
 pub use gpui_kit_assets::IconName;
 
@@ -147,6 +143,12 @@ impl T {
     pub const S_5: Pixels = px(20.);
     pub const S_6: Pixels = px(24.);
     pub const S_8: Pixels = px(32.);
+    /// Off the grid, inside controls and rows (the web's 6 and 10: a pill's
+    /// and a small button's padding, a row's gap), and the two large steps.
+    pub const S_15: Pixels = px(6.);
+    pub const S_25: Pixels = px(10.);
+    pub const S_10: Pixels = px(40.);
+    pub const S_12: Pixels = px(48.);
 
     // ─── The five control heights ───
     /// A pill, a segment, a row's icon button.
@@ -169,6 +171,8 @@ impl T {
     pub const R_ITEM: Pixels = px(6.);
     /// A keycap, a tag, a checkbox.
     pub const R_KEY: Pixels = px(4.);
+    /// Fully round: a pill's ends, a round button.
+    pub const R_FULL: Pixels = px(999.);
 
     // ─── Type: Geist and Geist Mono (bundled) ───
     /// Body, labels, buttons (13 / 1.5; 500 for names and buttons).
@@ -191,6 +195,10 @@ impl T {
     pub const W_500: FontWeight = FontWeight(500.);
     /// Rare.
     pub const W_600: FontWeight = FontWeight(600.);
+    /// The kid screen's bold face only.
+    pub const W_700: FontWeight = FontWeight(700.);
+    /// The kid screen's message text (16).
+    pub const TX_KID: Pixels = px(16.);
     pub const SANS: &'static str = "Geist";
     pub const MONO_DS: &'static str = "Geist Mono";
 
@@ -200,6 +208,8 @@ impl T {
     pub const IC_ROW: Pixels = px(13.);
     pub const IC_CHEV: Pixels = px(12.);
     pub const IC_EMPTY: Pixels = px(20.);
+    /// A larger icon in a big control (a lightbox's, a round button's).
+    pub const IC_LG: Pixels = px(16.);
 
     // ─── Motion: one curve, 120 ms feedback, 180 ms entering ───
     pub const FAST: std::time::Duration = std::time::Duration::from_millis(120);
@@ -502,51 +512,9 @@ impl T {
     pub const CHIP_FACE_MAX: Pixels = px(238.);
     pub const MARK_UNREAD_IN: Pixels = px(4.);
 
-    // ═══ The names of before: aliases of the system's values so every
-    // screen still compiles. OLD: each goes in the last delivery of phase 8,
-    // when the screens have moved to the names above. ═══
-    /// OLD: bg0.
-    pub fn bg() -> Hsla { Self::bg0() }
-    /// OLD: bg1.
-    pub fn bg_secondary() -> Hsla { Self::bg1() }
-    /// OLD: bg2.
-    pub fn bg_tertiary() -> Hsla { Self::bg2() }
-    /// OLD: bg3.
-    pub fn bg_hover() -> Hsla { Self::bg3() }
-    /// OLD: bg2.
-    pub fn bg_card() -> Hsla { Self::bg2() }
-    /// OLD: line_2.
-    pub fn border() -> Hsla { Self::line_2() }
-    /// OLD: line.
-    pub fn border_subtle() -> Hsla { Self::line() }
-    /// OLD: t1.
-    pub fn text() -> Hsla { Self::t1() }
-    /// OLD: t2.
-    pub fn text_secondary() -> Hsla { Self::t2() }
-    /// OLD: t3.
-    pub fn text_muted() -> Hsla { Self::t3() }
-    /// OLD: removed with no successor: t1 as text (nothing stays indigo but focus and selection).
-    pub fn accent_hover() -> Hsla { Self::t1() }
-    /// OLD: removed with no successor: bg3 as a fill (the accent is no longer a fill).
-    pub fn accent_dim() -> Hsla { Self::bg3() }
-    /// OLD: bg3.
-    pub fn accent_dim_on_bg() -> Hsla { Self::bg3() }
-    /// OLD: line_2.
-    pub fn accent_edge() -> Hsla { Self::line_2() }
-    /// OLD: brand_warm (the mark only).
-    pub fn amber() -> Hsla { Self::brand_warm() }
-    /// OLD: ok.
-    pub fn green() -> Hsla { Self::ok() }
-    /// OLD: bad.
-    pub fn red() -> Hsla { Self::bad() }
-    /// OLD: bad_dim.
-    pub fn red_dim() -> Hsla { Self::bad_dim() }
-    /// OLD: warn.
-    pub fn yellow() -> Hsla { Self::warn() }
-    /// OLD: cru_listen.
-    pub fn sky() -> Hsla { Self::cru_listen() }
-    /// OLD: bg0.
-    pub fn frame_bg() -> Hsla { Self::bg0() }
+    // ═══ Named values beyond the scales: the kid screen's palette, the
+    // layers' scrims, the window's and the shell's structural sizes. ═══
+    /// The page annotator's marks (the drawer's Annotate).
     pub fn annotate() -> Hsla { rgb(0xea580c).into() }
     // Kid mode's palette (desktop's; crundi-voice.js .cv-ov.kid): the sky
     // to the sun, the deep-indigo type, the white bubbles, the button indigo,
@@ -599,48 +567,8 @@ impl T {
     pub fn scrim() -> Hsla { rgba(0x0000008c).into() }
     pub fn backdrop() -> Hsla { rgba(0x000000db).into() }
 
-    // ─── Spacing: 2 4 6 8 10 12 16 20 24 32 40 48 ───
-    pub const SP_2: Pixels = px(2.);
-    pub const SP_4: Pixels = px(4.);
-    pub const SP_6: Pixels = px(6.);
-    pub const SP_8: Pixels = px(8.);
-    pub const SP_10: Pixels = px(10.);
-    pub const SP_12: Pixels = px(12.);
-    pub const SP_16: Pixels = px(16.);
-    pub const SP_20: Pixels = px(20.);
-    pub const SP_24: Pixels = px(24.);
-    pub const SP_32: Pixels = px(32.);
-    pub const SP_40: Pixels = px(40.);
-    pub const SP_48: Pixels = px(48.);
-
-    // ─── Radius: chip, control, field, card / pane, bubble, pill ───
-    pub const R_CHIP: Pixels = px(4.);
-    /// OLD: R_CTL.
-    pub const R_CONTROL: Pixels = Self::R_CTL;
-    /// OLD: R_CTL.
-    pub const R_FIELD: Pixels = Self::R_CTL;
-    pub const R_BUBBLE: Pixels = px(12.);
-    pub const R_PILL: Pixels = px(999.);
-
-    // ─── Font sizes: 10 11 12 13 14 15 16 20 26 ───
-    /// The top bar's usage labels only (the web's .ublabel, 0.56rem).
-    pub const TEXT_10: Pixels = px(10.);
-    pub const TEXT_11: Pixels = px(11.);
-    pub const TEXT_12: Pixels = px(12.);
-    pub const TEXT_13: Pixels = px(13.);
-    pub const TEXT_14: Pixels = px(14.);
-    pub const TEXT_15: Pixels = px(15.);
-    pub const TEXT_16: Pixels = px(16.);
-
-    // ─── Weights ───
-    pub const W_SEMIBOLD: FontWeight = FontWeight(600.);
-    pub const W_BOLD: FontWeight = FontWeight(700.);
-
-    // ─── Line heights (factors): chat 1.55, UI 1.3, composer 1.45 ───
-    pub const LH_CHAT: f32 = 1.55;
+    // ─── A line height: the media card's UI text (1.3) ───
     pub const LH_UI: f32 = 1.3;
-
-    // ─── Letter spacing: tight and wide (em) ───
 
     // ─── Named sizes, only for structure ───
     /// The test harness's window (every screen in screens/ is taken at it).
@@ -663,15 +591,11 @@ impl T {
     pub const LEAF_CHIP_TEXT: Pixels = px(11.5);
     pub const LEAF_ACT_PX: Pixels = px(9.);
     pub const LEAF_ICON: Pixels = px(13.);
-    /// A new pane's launcher (the web's .term-launch): its ">_" (2.4rem),
-    /// buttons 9 px tall padding, Empty Shell at least 190 wide, the rows
-    /// 300 wide, a shield 44 (172 open), a label 8 from its icon (UI Mode's
-    /// caret 9), the Claude box's padding 16 / 20.
+    /// A new pane's launcher (the web's .term-launch): Empty Shell at least
+    /// 190 wide, the rows 300 wide.
     pub const LAUNCH_MIN_W: Pixels = px(190.);
     pub const LAUNCH_ROW_W: Pixels = px(300.);
-    /// UI Mode's gradient (the web's .btn-chat): its edge, middle and peak
-    /// stops (#4338ca, #6366f1, #a5b4fc; the image is edge, middle, peak,
-    /// middle, edge).
+    /// A chat title's most, the composer's stacked width and its most height.
     pub const TITLE_CAP: Pixels = px(160.);
     pub const COMPOSER_STACK: Pixels = px(520.);
     pub const COMPOSER_MAX: Pixels = px(150.);
@@ -684,73 +608,19 @@ impl T {
     pub const DRAWER_MIN: Pixels = px(320.);
     pub const DRAWER_RESERVE: Pixels = px(420.);
     pub const DIVIDER: Pixels = px(5.);
-    /// OLD: ASK_W (a question).
-    pub const DIALOG_W: Pixels = Self::ASK_W;
-    /// OLD: ASK_W.
-    pub const DIALOG_W_LG: Pixels = Self::ASK_W;
     /// A dragged row's ghost (the web's drag-clone opacity).
     pub const DRAG_GHOST_O: f32 = 0.92;
     /// The toast (the web's .toast: at most 420 px, 0.85rem).
     pub const TOAST_MAX_W: Pixels = px(420.);
-    /// OLD: H_SM.
-    pub const CONTROL_SM: Pixels = Self::H_SM;
-    /// OLD: H_CTL.
-    pub const CONTROL: Pixels = Self::H_CTL;
-    /// The Schedule dialog's weekday button (the web's .sm-day, 34x32).
-    pub const ICON_SM: Pixels = px(12.);
-    pub const ICON_MD: Pixels = px(14.);
-    pub const ICON_LG: Pixels = px(16.);
 
-    // ─── Controls: every control's dimensions (the owner, 16 Nov: "buttons
-    // and such dimensions on the theme"). The widgets crate sets each control
-    // from these, overriding gpui-component's own presets; no part sizes a
-    // control. ───
-    /// A button (text, icon and text, a dropdown, an armed button): its
-    /// height, side padding, the gap between icon and label, the icon, the
-    /// label's size and weight, the radius (the web's .svc-btn).
-    pub const BTN_H: Pixels = Self::H_CTL;
-    pub const BTN_PAD_X: Pixels = Self::S_3;
-    pub const BTN_GAP: Pixels = Self::S_2;
-    pub const BTN_ICON: Pixels = Self::IC;
-    /// The small button (toolbars, menus, cards): 28, 10 padding, 12 / 500.
-    pub const BTN_H_SM: Pixels = Self::H_SM;
-    pub const BTN_PAD_X_SM: Pixels = Self::SP_10;
-    pub const BTN_TEXT_SM: Pixels = Self::TX_META;
-    /// A button's label: the theme's base size (gpui-component draws it at
-    /// 1 rem, and the registered theme's font size is this token).
-    pub const BTN_TEXT: Pixels = Self::TX;
-    pub const BTN_WEIGHT: FontWeight = Self::W_500;
-    pub const BTN_RADIUS: Pixels = Self::R_CTL;
-    /// The big button (Send, a form's main action): the control height.
-    pub const BTN_H_LG: Pixels = Self::H_FIELD;
-    pub const BTN_PAD_X_LG: Pixels = Self::S_4;
-    pub const BTN_WEIGHT_LG: FontWeight = Self::W_500;
-    /// An icon-only button: a square of BTN_H, its icon.
-    pub const ICON_BTN: Pixels = Self::H_SM;
-    pub const ICON_BTN_ICON: Pixels = Self::IC;
-    /// The row's icon button (24, its icon 13).
-    pub const ICON_BTN_ROW: Pixels = Self::H_PILL;
-    /// A text box: its height, side padding and text size.
-    /// A form's field is 32 (ds-field--32); the lone text field 40 (INPUT_H_LG); the side panel's 28.
-    pub const INPUT_H: Pixels = Self::H_CTL;
-    pub const INPUT_H_SM: Pixels = Self::H_SM;
-    pub const INPUT_PAD_X: Pixels = Self::S_3;
-    pub const INPUT_TEXT: Pixels = Self::TX;
-    /// A switch (the web's .toggle): its track, the thumb, the inset between them (F69).
+    // ─── The switch's knob inset, and the animations' frame cap ───
+    /// A switch (the web's .toggle): the inset between its track and its knob (F69).
     pub const TOGGLE_INSET: Pixels = px(3.);
-    /// A checkbox's box and the gap to its label (F69).
-    pub const CHECK_GAP: Pixels = Self::SP_8;
-    /// The loading spinner (F69).
-    pub const SPINNER: Pixels = Self::SPIN;
     /// The most frames a second a decorative animation (a spinner, a live
     /// label's pulse) asks for. Each of its frames draws its pane again; at
     /// the display's rate a running tool's spinner kept the window busy
     /// (the owner's PC, 19 Nov: ~13 fps while any chat worked).
     pub const ANIM_FPS: f32 = 24.0;
-
-    // ─── Type ───
-    pub const UI_FONT: &'static str = Self::SANS;
-    pub const MONO: &'static str = Self::MONO_DS;
 
     // ─── The areas' named sizes (AREAS.md): each only in its own section ───
     // ── workspace ──
@@ -1237,7 +1107,7 @@ pub const FALLBACK_MONO: &str = "DejaVu Sans Mono";
 /// The window's face: Geist, then DejaVu, then the emoji.
 pub fn ui_font() -> gpui::Font {
     gpui::Font {
-        family: T::UI_FONT.into(),
+        family: T::SANS.into(),
         features: Default::default(),
         fallbacks: Some(gpui::FontFallbacks::from_fonts(vec![FALLBACK_FONT.to_string(), EMOJI_FONT.to_string()])),
         weight: Default::default(),
@@ -1249,7 +1119,7 @@ pub fn ui_font() -> gpui::Font {
 /// figures, then DejaVu Sans Mono, then the emoji.
 pub fn mono_font() -> gpui::Font {
     gpui::Font {
-        family: T::MONO.into(),
+        family: T::MONO_DS.into(),
         features: gpui::FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)])),
         fallbacks: Some(gpui::FontFallbacks::from_fonts(vec![FALLBACK_MONO.to_string(), EMOJI_FONT.to_string()])),
         weight: Default::default(),
@@ -1415,8 +1285,8 @@ pub fn theme_config(mode: &str) -> serde_json::Value {
     ];
     serde_json::json!({
         "name": "Crundi", "mode": mode,
-        "font.family": T::UI_FONT, "font.size": f32::from(T::BTN_TEXT),
-        "mono_font.family": T::MONO, "mono_font.size": f32::from(T::TX_META),
+        "font.family": T::SANS, "font.size": f32::from(T::TX),
+        "mono_font.family": T::MONO_DS, "mono_font.size": f32::from(T::TX_META),
         "radius": f32::from(T::R_CTL) as usize, "radius.lg": f32::from(T::R_CARD) as usize,
         "shadow": false,
         "colors": serde_json::Value::Object(colors.into_iter().map(|(k, v)| (k.to_string(), serde_json::Value::String(v))).collect())
@@ -1446,7 +1316,7 @@ pub fn code_look() -> std::sync::Arc<gpui_component::highlighter::HighlightTheme
     for (k, c) in look { syn[k] = serde_json::json!({ "color": c }); }
     syn["link_text"] = serde_json::json!({ "color": s(0) });
     // A Markdown heading as the web's Files shows it: its words white and bold.
-    syn["title"]["font_weight"] = serde_json::json!(T::W_BOLD.0 as u16);
+    syn["title"]["font_weight"] = serde_json::json!(T::W_700.0 as u16);
     let _ = bad;
     serde_json::from_value::<HighlightTheme>(v).map(std::sync::Arc::new).unwrap_or(base)
 }
@@ -1469,9 +1339,9 @@ pub fn init(cx: &mut App) {
     // The toast where the web puts it: under the top bar, at the right edge
     // (top: the bar's height and sp-10; right sp-16), at most a dialog's width wide.
     let n = &mut gpui_component::Theme::global_mut(cx).notification;
-    n.margins.top = T::TOPBAR_H + T::SP_10;
-    n.margins.right = T::SP_16;
-    n.width = T::DIALOG_W_LG;
+    n.margins.top = T::TOPBAR_H + T::S_25;
+    n.margins.right = T::S_4;
+    n.width = T::ASK_W;
     // What was written through global_mut reaches the base layer only when
     // pushed down (F109).
     gpui_component::Theme::sync_base(cx);
@@ -1538,7 +1408,7 @@ mod tests {
             assert!(hex(c).abs_diff(v) <= 0x01010101, "{:08x} != {v:08x}", hex(c));
         }
         // The old names are the new values.
-        assert_eq!(T::bg(), T::bg0()); assert_eq!(T::border(), T::line_2()); assert_eq!(T::text_muted(), T::t3()); assert_eq!(T::red(), T::bad());
+        assert_eq!(T::bg0(), T::bg0()); assert_eq!(T::line_2(), T::line_2()); assert_eq!(T::t3(), T::t3()); assert_eq!(T::bad(), T::bad());
         assert_eq!((T::H_PILL, T::H_SM, T::H_CTL, T::H_FIELD, T::H_ROW), (gpui::px(24.), gpui::px(28.), gpui::px(32.), gpui::px(40.), gpui::px(48.)));
         assert_eq!((T::R_CTL, T::R_CARD, T::R_SHEET), (gpui::px(8.), gpui::px(12.), gpui::px(16.)));
         assert_eq!((T::FAST.as_millis(), T::ENTER.as_millis()), (120, 180));

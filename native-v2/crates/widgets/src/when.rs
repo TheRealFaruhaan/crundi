@@ -184,7 +184,7 @@ impl RenderOnce for When {
 
         let (s1, s2) = (start.clone(), start.clone());
         let t1 = take.clone();
-        let field = div().id(self.id).relative().flex().flex_none().items_center().gap(T::S_2).h(T::INPUT_H).px(T::INPUT_PAD_X).rounded(T::R_CTL)
+        let field = div().id(self.id).relative().flex().flex_none().items_center().gap(T::S_2).h(T::H_CTL).px(T::S_3).rounded(T::R_CTL)
             .bg(if open { T::bg3() } else { T::bg2() }).border_1().border_color(T::line_2()).text_size(T::TX)
             .when(self.full, |d| d.w_full())
             .cursor_pointer().track_focus(&field_focus).focus_visible(|s| s.border_color(T::accent()))
@@ -331,7 +331,7 @@ fn times(st: &Entity<St>, s: &St) -> Div {
         c
     };
     div().flex_none().w(T::WHEN_TIME_W).flex().flex_col().gap(T::S_1)
-        .child(Styled::h(crate::input(&s.input), T::INPUT_H_SM).font_family(T::MONO_DS).when(s.bad, |i| i.border_color(T::bad())))
+        .child(Styled::h(crate::input(&s.input), T::H_SM).font_family(T::MONO_DS).when(s.bad, |i| i.border_color(T::bad())))
         .child(div().flex().gap(T::S_1).h(T::WHEN_COLS_H)
             .child(col("when-hours", 24, 1, &s.hours))
             .child(col("when-mins", 12, 5, &s.mins)))

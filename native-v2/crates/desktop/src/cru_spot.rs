@@ -198,7 +198,7 @@ impl CruSpot {
                     let k = if t <= 0.6 { 1.0 } else { 1.0 - (t - 0.6) / 0.4 };
                     d.child(canvas(|_, _, _| {}, move |_, _, window, _| {
                         glow(window, at, T::R_CARD, T::accent().opacity(k), 3. * k, 0.);
-                        glow(window, at, T::R_CARD, T::accent_dim().opacity(k), 4. * k, 18.);
+                        glow(window, at, T::R_CARD, T::bg3().opacity(k), 4. * k, 18.);
                     }).absolute().size_0())
                 }));
         }
@@ -223,8 +223,8 @@ impl CruSpot {
                 root = root.child(div().absolute().left(left).top(top).max_w(T::CRU_NOTE_MAX_W)
                     // (#cru-spot-note: 8 12 in, bg2, a line-2 edge, 13 at 1.5, the floating shadow; "Cru" in the accent at
                     // 500 on the first line's baseline, the note wrapping beside it.)
-                    .flex().gap(T::SP_8).items_start().px(T::SP_12).py(T::SP_8).rounded(T::R_BUBBLE)
-                    .bg(T::bg_card()).border_1().border_color(T::line_2()).text_color(T::text()).text_size(T::TEXT_13).line_height(relative(T::LH_CRU_NOTE))
+                    .flex().gap(T::S_2).items_start().px(T::S_3).py(T::S_2).rounded(T::R_CARD)
+                    .bg(T::bg2()).border_1().border_color(T::line_2()).text_color(T::t1()).text_size(T::TX).line_height(relative(T::LH_CRU_NOTE))
                     .shadow(T::shadow_float())
                     .child(div().flex_none().font_weight(T::W_500).text_color(T::accent()).child("Cru"))
                     .child(div().min_w_0().child(r.note.clone())));
@@ -270,13 +270,13 @@ fn note_size(note: &str, window: &mut Window) -> (Pixels, Pixels) {
     let run = |s: &str, bold: bool| {
         let mut f = window.text_style().font();
         if bold { f.weight = T::W_500; }
-        TextRun { len: s.len(), font: f, color: T::text(), background_color: None, underline: None, strikethrough: None }
+        TextRun { len: s.len(), font: f, color: T::t1(), background_color: None, underline: None, strikethrough: None }
     };
-    let w = |s: &str, bold: bool| window.text_system().shape_line(s.to_string().into(), T::TEXT_13, &[run(s, bold)], None).width;
-    let head = w("Cru", true) + T::SP_8 + T::SP_12 * 2. + T::CRU_NOTE_BORDERS;
+    let w = |s: &str, bold: bool| window.text_system().shape_line(s.to_string().into(), T::TX, &[run(s, bold)], None).width;
+    let head = w("Cru", true) + T::S_2 + T::S_3 * 2. + T::CRU_NOTE_BORDERS;
     let text_w = w(note, false);
     let room = T::CRU_NOTE_MAX_W - head;
     let lines = (f32::from(text_w) / f32::from(room).max(40.)).ceil().max(1.);
     let tw = (head + text_w).min(T::CRU_NOTE_MAX_W);
-    (tw, T::TEXT_13 * (T::LH_CRU_NOTE * lines) + T::SP_8 * 2. + T::CRU_NOTE_BORDERS)
+    (tw, T::TX * (T::LH_CRU_NOTE * lines) + T::S_2 * 2. + T::CRU_NOTE_BORDERS)
 }

@@ -33,10 +33,10 @@ impl Txt {
     /// text_ellipsis), as gpui's text element does.
     #[allow(clippy::too_many_arguments)]
     pub fn shape(text: &str, size: Pixels, weight: FontWeight, color: Hsla, lh: f32, wrap: Option<Pixels>, clamp: Option<usize>, window: &mut Window, cx: &App) -> Txt {
-        Self::shape_in(T::UI_FONT, text, size, weight, color, lh, wrap, clamp, window, cx)
+        Self::shape_in(T::SANS, text, size, weight, color, lh, wrap, clamp, window, cx)
     }
 
-    /// The same in another family (`T::MONO`).
+    /// The same in another family (`T::MONO_DS`).
     #[allow(clippy::too_many_arguments)]
     pub fn shape_in(family: &'static str, text: &str, size: Pixels, weight: FontWeight, color: Hsla, lh: f32, wrap: Option<Pixels>, clamp: Option<usize>, window: &mut Window, cx: &App) -> Txt {
         let font = Font { family: family.into(), weight, ..crundi_theme::ui_font() };

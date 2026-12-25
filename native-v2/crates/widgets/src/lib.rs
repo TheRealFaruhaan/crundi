@@ -22,7 +22,7 @@
 use crundi_theme::T;
 use gpui::{prelude::FluentBuilder as _, *};
 use gpui_component::{
-    button::{Button, ButtonVariant},
+    button::Button,
     Disableable as _, WindowExt as _,
 };
 
@@ -89,7 +89,7 @@ pub mod pick_menu; pub use pick_menu::{pick_menu_open, pick_menu_toned, PickItem
 pub mod segmented_icons; pub use segmented_icons::segmented_icons;
 pub mod round_button; pub use round_button::{round_button, round_solid};
 pub mod pin_pad; pub use pin_pad::{PinEvent, PinLook, PinPad};
-pub mod liquid_mic; pub use liquid_mic::{radial_glow, Liquid};
+pub mod liquid_mic; pub use liquid_mic::radial_glow;
 pub mod label_icon_button; pub use label_icon_button::{label_icon_button, Look};
 pub mod leaf_chip; pub use leaf_chip::leaf_split;
 pub mod pill_button; pub use pill_button::tone_pill;
@@ -215,7 +215,7 @@ pub struct Face { pub icon: Option<crundi_theme::Ico>, /** The icon is a quiet o
 /// The small button (`.ds-btn--sm`: 28, 10 in, 8 apart, its icon 14, its
 /// words 12/500) with all a `Face` holds.
 pub fn small_face(id: impl Into<ElementId>, f: Face, kind: Kind) -> Button {
-    look(Button::new(id), kind).rounded(T::R_CTL).flex_none().h(T::H_SM).px(T::SP_10).gap(T::S_2).when_some(f.max, |b, m| b.max_w(m)).child(find::mark(f.words.clone()))
+    look(Button::new(id), kind).rounded(T::R_CTL).flex_none().h(T::H_SM).px(T::S_25).gap(T::S_2).when_some(f.max, |b, m| b.max_w(m)).child(find::mark(f.words.clone()))
         .when_some(f.icon, |b, i| b.child(match (f.tint, f.faint) { (Some(c), _) => ico(i, T::IC).text_color(c), (None, true) => ico(i, T::IC).text_color(T::t3()), _ => ico(i, T::IC) }))
         .when(!f.words.is_empty(), |b| b.child(div().min_w_0().truncate().text_size(T::TX_META).font_weight(T::W_500).when(f.mono, |d| d.font_family(T::MONO_DS)).child(f.words)))
         .when(f.n > 0, |b| b.child(div().flex_none().text_size(T::TX_META).font_family(T::MONO_DS).when(kind != Kind::Primary, |d| d.text_color(T::t1())).child(f.n.to_string())))
@@ -281,7 +281,7 @@ pub fn canvas_tool(id: impl Into<ElementId>, icon: crundi_theme::Ico, tip: &'sta
 /// "Aa"): 28 square, `t3`, hover `bg3` and `t1`, as `icon_button`.
 pub fn word_button(id: impl Into<ElementId>, word: impl Into<SharedString>, tip: impl Into<SharedString>) -> Button {
     let tip = tip.into();
-    inner(look(Button::new(id), Kind::Icon).w(T::ICON_BTN).h(T::ICON_BTN).px(px(0.)).rounded(T::R_CTL)
+    inner(look(Button::new(id), Kind::Icon).w(T::H_SM).h(T::H_SM).px(px(0.)).rounded(T::R_CTL)
         .child(div().text_size(T::TX_META).font_weight(T::W_500).line_height(relative(1.)).child(word.into()))
         .child(find::label_mark(tip.clone())).tooltip(tip))
 }
@@ -290,7 +290,7 @@ pub fn word_button(id: impl Into<ElementId>, word: impl Into<SharedString>, tip:
 /// row's remove, a list's "…".
 pub fn row_icon_button(id: impl Into<ElementId>, icon: IconName, tip: impl Into<SharedString>) -> Button {
     let tip = tip.into();
-    inner(look(Button::new(id), Kind::Icon).w(T::ICON_BTN_ROW).h(T::ICON_BTN_ROW).px(px(0.)).flex_none().rounded(T::R_CTL)
+    inner(look(Button::new(id), Kind::Icon).w(T::H_PILL).h(T::H_PILL).px(px(0.)).flex_none().rounded(T::R_CTL)
         .child(control::icon_of(icon, T::IC_ROW)).child(find::label_mark(tip.clone())).tooltip(tip))
 }
 
@@ -395,7 +395,7 @@ impl RenderOnce for Check {
         let (on, off, f, label) = (self.on, self.disabled, self.toggled, self.label);
         let focus = window.use_keyed_state(ElementId::from((SharedString::from(format!("{}:focus", self.id)), 0usize)), cx, |_, cx| cx.focus_handle().tab_stop(true)).read(cx).clone();
         let ring = !off && looks::key_focused(&focus, window);
-        div().id(self.id).flex().items_center().gap(T::CHECK_GAP)
+        div().id(self.id).flex().items_center().gap(T::S_2)
             .when(off, |d| d.opacity(T::O_OFF))
             .when(!off, |d| d.cursor_pointer().track_focus(&focus).on_click(move |_, window, cx| f(&!on, window, cx)))
             .child(div().relative().flex_none().child(check_box(on)).when(ring, |d| d.child(looks::ring_box(T::R_KEY))))
@@ -472,7 +472,7 @@ pub fn input(state: &Entity<InputState>) -> InFocus<Input> {
     // The ground is `bg2`, opaque: the kit's own is a see-through tint of the
     // edge colour, darker on a page and lighter in a dialog than the web's.
     // Focused: one ring, the system's (`in_focus`), not the kit's.
-    in_focus(Styled::h(Input::new(state).focus_bordered(false), T::INPUT_H).px(T::INPUT_PAD_X).text_size(T::INPUT_TEXT).rounded(T::R_CTL).bg(T::bg2()), state)
+    in_focus(Styled::h(Input::new(state).focus_bordered(false), T::H_CTL).px(T::S_3).text_size(T::TX).rounded(T::R_CTL).bg(T::bg2()), state)
 }
 
 /// DS › Text field at its own size (`.ds-field`): 40 high, 12 in, 13; the
@@ -539,7 +539,7 @@ pub fn ds_card(id: impl Into<ElementId>, title: impl Into<SharedString>, body: i
 
 /// A bar of controls (the address bar, a panel's toolbar).
 pub fn toolbar() -> Div {
-    div().flex().flex_none().items_center().gap(T::SP_6).px(T::SP_8).py(T::SP_6).border_b_1().border_color(T::border())
+    div().flex().flex_none().items_center().gap(T::S_15).px(T::S_2).py(T::S_15).border_b_1().border_color(T::line_2())
 }
 
 // ─── Tabs ───
@@ -548,18 +548,18 @@ pub fn toolbar() -> Div {
 /// tab bar's height (TABBAR_H, its border inside it), so the two bars' lines
 /// run straight across the drawer's divider.
 pub fn tab_row() -> Div {
-    div().flex().flex_none().items_end().gap(T::SP_2).px(T::SP_6).pt(T::SP_4).h(T::TABBAR_H).bg(T::bg()).border_b_1().border_color(T::border())
+    div().flex().flex_none().items_end().gap(T::S_05).px(T::S_15).pt(T::S_1).h(T::TABBAR_H).bg(T::bg0()).border_b_1().border_color(T::line_2())
 }
 
 /// A tab with something before its title (the drawer's network badge), its
 /// title dimmed and in italics while `asleep` (.brd-tab.sleeping .brd-t).
 pub fn tab_with(lead: Option<AnyElement>, title: impl Into<SharedString>, on: bool, asleep: bool) -> Div {
-    let d = div().flex().items_center().gap(T::SP_6).h(T::CONTROL_SM).min_w(T::SP_48 + T::SP_16).max_w(T::DRAWER_TAB_MAX).pl(T::SP_10).pr(T::SP_6)
-        .rounded_t(T::R_CONTROL).text_size(T::TEXT_11)
+    let d = div().flex().items_center().gap(T::S_15).h(T::H_SM).min_w(T::S_12 + T::S_4).max_w(T::DRAWER_TAB_MAX).pl(T::S_25).pr(T::S_15)
+        .rounded_t(T::R_CTL).text_size(T::TX_SMALL)
         .when_some(lead, |d, l| d.child(l))
         .child(div().flex_1().min_w_0().truncate().when(asleep, |t| t.opacity(0.5).italic()).child(title.into()));
     // The one not chosen lights under the pointer (.brd-tab:hover).
-    if on { d.bg(T::bg_secondary()).border_1().border_b_0().border_color(T::border()).text_color(T::text()) } else { d.text_color(T::text_secondary()).cursor_pointer().hover(|s| s.bg(T::bg_tertiary())) }
+    if on { d.bg(T::bg1()).border_1().border_b_0().border_color(T::line_2()).text_color(T::t1()) } else { d.text_color(T::t2()).cursor_pointer().hover(|s| s.bg(T::bg2())) }
 }
 
 /// A project-bar tab (DS › Tabs, ds.css `.ds-tab`): 28 high, 10 in, its
@@ -582,22 +582,22 @@ pub fn nav_tab(icon: IconName, label: impl Into<SharedString>, on: bool) -> Div 
 
 /// Nothing to show: a line (and a hint), centred.
 pub fn empty(text: impl Into<SharedString>) -> Div {
-    div().flex().flex_col().flex_1().items_center().justify_center().gap(T::SP_12).p(T::SP_24)
-        .text_size(T::TEXT_14).text_color(T::text_muted()).child(text.into())
+    div().flex().flex_col().flex_1().items_center().justify_center().gap(T::S_3).p(T::S_6)
+        .text_size(T::TX_TITLE).text_color(T::t3()).child(text.into())
 }
 
 /// A load that failed: the server's words in red, and Retry.
 pub fn error_state(id: impl Into<ElementId>, text: impl Into<SharedString>, retry: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Div {
-    div().flex().flex_col().flex_1().items_center().justify_center().gap(T::SP_12).p(T::SP_24)
-        .child(div().text_size(T::TEXT_13).text_color(T::red()).child(text.into()))
+    div().flex().flex_col().flex_1().items_center().justify_center().gap(T::S_3).p(T::S_6)
+        .child(div().text_size(T::TX).text_color(T::bad()).child(text.into()))
         .child(button(id, "Retry").on_click(retry))
 }
 
 /// Loading: the spinner and a muted line.
 pub fn loading(text: impl Into<SharedString>) -> Div {
-    div().flex().items_center().justify_center().gap(T::SP_8).p(T::SP_24)
-        .child(spinner::spinner(T::SPINNER))
-        .child(div().text_size(T::TEXT_13).text_color(T::text_muted()).child(text.into()))
+    div().flex().items_center().justify_center().gap(T::S_2).p(T::S_6)
+        .child(spinner::spinner(T::SPIN))
+        .child(div().text_size(T::TX).text_color(T::t3()).child(text.into()))
 }
 
 /// The browser itself starting (the browser host, before any page can
@@ -610,19 +610,19 @@ pub fn browser_booting(ground: Hsla, slow: bool, error: Option<SharedString>, re
     let d = div().id("browser-booting").absolute().inset_0().flex().flex_col().bg(ground).occlude();
     match error {
         Some(e) => d.child(error_state("browser-boot-retry", e, retry)),
-        None => d.items_center().justify_center().gap(T::SP_12).p(T::SP_24)
-            .child(spinner::spinner(T::SPINNER))
-            .child(div().text_size(T::TEXT_13).text_color(T::text_muted()).child("Starting the browser\u{2026}"))
-            .when(slow, |d| d.child(div().text_size(T::TEXT_12).text_color(T::text_muted()).child("This can take a moment the first time."))),
+        None => d.items_center().justify_center().gap(T::S_3).p(T::S_6)
+            .child(spinner::spinner(T::SPIN))
+            .child(div().text_size(T::TX).text_color(T::t3()).child("Starting the browser\u{2026}"))
+            .when(slow, |d| d.child(div().text_size(T::TX_META).text_color(T::t3()).child("This can take a moment the first time."))),
     }
 }
 
 /// A web page whose browser stopped (its page process, or the whole
 /// browser host, crashed): the words and Reload, over the page's place.
 pub fn page_crashed(id: impl Into<ElementId>, reload: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Div {
-    div().absolute().inset_0().flex().flex_col().items_center().justify_center().gap(T::SP_12).p(T::SP_24).bg(T::bg())
-        .child(div().text_color(T::text_muted()).child(icon(IconName::TriangleAlert, T::ICON_LG)))
-        .child(div().text_size(T::TEXT_13).text_color(T::text_secondary()).child("This page crashed"))
+    div().absolute().inset_0().flex().flex_col().items_center().justify_center().gap(T::S_3).p(T::S_6).bg(T::bg0())
+        .child(div().text_color(T::t3()).child(icon(IconName::TriangleAlert, T::IC_LG)))
+        .child(div().text_size(T::TX).text_color(T::t2()).child("This page crashed"))
         .child(icon_label_button(id, IconName::RotateCcw, "Reload").on_click(reload))
 }
 
@@ -630,15 +630,15 @@ pub fn page_crashed(id: impl Into<ElementId>, reload: impl Fn(&ClickEvent, &mut 
 /// under it and taking the pointer (the drawer's .brd-diag: a load that
 /// failed, a page that crashed).
 pub fn page_message(text: impl Into<SharedString>) -> Div {
-    div().absolute().inset_0().flex().flex_col().items_center().justify_center().p(T::SP_24)
-        .child(div().text_center().text_size(T::TEXT_13).text_color(T::text_muted()).child(text.into()))
+    div().absolute().inset_0().flex().flex_col().items_center().justify_center().p(T::S_6)
+        .child(div().text_center().text_size(T::TX).text_color(T::t3()).child(text.into()))
 }
 
 /// A web page on its way (the browser starting, the first frame not in
 /// yet): a quiet spinner over the page's place.
 pub fn page_loading() -> Div {
     div().absolute().inset_0().flex().items_center().justify_center()
-        .child(spinner(T::SPINNER))
+        .child(spinner(T::SPIN))
 }
 
 // ─── Lists ───
@@ -702,12 +702,12 @@ pub fn row_tagged(id: impl Into<ElementId>, icon: Option<IconName>, name: impl I
 pub fn address_row(id: impl Into<ElementId>, title: impl Into<SharedString>, url: impl Into<SharedString>, meta: impl Into<SharedString>) -> Stateful<Div> {
     let url: SharedString = url.into();
     let meta: SharedString = meta.into();
-    div().id(id).flex().items_center().gap(T::SP_10).min_h(T::CONTROL).px(T::SP_4).py(T::SP_6).rounded(T::R_CONTROL).cursor_pointer()
-        .hover(|d| d.bg(T::bg_hover()))
+    div().id(id).flex().items_center().gap(T::S_25).min_h(T::H_CTL).px(T::S_1).py(T::S_15).rounded(T::R_CTL).cursor_pointer()
+        .hover(|d| d.bg(T::bg3()))
         .child(div().flex().flex_col().flex_1().min_w_0()
-            .child(div().text_size(T::TEXT_13).text_color(T::text()).truncate().child(title.into()))
-            .when(!url.is_empty(), |d| d.child(div().text_size(T::TEXT_11).font_family(T::MONO).text_color(T::text_muted()).truncate().child(url))))
-        .when(!meta.is_empty(), |d| d.child(div().flex_none().text_size(T::TEXT_11).text_color(T::text_muted()).child(meta)))
+            .child(div().text_size(T::TX).text_color(T::t1()).truncate().child(title.into()))
+            .when(!url.is_empty(), |d| d.child(div().text_size(T::TX_SMALL).font_family(T::MONO_DS).text_color(T::t3()).truncate().child(url))))
+        .when(!meta.is_empty(), |d| d.child(div().flex_none().text_size(T::TX_SMALL).text_color(T::t3()).child(meta)))
 }
 
 // ─── Dialogs and toasts ───
@@ -766,5 +766,5 @@ pub fn clear_toasts(window: &mut Window, cx: &mut App) {
 
 /// A hairline between rows or sections.
 pub fn rule() -> Div {
-    div().flex_none().h(px(1.)).w_full().bg(T::border_subtle())
+    div().flex_none().h(px(1.)).w_full().bg(T::line())
 }

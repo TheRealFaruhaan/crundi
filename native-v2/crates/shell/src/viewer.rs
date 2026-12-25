@@ -362,7 +362,7 @@ impl Viewer {
     fn body(&self, it: &Item, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         if it.shows() && it.kind == Kind::Picture && self.stage != Stage::Cannot {
             return div().size_full().flex().child(self.zoom.clone())
-                .when(self.stage == Stage::Slow, |d| d.child(div().absolute().inset_0().flex().items_center().justify_center().child(w::spinner(T::SPINNER)))).into_any_element();
+                .when(self.stage == Stage::Slow, |d| d.child(div().absolute().inset_0().flex().items_center().justify_center().child(w::spinner(T::SPIN)))).into_any_element();
         }
         // A sound's card (`.md-v__aud`), when this PC plays it.
         let sounded = cx.try_global::<Sounds>().map(|s| s.0.clone()).filter(|_| it.kind == Kind::Sound && it.shows()).map(|f| f(it, window, cx));
