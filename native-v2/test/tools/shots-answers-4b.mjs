@@ -194,7 +194,9 @@ const docker = {
     dkForward('tides', 4310, 'other', { public: true, project: 'harbour', watch: true, description: 'The tides page' }), dkForward('atlas', 8080, 'container', { project: 'atlas', description: 'Container atlas-web-1', watch: true, container: { name: 'atlas-web-1', running: true, health: '' } }),
     dkForward('atlas-api', 3000, 'container', { project: 'atlas', container: { name: 'atlas-api-1', running: true, health: 'unhealthy' } }), dkForward('hook', 4500, 'other', { mode: 'path' }), dkForward('old-preview', 9999, 'orphaned', { mode: 'path', description: 'Last week’s preview' })] },
   '/api/docker/system': { ok: true, engine: ENGINE }, '/api/docker/system/df': { ok: true, disk: DISK },
-  'POST /api/docker/images/pull': { ok: true, job: 'j1' }, 'POST /api/docker/stacks/action': { ok: true, job: 'j1', command: 'docker compose up -d' }, 'POST /api/docker/*': { ok: true, name: 'atlas-web-1' },
+  'POST /api/docker/images/pull': { ok: true, job: 'j1' }, 'POST /api/docker/stacks/action': { ok: true, job: 'j1', command: 'docker compose up -d' }, // A clean-up answers what it removed and freed, as the real server's docker.prune does.
+  'POST /api/docker/prune': { ok: true, removed: 2, reclaimed: 1048576 },
+  'POST /api/docker/*': { ok: true, name: 'atlas-web-1' },
   '/api/docker/job': (sent, { q }) => (Number(q.get('from')) ? { ok: true, title: 'docker pull nginx:alpine', text: '', next: 240, done: false, code: null } : { ok: true, title: 'docker pull nginx:alpine', text: 'alpine: Pulling from library/nginx\n4abcf2066143: Already exists\nfe2f1a9d2b27: Downloading 11.4 MB of 31.6 MB\nd0e1f2a3b4c5: Waiting\n', next: 240, done: false, code: null }),
 };
 /** What a socket says for a container's log and its shell: nothing of a real engine. */
